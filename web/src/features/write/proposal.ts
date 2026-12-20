@@ -63,6 +63,7 @@ export interface Proposal {
   payload: Record<string, unknown>;
   record_id: string | null;
   base_revision?: number;
+  restore_revision?: number;
 }
 export interface LinkProposal {
   src: string;
@@ -216,7 +217,8 @@ export function withSummary<T extends { proposals: Proposal[] }>(body: T): T {
     ...body,
     proposals: body.proposals.map((p) => {
       const pl = p.payload as { label?: LangString; summary_plain?: LangString };
-      if (p.target !== "atom" || hasText(pl.summary_plain) || !hasText(pl.label)) return p;
+      if (p.restore_revision || p.target !== "atom" || hasText(pl.summary_plain) || !hasText(pl.label))
+        return p;
       return { ...p, payload: { ...p.payload, summary_plain: { ...pl.label } } };
     }),
   };

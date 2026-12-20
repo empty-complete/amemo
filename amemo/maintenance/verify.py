@@ -25,6 +25,7 @@ from psycopg.types.json import Jsonb
 
 from .. import api, authorship, private, review
 from ..ids import uuid7
+from ..catalyst import credits
 
 # Каталист не получает и не советует по пунктам, которые проверяют его самого: аудит и калибровка (их решает человек,
 # по одному), пункты, поставленные им самим (его сомнение, выборка аудита его вердиктов), и пункты, которые ссылаются
@@ -74,6 +75,7 @@ def split(budget: int, semantic: int, other: int) -> tuple[int, int]:
 def open_counts(conn) -> tuple[int, int]:
     """Сколько работы есть: открытые смысловые пункты чужих записей и пункты человека без действующей рекомендации."""
     own = authorship.origin_sql("atom", "ri.record_id")
+    writer = credits.writer_sql("ri.atom_revision_id", revision=True)
     row = conn.execute(
         "SELECT count(*) FILTER (WHERE ri.reason = 'semantic' AND (ri.state = 'queued' OR ri.claimed_until < now()) "
         "  AND cs.agent IS DISTINCT FROM %(k)s), "
@@ -82,7 +84,7 @@ def open_counts(conn) -> tuple[int, int]:
         "    SELECT 1 FROM catalyst_verdict v WHERE v.review_item_id = ri.id AND v.kind = 'recommendation' "
         "    AND v.state IN ('staged', 'published') AND v.revision_id = ri.atom_revision_id)) "
         f"FROM review_item ri LEFT JOIN changeset cs ON cs.id = ri.changeset_id "
-        f"WHERE ri.state IN ('queued', 'claimed') AND {own} IS DISTINCT FROM %(k)s {review.PUBLIC_ONLY}",
+        f"WHERE ri.state IN ('queued', 'claimed') AND {own} IS DISTINCT FROM %(k)s AND {writer} IS DISTINCT FROM %(k)s {review.PUBLIC_ONLY}",
         {"k": KEEPER}).fetchone()
     return row[0], row[1]
 
@@ -142,11 +144,12 @@ def _others(conn, limit: int) -> list[dict]:
     if limit <= 0:
         return []
     own = authorship.origin_sql("atom", "ri.record_id")
+    writer = credits.writer_sql("ri.atom_revision_id", revision=True)
     rows = conn.execute(
         f"{review._ITEM} WHERE ri.state = 'queued' AND ri.reason <> 'semantic' "
         # свой вопрос (сомнение Каталиста) ждёт ответа владельца, а не рекомендации того же Каталиста
         "AND " + NOT_OWN_CHECK + " " + review.PUBLIC_ONLY +
-        f"AND {own} IS DISTINCT FROM %(k)s AND NOT EXISTS (SELECT 1 FROM catalyst_verdict v "
+        f"AND {own} IS DISTINCT FROM %(k)s AND {writer} IS DISTINCT FROM %(k)s AND NOT EXISTS (SELECT 1 FROM catalyst_verdict v "
         "  WHERE v.review_item_id = ri.id AND v.kind = 'recommendation' AND v.state IN ('staged', 'published') "
         "  AND v.revision_id = ri.atom_revision_id) "
         "ORDER BY ri.created_at, ri.id LIMIT %(limit)s", {"k": KEEPER, "limit": limit}).fetchall()

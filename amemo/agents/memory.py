@@ -14,6 +14,7 @@ from __future__ import annotations
 import uuid
 
 from .. import api, authorship, lang, private
+from ..catalyst import credits
 from . import note_rules
 
 SEARCHED = 4             # notes found by the question or batch
@@ -42,7 +43,7 @@ def _item(ref, revision, payload) -> dict | None:
 def _recent(conn, limit: int) -> list[dict]:
     conditions = ["a.status = ANY(%(statuses)s)", "coalesce(c.payload->'scope'->>'visibility','') <> 'private'"]
     params: dict = {"statuses": list(ACTIVE), "limit": limit}
-    authorship.scope_condition("atom", "a.id", "keeper", None, conditions, params)
+    authorship.scope_condition(conn, "atom", "a.id", "memory", None, conditions, params)
     rows = conn.execute("SELECT c.atom_id, c.n, c.payload FROM atom_current c JOIN atom a ON a.id = c.atom_id "
                         f"WHERE {' AND '.join(conditions)} ORDER BY c.recorded_at DESC, c.atom_id LIMIT %(limit)s",
                         params).fetchall()
@@ -51,7 +52,7 @@ def _recent(conn, limit: int) -> list[dict]:
 
 def _found(conn, query: str, provider) -> list[dict]:
     hits = api.search(conn, query[:400], agent=authorship.KEEPER_AGENT, target="atom", limit=SEARCHED,
-                      provider=provider, author="keeper")["items"]
+                      provider=provider, author="memory")["items"]
     if not hits:
         return []
     ids = [uuid.UUID(h["ref"].partition(":")[2]) for h in hits]
@@ -117,6 +118,9 @@ def write(conn, store, docs, text, *, title=None, run_id=None) -> dict:
     # no document stands behind the keeper's own note: basis assumed (a model may not claim basis author)
     payload = {"kind": "note", "label": {code: label}, "summary_plain": {code: label}, "body": {code: text},
                "basis": "assumed"}
-    result = api.submit(conn, store, docs, agent=authorship.KEEPER_AGENT,
-                        proposals=[{"target": "atom", "payload": payload}], reason="Catalyst note")
+    with conn.transaction():
+        result = api.submit(conn, store, docs, agent=authorship.KEEPER_AGENT,
+                            proposals=[{"target": "atom", "payload": payload}], reason="Catalyst note")
+        if run_id is not None:
+            credits.from_run(conn, result["records"][0]["revision_id"], run_id)
     return {"ref": result["records"][0]["ref"], "revision": 1, "label": label}

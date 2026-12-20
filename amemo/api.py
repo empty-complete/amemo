@@ -39,6 +39,7 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
+from .catalyst import credits
 from . import __version__, authorship, backup, bundle, check, db, folders, forms, lang, lookup, mine, objects, \
     private, profile, recipes, records, review, tasks, usefulness, vocab
 from . import attachments, crystals, duplicates, identity, link_review, merges, migrate, news, notes_md, team, \
@@ -379,8 +380,8 @@ def thought_suggestions(conn: psycopg.Connection, text, crystal=None) -> list[di
         match += " AND a.crystal = %(crystal)s"
     if not text.strip():
         # «Недавние» — записи людей и агентов; заметки Каталиста живут отдельно (спецификация 2026-12-15, раздел 3)
-        params["keeper"] = authorship.KEEPER_AGENT
-        match += f" AND {authorship.origin_sql('atom', 'a.id')} IS DISTINCT FROM %(keeper)s"
+        memory = authorship.memory_sql(conn, "a.id", owner=None, active=False, params=params)
+        match += f" AND NOT ({memory})"
     rows = conn.execute(
         f"SELECT a.id, {title}, r.recorded_at, c.id, c.name FROM atom a JOIN atom_current r ON r.atom_id = a.id "
         f"JOIN crystal c ON c.id = a.crystal{join} "
@@ -475,9 +476,9 @@ def similar(conn: psycopg.Connection, *, agent: str, ref=None, q=None, limit=Non
 def _search_result(conn: psycopg.Connection, result: dict, owner: str | None = None) -> dict:
     items = result["items"]
     labels = _labels(conn, [item["ref"] for item in items])
-    authors = authorship.classes(conn, [item["ref"] for item in items], owner)
     places = crystals.of_records(conn, [item["ref"] for item in items])
-    about = _current_about(conn, items)
+    about, revision_ids = _search_revisions(conn, items)
+    signatures = credits.revisions(conn, revision_ids.values())
     about_labels = _labels(conn, [ref for refs in about.values() for ref in refs])
     hits = []
     for item in items:
@@ -487,7 +488,8 @@ def _search_result(conn: psycopg.Connection, result: dict, owner: str | None = N
         if "kind" in label:
             hit["kind"] = label["kind"]
         hit["about"] = [about_labels[ref] for ref in about.get(item["ref"], [])]
-        hit["author"] = authors[item["ref"]]
+        hit["credit"] = signatures[revision_ids[item["ref"]]]
+        hit["author"] = authorship.classify(hit["credit"]["writer"], owner)
         if item["ref"] in places:
             hit["crystal"] = places[item["ref"]]
         hit["score"] = item["score"]
@@ -503,16 +505,17 @@ def _search_result(conn: psycopg.Connection, result: dict, owner: str | None = N
             "retrieval_id": str(result["retrieval_id"]) if result["retrieval_id"] is not None else None}
 
 
-def _current_about(conn: psycopg.Connection, items: list[dict]) -> dict[str, list[str]]:
+def _search_revisions(conn: psycopg.Connection, items: list[dict]) -> tuple[dict, dict]:
     """about ревизий выдачи: ref → ссылки atm: по порядку тела (старые тела хранят ent: — тот же адрес)."""
     atoms = [(item["ref"].split(":", 1)[1], item["revision"]) for item in items if item["ref"].startswith("atm:")]
     if not atoms:
-        return {}
+        return {}, {}
     rows = conn.execute(
-        "SELECT r.atom_id, r.payload->'about' FROM atom_revision r "
+        "SELECT r.atom_id, r.payload->'about', r.id FROM atom_revision r "
         "JOIN unnest(%s::uuid[], %s::int[]) AS q(id, n) ON r.atom_id = q.id AND r.n = q.n",
         ([a for a, _ in atoms], [n for _, n in atoms])).fetchall()
-    return {f"atm:{atom_id}": [_atm(ref) for ref in (about or []) if isinstance(ref, str)] for atom_id, about in rows}
+    return ({f"atm:{atom}": [_atm(ref) for ref in (about or []) if isinstance(ref, str)] for atom, about, _ in rows},
+            {f"atm:{atom}": str(revision) for atom, _, revision in rows})
 
 
 HELPFUL_MAX = 100                   # ссылок в одной отметке, не больше: выдача — до 100 находок
@@ -563,7 +566,7 @@ def helpful(conn: psycopg.Connection, retrieval_id, refs, *, agent: str, activit
 
 def folder_tree(conn: psycopg.Connection, *, crystal=None, author=None, owner: str | None = None) -> dict:
     """FolderTree: реестр папок со счётчиками по вложенности; crystal — дерево одного кристалла, author — счётчики
-    по исходному автору relative to owner (amemo.authorship), keeper — заметки Каталиста отдельно."""
+    по автору текущей ревизии relative to owner (amemo.authorship), keeper — заметки Каталиста отдельно."""
     return folders.tree(conn, crystal=_crystal(conn, crystal), author=_author(author), owner=owner)
 
 
@@ -583,9 +586,9 @@ def record_list(conn: psycopg.Connection, *, folder=None, kind=None, status=None
                                nested=_bool(nested, "nested", default=True),
                                limit=_int(limit, "limit", low=1, high=lookup.LIST_LIMIT, default=50),
                                cursor=cursor or None, lang=lang.current(), author=_author(author), owner=owner,
-                               crystal=_crystal(conn, crystal))
-    authors = authorship.classes(conn, [item["ref"] for item in page["items"]], owner)
-    return {"items": [{**item, "author": authors[item["ref"]]} for item in _summaries(conn, page["items"])],
+                               crystal=_crystal(conn, crystal), with_credit=True)
+    return {"items": [{**item, "author": authorship.classify(item["credit"]["writer"], owner)}
+                      for item in _summaries(conn, page["items"])],
             "next_cursor": page["next_cursor"], "total": page["total"]}
 
 
@@ -645,6 +648,7 @@ def record(conn: psycopg.Connection, ref, *, revision=None) -> dict:
         "ref": canonical, "target": target, "revision": shown["n"], "payload": payload, "status": shown["status"],
         "review_state": shown["review_state"], "recorded_at": shown["recorded_at"], "agent": shown["agent"],
         "person": identity.of_changesets(conn, [changeset]).get(str(changeset)),
+        "credit": credits.revisions(conn, [shown["id"]])[str(shown["id"])],
         "crystal": crystals.of_records(conn, [canonical]).get(canonical),
         "folder": shown["folder"], "about": [labels[r] for r in about], "ancestors": [labels[r] for r in chain],
         "sources": _sources(conn, target, shown["id"]),
@@ -798,7 +802,10 @@ def _changes(conn: psycopg.Connection, result: dict) -> dict:
             event["ref"] = result["ref"] or event["src"]
         events.append(event)
     labels = _labels(conn, [event["ref"] for event in events if "ref" in event])
+    signatures = credits.revisions(conn, [e["id"] for e in events if e["type"] == "revision"])
     for event in events:
+        if event["type"] == "revision":
+            event["credit"] = signatures[event["id"]]
         if event.get("ref") in labels:
             event["label"] = labels[event["ref"]]["label"]
     return {"ref": result["ref"], "since": result["since"], "until": result["until"], "events": events}
@@ -918,7 +925,7 @@ def card(conn: psycopg.Connection, ref, *, ancestors=None) -> dict:
 
 
 def graph(conn: psycopg.Connection, ref=None, *, depth=None, limit=None, project=None, rels=None,
-          status=None, tag=None, kind=None, folder=None, owner: str | None = None, crystal=None) -> dict:
+          status=None, tag=None, kind=None, folder=None, owner: str | None = None, crystal=None, author=None) -> dict:
     """GraphResult. С ref — узлы recipes.around_entity до depth шагов (не больше limit, ближние раньше дальних)
     и все текущие рёбра между ними с учётом rels. Без ref — recipes.overview: обзор базы по degree, project —
     атомы проекта и связанные с ними сущности. limit="all" — полный обзор, включая изолированные узлы.
@@ -944,15 +951,17 @@ def graph(conn: psycopg.Connection, ref=None, *, depth=None, limit=None, project
     if folder not in (None, "", folders.NO_FOLDER):
         folder = folders.check(folder)
     crystal = _crystal(conn, crystal)
+    scope = _author(author)
     if ref is None or ref == "":
         # предел — в самом запросе: степень, порядок и обрезка считаются в базе
         found = recipes.overview(conn, limit=limit, project=project, statuses=statuses, rels=rels,
-                                 tags=[t for t in tags if t], kinds=kinds, folder=folder or None, crystal=crystal)
+                                 tags=[t for t in tags if t], kinds=kinds, folder=folder or None, crystal=crystal,
+                                 author=scope, owner=owner)
         start = None
     else:
         # предел — в самом обходе: граф глубины 3 не обходится целиком ради ближних узлов
         found = recipes.around_entity(conn, _ref(ref), depth=depth, rels=rels, statuses=statuses, limit=limit,
-                                      crystal=crystal)
+                                      crystal=crystal, author=scope, owner=owner)
         start = found["start"]
     nodes = found["nodes"]
     kept = {node["ref"] for node in nodes}
@@ -963,7 +972,7 @@ def graph(conn: psycopg.Connection, ref=None, *, depth=None, limit=None, project
     if limit is None and (len(kept) != found["total"] or found["truncated"]):
         raise RuntimeError("full graph overview did not return every ranked node")
     labels = _labels(conn, kept)
-    authors = authorship.classes(conn, kept, owner)
+    signatures = credits.current(conn, kept)
     places = crystals.of_records(conn, kept)
     families = vocab.families(conn)
     out_nodes = []
@@ -974,7 +983,8 @@ def graph(conn: psycopg.Connection, ref=None, *, depth=None, limit=None, project
                           "family": family, "status": node["status"],
                           **({"depth": node["depth"]} if "depth" in node else {}),
                           "pending": node["pending"], "degree": node["degree"],
-                          "author": authors[node["ref"]],
+                          "credit": signatures[node["ref"]],
+                          "author": authorship.classify(signatures[node["ref"]]["writer"], owner),
                           **({"crystal": places[node["ref"]]} if node["ref"] in places else {})})
     edges = [{"src": edge["src"], "dst": edge["dst"], "rel": edge["rel"], "confidence": edge["confidence"]}
              for edge in map_edges if edge["src"] in kept and edge["dst"] in kept]
@@ -2020,7 +2030,8 @@ def _revision(conn: psycopg.Connection, target: str, revision_id) -> dict:
         row = cur.execute(f"SELECT r.n, r.payload, r.review_state, r.recorded_at, cs.agent FROM {target}_revision r "
                           f"JOIN changeset cs ON cs.id = r.changeset_id WHERE r.id = %s", (revision_id,)).fetchone()
     return {"revision": row["n"], "payload": verbatim.overlay(conn, target, revision_id, row["payload"]), "review_state": row["review_state"],
-            "recorded_at": row["recorded_at"].isoformat(), "agent": row["agent"]}
+            "recorded_at": row["recorded_at"].isoformat(), "agent": row["agent"],
+            "credit": credits.revisions(conn, [revision_id])[str(revision_id)]}
 
 
 def _verification(conn, item_id) -> dict | None:
@@ -2763,13 +2774,18 @@ def _submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, 
         base = _int(proposal.get("base_revision"), f"{where}.base_revision", low=1)
         if base is not None and record_id is None:
             raise BadRequest(f"{where}.base_revision: only an edit (with record_id) starts from a revision")
+        restore = _int(proposal.get("restore_revision"), f"{where}.restore_revision", low=1)
+        if restore is not None and (base is None or not agent.startswith("person:")):
+            raise BadRequest(f"{where}.restore_revision: restoring requires a person and base_revision")
+        if {"credit", "writer", "role", "observed_model", "effort"} & proposal.keys():
+            raise BadRequest(f"{where}: the service assigns revision credit")
         distinct = proposal.get("distinct_from")
         if distinct is not None:
             removed = []
             distinct = _scrub(distinct, f"{where}.distinct_from", removed, strip=True, secrets=[])
             warnings += _private_removed(label, removed)
         items.append(check.Proposal(target=target, payload=payload, record_id=record_id, base_revision=base,
-                                    distinct_from=distinct))
+                                    distinct_from=distinct, restore_revision=restore))
     bodies = []
     for i, link in enumerate(links):
         removed, found = [], []

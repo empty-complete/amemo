@@ -56,7 +56,7 @@ function byScope<T extends { author: string }>(items: T[], url: URL): T[] {
   const scope = url.searchParams.get("author");
   if (scope === "mine") return items.filter((i) => i.author === "owner");
   if (scope === "agents") return items.filter((i) => i.author === "agent");
-  if (scope === "keeper") return items.filter((i) => i.author === "keeper");
+  if (scope === "keeper" || scope === "memory") return items.filter((i) => i.author === "keeper");
   if (scope === "ai") return items.filter((i) => i.author === "agent" || i.author === "keeper");
   if (scope === "library") return items.filter((i) => i.author !== "keeper");
   return items;

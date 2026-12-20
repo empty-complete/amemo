@@ -243,7 +243,7 @@ def get_graph(request: Request) -> JSONResponse:
                                       project=_q(request, "project"), rels=_many(request, "rels"),
                                       status=_many(request, "status"), tag=_many(request, "tag"),
                                       kind=_many(request, "kind"), folder=_q(request, "folder"),
-                                      owner=_owner(request), crystal=_q(request, "crystal")))
+                                      owner=_owner(request), author=_q(request, "author"), crystal=_q(request, "crystal")))
 
 
 def get_graph_roles(request: Request) -> JSONResponse:

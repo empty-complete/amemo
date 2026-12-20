@@ -773,7 +773,7 @@ export function Library() {
           <Link
             className="library__keeper"
             to="/records"
-            search={{ author: "keeper", ...(several && chosen ? { crystal: chosen } : {}) } as never}
+            search={{ author: "memory", ...(several && chosen ? { crystal: chosen } : {}) } as never}
             title={t("records.count", { count: keeper })}
           >
             <Icon name="chat" />

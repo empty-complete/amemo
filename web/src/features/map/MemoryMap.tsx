@@ -134,7 +134,13 @@ export function MemoryMap(props: MemoryMapProps) {
   const [labelMax] = useLabelMax();
   const graph = useQuery(
     props.centerRef
-      ? q.graph({ ref: props.centerRef, depth, project: props.project, crystal: props.crystal })
+      ? q.graph({
+          ref: props.centerRef,
+          depth,
+          project: props.project,
+          crystal: props.crystal,
+          author: props.author,
+        })
       : q.overview({ project: props.project, ...props.scope, crystal: props.crystal }),
   );
   const [extra, setExtra] = useState<

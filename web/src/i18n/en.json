@@ -333,6 +333,8 @@
     "authorOwner": "Mine",
     "authorAgent": "Agent",
     "authorPerson": "Another person",
+    "creditCatalyst": "Catalyst",
+    "authorResearcher": "Researcher",
     "authorUnknown": "Unknown author",
     "scopeHint": "Start with ! to search only yours",
     "partsShow_one": "Show {{count}} part",
@@ -2017,6 +2019,7 @@
     "merges_info": "A clear pair is two checked records of one kind with one name and a shared project, folder or source that nobody edited. Catalyst merges them by itself during background work; every merge can be undone on the record page. Off — every pair waits for you in Review."
   },
   "titleProposal": {
+    "edit": "Edit proposed title",
     "title": "Catalyst suggests a title",
     "use": "Use",
     "accept": "Use the title “{{title}}”",

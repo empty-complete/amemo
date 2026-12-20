@@ -6,7 +6,7 @@ import { errorText } from "../../api/errors";
 import { issueText } from "../../api/issues";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
-import { agentName, KEEPER_AGENT } from "../../ui/format";
+import { agentName, creditName, KEEPER_AGENT } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { type LangString, pickText, useText } from "../../ui/lang";
 import { AuthorMark } from "../../ui/ProviderMark";
@@ -67,19 +67,19 @@ function CandidateRow({ c }: { c: Candidate }) {
 }
 
 function Diff({ v }: { v: View }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const cur = (v.current as { payload?: Record<string, unknown> } | null)?.payload ?? {};
-  const prop = v.proposed as { payload?: Record<string, unknown>; agent?: string } | null;
+  const prop = v.proposed as {
+    payload?: Record<string, unknown>;
+    credit?: components["schemas"]["RevisionCredit"];
+  } | null;
   const changes = fieldDiff(cur, prop?.payload ?? {});
   return (
     <section className="widget" aria-label={t("review.diff")}>
       <h2>
         {t("review.diff")}
-        {prop?.agent && (
-          <span className="muted">
-            {" "}
-            · {t("review.diff_by", { who: agentName(prop.agent, i18n.language) })}
-          </span>
+        {prop?.credit && (
+          <span className="muted"> · {t("review.diff_by", { who: creditName(prop.credit, t) })}</span>
         )}
       </h2>
       <DiffFields changes={changes} />

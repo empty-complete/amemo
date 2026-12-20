@@ -25,7 +25,7 @@ from __future__ import annotations
 import psycopg
 
 CLASSES = ("owner", "agent", "keeper", "person", "unknown")
-SCOPES = ("all", "library", "mine", "agents", "keeper", "ai")
+SCOPES = ("all", "library", "memory", "mine", "agents", "keeper", "ai")
 # The vault keeper's identity: the author of the notes it writes itself (its memory, agents.memory). One place.
 KEEPER_AGENT = "model:keeper"
 ORIGIN_FIELDS = ("origin_base", "origin_revision_hash", "origin_agent")
@@ -97,14 +97,14 @@ def _table(table: str) -> str:
     return table
 
 
-def _legacy_import(table: str) -> str:
+def _legacy_import(table: str, *, cs="o_cs", revision="o_r1") -> str:
     """Condition «the revision-1 changeset is an import before the amem.import/1 mark» (origin_sql, point 2)."""
-    return ("o_cs.id IN (SELECT l_a.changeset_id FROM atom_revision l_a "
+    return (f"{cs}.id IN (SELECT l_a.changeset_id FROM atom_revision l_a "
             "WHERE l_a.n = 1 AND l_a.payload->'provenance' ? 'origin_base') "
-            "OR o_cs.id IN (SELECT l_q.changeset_id FROM review_item l_q WHERE l_q.reason = 'imported' "
+            f"OR {cs}.id IN (SELECT l_q.changeset_id FROM review_item l_q WHERE l_q.reason = 'imported' "
             "AND l_q.changeset_id IS NOT NULL AND l_q.details ? 'origin_base') "
-            f"OR EXISTS (SELECT 1 FROM import_history l_h WHERE l_h.record_id = o_r1.{table}_id "
-            "AND l_h.changeset_id = o_cs.id)")
+            f"OR EXISTS (SELECT 1 FROM import_history l_h WHERE l_h.record_id = {revision}.{table}_id "
+            f"AND l_h.changeset_id = {cs}.id)")
 
 
 def _revision_one(table: str, record: str) -> str:
@@ -115,7 +115,7 @@ def _revision_one(table: str, record: str) -> str:
 
 
 def classify(origin: str | None, owner: str | None) -> str:
-    """Class of an original author relative to the owner. A missing author is unknown, never guessed."""
+    """Class of a writer relative to the owner. A missing author is unknown, never guessed."""
     if not isinstance(origin, str) or not origin:
         return "unknown"
     if owner is not None and origin == owner:
@@ -138,31 +138,45 @@ def check_scope(value) -> str:
     return value
 
 
-def scope_condition(table: str, record: str, scope: str | None, owner: str | None,
+def memory_sql(conn, record: str, *, owner, active: bool, params: dict) -> str:
+    """Membership for the library and its memory node during the 01B transition."""
+    if conn.execute("SELECT to_regclass('catalyst_memory_item')").fetchone()[0] is not None:
+        if active:
+            params["memory_owner"] = owner
+            return (f"EXISTS (SELECT 1 FROM catalyst_memory_item cm WHERE cm.atom = {record} "
+                    "AND cm.owner = %(memory_owner)s AND NOT cm.forgotten)")
+        return f"EXISTS (SELECT 1 FROM catalyst_memory_item cm WHERE cm.atom = {record})"
+    params["memory_keeper"] = KEEPER_AGENT
+    return f"{origin_sql('atom', record)} IS NOT DISTINCT FROM %(memory_keeper)s"
+
+
+def scope_condition(conn, table: str, record: str, scope: str | None, owner: str | None,
                     conditions: list[str], params: dict) -> None:
     """Add the scope condition for the record expression record of table; all and None add nothing."""
     scope = check_scope(scope)
     if scope == "all":
         return
-    origin = origin_sql(table, record)
+    from .catalyst import credits
+    if scope in ("library", "memory"):
+        membership = memory_sql(conn, record, owner=owner, active=scope == "memory", params=params)
+        conditions.append(membership if scope == "memory" else f"NOT ({membership})")
+        return
+    writer = credits.writer_sql(record)
     if scope == "mine":
         if not owner:
             conditions.append("false")
             return
         params["author_owner"] = owner
-        conditions.append(f"{origin} = %(author_owner)s")
+        conditions.append(f"{writer} = %(author_owner)s")
     elif scope == "keeper":
         params["author_keeper"] = KEEPER_AGENT
-        conditions.append(f"{origin} = %(author_keeper)s")
-    elif scope == "library":
-        params["author_keeper"] = KEEPER_AGENT
-        conditions.append(f"{origin} IS DISTINCT FROM %(author_keeper)s")
+        conditions.append(f"{writer} = %(author_keeper)s")
     elif scope == "agents":
         params["author_model"], params["author_keeper"] = "model:%", KEEPER_AGENT
-        conditions.append(f"coalesce({origin} LIKE %(author_model)s AND {origin} <> %(author_keeper)s, false)")
+        conditions.append(f"coalesce({writer} LIKE %(author_model)s AND {writer} <> %(author_keeper)s, false)")
     else:
         params["author_model"] = "model:%"
-        conditions.append(f"{origin} LIKE %(author_model)s")
+        conditions.append(f"{writer} LIKE %(author_model)s")
 
 
 def origins(conn: psycopg.Connection, refs) -> dict[str, str | None]:
@@ -202,5 +216,6 @@ def _wanted(refs) -> dict[str, list[str]]:
 def classes(conn: psycopg.Connection, refs, owner: str | None) -> dict[str, str]:
     """Author classes of records by reference; a missing record — unknown."""
     refs = list(refs)
-    found = origins(conn, refs)
-    return {ref: classify(found.get(ref), owner) for ref in refs}
+    from .catalyst import credits
+    found = credits.current(conn, refs)
+    return {ref: classify(found.get(ref, {}).get("writer"), owner) for ref in refs}

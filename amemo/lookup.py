@@ -28,6 +28,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from . import authorship, folders, lang as lang_, search
+from .catalyst import credits
 from .objects import object_uuid
 from .records import PREFIX, RecordError, RecordNotFound, Target, as_target, as_uuid, parse_ref, resolve
 
@@ -299,10 +300,10 @@ def list_records(conn: psycopg.Connection, *, folder: str | None = None, kinds: 
                  statuses: Iterable[str] | None = None, tag: str | Iterable[str] | None = None,
                  about: str | None = None, nested: bool = True, target: Target | None = None,
                  limit: int = 50, cursor: str | None = None, lang: str | None = None, author: str | None = None,
-                 owner: str | None = None, crystal: uuid.UUID | None = None) -> dict:
+                 owner: str | None = None, crystal: uuid.UUID | None = None, with_credit: bool = False) -> dict:
     """Сводки записей для списка (панель папок, «Все записи»): новые сверху, страницами по курсору.
 
-    author — all / mine / agents / keeper / ai relative to owner (amemo.authorship): original author of the record, in the query
+    author — all / mine / agents / keeper / ai relative to owner (amemo.authorship): writer of the current text, in the query
     itself, so the page and total count only the records of that scope. crystal — id кристалла (amemo.crystals):
     только его записи, тоже в самом запросе; None — все кристаллы.
 
@@ -374,7 +375,7 @@ def list_records(conn: psycopg.Connection, *, folder: str | None = None, kinds: 
         params |= {"about": about_id, "object": source_id}
         revision_where = {"atom": _revision_filters("atom", tag, about_id, source_id)}
         for t, where in revision_where.items():
-            authorship.scope_condition(t, f"r.{t}_id", author, owner, where, params)
+            authorship.scope_condition(conn, t, f"r.{t}_id", author, owner, where, params)
         targets = ["atom"]
         pages = [_list_page(t, [*_record_filters(t, path, kinds, statuses, nested, objects_only, crystal is not None),
                                 *revision_where[t]], after, lang) for t in targets]
@@ -386,9 +387,14 @@ def list_records(conn: psycopg.Connection, *, folder: str | None = None, kinds: 
                                prepare=False).fetchall()
         total = conn.execute(_list_total(targets, path, kinds, statuses, revision_where, nested, objects_only,
                                          crystal is not None), params, prepare=False).fetchone()[0]
+        page = rows[:limit]
+        items = [_summary(r) for r in page]
+        if with_credit:
+            signatures = credits.current(conn, [item["ref"] for item in items])
+            for item in items:
+                item["credit"] = signatures[item["ref"]]
     more = len(rows) > limit
-    page = rows[:limit]
-    return {"items": [_summary(r) for r in page],
+    return {"items": items,
             "next_cursor": _cursor(page[-1]["recorded_at"], page[-1]["id"]) if more else None, "total": total}
 
 

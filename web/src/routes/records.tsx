@@ -17,7 +17,7 @@ export const Route = createFileRoute("/records")({
     about: z.string().optional(),
     crystal: crystalParam,
     /** Whose records, from the library tree: library, mine, agents or keeper (Catalyst's own notes). */
-    author: z.enum(["library", "mine", "agents", "keeper"]).optional().catch(undefined),
+    author: z.enum(["library", "mine", "agents", "keeper", "memory"]).optional().catch(undefined),
   }),
   component: Records,
 });
@@ -33,7 +33,7 @@ function Records() {
       ? t("folders.unfiled")
       : folder
         ? (folder.split("/").pop() ?? folder)
-        : s.author === "keeper"
+        : s.author === "memory"
           ? t("library.catalyst")
           : t("folders.all");
   const target = s.kind?.length ? s.target : undefined;

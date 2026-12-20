@@ -7,6 +7,7 @@ import pytest
 from psycopg.types.json import Jsonb
 
 from amemo import api, authorship, bundle, db, ids, records
+from amemo.catalyst import credits
 from amemo.records import Item
 
 OWNER, OTHER, MODEL = "person:ann", "person:bob", "model:writer"
@@ -48,6 +49,78 @@ def migrated(conn, text):
 
 def refs(result):
     return [item["ref"] for item in result["items"]]
+
+
+def test_upgrade_reads_the_current_and_opened_revision_independently(pg, migrations_before):
+    with migrations_before("0047_catalyst_credit.sql"):
+        db.prepare(pg)
+        ref = write(pg, "Owner text", OWNER)
+        edit(pg, ref, "Agent text", MODEL)
+        unknown = migrated(pg, "Migrated text")
+    db.prepare(pg)
+    assert credits.current_writer(pg, ref) == MODEL
+    assert authorship.origins(pg, [ref]) == {ref: OWNER}
+    assert api.record(pg, ref, revision=1)["credit"]["writer"] == OWNER
+    assert api.record(pg, ref)["credit"]["observed_model"] is None
+    assert credits.current_writer(pg, unknown) is None
+
+
+def test_pending_and_declined_edits_do_not_change_scopes_or_memory(kb):
+    from amemo.agents import memory
+    ref = write(kb, "Original bracket", OWNER)
+    atom = uuid.UUID(ref[4:])
+    keeper = authorship.KEEPER_AGENT
+    for accept in (False, True):
+        pending = records.commit(kb, [Item("atom", note(f"Revised bracket {accept}").payload,
+                                           atom, review_state="pending", checkpoint=True)], agent=keeper).revisions[0]
+        assert api.record(kb, ref, revision=pending.n)["credit"]["writer"] == keeper
+        assert credits.current_writer(kb, ref) == OWNER
+        assert refs(api.record_list(kb, author="mine", owner=OWNER, limit=1)) == [ref]
+        records.decide(kb, "atom", pending.revision_id, accept, agent=OWNER)
+        assert credits.current_writer(kb, ref) == (keeper if accept else OWNER)
+    assert api.graph(kb, author="keeper", limit=1)["nodes"][0]["ref"] == ref
+    assert not api.graph(kb, author="mine", owner=OWNER, limit=1)["nodes"]
+    assert refs(api.search(kb, "bracket", agent=OWNER, author="keeper", limit=1)) == [ref]
+    assert not memory.recall(kb, "bracket")
+    assert refs(api.record_list(kb, author="library")) == [ref]
+    assert not refs(api.record_list(kb, author="memory"))
+    events = api.history(kb, ref)["events"]
+    assert [e["credit"]["writer"] for e in events if e["type"] == "revision"] == [OWNER, keeper, keeper]
+    assert all(e["agent"] == OWNER for e in events if e["type"] == "review")
+
+
+def test_only_observed_run_metadata_reaches_the_credit(kb, store):
+    from amemo.agents import memory
+    from amemo.maintenance import attest, runs
+    run = runs.start(kb, role="linker", client="codex", requested="astra-6.3",
+                     interval_end=datetime.now(timezone.utc), effort="xhigh")
+    ref = memory.write(kb, store, None, "I prefer short titles.", run_id=run)["ref"]
+    before = api.record(kb, ref)["credit"]
+    assert before["role"] == "catalyst" and before["effort"] == "xhigh" and before["observed_model"] is None
+    for source in ("claimed", "observed"):
+        runs.record_evidence(kb, run, attest.ModelEvidence("codex", "astra-6.3", "astra-6.3",
+                                                          source, "a" * 64))
+        credit = api.record(kb, ref)["credit"]
+        assert credit["observed_model"] == ("astra-6.3" if source == "observed" else None)
+        assert not {"client", "provider", "run_id", "requested_model"} & credit.keys()
+
+
+def test_submit_cannot_choose_writer_or_restore_modified_words(kb, store, docs):
+    first = records.commit(kb, [_shared("Original version")], agent=MODEL).revisions[0]
+    ref = f"atm:{first.record_id}"
+    original = api.record(kb, ref)["payload"]
+    records.commit(kb, [_shared("Second version", first.record_id)], agent=OWNER)
+    proposal = {"target": "atom", "record_id": ref[4:], "base_revision": 2, "payload": original}
+    with pytest.raises(api.BadRequest, match="credit"):
+        api.submit(kb, store, docs, agent=OWNER, proposals=[{**proposal, "credit": {"writer": MODEL}}])
+    with pytest.raises(api.CheckRejected, match="exact copy"):
+        api.submit(kb, store, docs, agent=OWNER, proposals=[
+            {**proposal, "restore_revision": 1, "payload": {**original, "body": {"ru": "Changed words."}}}])
+    assert credits.current_writer(kb, ref) == OWNER
+    api.submit(kb, store, docs, agent=OWNER, proposals=[{**proposal, "restore_revision": 1}])
+    restored = api.record(kb, ref)
+    assert restored["agent"] == OWNER and restored["credit"]["writer"] == MODEL
+    assert restored["credit"]["restored_from"] == str(first.revision_id)
 
 
 # --- classes ---
@@ -184,7 +257,22 @@ def test_bundle_round_trip_keeps_the_original_author(pg, pg2, store, store2, tmp
     _export(pg, store, tmp_path / "b")
     bundle.import_(pg2, store2, tmp_path / "b", agent=OTHER)
     assert authorship.origins(pg2, [mine]) == {mine: OWNER}
-    assert api.search(pg2, "Своя мысль", agent=OWNER, author="mine", owner=OWNER)["items"][0]["ref"] == mine
+    assert credits.current_writer(pg2, mine) == MODEL
+    hit, = api.search(pg2, "Своя мысль", agent=OWNER, author="agents", owner=OWNER)["items"]
+    assert hit["ref"] == mine and hit["credit"]["writer"] == MODEL
+    assert not api.search(pg2, "Своя мысль", agent=OWNER, author="mine", owner=OWNER)["items"]
+
+
+def test_unconfirmed_import_does_not_assign_the_foreign_edits_writer(pg, pg2, store, store2, tmp_path):
+    db.prepare(pg)
+    db.prepare(pg2)
+    rid = records.commit(pg, [_shared("First version")], agent=OWNER).revisions[0].record_id
+    records.commit(pg, [_shared("Foreign edit", rid)], agent=MODEL)
+    _export(pg, store, tmp_path / "b")
+    bundle.import_(pg2, store2, tmp_path / "b", agent=OTHER, trust="review")
+    ref = f"atm:{rid}"
+    assert authorship.origins(pg2, [ref]) == {ref: OWNER}
+    assert api.record(pg2, ref)["credit"]["writer"] is None
 
 
 def test_old_bundle_without_author_does_not_credit_the_last_editor(pg, pg2, store, store2, tmp_path):
@@ -197,6 +285,7 @@ def test_old_bundle_without_author_does_not_credit_the_last_editor(pg, pg2, stor
     path = tmp_path / "b" / "atoms.jsonl"
     rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
     for row in rows:
+        row["revision"].pop("credit")
         row.pop("author", None)                       # a bundle written before the author field existed
     path.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8")
     manifest = json.loads((tmp_path / "b" / "manifest.json").read_text(encoding="utf-8"))
@@ -204,6 +293,8 @@ def test_old_bundle_without_author_does_not_credit_the_last_editor(pg, pg2, stor
     (tmp_path / "b" / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
     bundle.import_(pg2, store2, tmp_path / "b", agent=OTHER)
     assert authorship.origins(pg2, [f"atm:{rid}"]) == {f"atm:{rid}": None}
+    assert credits.current_writer(pg2, f"atm:{rid}") is None
+    assert pg2.execute("SELECT writer FROM catalyst_credit").fetchone() == (None,)
 
 
 # --- HTTP ---

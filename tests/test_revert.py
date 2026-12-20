@@ -66,9 +66,12 @@ def test_revert_of_an_edit_brings_back_the_previous_body_and_status(kb):
     edited = commit(kb, [Item("atom", edit("Кронштейн К-1 держит 60 кг", first.refs["@part"]), ref.split(":", 1)[1],
                                status="needs_review")], agent=MODEL)
     assert status(kb, ref) == "needs_review"
-    done = records.revert(kb, edited.changeset_id, agent=PERSON)
+    done = records.revert(kb, edited.changeset_id, agent="person:restorer")
     assert done["restored"] == [ref] and done["retired"] == []
     now = lookup.get(kb, "atom", ref)
+    view = api.record(kb, ref)
+    assert view["credit"]["writer"] == PERSON and view["agent"] == "person:restorer"
+    assert view["credit"]["restored_from"] == str(first.revisions[1].revision_id)
     assert now["content_hash"] == before and now["revision"] == 3     # история не стёрта: возврат — новая ревизия
     assert status(kb, ref) == "verified"
 

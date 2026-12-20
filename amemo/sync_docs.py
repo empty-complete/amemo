@@ -17,6 +17,8 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass
 
+from .catalyst import credits
+
 import psycopg
 
 FORMAT = "amem.sync/1"
@@ -295,7 +297,8 @@ def _revision_rows(conn, ids: list) -> list[dict]:
             "id": str(s[1]), "position": s[2], "object_id": str(s[3]), "object_version": s[4], "selectors": s[5],
             "quote": s[6], "edition_id": _s(s[7]), "role": s[8], "verdict": s[9], "page": s[10], "anchor": s[11],
             "checked_at": _iso(s[12])})
-    return [{"type": "revision", "id": r[0], "record": r[1], "n": r[2], "schema_version": r[3], "payload": r[4],
+    signatures = credits.revisions(conn, [r[0] for r in rows])
+    return [{"type": "revision", "credit": signatures[str(r[0])], "id": r[0], "record": r[1], "n": r[2], "schema_version": r[3], "payload": r[4],
              "content_hash": r[5], "changeset": r[6], "valid_from": _iso(r[7]), "valid_to": _iso(r[8]),
              "recorded_at": _iso(r[9]), "review_state": r[10], "reviewed_by": r[11], "reviewed_at": _iso(r[12]),
              "verbatim": r[13], "sources": sources.get(r[0], [])} for r in rows]
@@ -719,6 +722,9 @@ def push(conn: psycopg.Connection, store, docs, state_dir, body, *, agent: str, 
                                               provider=provider, on_semantic_error="skip", crystal=crystal)
                         if result.state == "rejected":
                             raise _Undo(result.report)
+                        for record in unit["records"]:
+                            if record["base"] is None and record["n"] > 1:
+                                credits.save(conn, record["revision"], {"writer": None})
                     else:
                         _links_only(conn, links, agent=agent, reason=unit["reason"], crystal=crystal)
             except _Undo as undo:

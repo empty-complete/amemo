@@ -295,7 +295,7 @@ def tree(conn: psycopg.Connection, *, crystal: uuid.UUID | None = None, author: 
 
     crystal — дерево одного кристалла (amemo.crystals): папки с его записями; папки, где нет записей ни одного
     кристалла, — у основного. author — all / library / mine / agents / keeper / ai (amemo.authorship): счётчики
-    по исходному автору; набор папок от автора не зависит. keeper считается в том же кристалле при любом author."""
+    по автору текущей ревизии; набор папок от автора не зависит. keeper считается в том же кристалле при любом author."""
     from . import authorship                                      # authorship читает записи; folders — ниже по слою
 
     scope = authorship.check_scope(author)
@@ -304,9 +304,8 @@ def tree(conn: psycopg.Connection, *, crystal: uuid.UUID | None = None, author: 
         where.append("a.crystal = %(crystal)s")
         params["crystal"] = crystal
     counted = list(where)
-    authorship.scope_condition("atom", "a.id", scope, owner, counted, params)
-    params["keeper"] = authorship.KEEPER_AGENT
-    keeper = f"{authorship.origin_sql('atom', 'a.id')} = %(keeper)s"
+    authorship.scope_condition(conn, "atom", "a.id", scope, owner, counted, params)
+    keeper = authorship.memory_sql(conn, "a.id", owner=owner, active=True, params=params)
     on = " AND ".join(where) or "true"
     # одним запросом — один снимок: реестр и счётчики не расходятся. Строка: путь, число записей под фильтром
     # автора, есть ли там записи этого кристалла вообще, есть ли записи любого кристалла

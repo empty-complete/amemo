@@ -33,6 +33,7 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from . import canon, records
+from .catalyst import credits
 from .ids import uuid7
 
 log = logging.getLogger("amemo.sync")
@@ -377,6 +378,11 @@ def _check_doc(d: dict, remote: Remote, inside: set, objects_: set) -> None:
         for s in d.get("folder_log") or []:
             _uuid(s.get("id"), "folder_log.id")
     elif t == "revision":
+        if "credit" in d:
+            try:
+                credits.validate(d["credit"])
+            except ValueError as exc:
+                raise SyncError(str(exc)) from exc
         _uuid(d.get("id"), "revision.id")
         mine(d.get("record"), "revision.record")
         _uuid(d.get("changeset"), "revision.changeset")
@@ -466,8 +472,12 @@ class _Apply:
             return self.agents[server_agent]
         if not isinstance(server_agent, str):
             raise SyncError("agent: a name is required")
+        local = self._local_agent(server_agent, self.uids.get(server_agent))
+        self.agents[server_agent] = local
+        return local
+
+    def _local_agent(self, server_agent, uid):
         local = server_agent
-        uid = self.uids.get(server_agent)
         if server_agent.startswith("person:"):
             own = self.conn.execute("SELECT agent FROM person WHERE uid = %s", (uid,)).fetchone() if uid else None
             taken = self.conn.execute("SELECT uid FROM person WHERE agent = %s", (server_agent,)).fetchone()
@@ -483,7 +493,6 @@ class _Apply:
                 self.conn.execute("INSERT INTO agent (id) VALUES (%s) ON CONFLICT (id) DO NOTHING", (local,))
         except psycopg.errors.CheckViolation:
             raise SyncError(f"agent {server_agent!r}: not a name") from None
-        self.agents[server_agent] = local
         return local
 
     def person(self, d: dict) -> None:
@@ -577,6 +586,17 @@ class _Apply:
                           "ELSE greatest(sync_known.seq, EXCLUDED.seq) END",
                           (ref, self.remote.id, kind, self.seq, self.page_next if self.page_next is not None else 0))
 
+    def _credit(self, d):
+        credit = d.get("credit")
+        if credit is None:
+            return
+        writer = credit["writer"]
+        if writer and writer.startswith("person:"):
+            person = credit.get("person")
+            uid = _uuid(person["uid"], "credit.person.uid") if person else None
+            writer = self._local_agent(writer, uid)
+        credits.save(self.conn, d["id"], {**credit, "writer": writer})
+
     def revision(self, d: dict) -> None:
         have = self.conn.execute("SELECT atom_id, n, content_hash, review_state FROM atom_revision WHERE id = %s",
                                  (d["id"],)).fetchone()
@@ -589,6 +609,7 @@ class _Apply:
                                   "WHERE id = %s", (d["review_state"], self.agent(d["reviewed_by"]),
                                                     d["reviewed_at"], d["id"]))
                 self.project(record_id)
+            self._credit(d)
             self.known(d["id"], "revision")
             return
         clash = self.conn.execute("SELECT id FROM atom_revision WHERE atom_id = %s AND n = %s",
@@ -603,6 +624,7 @@ class _Apply:
             (d["id"], record_id, d["n"], d["schema_version"], Jsonb(body), d["content_hash"], d["changeset"],
              d.get("valid_from"), d.get("valid_to"), d["recorded_at"], d["review_state"],
              self.agent(d.get("reviewed_by")), d.get("reviewed_at")))
+        self._credit(d)
         if d.get("verbatim"):
             self.conn.execute("INSERT INTO revision_verbatim (revision_id, target, strings) VALUES (%s, 'atom', %s)",
                               (d["id"], Jsonb(d["verbatim"])))

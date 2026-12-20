@@ -1,6 +1,6 @@
 import type { TFunction } from "i18next";
 import type { components } from "../../api/schema";
-import { agentName } from "../../ui/format";
+import { agentName, creditName } from "../../ui/format";
 
 export type ChangeEvent = components["schemas"]["ChangeEvent"];
 
@@ -15,6 +15,11 @@ export function eventText(e: ChangeEvent, t: TFunction, lang = "ru", me?: string
   const rel = e.rel ? t(`record.rel.${e.rel}`, { defaultValue: e.rel }) : "";
   switch (e.type) {
     case "revision":
+      if (e.credit)
+        return t(e.revision === 1 ? "changes.ev.they.first" : "changes.ev.they.revision", {
+          who: creditName(e.credit, t),
+          n: e.revision,
+        });
       return e.revision === 1
         ? t(`changes.ev.${as}.first`, { who })
         : t(`changes.ev.${as}.revision`, { who, n: e.revision });

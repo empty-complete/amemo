@@ -300,6 +300,20 @@ def test_a_record_moved_into_the_team_crystal_arrives_with_its_revisions(two):
     assert label_on(b.conn, made.record_id) == "Перенесённая"
 
 
+def test_replica_gets_server_credit_and_push_cannot_override_it(two):
+    from amemo.catalyst import credits
+    b, server = two["b"], two["server"]
+    record = _record(doc("Forged credit"))
+    assert _push(two, _unit({**record, "credit": {"writer": "person:anna"}})).status_code == 400
+    rev = records.commit(server, [records.Item("atom", doc("Published version"))],
+                         agent="model:keeper").revisions[0]
+    with server.transaction():
+        credits.save(server, rev.revision_id, {"writer": "model:keeper", "role": "catalyst",
+                                              "observed_model": "astra-6.3", "effort": "xhigh"})
+    b.exchange()
+    assert credits.revisions(b.conn, [rev.revision_id]) == credits.revisions(server, [rev.revision_id])
+
+
 def test_team_init_on_a_base_with_records_logs_them(pg2):
     db.prepare(pg2)
     earlier = records.commit(pg2, [records.Item("atom", doc("Была до сервера"))], agent="person:anna").revisions[0]

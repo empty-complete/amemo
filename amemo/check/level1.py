@@ -92,6 +92,7 @@ class Prepared:
     status: str | None             # статус существующей записи при чтении (не под блокировкой)
     rules: Rules | None
     ok: bool                       # тело разобралось — дальше идти можно
+    restore_revision: int | None = None
     base_revision: int | None = None   # правка начата от этой ревизии (check.Proposal.base_revision)
     # «это другая вещь» (check.Proposal.distinct_from): [{ref, reason}] — уровень 4 не считает эти записи дубликатами,
     # запись пачки сохраняет пары в distinct_pair (спецификация дубликатов)
@@ -216,6 +217,7 @@ class _Level1:
         item.code = code if isinstance(code, str) else None
         if proposal.record_id is not None:
             self.existing(i, item, proposal.record_id)
+            item.restore_revision = getattr(proposal, "restore_revision", None)
             item.base_revision = getattr(proposal, "base_revision", None)
         self.distinct(item, getattr(proposal, "distinct_from", None))
         item.ok = self.parse(MODELS[target], payload, label)

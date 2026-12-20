@@ -13,12 +13,12 @@ export interface RecordFilter {
   about?: string;
   /** Only records of this crystal (GET /crystals); absent — every crystal. */
   crystal?: string;
-  /** Whose records by original author; library — all but Catalyst's own notes (the library tree). */
+  /** Whose records by current writer; library — all but Catalyst's own notes (the library tree). */
   author?: TreeAuthor;
 }
 
 /** The author filter of the library tree and its lists (AuthorScope of the API). */
-export type TreeAuthor = Scope | "library";
+export type TreeAuthor = Scope | "library" | "memory";
 
 /** Параметры /records для папки и фильтра; пустые не передаются. */
 export function recordQuery(folder: string | null, f: RecordFilter) {
@@ -375,6 +375,7 @@ export const q = {
     depth?: number;
     project?: string;
     limit?: number | "all";
+    author?: Scope;
     tag?: string[];
     kind?: string;
     folder?: string;
@@ -389,6 +390,7 @@ export const q = {
               query: {
                 ref: p.ref,
                 depth: p.depth,
+                author: p.author,
                 project: p.project,
                 limit: p.limit,
                 ...(p.tag?.length ? { tag: p.tag } : {}),

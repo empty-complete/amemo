@@ -20,7 +20,8 @@ from datetime import datetime, timedelta, timezone
 import psycopg
 from psycopg.types.json import Jsonb
 
-from . import authorship, records
+from . import authorship, records, verbatim
+from .catalyst import credits
 from .ids import uuid7
 from .records import as_target
 
@@ -264,6 +265,8 @@ def claim(conn: psycopg.Connection, *, agent: str, reasons: Sequence[str] | None
                 # модель не проверяет и запись, которую написала сама (исходный автор — ревизия 1), даже правленную
                 f"AND NOT (%(model)s AND {authorship.origin_sql('atom', 'ri.record_id')} "
                 "IS NOT DISTINCT FROM %(agent)s) "
+                f"AND NOT (%(model)s AND {credits.writer_sql('ri.atom_revision_id', revision=True)} "
+                "IS NOT DISTINCT FROM %(agent)s) "
                 "AND NOT ri.id = ANY(%(taken)s) "
                 # проход Каталиста не берёт записи, закрытые владельцем от моделей: их решает человек
                 + (PUBLIC_ONLY if public_only else "") +
@@ -393,7 +396,9 @@ def _check(conn, item: dict, agent: str, method: str, now: datetime) -> None:
         raise ReviewError(f"item {item['id']}: the model is the author of the batch and does not confirm its own text",
                           code="forbidden")
     if method == "llm_judge" and conn.execute(
-            f"SELECT {authorship.origin_sql(item['target'], '%s')}", (item["record_id"],)).fetchone()[0] == agent:
+            f"SELECT %(agent)s IS NOT DISTINCT FROM {authorship.origin_sql(item['target'], '%(record)s')} "
+            f"OR %(agent)s IS NOT DISTINCT FROM {credits.writer_sql('%(revision)s', revision=True)}",
+            {"agent": agent, "record": item["record_id"], "revision": item["revision_id"]}).fetchone()[0]:
         raise ReviewError(f"item {item['id']}: the model is the author of the record and does not verify its own text",
                           code="forbidden")
 
@@ -486,9 +491,10 @@ def _take_divergent(conn, t: str, record_id: uuid.UUID, revision_id: uuid.UUID, 
     current = conn.execute(f"SELECT n FROM {t}_current WHERE {t}_id = %s", (record_id,)).fetchone()
     added: list[dict] = []
     if current is not None and n[0] < current[0]:
+        exact = verbatim.overlay(conn, t, revision_id, n[1])
         seen = (item.get("details") or {}).get("current_revision")
         if seen is not None and seen != current[0]:
-            made = records.commit(conn, [records.Item(t, n[1], record_id, review_state="pending", checkpoint=True)],
+            made = records.commit(conn, [records.Item(t, exact, record_id, review_state="pending", checkpoint=True)],
                                   agent=agent, reason=f"divergence: the edit of revision {n[0]} is taken again after "
                                                       f"revision {current[0]}")
             rev = made.revisions[0]
@@ -497,8 +503,9 @@ def _take_divergent(conn, t: str, record_id: uuid.UUID, revision_id: uuid.UUID, 
             if again is not None:
                 added.append(again)
         else:
-            records.commit(conn, [records.Item(t, n[1], record_id, checkpoint=True)], agent=agent,
+            made = records.commit(conn, [records.Item(t, exact, record_id, checkpoint=True)], agent=agent,
                            reason=f"divergence: the edit of revision {n[0]} is taken")
+        credits.copy(conn, made.revisions[0].revision_id, revision_id)
     records.decide(conn, t, revision_id, True, agent=agent)
     return added
 

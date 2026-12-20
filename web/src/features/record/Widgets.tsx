@@ -7,7 +7,7 @@ import { errorText } from "../../api/errors";
 import { contentUrl, q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { FileLink } from "../../ui/FileLink";
-import { formatDate, formatTime } from "../../ui/format";
+import { creditName, formatDate, formatTime } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { KindChip } from "../../ui/KindChip";
 import { type LangString, pickText } from "../../ui/lang";
@@ -20,6 +20,7 @@ import { DiffFields } from "../review/DiffFields";
 import { fieldDiff } from "../review/diff";
 import { fileType, placeText, VerdictText } from "../source/SourcePanel";
 import { useSubmit } from "../write/useSubmit";
+import { type AtomPayload, recordToDocument } from "./doc";
 
 type Source = components["schemas"]["SourceView"];
 type Link_ = components["schemas"]["LinkView"];
@@ -163,7 +164,7 @@ function Lazy({ title, children }: { title: string; children: (open: boolean) =>
 type View = components["schemas"]["RecordView"];
 
 function RevisionDiff({ view, n, revisions }: { view: View; n: number; revisions: number[] }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [to, setTo] = useState(view.revision);
   const old = useQuery(q.recordAt(view.ref, n));
   const other = useQuery({ ...q.recordAt(view.ref, to), enabled: to !== view.revision });
@@ -174,6 +175,21 @@ function RevisionDiff({ view, n, revisions }: { view: View; n: number; revisions
       : [];
   return (
     <div className="hist__compare">
+      {old.data && (
+        <details>
+          <summary>
+            {t("record.version_number", { n })} · {creditName(old.data.credit, t)}
+          </summary>
+          <pre>
+            {recordToDocument(
+              old.data.payload as AtomPayload,
+              old.data.about,
+              old.data.sources as never,
+              i18n.language,
+            )}
+          </pre>
+        </details>
+      )}
       <label>
         {t("record.version_from", { n })}{" "}
         <select className="fld" value={to} onChange={(e) => setTo(Number(e.target.value))}>
@@ -225,6 +241,7 @@ export function HistoryList({ recordRef, view }: { recordRef: string; view?: Vie
               payload: old.payload as never,
               record_id: view.ref.replace(/^(atm|ent):/, ""),
               base_revision: view.revision,
+              restore_revision: n,
             },
           ],
           reason: t("record.restored", { n }),
@@ -264,7 +281,7 @@ export function HistoryList({ recordRef, view }: { recordRef: string; view?: Vie
       )}
       <ol className="hist">
         {h.data.events.map((e) => (
-          <li key={e.id}>
+          <li key={`${e.type}-${e.id}`}>
             <time dateTime={e.at}>
               {formatDate(e.at, i18n.language)}, {formatTime(e.at, i18n.language)}
             </time>
