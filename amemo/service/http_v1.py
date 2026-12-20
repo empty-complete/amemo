@@ -47,7 +47,6 @@ from __future__ import annotations
 import contextlib
 import functools
 import importlib.resources
-import inspect
 import json
 import os
 import time
@@ -870,12 +869,7 @@ class HeldFile(FileCopy):
     @contextlib.asynccontextmanager
     async def _open_file(self):
         self._handle.seek(0)
-        file = anyio.wrap_file(self._handle)      # закрывает __call__: диапазоны читают тот же файл
-        yield (file, os.fstat(self._handle.fileno())) if _OPEN_PAIR else file
-
-
-# starlette 1.11.1 и новее: FileResponse._open_file отдаёт (файл, stat), прежние — только файл
-_OPEN_PAIR = "tuple" in str(getattr(inspect.unwrap(FileResponse._open_file), "__annotations__", {}).get("return", ""))
+        yield anyio.wrap_file(self._handle)       # закрывает __call__: диапазоны читают тот же файл
 
 
 def _hold(path: Path, what: str):
