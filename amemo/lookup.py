@@ -549,8 +549,11 @@ def get_object(conn: psycopg.Connection, object_id: uuid.UUID | str) -> dict | N
                           f"WHERE id = %s AND {visibility.object_sql('object.id')}", (oid,)).fetchone()
         if row is None:
             return None
-        paths = [r["path"] for r in cur.execute("SELECT path FROM object_path WHERE object_id = %s ORDER BY path",
-                                                 (oid,))]
+        # Path aliases and free-form status notes are device metadata, with no revision or crystal provenance.
+        paths = []
+        if visibility.current() is None:
+            paths = [r["path"] for r in cur.execute("SELECT path FROM object_path WHERE object_id=%s ORDER BY path",
+                                                    (oid,))]
         versions = cur.execute("SELECT n, digest, size, recorded_at FROM object_version v WHERE object_id = %s "
                                f"AND {visibility.object_sql('v.object_id', 'v.n')} ORDER BY n", (oid,)).fetchall()
     out = {"id": str(row["id"]), "kind": row["kind"]}
@@ -566,16 +569,20 @@ def get_object(conn: psycopg.Connection, object_id: uuid.UUID | str) -> dict | N
 
 def object_by_path(conn: psycopg.Connection, path: str) -> str | None:
     """Путь в папке документов → ссылка obj:<UUID> или None; путь — как у objects.ingest («\\» — это «/»)."""
+    if visibility.current() is not None:
+        return None
     key = posixpath.normpath(path.strip().replace("\\", "/"))
-    row = conn.execute(f"SELECT object_id FROM object_path WHERE path = normalize(%s, NFC) AND {visibility.object_sql('object_path.object_id')}", (key,)).fetchone()
+    row = conn.execute("SELECT object_id FROM object_path WHERE path = normalize(%s, NFC)", (key,)).fetchone()
     return f"obj:{row[0]}" if row else None
 
 
 def object_status(conn: psycopg.Connection, object_id: uuid.UUID | str) -> dict | None:
     """Последняя отметка, что из объекта атомизировано: status, note, agent, changed_at; None — отметок нет."""
+    if visibility.current() is not None:
+        return None
     with conn.cursor(row_factory=dict_row) as cur:
         row = cur.execute("SELECT status, note, agent, changed_at FROM object_status WHERE object_id = %s "
-                          f"AND {visibility.object_sql('object_status.object_id')} ORDER BY changed_at DESC, id DESC LIMIT 1", (str(object_uuid(object_id)),)).fetchone()
+                          "ORDER BY changed_at DESC, id DESC LIMIT 1", (str(object_uuid(object_id)),)).fetchone()
     if row is None:
         return None
     return {"status": row["status"], **({"note": row["note"]} if row["note"] else {}), "agent": row["agent"],
@@ -690,10 +697,11 @@ def object_search(conn: psycopg.Connection, q: str | None = None, *, limit: int 
     if text is not None:
         # strpos, а не LIKE: «%» и «_» в запросе — обычные знаки
         query = lang_.unicode_lower("%(q)s")
-        where.append(f"(strpos({lang_.unicode_lower('o.original_name')}, {query}) > 0 "
-                     f"OR strpos({lang_.unicode_lower('o.url')}, {query}) > 0 "
-                     "OR EXISTS (SELECT 1 FROM object_path p WHERE p.object_id = o.id "
-                     f"AND strpos({lang_.unicode_lower('p.path')}, {query}) > 0))")
+        matches = [f"strpos({lang_.unicode_lower(column)}, {query}) > 0" for column in ("o.original_name", "o.url")]
+        if visibility.current() is None:
+            matches.append("EXISTS (SELECT 1 FROM object_path p WHERE p.object_id=o.id "
+                           f"AND strpos({lang_.unicode_lower('p.path')}, {query}) > 0)")
+        where.append("(" + " OR ".join(matches) + ")")
     if after is not None:
         where.append("o.id < %(after)s")
     media, exts = [], ""
