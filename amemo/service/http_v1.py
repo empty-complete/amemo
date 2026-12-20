@@ -863,7 +863,8 @@ class HeldFile(FileCopy):
     @contextlib.asynccontextmanager
     async def _open_file(self):
         self._handle.seek(0)
-        yield anyio.wrap_file(self._handle)       # закрывает __call__: диапазоны читают тот же файл
+        # закрывает __call__: диапазоны читают тот же файл; starlette>=1.11.1 ждёт пару (файл, stat)
+        yield anyio.wrap_file(self._handle), os.fstat(self._handle.fileno())
 
 
 def _hold(path: Path, what: str):

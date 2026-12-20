@@ -30,7 +30,7 @@ dependencies = [
   "openpyxl>=3.1",
   "packaging>=23",
   # служба HTTP (подпроект 4): синхронные обработчики в пуле потоков, соединения из пула psycopg
-  "starlette>=1.10,<2",
+  "starlette>=1.11.1,<2",
   "anyio>=4.1",                     # to_thread.run_sync(abandon_on_cancel=…): фоновые шаги обновления
   "uvicorn>=0.30",
   "psycopg-pool>=3.2,<4",
