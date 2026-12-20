@@ -9,7 +9,8 @@ CREATE TABLE catalyst_credit (
     restored_from uuid,
     run_id uuid REFERENCES maintenance_run(id) ON DELETE SET NULL
 );
-ALTER TABLE maintenance_run ADD COLUMN execution_effort text;
+ALTER TABLE maintenance_run ADD COLUMN execution_effort text,
+    ADD COLUMN writer_role text CHECK (writer_role ~ '^[a-z][a-z_-]{0,63}$');
 -- Late model evidence must also reach replicas which already received the revision.
 CREATE FUNCTION amemo_credit_sync() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN

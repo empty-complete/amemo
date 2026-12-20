@@ -93,16 +93,74 @@ def test_only_observed_run_metadata_reaches_the_credit(kb, store):
     from amemo.agents import memory
     from amemo.maintenance import attest, runs
     run = runs.start(kb, role="linker", client="codex", requested="astra-6.3",
-                     interval_end=datetime.now(timezone.utc), effort="xhigh")
+                     interval_end=datetime.now(timezone.utc), effort="xhigh", writer_role="researcher")
     ref = memory.write(kb, store, None, "I prefer short titles.", run_id=run)["ref"]
     before = api.record(kb, ref)["credit"]
-    assert before["role"] == "catalyst" and before["effort"] == "xhigh" and before["observed_model"] is None
+    assert before["role"] == "researcher" and before["effort"] == "xhigh" and before["observed_model"] is None
     for source in ("claimed", "observed"):
         runs.record_evidence(kb, run, attest.ModelEvidence("codex", "astra-6.3", "astra-6.3",
                                                           source, "a" * 64))
         credit = api.record(kb, ref)["credit"]
         assert credit["observed_model"] == ("astra-6.3" if source == "observed" else None)
         assert not {"client", "provider", "run_id", "requested_model"} & credit.keys()
+
+
+def test_relay_and_synthesis_use_the_steps_that_wrote_their_words(kb):
+    from amemo.maintenance.attest import ModelEvidence
+
+    def authored(text, role, model, effort):
+        evidence = ModelEvidence("codex", model, model, "observed", "a" * 64)
+        with kb.transaction():
+            out = records.commit(kb, [note(text)], agent=authorship.KEEPER_AGENT).revisions[0]
+            credits.from_step(kb, out.revision_id, role=role, evidence=evidence, effort=effort)
+        return out
+
+    source = authored("Исходный вывод", "researcher", "astra-6.3", "high")
+    with kb.transaction():
+        relay = records.commit(kb, [note("Исходный вывод")], agent=authorship.KEEPER_AGENT).revisions[0]
+        credits.forward(kb, relay.revision_id, source.revision_id)
+        with pytest.raises(ValueError, match="unsigned output"):
+            credits.forward(kb, relay.revision_id, source.revision_id)
+    synthesis = authored("Итог из нескольких наблюдений", "catalyst", "gpt-5.5", "medium")
+    for revision, role, model, effort in ((source, "researcher", "astra-6.3", "high"),
+                                          (relay, "researcher", "astra-6.3", "high"),
+                                          (synthesis, "catalyst", "gpt-5.5", "medium")):
+        ref = f"atm:{revision.record_id}"
+        record = api.record(kb, ref)
+        assert record["agent"] == authorship.KEEPER_AGENT
+        signature = record["credit"]
+        assert (signature["writer"], signature["role"], signature["observed_model"], signature["effort"]) == (
+            authorship.KEEPER_AGENT, role, model, effort)
+        assert next(e["credit"] for e in api.history(kb, ref)["events"] if e["type"] == "revision") == signature
+
+
+def test_forward_rejects_changed_text_missing_revision_and_preexisting_operation(kb):
+    # Distinct spellings with the same canonical hash still belong to separate authors.
+    first = records.commit(kb, [note("caf\u00e9")], agent=OWNER).revisions[0]
+    with kb.transaction():
+        changed = records.commit(kb, [note("cafe\u0301")], agent=MODEL).revisions[0]
+        with pytest.raises(ValueError, match="exact copy"):
+            credits.forward(kb, changed.revision_id, first.revision_id)
+        with pytest.raises(ValueError, match="source revision does not exist"):
+            credits.forward(kb, changed.revision_id, ids.uuid7())
+        with pytest.raises(ValueError, match="output revision does not exist"):
+            credits.forward(kb, ids.uuid7(), first.revision_id)
+    with kb.transaction(), pytest.raises(ValueError, match="current operation"):
+        credits.forward(kb, changed.revision_id, first.revision_id)
+    assert credits.current_writer(kb, f"atm:{changed.record_id}") == MODEL
+
+
+def test_execution_credit_requires_server_evidence(kb):
+    from amemo.maintenance.attest import ModelEvidence
+    with kb.transaction():
+        out = records.commit(kb, [note("Unobserved")], agent=authorship.KEEPER_AGENT).revisions[0]
+        with pytest.raises(ValueError, match="server executor"):
+            credits.from_step(kb, out.revision_id, role="researcher", effort="high",
+                              evidence={"source": "observed", "model": "astra-6.3"})
+        evidence = ModelEvidence("codex", "astra-6.3", "astra-6.3", "claimed", "a" * 64)
+        credits.from_step(kb, out.revision_id, role="researcher", evidence=evidence, effort=None)
+    signature = api.record(kb, f"atm:{out.record_id}")["credit"]
+    assert signature["role"] == "researcher" and signature["observed_model"] is None and signature["effort"] is None
 
 
 def test_submit_cannot_choose_writer_or_restore_modified_words(kb, store, docs):
@@ -298,6 +356,18 @@ def test_old_bundle_without_author_does_not_credit_the_last_editor(pg, pg2, stor
 
 
 # --- HTTP ---
+
+@pytest.mark.parametrize("at_top", [True, False])
+def test_http_client_cannot_assert_a_researcher_step(serve, pg, at_top):
+    db.prepare(pg)
+    proposal = {"target": "atom", "payload": _shared("Client text").payload}
+    forged = {"writer_role": "researcher", "evidence": {"source": "observed", "model": "astra-6.3"}}
+    body = {"proposals": [proposal]}
+    (body if at_top else proposal).update(forged)
+    response = serve().post(f"{V1}/submit", json=body)
+    assert response.status_code == 400 and "credit" in response.text
+    assert pg.execute("SELECT count(*) FROM atom_revision").fetchone()[0] == 0
+
 
 def test_http_search_and_records_take_the_scope(serve, pg):
     db.prepare(pg)

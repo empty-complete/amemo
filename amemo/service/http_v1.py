@@ -653,6 +653,8 @@ async def create_task(request: Request) -> JSONResponse:
 
 async def submit(request: Request) -> JSONResponse:
     body = await _body(request)
+    if api.CREDIT_INPUT_FIELDS.intersection(body):
+        raise problems.Problem(400, "bad_request", "the service assigns revision credit")
     state = request.app.state
     result = await _call(request, lambda conn: api.submit(
         conn, state.store, state.settings.docs, agent=request.state.agent, proposals=body.get("proposals"),

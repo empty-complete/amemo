@@ -42,6 +42,11 @@ test.each([
     { writer: "model:keeper", role: "catalyst", observed_model: "Astra 6.3", effort: "xhigh" },
     "Каталист · Astra 6.3 · xhigh",
   ],
+  [
+    { writer: "model:keeper", role: "researcher", observed_model: "Astra 6.3", effort: "high" },
+    "Исследователь · Astra 6.3 · high",
+  ],
+  [{ writer: "model:keeper" }, "Каталист"],
   [{ writer: "model:claude-code" }, "Агент"],
   [{ writer: "person:ann", person: { uid: A3.slice(4), name: "Анна" } }, "Анна"],
   [{ writer: null }, "Автор неизвестен"],

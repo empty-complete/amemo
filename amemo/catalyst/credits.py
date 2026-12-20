@@ -6,7 +6,8 @@ from uuid import UUID
 
 from psycopg.types.json import Jsonb
 
-from .. import authorship
+from .. import authorship, verbatim
+from ..maintenance.attest import ModelEvidence
 
 # A missing row is a legacy revision. An explicit row with a NULL writer is positive
 # knowledge that the writer is unknown (in particular, never fall back to an importer).
@@ -93,18 +94,65 @@ def save(conn, revision, credit, *, run_id=None):
                   credit.get("restored_from"), run_id))
 
 
+def _new_output(conn, revision):
+    row = conn.execute(
+        "SELECT r.changeset_id::text = current_setting('amemo.writing_changeset', true), c.revision "
+        "FROM atom_revision r LEFT JOIN catalyst_credit c ON c.revision = r.id WHERE r.id = %s",
+        (revision,)).fetchone()
+    if row is None:
+        raise ValueError("the output revision does not exist")
+    if not row[0] or row[1] is not None:
+        raise ValueError("only an unsigned output of the current operation can receive text credit")
+
+
+def _sign_agent(conn, revision, role, model, effort, *, run_id=None):
+    credit = {"writer": authorship.KEEPER_AGENT, "role": role, "effort": effort,
+              "observed_model": model.rsplit("/", 1)[-1] if model else None}
+    validate(credit)
+    _new_output(conn, revision)
+    save(conn, revision, credit, run_id=run_id)
+
+
+def from_step(conn, revision, *, role, evidence: ModelEvidence, effort):
+    """Sign fresh text from the server's successful authoring attempt within the write transaction.
+
+    The caller supplies its stored role, applied effort and executor evidence. For a relay without
+    a saved revision these come from the original authoring step. A synthesis uses its own step.
+    """
+    if not isinstance(evidence, ModelEvidence):
+        raise ValueError("execution evidence must come from the server executor")
+    model = evidence.model if evidence.source == "observed" and evidence.model == evidence.requested and all(
+        m == evidence.model for m in evidence.models) else None
+    _sign_agent(conn, revision, role, model, effort)
+
+
 def from_run(conn, revision, run_id):
     """Bind the service-issued run to its output, even when evidence arrives after the write."""
-    row = conn.execute("SELECT CASE WHEN model_source = 'observed' THEN observed_model END, execution_effort "
-                       "FROM maintenance_run WHERE id = %s FOR SHARE", (run_id,)).fetchone()
+    row = conn.execute("SELECT writer_role, CASE WHEN model_source = 'observed' THEN observed_model END, "
+                       "execution_effort FROM maintenance_run WHERE id = %s FOR SHARE", (run_id,)).fetchone()
     if row:
-        model, effort = row
+        role, model, effort = row
     else:
         sealed = conn.execute("SELECT model FROM link_run WHERE run_id = %s AND model_source = 'observed'",
                               (run_id,)).fetchone()
-        model, effort, run_id = sealed[0] if sealed else None, None, None
-    save(conn, revision, {"writer": authorship.KEEPER_AGENT, "role": "catalyst",
-                          "observed_model": model.rsplit("/", 1)[-1] if model else None, "effort": effort}, run_id=run_id)
+        role, model, effort, run_id = None, sealed[0] if sealed else None, None, None
+    _sign_agent(conn, revision, role, model, effort, run_id=run_id)
+
+
+def forward(conn, revision, source_revision):
+    """Credit a newly written, byte-for-byte relay after the caller has authorized reading its source."""
+    _new_output(conn, revision)
+    target, source = UUID(str(revision)), UUID(str(source_revision))
+    if target == source:
+        raise ValueError("the source and output must be separate revisions")
+    rows = dict(conn.execute("SELECT id, payload FROM atom_revision WHERE id = ANY(%s::uuid[])",
+                             ([source, target],)))
+    if source not in rows:
+        raise ValueError("the source revision does not exist")
+    exact = verbatim.load(conn, "atom", [source, target])
+    if rows[source] != rows[target] or exact.get(source, {}) != exact.get(target, {}):
+        raise ValueError("forwarding requires an exact copy of the source revision")
+    copy(conn, target, source)
 
 
 def keep_text(conn, written, source_number):

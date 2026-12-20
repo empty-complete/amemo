@@ -2734,6 +2734,10 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
     return result
 
 
+CREDIT_INPUT_FIELDS = frozenset({"credit", "writer", "role", "writer_role", "evidence", "observed_model",
+                                 "effort", "run_id", "restored_from"})
+
+
 def _submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, agent: str, proposals, links=None,
             reason=None, activity: uuid.UUID | None = None, provider=None,
             crystal: uuid.UUID | None = None) -> dict:
@@ -2777,7 +2781,7 @@ def _submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, 
         restore = _int(proposal.get("restore_revision"), f"{where}.restore_revision", low=1)
         if restore is not None and (base is None or not agent.startswith("person:")):
             raise BadRequest(f"{where}.restore_revision: restoring requires a person and base_revision")
-        if {"credit", "writer", "role", "observed_model", "effort"} & proposal.keys():
+        if CREDIT_INPUT_FIELDS.intersection(proposal):
             raise BadRequest(f"{where}: the service assigns revision credit")
         distinct = proposal.get("distinct_from")
         if distinct is not None:

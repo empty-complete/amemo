@@ -207,8 +207,10 @@ def _new_changeset(conn, *, agent, activity, reason, state, check_report, at) ->
     person = identity.for_changeset(conn, agent, activity)       # человек пакета — только здесь
     given = _PRESET.get()
     cs = _taken(conn, "changeset", given.changeset, "changeset") if given is not None else uuid7()
+    # Only the issuing transaction may bind a service step to text written by this operation.
     conn.execute("INSERT INTO changeset (id, agent, activity, reason, state, check_report, created_at, person) "
-                 "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+                 "VALUES (%s, %s, %s, %s, %s, %s, %s, %s) "
+                 "RETURNING set_config('amemo.writing_changeset', id::text, true)",
                  (cs, agent, activity, reason, state, Jsonb(check_report) if check_report is not None else None, at,
                   person))
     return cs

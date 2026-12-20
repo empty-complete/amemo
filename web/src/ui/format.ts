@@ -136,7 +136,7 @@ export function creditName(credit: components["schemas"]["RevisionCredit"] | und
   if (writer.startsWith("person:")) return credit?.person?.name || writer.slice(7);
   if (!writer.startsWith("model:")) return t("search.authorUnknown");
   const role =
-    writer === KEEPER_AGENT || credit?.role === "catalyst"
+    credit?.role === "catalyst" || (!credit?.role && writer === KEEPER_AGENT)
       ? t("search.creditCatalyst")
       : credit?.role === "researcher"
         ? t("search.authorResearcher")

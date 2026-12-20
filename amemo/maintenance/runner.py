@@ -233,7 +233,8 @@ def _seal(conn, store, run) -> None:
 def _one(conn, *, role: Role, prompt: str, interval_end, flags, spawn, executors, store, env, amemo,
          interval_start=None) -> dict:
     run = runs.start(conn, role=role.role, client=role.client, requested=role.model, interval_start=interval_start,
-                     interval_end=interval_end, flags=flags, effort=role.effort)
+                     interval_end=interval_end, flags=flags, writer_role="catalyst",
+                     effort=None if role.client == "opencode" else role.effort)
     state, reason, evidence = "failed", "runner_error", None
     try:
         if role.problem:

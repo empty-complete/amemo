@@ -156,13 +156,14 @@ def set_result(conn, result: str, reasons=(), *, started_at: datetime | None = N
 
 
 def start(conn, *, role: str, client: str, requested: str | None, interval_end, interval_start=None,
-          flags=(), effort: str | None = None) -> UUID:
+          flags=(), effort: str | None = None, writer_role: str | None = None) -> UUID:
     if role not in ROLES:
         raise ValueError(f"unknown run role: {role}")
     run = uuid7()
-    conn.execute("INSERT INTO maintenance_run (id, role, client, requested_model, interval_start, interval_end, flags, execution_effort) "
-                 "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
-                 (run, role, client, requested, interval_start, interval_end, list(flags), effort))
+    conn.execute("INSERT INTO maintenance_run (id, role, client, requested_model, interval_start, interval_end, flags, "
+                 "execution_effort, writer_role) "
+                 "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                 (run, role, client, requested, interval_start, interval_end, list(flags), effort, writer_role))
     return run
 
 
