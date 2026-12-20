@@ -99,18 +99,23 @@ def test_now_with_missing_executable_is_skipped_not_crashed(kb, menv, capsys):
     assert runs.state(kb)["checkpoint"] is None
 
 
-def test_schedule_show_install_remove_use_recorder(kb, menv, capsys, fake_os):
-    calls = fake_os
+def seed_legacy(kb, env):
+    from amemo.maintenance import activation
+    plan = schedule.plan(env, amemo=["amemo"], windows=False, vault=activation.vault_id(kb))
+    schedule.apply(plan, env, runner=schedule.run_command)
+
+
+def test_schedule_show_and_remove_use_recorder(kb, menv, capsys, fake_os):
     code, r, _ = m(menv, capsys, "schedule", "show")
     assert code == 0 and r["installed"] is False
-    code, r, _ = m(menv, capsys, "schedule", "install", "--dry-run")
-    assert r["dry_run"] and r["changed"] and calls == []
-    code, r, _ = m(menv, capsys, "schedule", "install")
-    assert code == 0 and r["changed"] and calls[-1][-1].startswith("amemo-maintain-")
-    code, r, _ = m(menv, capsys, "schedule", "install")
-    assert not r["changed"]
+    for extra in ([], ["--dry-run"]):
+        code, _, error = m(menv, capsys, "schedule", "install", *extra)
+        assert code != 0 and "app_schedule" in error and not fake_os
+    seed_legacy(kb, menv)
+    code, r, _ = m(menv, capsys, "schedule", "remove", "--dry-run")
+    assert code == 0 and r["dry_run"] and r["changed"]
     code, r, _ = m(menv, capsys, "schedule", "remove")
-    assert r["changed"] and calls[-1] == ["systemctl", "--user", "daemon-reload"]
+    assert r["changed"] and fake_os[-1] == ["systemctl", "--user", "daemon-reload"]
     assert runs.state(kb)["enabled"] is False             # schedule never flips the owner's switches
 
 
@@ -122,7 +127,7 @@ def test_help_is_english(command, capsys, tmp_path):
 
 
 def test_enabling_app_schedule_removes_old_registration(kb, menv, capsys, fake_os):
-    m(menv, capsys, "schedule", "install")
+    seed_legacy(kb, menv)
     fake_os.clear()
     code, s, _ = m(menv, capsys, "enable")
     assert code == 0 and not s["schedule"]["installed"] and s["schedule"]["error"] is None
@@ -135,7 +140,7 @@ def test_enabling_app_schedule_removes_old_registration(kb, menv, capsys, fake_o
 def test_enable_reports_registration_failure_and_retries(kb, menv, capsys, monkeypatch, fake_os):
     def broken(argv, env):
         raise schedule.ScheduleError("systemctl --user daemon-reload: exit code 1 Failed to connect to bus")
-    m(menv, capsys, "schedule", "install")
+    seed_legacy(kb, menv)
     monkeypatch.setattr(schedule, "run_command", broken)
     code, s, _ = m(menv, capsys, "enable")
     assert code == 0 and s["enabled"] and s["schedule"]["installed"] and "bus" in s["schedule"]["error"]

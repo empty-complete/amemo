@@ -25,8 +25,8 @@ def register(sub, shared) -> None:
     p = add(inner, shared, "configure", "Choose the linker and reviewer clients and exact models.", run_configure)
     p.add_argument("--linker", metavar="CLIENT:MODEL", help="for example claude-code:claude-opus-5-5, or default")
     p.add_argument("--reviewer", metavar="CLIENT:MODEL", help="for example claude-code:claude-sonnet-5-5, or default")
-    _, sched = group(inner, shared, "schedule", "Install, remove or show the OS schedule.")
-    for name, text in (("install", "Install the daily schedule (idempotent)."),
+    _, sched = group(inner, shared, "schedule", "Inspect or remove an old managed OS schedule.")
+    for name, text in (("install", "Explain how to enable in-app background passes."),
                        ("remove", "Remove the schedule amemo installed."),
                        ("show", "Show whether the schedule is installed.")):
         p = add(sched, shared, name, text, run_schedule)
@@ -193,13 +193,14 @@ def run_schedule(ctx, args) -> int:
                  lambda s: f"Schedule {s['name']}: {'installed' if s['installed'] else 'not installed'} ({s['platform']})")
         return 0
     _person(ctx, "changes the maintenance schedule")
-    command, note = amemo_command(ctx.env)
+    if args.schedule_action == "install":
+        raise CliError("Run amemo maintain enable and open the desktop app for automatic passes.",
+                       exit=USAGE, code="app_schedule")
+    command, _ = amemo_command(ctx.env)
     try:
-        report = schedule.plan(ctx.env, amemo=command, windows=windows, remove=args.schedule_action == "remove",
+        report = schedule.plan(ctx.env, amemo=command, windows=windows, remove=True,
                                dry_run=args.dry_run, vault=vault, config=_config(ctx))
-        if note and args.schedule_action == "install":
-            report.notes.append(note)
-        if args.schedule_action == "remove" and not args.dry_run:
+        if not args.dry_run:
             schedule.verify_retirement(report, ctx.env)
         schedule.apply(report, ctx.env, runner=lambda argv, env: schedule.run_command(argv, env))
     except schedule.ScheduleError as e:
