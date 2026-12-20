@@ -20,6 +20,8 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
+from .. import api, settings, visibility
+from ..catalyst import scope
 from . import attest, runs, scan
 from .executors import OBSERVABLE as DEFAULT_OBSERVABLE, SUPPORTED, skill_prompt
 
@@ -69,6 +71,7 @@ REASONS = {
     "client_error": "The agent client reported an error.",
     "scan_incomplete": "The linker did not read every changed note; the interval will be read again next time.",
     "linker_incomplete": "The reviewer did not run because the linker run did not finish.",
+    "policy_changed": "The pass stopped because its authorization changed.",
     "runner_error": "The pass stopped on an internal error.",
 }
 
@@ -204,6 +207,8 @@ def _child_env(env, role: str, secret: str, client: str = "") -> dict:
     for key in ("SCRIPT", "MODEL"):                      # stub agents in acceptance tests read these
         if f"AMEMO_FAKE_{key}_{role.upper()}" in env:
             out[f"AMEMO_FAKE_{key}"] = env[f"AMEMO_FAKE_{key}_{role.upper()}"]
+    if scope.current_step() is not None:
+        out["AMEMO_AGENT"] = scope.current_step().owner
     out["AMEMO_RUN_CREDENTIAL"] = secret
     return out
 
@@ -225,9 +230,10 @@ def _argv(executors, client: str, model: str, prompt: str, workdir: Path, amemo:
 
 
 def _seal(conn, store, run) -> None:
-    row = runs.get(conn, run)
-    store.complete_run(conn, runs.RunPrincipal(run_id=row["id"], role=row["role"], agent=f"model:{row['client']}",
-                                               model=row["observed_model"], model_source=row["model_source"]))
+    with runs.run_operation(conn, run):
+        row = runs.get(conn, run)
+        store.complete_run(conn, runs.RunPrincipal(run_id=row["id"], role=row["role"], agent=f"model:{row['client']}",
+                                                   model=row["observed_model"], model_source=row["model_source"]))
 
 
 def _one(conn, *, role: Role, prompt: str, interval_end, flags, spawn, executors, store, env, amemo,
@@ -250,11 +256,13 @@ def _one(conn, *, role: Role, prompt: str, interval_end, flags, spawn, executors
                 else:
                     prompt += (" For a clarify proposal, compare the pinned original with the replacement. Accept only "
                                "a minimal wording correction preserving the author's voice, facts and uncertainty.")
-            from ..agents import lessons
-            # стадия проверки — без навыка: её инструкция целиком в задаче (maintenance.verify.STAGE)
-            prompt = (prompt + lessons.prompt(conn) if role.role == "verifier"
-                      else skill_prompt(skill, prompt + lessons.prompt(conn)))
-            secret = runs.issue_credential(conn, run)
+            # Legacy lessons have no proven source scope. Only the owner can inspect them.
+            if role.role != "verifier":
+                prompt = skill_prompt(skill, prompt)
+            with runs.run_operation(conn, run):
+                if role.role == "linker":
+                    prompt += keeper_memory(conn, runs.state(conn))
+                secret = runs.issue_credential(conn, run)
             with tempfile.TemporaryDirectory(prefix="amemo-run-") as d:
                 cwd = Path(d)
                 argv = _argv(executors, role.client, role.model, prompt, cwd, amemo, role.effort)
@@ -281,9 +289,14 @@ def _one(conn, *, role: Role, prompt: str, interval_end, flags, spawn, executors
             if res.state == "done" and evidence is None:
                 evidence = executors.evidence(role.client, role.model, res.stdout or "", run_id=str(run))
     finally:
-        if evidence is not None:
-            runs.record_evidence(conn, run, evidence)
-        state, reason = runs.finish(conn, run, state=state, reason=reason)
+        try:
+            with runs.run_operation(conn, run):
+                if evidence is not None:
+                    runs.record_evidence(conn, run, evidence)
+                state, reason = runs.finish(conn, run, state=state, reason=reason)
+        except (api.Forbidden, api.Conflict):
+            runs.finish(conn, run, state="failed", reason="policy_changed")
+            raise
         if role.role == "verifier":
             from . import verify
             verify.seal(conn, run)                  # вердикты — только после конца запуска; не done — всё void
@@ -316,6 +329,16 @@ def _finish(conn, out: dict, *, record: bool = True, started_at=None) -> dict:
     return out
 
 
+def _batch_query(conn, checkpoint) -> str:
+    """Words of this pass's batch for recalling the keeper's notes: labels of the newest atoms changed since the
+    checkpoint (all atoms on a backfill)."""
+    rows = conn.execute("SELECT c.payload->'label' FROM atom_current c JOIN atom a ON a.id=c.atom_id "
+                        f"WHERE {visibility.sql('a')} AND (%s::timestamptz IS NULL "
+                        "OR c.recorded_at > %s) ORDER BY c.recorded_at DESC LIMIT 5", (checkpoint, checkpoint)).fetchall()
+    from .. import lang, private
+    return " ".join(private.strip(lang.pick(r[0]) or "") for r in rows if r[0])[:400]
+
+
 def keeper_memory(conn, st, owner=None) -> str:
     """The linker prompt's memory part (agents.memory): the keeper's own notes for this batch and whether it may
     save new ones with amemo_keeper_note (maintenance_state.keeper_writes)."""
@@ -325,7 +348,8 @@ def keeper_memory(conn, st, owner=None) -> str:
     step = scope.current_step()
     if owner is None and step is not None:
         owner = step.owner
-    notes = memory.recall(conn, owner=owner)
+    query = _batch_query(conn, st["checkpoint"]) if memory_policy.scope(owner) else None
+    notes = memory.recall(conn, query, owner=owner)
     out = ""
     if notes:
         out += (" Your memory (conclusions, agreements with the owner, observations;"
@@ -379,7 +403,17 @@ def _verify_stage(conn, *, st, linker: Role, flags, spawn, executors, env, amemo
 
 
 def run_once(conn, env, *, spawn=None, executors=None, store=None, amemo=("amemo",), semantic_ok: bool = True,
-             scheduled: bool = False, holder: str | None = None, owner=None) -> dict:
+             scheduled: bool = False, holder: str | None = None, owner: str | None = None) -> dict:
+    owner = owner or (runs.owner() if scope.current_step() else settings.load(env).agent)
+    try:
+        with scope.operation(conn, owner, service=True):
+            return _pass(conn, env, spawn=spawn, executors=executors, store=store, amemo=amemo,
+                         semantic_ok=semantic_ok, scheduled=scheduled, holder=holder)
+    except (api.Forbidden, api.Conflict):
+        return _finish(conn, {"result": "failed", "reasons": ["policy_changed"]}, record=False)
+
+
+def _pass(conn, env, *, spawn, executors, store, amemo, semantic_ok, scheduled, holder):
     from ..agents import accounts
 
     executors = executors or _executors()
@@ -390,11 +424,13 @@ def run_once(conn, env, *, spawn=None, executors=None, store=None, amemo=("amemo
         if not got:
             return _finish(conn, {"result": "lease_held"}, record=False)
         st = runs.state(conn)
+        st["checkpoint"] = runs.checkpoint(conn, st["checkpoint"])
         if st["paused"]:
             return _finish(conn, {"result": "paused", "reasons": ["paused"]})
         if scheduled and not st["enabled"]:
             return _finish(conn, {"result": "skipped", "reasons": ["disabled"]}, record=False)
-        dups = _duplicates(conn)                  # до агентов: работает и без подключённого Каталиста
+        with runs.publication(conn):
+            dups = _duplicates(conn)
         roles = configured(conn, env, executors=executors, st=st)
         strict = bool(st.get("independent_review"))
         pub = publication(roles, executors=executors, independent=strict)
@@ -409,26 +445,37 @@ def run_once(conn, env, *, spawn=None, executors=None, store=None, amemo=("amemo
         flags = (["backfill"] if st["checkpoint"] is None else []) + ([] if semantic_ok else ["text_only"])
         out = {**base, "result": "done", "flags": flags, "reasons": list(flags[1:] if flags[:1] == ["backfill"]
                                                                            else flags)}
-        store.reconcile(conn)
         from ..agents import lessons
-        out["flagged_notes"] = lessons.flag_existing(conn)    # заметки Каталиста не по правилам — владельцу решать
         from .. import link_review
-        out["withdrawn"] = link_review.withdraw_placeholders(conn)   # предложения с причиной-заглушкой (probe, test)
+        with runs.publication(conn):
+            store.reconcile(conn)
+            out["flagged_notes"] = lessons.flag_existing(conn)
+            out["withdrawn"] = link_review.withdraw_placeholders(conn)
         # A previous process may have recorded the client's final evidence and revoked its credential,
         # then stopped before sealing it. Replay that step using only the durable run record.
         unsealed = conn.execute(
-            "SELECT r.id FROM maintenance_run r WHERE r.state <> 'running' AND r.role IN ('linker', 'reviewer') "
-            "AND NOT EXISTS (SELECT 1 FROM link_run s WHERE s.run_id = r.id) ORDER BY r.finished_at, r.id"
-        ).fetchall()
-        for (run_id,) in unsealed:
-            _seal(conn, store, run_id)
+            "SELECT r.id, r.role FROM maintenance_run r JOIN catalyst_run_scope s ON s.run_id=r.id "
+            "JOIN catalyst_policy_epoch e ON e.owner=s.owner AND e.epoch=s.epoch "
+            "WHERE s.owner=%s AND r.state <> 'running' AND ((r.role IN ('linker', 'reviewer') "
+            "AND (NOT EXISTS (SELECT 1 FROM link_run l WHERE l.run_id=r.id) OR EXISTS "
+            "(SELECT 1 FROM link_review v WHERE v.reviewer_run_id=r.id AND v.outcome='staged') OR EXISTS "
+            "(SELECT 1 FROM enrich_review v JOIN enrich_proposal p ON p.id=v.proposal_id "
+            "WHERE v.reviewer_run_id=r.id AND v.outcome='staged' AND p.op<>'define'))) OR (r.role='verifier' "
+            "AND EXISTS (SELECT 1 FROM catalyst_verdict v WHERE v.run_id=r.id AND v.state='staged'))) "
+            "ORDER BY r.finished_at, r.id", (runs.owner(),)).fetchall()
+        for run_id, role in unsealed:
+            if role == "verifier":
+                from . import verify
+                verify.seal(conn, run_id)
+            else:
+                _seal(conn, store, run_id)
         since = st["checkpoint"].isoformat() if st["checkpoint"] else "the beginning (backfill)"
         out["linker"] = _one(
             conn, role=linker, interval_start=st["checkpoint"], interval_end=end, flags=flags, spawn=spawn, executors=executors, store=store, env=env,
             amemo=list(amemo), prompt=f"Use the amemo-link skill. Call amemo_link_changes repeatedly, passing each "
                                       f"returned cursor, until it answers complete: true; it lists every atom changed "
                                       f"since {since}, up to {end.isoformat()}. The pass counts only if you page "
-                                      f"through all of it. rules_version={RULES_VERSION}." + keeper_memory(conn, st, owner))
+                                      f"through all of it. rules_version={RULES_VERSION}.")
         if out["linker"]["state"] != "done":
             out["result"] = out["linker"]["state"]
             out["reasons"].append(out["linker"]["reason"])
@@ -457,7 +504,8 @@ def run_once(conn, env, *, spawn=None, executors=None, store=None, amemo=("amemo
             elif strict and out["reviewer"]["model_source"] != "observed":
                 out["reasons"].append("model_unattested")
         if out["reviewer"]["state"] != "done":
-            store.mark_waiting(conn, reason="reviewer_unavailable")
+            with runs.publication(conn):
+                store.mark_waiting(conn, reason="reviewer_unavailable")
         out["verifier"] = _verify_stage(conn, st=st, linker=linker, flags=flags, spawn=spawn, executors=executors,
                                         env=env, amemo=list(amemo), holder=holder)
         if out["verifier"].get("reason") and out["verifier"]["state"] not in ("done", "skipped"):

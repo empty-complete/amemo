@@ -7,7 +7,9 @@ from datetime import timedelta
 from functools import partial
 from threading import Event, Thread
 
-from ..maintenance import executors, runner, scan
+from .. import visibility
+from ..catalyst import scope
+from ..maintenance import executors, runner, runs, scan
 
 log = logging.getLogger("amemo.service")
 IDLE_SECONDS = 30
@@ -22,7 +24,8 @@ def next_capture(conn):
     row = conn.execute(
         "SELECT r.recorded_at FROM atom_revision r JOIN changeset c ON c.id = r.changeset_id "
         "WHERE r.recorded_at > coalesce(%s::timestamptz, '-infinity') AND c.agent LIKE 'person:%%' "
-        "ORDER BY r.recorded_at LIMIT 1", (state[0],),
+        f"AND {visibility.record_sql('r.atom_id')} AND {visibility.revision_sql('r')} "
+        "ORDER BY r.recorded_at LIMIT 1", (runs.checkpoint(conn, state[0]),),
     ).fetchone()
     return row[0] if row else None
 
@@ -60,7 +63,8 @@ class CaptureWork:
 
     def _step(self):
         with self.app.state.pool.connection() as conn:
-            target = next_capture(conn)
+            with scope.operation(conn, self.app.state.settings.agent, service=True):
+                target = next_capture(conn)
             if target is None:
                 return IDLE_SECONDS
             if scan.window_end(conn, lag=timedelta()) < target:

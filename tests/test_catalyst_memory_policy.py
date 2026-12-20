@@ -86,10 +86,9 @@ def test_revoking_consent_invalidates_only_this_owners_old_delegation(pg, store)
     policy.set_consent(pg, OWNER, True, 0)
     delegations = []
     for owner in (OWNER, other):
-        run = runs.start(pg, role="linker", client="codex", requested="example", interval_end=None)
         with scope.operation(pg, owner, service=True):
-            scope.bind_run(pg, run)
-        delegations.append((run, runs.issue_credential(pg, run)))
+            run = runs.start(pg, role="linker", client="codex", requested="example", interval_end=None)
+            delegations.append((run, runs.issue_credential(pg, run)))
     policy.set_consent(pg, OWNER, False, 1)
     policy.set_consent(pg, OWNER, True, 2)
     (old, token), (still_valid, other_token) = delegations

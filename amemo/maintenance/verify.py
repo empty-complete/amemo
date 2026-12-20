@@ -18,14 +18,14 @@ from __future__ import annotations
 
 import json
 import re
-import uuid
 from datetime import timedelta
 
 from psycopg.types.json import Jsonb
 
-from .. import api, authorship, private, review
+from .. import api, authorship, private, review, visibility
 from ..ids import uuid7
 from ..catalyst import credits
+from . import access, runs
 
 # Каталист не получает и не советует по пунктам, которые проверяют его самого: аудит и калибровка (их решает человек,
 # по одному), пункты, поставленные им самим (его сомнение, выборка аудита его вердиктов), и пункты, которые ссылаются
@@ -84,7 +84,7 @@ def open_counts(conn) -> tuple[int, int]:
         "    SELECT 1 FROM catalyst_verdict v WHERE v.review_item_id = ri.id AND v.kind = 'recommendation' "
         "    AND v.state IN ('staged', 'published') AND v.revision_id = ri.atom_revision_id)) "
         f"FROM review_item ri LEFT JOIN changeset cs ON cs.id = ri.changeset_id "
-        f"WHERE ri.state IN ('queued', 'claimed') AND {own} IS DISTINCT FROM %(k)s AND {writer} IS DISTINCT FROM %(k)s {review.PUBLIC_ONLY}",
+        f"WHERE ri.state IN ('queued', 'claimed') AND {own} IS DISTINCT FROM %(k)s AND {writer} IS DISTINCT FROM %(k)s {review.PUBLIC_ONLY} AND {review.visible_item()}",
         {"k": KEEPER}).fetchone()
     return row[0], row[1]
 
@@ -111,7 +111,7 @@ def _run(conn, principal) -> dict:
         raise api.RunCredentialRequired("this operation needs a one-run credential issued by the maintenance runner")
     if getattr(principal, "role", None) != "verifier":
         raise api.Forbidden("only a verifier run of Catalyst's pass works through the review queue")
-    row = conn.execute("SELECT id, flags, scan_cursor, state FROM maintenance_run WHERE id = %s",
+    row = conn.execute("SELECT id, flags, scan_cursor, state FROM maintenance_run WHERE id = %s AND role='verifier' FOR UPDATE",
                        (principal.run_id,)).fetchone()
     if row is None or row[3] != "running":
         raise api.Forbidden("the run is no longer running")
@@ -149,13 +149,26 @@ def _others(conn, limit: int) -> list[dict]:
         f"{review._ITEM} WHERE ri.state = 'queued' AND ri.reason <> 'semantic' "
         # свой вопрос (сомнение Каталиста) ждёт ответа владельца, а не рекомендации того же Каталиста
         "AND " + NOT_OWN_CHECK + " " + review.PUBLIC_ONLY +
-        f"AND {own} IS DISTINCT FROM %(k)s AND {writer} IS DISTINCT FROM %(k)s AND NOT EXISTS (SELECT 1 FROM catalyst_verdict v "
+        f"AND {review.visible_item()} AND {own} IS DISTINCT FROM %(k)s AND {writer} IS DISTINCT FROM %(k)s AND NOT EXISTS (SELECT 1 FROM catalyst_verdict v "
         "  WHERE v.review_item_id = ri.id AND v.kind = 'recommendation' AND v.state IN ('staged', 'published') "
         "  AND v.revision_id = ri.atom_revision_id) "
         "ORDER BY ri.created_at, ri.id LIMIT %(limit)s", {"k": KEEPER, "limit": limit}).fetchall()
     return [review._row(r) for r in rows]
 
 
+def _in_run(fn):
+    from functools import wraps
+
+    @wraps(fn)
+    def checked(conn, *, principal, **kwargs):
+        if getattr(principal, "role", None) != "verifier":
+            _run(conn, principal)  # standard role and missing-credential errors
+        with runs.run_operation(conn, principal.run_id):
+            return fn(conn, principal=principal, **kwargs)
+    return checked
+
+
+@_in_run
 def queue(conn, *, principal) -> dict:
     """amemo_verify_queue: порция этого запуска. Первый вызов выдаёт и запоминает её; повторный — те же пункты,
     ещё не разобранные."""
@@ -166,15 +179,17 @@ def queue(conn, *, principal) -> dict:
                                public_only=True) if semantic else []
         items = claimed + _others(conn, other)
         conn.execute("UPDATE maintenance_run SET scan_cursor = %s WHERE id = %s",
-                     (json.dumps([str(i["id"]) for i in items]), run["id"]))
-        issued = [str(i["id"]) for i in items]
+                     (json.dumps({str(i["id"]): i["claimed_until"].isoformat() if i in claimed else None
+                                  for i in items}), run["id"]))
     else:
-        issued = run["issued"]
-        items = [review.item(conn, i) for i in issued]
+        issued = list(run["issued"])
+        rows = conn.execute(f"{review._ITEM} WHERE ri.id=ANY(%s::uuid[]) AND {review.visible_item()} "
+                            "ORDER BY array_position(%s::uuid[], ri.id)", (issued, issued)).fetchall()
+        items = [review._row(r) for r in rows]
     done = {str(r[0]) for r in conn.execute("SELECT review_item_id FROM catalyst_verdict WHERE run_id = %s",
                                             (run["id"],))}
     views = [_view(conn, i) for i in items if str(i["id"]) not in done]
-    return {"items": views, "remaining": len(views), "issued": len(issued)}
+    return {"items": views, "remaining": len(views), "issued": len(items)}
 
 
 def _reason(text) -> str:
@@ -190,6 +205,10 @@ def _issued_item(conn, run: dict, item_id) -> dict:
         raise Refused(f"item {item_id!r}: {e}", code="not_in_batch") from None
     if str(item["id"]) not in (run["issued"] or []):
         raise Refused(f"item {item_id}: it is not in this run's batch; call amemo_verify_queue", code="not_in_batch")
+    lease = run["issued"].get(str(item["id"])) if isinstance(run["issued"], dict) else None
+    if item["reason"] == "semantic" and (item["claimed_by"] != KEEPER or not item["claimed_until"]
+                                         or item["claimed_until"].isoformat() != lease):
+        raise Refused("item is no longer claimed by this run", code="not_in_batch")
     if conn.execute("SELECT 1 FROM catalyst_verdict WHERE run_id = %s AND review_item_id = %s",
                     (run["id"], item["id"])).fetchone():
         raise Refused(f"item {item_id}: already answered in this run", code="already_answered")
@@ -285,6 +304,7 @@ def numbers(text: str) -> list[str]:
     return out
 
 
+@_in_run
 def record(conn, *, principal, item, outcome, confidence, reason, place=None) -> dict:
     """amemo_verify_record: поставить вердикт по смысловому пункту порции. Применяет его seal() после конца запуска."""
     run = _run(conn, principal)
@@ -297,7 +317,11 @@ def record(conn, *, principal, item, outcome, confidence, reason, place=None) ->
     if isinstance(confidence, bool) or not isinstance(confidence, (int, float)) or not 0 <= confidence <= 1:
         raise Refused("confidence: a number from 0 to 1", code="confidence_invalid")
     text = _reason(reason)
+    if not access.permits_value(conn, text):
+        raise Refused("a verdict input is unavailable", code="reason_invalid")
     where = _place(conn, it, place) if outcome in ("confirmed", "refuted") or place is not None else None
+    if not access.permits_value(conn, where):
+        raise Refused("the source place is unavailable", code="place_invalid")
     vid = uuid7()
     conn.execute("INSERT INTO catalyst_verdict (id, run_id, review_item_id, revision_id, kind, outcome, confidence, "
                  "reason, place) VALUES (%s, %s, %s, %s, 'verdict', %s, %s, %s, %s)",
@@ -308,6 +332,7 @@ def record(conn, *, principal, item, outcome, confidence, reason, place=None) ->
             "note": "Recorded; it takes effect when this run finishes. Go on with the next item."}
 
 
+@_in_run
 def recommend(conn, *, principal, item, recommendation, sure, reason) -> dict:
     """amemo_review_recommend: рекомендация по пункту человека. Ничего не меняет: решает владелец."""
     run = _run(conn, principal)
@@ -319,6 +344,8 @@ def recommend(conn, *, principal, item, recommendation, sure, reason) -> dict:
     if not isinstance(sure, bool):
         raise Refused("sure: true or false", code="sure_invalid")
     text = _reason(reason)
+    if not access.permits_value(conn, text):
+        raise Refused("a verdict input is unavailable", code="reason_invalid")
     conn.execute("INSERT INTO catalyst_verdict (id, run_id, review_item_id, revision_id, kind, recommend, sure, reason) "
                  "VALUES (%s, %s, %s, %s, 'recommendation', %s, %s, %s)",
                  (uuid7(), run["id"], it["id"], it["revision_id"], recommendation, sure, text))
@@ -341,22 +368,43 @@ def _author_client(conn, item_id) -> str | None:
 
 def seal(conn, run_id) -> dict:
     """Применить или аннулировать то, что поставил запуск run_id. Зовёт бегун после runs.finish и record_evidence."""
+    with runs.run_operation(conn, run_id):
+        return _seal(conn, run_id)
+
+
+def _seal(conn, run_id):
     run = conn.execute("SELECT state, client, requested_model, observed_model, model_source, scan_cursor "
-                       "FROM maintenance_run WHERE id = %s AND role = 'verifier'", (run_id,)).fetchone()
+                       "FROM maintenance_run WHERE id = %s AND role = 'verifier' FOR UPDATE", (run_id,)).fetchone()
     counts = {"verified": 0, "to_person": 0, "recommended": 0, "void": 0}
-    if run is None:
+    if run is None or run[0] == "running":
         return counts
     state, client, requested, observed, source, issued = run
-    staged = conn.execute("SELECT id, review_item_id, kind, outcome, confidence, reason, place FROM catalyst_verdict "
-                          "WHERE run_id = %s AND state = 'staged' ORDER BY created_at, id", (run_id,)).fetchall()
+    leases = json.loads(issued) if issued else {}
+    if not isinstance(leases, dict):
+        return counts  # Old batches did not identify their individual leases. A person can reclaim them.
+    staged = conn.execute(
+        "SELECT v.id, v.review_item_id, v.kind, v.outcome, v.confidence, v.reason, v.place, ri.claimed_until, "
+        "ri.claimed_by, ri.state FROM catalyst_verdict v "
+        "JOIN review_item ri ON ri.id=v.review_item_id AND ri.atom_revision_id=v.revision_id "
+        "JOIN atom a ON a.id=ri.record_id "
+        f"WHERE v.run_id=%s AND v.state='staged' AND {review.visible_item()} AND {access.references_sql('v.reason')} "
+        f"AND {access.references_sql('v.place')} ORDER BY a.id, v.id FOR NO KEY UPDATE OF a, ri, v", (run_id,)).fetchall()
     if state != "done":
-        conn.execute("UPDATE catalyst_verdict SET state = 'void', decided_at = now() WHERE run_id = %s "
-                     "AND state = 'staged'", (run_id,))
+        conn.execute("UPDATE catalyst_verdict SET state = 'void', decided_at = now() WHERE id=ANY(%s::uuid[]) "
+                     "AND state = 'staged'", ([row[0] for row in staged],))
         counts["void"] = len(staged)
     else:
         model = observed if source == "observed" and observed else requested
-        for vid, item_id, kind, outcome, confidence, reason, place in staged:
+        for vid, item_id, kind, outcome, confidence, reason, place, until, holder, item_state in staged:
+            if str(item_id) not in leases:
+                continue
+            if kind == "verdict" and (holder != KEEPER or not until or until.isoformat() != leases[str(item_id)]):
+                continue
+            if item_state not in review.OPEN:
+                continue
             if kind == "recommendation":
+                if item_state != "queued" or review._stale(conn, review.item(conn, item_id)):
+                    continue
                 conn.execute("UPDATE catalyst_verdict SET state = 'published', decided_at = now() WHERE id = %s",
                              (vid,))
                 counts["recommended"] += 1
@@ -393,11 +441,11 @@ def seal(conn, run_id) -> dict:
                             "WHERE id = %s", (uuid7(), run_id, reason, Jsonb(place) if place else None, doubt["id"]))
             counts["verified" if out["status"] == "auto_verified" else "to_person"] += 1
     # смысловые пункты порции, оставшиеся захваченными, — снова в очередь
-    for item_id in json.loads(issued) if issued else []:
-        try:
-            review.release(conn, uuid.UUID(item_id), agent=KEEPER)
-        except review.ReviewError:
-            pass
+    for item_id, until in leases.items():
+        if until:
+            conn.execute("UPDATE review_item ri SET state='queued', claimed_by=NULL, claimed_until=NULL "
+                         f"WHERE ri.id=%s AND {review.visible_item()} AND state='claimed' "
+                         "AND claimed_by=%s AND claimed_until=%s", (item_id, KEEPER, until))
     return counts
 
 
@@ -406,8 +454,13 @@ def progress(conn) -> dict:
     semantic, other = open_counts(conn)
     st = conn.execute("SELECT catalyst_verifies, verify_budget FROM maintenance_state WHERE id = 1").fetchone()
     # обход начинается запуском связывателя: запуски проверки после последнего из них — этот или прошлый обход
-    last = conn.execute("SELECT coalesce(sum(scan_seen), 0), count(*) FROM maintenance_run WHERE role = 'verifier' "
-                        "AND started_at >= coalesce((SELECT max(started_at) FROM maintenance_run "
-                        "WHERE role = 'linker'), '-infinity')").fetchone()
+    count = ("r.scan_seen" if visibility.current() is None else
+             f"(SELECT count(*) FROM catalyst_verdict v JOIN review_item ri ON ri.id=v.review_item_id "
+             f"WHERE v.run_id=r.id AND {review.visible_item()} AND "
+             f"{runs.delegated_sql('r.id', 'ARRAY[ri.record_id]')})")
+    binding = runs.delegated_sql("r.id", "ARRAY[]::uuid[]")
+    last = conn.execute(f"SELECT coalesce(sum({count}), 0), count(*) FROM maintenance_run r WHERE {binding} "
+                        "AND role='verifier' AND started_at >= coalesce((SELECT max(started_at) FROM maintenance_run r "
+                        f"WHERE role='linker' AND {binding}), '-infinity')").fetchone()
     return {"enabled": bool(st[0]), "budget": st[1], "open_semantic": semantic, "open_other": other,
             "last_handled": last[0], "last_runs": last[1]}

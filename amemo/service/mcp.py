@@ -952,8 +952,8 @@ def build(runtime: Runtime) -> MCPServer:
 
     @server.tool(annotations=WRITE, description=(
         "Propose a revision-pinned batch for review (linker only): classify {items: [{atom,revision,kind,reason}]}; "
-        "split {parent,revision,parts,reason}; group {name,rationale,members}; define {code,draft or alias_of and "
-        "label,reason}; clarify {atom,revision,lang,before,after,reason} fixes a passage if the owner permits; "
+        "split {parent,revision,parts,reason}; group {name,rationale,members}; "
+        "clarify {atom,revision,lang,before,after,reason} fixes a passage if the owner permits; "
         "with field label and 1-3 variants it offers titles the owner picks. See amemo-link."))
     async def amemo_enrich_propose(
             op: Annotated[Literal["classify", "split", "group", "define", "clarify"], Field(description="what the batch does")],

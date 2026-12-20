@@ -2349,7 +2349,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** enrichment.define_rollback: the owner rolls back an applied kind definition — the previous definition returns as a new template version, or a kind the batch created is removed when no record uses it (409 in_use, stale_version, already_rolled_back, incompatible). Owner only */
+        /** enrichment.define_rollback: the owner rolls back a previously applied kind definition or alias. The previous definition returns as a new template version, or an unused new kind or alias is removed (409 in_use, stale_version, already_rolled_back, incompatible). Owner only */
         post: operations["rollbackEnrichmentDefinition"];
         delete?: never;
         options?: never;

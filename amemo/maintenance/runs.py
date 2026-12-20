@@ -16,9 +16,12 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
+from psycopg import sql
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
+from .. import settings, visibility
+from ..catalyst import scope
 from ..ids import uuid7
 
 LEASE = timedelta(minutes=30)
@@ -61,14 +64,18 @@ def lease(conn, *, holder: str):
     """Yield True when this runner holds the vault's single pass, False at once when another one does."""
     got = conn.execute("SELECT pg_try_advisory_lock(hashtext(%s))", (LOCK_KEY,)).fetchone()[0]
     if got:
-        now = _now()
-        with conn.transaction():
-            row = conn.execute(
-                "UPDATE maintenance_state SET holder = %s, held_until = %s WHERE id = 1 "
-                "AND (holder IS NULL OR held_until < %s OR holder = %s) RETURNING 1",
-                (holder, now + LEASE, now, holder)).fetchone()
-            if row is not None:
-                _interrupt_orphans(conn)
+        try:
+            now = _now()
+            with conn.transaction():
+                row = conn.execute(
+                    "UPDATE maintenance_state SET holder = %s, held_until = %s WHERE id = 1 "
+                    "AND (holder IS NULL OR held_until < %s OR holder = %s) RETURNING 1",
+                    (holder, now + LEASE, now, holder)).fetchone()
+                if row is not None:
+                    _interrupt_orphans(conn)
+        except BaseException:
+            conn.execute("SELECT pg_advisory_unlock(hashtext(%s))", (LOCK_KEY,))
+            raise
         got = row is not None
         if not got:
             conn.execute("SELECT pg_advisory_unlock(hashtext(%s))", (LOCK_KEY,))
@@ -89,20 +96,27 @@ def renew(conn, *, holder: str) -> bool:
 
 def _interrupt_orphans(conn) -> None:
     """Under a fresh lease every still-running run belongs to a runner that is gone."""
-    interrupted = [row[0] for row in conn.execute(
-        "UPDATE maintenance_run SET state = 'failed', reason = 'interrupted', finished_at = now() "
-        "WHERE state = 'running' RETURNING id")]
-    if not interrupted:
-        return
-    conn.execute("UPDATE run_credential SET revoked_at = now() WHERE revoked_at IS NULL AND run_id = ANY(%s)",
-                 (interrupted,))
-    conn.execute("UPDATE link_proposal SET claimed_by = NULL, claimed_until = NULL WHERE claimed_by = ANY(%s)",
-                 (interrupted,))
-    # Both queues exclude a proposal while it has a staged verdict, even after the claim expires.
-    for table in ("link_review", "enrich_review"):
-        if conn.execute("SELECT to_regclass(%s)", (table,)).fetchone()[0]:
-            conn.execute(f"UPDATE {table} SET outcome = 'void', void_reason = 'interrupted', finalized_at = now() "
-                         "WHERE outcome = 'staged' AND reviewer_run_id = ANY(%s)", (interrupted,))
+    from .. import enrichment, link_review
+
+    with scope.operation(conn, owner(), service=True), publication(conn):
+        interrupted = [row[0] for row in conn.execute(
+            "UPDATE maintenance_run r SET state='failed', reason='interrupted', finished_at=now() "
+            "WHERE r.state='running' AND NOT EXISTS (SELECT 1 FROM catalyst_run_scope s "
+            "WHERE s.run_id=r.id AND s.owner<>%s) RETURNING r.id", (owner(),))]
+        if not interrupted:
+            return
+        conn.execute("UPDATE run_credential SET revoked_at=now() WHERE revoked_at IS NULL AND run_id=ANY(%s)",
+                     (interrupted,))
+        ends = "ARRAY[p.src_atom,p.dst_atom]"
+        conn.execute("UPDATE link_proposal p SET claimed_by=NULL, claimed_until=NULL WHERE claimed_by=ANY(%s) "
+                     f"AND {link_review.visible_proposal()} AND {delegated_sql('p.claimed_by', ends)}", (interrupted,))
+        for table, proposals, atoms, visible in (
+                ("link_review", "link_proposal", ends, link_review.visible_proposal()),
+                ("enrich_review", "enrich_proposal", "p.atoms", enrichment.visible_proposal())):
+            conn.execute(f"UPDATE {table} r SET outcome='void', void_reason='interrupted', finalized_at=now() "
+                         f"FROM {proposals} p WHERE r.proposal_id=p.id AND {visible} "
+                         f"AND {delegated_sql('r.reviewer_run_id', atoms)} AND r.outcome='staged' "
+                         "AND r.reviewer_run_id=ANY(%s)", (interrupted,))
 
 
 def force_holder(conn, holder: str, *, until: datetime) -> None:
@@ -113,6 +127,20 @@ def force_holder(conn, holder: str, *, until: datetime) -> None:
 def state(conn) -> dict:
     with conn.cursor(row_factory=dict_row) as cur:
         return cur.execute("SELECT * FROM maintenance_state WHERE id = 1").fetchone()
+
+
+def checkpoint(conn, saved):
+    """Reuse a scan position only for an identical owner, policy and crystal selection."""
+    if saved is None or scope.current_step() is None:
+        return saved
+    if visibility.current_atoms() is not None:
+        return None
+    valid = conn.execute(
+        "SELECT 1 FROM maintenance_run r JOIN catalyst_run_scope s ON r.id=s.run_id "
+        "WHERE r.role='linker' AND r.state='done' AND r.interval_end=%s AND s.owner=%s AND s.epoch=%s "
+        "AND s.atoms IS NULL AND s.crystals=%s::uuid[]", (saved, owner(), scope.current_step().epoch,
+                                                         sorted(visibility.current()))).fetchone()
+    return saved if valid else None
 
 
 def set_flags(conn, **values) -> dict:
@@ -155,15 +183,63 @@ def set_result(conn, result: str, reasons=(), *, started_at: datetime | None = N
                  "last_started_at = coalesce(%s, now()) WHERE id = 1", (result, Jsonb(list(reasons)), started_at))
 
 
+def owner() -> str:
+    """Trusted service context, or the local runner configuration."""
+    step = scope.current_step()
+    return step.owner if step is not None else settings.load().agent
+
+
+def delegated_sql(run_column: str, atoms: str) -> str:
+    """A stored proposal belongs to this owner and every input is within its original grant."""
+    step = scope.current_step()
+    if step is None:
+        return "TRUE"  # manual local history
+    return (f"EXISTS (SELECT 1 FROM catalyst_run_scope grant_row WHERE grant_row.run_id={run_column} "
+            f"AND grant_row.owner={sql.Literal(step.owner).as_string()} AND grant_row.epoch={int(step.epoch)} "
+            f"AND (grant_row.atoms IS NULL OR {atoms} <@ grant_row.atoms) AND NOT EXISTS "
+            f"(SELECT 1 FROM unnest({atoms}) AS wanted(id) LEFT JOIN atom ga ON ga.id=wanted.id "
+            f"WHERE ga.crystal IS NULL OR NOT ga.crystal=ANY(grant_row.crystals)))")
+
+
+@contextlib.contextmanager
+def publication(conn):
+    """Serialize a short maintenance batch against revocation. Never held while a client runs."""
+    with conn.transaction():
+        conn.execute("SELECT epoch FROM catalyst_policy_epoch WHERE owner=%s FOR SHARE", (owner(),))
+        scope.recheck(conn)
+        yield
+        scope.recheck(conn)
+
+
+def run_operation(conn, run):
+    return scope.run_operation(conn, owner(), run)
+
+
+def apply_review(conn, row, apply, read_run):
+    """Both delegations must still authorize the decision, including defer and reject."""
+    from .. import api
+
+    review, proposer, reviewer = row
+    try:
+        with run_operation(conn, proposer), run_operation(conn, reviewer):
+            scope.recheck(conn)
+            return apply(conn, review, read_run)
+    except (api.Forbidden, api.Conflict):
+        # Leave inaccessible staged work for explicit human withdrawal or recovery.
+        return None
+
+
 def start(conn, *, role: str, client: str, requested: str | None, interval_end, interval_start=None,
           flags=(), effort: str | None = None, writer_role: str | None = None) -> UUID:
     if role not in ROLES:
         raise ValueError(f"unknown run role: {role}")
     run = uuid7()
-    conn.execute("INSERT INTO maintenance_run (id, role, client, requested_model, interval_start, interval_end, flags, "
-                 "execution_effort, writer_role) "
-                 "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
-                 (run, role, client, requested, interval_start, interval_end, list(flags), effort, writer_role))
+    with conn.transaction(), scope.operation(conn, owner(), service=True):
+        conn.execute("INSERT INTO maintenance_run (id, role, client, requested_model, interval_start, interval_end, flags, "
+                     "execution_effort, writer_role) "
+                     "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                     (run, role, client, requested, interval_start, interval_end, list(flags), effort, writer_role))
+        scope.bind_run(conn, run)
     return run
 
 
@@ -185,7 +261,7 @@ def finish(conn, run, *, state: str, reason: str | None = None) -> tuple[str, st
     failed/scan_incomplete: the interval was not consumed. Returns the final (state, reason)."""
     if state not in FINAL:
         raise ValueError(f"unknown final run state: {state}")
-    with conn.transaction():
+    with conn.transaction(), (run_operation(conn, run) if state == "done" else contextlib.nullcontext()):
         row = conn.execute(
             "SELECT role, interval_end, scan_complete_at FROM maintenance_run WHERE id = %s AND state = 'running' "
             "FOR UPDATE", (run,)).fetchone()
@@ -197,7 +273,7 @@ def finish(conn, run, *, state: str, reason: str | None = None) -> tuple[str, st
         conn.execute("UPDATE maintenance_run SET state = %s, reason = %s, finished_at = now() WHERE id = %s",
                      (state, reason, run))
         conn.execute("UPDATE run_credential SET revoked_at = now() WHERE run_id = %s AND revoked_at IS NULL", (run,))
-        if state == "done" and role == "linker" and end is not None:
+        if state == "done" and role == "linker" and end is not None and visibility.current_atoms() is None:
             conn.execute("UPDATE maintenance_state SET checkpoint = greatest(checkpoint, %s), last_success = now() "
                          "WHERE id = 1", (end,))
     return state, reason
@@ -211,19 +287,21 @@ def get(conn, run) -> dict | None:
 def recent(conn, *, limit: int = 10) -> list[dict]:
     """The latest runs, newest first. Never selects credential columns."""
     with conn.cursor(row_factory=dict_row) as cur:
-        return cur.execute(f"SELECT {RUN_COLUMNS} FROM maintenance_run ORDER BY started_at DESC, id DESC LIMIT %s",
-                           (limit,)).fetchall()
+        binding = delegated_sql("r.id", "ARRAY[]::uuid[]")
+        return cur.execute(f"SELECT {RUN_COLUMNS} FROM maintenance_run r WHERE {binding} "
+                           "ORDER BY started_at DESC, id DESC LIMIT %s", (limit,)).fetchall()
 
 
 def issue_credential(conn, run, *, ttl: timedelta = CREDENTIAL_TTL) -> str:
     """A new one-run secret. Returned once; give it to the child process only through its environment."""
     ttl = min(ttl, CREDENTIAL_MAX)
     secret = PREFIX + secrets.token_urlsafe(32)
-    row = conn.execute("SELECT role FROM maintenance_run WHERE id = %s AND state = 'running'", (run,)).fetchone()
-    if row is None:
-        raise RunClosed(f"run {run} is not running")
-    conn.execute("INSERT INTO run_credential (hash, run_id, role, expires_at) VALUES (%s, %s, %s, now() + %s)",
-                 (_hash(secret), run, row[0], ttl))
+    with run_operation(conn, run):
+        row = conn.execute("SELECT role FROM maintenance_run WHERE id = %s AND state = 'running'", (run,)).fetchone()
+        if row is None:
+            raise RunClosed(f"run {run} is not running")
+        conn.execute("INSERT INTO run_credential (hash, run_id, role, expires_at) VALUES (%s, %s, %s, now() + %s)",
+                     (_hash(secret), run, row[0], ttl))
     return secret
 
 
@@ -233,7 +311,8 @@ def principal(conn, secret: str | None) -> RunPrincipal | None:
         return None
     row = conn.execute(
         "SELECT r.id, c.role, r.client, r.observed_model, r.model_source FROM run_credential c "
-        "JOIN maintenance_run r ON r.id = c.run_id WHERE c.hash = %s AND c.revoked_at IS NULL "
+        "JOIN maintenance_run r ON r.id = c.run_id JOIN catalyst_run_scope s ON s.run_id=r.id "
+        "JOIN catalyst_policy_epoch e ON e.owner=s.owner AND e.epoch=s.epoch WHERE c.hash = %s AND c.revoked_at IS NULL "
         "AND c.expires_at > now() AND r.state = 'running' AND c.role = r.role", (_hash(secret),)).fetchone()
     if row is None:
         return None

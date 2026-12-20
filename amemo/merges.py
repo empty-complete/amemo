@@ -342,6 +342,35 @@ def _reopen(conn, items: list[dict], at) -> int:
     return count
 
 
+def _check_scope(conn, a, b):
+    """The pair and the complete set of rows a merge would rewrite must be authorized."""
+    from . import link_review, visibility
+    from .maintenance import access
+
+    if visibility.current() is None:
+        return
+    ids = [a, b]
+    # Block new incident foreign keys and protect other endpoints from concurrent privacy changes.
+    conn.execute("SELECT id FROM atom WHERE id=ANY(%s) ORDER BY id FOR UPDATE", (ids,)).fetchall()
+    conn.execute("SELECT id FROM atom WHERE id IN (SELECT CASE WHEN src_atom=%s THEN dst_atom ELSE src_atom END "
+                 "FROM link WHERE retired_at IS NULL AND %s IN (src_atom,dst_atom)) ORDER BY id FOR SHARE",
+                 (b, b)).fetchall()
+    unavailable = conn.execute(
+        f"SELECT 1 FROM atom a JOIN atom_current c ON c.atom_id=a.id WHERE a.id=ANY(%(ids)s) "
+        f"AND NOT ({visibility.sql('a')} AND {access.references_sql('c.payload')}) "
+        "UNION ALL SELECT 1 FROM link l WHERE l.retired_at IS NULL AND %(retired)s IN (l.src_atom,l.dst_atom) "
+        "AND NOT (l.agent=%(publisher)s AND EXISTS (SELECT 1 FROM link_proposal p WHERE p.link_id=l.id "
+        f"AND p.state='published' AND p.link_created AND {link_review.visible_proposal()}) "
+        f"AND {visibility.edge_sql('l.src_atom', 'l.dst_atom')} AND {access.references_sql('l.qualifiers')} "
+        f"AND {access.references_sql('l.note')}) "
+        "UNION ALL SELECT 1 FROM review_item ri WHERE ri.state IN ('queued','claimed') "
+        "AND (ri.record_id=ANY(%(ids)s) OR ri.details->>'pair'=ANY(%(refs)s)) "
+        f"AND NOT {review.visible_item()} LIMIT 1",
+        {"ids": ids, "retired": b, "publisher": link_review.PUBLISHER, "refs": [f"atm:{a}", f"atm:{b}"]}).fetchone()
+    if unavailable:
+        raise MergeError("merge unavailable in this selection", code="merge_not_clear")
+
+
 def _check_model_merge(conn, rows: dict, a: uuid.UUID, b: uuid.UUID) -> None:
     """Объединение моделью (C1 рецензии): только уже проверенные записи (verified или auto_verified), ни у одной нет
     открытого пункта очереди любой причины и ревизии, ждущей решения; иначе пара только предлагается человеку."""
@@ -409,7 +438,9 @@ def _close_items(conn, a: uuid.UUID, b: uuid.UUID, review_item, at) -> None:
     open_ = list(review.OPEN)
     if review_item is not None:
         conn.execute("UPDATE review_item SET state = 'done', closed_at = %s, claimed_by = NULL, claimed_until = NULL "
-                     "WHERE id = %s AND state = ANY(%s)", (at, records.as_uuid(review_item, "review_item"), open_))
+                     "WHERE id = %s AND state = ANY(%s) AND reason='duplicate' AND "
+                     "((record_id=%s AND details->>'pair'=%s) OR (record_id=%s AND details->>'pair'=%s))",
+                     (at, records.as_uuid(review_item, "review_item"), open_, a, f"atm:{b}", b, f"atm:{a}"))
     conn.execute("UPDATE review_item SET state = 'obsolete', closed_at = %s WHERE reason = 'duplicate' "
                  "AND state = ANY(%s) AND (record_id = ANY(%s::uuid[]) OR details->>'pair' = ANY(%s))",
                  (at, open_, [str(a), str(b)], [f"atm:{a}", f"atm:{b}"]))
@@ -432,6 +463,7 @@ def merge(conn: psycopg.Connection, survivor, retired, *, agent: str, text: dict
         at = max(records._now(), last)
         rows = {r[0]: r for r in conn.execute("SELECT id, kind, crystal, status FROM atom WHERE id = ANY(%s::uuid[])",
                                               ([str(a), str(b)],))}
+        _check_scope(conn, a, b)
         _check_pair(conn, rows, a, b)
         if auto:
             _check_model_merge(conn, rows, a, b)
@@ -466,7 +498,7 @@ def merge(conn: psycopg.Connection, survivor, retired, *, agent: str, text: dict
             records.set_status_locked(conn, "atom", a, rows[b][3], agent=agent, reason=reason, at=at)
         moved = _move_links(conn, a, b, cs, at)
         _insert_link(conn, uuid7(), REDIRECT, b, a, None, None, None, cs, agent, at)
-        open_before = _open_items(conn, a, b)
+        open_before = [] if auto else _open_items(conn, a, b)
         if not auto:                          # модель пункты очереди не закрывает и не решает
             _close_items(conn, a, b, review_item, at)
         merge_id = uuid7()

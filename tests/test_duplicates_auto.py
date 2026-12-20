@@ -398,3 +398,24 @@ def test_other_values_under_one_external_id_key_are_not_clear():
     two = {**org, "external_ids": {"inn": "7701000002"}}
     assert duplicates.payload_blocker(one, two, "thing") == "external_ids"
     assert duplicates.payload_blocker(one, {**org, "external_ids": {"ogrn": "1"}}, "thing") is None
+
+
+@pytest.mark.parametrize("incident", ["hidden", "human", "none"])
+def test_delegated_auto_merge_protects_incident_links(kb, incident):
+    from amemo.catalyst import scope
+
+    a, b = pair(kb)
+    target = project(kb, "Other project")
+    edge = None
+    if incident != "none":
+        edge = link(kb, "see_also", b, target, agent=PERSON if incident == "human" else "model:cowork")
+    allowed = frozenset(row[0] for row in kb.execute("SELECT id FROM atom") if incident != "hidden" or row[0] != target)
+    with scope.operation(kb, runs.owner(), selection=scope.Selection(atoms=allowed), service=True):
+        result = duplicates.scan(kb, auto=True)
+    if incident == "none":
+        assert [(m["survivor"], m["retired"]) for m in result["merged"]] == [(f"atm:{a}", f"atm:{b}")]
+    else:
+        assert not result["merged"] and merged(kb) == 0
+        assert kb.execute("SELECT src_atom,dst_atom,retired_at FROM link WHERE id=%s", (edge,)).fetchone() == (
+            b, target, None)
+        assert status(kb, b) == "auto_verified"
