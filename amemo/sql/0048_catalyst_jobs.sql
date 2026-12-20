@@ -1,6 +1,7 @@
 -- Local execution ledger. Credentials are attempt-local and never stored here.
 CREATE TABLE catalyst_settings (
     owner text PRIMARY KEY,
+    revision bigint NOT NULL DEFAULT 0,
     policy jsonb NOT NULL DEFAULT '{}'
 );
 CREATE TABLE catalyst_job (
@@ -16,6 +17,8 @@ CREATE TABLE catalyst_job (
     retry_at timestamptz,
     wait_for_reset boolean NOT NULL DEFAULT false,
     proposal jsonb,
+    denials jsonb NOT NULL DEFAULT '[]',
+    deadline timestamptz NOT NULL DEFAULT (clock_timestamp() + interval '1 day'),
     state text NOT NULL DEFAULT 'queued' CHECK (state IN
         ('queued','running','completed','waiting_user','waiting_budget','paused','interrupted','partial','failed','cancelled')),
     version integer NOT NULL DEFAULT 1,
@@ -35,9 +38,12 @@ CREATE TABLE catalyst_step (
     step text NOT NULL,
     attempt integer NOT NULL CHECK (attempt BETWEEN 1 AND 3),
     role text NOT NULL,
+    app_session uuid NOT NULL,
     lease_until timestamptz NOT NULL,
     status text NOT NULL CHECK (status IN ('running','completed','interrupted','failed')),
     uncertain boolean NOT NULL,
+    dispatched boolean NOT NULL DEFAULT false,
+    reason text,
     result jsonb,
     UNIQUE (job,step,attempt)
 );

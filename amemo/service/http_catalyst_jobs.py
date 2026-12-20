@@ -20,9 +20,25 @@ async def endpoint(request):
     def operate(conn):
         if request.url.path.endswith("/settings"):
             if body is None:
-                return resources.settings(conn, owner)
-            return resources.configure(conn, owner, registry, body)
+                policy = resources.settings(conn, owner)
+            else:
+                policy = resources.configure(conn, owner, registry, body)
+            return {**policy, "choices": resources.choices(registry)}
         if job is None:
+            if body is None:
+                rows = conn.execute("SELECT id FROM catalyst_job WHERE owner=%s AND state='waiting_user' "
+                                    "AND proposal IS NOT NULL ORDER BY created_at LIMIT 32", (owner,)).fetchall()
+                visible = []
+                for (id_,) in rows:
+                    try:
+                        item = jobs.inspect(conn, registry, owner, id_)
+                    except jobs.Refused as exc:
+                        if exc.status not in (403, 404):
+                            raise
+                        continue
+                    if item["state"] == "waiting_user" and item["proposal"]:
+                        visible.append(item)
+                return {"jobs": visible}
             return jobs.create(conn, registry, owner, body)
         if body is None:
             return jobs.inspect(conn, registry, owner, job)
@@ -35,7 +51,7 @@ async def endpoint(request):
     return JSONResponse(result, status_code=202 if job is None and request.method == "POST" else 200)
 
 
-ROUTES = [Route(API + "/catalyst/jobs", endpoint, methods=["POST"]),
+ROUTES = [Route(API + "/catalyst/jobs", endpoint, methods=["GET", "POST"]),
           Route(API + "/catalyst/jobs/{id:uuid}", endpoint, methods=["GET"]),
           Route(API + "/catalyst/jobs/{id:uuid}/actions", endpoint, methods=["POST"]),
           Route(API + "/catalyst/settings", endpoint, methods=["GET", "PUT"])]

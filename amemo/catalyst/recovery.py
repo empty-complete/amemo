@@ -90,11 +90,22 @@ def tick(connect, registry, owner, live_check):
 
 
 async def work(app):
+    was_live = False
     while True:
         try:
+            if was_live and not live():
+                await anyio.to_thread.run_sync(close_session, app)
+            was_live = live()
             busy = await anyio.to_thread.run_sync(tick, app.state.pool.connection, app.state.catalyst_registry,
                                                   app.state.catalyst_owner, live)
         except Exception:
             log.exception("Checking the Catalyst queue failed")
             busy = False
         await anyio.sleep(0 if busy else 1)
+
+
+def close_session(app):
+    # Revoke only our attempts. Recovery in the next live app reconciles them.
+    with app.state.pool.connection() as conn:
+        conn.execute("UPDATE catalyst_step SET lease_until=clock_timestamp() "
+                     "WHERE app_session=%s AND status='running'", (SESSION,))
