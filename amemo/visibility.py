@@ -82,18 +82,34 @@ def sql(alias: str, *, preserving=False) -> str:
     if not alias.replace("_", "").isalnum():
         raise ValueError(f"bad alias {alias!r}")
     seen = _direct_sql(alias, allowed)
-    # A generated atom with a hidden input is itself outside the delegation. UNION also closes cycles.
-    inputs = (f"WITH RECURSIVE vis_deps(id) AS (SELECT vis_d.atom_id FROM atom_current vis_r "
-              f"JOIN atom_derived vis_d ON vis_d.revision_id=vis_r.id WHERE vis_r.atom_id={alias}.id UNION "
-              "SELECT vis_d.atom_id FROM vis_deps vis_p JOIN atom_current vis_r ON vis_r.atom_id=vis_p.id "
-              "JOIN atom_derived vis_d ON vis_d.revision_id=vis_r.id) "
-              "SELECT 1 FROM vis_deps vis_p LEFT JOIN atom vis_parent ON vis_parent.id=vis_p.id "
-              f"WHERE vis_parent.id IS NULL OR NOT {_direct_sql('vis_parent', allowed)}")
-    seen = f"({seen} AND NOT EXISTS ({inputs}))"
+    head = (f"SELECT vis_d.atom_id FROM atom_current vis_r JOIN atom_derived vis_d "
+            f"ON vis_d.revision_id=vis_r.id WHERE vis_r.atom_id={alias}.id")
+    seen = f"({seen} AND {_inputs_sql(head, allowed)})"
     kept = _kept.get() if preserving else ()
     if not kept:
         return seen
     return f"({seen} OR {alias}.id = ANY('{{{','.join(sorted(kept))}}}'::uuid[]))"
+
+
+def _inputs_sql(first, allowed):
+    # Legacy derived_from identifies an atom, without pinning its revision. Check every possible input version.
+    return (f"NOT EXISTS (WITH RECURSIVE vis_deps(id) AS ({first} UNION "
+            "SELECT vis_d.atom_id FROM vis_deps vis_p JOIN atom_revision vis_r ON vis_r.atom_id=vis_p.id "
+            "JOIN atom_derived vis_d ON vis_d.revision_id=vis_r.id) "
+            "SELECT 1 FROM vis_deps vis_p LEFT JOIN atom vis_parent ON vis_parent.id=vis_p.id "
+            f"WHERE vis_parent.id IS NULL OR NOT {_direct_sql('vis_parent', allowed)} OR EXISTS "
+            "(SELECT 1 FROM atom_revision vis_old WHERE vis_old.atom_id=vis_p.id "
+            "AND NOT amemo_catalyst_public(vis_old.payload)))")
+
+
+def revision_sql(alias):
+    allowed = current()
+    if allowed is None:
+        return "TRUE"
+    if not allowed:
+        return "FALSE"
+    first = f"SELECT vis_d.atom_id FROM atom_derived vis_d WHERE vis_d.revision_id={alias}.id"
+    return f"({payload_sql(f'{alias}.payload')} AND {_inputs_sql(first, allowed)})"
 
 
 def _direct_sql(alias, allowed):

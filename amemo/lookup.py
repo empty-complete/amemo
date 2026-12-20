@@ -112,7 +112,7 @@ def get(conn: psycopg.Connection, target: Target, record_id: uuid.UUID | str, *,
            f"{review} AS review_state, r.recorded_at, r.changeset_id, {status} AS status, rec.folder, rec.created_at, "
            f"rec.kind, "
            f"cs.agent, cs.activity FROM {source} r JOIN {t} rec ON rec.id = r.{t}_id "
-           f"JOIN changeset cs ON cs.id = r.changeset_id WHERE r.{t}_id = %(id)s {where} AND {visibility.sql('rec')} AND {visibility.payload_sql('r.payload')} {order} LIMIT 1")
+           f"JOIN changeset cs ON cs.id = r.changeset_id WHERE r.{t}_id = %(id)s {where} AND {visibility.sql('rec')} AND {visibility.revision_sql('r')} {order} LIMIT 1")
     with conn.cursor(row_factory=dict_row) as cur:
         row = cur.execute(sql, {"id": record_id, "at": at}).fetchone()
     if row is None or row["status"] is None:
@@ -133,7 +133,7 @@ def history(conn: psycopg.Connection, target: Target, record_id: uuid.UUID | str
         rows = cur.execute(f"SELECT r.id, r.n, r.schema_version, r.content_hash, r.payload, r.review_state, "
                            f"r.recorded_at, r.changeset_id, cs.agent FROM {target}_revision r "
                            f"JOIN changeset cs ON cs.id = r.changeset_id WHERE r.{target}_id = %s "
-                           f"AND {visibility.record_sql(f'r.{target}_id')} AND {visibility.payload_sql('r.payload')} ORDER BY r.n",
+                           f"AND {visibility.record_sql(f'r.{target}_id')} AND {visibility.revision_sql('r')} ORDER BY r.n",
                            (record_id,)).fetchall()
     return visibility.clean(conn, rows)
 
@@ -160,7 +160,7 @@ def _shown(t: Target) -> str:
 
     Условие на одну ревизию, а не подзапрос на запись: страница идёт по индексу {t}_revision_recorded
     (миграция 0009) и проверяет только ревизии, дошедшие до неё; для подсчёта соединение выбирает PostgreSQL."""
-    return (f"NOT EXISTS (SELECT 1 FROM {t}_revision y WHERE y.{t}_id = r.{t}_id AND "
+    return (f"{visibility.revision_sql('r')} AND NOT EXISTS (SELECT 1 FROM {t}_revision y WHERE y.{t}_id = r.{t}_id AND "
             "(y.review_state <> 'declined', y.review_state <> 'pending', y.n) > "
             "(r.review_state <> 'declined', r.review_state <> 'pending', r.n))")
 
@@ -520,7 +520,7 @@ def revisions_sources(conn: psycopg.Connection, target: Target,
             f"edition_id, role, verdict, page, anchor, checked_at FROM source "
             f"WHERE {target}_revision_id = ANY(%s) AND EXISTS (SELECT 1 FROM atom_revision ar "
             f"WHERE ar.id=source.atom_revision_id AND {visibility.record_sql('ar.atom_id')} "
-            f"AND {visibility.payload_sql('ar.payload')}) "
+            f"AND {visibility.revision_sql('ar')}) "
             f"AND (edition_id IS NULL OR {visibility.record_sql('source.edition_id')}) ORDER BY {target}_revision_id, position",
             (list(out),)).fetchall()
     for r in rows:

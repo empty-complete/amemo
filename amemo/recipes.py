@@ -269,8 +269,8 @@ def what_changed(conn: psycopg.Connection, *, ref: str | None = None,
             f"r.recorded_at, r.changeset_id, cs.agent, {_PERSON} AS person "
             "FROM atom_revision r JOIN changeset cs ON cs.id = r.changeset_id "
             f"WHERE {_history_interval('r.recorded_at', since, until)} AND {_history_who('cs.agent', who)} "
-            f"AND {visibility.payload_sql('r.payload')} {scope} {in_crystal('r.atom_id')}ORDER BY r.recorded_at DESC, r.id DESC LIMIT %(limit)s) r "
-            f"LEFT JOIN atom_revision p ON p.atom_id = r.record_id AND p.n = r.n - 1 AND {visibility.payload_sql('p.payload')}", params).fetchall()
+            f"AND {visibility.revision_sql('r')} {scope} {in_crystal('r.atom_id')}ORDER BY r.recorded_at DESC, r.id DESC LIMIT %(limit)s) r "
+            f"LEFT JOIN atom_revision p ON p.atom_id = r.record_id AND p.n = r.n - 1 AND {visibility.revision_sql('p')}", params).fetchall()
         for row in rows:
             previous = row["previous_payload"]
             if previous is not None and row["previous_schema"] == legacy_entities.LEGACY_SCHEMA:
@@ -287,7 +287,7 @@ def what_changed(conn: psycopg.Connection, *, ref: str | None = None,
             "SELECT r.id, r.atom_id AS record_id, r.n, r.review_state, r.reviewed_by, r.reviewed_at "
             "FROM atom_revision r WHERE r.reviewed_at IS NOT NULL "
             f"AND {_history_interval('r.reviewed_at', since, until)} AND {_history_who('r.reviewed_by', who)} "
-            f"AND {visibility.payload_sql('r.payload')} {scope} {in_crystal('r.atom_id')}ORDER BY r.reviewed_at DESC, r.id DESC LIMIT %(limit)s",
+            f"AND {visibility.revision_sql('r')} {scope} {in_crystal('r.atom_id')}ORDER BY r.reviewed_at DESC, r.id DESC LIMIT %(limit)s",
             params).fetchall()
         for row in rows:
             add("review", row["id"], row["reviewed_at"], ref=f"atm:{row['record_id']}",

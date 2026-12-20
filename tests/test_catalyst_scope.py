@@ -121,3 +121,25 @@ def test_explicit_self_revocation_commits_and_closes_every_enclosing_step(pg):
             with scope.operation(pg, OWNER):
                 pytest.fail("self-revoked scope")
     assert scope.policy_for(pg, OWNER)[1] == epoch + 1
+
+
+def test_historical_revision_and_unpinned_transitive_inputs_remain_scoped(pg):
+    from amemo import lookup, records
+
+    db.prepare(pg)
+
+    def save(label, *, sources=(), record=None):
+        payload = {"kind": "note", "label": {"en": label}, "body": {"en": label},
+                   "derived_from": [f"atm:{item.record_id}" for item in sources]}
+        item = records.Item("atom", payload, record_id=record.record_id if record else None)
+        return records.commit(pg, [item], agent=OWNER).revisions[0]
+
+    root = save("private input")
+    first = save("dependent excerpt", sources=[root])
+    leaf = save("transitive excerpt", sources=[first])
+    save("independent revision", record=first)
+    selection = scope.Selection(atoms=frozenset({first.record_id, leaf.record_id}))
+    with scope.operation(pg, OWNER, selection=selection):
+        assert lookup.get(pg, "atom", leaf.record_id) is None
+        rows = lookup.history(pg, "atom", first.record_id)
+        assert [row["payload"]["label"]["en"] for row in rows] == ["independent revision"]
