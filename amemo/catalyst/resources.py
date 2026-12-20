@@ -11,7 +11,7 @@ DIMENSIONS = ("cost", "tokens", "calls")
 MODES = {"economy": (1, 8), "balanced": (2, 32), "quality": (4, 64)}
 CONTEXT_BYTES = {"economy": 8192, "balanced": 32768, "quality": 65536}
 DEPTH = {"economy": 3, "balanced": 8, "quality": 16}
-PRIORITY = ("claude-code", "codex", "opencode", "codex-api")
+PRIORITY = ("claude-code", "codex", "opencode", "claude-api", "codex-api")
 DEFAULTS = {"mode": "balanced", "currency": "USD", "cost": 0, "tokens": 0, "calls": 0,
             "chat_reserve": 0, "parallel": 2, "order": list(PRIORITY), "roles": {}}
 

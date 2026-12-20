@@ -77,7 +77,64 @@ def test_registered_text_adapter_attests_and_bills_once(pg, dsn):
     job = jobs.create(pg, reg, owner, {**BODY, "intent": "analyze"})["id"]
     ticket = jobs.claim(pg, reg, owner, job, lambda: True)
     jobs.execute(lambda: db.connect(dsn), reg, ticket, lambda: True)
+    with jobs.source_step(pg, reg, owner, job, ticket["attempt"]) as source:
+        assert source.role == "analyst" and source.evidence.model == spec.model and source.effort is None
+    with pytest.raises(jobs.Refused, match="not_found"), jobs.source_step(pg, reg, "other", job, ticket["attempt"]):
+        pytest.fail("foreign source")
     assert seen == [({"OPENAI_API_KEY": "test-credential"}, "Analyze.", {}, {})]
     assert jobs.inspect(pg, reg, owner, job)["steps"][0]["result"] == {"answer": "bounded"}
     assert pg.execute("SELECT requested_model,observed_model,cost,tokens,calls FROM catalyst_usage "
                       "WHERE billing_event='settled'").fetchall() == [("gpt-5.4", "gpt-5.4", None, 41, 1)]
+
+
+@pytest.mark.parametrize("client", ["claude-api", "codex-api"])
+def test_text_api_transport_sends_one_bounded_request_without_tools(client, monkeypatch):
+    import json
+    from amemo.catalyst import adapters
+
+    model = "claude-sonnet-5-5" if client == "claude-api" else "gpt-5.4"
+    choice = dispatch.Connection("fixture", client, model, cost=2, tokens=1024, calls=1)
+    sent = []
+    if client == "claude-api":
+        result = dict(id="response", model=model, type="message", role="assistant", stop_reason="end_turn",
+                      content=[{"type": "text", "text": "OK"}], usage={"input_tokens": 2, "output_tokens": 1})
+    else:
+        result = dict(id="response", model=model, status="completed", output=[
+            {"type": "message", "content": [{"type": "output_text", "text": "OK"}]}], usage={"total_tokens": 3})
+
+    class Upstream:
+        status = 200
+
+        def __init__(self, host, timeout):
+            self.host = host
+
+        def request(self, method, path, body, headers):
+            sent.append((self.host, path, json.loads(body), headers))
+
+        def getresponse(self):
+            return self
+
+        def read(self, size):
+            return json.dumps(result).encode()
+
+        def getheader(self, name):
+            return None
+
+        def close(self):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            pass
+
+    monkeypatch.setattr(adapters.http.client, "HTTPSConnection", Upstream)
+    keys = {"ANTHROPIC_API_KEY": "fixture"} if client == "claude-api" else {"OPENAI_API_KEY": "fixture"}
+    answer, evidence, count = adapters.text_response(choice, keys, "Summarize.", {}, {}, "attempt")
+    assert (answer, evidence.source, evidence.model, count) == ("OK", "observed", model, 3)
+    (host, path, body, headers), = sent
+    assert (host, path) == (("api.anthropic.com", "/v1/messages") if client == "claude-api" else
+                            ("api.openai.com", "/v1/responses"))
+    assert not body.get("tools") and 0 < body.get("max_tokens", body.get("max_output_tokens")) < 1024
+    assert "fixture" not in json.dumps(body)

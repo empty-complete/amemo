@@ -1,8 +1,8 @@
 """Only trusted application code registers handlers. An executor receives a scoped call, never a DB connection."""
 from __future__ import annotations
 
-from contextlib import contextmanager
 import uuid
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Callable
 
@@ -33,7 +33,7 @@ class Connection:
         if any(v is not None and (type(v) is not int or not 0 <= v <= 10**12)
                for v in (self.cost, self.tokens, self.calls)):
             raise ValueError("invalid_bounds")
-        if self.client not in ("local", "codex-api"):
+        if self.client not in ("local", "codex-api", "claude-api"):
             raise ValueError("adapter_unavailable")
         if self.client != "local":
             from ..maintenance.attest import pin

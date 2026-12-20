@@ -3,7 +3,8 @@ from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import asdict
+from contextlib import contextmanager
+from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 
 from psycopg.rows import dict_row
@@ -12,7 +13,7 @@ from psycopg.types.json import Jsonb
 from ..agents import accounts
 from ..ids import uuid7
 from ..maintenance import attest
-from . import resources
+from . import adapters, resources
 from .dispatch import Envelope, Outcome, Refused, permitted
 
 MAX_STEPS, MAX_EDGES, MAX_ATTEMPTS = 64, 128, 3
@@ -129,18 +130,17 @@ def inspect(conn, registry, owner, job):
         row = _row(conn, owner, job, True)
         verify(conn, registry, row)
         steps = conn.execute("""
-            SELECT s.step,s.attempt,s.status,s.result->'value',r.connection_id,r.client,r.requested_model,
+            SELECT s.step,s.attempt_id,s.attempt,s.role,s.status,s.result->'value',r.connection_id,r.client,r.requested_model,
                    b.observed_model,r.effort,b.cost,b.tokens,b.calls,s.reason
             FROM catalyst_step s JOIN catalyst_usage r ON r.attempt_id=s.attempt_id AND r.billing_event='reserved'
             LEFT JOIN catalyst_usage b ON b.attempt_id=s.attempt_id AND b.billing_event='settled'
             WHERE s.job=%s ORDER BY s.step,s.attempt""", (job,)).fetchall()
         return {**receipt(row), "steps": [
-            {"step": name, "attempt": n, "state": state, "result": value, "reason": reason,
+            {"step": name, "attempt_id": str(attempt_id), "attempt": n, "role": role, "state": state, "result": value, "reason": reason,
              "connection": {"id": account, "client": client, "model": model, "effort": effort},
              "observed_model": observed, "usage": {"cost": cost, "tokens": tokens, "calls": calls}}
-            for name, n, state, value, account, client, model, observed, effort, cost, tokens, calls, reason in steps],
+            for name, attempt_id, n, role, state, value, account, client, model, observed, effort, cost, tokens, calls, reason in steps],
             "proposal": row["proposal"]}
-
 
 
 def change(conn, job, state, proposal=None):
@@ -313,11 +313,11 @@ def execute(connect, registry, ticket, live):
 
     def generate():
         nonlocal observed, measured_tokens
-        if candidate.client != "codex-api" or candidate.calls != 1 or not candidate.tokens or candidate.id == "system":
+        if candidate.client not in adapters.PROVIDERS or candidate.calls != 1 or not candidate.tokens or candidate.id == "system":
             raise Refused("adapter_unavailable")
         with connect() as conn, conn.transaction():
             fenced(conn, registry, ticket, live)
-            keys = accounts.for_attempt(conn, provider="openai", account=candidate.id)
+            keys = accounts.for_attempt(conn, provider=adapters.PROVIDERS[candidate.client], account=candidate.id)
             if not conn.execute("UPDATE catalyst_step SET dispatched=true WHERE attempt_id=%s AND NOT dispatched "
                                 "RETURNING 1", (attempt,)).fetchone():
                 raise Refused("already_dispatched", 409)
@@ -385,3 +385,26 @@ def execute(connect, registry, ticket, live):
                     change(conn, row["id"], "partial" if conn.execute(
                         "SELECT 1 FROM catalyst_step WHERE job=%s AND status='completed' LIMIT 1", (row["id"],)).fetchone()
                            else "failed")
+
+
+@dataclass(frozen=True)
+class StepCredit:
+    role: str
+    evidence: attest.ModelEvidence
+    effort: str | None
+
+
+@contextmanager
+def source_step(conn, registry, owner, job, attempt_id):
+    """Hold the scope and successful attempt through 03's revision/credits.from_step transaction."""
+    with conn.transaction():
+        row = _row(conn, owner, job, True)
+        snap = verify(conn, registry, row)
+        with registry.boundary(conn, owner, row["context"], snap["epoch"]):
+            result = conn.execute("SELECT s.role,s.result->'evidence',r.effort FROM catalyst_step s "
+                                  "JOIN catalyst_usage r ON r.attempt_id=s.attempt_id AND r.billing_event='reserved' "
+                                  "WHERE s.job=%s AND s.attempt_id=%s AND s.status='completed'",
+                                  (job, attempt_id)).fetchone()
+            if not result or not result[1]:
+                raise Refused("source_step_unavailable", 404)
+            yield StepCredit(result[0], attest.ModelEvidence(**result[1]), result[2])
