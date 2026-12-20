@@ -294,15 +294,34 @@ def remove(state: Path | str, id_: str, file: str | None = None) -> None:
     _sync_dir(path.parent)
 
 
+# #tag as the quick editor reads it (web/src/features/write/tokens.ts): after a space or at the start, letters, digits,
+# _ and -, with at least one letter (#5 is a number, not a tag). [[…]] labels are links, not tags.
+_TAG = re.compile(r"(?:^|(?<=\s))#(?=[\d_-]*[^\W\d_])([\w-]+)")
+_BRACKETS = re.compile(r"\[\[[^\[\]\n]*\]\]")
+
+
+def hashtags(text: str) -> list[str]:
+    """The #tags of a thought in order, once each regardless of case (the first spelling wins), as the editor saves."""
+    out: list[str] = []
+    for m in _TAG.finditer(_BRACKETS.sub(lambda b: " " * len(b.group()), text)):
+        tag = m.group(1)
+        if not any(t.casefold() == tag.casefold() for t in out):
+            out.append(tag)
+    return out
+
+
 def proposal(draft: dict) -> list[dict]:
     """The same note the quick editor submits (web/src/features/write/QuickWrite.tsx): the mechanical title
-    (amemo.titles, the rules of title.ts), the whole text verbatim as the body, in the slot captured with the draft."""
+    (amemo.titles, the rules of title.ts), the whole text verbatim as the body, in the slot captured with the draft,
+    and its #tags in the tags, so a thought delivered here reaches the tag pool like one the editor sent."""
     slot, text = draft["slot"], draft["text"]
     label = titles.title_of(text)
     payload = {"ref": "@n0", "kind": "note", "basis": "author", "label": {slot: label},
                "summary_plain": {slot: label}, "body": {slot: text}}
     if draft.get("about"):
         payload["about"] = [draft["about"]]
+    if tags := hashtags(text):
+        payload["tags"] = tags
     return [{"target": "atom", "payload": payload}]
 
 

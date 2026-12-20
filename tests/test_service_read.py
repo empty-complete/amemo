@@ -905,6 +905,9 @@ def test_tags(serve, world):
     assert contract.check(client.get(f"{V1}/tags", params={"q": "#ВЕТ"}), "/tags") == [{"tag": "ветер", "count": 1}]
     assert contract.check(client.get(f"{V1}/tags", params={"q": "%"}), "/tags") == []
     problem(client.get(f"{V1}/tags", params={"limit": "0"}), 400, "bad_request", "/tags")
+    assert contract.check(client.get(f"{V1}/tags", params={"order": "recent"}), "/tags") == \
+        [{"tag": "ветер", "count": 1}]
+    problem(client.get(f"{V1}/tags", params={"order": "newest"}), 400, "bad_request", "/tags")
 
 
 def test_base(serve, world, pg):

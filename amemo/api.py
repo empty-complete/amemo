@@ -1227,17 +1227,23 @@ def vocab_entries(conn: psycopg.Connection, scheme) -> list[dict]:
 TAGS_LIMIT = 50
 
 
-def tag_counts(conn: psycopg.Connection, *, q=None, limit=None) -> list[dict]:
-    """TagCount[] — теги, которые стоят на текущих ревизиях атомов, с числом атомов: для подсказок в окне записи
-    и в поле тегов. q — начало тега без учёта регистра; сначала частые, затем по алфавиту."""
+TAG_ORDERS = ("frequent", "recent")
+
+
+def tag_counts(conn: psycopg.Connection, *, q=None, limit=None, order=None) -> list[dict]:
+    """TagCount[] — теги, которые стоят на текущих ревизиях атомов, с числом атомов: для подсказок в окне записи,
+    в поле тегов и в фильтрах. q — начало тега без учёта регистра. order: frequent (по умолчанию) — сначала частые,
+    затем по алфавиту; recent — сначала теги последних записей, чтобы новый тег был виден сразу."""
     q = _str(q, "q")
     limit = _int(limit, "limit", low=1, high=200, default=TAGS_LIMIT)
+    order = _enum(order, "order", TAG_ORDERS, default="frequent")
     prefix = unicodedata.normalize("NFC", q.strip().lstrip("#")) if q else ""
     like = prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+    rank = "max(c.recorded_at) DESC, t" if order == "recent" else "count(*) DESC, t"
     rows = conn.execute(
         "SELECT t, count(*) FROM atom_current c, jsonb_array_elements_text(coalesce(c.payload->'tags', '[]')) t "
         f"WHERE {lang.unicode_lower('t')} LIKE {lang.unicode_lower('%s')} "
-        "GROUP BY t ORDER BY count(*) DESC, t LIMIT %s", (like, limit)).fetchall()
+        f"GROUP BY t ORDER BY {rank} LIMIT %s", (like, limit)).fetchall()
     return [{"tag": t, "count": n} for t, n in rows]
 
 
