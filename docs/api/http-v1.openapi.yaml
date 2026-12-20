@@ -3389,18 +3389,19 @@ components:
     CatalystPriority: { type: string, enum: [auto, low, normal, high] }
     CatalystPolicyChange:
       type: object
-      required: [epoch, crystal, mode, priority]
+      required: [version, crystal, mode, priority]
       additionalProperties: false
       properties:
-        epoch: { type: integer, minimum: 0 }
+        version: { type: integer, minimum: 0 }
         crystal: { type: string, format: uuid }
         mode: { $ref: "#/components/schemas/CatalystPolicyMode" }
         priority: { $ref: "#/components/schemas/CatalystPriority" }
     CatalystPolicy:
       type: object
-      required: [epoch, crystals]
+      required: [epoch, version, crystals]
       properties:
-        epoch: { type: integer, minimum: 0 }
+        epoch: { type: integer, minimum: 0, description: Delegated access epoch }
+        version: { type: integer, minimum: 0, description: Settings version for optimistic updates }
         crystals:
           type: array
           items:

@@ -242,17 +242,17 @@ def _lock(conn, login, slot):
         raise ChatError(409, "chat_busy", "another message is being answered")
 
 
-def _thread_turns(conn, thread, limit):
+def _thread_turns(conn, thread, limit, *, for_prompt=False):
     step = catalyst_scope.current_step()
     if visibility.current_atoms() is not None:
         return []
     epoch = step.epoch if step else None
     granted = sorted(step.granted) if step else None
-    legacy = step is None or step.granted == frozenset(catalyst_scope.policy_for(conn, step.owner)[0])
+    legacy = not for_prompt and (step is None or step.granted == catalyst_scope.policy_for(conn, step.owner)[0].keys())
     rows = conn.execute(f"SELECT {TURN_FIELDS} FROM agent_chat_turn WHERE thread=%s AND "
-                        "(%s::bigint IS NULL OR (policy_epoch=%s AND "
-                        "(policy_crystals <@ %s::uuid[] OR (policy_crystals IS NULL AND %s)))) "
-                        "ORDER BY id DESC LIMIT %s", (thread, epoch, epoch, granted, legacy, limit)).fetchall()
+                        "(%s::bigint IS NULL OR policy_epoch=%s) AND ((policy_crystals IS NOT NULL AND "
+                        "(%s::uuid[] IS NULL OR policy_crystals <@ %s::uuid[])) OR (policy_crystals IS NULL AND %s)) "
+                        "ORDER BY id DESC LIMIT %s", (thread, epoch, epoch, granted, granted, legacy, limit)).fetchall()
     return [_turn(row) for row in reversed(rows)]
 
 
@@ -334,17 +334,30 @@ def history(conn, login, slot, profile, env, thread=None):
     return {"thread": _thread(row), "turns": _thread_turns(conn, row[0], HISTORY_LIMIT)}
 
 
+def _exchange_available(conn, row):
+    step = catalyst_scope.current_step()
+    crystals, epoch = row[-2:]
+    if (step is None or step.epoch != epoch or crystals is None or visibility.current_atoms() is not None
+            or not set(crystals) <= visibility.current()):
+        return False
+    sources = {source["ref"]: source["revision"] for source in row[3]}
+    return grouping.visible_pins(conn, sources) == sources
+
+
 def apply_grouping(conn, *, login, owner, slot, profile, turn_id, proposal_id, env):
     with conn.transaction():
         # Pin the active connection and serialize duplicate confirmations or a concurrent delete of this turn.
         conn.execute("SELECT id FROM maintenance_state WHERE id=1 FOR SHARE")
         _profile(conn, slot, profile, env)
-        step = catalyst_scope.current_step()
-        row = conn.execute(f"SELECT {TURN_FIELDS} FROM agent_chat_turn "
-                           "WHERE login=%s AND slot=%s AND profile=%s AND client_key=%s AND policy_epoch=%s FOR UPDATE",
-                           (login, slot, profile, turn_id, step.epoch if step else 0)).fetchone()
+        conn.execute("SELECT epoch FROM catalyst_policy_epoch WHERE owner=%s FOR SHARE", (owner,))
+        catalyst_scope.recheck(conn)
+        row = conn.execute(f"SELECT {TURN_FIELDS}, policy_crystals, policy_epoch FROM agent_chat_turn "
+                           "WHERE login=%s AND slot=%s AND profile=%s AND client_key=%s FOR UPDATE",
+                           (login, slot, profile, turn_id)).fetchone()
         if not row or not row[7] or row[7]["id"] != proposal_id:
             raise ChatError(404, "no_grouping", "this conversation has no such proposal")
+        if not _exchange_available(conn, row):
+            raise ChatError(409, "stale_grouping", "the proposed exchange is no longer available")
         if row[8]:
             return _turn(row)
         molecule = grouping.create(conn, row[7], owner)
@@ -635,11 +648,7 @@ def _respond(conn, *, login, owner, slot, profile, key, question, env, search_pr
                                 "WHERE login=%s AND slot=%s AND profile=%s AND client_key=%s",
                                 (login, slot, profile, key)).fetchone()
         if previous:
-            previous_scope = previous[-2]
-            if previous_scope is None:
-                previous_scope = catalyst_scope.policy_for(conn, owner)[0]
-            if (previous[-1] != epoch or visibility.current_atoms() is not None
-                    or not set(previous_scope) <= visibility.current()):
+            if not _exchange_available(conn, previous):
                 raise ChatError(409, "policy_changed", "the previous exchange is unavailable")
             if previous[1] != question or previous[6] != task:
                 raise ChatError(409, "key_reused", "this message key already names another question")
@@ -651,7 +660,7 @@ def _respond(conn, *, login, owner, slot, profile, key, question, env, search_pr
             if conn.execute("SELECT count(*) FROM agent_chat_turn WHERE thread=%s",
                             (thread,)).fetchone()[0] >= TURN_LIMIT:
                 raise ChatError(409, "thread_full", "this chat is full; start a new chat")
-            turns = _thread_turns(conn, thread, 6)
+            turns = _thread_turns(conn, thread, 6, for_prompt=True)
         else:
             turns = []
         pins = grouping.visible_pins(conn, {s["ref"] for t in turns for s in t["sources"]})

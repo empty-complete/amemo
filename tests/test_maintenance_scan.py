@@ -164,7 +164,7 @@ def test_service_selection_runs_before_the_scan_page_limit(kb):
     visible = write(kb, "second and available")
     crystals.move(kb, chosen, [visible], agent=OWNER)
     main = crystals.main_id(kb)
-    scope.update(kb, OWNER, {"epoch": 0, "crystal": str(main), "mode": "read", "priority": "auto"})
+    scope.update(kb, OWNER, {"version": 0, "crystal": str(main), "mode": "read", "priority": "auto"})
     with scope.operation(kb, OWNER, service=True):
         _, principal = linker(kb)
         result = scan.changed(kb, principal, limit=1)

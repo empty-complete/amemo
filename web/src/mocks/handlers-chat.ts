@@ -123,6 +123,7 @@ export function chatHandlers() {
     );
   const crystalPolicy: components["schemas"]["CatalystPolicy"] = {
     epoch: 0,
+    version: 0,
     crystals: [
       {
         crystal: "0193b000-0000-7000-8000-000000000001",
@@ -138,12 +139,13 @@ export function chatHandlers() {
     http.get("/api/v1/catalyst/policy", () => HttpResponse.json(crystalPolicy)),
     http.put("/api/v1/catalyst/policy", async ({ request }) => {
       const change = (await request.json()) as components["schemas"]["CatalystPolicyChange"];
-      if (change.epoch !== crystalPolicy.epoch) return problem(409, "policy_changed");
+      if (change.version !== crystalPolicy.version) return problem(409, "policy_changed");
       const row = crystalPolicy.crystals.find((c) => c.crystal === change.crystal);
       if (!row) return problem(404, "not_found");
       if (row.mode !== change.mode || row.priority !== change.priority) {
+        if (row.mode !== change.mode) crystalPolicy.epoch++;
         Object.assign(row, { mode: change.mode, effective: change.mode, priority: change.priority });
-        crystalPolicy.epoch++;
+        crystalPolicy.version++;
       }
       return HttpResponse.json(crystalPolicy);
     }),

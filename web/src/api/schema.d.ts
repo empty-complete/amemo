@@ -3018,14 +3018,17 @@ export interface components {
         /** @enum {string} */
         CatalystPriority: "auto" | "low" | "normal" | "high";
         CatalystPolicyChange: {
-            epoch: number;
+            version: number;
             /** Format: uuid */
             crystal: string;
             mode: components["schemas"]["CatalystPolicyMode"];
             priority: components["schemas"]["CatalystPriority"];
         };
         CatalystPolicy: {
+            /** @description Delegated access epoch */
             epoch: number;
+            /** @description Settings version for optimistic updates */
+            version: number;
             crystals: {
                 /** Format: uuid */
                 crystal: string;

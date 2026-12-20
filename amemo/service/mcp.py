@@ -287,7 +287,6 @@ class _Server(MCPServer):
         refusal = _team_refusal(name, context) or _cloud_refusal(name, context)
         if refusal is not None:
             return failure(_Refused(refusal.status, refusal.code, refusal.detail))
-        arguments = _cloud_defaults(name, arguments, context)
         try:
             return await super().call_tool(name, arguments, context)
         except UnexpectedToolError:
@@ -315,7 +314,7 @@ def _team_refusal(name: str, context):
     return access.tool_refusal(name, state["team"], model=model)
 
 
-def _scoped(conn, scope, ctx, work, caller, *, cloud):
+def _scoped(conn, scope, ctx, work, caller, *, cloud_grant):
     """Облачный вызов. На всё время вызова — visibility.using(кристаллы выдачи): разрешение ссылок и текста, поиск,
     похожие и кандидаты проверки видят только выданные кристаллы без скрытых записей, поэтому запись вне выдачи
     ведёт себя как несуществующая (тот же «нет записи», то же число находок) — ещё до инструмента. Ответ проходит
@@ -329,10 +328,10 @@ def _scoped(conn, scope, ctx, work, caller, *, cloud):
     with visibility.using(scope.crystals):
         try:
             # For a local new record the destination may be a session binding. Submit validates its resolved target.
-            check_name = "" if name == "amemo_submit" and not cloud else name
+            check_name = "" if name == "amemo_submit" and cloud_grant is None else name
             cloud_scope.check_inputs(conn, scope, check_name, arguments or {})
-            if cloud and name in GRAPH_TOOLS:
-                cloud_scope.require_every_crystal(conn, scope)
+            if cloud_grant is not None and name in GRAPH_TOOLS:
+                cloud_scope.require_every_crystal(conn, cloud_grant)
             try:
                 result = work(conn, caller)
             except api.Ambiguous as e:
@@ -386,7 +385,7 @@ def _authorized_tool(conn, runtime, ctx, caller, work, *, write):
             if write:
                 conn.execute("SELECT epoch FROM catalyst_policy_epoch WHERE owner=%s FOR SHARE", (owner,))
                 scope.recheck(conn)
-            return _scoped(conn, visible, ctx, work, limited, cloud=cloud)
+            return _scoped(conn, visible, ctx, work, limited, cloud_grant=caller.scope)
 
 
 def _cleaned_problem(conn, scope, exc: BaseException):
@@ -408,19 +407,6 @@ def _cleaned_problem(conn, scope, exc: BaseException):
 
 
 GRAPH_TOOLS = frozenset({"amemo_graph_roles", "amemo_graph_bridge"})
-
-
-def _cloud_defaults(name: str, arguments, context):
-    """Облачный чат с одним выданным кристаллом: поиск, похожие и «Новое» без crystal — в нём (ранжирование по
-    своему кристаллу, а не фильтр после него)."""
-    request = getattr(getattr(context, "request_context", None), "request", None)
-    state = getattr(request, "scope", {}).get("state") if request is not None else None
-    principal = state.get("cloud") if state else None
-    if principal is None or name not in SCOPED_DEFAULT or len(principal.crystals) != 1:
-        return arguments
-    if isinstance(arguments, dict) and arguments.get("crystal") in (None, ""):
-        return {**arguments, "crystal": str(next(iter(principal.crystals)))}
-    return arguments
 
 
 def _cloud_refusal(name: str, context):
@@ -1175,7 +1161,6 @@ def _cloud_scope(state: dict):
     return cloud_scope.Scope(frozenset(principal.crystals))
 
 
-SCOPED_DEFAULT = frozenset({"amemo_search", "amemo_similar", "amemo_news"})   # crystal по умолчанию — выданный
 
 
 def _scope_state(ctx) -> tuple[dict, Any]:
