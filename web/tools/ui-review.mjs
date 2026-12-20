@@ -1138,6 +1138,7 @@ async function connectionMocks(page, { due = false, programs = connectionRows(),
     (route) => {
       state.cloud = {
         ...state.cloud,
+        enabled: true,
         state: "needs_sign_in",
         action_url: "https://login.tailscale.com/a/example",
         detail: null,
@@ -1192,6 +1193,9 @@ const scenes = {
         action_url: null,
         detail: null,
         grants: 0,
+        window_until: null,
+        one_button: true,
+        own_address: false,
       },
     });
     await page.goto(`${base}/ui/`);
@@ -1231,6 +1235,8 @@ const scenes = {
         detail: null,
         grants: 1,
         window_until: soon,
+        one_button: true,
+        own_address: false,
       },
     });
     await page.route(
@@ -1305,6 +1311,84 @@ const scenes = {
     await block.scrollIntoViewIfNeeded();
     await page.waitForTimeout(400);
     await shot(page, "40-connections-cloud-code");
+  },
+  // 50. «Облачные чаты» по шагам одной кнопки: выключено (одна кнопка и фраза о Tailscale) → получаем адрес → вход
+  // → разрешение → проверка из интернета → готово (адрес, «Подключить чат», значок облака в строке состояния) →
+  // отказ одной фразой → без помощника: «Свой адрес» раскрыт
+  async "50-cloud-one-button"(page) {
+    const off = {
+      enabled: false,
+      state: "off",
+      address: null,
+      connector_url: null,
+      action_url: null,
+      detail: null,
+      grants: 0,
+      window_until: null,
+      one_button: true,
+      own_address: false,
+    };
+    const ready = "https://amemo.tail0c0ffee.ts.net";
+    const steps = [
+      ["1-off", off],
+      ["2-starting", { ...off, enabled: true, state: "starting" }],
+      [
+        "3-sign-in",
+        {
+          ...off,
+          enabled: true,
+          state: "needs_sign_in",
+          action_url: "https://login.tailscale.com/a/example",
+        },
+      ],
+      [
+        "4-approve",
+        {
+          ...off,
+          enabled: true,
+          state: "needs_approval",
+          action_url: "https://login.tailscale.com/f/funnel",
+        },
+      ],
+      [
+        "5-checking",
+        {
+          ...off,
+          enabled: true,
+          state: "starting",
+          address: ready,
+          connector_url: `${ready}/mcp`,
+          detail: "checking the address from the internet",
+        },
+      ],
+      ["6-on", { ...off, enabled: true, state: "on", address: ready, connector_url: `${ready}/mcp` }],
+      [
+        "7-failed",
+        { ...off, detail: "this tailnet does not allow public addresses: its admin must turn on Funnel" },
+      ],
+      ["8-own-address", { ...off, one_button: false }],
+    ];
+    const state = await connectionMocks(page, { cloud: off });
+    for (const [name, cloud] of steps) {
+      state.cloud = cloud;
+      await open(page, "/ui/");
+      await openSettings(page);
+      await page
+        .locator(".setview__sec")
+        .filter({ hasText: t("connections.title") })
+        .click();
+      const block = page.locator(".cloud-set");
+      await block.waitFor();
+      await block.scrollIntoViewIfNeeded();
+      await page.waitForTimeout(400);
+      await shot(page, `50-cloud-${name}`);
+    }
+    // the status bar while access is on: a cloud icon
+    state.cloud = steps[5][1];
+    await open(page, "/ui/");
+    await page.locator(".sbar").waitFor();
+    await page.waitForTimeout(400);
+    await shot(page, "50-cloud-9-status-bar");
   },
   // 1. главная — пустое поле записи
   async "01-capture-empty"(page) {
