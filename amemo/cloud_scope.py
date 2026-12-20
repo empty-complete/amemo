@@ -24,7 +24,7 @@ from dataclasses import dataclass
 
 import psycopg
 
-from . import crystals as crystals_
+from . import crystals as crystals_, visibility
 
 UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 _UUID = re.compile(UUID, re.IGNORECASE)
@@ -70,6 +70,7 @@ def outside(conn: psycopg.Connection, scope: Scope, ids: Iterable[str], refs: It
     wanted = list(ids | refs)
     atoms = conn.execute(
         "SELECT a.id::text, a.crystal, coalesce(c.payload #>> '{scope,visibility}', '') = 'private' "
+        f"OR NOT {visibility.sql('a')} "
         "FROM atom a LEFT JOIN atom_current c ON c.atom_id = a.id WHERE a.id = ANY(%s::uuid[])", (wanted,)).fetchall()
     found = {row[0] for row in atoms}
     bad = {row[0] for row in atoms if row[1] not in scope.crystals or row[2]}
@@ -201,7 +202,7 @@ def vocab(conn: psycopg.Connection, scope: Scope, scheme: str, entries: list[dic
         return entries
     used: set[str] = set()
     if scheme in ("kind", "entity_class"):
-        used = {r[0] for r in conn.execute("SELECT DISTINCT kind FROM atom WHERE crystal = ANY(%s::uuid[])",
+        used = {r[0] for r in conn.execute(f"SELECT DISTINCT a.kind FROM atom a WHERE a.crystal = ANY(%s::uuid[]) AND {visibility.sql('a')}",
                                            ([str(c) for c in scope.crystals],))}
     return [e for e in entries if e.get("pack") in installed or e.get("code") in used]
 

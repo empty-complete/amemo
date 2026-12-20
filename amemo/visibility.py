@@ -14,6 +14,15 @@ import contextlib
 import uuid
 from collections.abc import Iterable, Iterator
 from contextvars import ContextVar
+from dataclasses import dataclass
+
+@dataclass
+class Revocation:
+    closed: bool = False
+
+
+_revocation: ContextVar[Revocation | None] = ContextVar("amemo_visibility_revocation", default=None)
+
 
 _crystals: ContextVar[frozenset[uuid.UUID] | None] = ContextVar("amemo_visible_crystals", default=None)
 # записи, которые облачная правка возвращает в свою запись (cloud_scope.keep_hidden): проверка пакета должна их
@@ -24,15 +33,18 @@ _kept: ContextVar[frozenset[str]] = ContextVar("amemo_kept_records", default=fro
 
 def current() -> frozenset[uuid.UUID] | None:
     """Кристаллы, которые видит вызов; None — ограничения нет (локальный вызов)."""
-    return _crystals.get()
+    flag = _revocation.get()
+    return frozenset() if flag and flag.closed else _crystals.get()
 
 
 def current_atoms() -> frozenset[uuid.UUID] | None:
-    return _atoms.get()
+    flag = _revocation.get()
+    return frozenset() if flag and flag.closed else _atoms.get()
 
 
 @contextlib.contextmanager
-def using(crystals: Iterable[uuid.UUID], *, atoms: Iterable[uuid.UUID] | None = None) -> Iterator[frozenset[uuid.UUID]]:
+def using(crystals: Iterable[uuid.UUID], *, atoms: Iterable[uuid.UUID] | None = None,
+          revocation: Revocation | None = None) -> Iterator[frozenset[uuid.UUID]]:
     allowed = frozenset(uuid.UUID(str(c)) for c in crystals)
     if current() is not None:
         allowed = allowed.intersection(current())
@@ -40,11 +52,13 @@ def using(crystals: Iterable[uuid.UUID], *, atoms: Iterable[uuid.UUID] | None = 
     if atoms is not None:
         ids = frozenset(uuid.UUID(str(i)) for i in atoms)
         chosen = ids if chosen is None else chosen.intersection(ids)
+    barrier = _revocation.set(_revocation.get() or revocation)
     selection = _atoms.set(chosen)
     token, kept = _crystals.set(allowed), _kept.set(frozenset())
     try:
         yield allowed
     finally:
+        _revocation.reset(barrier)
         _atoms.reset(selection)
         _kept.reset(kept)
         _crystals.reset(token)
@@ -60,24 +74,38 @@ def sql(alias: str, *, preserving=False) -> str:
     """Условие SQL «запись alias (строка atom) видна вызову»: кристалл из выдачи и не скрытая. Без ограничения —
     TRUE. UUID кристаллов вставляются литералом (только из uuid.UUID): без параметров, в запросах обоих стилей.
     В тексте нет знака процента — psycopg не примет его за параметр."""
-    allowed = _crystals.get()
+    allowed = current()
+    if allowed == frozenset():
+        return "FALSE"
     if allowed is None:
         return "TRUE"
     if not alias.replace("_", "").isalnum():
         raise ValueError(f"bad alias {alias!r}")
-    listed = ",".join(str(uuid.UUID(str(c))) for c in sorted(allowed, key=str))
-    seen = (f"({alias}.crystal = ANY('{{{listed}}}'::uuid[]) AND NOT EXISTS (SELECT 1 FROM atom_current vis_c "
-            f"WHERE vis_c.atom_id = {alias}.id AND vis_c.payload #>> '{{scope,visibility}}' = 'private'))")
-    seen = (f"({seen} AND NOT EXISTS (SELECT 1 FROM catalyst_agent_excluded vis_ex "
-            f"WHERE vis_ex.atom={alias}.id))")
-    atoms = _atoms.get()
-    if atoms is not None:
-        ids = ",".join(str(a) for a in sorted(atoms))
-        seen = f"({seen} AND {alias}.id = ANY('{{{ids}}}'::uuid[]))"
+    seen = _direct_sql(alias, allowed)
+    # A generated atom with a hidden input is itself outside the delegation. UNION also closes cycles.
+    inputs = (f"WITH RECURSIVE vis_deps(id) AS (SELECT vis_d.atom_id FROM atom_current vis_r "
+              f"JOIN atom_derived vis_d ON vis_d.revision_id=vis_r.id WHERE vis_r.atom_id={alias}.id UNION "
+              "SELECT vis_d.atom_id FROM vis_deps vis_p JOIN atom_current vis_r ON vis_r.atom_id=vis_p.id "
+              "JOIN atom_derived vis_d ON vis_d.revision_id=vis_r.id) "
+              "SELECT 1 FROM vis_deps vis_p LEFT JOIN atom vis_parent ON vis_parent.id=vis_p.id "
+              f"WHERE vis_parent.id IS NULL OR NOT {_direct_sql('vis_parent', allowed)}")
+    seen = f"({seen} AND NOT EXISTS ({inputs}))"
     kept = _kept.get() if preserving else ()
     if not kept:
         return seen
     return f"({seen} OR {alias}.id = ANY('{{{','.join(sorted(kept))}}}'::uuid[]))"
+
+
+def _direct_sql(alias, allowed):
+    listed = ",".join(str(uuid.UUID(str(c))) for c in sorted(allowed, key=str))
+    seen = (f"({alias}.crystal = ANY('{{{listed}}}'::uuid[]) AND NOT EXISTS (SELECT 1 FROM atom_current vis_c "
+            f"WHERE vis_c.atom_id = {alias}.id AND NOT {payload_sql('vis_c.payload')}) "
+            f"AND NOT EXISTS (SELECT 1 FROM catalyst_agent_excluded vis_ex WHERE vis_ex.atom={alias}.id))")
+    atoms = _atoms.get()
+    if atoms is not None:
+        ids = ",".join(str(a) for a in sorted(atoms))
+        seen = f"({seen} AND {alias}.id = ANY('{{{ids}}}'::uuid[]))"
+    return seen
 
 
 def record_sql(column: str) -> str:
@@ -91,12 +119,19 @@ def edge_sql(src: str, dst: str) -> str:
     return f"({record_sql(src)} AND {record_sql(dst)})"
 
 
-def object_sql(column: str) -> str:
-    """A document is delegated through a citation in a visible current revision."""
+def object_sql(column: str, version: str | None = None) -> str:
+    """Documents are delegated through a visible citation or pinned attachment, at the named version."""
     if current() is None:
         return "TRUE"
-    return (f"EXISTS (SELECT 1 FROM source vis_s JOIN atom_current vis_r ON vis_r.id=vis_s.atom_revision_id "
-            f"JOIN atom vis_a ON vis_a.id=vis_r.atom_id WHERE vis_s.object_id={column} AND {sql('vis_a')})")
+    revision = "" if version is None else f" AND vis_s.object_version={version}"
+    attachment = "jsonb_build_object('object', 'obj:' || " + column + "::text"
+    if version is not None:
+        attachment += f", 'object_version', {version}"
+    attachment += ")"
+    return (f"(EXISTS (SELECT 1 FROM source vis_s JOIN atom_current vis_r ON vis_r.id=vis_s.atom_revision_id "
+            f"JOIN atom vis_a ON vis_a.id=vis_r.atom_id WHERE vis_s.object_id={column}{revision} AND {sql('vis_a')}) "
+            "OR EXISTS (SELECT 1 FROM atom_current vis_r JOIN atom vis_a ON vis_a.id=vis_r.atom_id "
+            f"WHERE vis_r.payload->'attachments' @> jsonb_build_array({attachment}) AND {sql('vis_a')}))")
 
 
 def all_sql(array: str) -> str:
@@ -105,3 +140,18 @@ def all_sql(array: str) -> str:
         return "TRUE"
     return (f"({array} IS NOT NULL AND NOT EXISTS (SELECT 1 FROM unnest({array}) AS dep(id) "
             f"WHERE NOT {record_sql('dep.id')}))")
+
+
+def payload_sql(column: str) -> str:
+    """Also check the specific historical revision that would leave the vault."""
+    if current() is None:
+        return "TRUE"
+    return f"amemo_catalyst_public({column})"
+
+
+def clean(conn, value):
+    """Project structured references embedded in otherwise visible records or metadata."""
+    if current() is None:
+        return value
+    from . import cloud_scope
+    return cloud_scope.clean(conn, cloud_scope.Scope(current()), value)

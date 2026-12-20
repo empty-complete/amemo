@@ -22,7 +22,7 @@ MIGRATIONS = ["0001_core.sql", "0002_objects.sql", "0003_packs.sql", "0004_hub.s
               "0034_access_log_refusals.sql", "0035_member_model.sql",
               "0036_crystal_sync.sql", "0037_agent_effort.sql", "0038_team_work.sql", "0041_chat_threads.sql",
               "0042_duplicates.sql", "0043_catalyst_review.sql",
-              "0044_cloud_access.sql"]
+              "0044_cloud_access.sql", "0045_catalyst_scope.sql"]
 
 
 def test_migration_files_are_listed():
@@ -46,7 +46,9 @@ def test_trigger_functions_are_renamed(pg):
                      "amemo_review_item_check", "amemo_verbatim_revision",
                      "amemo_changeset_person", "amemo_main_crystal", "amemo_access_log_guard",
                      "amemo_sync_note", "amemo_sync_guard", "amemo_sync_history", "amemo_sync_backfill",
-                     "amemo_seed_crystal_kinds", "amemo_record_merge_undo", "amemo_distinct_pair_withdraw"}
+                     "amemo_seed_crystal_kinds", "amemo_record_merge_undo", "amemo_distinct_pair_withdraw",
+                     "amemo_catalyst_server_mode", "amemo_catalyst_remote_epoch", "amemo_catalyst_public",
+                     "amemo_catalyst_revoke_derived"}
 
 
 def test_migrate_needs_utf8_database():

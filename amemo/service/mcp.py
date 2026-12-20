@@ -42,7 +42,7 @@ import threading
 import time
 import uuid
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Annotated, Any, Literal
 
 import anyio
@@ -315,7 +315,7 @@ def _team_refusal(name: str, context):
     return access.tool_refusal(name, state["team"], model=model)
 
 
-def _scoped(conn, scope, ctx, work, caller):
+def _scoped(conn, scope, ctx, work, caller, *, cloud):
     """Облачный вызов. На всё время вызова — visibility.using(кристаллы выдачи): разрешение ссылок и текста, поиск,
     похожие и кандидаты проверки видят только выданные кристаллы без скрытых записей, поэтому запись вне выдачи
     ведёт себя как несуществующая (тот же «нет записи», то же число находок) — ещё до инструмента. Ответ проходит
@@ -328,8 +328,10 @@ def _scoped(conn, scope, ctx, work, caller):
     arguments = params.get("arguments") if isinstance(params, dict) else getattr(params, "arguments", None)
     with visibility.using(scope.crystals):
         try:
-            cloud_scope.check_inputs(conn, scope, name, arguments or {})
-            if name in GRAPH_TOOLS:
+            # For a local new record the destination may be a session binding. Submit validates its resolved target.
+            check_name = "" if name == "amemo_submit" and not cloud else name
+            cloud_scope.check_inputs(conn, scope, check_name, arguments or {})
+            if cloud and name in GRAPH_TOOLS:
                 cloud_scope.require_every_crystal(conn, scope)
             try:
                 result = work(conn, caller)
@@ -343,6 +345,48 @@ def _scoped(conn, scope, ctx, work, caller):
             raise problems.Problem(404, "not_found", "no such record") from None
         except Exception as e:                     # noqa: BLE001 — каждая ошибка облачного вызова — через фильтр
             raise _cleaned_problem(conn, scope, e) from None
+
+
+# Operations without an inventory of record dependencies belong only to an unrestricted device login.
+_RUN_TOOLS = frozenset({
+    "amemo_link_changes", "amemo_link_propose", "amemo_link_review_claim", "amemo_link_review_release",
+    "amemo_link_review_resolve", "amemo_enrich_propose", "amemo_enrich_queue", "amemo_enrich_review",
+    "amemo_duplicate_propose", "amemo_keeper_note", "amemo_keeper_lesson",
+    "amemo_verify_queue", "amemo_verify_record", "amemo_review_recommend",
+})
+
+
+def _authorized_tool(conn, runtime, ctx, caller, work, *, write):
+    from .. import cloud_scope, visibility
+    from ..catalyst import scope
+    from . import access
+
+    app = getattr(runtime, "app", None)
+    if app is not None and app.state.team:
+        return work(conn, caller)
+    params = ctx.request_context.params or {}
+    name = params.get("name") if isinstance(params, dict) else getattr(params, "name", None)
+    cloud = caller.scope is not None
+    principal = caller.run_principal
+    owner = runtime.settings.agent
+    if principal is not None:
+        if name not in _RUN_TOOLS and access.CLOUD_TOOLS.get(name) != access.CLOUD_READ:
+            raise api.Forbidden("this tool is unavailable to a maintenance run")
+        boundary = scope.run_operation(conn, owner, principal.run_id)
+    else:
+        boundary = scope.operation(conn, owner, granted=caller.scope.crystals if cloud else None, service=write)
+    with boundary:
+        visible = cloud_scope.Scope(visibility.current())
+        if not cloud and principal is None and name in access.CLOUD_NEVER and name not in _RUN_TOOLS:
+            modes, _ = scope.policy_for(conn, owner)
+            if any(mode != "service" for mode in modes.values()) or visibility.current_atoms() is not None:
+                raise api.Forbidden("this tool requires device-wide access")
+        limited = replace(caller, scope=visible) if cloud or name in {"amemo_news", "amemo_vocab"} else caller
+        with conn.transaction() if write else contextlib.nullcontext():
+            if write:
+                conn.execute("SELECT epoch FROM catalyst_policy_epoch WHERE owner=%s FOR SHARE", (owner,))
+                scope.recheck(conn)
+            return _scoped(conn, visible, ctx, work, limited, cloud=cloud)
 
 
 def _cleaned_problem(conn, scope, exc: BaseException):
@@ -439,9 +483,7 @@ def build(runtime: Runtime) -> MCPServer:
 
             def run():
                 with runtime.connection() as conn, lang_.using(language), identity.using(caller.owner):
-                    if caller.scope is None:
-                        return work(conn, caller)
-                    return _scoped(conn, caller.scope, ctx, work, caller)
+                    return _authorized_tool(conn, runtime, ctx, caller, work, write=write)
 
             return ok(await anyio.to_thread.run_sync(run))
         except api.Ambiguous as e:
@@ -574,8 +616,11 @@ def build(runtime: Runtime) -> MCPServer:
     # repeatable-read snapshot; scope is relative to the person of this base (settings.agent), as in amemo_search ---
 
     def in_snapshot(conn, read):
+        from psycopg.pq import TransactionStatus
+        own = conn.info.transaction_status == TransactionStatus.IDLE
         with conn.transaction():
-            conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+            if own:
+                conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
             return read()
 
     for uri in (mcp_explorer.URI, mcp_explorer.PREVIOUS_URI):
@@ -725,7 +770,7 @@ def build(runtime: Runtime) -> MCPServer:
             chosen = crystal if crystal not in (None, "") else (
                 runtime.bound(caller.session) if caller.bindable else None)
             if chosen is not None:
-                targets = [chosen]
+                targets = [chosen] if caller.scope is None or str(chosen) in {str(c) for c in caller.scope.crystals} else []
             elif caller.scope is not None:     # облачный чат: только выданные кристаллы, ни запроса к чужому серверу
                 targets = [str(c) for c in sorted(caller.scope.crystals, key=str)]
             else:

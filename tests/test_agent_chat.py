@@ -257,7 +257,7 @@ def test_keeper_reads_real_counts_and_recent_excerpts_and_preserves_snapshots(cl
         payload = json.loads(prompt.split("\n", 1)[1])
         stages.append(chat.connections(pg, env, login="test", activity=progress)["activity"]["state"])
         if "statistics" in payload:
-            assert payload["statistics"]["atoms"] == 2
+            assert payload["statistics"]["atoms"] == 1
             return "Counted."
         if "search_results" in payload:
             assert [s["label"] for s in payload["search_results"]] == ["Workshop"]
@@ -266,7 +266,7 @@ def test_keeper_reads_real_counts_and_recent_excerpts_and_preserves_snapshots(cl
 
     args = dict(login="test", owner="person:ann", slot="linker", profile=PROFILE, activity=progress, complete=complete)
     totals = chat.respond(pg, key=uuid.uuid4(), question="How many atoms?", **args)
-    assert totals["statistics"] == {"atoms": 2, "objects": 0, "links": 0, "review_open": 0, "pending_proposals": 0,
+    assert totals["statistics"] == {"atoms": 1, "objects": 0, "links": 0, "review_open": 0, "pending_proposals": 0,
                                    "review_reasons": {}, "review_oldest_days": None}
     org = chat.respond(pg, key=uuid.uuid4(), question="Help me organize", task="organize", thread=totals["thread"],
                        **args)
@@ -358,3 +358,23 @@ def test_a_chosen_model_that_cannot_run_answers_why_with_what_the_client_said(cl
     body = r.json()
     assert body["code"] == "agent_missing" and "PATH" in body["detail"]
     assert body["exit_code"] is None and "claude" in body["client_output"]
+
+
+def test_chat_rechecks_policy_before_history_replay_and_statistics(client, pg):
+    from amemo import crystals
+
+    start(client)
+    records.commit(pg, [Item("atom", {"kind": "note", "label": {"en": "violet widget"},
+                                     "body": {"en": "violet widget"}})], agent="person:ann")
+    msg = {"client_key": str(uuid.uuid4()), "message": "Where did I write about widget?", "profile": PROFILE}
+    first = client.post(SLOT, json=msg)
+    assert first.status_code == 200 and first.json()["sources"]
+    policy_path = V1 + "/catalyst/policy"
+    epoch = client.get(policy_path).json()["epoch"]
+    main = str(crystals.main_id(pg))
+    saved = client.put(policy_path, json={"epoch": epoch, "crystal": main, "mode": "deny", "priority": "auto"})
+    assert saved.status_code == 200
+    history = client.get(SLOT, params={"profile": PROFILE, "thread": first.json()["thread"]})
+    assert history.json()["turns"] == []
+    assert client.post(SLOT, json=msg).status_code == 409
+    assert client.get(V1 + "/chat/starters").json()["starters"][0] == "start"

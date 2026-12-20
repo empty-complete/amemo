@@ -121,7 +121,32 @@ export function chatHandlers() {
       { type: "about:blank", title: code, status, code, detail: code },
       { status, headers: { "Content-Type": "application/problem+json" } },
     );
+  const crystalPolicy: components["schemas"]["CatalystPolicy"] = {
+    epoch: 0,
+    crystals: [
+      {
+        crystal: "0193b000-0000-7000-8000-000000000001",
+        name: "Метеоплощадка",
+        mode: "service",
+        effective: "service",
+        server: "service",
+        priority: "auto",
+      },
+    ],
+  };
   return [
+    http.get("/api/v1/catalyst/policy", () => HttpResponse.json(crystalPolicy)),
+    http.put("/api/v1/catalyst/policy", async ({ request }) => {
+      const change = (await request.json()) as components["schemas"]["CatalystPolicyChange"];
+      if (change.epoch !== crystalPolicy.epoch) return problem(409, "policy_changed");
+      const row = crystalPolicy.crystals.find((c) => c.crystal === change.crystal);
+      if (!row) return problem(404, "not_found");
+      if (row.mode !== change.mode || row.priority !== change.priority) {
+        Object.assign(row, { mode: change.mode, effective: change.mode, priority: change.priority });
+        crystalPolicy.epoch++;
+      }
+      return HttpResponse.json(crystalPolicy);
+    }),
     http.get("/api/v1/chat/agents", () => HttpResponse.json(state)),
     http.get("/api/v1/chat/providers", () => HttpResponse.json({ providers })),
     http.get("/api/v1/chat/usage", () => {

@@ -677,10 +677,11 @@ def _ancestors(conn: psycopg.Connection, ref: str | None) -> list[str]:
         current = uuid.UUID(ref[4:])
     except ValueError:
         return []
+    from . import visibility
     seen, chain = {current}, []
     for _ in range(ANCESTORS_DEPTH):
         row = conn.execute("SELECT dst_atom FROM link WHERE rel = 'part_of' AND src_atom = %s "
-                           "AND retired_at IS NULL ORDER BY dst_atom LIMIT 1", (current,)).fetchone()
+                           f"AND {visibility.edge_sql('link.src_atom','link.dst_atom')} AND retired_at IS NULL ORDER BY dst_atom LIMIT 1", (current,)).fetchone()
         if row is None or row[0] in seen:
             break
         current = row[0]
@@ -1064,11 +1065,21 @@ def _copy(store: ObjectStore, oid: uuid.UUID, n: int) -> Path:
     return resolved
 
 
+def _check_object_version(conn, oid, version):
+    from . import visibility
+
+    if visibility.current() is not None and not conn.execute(
+        "SELECT 1 FROM object_version v WHERE v.object_id=%s AND v.n=%s "
+        f"AND {visibility.object_sql('v.object_id', 'v.n')}", (oid, version)).fetchone():
+        raise objects.ObjectError("no such document version", code="not_found")
+
+
 def object_content(conn: psycopg.Connection, store: ObjectStore, object_id, n) -> Content:
     """Копия файла версии n из хранилища. Нет объекта, версии или копии (сайт, переписка) — ObjectError not_found;
     копии нет в хранилище — CopyMissing (404) или StoreUnavailable (503)."""
     oid = _object_id(object_id)
     n = _int(n, "n", low=1, high=VERSION_MAX)
+    _check_object_version(conn, oid, n)
     row = conn.execute("SELECT o.original_name, o.media_type, v.digest FROM object o "
                        "JOIN object_version v ON v.object_id = o.id WHERE o.id = %s AND v.n = %s", (oid, n)).fetchone()
     if row is None:
@@ -1087,6 +1098,7 @@ def object_text(conn: psycopg.Connection, store: ObjectStore, object_id, n, *, p
     """Текст версии по страницам ({pages}); у файла без текста и у версии без файла — пустой список.
     page — одна страница (с 1); нет такой — ObjectError not_found. Текст из кэша отдаётся и без копии в хранилище."""
     oid, n = _object_id(object_id), _int(n, "n", low=1, high=VERSION_MAX)
+    _check_object_version(conn, oid, n)
     page = _int(page, "page", low=1)
     try:
         pages = objects.text(conn, store, oid, n) or []
@@ -1103,6 +1115,7 @@ def object_text(conn: psycopg.Connection, store: ObjectStore, object_id, n, *, p
 def object_sheet(conn: psycopg.Connection, store: ObjectStore, object_id, n, *, name, cell_range=None) -> dict:
     """Ячейки листа xlsx: {name, range, rows}; пустой range — окно по умолчанию (A1:L40 по данным)."""
     oid, n = _object_id(object_id), _int(n, "n", low=1, high=VERSION_MAX)
+    _check_object_version(conn, oid, n)
     if not _str(name, "name"):
         raise BadRequest("name: the name of a sheet is required")
     _str(cell_range, "range")
@@ -1120,7 +1133,9 @@ def _document(conn: psycopg.Connection, path) -> tuple[str, str | None]:
                          "obj:<UUID>)")
     if path.startswith("obj:"):
         oid = _object_id(path)
-        found = conn.execute("SELECT 1 FROM object WHERE id = %s", (oid,)).fetchone()
+        from . import visibility
+        found = conn.execute(f"SELECT 1 FROM object o WHERE id = %s AND {visibility.object_sql('o.id')}",
+                             (oid,)).fetchone()
         return path, f"obj:{oid}" if found else None
     return path, lookup.object_by_path(conn, path)
 
@@ -1295,14 +1310,17 @@ def template_delete(conn: psycopg.Connection, code, *, agent: str) -> None:
 
 def base(conn: psycopg.Connection) -> dict:
     """Base: id и имя базы, загруженные пакеты (последняя версия каждого), счётчики и открытые пункты очереди."""
+    from . import visibility
+
     row = conn.execute("SELECT value FROM meta WHERE key = 'base_id'").fetchone()
     with conn.cursor(row_factory=dict_row) as cur:
         packs = cur.execute("SELECT DISTINCT ON (name) name, version, digest FROM pack "
                             "ORDER BY name, loaded_at DESC, version DESC").fetchall()
         counts = cur.execute(
-            "SELECT (SELECT count(*) FROM atom) AS atoms, "
-            "(SELECT count(*) FROM object) AS objects, (SELECT count(*) FROM link WHERE retired_at IS NULL) AS links, "
-            "(SELECT count(*) FROM review_item WHERE state = ANY(%s)) AS review_open", (list(REVIEW_OPEN),)).fetchone()
+            f"SELECT (SELECT count(*) FROM atom a WHERE {visibility.sql('a')}) AS atoms, "
+            f"(SELECT count(*) FROM object o WHERE {visibility.object_sql('o.id')}) AS objects, "
+            f"(SELECT count(*) FROM link l WHERE retired_at IS NULL AND {visibility.edge_sql('l.src_atom','l.dst_atom')}) AS links, "
+            f"(SELECT count(*) FROM review_item ri WHERE {visibility.record_sql('ri.record_id')} AND state = ANY(%s)) AS review_open", (list(REVIEW_OPEN),)).fetchone()
     review_open = counts.pop("review_open")
     return {"base_id": row[0] if row else None, "name": db.base_name(conn), "amem_version": __version__,
             "packs": packs, "counts": counts, "review_open": review_open}
@@ -2658,6 +2676,18 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
     crystal = _crystal(conn, crystal)
     from . import visibility
     if visibility.current() is not None:
+        allowed = visibility.current()
+        if crystal is not None and crystal not in allowed:
+            raise Missing("no such crystal")
+        for proposal in proposals if isinstance(proposals, list) else ():
+            if not isinstance(proposal, dict):
+                continue
+            rid = proposal.get("record_id")
+            if rid is None:
+                if (crystal or crystals.main_id(conn)) not in allowed or visibility.current_atoms() is not None:
+                    raise Forbidden("the destination is outside the delegated scope")
+            else:
+                records.resolve(conn, f"atm:{rid}")
         # облачный вызов: правка видимой записи не теряет ссылок на скрытые записи, которых чат не видел (NEW-8)
         from . import cloud_scope
         proposals = cloud_scope.keep_hidden(conn, proposals)

@@ -1366,3 +1366,20 @@ def test_a_cloud_edit_keeps_references_the_chat_cannot_see(svc, kb):
                     "summary_plain": {"en": "mentions hidden"}, "basis": "author"}}]})
     assert refused.get("isError") and refused["structuredContent"]["code"] == "hidden_references"
     assert _rows(kb, mention) == before
+
+
+def test_owner_policy_narrows_an_existing_cloud_grant_before_ranking(svc, kb):
+    from amemo import crystals
+    from amemo.catalyst import scope
+
+    svc.open_()
+    main = str(_main(kb))
+    other = crystals.create(kb, "Forbidden", agent="person:ann")["id"]
+    visible = _note(kb, "raven")
+    hidden = _note(kb, "raven raven raven", crystal=other)
+    token = _sign_in(svc, crystals=[main, other])["access_token"]
+    sid = _open_mcp(svc, token)
+    scope.update(kb, svc.app.state.settings.agent, {"epoch": 0, "crystal": other, "mode": "deny", "priority": "auto"})
+    got = _tool(svc, token, sid, "amemo_search", {"query": "raven", "limit": 1})
+    assert [item["ref"] for item in got["structuredContent"]["items"]] == [visible]
+    assert _refused(_tool(svc, token, sid, "amemo_get", {"refs": [hidden]})) == "not_found"

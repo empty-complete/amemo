@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import uuid
 
-from .. import api, authorship, lang, private
+from .. import api, authorship, lang, private, visibility
 from . import note_rules
 
 SEARCHED = 4             # notes found by the question or batch
@@ -40,7 +40,7 @@ def _item(ref, revision, payload) -> dict | None:
 
 
 def _recent(conn, limit: int) -> list[dict]:
-    conditions = ["a.status = ANY(%(statuses)s)", "coalesce(c.payload->'scope'->>'visibility','') <> 'private'"]
+    conditions = [visibility.sql("a"), "a.status = ANY(%(statuses)s)", "coalesce(c.payload->'scope'->>'visibility','') <> 'private'"]
     params: dict = {"statuses": list(ACTIVE), "limit": limit}
     authorship.scope_condition("atom", "a.id", "keeper", None, conditions, params)
     rows = conn.execute("SELECT c.atom_id, c.n, c.payload FROM atom_current c JOIN atom a ON a.id = c.atom_id "
@@ -56,7 +56,7 @@ def _found(conn, query: str, provider) -> list[dict]:
         return []
     ids = [uuid.UUID(h["ref"].partition(":")[2]) for h in hits]
     rows = conn.execute("SELECT c.atom_id, c.n, c.payload FROM atom_current c JOIN atom a ON a.id = c.atom_id "
-                        "WHERE a.id = ANY(%s::uuid[]) AND a.status = ANY(%s) "
+                        f"WHERE {visibility.sql('a')} AND a.id = ANY(%s::uuid[]) AND a.status = ANY(%s) "
                         "AND coalesce(c.payload->'scope'->>'visibility','') <> 'private'",
                         (ids, list(ACTIVE))).fetchall()
     by_ref = {f"atm:{r[0]}": _item(f"atm:{r[0]}", r[1], r[2]) for r in rows}
@@ -66,6 +66,8 @@ def _found(conn, query: str, provider) -> list[dict]:
 def recall(conn, query: str | None = None, *, provider=None) -> list[dict]:
     """The keeper's own notes for one context: those matching query first, then the newest; at most LIMIT, each
     note at most SNIPPET characters. [{ref, revision, label, note}]."""
+    if visibility.current_atoms() is not None:
+        return []
     query = private.strip(query or "").strip()
     found = _found(conn, query, provider) if query else []
     seen = {x["ref"] for x in found}

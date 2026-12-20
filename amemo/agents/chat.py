@@ -15,7 +15,8 @@ from threading import Lock
 
 from psycopg.types.json import Jsonb
 
-from .. import api, ids, lang, private
+from .. import api, ids, lang, private, visibility
+from ..catalyst import scope as catalyst_scope
 from ..maintenance import attest, executors, runner, runs
 from . import accounts, grouping, memory, providers
 
@@ -242,8 +243,16 @@ def _lock(conn, login, slot):
 
 
 def _thread_turns(conn, thread, limit):
-    rows = conn.execute(f"SELECT {TURN_FIELDS} FROM agent_chat_turn WHERE thread=%s ORDER BY id DESC LIMIT %s",
-                        (thread, limit)).fetchall()
+    step = catalyst_scope.current_step()
+    if visibility.current_atoms() is not None:
+        return []
+    epoch = step.epoch if step else None
+    granted = sorted(step.granted) if step else None
+    legacy = step is None or step.granted == frozenset(catalyst_scope.policy_for(conn, step.owner)[0])
+    rows = conn.execute(f"SELECT {TURN_FIELDS} FROM agent_chat_turn WHERE thread=%s AND "
+                        "(%s::bigint IS NULL OR (policy_epoch=%s AND "
+                        "(policy_crystals <@ %s::uuid[] OR (policy_crystals IS NULL AND %s)))) "
+                        "ORDER BY id DESC LIMIT %s", (thread, epoch, epoch, granted, legacy, limit)).fetchall()
     return [_turn(row) for row in reversed(rows)]
 
 
@@ -330,9 +339,10 @@ def apply_grouping(conn, *, login, owner, slot, profile, turn_id, proposal_id, e
         # Pin the active connection and serialize duplicate confirmations or a concurrent delete of this turn.
         conn.execute("SELECT id FROM maintenance_state WHERE id=1 FOR SHARE")
         _profile(conn, slot, profile, env)
+        step = catalyst_scope.current_step()
         row = conn.execute(f"SELECT {TURN_FIELDS} FROM agent_chat_turn "
-                           "WHERE login=%s AND slot=%s AND profile=%s AND client_key=%s FOR UPDATE",
-                           (login, slot, profile, turn_id)).fetchone()
+                           "WHERE login=%s AND slot=%s AND profile=%s AND client_key=%s AND policy_epoch=%s FOR UPDATE",
+                           (login, slot, profile, turn_id, step.epoch if step else 0)).fetchone()
         if not row or not row[7] or row[7]["id"] != proposal_id:
             raise ChatError(404, "no_grouping", "this conversation has no such proposal")
         if row[8]:
@@ -438,10 +448,11 @@ def _statistics(conn):
     """Снимок кристалла для ответа о числах: атомы, файлы, связи, открытые проверки (и по причинам, и возраст самой
     старой), предложения Каталиста, ждущие его проверки. Счётчика сущностей нет: они стали атомами (0029)."""
     base = api.base(conn)
-    proposals = conn.execute("SELECT (SELECT count(*) FROM link_proposal WHERE state='pending') + "
-                             "(SELECT count(*) FROM enrich_proposal WHERE state='pending')").fetchone()[0]
+    proposals = conn.execute(f"SELECT (SELECT count(*) FROM link_proposal p WHERE state='pending' AND "
+                             f"{visibility.edge_sql('p.src_atom', 'p.dst_atom')}) + (SELECT count(*) FROM "
+                             f"enrich_proposal p WHERE state='pending' AND {visibility.all_sql('p.atoms')})").fetchone()[0]
     rows = conn.execute("SELECT reason, count(*), min(created_at) FROM review_item WHERE state = ANY(%s) "
-                        "GROUP BY reason ORDER BY count(*) DESC, reason", (list(api.REVIEW_OPEN),)).fetchall()
+                        f"AND {visibility.record_sql('review_item.record_id')} GROUP BY reason ORDER BY count(*) DESC, reason", (list(api.REVIEW_OPEN),)).fetchall()
     oldest = min((r[2] for r in rows), default=None)
     counts = {k: v for k, v in base["counts"].items() if k != "entities"}
     return {**counts, "review_open": base["review_open"], "pending_proposals": proposals,
@@ -451,7 +462,8 @@ def _statistics(conn):
 
 def _unlinked(conn):
     return conn.execute("SELECT count(*) FROM atom a WHERE a.status IN ('draft','needs_review','auto_verified',"
-                        "'verified') AND NOT EXISTS (SELECT 1 FROM link l WHERE l.retired_at IS NULL "
+                        f"'verified') AND {visibility.sql('a')} AND NOT EXISTS (SELECT 1 FROM link l WHERE l.retired_at IS NULL "
+                        f"AND {visibility.edge_sql('l.src_atom', 'l.dst_atom')} "
                         "AND (l.src_atom = a.id OR l.dst_atom = a.id))").fetchone()[0]
 
 
@@ -479,7 +491,7 @@ def _recent_sources(conn):
     rows = conn.execute("SELECT c.atom_id, c.n, c.payload FROM atom_current c JOIN atom a ON a.id=c.atom_id "
                         "WHERE a.status IN ('draft','needs_review','auto_verified','verified') "
                         "AND coalesce(c.payload->'scope'->>'visibility','') <> 'private' "
-                        "ORDER BY c.recorded_at DESC, c.atom_id LIMIT 24").fetchall()
+                        f"AND {visibility.sql('a')} ORDER BY c.recorded_at DESC, c.atom_id LIMIT 24").fetchall()
     sources = []
     for atom_id, revision, payload in rows:
         if private.marked_fields(payload):
@@ -595,6 +607,15 @@ def respond(conn, *, login, owner, slot, profile, key, question, env=None, searc
             task="ask", activity=None, store=None, docs=None, thread=None):
     """Один обмен в чате thread; без thread — первый обмен нового чата (заголовок — этот вопрос). Модель видит
     только этот чат. Повтор того же client_key возвращает сохранённый обмен."""
+    with catalyst_scope.operation(conn, owner):
+        return _respond(conn, login=login, owner=owner, slot=slot, profile=profile, key=key, question=question,
+                        env=env, search_provider=search_provider, complete=complete, task=task, activity=activity,
+                        store=store, docs=docs, thread=thread)
+
+
+def _respond(conn, *, login, owner, slot, profile, key, question, env, search_provider, complete, task, activity,
+             store, docs, thread):
+    epoch = catalyst_scope.current_step().epoch
     env = accounts.effective(conn, os.environ if env is None else env)
     if task not in ("ask", "statistics", "organize"):
         raise ChatError(400, "bad_request", "unknown Catalyst task")
@@ -610,10 +631,16 @@ def respond(conn, *, login, owner, slot, profile, key, question, env=None, searc
     with conn.transaction():
         agent = _profile(conn, slot, profile, env)
         _lock(conn, login, slot)
-        previous = conn.execute(f"SELECT {TURN_FIELDS} FROM agent_chat_turn "
+        previous = conn.execute(f"SELECT {TURN_FIELDS}, policy_crystals, policy_epoch FROM agent_chat_turn "
                                 "WHERE login=%s AND slot=%s AND profile=%s AND client_key=%s",
                                 (login, slot, profile, key)).fetchone()
         if previous:
+            previous_scope = previous[-2]
+            if previous_scope is None:
+                previous_scope = catalyst_scope.policy_for(conn, owner)[0]
+            if (previous[-1] != epoch or visibility.current_atoms() is not None
+                    or not set(previous_scope) <= visibility.current()):
+                raise ChatError(409, "policy_changed", "the previous exchange is unavailable")
             if previous[1] != question or previous[6] != task:
                 raise ChatError(409, "key_reused", "this message key already names another question")
             return _turn(previous)
@@ -637,6 +664,7 @@ def respond(conn, *, login, owner, slot, profile, key, question, env=None, searc
         writes = memory.allowed(conn)
         tracker = activity.track((login, slot, profile)) if activity else nullcontext(lambda _stage: None)
         def check_profile():
+            catalyst_scope.recheck(conn)
             _profile(conn, slot, profile, env)
 
         followups = []
@@ -647,6 +675,7 @@ def respond(conn, *, login, owner, slot, profile, key, question, env=None, searc
             answer = private.strip(answer).strip()
             if not answer or "\x00" in answer or any(0xD800 <= ord(c) <= 0xDFFF for c in answer):
                 raise ChatError(503, "client_error", "the agent did not return a visible answer")
+            conn.execute("SELECT epoch FROM catalyst_policy_epoch WHERE owner=%s FOR SHARE", (owner,))
             check_profile()
             followups = [q for q in (private.strip(q).strip() for q in followups) if q]
             if thread is None:
@@ -656,9 +685,9 @@ def respond(conn, *, login, owner, slot, profile, key, question, env=None, searc
             else:
                 conn.execute("UPDATE agent_chat_thread SET updated_at=now() WHERE id=%s", (thread,))
             row = conn.execute("INSERT INTO agent_chat_turn (login,slot,profile,client_key,question,answer,sources,"
-                               "statistics,task,grouping,thread,followups) "
-                               f"VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING {TURN_FIELDS}",
+                               "statistics,task,grouping,thread,followups,policy_epoch,policy_crystals) "
+                               f"VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING {TURN_FIELDS}",
                                (login, slot, profile, key, question, answer, Jsonb(sources),
                                 Jsonb(statistics) if statistics is not None else None, task,
-                                Jsonb(group) if group else None, thread, Jsonb(followups))).fetchone()
+                                Jsonb(group) if group else None, thread, Jsonb(followups), epoch, sorted(visibility.current()))).fetchone()
             return _turn(row)

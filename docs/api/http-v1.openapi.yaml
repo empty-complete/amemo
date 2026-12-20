@@ -41,6 +41,26 @@ tags:
   - { name: sync, description: "Team crystal synchronisation (amemo/service/http_sync.py): the change log and push of a team server; on a member device, the sync and publish actions of a connected crystal" }
 
 paths:
+  /catalyst/policy:
+    get:
+      operationId: getCatalystPolicy
+      tags: [maintenance]
+      summary: Read the local owner's crystal permissions for Catalyst
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CatalystPolicy" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    put:
+      operationId: setCatalystPolicy
+      tags: [maintenance]
+      summary: Change one crystal permission at the expected policy epoch
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CatalystPolicyChange" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CatalystPolicy" } } } }
+        default: { $ref: "#/components/responses/Problem" }
   /speech:
     get:
       tags: [speech]
@@ -3365,6 +3385,34 @@ components:
           schema: { $ref: "#/components/schemas/Problem" }
 
   schemas:
+    CatalystPolicyMode: { type: string, enum: [deny, read, service] }
+    CatalystPriority: { type: string, enum: [auto, low, normal, high] }
+    CatalystPolicyChange:
+      type: object
+      required: [epoch, crystal, mode, priority]
+      additionalProperties: false
+      properties:
+        epoch: { type: integer, minimum: 0 }
+        crystal: { type: string, format: uuid }
+        mode: { $ref: "#/components/schemas/CatalystPolicyMode" }
+        priority: { $ref: "#/components/schemas/CatalystPriority" }
+    CatalystPolicy:
+      type: object
+      required: [epoch, crystals]
+      properties:
+        epoch: { type: integer, minimum: 0 }
+        crystals:
+          type: array
+          items:
+            type: object
+            required: [crystal, name, mode, priority, server, effective]
+            properties:
+              crystal: { type: string, format: uuid }
+              name: { type: string }
+              mode: { $ref: "#/components/schemas/CatalystPolicyMode" }
+              priority: { $ref: "#/components/schemas/CatalystPriority" }
+              server: { $ref: "#/components/schemas/CatalystPolicyMode" }
+              effective: { $ref: "#/components/schemas/CatalystPolicyMode" }
     CloudAccess:
       type: object
       required: [enabled, state, address, connector_url, action_url, detail, grants, window_until]
