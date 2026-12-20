@@ -1,0 +1,217 @@
+// amemo-gate gives the cloud port of a local amemo a public https address through Tailscale Funnel.
+//
+// It joins the person's own tailnet as one node (tailscale.com/tsnet, no system client, no admin rights), keeps its
+// state in the directory amemo passes, serves Funnel on 443 and forwards to 127.0.0.1:<cloud port> only. amemo
+// starts it after the person's click and reads its state from JSON lines on stdout:
+//
+//	{"state":"starting"}
+//	{"state":"needs_sign_in","url":"https://login.tailscale.com/a/…"}   the person signs in to Tailscale
+//	{"state":"needs_approval","url":"https://login.tailscale.com/…"}    the person allows public addresses (HTTPS
+//	                                                                     and Funnel) for the tailnet, one consent page
+//	{"state":"ready","address":"https://amemo.<tailnet>.ts.net"}
+//	{"state":"error","detail":"…"}                                      then it exits with status 1
+//	{"state":"stopped"}
+//
+// It stops cleanly when its stdin closes (amemo stops it or amemo itself ends) or on SIGINT/SIGTERM.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httputil"
+	"net/url"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"sync"
+	"syscall"
+	"time"
+
+	"tailscale.com/client/local"
+	"tailscale.com/ipn/ipnstate"
+	"tailscale.com/tailcfg/nodecap"
+	"tailscale.com/tsnet"
+)
+
+// version is the protocol of the JSON lines; it is not the amemo version, so the binary stays the same between
+// amemo releases and its pinned checksum does not change.
+const version = "1"
+
+// servicePort is the main port of amemo (its whole API and the person's session): the helper never forwards there.
+const servicePort = 8767
+
+var hostnameRe = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
+
+type event struct {
+	State   string `json:"state"`
+	URL     string `json:"url,omitempty"`
+	Address string `json:"address,omitempty"`
+	Detail  string `json:"detail,omitempty"`
+}
+
+var outMu sync.Mutex
+
+func emit(e event) {
+	outMu.Lock()
+	defer outMu.Unlock()
+	line, _ := json.Marshal(e)
+	os.Stdout.Write(append(line, '\n'))
+}
+
+func main() {
+	dir := flag.String("dir", "", "state directory of the node (absolute path)")
+	port := flag.Int("port", 0, "cloud port of amemo on 127.0.0.1")
+	hostname := flag.String("hostname", "amemo", "name of the node in the tailnet")
+	showVersion := flag.Bool("version", false, "print the version and exit")
+	flag.Parse()
+	if *showVersion {
+		fmt.Println("amemo-gate", version)
+		return
+	}
+	if err := validate(*dir, *port, *hostname); err != nil {
+		emit(event{State: "error", Detail: err.Error()})
+		os.Exit(2)
+	}
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	go func() { // amemo closes stdin to stop the helper; it also closes when amemo dies
+		_, _ = io.Copy(io.Discard, os.Stdin)
+		cancel()
+	}()
+	if err := run(ctx, *dir, *port, *hostname); err != nil {
+		emit(event{State: "error", Detail: err.Error()})
+		os.Exit(1)
+	}
+	emit(event{State: "stopped"})
+}
+
+func validate(dir string, port int, hostname string) error {
+	if dir == "" || !filepath.IsAbs(dir) {
+		return errors.New("the state directory must be an absolute path")
+	}
+	if port < 1 || port > 65535 {
+		return errors.New("the cloud port must be 1..65535")
+	}
+	if port == servicePort {
+		return fmt.Errorf("port %d is the amemo service itself: only the cloud port may be public", servicePort)
+	}
+	if !hostnameRe.MatchString(hostname) {
+		return errors.New("the node name must be lowercase letters, digits and dashes")
+	}
+	return nil
+}
+
+func run(ctx context.Context, dir string, port int, hostname string) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return fmt.Errorf("cannot create the state directory: %w", err)
+	}
+	srv := &tsnet.Server{
+		Dir:      dir,
+		Hostname: hostname,
+		UserLogf: func(string, ...any) {}, // the sign-in link comes from the status, not from log text
+	}
+	defer srv.Close()
+	emit(event{State: "starting"})
+	if err := srv.Start(); err != nil {
+		return fmt.Errorf("cannot start: %w", err)
+	}
+	lc, err := srv.LocalClient()
+	if err != nil {
+		return fmt.Errorf("cannot start: %w", err)
+	}
+	if err := waitUntilAllowed(ctx, lc); err != nil {
+		return err
+	}
+	if ctx.Err() != nil {
+		return nil
+	}
+	ln, err := srv.ListenFunnel("tcp", ":443", tsnet.FunnelOnly())
+	if err != nil {
+		return fmt.Errorf("the public address is not available: %w", err)
+	}
+	domains := srv.CertDomains()
+	if len(domains) == 0 {
+		return errors.New("the tailnet gave no https name: turn on HTTPS for the tailnet")
+	}
+	target := &url.URL{Scheme: "http", Host: net.JoinHostPort("127.0.0.1", strconv.Itoa(port))}
+	proxy := &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) {
+		r.SetURL(target)
+		r.Out.Host = r.In.Host // amemo checks that the request names its public address
+		r.SetXForwarded()
+	}}
+	server := &http.Server{Handler: proxy, ReadHeaderTimeout: 15 * time.Second}
+	go func() {
+		<-ctx.Done()
+		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = server.Shutdown(shutdown)
+	}()
+	emit(event{State: "ready", Address: "https://" + domains[0]})
+	if err := server.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		return fmt.Errorf("the public address stopped: %w", err)
+	}
+	return nil
+}
+
+// waitUntilAllowed follows the node until it is signed in and may use Funnel. It reports the sign-in link and the
+// one consent link that turns on HTTPS and Funnel for the tailnet (the same link the Tailscale CLI prints).
+func waitUntilAllowed(ctx context.Context, lc *local.Client) error {
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
+	var shown string
+	var asked time.Time
+	show := func(state, link string) {
+		if link != "" && link != shown {
+			shown = link
+			emit(event{State: state, URL: link})
+		}
+	}
+	for {
+		st, err := lc.StatusWithoutPeers(ctx)
+		if err == nil {
+			switch st.BackendState {
+			case "NeedsLogin":
+				show("needs_sign_in", st.AuthURL)
+			case "NeedsMachineAuth":
+				show("needs_approval", "https://login.tailscale.com/admin/machines")
+			case "Running":
+				if allowed(st.Self) {
+					return nil
+				}
+				if time.Since(asked) > 20*time.Second {
+					asked = time.Now()
+					info, err := lc.QueryFeature(ctx, "funnel")
+					switch {
+					case err != nil:
+						if ctx.Err() == nil {
+							return fmt.Errorf("cannot ask the tailnet about public addresses: %w", err)
+						}
+					case info.Complete:
+						// already allowed: the capabilities reach the node with the next network map
+					case info.URL != "":
+						show("needs_approval", info.URL)
+					default:
+						return errors.New("this tailnet does not allow public addresses: its admin must turn on Funnel")
+					}
+				}
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-tick.C:
+		}
+	}
+}
+
+func allowed(self *ipnstate.PeerStatus) bool {
+	return self != nil && self.HasCap(nodecap.HTTPS) && self.HasCap(nodecap.Funnel)
+}

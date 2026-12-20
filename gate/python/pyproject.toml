@@ -1,0 +1,30 @@
+[project]
+name = "amemo-gate"
+dynamic = ["version"]                # amemo_gate.__version__ — the same as amemo (tools/release.py)
+description = "Public https address for the cloud chats of a local amemo (Tailscale Funnel helper, one binary)"
+readme = "README.md"
+license = "AGPL-3.0-only AND BSD-3-Clause"     # the wrapper and the binary; module notices in THIRD_PARTY_NOTICES.txt
+authors = [{name = "empty-complete"}]
+requires-python = ">=3.11"
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Programming Language :: Python :: 3 :: Only",
+]
+
+[project.urls]
+Homepage = "https://github.com/empty-complete/amemo"
+Source = "https://github.com/empty-complete/amemo/tree/main/gate"
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "amemo_gate/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["amemo_gate"]
+
+# the binary and its platform tag come from tools/gate.py wheels (AMEMO_GATE_BINARY, AMEMO_GATE_TAG)
+[tool.hatch.build.targets.wheel.hooks.custom]
+path = "hatch_build.py"
