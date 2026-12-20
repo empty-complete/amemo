@@ -456,7 +456,7 @@ def progress(conn) -> dict:
              f"WHERE v.run_id=r.id AND {review.visible_item()} AND "
              f"{runs.delegated_sql('r.id', 'ARRAY[ri.record_id]')})")
     binding = runs.delegated_sql("r.id", "ARRAY[]::uuid[]")
-    last = conn.execute(f"SELECT coalesce(sum({count}), 0), count(*) FROM maintenance_run r WHERE {binding} "
+    last = conn.execute(f"SELECT coalesce(sum({count}), 0)::bigint, count(*) FROM maintenance_run r WHERE {binding} "
                         "AND role='verifier' AND started_at >= coalesce((SELECT max(started_at) FROM maintenance_run r "
                         f"WHERE role='linker' AND {binding}), '-infinity')").fetchone()
     return {"enabled": bool(st[0]), "budget": st[1], "open_semantic": semantic, "open_other": other,
