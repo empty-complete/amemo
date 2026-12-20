@@ -1,0 +1,99 @@
+name: gate
+# The public address helper for cloud chats (gate/, amemo-gate): reproducible cross-builds for Linux, macOS and
+# Windows on amd64 and arm64, compared with the checksums pinned in amemo/service/gate.sha256.json (amemo refuses any
+# other binary), a smoke run, and one platform wheel per binary. release.yml, runtime.yml and install-agent.yml call
+# it for the wheels (artifact gate-wheels).
+on:
+  pull_request:
+    paths: ["gate/**", "tools/gate.py", "amemo/service/gate.sha256.json", ".github/workflows/gate.yml"]
+  push:
+    branches: [main]
+    paths: ["gate/**", "tools/gate.py", "amemo/service/gate.sha256.json", ".github/workflows/gate.yml"]
+  workflow_dispatch:
+  workflow_call:
+
+# A newer push to a pull request cancels the run it replaces; runs on main, tags, schedules and manual runs each
+# get a group of their own and are never cancelled. The workflow name keeps a called run (workflow_call) apart from
+# the same workflow run directly for the same pull request.
+concurrency:
+  group: gate-${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: gate/go.mod
+          cache-dependency-path: gate/go.sum
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: go vet, module checksums
+        working-directory: gate
+        run: |
+          go mod verify
+          go vet ./...
+      - name: Cross-build every platform
+        run: python tools/gate.py build
+      - name: The binaries are the pinned ones (reproducible build)
+        run: python tools/gate.py check
+      - name: Smoke run — version, refusals of the service port and of a relative state folder
+        run: |
+          b=gate/dist/linux-amd64/amemo-gate
+          "$b" --version | grep -Fx "amemo-gate 1"
+          set +e
+          out=$("$b" --dir "$RUNNER_TEMP/node" --port 8767); code=$?
+          set -e
+          echo "$out"
+          test "$code" -eq 2
+          echo "$out" | grep -F '"state":"error"' | grep -F "only the cloud port"
+          set +e
+          "$b" --dir relative --port 8768; code=$?
+          set -e
+          test "$code" -eq 2
+      # A fresh node asks Tailscale for a sign-in link and nothing more: no account signs in here. Informative only:
+      # it depends on the network of the runner and on Tailscale's service.
+      - name: A fresh node prints a Tailscale sign-in link (no sign-in)
+        continue-on-error: true
+        run: |
+          b=gate/dist/linux-amd64/amemo-gate
+          node="$RUNNER_TEMP/fresh"
+          mkdir -p "$node"
+          ( sleep 60 ) | timeout 70 "$b" --dir "$node" --port 8768 > "$RUNNER_TEMP/fresh.log" || true
+          cat "$RUNNER_TEMP/fresh.log"
+          grep -F '"state":"needs_sign_in"' "$RUNNER_TEMP/fresh.log" | grep -F '"url":"https://login.tailscale.com/'
+          grep -F '"state":"stopped"' "$RUNNER_TEMP/fresh.log"
+          rm -rf "$node"
+      - name: Platform wheels
+        run: |
+          pip install -q build
+          python tools/gate.py wheels dist-gate
+          ls -l dist-gate
+      - name: Each wheel holds its binary and the notices, no LICENSE-named file; the installed binary is the pinned one
+        run: |
+          for f in dist-gate/*.whl; do
+            unzip -Z1 "$f" | grep -E '^amemo_gate/bin/amemo-gate(\.exe)?$'
+            unzip -Z1 "$f" | grep -Fx amemo_gate/THIRD_PARTY_NOTICES.txt
+            if unzip -Z1 "$f" | grep -i -E 'LICEN[CS]E'; then exit 1; fi
+          done
+          test "$(ls dist-gate/*.whl | wc -l)" -eq 6
+          python -m venv "$RUNNER_TEMP/v"
+          "$RUNNER_TEMP/v/bin/pip" install -q dist-gate/*manylinux2014_x86_64.whl
+          "$RUNNER_TEMP/v/bin/python" tools/gate.py installed
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gate-wheels
+          path: dist-gate/*.whl
+          if-no-files-found: error
+          retention-days: 30

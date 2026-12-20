@@ -5,7 +5,7 @@ name: runtime
 # со смысловым поиском из архива модели без сети к Hugging Face, doctor, бэкап, остановка базы.
 on:
   pull_request:
-    paths: ["tools/runtime.py", ".github/workflows/runtime.yml", "pyproject.toml", "amemo/localpg.py",
+    paths: ["tools/runtime.py", ".github/workflows/runtime.yml", "pyproject.toml", "amemo/localpg.py", "gate/**",
             "amemo/cli/commands/local.py", "amemo/embed.py"]
   workflow_dispatch:
   workflow_call:
@@ -21,6 +21,10 @@ permissions:
   contents: read
 
 jobs:
+  # amemo-gate win_amd64 for amemo[web] in the runtime (gate.yml)
+  gate:
+    uses: ./.github/workflows/gate.yml
+
   wheels:
     runs-on: ubuntu-latest
     steps:
@@ -49,7 +53,7 @@ jobs:
           retention-days: 7
 
   windows:
-    needs: wheels
+    needs: [wheels, gate]
     runs-on: windows-latest
     defaults:
       run:
@@ -65,6 +69,10 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: runtime-wheels
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: gate-wheels
           path: dist
       - name: PostgreSQL 18 (EDB zip binaries) and pgvector sources
         run: |

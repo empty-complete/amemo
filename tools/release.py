@@ -1,6 +1,6 @@
 """Подготовка релиза на PyPI (.github/workflows/release.yml).
 
-    python tools/release.py versions [--tag vX.Y.Z]   версии amemo и amemo-web совпадают, amemo[web] закреплён ровно
+    python tools/release.py versions [--tag vX.Y.Z]   версии amemo, amemo-web и amemo-gate совпадают, amemo[web] закреплён ровно
                                                       на ней, метка релиза (если дана) её называет; печатает версию
     python tools/release.py readme REF                README.md для страницы PyPI: относительные ссылки и картинки
                                                       ведут на GitHub в состоянии REF (метка или коммит); строка
@@ -52,8 +52,12 @@ def versions(tag: str | None) -> str:
         problems.append(f"версия {core} не в канонической форме PEP 440 ({Version(core)})")
     if web != core:
         problems.append(f"amemo {core}, amemo-web {web}: версии должны совпадать")
-    if extra != [f"amemo-web=={core}"]:
-        problems.append(f"amemo[web] = {extra}, нужно [\"amemo-web=={core}\"]")
+    gate = _version_of(ROOT / "gate" / "python" / "amemo_gate" / "__init__.py")
+    if gate != core:
+        problems.append(f"amemo {core}, amemo-gate {gate}: версии должны совпадать")
+    pins = [entry.split(";")[0].strip() for entry in extra]
+    if pins != [f"amemo-web=={core}", f"amemo-gate=={core}"]:
+        problems.append(f"amemo[web] = {pins}, нужно [\"amemo-web=={core}\", \"amemo-gate=={core}\"]")
     if tag is not None and tag != f"v{core}":
         problems.append(f"метка {tag}, а версия {core}: нужна метка v{core}")
     if problems:

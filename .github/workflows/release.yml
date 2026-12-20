@@ -11,7 +11,7 @@ on:
   push:
     tags: ["v*"]
   pull_request:
-    paths: ["pyproject.toml", "amemo/__init__.py", "web/python/**", "README.md", "tools/release.py",
+    paths: ["pyproject.toml", "amemo/__init__.py", "web/python/**", "README.md", "tools/release.py", "gate/**", "tools/gate.py",
             ".github/workflows/release.yml", ".github/workflows/desktop.yml"]
   workflow_dispatch:
 
@@ -30,7 +30,12 @@ defaults:
     shell: bash                        # bash -eo pipefail: упавшая команда конвейера валит шаг
 
 jobs:
+  # amemo-gate: platform wheels of the public address helper (gate.yml), pulled in by amemo[web]
+  gate:
+    uses: ./.github/workflows/gate.yml
+
   build:
+    needs: gate
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -64,6 +69,10 @@ jobs:
         run: |
           python tools/release.py readme "${TAG:-$GITHUB_SHA}"
           if grep -n '©' README.md; then exit 1; fi
+      - uses: actions/download-artifact@v4
+        with:
+          name: gate-wheels
+          path: dist
       - name: sdist and wheels
         run: |
           python -m build -o dist .
