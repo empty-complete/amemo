@@ -144,6 +144,42 @@ def test_owner_memory_actions_use_the_session_and_visible_revision(start, kb):
     assert not owner.get(path).json()["items"]
 
 
+def test_forget_blocks_transitive_recall_and_reextraction_without_changing_the_source(start, kb, store):
+    import uuid
+
+    import pytest
+    from amemo import api
+    from amemo.agents import memory
+    from amemo.catalyst import scope
+    from test_service_write import PERSON
+
+    client = start(person=True)
+    path = f"{V1}/catalyst/memory"
+    assert client.put(path, json={"profile": True, "epoch": 0}).status_code == 200
+    source = records.commit(kb, [Item("atom", {"kind": "note", "label": {"en": "Workshop schedule"},
+                                              "body": {"en": "Fridays at noon"}})], agent=PERSON).revisions[0]
+    with scope.operation(kb, PERSON):
+        observation = memory.write(kb, store, None, "Workshop meetings happen on Friday", owner=PERSON,
+                                   sources=[source.revision_id])
+        oid = uuid.UUID(observation["ref"][4:])
+        head, = kb.execute("SELECT id FROM atom_current WHERE atom_id=%s", (oid,)).fetchone()
+        derived = memory.write(kb, store, None, "Leave the Friday slot free", owner=PERSON, sources=[head])
+        assert len(memory.recall(kb, owner=PERSON)) == 2
+    assert client.put(path, json={"profile": False, "epoch": 1}).status_code == 200
+    managed = {item["ref"] for item in client.get(path).json()["items"]}
+    assert managed == {observation["ref"], derived["ref"]}
+    assert client.post(f"{path}/{oid}", json={"action": "forget", "revision": 1}).status_code == 200
+    assert client.put(path, json={"profile": True, "epoch": 2}).status_code == 200
+    with scope.operation(kb, PERSON):
+        assert memory.recall(kb, owner=PERSON) == []
+        with pytest.raises(api.Forbidden, match="basis unavailable"):
+            memory.write(kb, store, None, "A fresh inference about the workshop", owner=PERSON,
+                         sources=[source.revision_id])
+        with pytest.raises(api.Forbidden, match="basis unavailable"):
+            memory.write(kb, store, None, "Workshop meetings happen on Friday", owner=PERSON, sources=[])
+    assert kb.execute("SELECT id FROM atom_current WHERE atom_id=%s", (source.record_id,)).fetchone() == (source.revision_id,)
+
+
 def test_http_owner_and_external_requests_route_only_new_records(start, kb):
     owner, external = start(person=True), start()
     homes = {c["purpose"]: c["id"] for c in owner.get(f"{V1}/crystals").json()["crystals"] if c.get("purpose")}
