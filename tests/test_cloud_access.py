@@ -725,6 +725,19 @@ def test_a_grant_with_two_crystals_sees_both_and_writes_only_where_allowed(svc, 
     assert bad.status_code in (400, 404)
 
 
+def test_unaddressed_cloud_write_uses_the_granted_agent_inbox(svc, kb):
+    svc.open_()
+    inbox, = kb.execute("SELECT crystal FROM catalyst_destination WHERE purpose='agent_inbox'").fetchone()
+    token = _sign_in(svc, write=True, crystals=[str(inbox)])["access_token"]
+    sid = _open_mcp(svc, token)
+    payload = {"kind": "note", "label": {"en": "Boiler inspection"}, "body": {"en": "Check the feed valve"},
+               "summary_plain": {"en": "Feed valve inspection"}, "basis": "assumed"}
+    result = _tool(svc, token, sid, "amemo_submit", {"proposals": [{"target": "atom", "payload": payload}]})
+    assert not result.get("isError"), result
+    record = result["structuredContent"]["records"][0]["record_id"]
+    assert kb.execute("SELECT crystal FROM atom WHERE id=%s", (record,)).fetchone() == (inbox,)
+
+
 def test_consent_lists_crystals_with_the_main_one_first_and_team_marked(svc, kb):
     svc.open_()
     _authorize(svc, _register(svc))

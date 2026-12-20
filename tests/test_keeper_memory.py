@@ -86,7 +86,7 @@ def test_recall_gives_only_registered_notes_relevant_first_and_bounded(kb, scope
     assert len({n["ref"] for n in found}) == len(found)
     assert pump not in [n["ref"] for n in memory.recall(kb, owner=OWNER)]
     assert all("Owner" not in n["label"] and "Agent" not in n["label"] for n in found)
-    assert all(set(n) == {"ref", "revision", "label", "note"} and len(n["note"]) <= memory.SNIPPET for n in found)
+    assert all(set(n) == {"ref", "revision", "label", "note", "purpose"} and len(n["note"]) <= memory.SNIPPET for n in found)
 
 
 def test_keeper_writes_its_own_note_only_while_allowed(kb, store):

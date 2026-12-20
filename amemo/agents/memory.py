@@ -5,7 +5,7 @@ import re
 import uuid
 
 from .. import api, authorship, lang, private
-from ..catalyst import destinations, memory_policy
+from ..catalyst import destinations, memory_policy, scope
 from . import note_rules
 
 SEARCHED = 4             # notes found by the question or batch
@@ -37,9 +37,11 @@ def recall(conn, query: str | None = None, *, owner=None, partition="linker", pr
     if not heads:
         return []
     words = sorted(set(re.findall(r"\w+", private.strip(query or "")[:400].casefold())))
-    rows = conn.execute("SELECT atom_id,n,payload FROM atom_current WHERE id=ANY(%s::uuid[]) "
-                        "ORDER BY recorded_at DESC,atom_id", (list(heads.values()),))
-    recent = [item for atom, revision, payload in rows if (item := _item(f"atm:{atom}", revision, payload))]
+    rows = conn.execute("SELECT c.atom_id,c.n,c.payload,i.purpose FROM atom_current c "
+                        "JOIN catalyst_memory_item i ON i.atom=c.atom_id WHERE c.id=ANY(%s::uuid[]) "
+                        "ORDER BY c.recorded_at DESC,c.atom_id", (list(heads.values()),))
+    recent = [{**item, "purpose": purpose} for atom, revision, payload, purpose in rows
+              if (item := _item(f"atm:{atom}", revision, payload))]
     def score(item):
         words_in_note = set(re.findall(r"\w+", (item["label"] + " " + item["note"]).casefold()))
         return len(words_in_note.intersection(words))
@@ -103,7 +105,8 @@ def write(conn, store, docs, text, *, title=None, run_id=None, owner=None, parti
                 (owner, memory_policy.fingerprint(text))).fetchone():
             raise api.Forbidden("memory basis unavailable")
         target = destinations.assignments(conn, owner).get("catalyst")
-        if target is None or target not in memory_policy.scope(owner):
+        if (target is None or target not in memory_policy.scope(owner)
+                or (not owner_statement and scope.policy_for(conn, owner)[0].get(target) != "service")):
             raise api.Forbidden("memory unavailable")
         _, visible = memory_policy.eligible(conn, owner, partition, needed=sources or ())
         if sources is not None and not set(sources).issubset(visible):

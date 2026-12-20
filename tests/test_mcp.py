@@ -209,6 +209,10 @@ def test_submit_as_model_with_private_and_secret_warnings(env, kb):
             assert done["records"][0]["ref"].startswith("atm:")
             return done
     done = anyio.run(main)
+    inbox = kb.execute("SELECT crystal FROM catalyst_destination WHERE purpose='agent_inbox' AND owner=%s",
+                       (settings.load(env).agent,)).fetchone()[0]
+    assert done["crystal"] == str(inbox)
+    assert kb.execute("SELECT crystal FROM atom WHERE id=%s", (done["records"][0]["record_id"],)).fetchone() == (inbox,)
     agent, activity = kb.execute("SELECT agent, activity FROM changeset WHERE id = %s",
                                  (done["changeset_id"],)).fetchone()
     assert agent == AGENT and activity is not None
