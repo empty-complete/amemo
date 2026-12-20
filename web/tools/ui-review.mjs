@@ -28,13 +28,18 @@ const phone = viewportName === "phone";
 const TIMEOUT = 15_000;
 
 const dict = JSON.parse(readFileSync(join(here, "..", "src", "i18n", "ru.json"), "utf8"));
-// the words of the team dialogs load with the dialogs (src/features/team/i18n): merged as the app merges them
+// Include the dictionaries that load when their respective panels open.
 const merge = (a, b) => {
   for (const [k, v] of Object.entries(b))
     a[k] = v && typeof v === "object" && a[k] && typeof a[k] === "object" ? merge(a[k], v) : v;
   return a;
 };
-merge(dict, JSON.parse(readFileSync(join(here, "..", "src", "features", "team", "i18n", "ru.json"), "utf8")));
+for (const feature of ["team", "keeper"]) {
+  merge(
+    dict,
+    JSON.parse(readFileSync(join(here, "..", "src", "features", feature, "i18n", "ru.json"), "utf8")),
+  );
+}
 const t = (key) => {
   const s = key.split(".").reduce((o, k) => o?.[k], dict);
   if (typeof s !== "string") throw new Error(`нет перевода ${key}`);
