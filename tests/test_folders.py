@@ -4,6 +4,7 @@ import json
 import threading
 import time
 import unicodedata
+import uuid
 from datetime import datetime, timezone
 
 import psycopg
