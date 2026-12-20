@@ -586,9 +586,12 @@ class _Apply:
                           "ELSE greatest(sync_known.seq, EXCLUDED.seq) END",
                           (ref, self.remote.id, kind, self.seq, self.page_next if self.page_next is not None else 0))
 
-    def _credit(self, d):
+    def _credit(self, d, *, new=False):
         credit = d.get("credit")
         if credit is None:
+            # Older servers attest the operation actor, but not who wrote a transferred edit.
+            if new and d["n"] > 1:
+                credits.save(self.conn, d["id"], {"writer": None})
             return
         writer = credit["writer"]
         if writer and writer.startswith("person:"):
@@ -624,7 +627,7 @@ class _Apply:
             (d["id"], record_id, d["n"], d["schema_version"], Jsonb(body), d["content_hash"], d["changeset"],
              d.get("valid_from"), d.get("valid_to"), d["recorded_at"], d["review_state"],
              self.agent(d.get("reviewed_by")), d.get("reviewed_at")))
-        self._credit(d)
+        self._credit(d, new=True)
         if d.get("verbatim"):
             self.conn.execute("INSERT INTO revision_verbatim (revision_id, target, strings) VALUES (%s, 'atom', %s)",
                               (d["id"], Jsonb(d["verbatim"])))

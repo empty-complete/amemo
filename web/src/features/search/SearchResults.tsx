@@ -49,7 +49,7 @@ function AuthorText({ author, credit }: Pick<Hit, "author" | "credit">) {
   return <span className="search-author">{credit ? creditName(credit, t) : t(key)}</span>;
 }
 
-/** Mine before a query: the newest records whose original author is the owner. */
+/** Mine before a query: the newest records whose current text was written by the owner. */
 function RecentMine() {
   const { t } = useTranslation();
   const { id: crystal, labels } = useCrystal();

@@ -13,11 +13,12 @@ the authenticated agent of revision 1 (the owner's session — owner; a model cl
 X-Amemo-Agent, a client name, the reason text or provenance.origin_agent never make a model's write the person's.
 Until such a channel exists, a model's verbatim copy of a dictation is classed agent, not owner.
 
-Classes are relative to the owner (settings.agent): owner, keeper (KEEPER_AGENT — the vault keeper's own notes),
+Author filters classify the current revision writer. Classes are relative to the owner (settings.agent): owner, keeper (KEEPER_AGENT — the vault keeper's own notes),
 agent (any other model:…), person (another human) and unknown.
 Scopes: all — every visible record; mine — class owner; agents — class agent (models and agents except the keeper);
 keeper — class keeper; ai — agents and keeper together (the older All / Mine / AI switch, kept for compatibility);
-library — every visible record except the keeper's own notes (the library tree gives those a node of their own).
+library excludes registered memory, and memory selects the owner's active memory entries. Before the memory
+registry exists, the keeper's original notes determine membership.
 A scope is a condition inside each search channel and list query, so it applies before ranking, the limit and
 counting."""
 from __future__ import annotations
