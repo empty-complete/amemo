@@ -354,8 +354,11 @@ function Background() {
 /** Доступ облачным чатам включён: значок облака; адрес ещё не готов или не отвечает — тот же значок с пометкой. */
 function Cloud() {
   const { t } = useTranslation();
+  // only the owner of the local service can have cloud access; elsewhere the route answers 404 — not asked at all
+  const local = !!useQuery(q.session()).data?.local;
   const s = useQuery({
     ...cloudAccess,
+    enabled: local,
     staleTime: 60_000,
     refetchInterval: (query) =>
       query.state.data?.enabled && query.state.data.state !== "on" ? 5_000 : false,

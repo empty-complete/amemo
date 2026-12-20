@@ -352,7 +352,10 @@ test("cloud access on: a cloud icon that opens Connections; off — no icon", as
     one_button: true,
     own_address: false,
   };
-  server.use(http.get("/api/v1/cloud-access", () => HttpResponse.json(cloud)));
+  server.use(
+    http.get("/api/v1/session", () => HttpResponse.json({ ...session, local: true })),
+    http.get("/api/v1/cloud-access", () => HttpResponse.json(cloud)),
+  );
   const { bar: footer } = await bar();
   const icon = await within(footer).findByRole("button", {
     name: "Cloud chats can reach amemo. Open settings",
