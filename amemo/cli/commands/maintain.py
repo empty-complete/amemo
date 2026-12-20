@@ -1,7 +1,4 @@
-"""Background maintenance (plan 2026-12-04-amemo-linking-agents): the owner's switches, the one-shot pass, status,
-executor configuration and the one managed OS schedule. Only a person changes the switches or starts a pass; the
-OS schedule runs `amemo maintain run --once --scheduled`, which does nothing while maintenance is off or paused.
-"""
+"""Owner switches, manual one-shot passes and legacy OS schedule cleanup."""
 from __future__ import annotations
 
 import os
@@ -129,6 +126,13 @@ def _pass(ctx, *, scheduled: bool, vault: str | None = None) -> int:
     from ...agents.install import amemo_command
     from ...maintenance import activation, runner
 
+    # Legacy OS invocations have no desktop lifecycle pipe. Do not open the queue.
+    if scheduled:
+        from ...catalyst import recovery
+        if not recovery.live():
+            ctx.emit({"result": "skipped", "reasons": ["app_inactive"], "label": "The app is closed."},
+                     lambda out: out["label"])
+            return 0
     conn = ctx.connect()
     if vault is not None and activation.vault_id(conn) != vault:
         raise CliError("The scheduled crystal differs from this configuration.", exit=USAGE, code="vault_mismatch")
@@ -195,6 +199,8 @@ def run_schedule(ctx, args) -> int:
                                dry_run=args.dry_run, vault=vault, config=_config(ctx))
         if note and args.schedule_action == "install":
             report.notes.append(note)
+        if args.schedule_action == "remove" and not args.dry_run:
+            schedule.verify_retirement(report, ctx.env)
         schedule.apply(report, ctx.env, runner=lambda argv, env: schedule.run_command(argv, env))
     except schedule.ScheduleError as e:
         raise CliError(str(e), exit=USAGE, code="schedule") from None

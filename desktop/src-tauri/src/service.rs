@@ -168,8 +168,12 @@ impl Service {
             .map_err(|e| format!("{}: {e}", log_path.display()))?;
         let err = out.try_clone().map_err(|e| format!("{}: {e}", log_path.display()))?;
         let mut command = setup::amemo(&runtime);
-        command.arg("serve").stdin(Stdio::null()).stdout(out).stderr(err);
-        let child = command.spawn().map_err(|e| format!("amemo serve: {e}"))?;
+        command.env("AMEMO_DESKTOP_PIPE", "1");
+        command.arg("serve").stdin(Stdio::piped()).stdout(out).stderr(err);
+        let mut child = command.spawn().map_err(|e| format!("amemo serve: {e}"))?;
+        if let Some(pipe) = child.stdin.as_mut() {
+            let _ = pipe.write_all(b".");
+        }
         crate::log!("служба запущена: процесс {}", child.id());
         *self.child.lock().unwrap_or_else(|e| e.into_inner()) = Some(child);
         let deadline = Instant::now() + Duration::from_secs(120);
@@ -209,6 +213,11 @@ impl Service {
             if me.status() != Status::Ready {
                 continue;
             }
+            if let Some(child) = me.child.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+                if let Some(pipe) = child.stdin.as_mut() {
+                    let _ = pipe.write_all(b".");
+                }
+            }
             let Some(code) = me.exited() else { continue };
             crate::log!("служба завершилась сама (код {code})");
             let recent = {
@@ -237,6 +246,21 @@ impl Service {
         let _busy = self.busy.lock().unwrap_or_else(|e| e.into_inner());
         let had = self.status() != Status::Stopped && self.status() != Status::Paused;
         if let Some(mut child) = self.child.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            // EOF fences new attempts and lets the service cancel its active client.
+            drop(child.stdin.take());
+            let deadline = Instant::now() + Duration::from_secs(8);
+            while Instant::now() < deadline {
+                if matches!(child.try_wait(), Ok(Some(_))) {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(100));
+            }
+            #[cfg(windows)]
+            if matches!(child.try_wait(), Ok(None)) {
+                let mut tree = std::process::Command::new("taskkill");
+                setup::no_window(&mut tree);
+                let _ = tree.args(["/T", "/F", "/PID", &child.id().to_string()]).output();
+            }
             let _ = child.kill();
             let _ = child.wait();
             crate::log!("служба остановлена");

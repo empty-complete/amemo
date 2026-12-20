@@ -139,30 +139,34 @@ def test_every_reason_code_has_an_english_label():
     assert runner.reason_label("exit_3") == "The agent client exited with code 3."
 
 
-def test_enable_in_settings_registers_the_schedule(client):
+def test_enable_in_settings_needs_no_os_registration(client):
     person(client)
     s = client.put(f"{V1}/maintenance", json={"enabled": True}, headers=SAME).json()
-    assert s["schedule"]["installed"] and s["schedule"]["error"] is None and len(client.os_calls) == 2
+    assert s["enabled"] and not s["schedule"]["installed"] and s["schedule"]["error"] is None
     client.put(f"{V1}/maintenance", json={"enabled": True}, headers=SAME)
     client.put(f"{V1}/maintenance", json={"paused": True}, headers=SAME)
-    assert len(client.os_calls) == 2
+    assert client.os_calls == []
     s = client.put(f"{V1}/maintenance", json={"enabled": False}, headers=SAME).json()
     assert s["schedule"]["installed"] is False
 
 
-def test_enable_failure_is_shown_and_retry_works(client):
+def test_cleanup_failure_is_shown_and_retry_works(client, pg):
     from amemo.maintenance import schedule
 
     def broken(argv, env):
         raise schedule.ScheduleError("schtasks: Access is denied.")
+    from amemo.maintenance import activation
+    import os
+    schedule.apply(schedule.plan(os.environ, amemo=["amemo"], windows=False, vault=activation.vault_id(pg)),
+                   os.environ, runner=lambda *_: None)
     client.app.state.schedule_runner = broken
     person(client)
     s = client.put(f"{V1}/maintenance", json={"enabled": True}, headers=SAME).json()
-    assert s["enabled"] and not s["schedule"]["installed"] and "Access is denied" in s["schedule"]["error"]
+    assert s["enabled"] and s["schedule"]["installed"] and "Access is denied" in s["schedule"]["error"]
     assert "Access is denied" in client.get(f"{V1}/maintenance").json()["schedule"]["error"]
     client.app.state.schedule_runner = lambda argv, env: client.os_calls.append(argv)
     s = client.put(f"{V1}/maintenance", json={"enabled": True}, headers=SAME).json()
-    assert s["schedule"]["installed"] and s["schedule"]["error"] is None
+    assert not s["schedule"]["installed"] and s["schedule"]["error"] is None
 
 
 def test_wording_permission_off_until_owner_enables_it(client):

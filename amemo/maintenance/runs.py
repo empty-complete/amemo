@@ -215,9 +215,13 @@ def issue_credential(conn, run, *, ttl: timedelta = CREDENTIAL_TTL) -> str:
     """A new one-run secret. Returned once; give it to the child process only through its environment."""
     ttl = min(ttl, CREDENTIAL_MAX)
     secret = PREFIX + secrets.token_urlsafe(32)
-    row = conn.execute("SELECT role FROM maintenance_run WHERE id = %s AND state = 'running'", (run,)).fetchone()
+    row = conn.execute("SELECT role,flags FROM maintenance_run WHERE id = %s AND state = 'running'", (run,)).fetchone()
     if row is None:
         raise RunClosed(f"run {run} is not running")
+    if "desktop_session" in row[1]:
+        from ..catalyst import recovery
+        if not recovery.live() or recovery.SESSION not in row[1]:
+            raise RunClosed("the desktop session ended")
     conn.execute("INSERT INTO run_credential (hash, run_id, role, expires_at) VALUES (%s, %s, %s, now() + %s)",
                  (_hash(secret), run, row[0], ttl))
     return secret
@@ -228,9 +232,13 @@ def principal(conn, secret: str | None) -> RunPrincipal | None:
     if not secret or not secret.startswith(PREFIX):
         return None
     row = conn.execute(
-        "SELECT r.id, c.role, r.client, r.observed_model, r.model_source FROM run_credential c "
+        "SELECT r.id, c.role, r.client, r.observed_model, r.model_source, r.flags FROM run_credential c "
         "JOIN maintenance_run r ON r.id = c.run_id WHERE c.hash = %s AND c.revoked_at IS NULL "
         "AND c.expires_at > now() AND r.state = 'running' AND c.role = r.role", (_hash(secret),)).fetchone()
     if row is None:
         return None
+    if "desktop_session" in row[5]:
+        from ..catalyst import recovery
+        if not recovery.live() or recovery.SESSION not in row[5]:
+            return None
     return RunPrincipal(run_id=row[0], role=row[1], agent=f"model:{row[2]}", model=row[3], model_source=row[4])
