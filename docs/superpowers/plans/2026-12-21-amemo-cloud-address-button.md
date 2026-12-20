@@ -1,0 +1,35 @@
+# One-button public address for cloud chats (plan)
+
+Spec: `2026-12-15-amemo-connections-and-cloud-access-design.md` (evening change item 5, wizard items 4–5), audit gaps
+G3, G4, G5. Built on PR #202 (cloud access). PR #206 is left alone.
+
+## Shape
+
+1. **Helper `amemo-gate`** (`gate/`, Go, `tailscale.com/tsnet` v1.106.7). Joins the person's tailnet as node
+   `amemo`, keeps its state in `AMEMO_STATE/gate`, serves `ListenFunnel(":443", FunnelOnly())` and proxies only to
+   `127.0.0.1:<cloud port>`; refuses the service port 8767 and any non-loopback target. Prints JSON lines:
+   `starting`, `needs_sign_in{url}`, `needs_approval{url}` (one consent link from `LocalClient().QueryFeature("funnel")`,
+   the same link the Tailscale CLI prints), `ready{address}`, `error{detail}`, `stopped`. Stops on stdin close or a
+   signal.
+2. **Shipping.** Reproducible cross-builds (`CGO_ENABLED=0 -trimpath -buildvcs=false -ldflags "-s -w -buildid="`) for
+   linux, macOS, Windows × amd64, arm64. Checksums are committed in `amemo/service/gate.sha256.json` and CI rebuilds
+   and compares them. Binaries go into platform wheels of a small package `amemo-gate` (one binary each, notices of
+   Go modules inside), pulled in by `amemo[web]` with platform markers. No download at run time.
+3. **Service** (`amemo/service/gate.py`): finds the binary, refuses it when its SHA-256 differs from the pinned one,
+   starts it only from the person-only `POST /cloud-access/start`, stops it on `/stop` and when the person sets an own
+   address. The status fills `needs_sign_in` / `needs_approval` / `action_url`, stores the address when ready and
+   checks it from outside (`/oauth/instance` through the public name; retries for the DNS delay). Any failure rolls
+   cloud access back to off and keeps one short reason for the status (G4). After a restart of amemo the helper comes
+   back only if the person had switched access on.
+4. **Connections rows** ChatGPT, claude.ai, Алиса: real state from cloud access and issued grants (G5).
+5. **UI**: one button «Открыть доступ облачным чатам» in Settings → Connections → «Облачные чаты» and in the wizard;
+   one sentence about Tailscale and its free account; «Войти» opens the sign-in page; then the address with copy and
+   «Подключить чат». The manual address moves under «Свой адрес». Status-bar icon while access is on. ui-review
+   scenes for off, sign-in, approval, ready, failure, own address.
+6. **Tests** (CI only): fake helper lifecycle, rollback, checksum refusal, person-only guard, connections rows, UI
+   states (vitest).
+
+## Owner actions after merge
+
+- PyPI: add a pending trusted publisher for the new project `amemo-gate` (same workflow and environment as `amemo`).
+- Real Tailscale run: sign in, consent, address answers in claude.ai / ChatGPT — not verifiable from CI.
