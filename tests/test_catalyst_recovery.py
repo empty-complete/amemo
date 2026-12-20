@@ -13,8 +13,8 @@ def test_restart_is_not_approval():
     assert recovery.resume("interrupted", True, True, False) == "queued"
 
 
-@pytest.mark.parametrize("paid", [False, True])
-def test_restart_fences_out_prior_worker_and_uncertain_submission(pg, paid):
+@pytest.mark.parametrize(("paid", "sent"), [(False, False), (True, False), (True, True)])
+def test_restart_fences_out_prior_worker_and_uncertain_submission(pg, paid, sent):
     db.prepare(pg)
     choice = dispatch.Connection("account", "codex-api", "gpt-5.4", cost=1, tokens=1, calls=1) if paid else dispatch.Connection(cost=0, tokens=0, calls=0)
     reg = registry(choice)
@@ -22,12 +22,13 @@ def test_restart_fences_out_prior_worker_and_uncertain_submission(pg, paid):
     job = jobs.create(pg, reg, "base/person:ann", {**BODY, "intent": "measure"})["id"]
     old = jobs.claim(pg, reg, "base/person:ann", job, lambda: True)
     assert jobs.claim(pg, reg, "base/person:ann", job, lambda: True) is None
-    pg.execute("UPDATE catalyst_step SET lease_until=now() WHERE attempt_id=%s", (old["attempt"],))
+    pg.execute("UPDATE catalyst_step SET lease_until=now(),uncertain=%s,dispatched=%s WHERE attempt_id=%s",
+               (sent, sent, old["attempt"]))
     recovery.expired(pg, reg, "base/person:ann", lambda: True)
-    assert jobs.inspect(pg, reg, "base/person:ann", job)["state"] == ("waiting_user" if paid else "queued")
+    assert jobs.inspect(pg, reg, "base/person:ann", job)["state"] == ("waiting_user" if sent else "queued")
     with pg.transaction(), pytest.raises(jobs.Refused, match="attempt_expired"):
         jobs.fenced(pg, reg, old, lambda: True)
-    assert bool(jobs.claim(pg, reg, "base/person:ann", job, lambda: True)) is (not paid)
+    assert bool(jobs.claim(pg, reg, "base/person:ann", job, lambda: True)) is (not sent)
 
 
 def test_broken_windows_registration_with_managed_cache_is_kept(tmp_path, monkeypatch):
@@ -46,3 +47,46 @@ def test_broken_windows_registration_with_managed_cache_is_kept(tmp_path, monkey
     with pytest.raises(schedule.ScheduleError):
         schedule.verify_retirement(remove, env)
     assert file.exists()
+
+
+def test_replays_verified_response_without_second_paid_request(pg, dsn):
+    from amemo.agents import accounts
+    from amemo.maintenance.attest import ModelEvidence
+
+    db.prepare(pg)
+    owner = "base/person:ann"
+    account = accounts.add(pg, "openai", "stub", "fixture-key")
+    choice = dispatch.Connection(account, "codex-api", "gpt-5.4", cost=2, tokens=800, calls=1)
+    reg = dispatch.default_registry()
+    sent = []
+    invocations = []
+
+    class ProcessStopped(BaseException):
+        pass
+
+    def transport(choice, keys, instruction, inputs, parents, attempt):
+        sent.append(attempt)
+        return "saved reply", ModelEvidence(choice.client, choice.model, choice.model, "observed", "digest",
+                                            str(attempt), (choice.model,)), 54
+
+    def handle(envelope):
+        value = envelope.generate()
+        invocations.append(value)
+        if len(invocations) == 1:
+            raise ProcessStopped()
+        return dispatch.Outcome({"text": value})
+
+    reg.complete = transport
+    reg.register_step("analyze", dispatch.StepType("analyst", "Read.", frozenset(), handle, (choice,)))
+    reg.register_intent("analyze", lambda s: [dispatch.Step("single", "analyze")])
+    resources.configure(pg, owner, reg, {"cost": 2, "calls": 1, "tokens": 800})
+    job = jobs.create(pg, reg, owner, {**BODY, "intent": "analyze"})["id"]
+    connect = lambda: db.connect(dsn)
+    with pytest.raises(ProcessStopped):
+        recovery.tick(connect, reg, owner, lambda: True)
+    pg.execute("UPDATE catalyst_step SET lease_until=now() WHERE job=%s", (job,))
+    assert recovery.tick(connect, reg, owner, lambda: True)
+    assert len(sent) == 1 and invocations == ["saved reply", "saved reply"]
+    history = jobs.inspect(pg, reg, owner, job)
+    assert history["state"] == "completed" and history["steps"][1]["result"] == {"text": "saved reply"}
+    assert pg.execute("SELECT sum(calls),sum(tokens) FROM catalyst_usage WHERE billing_event='settled'").fetchone() == (1, 54)

@@ -44,6 +44,7 @@ CREATE TABLE catalyst_step (
     uncertain boolean NOT NULL,
     dispatched boolean NOT NULL DEFAULT false,
     reason text,
+    response jsonb,
     result jsonb,
     UNIQUE (job,step,attempt)
 );

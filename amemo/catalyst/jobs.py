@@ -4,7 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 from contextlib import contextmanager
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
 
 from psycopg.rows import dict_row
@@ -144,6 +144,14 @@ def inspect(conn, registry, owner, job):
 
 
 def change(conn, job, state, proposal=None):
+    # The durable dispatch flag is set before releasing a credential. A stopped
+    # attempt which never reached that boundary has a known zero charge.
+    conn.execute("""
+        INSERT INTO catalyst_usage(attempt_id,billing_event,connection_id,client,requested_model,effort,cost,tokens,calls)
+        SELECT s.attempt_id,'settled',r.connection_id,r.client,r.requested_model,r.effort,0,0,0
+        FROM catalyst_step s JOIN catalyst_usage r ON r.attempt_id=s.attempt_id AND r.billing_event='reserved'
+        WHERE s.job=%s AND s.status IN ('failed','interrupted') AND NOT s.dispatched
+        ON CONFLICT DO NOTHING""", (job,))
     conn.execute("UPDATE catalyst_job SET state=%s,version=version+1,proposal=%s,"
                  "retry_at=CASE WHEN %s THEN now()+interval '1 minute' END WHERE id=%s",
                  (state, Jsonb(proposal) if proposal else None, state == "waiting_budget", job))
@@ -240,16 +248,16 @@ def claim(conn, registry, owner, job, live):
             conn.execute("UPDATE catalyst_step SET status='interrupted' WHERE job=%s AND status='running'", (job,))
             change(conn, job, "paused")
             return None
-        attempts = conn.execute("SELECT DISTINCT ON(step) step,status,attempt,result,uncertain "
+        attempts = conn.execute("SELECT DISTINCT ON(step) step,status,attempt,result,uncertain,response "
                                 "FROM catalyst_step WHERE job=%s ORDER BY step,attempt DESC", (job,)).fetchall()
-        latest = {s: (status, n, result, uncertain) for s, status, n, result, uncertain in attempts}
-        complete = {s: r for s, (st, _, r, _) in latest.items() if st == "completed"}
+        latest = {s: (status, n, result, uncertain, response) for s, status, n, result, uncertain, response in attempts}
+        complete = {s: r for s, (st, _, r, _, _) in latest.items() if st == "completed"}
         running = any(a[0] == "running" for a in latest.values())
         for name, spec in row["plan"].items():
-            status, n, _, uncertain = latest.get(name, ("queued", 0, None, False))
+            status, n, _, uncertain, cached = latest.get(name, ("queued", 0, None, False, None))
             if status in ("completed", "running") or not set(spec["after"]) <= complete.keys():
                 continue
-            if status == "interrupted" and uncertain:
+            if status == "interrupted" and uncertain and cached is None:
                 if not running:
                     change(conn, job, "waiting_user")
                 return None
@@ -258,7 +266,21 @@ def claim(conn, registry, owner, job, live):
                     change(conn, job, "partial" if complete else "failed")
                 return None
             definition = registry.steps[spec["kind"]]
-            candidate, state, proposal = _pick(conn, row, name, definition, policy)
+            if cached:
+                candidate = next((c for c in resources.ordered(definition, policy)
+                                  if asdict(c) == cached["connection"]), None)
+                if candidate is None:
+                    if not running:
+                        change(conn, job, "paused")
+                    return None
+                reservation = replace(candidate, cost=0, tokens=0, calls=0)
+                state = resources.available(conn, owner, row["id"], policy, row["limits"], reservation, background=False)
+                proposal = None
+                if state != "ready":
+                    candidate = None
+            else:
+                candidate, state, proposal = _pick(conn, row, name, definition, policy)
+                reservation = candidate
             if not candidate:
                 if not running and state != "busy":
                     denied = {"step": name, "role": definition.role, "reason": state}
@@ -269,13 +291,13 @@ def claim(conn, registry, owner, job, live):
             parents = {k: complete[k]["value"] for k in spec["after"]}
             attempt = uuid7()
             conn.execute("UPDATE catalyst_job SET wait_for_reset=false WHERE id=%s", (job,))
-            conn.execute("INSERT INTO catalyst_step(attempt_id,job,step,attempt,role,app_session,lease_until,status,uncertain) "
-                         "VALUES (%s,%s,%s,%s,%s,%s,clock_timestamp()+interval '90 seconds','running',%s)",
-                         (attempt, job, name, n + 1, definition.role, SESSION, candidate.client != "local"))
-            resources.record(conn, attempt, "reserved", candidate, (candidate.cost, candidate.tokens, candidate.calls))
+            conn.execute("INSERT INTO catalyst_step(attempt_id,job,step,attempt,role,app_session,lease_until,status,uncertain,response) "
+                         "VALUES (%s,%s,%s,%s,%s,%s,clock_timestamp()+interval '90 seconds','running',false,%s)",
+                         (attempt, job, name, n + 1, definition.role, SESSION, Jsonb(cached) if cached else None))
+            resources.record(conn, attempt, "reserved", candidate, (reservation.cost, reservation.tokens, reservation.calls))
             change(conn, job, "running")
             revision, = conn.execute("SELECT revision FROM catalyst_settings WHERE owner=%s", (owner,)).fetchone()
-            return dict(row=row, policy_revision=revision, spec=spec, definition=definition, connection=candidate, attempt=attempt,
+            return dict(row=row, policy_revision=revision, spec=spec, definition=definition, connection=candidate, attempt=attempt, cached=cached,
                         parents=parents, retried=n != 0, evidence=[complete[k]["evidence"] for k in spec["independent_of"]])
         if not running and len(complete) == len(row["plan"]):
             change(conn, job, "partial" if any(r["partial"] for r in complete.values()) else "completed")
@@ -313,12 +335,19 @@ def execute(connect, registry, ticket, live):
 
     def generate():
         nonlocal observed, measured_tokens
+        if ticket["cached"]:
+            with connect() as conn, conn.transaction():
+                fenced(conn, registry, ticket, live)
+                observed = attest.ModelEvidence(**ticket["cached"]["evidence"])
+                resources.record(conn, attempt, "settled", candidate, (0, 0, 0),
+                                 observed.model if observed.source == "observed" else None)
+                return ticket["cached"]["text"]
         if candidate.client not in adapters.PROVIDERS or candidate.calls != 1 or not candidate.tokens or candidate.id == "system":
             raise Refused("adapter_unavailable")
         with connect() as conn, conn.transaction():
             fenced(conn, registry, ticket, live)
             keys = accounts.for_attempt(conn, provider=adapters.PROVIDERS[candidate.client], account=candidate.id)
-            if not conn.execute("UPDATE catalyst_step SET dispatched=true WHERE attempt_id=%s AND NOT dispatched "
+            if not conn.execute("UPDATE catalyst_step SET dispatched=true,uncertain=true WHERE attempt_id=%s AND NOT dispatched "
                                 "RETURNING 1", (attempt,)).fetchone():
                 raise Refused("already_dispatched", 409)
         text, observed, measured_tokens = registry.complete(candidate, keys, prompt, snapshot["inputs"],
@@ -327,6 +356,10 @@ def execute(connect, registry, ticket, live):
             # The charge belongs to this attempt even when cancellation won the race.
             resources.record(conn, attempt, "settled", candidate, (None, measured_tokens, 1),
                              observed.model if observed.source == "observed" else None)
+            # Keep the authenticated response against its original scope. A crash
+            # during the handler can replay it without another model submission.
+            conn.execute("UPDATE catalyst_step SET response=%s WHERE attempt_id=%s",
+                         (Jsonb({"connection": asdict(candidate), "evidence": asdict(observed), "text": text}), attempt))
         with connect() as conn, conn.transaction():
             fenced(conn, registry, ticket, live)
         return text

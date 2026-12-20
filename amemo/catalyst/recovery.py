@@ -62,7 +62,7 @@ def expired(conn, registry, owner, live_check):
                ORDER BY j.id LIMIT 8 FOR UPDATE SKIP LOCKED""", (owner,)).fetchall()
         for (job,) in rows:
             uncertain = conn.execute("UPDATE catalyst_step SET status='interrupted' WHERE job=%s AND status='running' "
-                                     "RETURNING uncertain", (job,)).fetchall()
+                                     "RETURNING uncertain AND response IS NULL", (job,)).fetchall()
             row = jobs._row(conn, owner, job)
             try:
                 jobs.verify(conn, registry, row)
