@@ -7,8 +7,8 @@ import uuid
 
 import pytest
 
-from amemo import api, authorship, db, records, visibility
-from amemo.catalyst import memory_policy
+from amemo import api, authorship, db, records
+from amemo.catalyst import memory_policy, scope
 from amemo.agents import chat, memory
 from amemo.maintenance import runner, runs
 from amemo.records import Item
@@ -58,15 +58,15 @@ def test_graph_roles_accept_the_new_scopes(kb):
     from amemo import recipes
 
     write(kb, "Lone keeper note", KEEPER)
-    for scope in ("agents", "keeper", "ai"):
-        assert recipes.graph_roles(kb, scope=scope, owner=OWNER)["scope"] == scope
+    for author in ("agents", "keeper", "ai"):
+        assert recipes.graph_roles(kb, scope=author, owner=OWNER)["scope"] == author
 
 
 # --- item 15: memory ---
 
 @pytest.fixture
 def scoped(kb):
-    with visibility.using([r[0] for r in kb.execute("SELECT id FROM crystal")]):
+    with scope.operation(kb, OWNER):
         yield
 
 
@@ -89,10 +89,11 @@ def test_recall_gives_only_registered_notes_relevant_first_and_bounded(kb, scope
     assert all(set(n) == {"ref", "revision", "label", "note"} and len(n["note"]) <= memory.SNIPPET for n in found)
 
 
-def test_keeper_writes_its_own_note_only_while_allowed(kb, store, scoped):
+def test_keeper_writes_its_own_note_only_while_allowed(kb, store):
     assert memory.allowed(kb)
     memory_policy.set_consent(kb, OWNER, True, 0)
-    note = memory.write(kb, store, None, "The owner prefers short titles.", owner=OWNER)
+    with scope.operation(kb, OWNER):
+        note = memory.write(kb, store, None, "The owner prefers short titles.", owner=OWNER)
     assert authorship.classes(kb, [note["ref"]], OWNER)[note["ref"]] == "keeper"
     assert note["ref"] in refs(api.record_list(kb, author="keeper", owner=OWNER))
     runs.set_flags(kb, keeper_writes=False)
@@ -173,7 +174,7 @@ def test_chat_context_has_the_keepers_memory_and_saves_an_agreement(kb, connecte
     assert turn["answer"] == "Noted, Mondays from now on."
     (source,) = turn["sources"]
     assert authorship.origins(kb, [source["ref"]])[source["ref"]] == KEEPER
-    assert source["ref"] in refs(api.record_list(kb, author="keeper", owner=OWNER))
+    assert source["ref"] in {n["ref"] for n in memory.recall(kb, owner=OWNER)}
 
 
 def test_chat_refuses_to_save_when_the_owner_turned_it_off(kb, connected, store):
@@ -187,3 +188,26 @@ def test_chat_refuses_to_save_when_the_owner_turned_it_off(kb, connected, store)
     assert turn["sources"] == [] and turn["answer"] == "Okay."
     assert "turned off by the owner" in prompts[0]
     assert not refs(api.record_list(kb, author="keeper", owner=OWNER))
+
+
+def test_old_answer_and_new_context_drop_after_revoking_one_of_two_sources(kb, connected, store):
+    roles = dict(kb.execute("SELECT purpose, crystal FROM catalyst_destination WHERE owner=%s", (OWNER,)))
+    bases = []
+    for role, name in (("agent_inbox", "Weather measurements"), ("inbox", "Bike itinerary")):
+        result = records.commit(kb, [Item("atom", {"kind": "note", "label": {"en": name}, "body": {"en": name}})],
+                                agent=OWNER, crystal=roles[role])
+        bases.append(result.revisions[0].revision_id)
+    memory_policy.set_consent(kb, OWNER, True, 0)
+    with scope.operation(kb, OWNER) as epoch:
+        memory.write(kb, store, None, "Cycling on dry Sundays", owner=OWNER, sources=bases)
+        turn = ask(kb, connected, "Which days?", lambda *_: "Cycling on dry Sundays", store)
+        assert chat.history(kb, "test", "linker", connected, os.environ, turn["thread"], owner=OWNER)["turns"] == [turn]
+    scope.update(kb, OWNER, {"epoch": epoch, "crystal": str(roles["agent_inbox"]), "mode": "deny", "priority": "auto"})
+    prompts = []
+    def answer(_client, _model, prompt, _env):
+        prompts.append(prompt)
+        return "I have no observation about that."
+    with scope.operation(kb, OWNER):
+        assert not chat.history(kb, "test", "linker", connected, os.environ, turn["thread"], owner=OWNER)["turns"]
+        ask(kb, connected, "What should I remember?", answer, store)
+    assert prompts and "Cycling on dry Sundays" not in prompts[0]

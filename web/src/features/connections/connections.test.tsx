@@ -142,22 +142,22 @@ test("первое знакомство предлагает профиль от
   const user = userEvent.setup();
   resetConnections({ wizard_due: true, programs: [] });
   const calls: unknown[] = [];
-  let consent = {profile:false, epoch:0};
+  let consent = { profile: false, epoch: 0 };
   server.use(
     http.get("/api/v1/session", () => HttpResponse.json({ ...session, local: true })),
     http.get("/api/v1/catalyst/consent", () => HttpResponse.json(consent)),
-    http.put("/api/v1/catalyst/memory", async ({request}) => {
+    http.put("/api/v1/catalyst/memory", async ({ request }) => {
       calls.push(await request.json());
-      consent = {profile:true, epoch:1};
+      consent = { profile: true, epoch: 1 };
       return HttpResponse.json(consent);
     }),
   );
   await renderWithApp(<WithSession />);
-  const button = await screen.findByRole("switch", {name:"Цифровой портрет"});
+  const button = await screen.findByRole("switch", { name: "Цифровой портрет" });
   expect(button).not.toBeChecked();
   expect(calls).toEqual([]);
   await user.click(button);
-  await waitFor(() => expect(calls).toEqual([{profile:true, epoch:0}]));
+  await waitFor(() => expect(calls).toEqual([{ profile: true, epoch: 0 }]));
 });
 
 test("мастер не открывается, когда шагов нет, и отмечается как увиденный", async () => {

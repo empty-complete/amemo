@@ -18,7 +18,6 @@ import { ApiError, errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import { primaryModifier } from "../../app/keys";
 import { newNoteFolder } from "../../app/shell/folderTree";
-import { CrystalLabel } from "../../ui/CrystalLabel";
 import { InfoTip } from "../../ui/InfoTip";
 import { Icon } from "../../ui/icons";
 import { langOf, pickText, textLang } from "../../ui/lang";
@@ -87,7 +86,7 @@ export function QuickWrite({
 }) {
   const { t, i18n } = useTranslation();
   const { writeId: crystalId, crystal, inbox, main } = useCrystal();
-  const target = crystal ?? (!crystalId ? inbox ?? main : null);
+  const target = crystal ?? (!crystalId ? (inbox ?? main) : null);
   const crystalNow = useRef(crystalId);
   crystalNow.current = crystalId;
   const qc = useQueryClient();

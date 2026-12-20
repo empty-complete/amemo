@@ -9,8 +9,8 @@ import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { Icon } from "../../ui/icons";
 import { ProviderMark } from "../../ui/ProviderMark";
-import { ProfileConsent } from "../keeper/PersonalMemory";
 import { useCopy } from "../../ui/useCopy";
+import { ProfileConsent } from "../keeper/PersonalMemory";
 import {
   type ConnectionResult,
   markOf,

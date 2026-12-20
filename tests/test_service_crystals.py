@@ -120,3 +120,36 @@ def test_base_and_main_crystal_share_one_name_in_the_cli(run, kb):
     assert code == 0, err
     code, out, _ = run("base", "name")
     assert code == 0 and out.strip() == "Площадка"
+
+
+def test_owner_memory_actions_use_the_session_and_visible_revision(start, kb):
+    owner = start(person=True)
+    model = start()
+    path = f"{V1}/catalyst/memory"
+    assert model.get(path).status_code == 403
+    assert model.put(path, json={"profile": True, "epoch": 0}).status_code == 403
+    assert owner.get(path).json() == {"profile": False, "epoch": 0, "items": [], "legacy": []}
+    assert owner.put(path, json={"profile": True, "epoch": 0, "owner": "person:else"}).status_code == 400
+    assert owner.post(path, json={"text": "Schedule the weekly review on Friday"}).status_code == 200
+    state = owner.get(path).json()
+    item, = state["items"]
+    assert item["purpose"] == "agreement" and item["partition"] == "linker" and not state["profile"]
+    route = path + "/" + item["ref"][4:]
+    corrected = {"action": "correct", "revision": 1, "text": "Schedule the weekly review on Monday"}
+    assert owner.post(route, json=corrected).status_code == 200
+    assert owner.post(route, json=corrected).status_code == 409
+    updated, = owner.get(path).json()["items"]
+    assert updated["revision"] == 2 and updated["note"] == corrected["text"]
+    assert owner.post(route, json={"action": "forget", "revision": 2}).status_code == 200
+    assert not owner.get(path).json()["items"]
+
+
+def test_http_owner_and_external_requests_route_only_new_records(start, kb):
+    owner, external = start(person=True), start()
+    homes = {c["purpose"]: c["id"] for c in owner.get(f"{V1}/crystals").json()["crystals"] if c.get("purpose")}
+    for client, purpose, label in ((owner, "inbox", "Owner choice"), (external, "agent_inbox", "External choice")):
+        proposal = {"target": "atom", "payload": {"kind": "note", "label": {"en": label}, "body": {"en": label}}}
+        response = client.post(f"{V1}/submit", json={"proposals": [proposal], "owner": "person:spoof"})
+        assert response.status_code == 200, response.text
+        rid = response.json()["records"][0]["record_id"]
+        assert kb.execute("SELECT crystal::text FROM atom WHERE id=%s", (rid,)).fetchone()[0] == homes[purpose]

@@ -1,5 +1,4 @@
 """Owner-only controls for the personal Catalyst memory. Agent identities and selections are never read from JSON."""
-from contextlib import nullcontext
 
 from starlette.responses import JSONResponse
 from starlette.routing import Route
@@ -7,20 +6,18 @@ from starlette.routing import Route
 from .. import api, authorship, lang, private, visibility
 from ..agents import memory
 from ..catalyst import memory_policy as policy
+from ..catalyst.scope import operation
 from . import session
 from .app import API
 from .http_v1 import _body, _call
 
 
-def _operation(conn, owner):
-    # 01A installs the service's single policy evaluator. Until then, there is no agent scope.
-    try:
-        from ..catalyst.scope import operation
-    except ModuleNotFoundError as e:
-        if e.name != "amemo.catalyst.scope":
-            raise
-        return nullcontext()
-    return operation(conn, owner, granted=visibility.current())
+def _owner(request):
+    session.person_only(request, "manage Catalyst memory")
+    owner = request.app.state.settings.agent
+    if not api.is_owner(request.state.agent, request.state.can_write, owner):
+        raise api.Forbidden("only the signed-in owner can manage Catalyst memory")
+    return owner
 
 
 def _legacy(conn, owner, atom=None):
@@ -41,7 +38,7 @@ def _legacy(conn, owner, atom=None):
 
 def _state(conn, owner):
     items = []
-    with _operation(conn, owner):
+    with operation(conn, owner, granted=visibility.current()):
         for partition in ("linker", "reviewer"):
             heads, _ = policy.eligible(conn, owner, partition)
             for atom, head, n, payload, purpose in conn.execute(
@@ -59,8 +56,7 @@ def _state(conn, owner):
 
 
 async def settings(request):
-    session.person_only(request, "manage Catalyst memory")
-    owner = request.app.state.settings.agent
+    owner = _owner(request)
     if request.method == "GET":
         if request.url.path.endswith("/consent"):
             return JSONResponse(await _call(request, lambda c: policy.consent(c, owner)))
@@ -70,7 +66,7 @@ async def settings(request):
         if set(body) != {"text"}:
             raise api.BadRequest("send the owner's statement as text")
         def remember(conn):
-            with _operation(conn, owner):
+            with operation(conn, owner, granted=visibility.current()):
                 return memory.write(conn, request.app.state.store, request.app.state.settings.docs, body["text"],
                                     owner=owner, purpose="agreement", sources=(), owner_statement=True)
         return JSONResponse(await _call(request, remember))
@@ -80,9 +76,8 @@ async def settings(request):
 
 
 async def change(request):
-    session.person_only(request, "manage Catalyst memory")
+    owner = _owner(request)
     state = request.app.state
-    owner = state.settings.agent
     atom = request.path_params["atom"]
     body = await _body(request)
     action = body.get("action")
@@ -93,8 +88,8 @@ async def change(request):
 
     def apply(conn):
         with conn.transaction():
-            policy.lock(conn, owner)
-            with _operation(conn, owner):
+            policy.lock(conn, owner, invalidating=action != "include")
+            with operation(conn, owner, granted=visibility.current()):
                 if action == "include":
                     old = _legacy(conn, owner, atom)
                     if not old or old[0][2] != body["revision"]:

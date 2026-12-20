@@ -6,6 +6,8 @@ import unicodedata
 
 from .. import api, private, records, search, visibility
 
+from . import scope as access
+
 ACTIVE = ("draft", "needs_review", "auto_verified", "verified")
 
 
@@ -16,7 +18,8 @@ def recallable(row, partition, visible, consent):
 
 
 def scope(owner):
-    if not owner or not owner.startswith("person:") or getattr(visibility, "current_atoms", lambda: None)() is not None:
+    step = access.current_step()
+    if step is None or step.owner != owner or visibility.current_atoms() is not None:
         return frozenset()
     return visibility.current() or frozenset()
 
@@ -26,7 +29,12 @@ def consent(conn, owner):
     return {"profile": row[0], "epoch": row[1]} if row else {"profile": False, "epoch": 0}
 
 
-def lock(conn, owner):
+def lock(conn, owner, *, invalidating=False):
+    # All writers take the policy barrier before the memory lock, including run_operation's existing share lock.
+    conn.execute("INSERT INTO catalyst_policy_epoch(owner) VALUES (%s) ON CONFLICT DO NOTHING", (owner,))
+    mode = "UPDATE" if invalidating else "SHARE"
+    conn.execute(f"SELECT epoch FROM catalyst_policy_epoch WHERE owner=%s FOR {mode}", (owner,))
+    access.recheck(conn)
     conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,46))", (owner,))
 
 
@@ -101,12 +109,17 @@ def impacted(conn, owner, seeds):
 
 def invalidate(conn, owner, seeds, *, forget=False):
     atoms = impacted(conn, owner, seeds)
-    # An active run can already hold old context. These credentials belong to this personal service.
-    conn.execute("UPDATE run_credential SET revoked_at=now() WHERE revoked_at IS NULL")
+    # Advance the durable delegation barrier even when there are no active credentials: replaying an old
+    # run binding after the owner re-enables profiling must still fail.
+    conn.execute("UPDATE catalyst_policy_epoch SET epoch=epoch+1 WHERE owner=%s", (owner,))
+    conn.execute("UPDATE run_credential c SET revoked_at=now() FROM catalyst_run_scope s "
+                 "WHERE c.run_id=s.run_id AND s.owner=%s AND c.revoked_at IS NULL", (owner,))
     if not atoms:
         return
-    conn.execute("DELETE FROM agent_chat_turn WHERE memory_context && ARRAY(SELECT id FROM atom_revision "
-                 "WHERE atom_id=ANY(%s::uuid[]))", (atoms,))
+    # Retain the idempotency key so a retry cannot re-execute a revoked request.
+    conn.execute("UPDATE agent_chat_turn SET memory_context=NULL,question='',answer='',sources='[]',"
+                 "statistics=NULL,grouping=NULL,applied_molecule=NULL,followups='[]' "
+                 "WHERE memory_context && ARRAY(SELECT id FROM atom_revision WHERE atom_id=ANY(%s::uuid[]))", (atoms,))
     if forget:
         conn.execute("UPDATE catalyst_memory_item SET forgotten=true WHERE owner=%s AND atom=ANY(%s::uuid[])",
                      (owner, atoms))
@@ -123,7 +136,7 @@ def set_consent(conn, owner, profile, epoch):
     if type(profile) is not bool or type(epoch) is not int:
         raise api.BadRequest("profile and its current epoch are required")
     with conn.transaction():
-        lock(conn, owner)
+        lock(conn, owner, invalidating=True)
         state = consent(conn, owner)
         if state["epoch"] != epoch:
             raise api.Conflict("refresh memory settings", code="stale_consent")

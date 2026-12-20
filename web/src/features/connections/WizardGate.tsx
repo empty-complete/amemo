@@ -28,7 +28,13 @@ export function ConnectionWizardGate() {
   const act = useConnectionActions();
   const marked = useRef(false);
   const nothing =
-    due && !manual && !!list.data && toConnect(list.data.programs).length === 0 && cloud.data === null && !!consent.data && consent.data.epoch !== 0; // 404: no cloud step. A failed check is not «no step»: it marks nothing
+    due &&
+    !manual &&
+    !!list.data &&
+    toConnect(list.data.programs).length === 0 &&
+    cloud.data === null &&
+    !!consent.data &&
+    consent.data.epoch !== 0; // 404: no cloud step. A failed check is not «no step»: it marks nothing
   useEffect(() => {
     if (!nothing || marked.current) return;
     marked.current = true;
