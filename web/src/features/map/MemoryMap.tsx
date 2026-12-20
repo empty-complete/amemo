@@ -78,7 +78,7 @@ export interface MemoryMapProps {
   showDepth?: boolean;
   /** Фильтры обзора (главная): теги, вид, папка; к окрестности записи не применяются. */
   scope?: MapScope;
-  /** All / Mine / AI by original author: dims other atoms on the same map, positions stay shared. */
+  /** Filter by current writer, keeping the complete group's layout when switching authors. */
   author?: AuthorScope;
   /** Only this crystal's records (the crystal switcher); null — every crystal. */
   crystal?: string | null;
@@ -87,6 +87,34 @@ export interface MemoryMapProps {
   /** Named group to highlight (?molecule=…): only its members already on this map and visible in the author scope,
    * and only the real links among them; positions, selection and the camera stay as they are. */
   group?: MoleculeHighlight;
+}
+
+type MapRequest = Pick<
+  MemoryMapProps,
+  "centerRef" | "depth" | "project" | "crystal" | "scope" | "author" | "group"
+>;
+
+/** A group highlights the existing map. A complete map can hide other writers without moving nodes.
+ * A truncated neighborhood needs a separate server query so the author filter precedes the limit. */
+export function useMapGraph({
+  centerRef,
+  depth,
+  project,
+  crystal,
+  scope,
+  author = "all",
+  group,
+}: MapRequest) {
+  const around = { ref: centerRef, depth, project, crystal };
+  const grouped = !!centerRef && !!group?.id;
+  const layout = useQuery(
+    centerRef
+      ? q.graph({ ...around, author: grouped ? "all" : author })
+      : q.overview({ project, ...scope, crystal }),
+  );
+  const narrow = grouped && author !== "all" && !!layout.data?.truncated;
+  const filtered = useQuery({ ...q.graph({ ...around, author }), enabled: narrow });
+  return narrow ? filtered : layout;
 }
 
 /** Окно карты (разд. 4.4): одно на главной, объекте, записи и в проверке — отличается только центром. */
@@ -132,17 +160,7 @@ export function MemoryMap(props: MemoryMapProps) {
   const colors = useMapColors(host);
   const reduced = useReducedMotion();
   const [labelMax] = useLabelMax();
-  const graph = useQuery(
-    props.centerRef
-      ? q.graph({
-          ref: props.centerRef,
-          depth,
-          project: props.project,
-          crystal: props.crystal,
-          author: props.author,
-        })
-      : q.overview({ project: props.project, ...props.scope, crystal: props.crystal }),
-  );
+  const graph = useMapGraph({ ...props, depth });
   const [extra, setExtra] = useState<
     { node: import("./model").MapNode; links: { source: string; target: string; rel: string }[] }[]
   >([]);

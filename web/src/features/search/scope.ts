@@ -1,5 +1,5 @@
 /**
- * Whose records a search or the map covers, by original author: every visible record, the owner's, the models' and
+ * Whose records a search or the map covers, by current writer: every visible record, the owner's, the models' and
  * agents' except the keeper, or the keeper's own notes. «ai» (agents and keeper together) is the older switch,
  * still accepted in addresses; the dropdown offers the first four.
  */
