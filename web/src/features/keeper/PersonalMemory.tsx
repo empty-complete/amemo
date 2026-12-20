@@ -1,61 +1,12 @@
-import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
 import type { components } from "../../api/schema";
-import { Row, Switch } from "../settings/Row";
-
-const consentKey = ["catalyst-consent"] as const;
-const memoryKey = ["catalyst-personal-memory"] as const;
-
-function refreshMemory(client: QueryClient) {
-  for (const key of [memoryKey, ["owner-chat"], ["chat-starters"], ["thought-suggestions"]]) {
-    void client.resetQueries({ queryKey: key });
-  }
-  void client.invalidateQueries({ queryKey: ["catalyst-policy"] });
-}
-
-export function useProfileConsent(enabled = true) {
-  return useQuery({
-    queryKey: consentKey,
-    queryFn: async () => data(await api.GET("/catalyst/consent")),
-    enabled,
-    retry: false,
-  });
-}
-
-export function ProfileConsent() {
-  const { t } = useTranslation();
-  const consent = useProfileConsent();
-  const qc = useQueryClient();
-  const save = useMutation({
-    mutationFn: async (next: { profile: boolean; epoch: number }) =>
-      data(await api.PUT("/catalyst/memory", { body: next })),
-    onSuccess: (next) => {
-      qc.setQueryData(consentKey, next);
-      refreshMemory(qc);
-    },
-    onError: () => {
-      void consent.refetch();
-    },
-  });
-  if (!consent.data) return null;
-  return (
-    <>
-      <Row label={t("memory.profile")} info={t("memory.consent")}>
-        <Switch
-          label={t("memory.profile")}
-          checked={consent.data.profile}
-          disabled={save.isPending}
-          onChange={(profile) => consent.data && save.mutate({ profile, epoch: consent.data.epoch })}
-        />
-      </Row>
-      {save.error && <p role="alert">{errorText(save.error, t("region.offline"))}</p>}
-    </>
-  );
-}
+import { ProfileConsent } from "./ProfileConsent";
+import { memoryKey, refreshMemory } from "./profile";
 
 type Note = components["schemas"]["CatalystMemoryNote"];
 type State = components["schemas"]["CatalystMemoryState"];

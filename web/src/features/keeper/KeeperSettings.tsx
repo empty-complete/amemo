@@ -1,4 +1,4 @@
-// «Настройки → Катализ»: один агент на всё — разговор, связи, их проверка и фоновая работа.
+// Load the settings vocabulary with this section.
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { useConnections } from "../chat/api";
@@ -6,6 +6,7 @@ import { BackgroundRows } from "./BackgroundRows";
 import { ConnectionRows } from "./ConnectionRows";
 import { CrystalPolicy } from "./CrystalPolicy";
 import { ResourceSettings } from "./ResourceSettings";
+import "./i18n/load";
 import "./keeper.css";
 
 export function KeeperSettings() {

@@ -28,7 +28,6 @@ import { BundleTabs } from "../bundles/BundlesPage";
 import { ConnectionsSection } from "../connections/ConnectionsSection";
 import { useCanConnect } from "../connections/connections";
 import { useMigrationOpen } from "../crystals/MigrationFlow";
-import { KeeperSettings } from "../keeper/KeeperSettings";
 import { personKinds, sentence } from "../kinds/shown";
 import { SpeechSection } from "../speech/SpeechSection";
 import { usagePolling, useUsagePolling } from "../statusbar/usage";
@@ -49,6 +48,9 @@ import {
 import "./settings.css";
 
 const KindDrawer = lazy(() => import("../kinds/KindDrawer").then((m) => ({ default: m.KindDrawer })));
+const KeeperSettings = lazy(() =>
+  import("../keeper/KeeperSettings").then((m) => ({ default: m.KeeperSettings })),
+);
 
 type Folder = components["schemas"]["Folder"];
 const flat = (fs: Folder[]): string[] => fs.flatMap((f) => [f.path, ...flat(f.children)]);
@@ -495,7 +497,11 @@ function useSections(onMine: () => void): Section[] {
           label: t("keeper.title"),
           hint: `${t("keeper.provider")} ${t("keeper.model")} ${t("keeper.effort")} ${t("keeper.independent")} ${t("keeper.background")}`,
           bare: true,
-          render: () => <KeeperSettings />,
+          render: () => (
+            <Suspense fallback={<RegionState state="loading" />}>
+              <KeeperSettings />
+            </Suspense>
+          ),
         },
         {
           id: "usage",

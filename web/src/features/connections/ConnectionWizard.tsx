@@ -10,7 +10,7 @@ import { errorText } from "../../api/errors";
 import { Icon } from "../../ui/icons";
 import { ProviderMark } from "../../ui/ProviderMark";
 import { useCopy } from "../../ui/useCopy";
-import { ProfileConsent } from "../keeper/PersonalMemory";
+import { ProfileConsent } from "../keeper/ProfileConsent";
 import {
   type ConnectionResult,
   markOf,

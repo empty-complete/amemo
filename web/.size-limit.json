@@ -21,6 +21,7 @@
       "!python/amemo_web/dist/assets/docx-*.js",
       "!python/amemo_web/dist/assets/DocxView-*.js",
       "!python/amemo_web/dist/assets/Settings*-*.js",
+      "!python/amemo_web/dist/assets/KeeperSettings-*.js",
       "!python/amemo_web/dist/assets/markdownRenderer-*.js",
       "!python/amemo_web/dist/assets/markdown-*.js",
       "!python/amemo_web/dist/assets/RecordEditor-*.js",
@@ -113,7 +114,13 @@
   {
     "name": "Лениво: настройки (окно и страница)",
     "path": "python/amemo_web/dist/assets/Settings*-*.js",
-    "limit": "30 kB",
+    "limit": "20 kB",
+    "gzip": true
+  },
+  {
+    "name": "Настройки Каталиста и переводы при открытии раздела",
+    "path": "python/amemo_web/dist/assets/KeeperSettings-*.js",
+    "limit": "20 kB",
     "gzip": true
   },
   {

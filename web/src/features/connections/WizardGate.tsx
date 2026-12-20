@@ -2,7 +2,7 @@
 // By itself the wizard opens only when it has a step to offer: a program to connect or cloud access. Otherwise it
 // stays closed and is recorded as seen for this version, so a later update that finds something opens it once more.
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { useProfileConsent } from "../keeper/PersonalMemory";
+import { useProfileConsent } from "../keeper/profile";
 import {
   toConnect,
   useCanConnect,
