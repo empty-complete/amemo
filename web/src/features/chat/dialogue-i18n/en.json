@@ -247,7 +247,7 @@
     "note_rules": "This note does not meet Catalyst's note rules.",
     "note_limit": "Catalyst has already made as many notes as one run allows.",
     "profile_disabled": "The personal profile is off. Turn it on in Settings → Catalyst.",
-    "provider_timeout": "The model did not answer in time (75 seconds for one step). Try again, or choose a faster model in Settings → Catalyst → Job limits.",
+    "provider_timeout": "The model did not answer in time (75 seconds for one step). Try again, or choose a faster model for Catalyst in Settings → Catalyst.",
     "provider_limit": "Your Claude Code or Codex has reached its usage limit. Wait for the limit to reset, or add an API key in Settings → Catalyst.",
     "catalyst_memory_fixed": "In this version Catalyst's memory stays in its own crystal.",
     "independence_unprovable": "Independent review cannot be proven: the checked step ran on Codex, and Codex does not report which model answered. Give those steps a Claude model in Settings → Catalyst, or turn independent review off.",
