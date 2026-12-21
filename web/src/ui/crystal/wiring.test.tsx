@@ -10,6 +10,7 @@ import { AgentChat } from "../../features/chat/AgentChat";
 import { draftKey, updateDraft } from "../../features/chat/context";
 import { DialogueComposer } from "../../features/chat/DialogueComposer";
 import { ResourceDecision } from "../../features/chat/ResourceDecision";
+import { RevisionReport } from "../../features/chat/RevisionReport";
 import { StatusBar } from "../../features/statusbar/StatusBar";
 import session from "../../mocks/fixtures/session.json";
 import { chatHandlers } from "../../mocks/handlers-chat";
@@ -251,6 +252,62 @@ describe("решение по заданию", () => {
     await userEvent.click(screen.getByRole("button", { name: "Stop" }));
     // опрос — раз в 10 с; ждём заметно меньше
     await waitFor(() => expect(crystal()).toHaveAttribute("data-state", "idle"), { timeout: 2_000 });
+  });
+});
+
+describe("оценка повторной ревизии в библиотеке отчётов", () => {
+  test("оценка ждёт запуска — «нужен человек»", async () => {
+    const id = "0193b000-0000-7000-8000-0000000000a1";
+    const report: components["schemas"]["RevisionReport"] = {
+      id,
+      created: "2026-12-20T10:00:00Z",
+      finished: "2026-12-20T10:05:00Z",
+      mode: "full",
+      state: "completed",
+      coverage: {
+        atoms: 3,
+        structural: 3,
+        model: 0,
+        reused: 0,
+        skipped: 0,
+        pending: 0,
+        uncertain: 0,
+        completed_checks: 3,
+      },
+      method: "structural",
+      findings: [],
+      job: {
+        id: "0193b000-0000-7000-8000-0000000000a2",
+        version: 2,
+        state: "completed",
+        proposal: null,
+        steps: [],
+      },
+      skip_reasons: {},
+    };
+    server.use(
+      http.get(`*/api/v1/catalyst/reports/${id}`, () => HttpResponse.json(report)),
+      http.post("*/api/v1/catalyst/revision/preview", () =>
+        HttpResponse.json({
+          report: "0193b000-0000-7000-8000-0000000000a3",
+          scope: { atoms: null, crystals: ["01a292a2-77b1-7888-8989-000000000001"] },
+          atoms: 3,
+          mode: "incremental",
+          max_calls: 4,
+          max_cost: 2,
+          crystal_names: ["Lab"],
+        } satisfies components["schemas"]["RevisionOffer"]),
+      ),
+    );
+    await renderWithApp(
+      <>
+        <CatalystCrystal size={32} />
+        <RevisionReport id={id} owner="crystal-wiring" />
+      </>,
+    );
+    await waitFor(() => expect(crystal()).toHaveAttribute("data-state", "idle"));
+    await userEvent.click(await screen.findByRole("button", { name: "Review changes" }));
+    await waitFor(() => expect(crystal()).toHaveAttribute("data-state", "attention"));
   });
 });
 

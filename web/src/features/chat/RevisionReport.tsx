@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
 import type { components } from "../../api/schema";
+import { useCrystalAttention } from "../../ui/crystal/signals";
 import { ResourceDecision } from "./ResourceDecision";
 import type { RevisionOffer } from "./revision";
 
@@ -139,7 +140,11 @@ export function RevisionReport({
       data(await api.POST("/catalyst/revision/preview", { body: { prior: id, mode } })),
     onSuccess: setOffer,
   });
+  // the estimate waits for the person to start or cancel the revision
+  useCrystalAttention(!!offer);
   const start = useMutation({
+    // a Catalyst request: the crystal thinks while it is sent, then follows the job it queued
+    mutationKey: ["keeper-work", "dialogue", owner],
     mutationFn: async () => {
       if (!offer) return;
       data(
