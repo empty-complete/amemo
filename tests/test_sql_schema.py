@@ -7,7 +7,7 @@ import re
 
 import pytest
 
-from amemo import db, packs
+from amemo import db, lookup, objects, packs, records
 from v1_support import schema_attrs, schema_yaml
 
 ENUM_COLUMNS = [
@@ -134,7 +134,9 @@ PAYLOAD = {"Atom": "AtomPayload", "Link": None, "Changeset": None, "Activity": N
 # поля источника в теле ревизии → где они хранятся; path бывает только во входных данных
 SOURCE_COLUMNS = {"object": "source.object_id", "object_version": "source.object_version",
                   "digest": "object_version.digest", "selectors": "source.selectors", "quote": "source.quote",
-                  "edition": "source.edition_id", "role": "source.role"}
+                  "edition": "source.edition_id", "role": "source.role",
+                  "prefix": "atom_revision.payload", "suffix": "atom_revision.payload",
+                  "identifier": "atom_revision.payload"}
 LITERAL = r"'([^']+)'::text"
 
 
@@ -187,12 +189,34 @@ def test_record_fields_have_columns(pg, class_name):
 
 
 def test_source_fields_have_columns(pg):
-    """Источник ревизии раскладывается в таблицу source — новое поле источника без столбца не пройдёт."""
+    """Каждое сохраняемое поле источника привязано к столбцу, включая поля в sources[position] тела ревизии."""
     db.migrate(pg)
     assert set(schema_attrs("Source")) - {"path"} == set(SOURCE_COLUMNS)
     columns = {f"{t}.{c}" for t, c in pg.execute(
         "SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = current_schema()")}
     assert set(SOURCE_COLUMNS.values()) <= columns
+
+
+def test_source_payload_fields_round_trip_by_position(pg):
+    db.prepare(pg)
+    version = objects.web(pg, "https://example.org/study")
+    citation = {"object": version.ref, "object_version": version.n}
+    pins = [
+        {"quote": "One finding", "prefix": "First: ", "suffix": ".", "identifier": "doi:10.1234/first"},
+        {"quote": "Another", "prefix": "", "suffix": " follows", "identifier": "https://example.org/second"},
+        {"quote": "Older citation"},
+    ]
+    sources = [{**citation, **pin} for pin in pins]
+    revision = records.commit(pg, [records.Item("atom", {"kind": "note", "label": {"en": "Study"},
+                                                         "sources": sources})], agent="person:ann").revisions[0]
+    fields = {k for k, column in SOURCE_COLUMNS.items() if column == "atom_revision.payload"}
+    assert fields == pins[0].keys() - {"quote"}
+    (stored,) = pg.execute("SELECT payload->'sources' FROM atom_revision WHERE id=%s", (revision.revision_id,)).fetchone()
+    projected = lookup.revision_sources(pg, "atom", revision.revision_id)
+    for rows in (stored, projected):
+        assert [{k: row[k] for k in fields if k in row} for row in rows] == [
+            {k: pin[k] for k in fields if k in pin} for pin in pins
+        ]
 
 
 @pytest.mark.parametrize("table, class_name", [("atom_revision", "Atom")])
