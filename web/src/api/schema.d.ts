@@ -4397,6 +4397,7 @@ export interface components {
             connector_url: string | null;
             /** @description A page to open in the browser (needs_sign_in, needs_approval) */
             action_url: string | null;
+            /** @description error or off: why, in one phrase. on: a neutral note (the address could not be checked from this computer); the helper's ready decides on */
             detail: string | null;
             /** @description Cloud chats with access */
             grants: number;

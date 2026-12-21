@@ -2348,7 +2348,7 @@
       "not_shipped": "This installation has no address helper. Set your own address.",
       "damaged": "The address helper file is damaged. Reinstall amemo.",
       "funnel_off": "Your Tailscale network does not allow public addresses. Its admin can allow them.",
-      "no_answer": "The address did not answer from the internet in 10 minutes. Try again.",
+      "not_from_here": "This computer cannot check the address itself. Cloud chats can still reach it.",
       "stopped": "The address helper stopped. Try again.",
       "port_off": "The cloud port is off in the amemo settings (AMEMO_CLOUD_PORT=off)."
     },

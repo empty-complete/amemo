@@ -187,10 +187,14 @@ function StateLine({ s }: { s: CloudAccess }) {
   const { t } = useTranslation();
   const ok = s.state === "on";
   return (
-    <p className={ok ? "cloud-set__state cloud-set__state--on" : "cloud-set__state"} role="status">
-      <Icon name={ok ? "check" : "warn"} />
-      {ok ? t("cloud.state_on") : t(`cloud.detail.${detailKey(s.detail)}`)}
-    </p>
+    <>
+      <p className={ok ? "cloud-set__state cloud-set__state--on" : "cloud-set__state"} role="status">
+        <Icon name={ok ? "check" : "warn"} />
+        {ok ? t("cloud.state_on") : t(`cloud.detail.${detailKey(s.detail)}`)}
+      </p>
+      {/* адрес готов по словам помощника; проверка с этого же компьютера не прошла — заметка, не тревога */}
+      {ok && s.detail && <p className="muted cloud-set__note">{t(`cloud.detail.${detailKey(s.detail)}`)}</p>}
+    </>
   );
 }
 

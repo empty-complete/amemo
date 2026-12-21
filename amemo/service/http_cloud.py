@@ -346,7 +346,11 @@ def status_body(request: Request, cloud: oauth.Cloud, grants: int) -> dict:
     """Состояние по договорённости с мастером «Подключения»: off | starting | needs_sign_in | needs_approval | on |
     error. starting, needs_sign_in и needs_approval даёт помощник публичного адреса (gate.py), action_url — его
     ссылка для человека. Выключено после отказа — detail: причина одной фразой (откат, аудит G4)."""
-    app = request.app
+    return state_of(request.app, cloud, grants)
+
+
+def state_of(app, cloud: oauth.Cloud, grants: int = 0) -> dict:
+    """То же состояние без запроса: по нему и строки облачных чатов в «Подключениях» (http_connections)."""
     listener = getattr(app.state, "cloud_listener", None)
     listening = listener.listening if listener is not None else None
     helper = getattr(app.state, "gate", None)
@@ -356,7 +360,7 @@ def status_body(request: Request, cloud: oauth.Cloud, grants: int) -> dict:
             "connector_url": cloud.resource if address else None, "action_url": None, "detail": None,
             "grants": grants,
             # облачный порт этой службы (AMEMO_CLOUD_PORT): туда ведёт туннель, подсказка у адреса называет его
-            "cloud_port": request.app.state.settings.cloud_port,
+            "cloud_port": app.state.settings.cloud_port,
             "window_until": cloud.window_until.isoformat() if cloud.window_until and cloud.window_until > _utcnow()
             else None,
             "one_button": bool(helper is not None and helper.shipped), "own_address": own}
@@ -369,14 +373,21 @@ def status_body(request: Request, cloud: oauth.Cloud, grants: int) -> dict:
                                           "free it and restart amemo")
     elif running:
         body.update(state=helper.status.state, action_url=helper.status.url)
-    elif not own and getattr(app.state, "gate_problem", None) and helper is not None and not helper.running:
-        body.update(state="error", detail=app.state.gate_problem)
+    elif not own and helper is not None:
+        # адрес помощника: готов, когда помощник сказал ready (узел, Funnel, сертификат) — проверка с этого же
+        # компьютера только добавляет заметку (ревью R13, R40)
+        if helper.status.state == "ready" and address is not None and address == helper.status.address:
+            body.update(state="on", detail=getattr(app.state, "gate_note", None))
+        elif getattr(app.state, "gate_problem", None) and not helper.running:
+            body.update(state="error", detail=app.state.gate_problem)
+        elif address is None:
+            body.update(state="error", detail="no public address yet")
+        else:
+            body.update(state="starting")
     elif address is None:
         body.update(state="error", detail="no public address yet")
     elif cloud.check_ok:
         body.update(state="on")
-    elif not own and helper is not None and helper.status.state == "ready":
-        body.update(state="starting", detail="checking the address from the internet")
     elif cloud.check_ok is None:
         body.update(state="error", detail="the address is not checked yet")
     else:
@@ -438,7 +449,7 @@ async def start(request: Request) -> JSONResponse:
     except gate.GateError as e:
         return await _refuse(request, str(e))
     app.state.gate_wanted = True
-    app.state.gate_since = None
+    app.state.gate_since, app.state.gate_checked_done, app.state.gate_note = None, False, None
     app.state.gate_attempts, app.state.gate_retry_at, app.state.gate_problem = 0, 0.0, None
     await _status(request, lambda conn: oauth.configure(conn, enabled=True))
     await sync(app)
@@ -497,8 +508,9 @@ async def set_address(request: Request) -> JSONResponse:
 
 # --- помощник публичного адреса (gate.py) ---
 
-CHECK_WINDOW = 600.0    # с: новое имя *.ts.net появляется в DNS за минуты; не ответило за это время — откат
+CHECK_WINDOW = 600.0    # с: новое имя *.ts.net появляется в DNS за минуты; не ответило за это время — заметка
 CHECK_EVERY = 10.0      # с между проверками адреса снаружи, пока он не ответил
+NOT_FROM_HERE = "the address could not be checked from this computer: cloud chats can still reach it"
 WATCH_EVERY = 2.0       # с между шагами наблюдения за помощником
 PORT_RETRY = 30.0       # с между попытками снова занять облачный порт, пока его держит другая программа
 BACKOFF = (5.0, 15.0, 60.0, 300.0)   # с до новой попытки запустить помощник после сбоя, который может пройти сам
@@ -594,8 +606,10 @@ async def sync(app) -> None:
                 await _rollback(app, "the public address helper gave a wrong address")
                 return
             app.state.cloud = cloud
-            app.state.gate_since = None
-        if cloud.check_ok:
+            app.state.gate_since, app.state.gate_checked_done, app.state.gate_note = None, False, None
+        # готовность решает помощник; проверка снаружи с этого компьютера может не пройти, если на нём уже есть
+        # Tailscale (имя ведёт в сеть Tailscale, а слушатель Funnel ей не отвечает): тогда — только заметка
+        if app.state.gate_checked_done:
             return
         now = anyio.current_time()
         if app.state.gate_since is None:
@@ -604,9 +618,12 @@ async def sync(app) -> None:
             return
         app.state.gate_checked = now
         ok, _ = await anyio.to_thread.run_sync(lambda: oauth.check_address(cloud))
-        app.state.cloud = await _app_db(app, lambda conn: oauth.record_check(conn, ok))
-        if not ok and now - app.state.gate_since > CHECK_WINDOW:
-            await _rollback(app, "the address did not answer from the internet in 10 minutes")
+        if helper.status.address != address or not app.state.cloud.enabled:
+            return                                   # пока шла проверка, адрес сменился или доступ закрыли (R18)
+        if ok:
+            app.state.gate_checked_done, app.state.gate_note = True, None
+        elif now - app.state.gate_since > CHECK_WINDOW:
+            app.state.gate_checked_done, app.state.gate_note = True, NOT_FROM_HERE
 
 
 async def _rollback(app, reason: str) -> None:

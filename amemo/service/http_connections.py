@@ -55,7 +55,8 @@ async def get_connections(request: Request) -> JSONResponse:
             from .. import oauth
             with request.app.state.pool.connection() as conn:
                 return oauth.grants(conn)
-        on = cloud.enabled and cloud.public_url is not None and cloud.check_ok is True
+        from . import http_cloud
+        on = http_cloud.state_of(request.app, cloud)["state"] == "on"   # то же состояние, что у раздела «Облачные чаты»
         connections.with_cloud(data["programs"], on, await run_in_threadpool(grants) if on else [])
     return JSONResponse(data, headers=NO_STORE)
 

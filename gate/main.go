@@ -8,7 +8,7 @@
 //	{"state":"needs_sign_in","url":"https://login.tailscale.com/a/…"}   the person signs in to Tailscale
 //	{"state":"needs_approval","url":"https://login.tailscale.com/…"}    the person allows public addresses (HTTPS
 //	                                                                     and Funnel) for the tailnet, one consent page
-//	{"state":"ready","address":"https://amemo.<tailnet>.ts.net"}
+//	{"state":"ready","address":"https://amemo.<tailnet>.ts.net"}        node up, Funnel serving, certificate issued
 //	{"state":"error","detail":"…"}                                      then it exits with status 1
 //	{"state":"stopped"}
 //
@@ -141,6 +141,15 @@ func run(ctx context.Context, dir string, port int, hostname string) error {
 	if len(domains) == 0 {
 		return errors.New("the tailnet gave no https name: turn on HTTPS for the tailnet")
 	}
+	// ready means: the node is up, Funnel serves this listener and the certificate is issued. amemo takes this as
+	// the address being ready; a check from the same computer cannot see a Funnel-only listener when the person
+	// already runs Tailscale there, so it is not the test of readiness.
+	if err := waitForCertificate(ctx, lc, domains[0]); err != nil {
+		return err
+	}
+	if ctx.Err() != nil {
+		return nil
+	}
 	target := &url.URL{Scheme: "http", Host: net.JoinHostPort("127.0.0.1", strconv.Itoa(port))}
 	proxy := &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) {
 		r.SetURL(target)
@@ -159,6 +168,25 @@ func run(ctx context.Context, dir string, port int, hostname string) error {
 		return fmt.Errorf("the public address stopped: %w", err)
 	}
 	return nil
+}
+
+// waitForCertificate asks for the certificate of the address before it is called ready. Let's Encrypt can take a
+// while for a new name, so a failure is tried again for about five minutes.
+func waitForCertificate(ctx context.Context, lc *local.Client, domain string) error {
+	var last error
+	for attempt := 0; attempt < 20; attempt++ {
+		_, _, err := lc.CertPair(ctx, domain)
+		if err == nil || ctx.Err() != nil {
+			return nil
+		}
+		last = err
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(15 * time.Second):
+		}
+	}
+	return fmt.Errorf("the address got no certificate: %w", last)
 }
 
 // waitUntilAllowed follows the node until it is signed in and may use Funnel. It reports the sign-in link and the

@@ -5150,7 +5150,7 @@ components:
         address: { type: [string, "null"], description: "The public https:// address" }
         connector_url: { type: [string, "null"], description: "address + /mcp: the line to paste into Claude or ChatGPT" }
         action_url: { type: [string, "null"], description: "A page to open in the browser (needs_sign_in, needs_approval)" }
-        detail: { type: [string, "null"] }
+        detail: { type: [string, "null"], description: "error or off: why, in one phrase. on: a neutral note (the address could not be checked from this computer); the helper's ready decides on" }
         grants: { type: integer, description: "Cloud chats with access" }
         window_until: { type: [string, "null"], format: date-time, description: "The «Connect a chat» window is open until then; null — closed" }
         one_button: { type: boolean, description: "This installation has the public address helper: start gives an address with no setup" }

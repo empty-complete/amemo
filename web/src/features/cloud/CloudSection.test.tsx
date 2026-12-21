@@ -77,10 +77,30 @@ test("готово: адрес для чата с копированием и «
   expect(screen.getByText("Адрес отвечает. Чаты могут подключаться.")).toBeInTheDocument();
 });
 
-test("отказ: доступ выключен, причина одной фразой, кнопка снова доступна", async () => {
-  status({ detail: "the address did not answer from the internet in 10 minutes" });
+test("готово, но с этого компьютера адрес не проверить: спокойная заметка, не тревога", async () => {
+  status({
+    enabled: true,
+    state: "on",
+    address: "https://amemo.tail0.ts.net",
+    connector_url: "https://amemo.tail0.ts.net/mcp",
+    detail: "the address could not be checked from this computer: cloud chats can still reach it",
+  });
   await renderWithApp(<CloudSection />);
-  expect(await screen.findByRole("alert")).toHaveTextContent("Адрес не ответил из интернета за 10 минут.");
+  expect(await screen.findByText("Адрес отвечает. Чаты могут подключаться.")).toBeInTheDocument();
+  expect(
+    screen.getByText(
+      "С этого компьютера адрес не проверить. Облачные чаты всё равно могут к нему подключиться.",
+    ),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("отказ: доступ выключен, причина одной фразой, кнопка снова доступна", async () => {
+  status({ detail: "this tailnet does not allow public addresses: its admin must turn on Funnel" });
+  await renderWithApp(<CloudSection />);
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "В вашей сети Tailscale публичные адреса запрещены.",
+  );
   expect(screen.getByRole("button", { name: "Открыть доступ облачным чатам" })).toBeInTheDocument();
 });
 

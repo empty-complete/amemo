@@ -56,11 +56,11 @@ export async function revokeGrant(id: string): Promise<void> {
 /** Причина службы (английская фраза) → ключ перевода; незнакомая — общий текст и сама фраза. */
 export function detailKey(detail: string | null): string {
   if (!detail) return "unknown";
+  if (detail.includes("could not be checked from this computer")) return "not_from_here";
   if (detail.startsWith("no public address")) return "no_address";
   if (detail.includes("not installed with this amemo")) return "not_shipped";
   if (detail.includes("is damaged")) return "damaged";
   if (detail.includes("does not allow public addresses")) return "funnel_off";
-  if (detail.includes("did not answer from the internet")) return "no_answer";
   if (detail.includes("helper stopped") || detail.includes("did not start")) return "stopped";
   if (detail.includes("AMEMO_CLOUD_PORT=off")) return "port_off";
   if (detail.includes("not checked")) return "not_checked";

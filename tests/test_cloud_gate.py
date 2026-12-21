@@ -244,18 +244,37 @@ def test_clearing_the_address_switches_access_off(svc):
     assert body["enabled"] is False and body["address"] is None
 
 
-def test_an_address_that_never_answers_from_outside_rolls_back(svc, tmp_path, monkeypatch):
+def test_an_outside_check_that_cannot_pass_from_this_computer_is_only_a_note(svc, tmp_path, monkeypatch):
+    # with Tailscale already on this computer the name leads into the tailnet, and a Funnel-only listener does not
+    # answer there: readiness comes from the helper (node up, Funnel serving, certificate issued), not this check
     monkeypatch.setattr(oauth, "check_address", lambda cloud, **kw: (False, "the address does not answer"))
     monkeypatch.setattr(http_cloud, "CHECK_WINDOW", 0.2)
     monkeypatch.setattr(http_cloud, "CHECK_EVERY", 0.0)
     fake = _helper(svc, tmp_path, [{"state": "starting"}, {"state": "ready", "address": ADDRESS}])
     svc.human()
     svc.post(f"{API}/start")
-    checking = _until(svc, lambda b: b["address"] == ADDRESS)
-    assert checking["state"] == "starting" and checking["detail"] == "checking the address from the internet"
-    body = _until(svc, lambda b: not b["enabled"])
-    assert body["detail"] == "the address did not answer from the internet in 10 minutes"
+    body = _until(svc, lambda b: b["address"] == ADDRESS)
+    assert body["state"] == "on" and body["enabled"] is True and body["detail"] is None, body
+    body = _until(svc, lambda b: b["detail"] is not None)
+    assert body["state"] == "on" and body["enabled"] is True and body["detail"] == http_cloud.NOT_FROM_HERE
+    time.sleep(0.3)
+    assert not fake.stopped() and svc.app.state.gate.running
+    rows = {r["id"]: r for r in svc.get("/api/v1/connections", headers=PERSON).json()["programs"]}
+    assert rows["claude-web"]["state"] == "not_connected"
+    svc.post(f"{API}/stop")
+
+
+def test_cloud_rows_follow_the_helper_not_an_old_check(svc, tmp_path):
+    fake = _helper(svc, tmp_path, [{"state": "starting"}, {"state": "ready", "address": ADDRESS}])
+    svc.human()
+    svc.post(f"{API}/start")
+    _until(svc, lambda b: b["state"] == "on")
+    _restart(svc)                                   # the address and its old check stay in the database
     _wait(fake.stopped)
+    body = svc.get(API).json()
+    assert body["state"] != "on", body
+    rows = {r["id"]: r for r in svc.get("/api/v1/connections", headers=PERSON).json()["programs"]}
+    assert rows["claude-web"]["state"] == "unavailable"
 
 
 def test_restart_brings_back_only_a_helper_address(svc, tmp_path):
