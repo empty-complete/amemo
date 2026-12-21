@@ -35,15 +35,31 @@ export function ResourceDecision({ job, refresh }: { job: Job; refresh: () => vo
   const p = job.proposal;
   if (job.state !== "waiting_user") return null;
   const interrupted = job.steps.filter((step) => step.reason === "unconfirmed_dispatch");
-  const actions: Action[] = p ? ["confirm", "wait", "cancel"] : ["cancel"];
+  const actions: Action[] = !p
+    ? ["cancel"]
+    : p.switch === "provider_refused"
+      ? ["confirm", "cancel"]
+      : ["confirm", "wait", "cancel"];
+  const label = (action: Action) =>
+    p?.switch && action !== "cancel" ? t(`keeper.resource_switch_${action}`) : t(`keeper.resource_${action}`);
   return (
     <div>
-      {p ? (
+      {p?.switch ? (
+        <>
+          <p>{t(`keeper.resource_switch_${p.switch}`)}</p>
+          <p className="muted">
+            {t("keeper.resource_switch_detail", {
+              model: p.connection.model ?? p.connection.client,
+              cost: p.connection.cost ?? t("keeper.resource_unknown"),
+            })}
+          </p>
+        </>
+      ) : p ? (
         <p>
           {t("keeper.resource_offer", {
             step: p.step,
             model: p.connection.model ?? p.connection.client,
-            account: p.connection.id,
+            account: t(`keeper.resource_via_${p.connection.client}`, { defaultValue: p.connection.client }),
             cost: p.connection.cost ?? t("keeper.resource_unknown"),
             expires: new Date(p.expires * 1000).toLocaleTimeString(),
           })}
@@ -62,7 +78,7 @@ export function ResourceDecision({ job, refresh }: { job: Job; refresh: () => vo
       )}
       {actions.map((action) => (
         <button type="button" disabled={decide.isPending} key={action} onClick={() => decide.mutate(action)}>
-          {t(`keeper.resource_${action}`)}
+          {label(action)}
         </button>
       ))}
       {decide.error && <p role="alert">{errorText(decide.error, t("chat.offline"))}</p>}

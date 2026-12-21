@@ -9,7 +9,7 @@ import pytest
 
 from amemo import crystals, records
 from amemo.agents import accounts
-from amemo.catalyst import adapters, recovery, resources, tariffs
+from amemo.catalyst import adapters, jobs, recovery, resources, tariffs
 from amemo.catalyst.dispatch import Connection, Refused
 from amemo.maintenance import executors
 from amemo.maintenance.attest import ModelEvidence
@@ -121,36 +121,110 @@ def test_own_claude_code_runs_without_any_key_and_counts_runs(compare, pg, monke
     assert usage["reviewer"]["cost"] == 0 and usage["reviewer"]["calls"] == 1
 
 
-def test_a_refused_sign_in_turn_settles_and_falls_through_to_the_next_connection(compare, pg, monkeypatch):
-    """Claude Code without a login (or at its limit, or timed out) answers with a refusal: the outcome is known, so
-    the step fails at cost 0 with provider_refused, the job moves on to the OpenAI key, and the run leaves the
-    24-hour window instead of keeping the job waiting for the owner."""
+def limited(client, calls, reason="provider_limit"):
+    """Claude Code answers with a refusal (its limit, a time-out or no login); other connections answer."""
+    registry = client.app.state.catalyst_registry
+    answer = registry.complete
+    state = {"limited": True}
+
+    def transport(choice, keys, instruction, inputs, parents, attempt):
+        if choice.client == "claude-code" and state["limited"]:
+            calls.append((choice.client, choice.model, keys))
+            refused = Refused(reason)
+            refused.runs = 0
+            raise refused
+        return answer(choice, keys, instruction, inputs, parents, attempt)
+
+    registry.complete = transport
+    return state
+
+
+def the_job(client, pg):
+    state = client.app.state
+    job, = pg.execute("SELECT id FROM catalyst_job").fetchone()
+    return job, jobs.inspect(pg, state.catalyst_registry, state.catalyst_owner, job)
+
+
+def answer_offer(client, pg, action):
+    state = client.app.state
+    job, row = the_job(client, pg)
+    return jobs.action(pg, state.catalyst_registry, state.catalyst_owner, job,
+                       {"action_key": action, "expected_version": row["version"], "action": action,
+                        "proposal_id": row["proposal"]["id"]})
+
+
+def test_a_subscription_limit_offers_the_key_once_and_the_answer_covers_the_job(compare, pg, monkeypatch):
+    """Claude Code reaches its limit: the turn settles at no cost and amemo asks once whether to continue on the
+    paid OpenAI key; «continue» runs every remaining step on the key without asking again or retrying Claude."""
     client, body, calls = compare
     signin(monkeypatch)
     accounts.add(pg, "openai", "Work key", "fake-openai-key")
     client.put("/api/v1/catalyst/settings", json={"cost": 1000, "tokens": 100000, "calls": 10}).raise_for_status()
-    registry = client.app.state.catalyst_registry
-    answer = registry.complete
-
-    def transport(choice, keys, instruction, inputs, parents, attempt):
-        if choice.client == "claude-code":
-            calls.append((choice.client, choice.model, keys))
-            raise Refused("provider_refused")
-        return answer(choice, keys, instruction, inputs, parents, attempt)
-
-    registry.complete = transport
+    limited(client, calls)
     client.post(URL, json=body).raise_for_status()
-    run(client, rounds=6)
-    assert calls[0][0] == "claude-code" and "codex-api" in {c for c, _, _ in calls}
+    run(client, rounds=3)
+    _, row = the_job(client, pg)
+    assert row["state"] == "waiting_user" and row["proposal"]["switch"] == "provider_limit"
+    assert [c for c, _, _ in calls] == ["claude-code"]
     refused = pg.execute("SELECT s.status, s.reason, b.cost, b.calls FROM catalyst_step s "
-                         "JOIN catalyst_usage r ON r.attempt_id=s.attempt_id AND r.billing_event='reserved' "
                          "JOIN catalyst_usage b ON b.attempt_id=s.attempt_id AND b.billing_event='settled' "
-                         "WHERE s.step='dialectician' AND r.client='claude-code'").fetchall()
-    assert refused == [("failed", "provider_refused", 0, 1)]
-    done, = pg.execute("SELECT r.client FROM catalyst_step s JOIN catalyst_usage r ON r.attempt_id=s.attempt_id "
-                       "AND r.billing_event='reserved' WHERE s.step='dialectician' AND s.status='completed'").fetchone()
-    assert done == "codex-api"
-    assert pg.execute("SELECT state FROM catalyst_job").fetchone()[0] != "waiting_user"
+                         "WHERE s.step='dialectician'").fetchall()
+    assert refused == [("failed", "provider_limit", 0, 0)]
+    answer_offer(client, pg, "confirm")
+    run(client, rounds=4)
+    assert [c for c, _, _ in calls] == ["claude-code", "codex-api", "codex-api"]
+    assert pg.execute("SELECT state FROM catalyst_job").fetchone()[0] in ("completed", "partial")
+
+
+def test_waiting_for_the_subscription_really_waits_and_tries_it_again(compare, pg, monkeypatch):
+    client, body, calls = compare
+    signin(monkeypatch)
+    accounts.add(pg, "openai", "Work key", "fake-openai-key")
+    client.put("/api/v1/catalyst/settings", json={"cost": 1000, "tokens": 100000, "calls": 10}).raise_for_status()
+    limit = limited(client, calls)
+    client.post(URL, json=body).raise_for_status()
+    run(client, rounds=2)
+    answer_offer(client, pg, "wait")
+    _, row = the_job(client, pg)
+    assert row["state"] == "waiting_budget"
+    run(client, rounds=2)
+    assert [c for c, _, _ in calls] == ["claude-code"]            # nothing before the retry time
+    limit["limited"] = False                                       # the limit has reset
+    pg.execute("UPDATE catalyst_job SET retry_at=now()")
+    run(client, rounds=4)
+    assert [c for c, _, _ in calls] == ["claude-code", "claude-code", "claude-code"]
+    assert pg.execute("SELECT state FROM catalyst_job").fetchone()[0] in ("completed", "partial")
+
+
+def test_a_refusal_with_nothing_else_that_can_run_stops_the_job_at_once(compare, pg, monkeypatch):
+    """The only other connection is an OpenAI key with no budget: the job ends with the real reason at once and
+    can be asked again, instead of waiting for budget for a day."""
+    client, body, calls = compare
+    signin(monkeypatch)
+    accounts.add(pg, "openai", "Work key", "fake-openai-key")
+    limited(client, calls)
+    client.post(URL, json=body).raise_for_status()
+    run(client, rounds=2)
+    state, = pg.execute("SELECT state FROM catalyst_job").fetchone()
+    assert state == "failed"
+    assert pg.execute("SELECT reason FROM catalyst_step WHERE step='dialectician'").fetchone()[0] == "provider_limit"
+    assert calls == [("claude-code", "claude-opus-5-5", {})]
+
+
+def test_a_client_without_a_login_is_tried_once_per_job(compare, pg, monkeypatch):
+    """Claude Code has no login: it is remembered for the whole job, not tried again on the reviewer step."""
+    client, body, calls = compare
+    signin(monkeypatch)
+    accounts.add(pg, "openai", "Work key", "fake-openai-key")
+    client.put("/api/v1/catalyst/settings", json={"cost": 1000, "tokens": 100000, "calls": 10}).raise_for_status()
+    limited(client, calls, "provider_refused")
+    client.post(URL, json=body).raise_for_status()
+    run(client, rounds=2)
+    assert the_job(client, pg)[1]["proposal"]["switch"] == "provider_refused"
+    answer_offer(client, pg, "confirm")
+    run(client, rounds=4)
+    assert [c for c, _, _ in calls].count("claude-code") == 1
+    assert pg.execute("SELECT state FROM catalyst_job").fetchone()[0] in ("completed", "partial")
 
 
 def test_independent_review_on_needs_a_second_model(compare, pg, monkeypatch):
@@ -248,13 +322,16 @@ def test_codex_turn_reads_its_answer_file_and_never_gets_a_key(monkeypatch):
     assert "OPENAI_API_KEY" not in seen["env"] and seen["prompt"] == '{"inputs": {}, "dependencies": {}}'
 
 
-@pytest.mark.parametrize("reason, code", [("auth_required", "provider_refused"), ("timeout", "provider_timeout"),
-                                          ("usage_limit", "provider_limit")])
-def test_failed_client_turn_says_why_it_failed(reason, code):
+@pytest.mark.parametrize("reason, code, runs", [("auth_required", "provider_refused", 0),
+                                                ("timeout", "provider_timeout", 1),
+                                                ("usage_limit", "provider_limit", 0)])
+def test_failed_client_turn_says_why_it_failed(reason, code, runs):
+    """No login and a reached limit are not runs; a turn that ran out of time is."""
     spec = Connection("signin", "claude-code", "claude-opus-5-5", None, 0, 0, 1)
-    with pytest.raises(Refused, match=code):
+    with pytest.raises(Refused, match=code) as refused:
         adapters.signin_response(spec, "r", {}, {}, "a3", env={"PATH": "/usr/bin"},
                                  spawn=lambda *a, **k: Result("failed", reason))
+    assert refused.value.runs == runs
 
 
 def test_switch_off_stops_new_jobs_and_lets_running_ones_finish(compare, pg, monkeypatch):

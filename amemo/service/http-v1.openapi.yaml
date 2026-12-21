@@ -4830,6 +4830,10 @@ components:
           type: integer
           minimum: 0
           maximum: 1000000000000
+        switch:
+          type: string
+          enum: [provider_refused, provider_limit, provider_timeout]
+          description: The subscription stopped for this reason; the answer (continue on the API key or wait) covers the whole job
         connection:
           type: object
           additionalProperties: false

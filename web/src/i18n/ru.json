@@ -1865,7 +1865,19 @@
     "resource_cancel": "Остановить",
     "resource_interrupted": "На шаге «{{step}}» не сохранился ответ от {{model}}. Провайдер мог списать оплату. Каталист не отправит запрос повторно.",
     "resource_blocked": "Для задачи {{id}} нет доступного подключения. Проверьте настройки перед новым запуском.",
-    "settings_link": "Настройки Каталиста"
+    "settings_link": "Настройки Каталиста",
+    "resource_switch_provider_limit": "Лимит подписки исчерпан. Продолжить на ключе API или подождать?",
+    "resource_switch_provider_timeout": "Подписка не ответила вовремя. Продолжить на ключе API или подождать?",
+    "resource_switch_provider_refused": "Ваш Claude Code или Codex не вошёл в учётную запись. Продолжить на ключе API?",
+    "resource_switch_detail": "{{model}} · до {{cost}} центов США за шаг, в пределах лимитов задачи. Ответ действует для всех оставшихся шагов.",
+    "resource_switch_confirm": "Продолжить на ключе API",
+    "resource_switch_wait": "Подождать",
+    "resource_via_claude-code": "Ваш Claude Code",
+    "resource_via_codex": "Ваш Codex",
+    "resource_via_claude-api": "Ключ API Claude",
+    "resource_via_codex-api": "Ключ API OpenAI",
+    "resource_via_opencode": "OpenCode",
+    "resource_via_local": "На этом компьютере"
   },
   "titleProposal": {
     "edit": "Изменить предложенный заголовок",

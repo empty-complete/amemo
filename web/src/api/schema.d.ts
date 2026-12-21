@@ -4261,6 +4261,11 @@ export interface components {
             id: string;
             step: string;
             expires: number;
+            /**
+             * @description The subscription stopped for this reason; the answer (continue on the API key or wait) covers the whole job
+             * @enum {string}
+             */
+            switch?: "provider_refused" | "provider_limit" | "provider_timeout";
             connection: {
                 id: string;
                 client: string;

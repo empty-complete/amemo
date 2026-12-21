@@ -56,7 +56,8 @@ def signin_response(spec, instruction, inputs, parents, attempt, *, env=None, sp
         if result.state != "done":
             # A known outcome: no answer came back. "skipped" means nothing started (no run is counted).
             refused = Refused(TURN_CODES.get(result.reason, "provider_refused"))
-            refused.runs = 0 if result.state == "skipped" else 1
+            # no run is counted when nothing started, the client has no login or the subscription is at its limit
+            refused.runs = 0 if result.state == "skipped" or result.reason in ("auth_required", "usage_limit") else 1
             raise refused
         try:
             if spec.client == "codex":

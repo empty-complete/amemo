@@ -170,13 +170,7 @@
       "title_long": "long title"
     },
     "merges": "Catalyst merges clear duplicates",
-    "merges_info": "A clear pair is two checked records of one kind with one name and a shared project, folder or source that nobody edited. Catalyst merges them by itself during background work; every merge can be undone on the record page. Off — every pair waits for you in Review.",
-    "resource_via_claude-code": "Your Claude Code",
-    "resource_via_codex": "Your Codex",
-    "resource_via_claude-api": "Claude API key",
-    "resource_via_codex-api": "OpenAI API key",
-    "resource_via_opencode": "OpenCode",
-    "resource_via_local": "On this computer"
+    "merges_info": "A clear pair is two checked records of one kind with one name and a shared project, folder or source that nobody edited. Catalyst merges them by itself during background work; every merge can be undone on the record page. Off — every pair waits for you in Review."
   },
   "memory": {
     "notes": "Saved memory ({{count}})",

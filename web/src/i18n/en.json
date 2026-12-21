@@ -1865,7 +1865,19 @@
     "resource_cancel": "Stop",
     "resource_interrupted": "Step {{step}} lost its response from {{model}}. The provider may have charged for the request. Catalyst will not send it again.",
     "resource_blocked": "Job {{id}} has no eligible connection. Check your settings before starting a new job.",
-    "settings_link": "Catalyst settings"
+    "settings_link": "Catalyst settings",
+    "resource_switch_provider_limit": "The subscription limit is reached. Continue on the API key or wait?",
+    "resource_switch_provider_timeout": "The subscription did not answer in time. Continue on the API key or wait?",
+    "resource_switch_provider_refused": "Your Claude Code or Codex is not signed in. Continue on the API key?",
+    "resource_switch_detail": "{{model}} · up to {{cost}} US cents per step, within the job limits. The answer covers every remaining step.",
+    "resource_switch_confirm": "Continue on the API key",
+    "resource_switch_wait": "Wait",
+    "resource_via_claude-code": "Your Claude Code",
+    "resource_via_codex": "Your Codex",
+    "resource_via_claude-api": "Claude API key",
+    "resource_via_codex-api": "OpenAI API key",
+    "resource_via_opencode": "OpenCode",
+    "resource_via_local": "On this computer"
   },
   "titleProposal": {
     "edit": "Edit proposed title",
