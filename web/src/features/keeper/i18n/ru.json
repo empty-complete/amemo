@@ -176,8 +176,7 @@
     "resource_via_claude-api": "Ключ API Claude",
     "resource_via_codex-api": "Ключ API OpenAI",
     "resource_via_opencode": "OpenCode",
-    "resource_via_local": "На этом компьютере",
-    "destination_catalyst_move": "Память Каталиста переезжает только в пустой кристалл — целиком, со всеми заметками."
+    "resource_via_local": "На этом компьютере"
   },
   "memory": {
     "notes": "Сохранённая память ({{count}})",

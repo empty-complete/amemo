@@ -91,8 +91,7 @@ export const handlersCrystals = [
     if (!target) return problem(404, "crystal_not_found", `no crystal ${crystal}`);
     if (target.purpose && target.purpose !== purpose)
       return problem(409, "destination_taken", "this crystal already serves another destination");
-    if (purpose === "catalyst" && target.purpose !== "catalyst" && (target.main || view(target).atoms > 0))
-      return problem(409, "catalyst_memory_crystal", "Catalyst's memory moves only to an empty crystal");
+    if (purpose === "catalyst") return problem(409, "catalyst_memory_fixed", "catalyst memory fixed");
     for (const c of db.crystals) if (c.purpose === purpose) c.purpose = undefined;
     target.purpose = purpose;
     return HttpResponse.json(destinations());
