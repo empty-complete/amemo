@@ -4,6 +4,7 @@
 docs/api/http-v1.openapi.yaml; starlette.testclient на настоящей базе (PostgreSQL 18), порт не слушается."""
 import io
 import json
+import os
 import time
 import uuid
 import zipfile
@@ -512,6 +513,63 @@ def test_held_file_survives_removal_after_open(serve, kb, tmp_path):
     file.write_bytes(b"0123456789" * 10000)
     response = client.get("/held", headers={"Range": "bytes=5-14"})
     assert response.status_code == 206 and response.content == b"5678901234"
+
+
+def test_held_file_answers_head_if_range_and_bad_ranges(serve, kb, tmp_path):
+    """HeldFile serves from the held handle on its own (no private Starlette method): HEAD sends headers only,
+    a stale If-Range or several ranges get the whole file, a bad Range is problem+json and the handle is closed."""
+    from starlette.routing import Route
+
+    file = tmp_path / "held.zip"
+    data = b"0123456789" * 10000
+    handles = []
+
+    def held(request):
+        file.write_bytes(data)
+        os.utime(file, (1_000_000_000, 1_000_000_000))
+        handles.append(http_v1._hold(file, "file"))
+        file.unlink()
+        return http_v1.HeldFile(handles[-1], media_type="application/zip", headers=http_v1.FILE_HEADERS,
+                                filename="подборка.zip")
+
+    client = serve(routes=[Route("/held", held, methods=["GET", "HEAD"])])
+    head = client.head("/held")
+    assert head.status_code == 200 and head.content == b"" and head.headers["content-length"] == str(len(data))
+    assert head.headers["accept-ranges"] == "bytes" and head.headers["x-content-type-options"] == "nosniff"
+    assert head.headers["content-disposition"] == "attachment; filename*=utf-8''" \
+        "%D0%BF%D0%BE%D0%B4%D0%B1%D0%BE%D1%80%D0%BA%D0%B0.zip"
+    etag = head.headers["etag"]
+    tail = client.get("/held", headers={"Range": "bytes=-4", "If-Range": etag})
+    assert tail.status_code == 206 and tail.content == b"6789"
+    assert tail.headers["content-range"] == f"bytes {len(data) - 4}-{len(data) - 1}/{len(data)}"
+    for headers in ({"Range": "bytes=0-1", "If-Range": '"stale"'}, {"Range": "bytes=0-1,5-6"}):
+        whole = client.get("/held", headers=headers)
+        assert whole.status_code == 200 and whole.content == data
+    refused = client.get("/held", headers={"Range": "bytes=5-2"})
+    assert refused.status_code == 400 and refused.headers["content-type"].startswith("application/problem+json")
+    assert refused.json()["code"] == "bad_request" and "Range" in refused.json()["detail"]
+    beyond = client.get("/held", headers={"Range": f"bytes={len(data) + 1}-"})
+    assert beyond.status_code == 416 and beyond.headers["content-range"] == f"bytes */{len(data)}"
+    assert beyond.json()["code"] == "range_not_satisfiable"
+    assert all(h.closed for h in handles)
+
+
+def test_file_responses_use_only_public_starlette_names():
+    """Starlette changes the private methods of FileResponse between releases (1.11 made _open_file yield a pair):
+    the service's file responses must not override any of them."""
+    import inspect
+
+    from starlette.responses import Response
+
+    from amemo.service import http_sync, ui
+
+    for module in (http_v1, http_sync, ui):
+        for _, cls in inspect.getmembers(module, inspect.isclass):
+            if not issubclass(cls, Response) or not cls.__module__.startswith("amemo."):
+                continue
+            starlette_names = {n for base in cls.__mro__ if base.__module__.startswith("starlette.")
+                               for n in vars(base) if n.startswith("_") and not n.startswith("__")}
+            assert not starlette_names & set(vars(cls)), (cls.__name__, starlette_names & set(vars(cls)))
 
 
 # --- журнал запросов ---
