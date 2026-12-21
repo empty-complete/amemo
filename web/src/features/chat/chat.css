@@ -22,9 +22,12 @@
 }
 .chat-header h2 {
   margin: 0;
+  overflow: hidden;
   font-size: var(--t-section);
   font-weight: 600;
   line-height: 32px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .chat-header h2:focus {
   outline: none;
