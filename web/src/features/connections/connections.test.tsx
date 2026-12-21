@@ -157,6 +157,33 @@ test("мастер: Escape во время входа в Tailscale закрыв�
   expect(closed).toBe(true);
 });
 
+test("мастер: адрес уже есть и проверяется из интернета — «Дальше» оставляет доступ открытым", async () => {
+  let stopped = false;
+  server.use(
+    http.get("/api/v1/cloud-access", () =>
+      HttpResponse.json({
+        ...cloudOff,
+        enabled: true,
+        state: "starting",
+        address: "https://amemo.tail0.ts.net",
+        connector_url: "https://amemo.tail0.ts.net/mcp",
+        detail: "checking the address from the internet",
+      }),
+    ),
+    http.post("/api/v1/cloud-access/stop", () => {
+      stopped = true;
+      return HttpResponse.json(cloudOff);
+    }),
+  );
+  const user = userEvent.setup();
+  await renderWithApp(<ConnectionWizard onClose={() => {}} />);
+  await user.click(await screen.findByRole("button", { name: "Пропустить" }));
+  expect(await screen.findByText(/Проверяем адрес из интернета/)).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Дальше" }));
+  expect(await screen.findByText(/Облачным чатам открыт доступ к amemo/)).toBeInTheDocument();
+  expect(stopped).toBe(false);
+});
+
 test("мастер: отказ помощника — доступ выключен, причина одной фразой, можно повторить", async () => {
   server.use(
     http.get("/api/v1/cloud-access", () =>

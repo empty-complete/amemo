@@ -93,10 +93,13 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
     const making =
       start.isPending ||
       (!!s?.enabled &&
+        !s.address &&
         (s.state === "starting" || s.state === "needs_sign_in" || s.state === "needs_approval"));
     if (current === "cloud" && making) stop.mutate();
     finish();
   };
+  // the helper gave an address and the service checks it from the internet (minutes for a new name)
+  const checking = !!s?.enabled && s.state === "starting" && !!s.address;
   const left = results.filter((r) => r.ok && r.left);
   const failed = results.filter((r) => !r.ok && r.left !== "decide");
   const connected = results.filter((r) => r.ok && !r.left);
@@ -178,7 +181,7 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
                   : s.enabled && (s.state === "needs_sign_in" || s.state === "needs_approval")
                     ? t(`connections.wizard.cloud_${s.state}`)
                     : s.enabled && s.state === "starting"
-                      ? t("connections.wizard.cloud_starting")
+                      ? t(checking ? "cloud.checking" : "connections.wizard.cloud_starting")
                       : !s.enabled && s.detail
                         ? t(`cloud.detail.${detailKey(s.detail)}`)
                         : s.own_address
@@ -267,6 +270,12 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
                       {t(`connections.wizard.open_${s.state}`)}
                     </Button>
                   </>
+                ) : checking ? (
+                  // the address exists and is being checked from the internet: going on leaves access open (the
+                  // status-bar icon keeps reporting it)
+                  <Button autoFocus onPress={() => next("cloud", "accepted")}>
+                    {t("connections.wizard.next")}
+                  </Button>
                 ) : (
                   <>
                     <Button
