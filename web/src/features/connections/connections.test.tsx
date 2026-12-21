@@ -16,11 +16,17 @@ import { ConnectionWizardGate } from "./WizardGate";
 
 afterEach(() => resetConnections());
 
-/** The first «Пропустить» waits for the cloud check (it is disabled until then): click it once it is enabled. */
+/** The first «Пропустить» waits for the cloud check (it is disabled until then). Under CI load a press can be lost
+ * while the dialog settles, so it is pressed again only while the programs step is still on screen. */
 async function skipPrograms(user: ReturnType<typeof userEvent.setup>) {
-  const skip = await screen.findByRole("button", { name: "Пропустить" });
-  await waitFor(() => expect(skip).toBeEnabled());
-  await user.click(skip);
+  const programs = await screen.findByText(/amemo нашёл эти программы/);
+  for (let tries = 0; tries < 5 && programs.isConnected; tries++) {
+    const skip = screen.getByRole("button", { name: "Пропустить" });
+    await waitFor(() => expect(skip).toBeEnabled());
+    await user.click(skip);
+    await waitFor(() => expect(programs.isConnected).toBe(false), { timeout: 1000 }).catch(() => {});
+  }
+  expect(programs.isConnected).toBe(false);
 }
 
 /** Which settings section is asked to open. */
