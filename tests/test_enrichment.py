@@ -16,6 +16,7 @@ from ontology_support import activate_library
 
 from amemo import authorship, db, derived, enrichment, link_review, mine, records
 from amemo.catalyst import credits
+from amemo.ontology import registry
 from amemo.records import Item
 
 OWNER = "person:owner"
@@ -481,11 +482,15 @@ def test_registry_changes_and_replay_require_the_owner(kb, body):
 def test_owner_can_roll_back_a_historical_definition_change(kb):
     historical_definition(kb, {"code": "visit", "draft": visit_draft()}, applied=True)
     ref = note(kb, "q", "Съездил на объект.", kind="visit")
+    original = head(kb, ref)
     renamed = historical_definition(kb, {"code": "visit", "draft": visit_draft(label="Выезд")}, applied=True)
     back = enrichment.define_rollback(kb, renamed["id"], agent=OWNER)
     assert back["result"]["rollback"]["version"] == "1.0.2"
     assert kb.execute("SELECT data->'label'->>'ru' FROM concept WHERE code='visit'").fetchone() == ("Визит",)
-    assert head(kb, ref)[2] == "visit"
+    assert registry.concept(kb, None, "kind", "visit")[0]["label"]["ru"] == "Выезд"
+    activate_library(kb)
+    assert registry.concept(kb, None, "kind", "visit")[0]["label"]["ru"] == "Визит"
+    assert head(kb, ref) == original and original[2] == "visit"
     with pytest.raises(enrichment.Conflict):
         enrichment.define_rollback(kb, renamed["id"], agent=OWNER)
 
