@@ -308,11 +308,21 @@ def test_keeper_status_scopes_client_failure_recovers_and_tracks_search(client, 
     assert state("other") == {"state": "idle", "reason": None}
     def search(_client, _model, prompt, _env):
         if '"search_results":' in prompt:
-            assert state("test")["state"] == "searching"
+            # the model writes the reply now: «answering», not «searching»
+            assert state("test")["state"] == "answering"
             return "No matching record."
         return '{"search":"unmatched"}'
     chat.respond(pg, key=uuid.uuid4(), complete=search, **args)
     assert state("test") == {"state": "idle", "reason": None}
+    # a failure while answering never leaves the stage behind
+    def broken(_client, _model, prompt, _env):
+        if '"search_results":' in prompt:
+            assert state("test")["state"] == "answering"
+            raise chat.ChatError(504, "client_timeout", "late")
+        return '{"search":"unmatched"}'
+    with pytest.raises(chat.ChatError):
+        chat.respond(pg, key=uuid.uuid4(), complete=broken, **args)
+    assert state("test") == {"state": "error", "reason": "client_timeout"}
 
 
 def test_keeper_status_reflects_real_background_runs_and_missing_client(client, pg, tmp_path):

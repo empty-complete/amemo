@@ -613,6 +613,7 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
         stage("statistics")
         totals = _statistics(conn)
         payload["statistics"] = totals
+        stage("answering")
         reply = ask("The application displays this exact snapshot next to your answer as links. Explain it "
                     "concisely. atoms counts all records, links counts active links, objects counts stored files, "
                     "review_open counts open review items that wait for a person (review_reasons splits them by "
@@ -628,6 +629,7 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
         payload["search_results"] = sources
         edges = grouping.source_edges(conn, sources)
         payload["connected_pairs"] = edges
+        stage("answering")
         reply = ask('Return a JSON object with "answer" (Markdown text with citations [1], [2], etc.) and "grouping". '
                     'Propose one useful named group using {"name":"…","rationale":"…","members":[1,2]} where '
                     'members are distinct one-based excerpt numbers, connected within the group by connected_pairs. '
@@ -643,6 +645,8 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
     stage("searching")
     sources = _search(conn, query, owner, search_provider() if search_provider else None) if query else []
     payload["search_results"] = sources
+    # the model now writes the reply itself: the crystal shows «отвечает» until the exchange ends on any path
+    stage("answering")
     reply = ask("Answer the question using the matching crystal excerpts. Cite excerpts as [1], [2] in list order. "
                 "If no note supports a suggestion or "
                 "answer, say so.")

@@ -435,9 +435,10 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [jobs]
+                required: [jobs, active]
                 properties:
                   jobs: { type: array, items: { $ref: "#/components/schemas/CatalystJob" } }
+                  active: { type: integer, minimum: 0, description: "Jobs of this owner that are queued or running now." }
         default: { $ref: "#/components/responses/Problem" }
     post:
       tags:
@@ -7030,7 +7031,7 @@ components:
           type: object
           required: [state, reason]
           properties:
-            state: { type: string, enum: [disconnected, offline, idle, working, searching, organizing, reviewing, statistics, error, background_error] }
+            state: { type: string, enum: [disconnected, offline, idle, working, searching, organizing, reviewing, statistics, answering, error, background_error] }
             reason: { type: [string, "null"] }
         enabled: { type: boolean }
         paused: { type: boolean }

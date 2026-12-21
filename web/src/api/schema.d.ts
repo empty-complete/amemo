@@ -6429,7 +6429,7 @@ export interface components {
         ChatAgents: {
             activity: {
                 /** @enum {string} */
-                state: "disconnected" | "offline" | "idle" | "working" | "searching" | "organizing" | "reviewing" | "statistics" | "error" | "background_error";
+                state: "disconnected" | "offline" | "idle" | "working" | "searching" | "organizing" | "reviewing" | "statistics" | "answering" | "error" | "background_error";
                 reason: string | null;
             };
             enabled: boolean;
@@ -7873,6 +7873,8 @@ export interface operations {
                 content: {
                     "application/json": {
                         jobs: components["schemas"]["CatalystJob"][];
+                        /** @description Jobs of this owner that are queued or running now. */
+                        active: number;
                     };
                 };
             };

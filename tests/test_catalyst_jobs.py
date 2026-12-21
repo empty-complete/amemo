@@ -32,11 +32,14 @@ def test_owner_http_job_execution_and_replay(serve, pg):
     assert client.post(URL, json={**BODY, "client_key": "other", "context": {}}).status_code == 400
     assert client.post(URL, json={**BODY, "client_key": "other", "context": {"scope": {}}}).status_code == 403
     assert client.post(URL, json={**BODY, "client_key": "other", "intent": "shell"}).status_code == 400
+    # a queued job counts as active for the crystal until it finishes
+    assert client.get(URL).json() == {"jobs": [], "active": 1}
     state = client.app.state
     assert not recovery.tick(state.pool.connection, state.catalyst_registry, state.catalyst_owner, lambda: False)
     assert recovery.tick(state.pool.connection, state.catalyst_registry, state.catalyst_owner, lambda: True)
     done = client.get(f"{URL}/{job}").json()
     assert done["state"] == "completed" and done["steps"][0]["result"] == {"roles": []}
+    assert client.get(URL).json()["active"] == 0
     assert client.post(URL, json=BODY).json() == receipt
     with pytest.raises(jobs.Refused, match="not_found"):
         jobs.inspect(pg, state.catalyst_registry, "other", job)

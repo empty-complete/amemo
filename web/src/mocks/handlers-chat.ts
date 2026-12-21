@@ -277,7 +277,7 @@ export function chatHandlers() {
       browserPolicy = { ...next, generation: browserPolicy.generation + 1 };
       return HttpResponse.json(browserPolicy);
     }),
-    http.get("*/api/v1/catalyst/jobs", () => HttpResponse.json({ jobs: [] })),
+    http.get("*/api/v1/catalyst/jobs", () => HttpResponse.json({ jobs: [], active: 0 })),
     http.get("*/api/v1/catalyst/settings", () => HttpResponse.json(resourceSettings)),
     http.put("*/api/v1/catalyst/settings", async ({ request }) => {
       const patch = (await request.json()) as components["schemas"]["CatalystSettingsUpdate"];

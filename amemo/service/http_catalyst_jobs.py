@@ -42,7 +42,10 @@ async def endpoint(request):
                         visible.append(item)
                         if len(visible) == 32:
                             break
-                return {"jobs": visible}
+                # the crystal «думает» while any of this owner's jobs is queued or running, even with no chat open
+                active = conn.execute("SELECT count(*) FROM catalyst_job WHERE owner=%s AND state IN ('queued','running')",
+                                      (owner,)).fetchone()[0]
+                return {"jobs": visible, "active": active}
             return jobs.create(conn, registry, owner, body)
         if body is None:
             return jobs.inspect(conn, registry, owner, job)
