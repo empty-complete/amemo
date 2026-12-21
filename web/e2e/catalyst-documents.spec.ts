@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import records from "../src/mocks/fixtures/records-b.json";
+import records from "../src/mocks/fixtures/records-b.json" with { type: "json" };
 
 test("the document count opens the same twelve visible atoms in the list and the graph", async ({ page }) => {
   const record = records["atm:0193b7c2-5e1a-7d40-9f2e-00000000000b"];
