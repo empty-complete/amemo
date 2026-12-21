@@ -4714,7 +4714,7 @@ export interface components {
             }[];
         };
         Connections: {
-            /** @description amemo starts with the system (Windows: the Run key); null — cannot tell here */
+            /** @description amemo starts with the system (Windows: the Run key; Linux and macOS: an XDG autostart entry, an enabled systemd unit or a launchd agent that starts the service); null — cannot tell here (in a container) */
             autostart: boolean | null;
             amemo_version: string;
             plugin_api: number;

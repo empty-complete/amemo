@@ -378,11 +378,36 @@ def test_a_foreign_amemo_marketplace_is_shown_on_the_claude_code_row(env, home):
     assert "other_marketplace" in row.problems and "/src/amemo" in row.detail
 
 
-def test_autostart_is_unknown_outside_windows_and_listed(env, monkeypatch):
+def test_autostart_outside_windows_is_read_from_the_login_entries_and_listed(env, monkeypatch, tmp_path):
     monkeypatch.setattr(connections.os, "name", "posix")
-    assert connections.autostart() is None
+    monkeypatch.setattr(connections, "_in_container", lambda: False)
+    monkeypatch.setattr(connections, "_autostart_files",
+                        lambda home: sorted((home / ".config" / "autostart").glob("*.desktop")))
+    home = tmp_path / "home"
+    assert connections.autostart(home) is False               # Linux or macOS without an entry: say so
+    folder = home / ".config" / "autostart"
+    folder.mkdir(parents=True)
+    (folder / "timer.desktop").write_text("[Desktop Entry]\nExec=/usr/bin/amemo maintain run\n")
+    assert connections.autostart(home) is False               # the maintenance pass is not the service
+    (folder / "amemo.desktop").write_text("[Desktop Entry]\nExec=/home/a/.venv/bin/amemo serve --port 8767\n")
+    assert connections.autostart(home) is True
+    monkeypatch.setattr(connections, "_in_container", lambda: True)
+    assert connections.autostart(home) is None                # in a container the host decides
     monkeypatch.setattr(connections, "autostart", lambda: False)
     assert connections.summary(env)["autostart"] is False
+
+
+def test_a_launchd_agent_and_an_enabled_systemd_unit_count_as_autostart(monkeypatch, tmp_path):
+    monkeypatch.setattr(connections.os, "name", "posix")
+    monkeypatch.setattr(connections, "_in_container", lambda: False)
+    agents = tmp_path / "Library" / "LaunchAgents"
+    agents.mkdir(parents=True)
+    (agents / "amemo.plist").write_text("<array><string>/usr/local/bin/amemo</string>\n<string>serve</string></array>")
+    assert connections._starts_amemo(agents / "amemo.plist")
+    wants = tmp_path / ".config" / "systemd" / "user" / "default.target.wants"
+    wants.mkdir(parents=True)
+    (wants / "amemo.service").write_text("[Service]\nExecStart=/usr/bin/python3 -m amemo.service\n")
+    assert {p.name for p in connections._autostart_files(tmp_path)} >= {"amemo.plist", "amemo.service"}
 
 
 def test_a_kimi_command_alone_is_not_kimi_code(env, tmp_path):

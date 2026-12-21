@@ -27,6 +27,7 @@ from __future__ import annotations
 import json
 import os
 import contextlib
+import re
 from contextlib import contextmanager
 import shutil
 import subprocess
@@ -900,12 +901,47 @@ def check(program: str, env: Mapping[str, str], state_dir: Path | None = None) -
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 
 
-def autostart() -> bool | None:
-    """Запускается ли amemo вместе с системой: в Windows — значение в HKCU/…/Run с amemo (его ставит приложение для
-    Windows, tauri-plugin-autostart). Не Windows — None: сказать нельзя, экран молчит. Программы, подключённые
-    адресом, видят amemo только пока он запущен, а свободный порт может занять другая программа."""
+# what starts the amemo service: `amemo serve`, `python -m amemo.service` or the app started in the background
+_STARTS_AMEMO = re.compile(r"amemo(\.exe)?\"?(\s+|</string>\s*<string>)serve\b|-m(\s+|</string>\s*<string>)amemo\.service\b|amemo[^\n]*\s--background\b")
+
+
+def _starts_amemo(path: Path) -> bool:
+    try:
+        return bool(_STARTS_AMEMO.search(path.read_text(encoding="utf-8", errors="ignore")))
+    except OSError:
+        return False
+
+
+def _autostart_files(home: Path) -> list[Path]:
+    """Where the system keeps what starts at login: XDG autostart and enabled systemd units (Linux), launchd agents
+    and daemons (macOS)."""
+    found: list[Path] = []
+    for folder, pattern in ((home / ".config" / "autostart", "*.desktop"),
+                            (home / ".config" / "systemd" / "user", "*.wants/*"),
+                            (Path("/etc/systemd/system"), "*.wants/*"),
+                            (home / "Library" / "LaunchAgents", "*.plist"),
+                            (Path("/Library/LaunchAgents"), "*.plist"),
+                            (Path("/Library/LaunchDaemons"), "*.plist")):
+        try:
+            found += sorted(folder.glob(pattern))
+        except OSError:
+            continue
+    return found
+
+
+def _in_container() -> bool:
+    return Path("/.dockerenv").exists() or Path("/run/.containerenv").exists()
+
+
+def autostart(home: Path | None = None) -> bool | None:
+    """Запускается ли amemo вместе с системой. Windows — значение в HKCU/…/Run с amemo (его ставит приложение для
+    Windows, tauri-plugin-autostart). Linux и macOS — запись автозапуска (XDG autostart, включённый юнит systemd,
+    агент launchd), которая запускает службу amemo. В контейнере — None: решает хост, экран молчит. Программы,
+    подключённые адресом, видят amemo только пока он запущен, а свободный порт может занять другая программа."""
     if os.name != "nt":
-        return None
+        if _in_container():
+            return None
+        return any(_starts_amemo(p) for p in _autostart_files(home or Path.home()))
     import winreg
 
     try:

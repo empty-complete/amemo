@@ -5425,7 +5425,7 @@ components:
       type: object
       required: [amemo_version, plugin_api, min_plugin_api, wizard_due, autostart, checked_at, programs]
       properties:
-        autostart: { type: [boolean, "null"], description: "amemo starts with the system (Windows: the Run key); null — cannot tell here" }
+        autostart: { type: [boolean, "null"], description: "amemo starts with the system (Windows: the Run key; Linux and macOS: an XDG autostart entry, an enabled systemd unit or a launchd agent that starts the service); null — cannot tell here (in a container)" }
         amemo_version: { type: string }
         plugin_api: { type: integer }
         min_plugin_api: { type: integer }
