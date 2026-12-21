@@ -3,7 +3,7 @@
 // The main crystal can be renamed and cannot be merged away. A taken name is said under the row being edited.
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type KeyboardEvent, Suspense, useRef, useState } from "react";
+import { type KeyboardEvent, lazy, Suspense, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError, errorText } from "../../api/errors";
 import { q } from "../../api/queries";
@@ -19,6 +19,10 @@ import { UnfinishedRow } from "../team/Unfinished";
 import { MergeDialog } from "./MergeDialog";
 import { ProjectsBlock } from "./ProjectsBlock";
 import "../crystals/crystals.css";
+
+const OntologyWizard = lazy(() =>
+  import("../crystals/OntologyWizard").then((m) => ({ default: m.OntologyWizard })),
+);
 
 const MAX_NAME = 80;
 type Edit = { id: string; name: string };
@@ -40,6 +44,7 @@ function CrystalList() {
   const off = new Set(session.data?.off ?? []);
   const person = !!session.data?.agent.startsWith("person:") && session.data?.can_write !== false;
   const editable = person && !off.has("crystals_edit");
+  const [ontologyId, setOntologyId] = useState<string | null>(null);
   const [connecting, setConnecting] = useState(false);
   const crystals = sortCrystals(list.data?.crystals ?? [], i18n.language);
   const [edit, setEdit] = useState<Edit | null>(null);
@@ -163,6 +168,9 @@ function CrystalList() {
                   <span className="cryrow__count">{t("crystals.atoms", { count: c.atoms })}</span>
                   {editable && (
                     <>
+                      <Button size="sm" variant="ghost" onPress={() => setOntologyId(c.id)}>
+                        {t("ontology.title")}
+                      </Button>
                       <IconButton
                         icon="pencil"
                         label={t("crystals.rename")}
@@ -186,6 +194,11 @@ function CrystalList() {
                   )}
                 </span>
               </div>
+              {ontologyId === c.id && (
+                <Suspense fallback={null}>
+                  <OntologyWizard id={c.id} close={() => setOntologyId(null)} />
+                </Suspense>
+              )}
             </li>
           ),
         )}

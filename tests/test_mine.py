@@ -8,6 +8,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from ontology_support import activate_library
+
 from amemo import check, db, forms, mine
 
 PACKS = Path(__file__).with_name("packs")
@@ -59,6 +61,7 @@ def test_put_creates_kind_template_and_pack(kb, store, docs):
     assert by["about"]["required"] and by["about"]["label"] == {"ru": "Что взвесили"}
     # запись своего вида проходит те же проверки, что запись вида из пакета (без «о чём»: сущности в базе нет)
     mine.put(kb, "weighing", draft(form=draft()["form"][1:]), agent=PERSON)
+    activate_library(kb)
     atom = {"kind": "weighing", "label": {"ru": "Кронштейн весит 2 кг"}, "summary_plain": {"ru": "Два килограмма."},
             "basis": "author", "content": {"values": [{"property": "mass", "amount": 2, "unit": "kg"}]}}
     done = check.submit(kb, store, docs, [check.Proposal("atom", atom)], agent=PERSON)
@@ -195,6 +198,7 @@ def test_legacy_entity_draft_is_an_object_kind(kb):
 
 def test_delete(kb, store, docs):
     mine.put(kb, "weighing", draft(form=draft()["form"][1:]), agent=PERSON)
+    activate_library(kb)
     atom = {"kind": "weighing", "label": {"ru": "Кронштейн весит 2 кг"}, "summary_plain": {"ru": "Два килограмма."},
             "basis": "author", "content": {"values": [{"property": "mass", "amount": 2, "unit": "kg"}]}}
     assert check.submit(kb, store, docs, [check.Proposal("atom", atom)], agent=PERSON).state != "rejected"
@@ -226,7 +230,7 @@ def test_my_kinds_survive_prepare(kb):
     db.prepare(kb)
     assert _versions(kb) == ("1.0.1", "0.0.2")
     assert kb.execute("SELECT origin FROM concept WHERE scheme = 'kind' AND code = 'weighing'").fetchone() == ("mine",)
-    [view] = forms.views(kb, target="atom", code="weighing")
+    [view] = forms.views(kb, target="atom", code="weighing", library=True)
     assert view["editable"] and view["body"] == "none"
     pack = mine.as_pack(kb)
     assert (pack.name, pack.version, [t.code for t in pack.templates]) == ("mine", "0.0.2", ["weighing"])
@@ -442,6 +446,8 @@ def test_bundle_with_my_property_lands_in_a_clean_base(kb, pg2, tmp_path):
 def test_a_live_link_keeps_my_property(kb, store, docs):
     """Свойство mine держит и действующая связь с qualifiers: удаление вида его не убирает."""
     mine.put(kb, "inspection", inspection(), agent=PERSON)
+
+    activate_library(kb)
 
     def note(ref: str) -> dict:
         return {"ref": ref, "kind": "note", "label": {"ru": f"Заметка {ref}"}, "summary_plain": {"ru": "Заметка."},

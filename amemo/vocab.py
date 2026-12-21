@@ -19,61 +19,70 @@ import psycopg
 FAMILIES = ("source", "work", "object")
 DEFAULT_FAMILY = "work"
 NAMINGS = ("thing", "person", "none")
+OBJECT_CODES_FOR_RECORD = ("(SELECT c.code FROM crystal_ontology o JOIN ontology_code c ON c.snapshot=o.snapshot "
+                           "WHERE o.crystal=rec.crystal AND c.scheme='kind' AND c.body->>'family'='object')")
 
 
 class VocabError(ValueError):
     """Нет такого кода в словаре."""
 
 
-def family(conn: psycopg.Connection, kind: str) -> str:
-    """Семья вида атома: source, work или object (вид без family — work). Нет такого вида — VocabError."""
-    row = conn.execute("SELECT data->>'family' FROM concept WHERE scheme = 'kind' AND code = %s", (kind,)).fetchone()
+def _kind(conn, kind, crystal):
+    from .ontology import registry
+    if registry.available(conn):
+        return registry.concept(conn, crystal, "kind", kind)
+    return conn.execute("SELECT data FROM concept WHERE scheme='kind' AND code=%s", (kind,)).fetchone()
+
+
+def family(conn: psycopg.Connection, kind: str, *, crystal=None) -> str:
+    row = _kind(conn, kind, crystal)
     if row is None:
         raise VocabError(f"atom kind {kind!r}: not in the kind vocabulary")
-    return row[0] or DEFAULT_FAMILY
+    return row[0].get("family") or DEFAULT_FAMILY
 
 
-def naming(conn: psycopg.Connection, kind: str) -> str:
-    """Как вид называет вещь: thing, person или none. Нет такого вида — none: поиск дубликатов не спорит со словарём."""
-    row = conn.execute("SELECT data->>'naming', data->>'family' FROM concept WHERE scheme = 'kind' AND code = %s",
-                       (kind,)).fetchone()
-    if row is None:
+def naming(conn: psycopg.Connection, kind: str, *, crystal=None) -> str:
+    row = _kind(conn, kind, crystal)
+    if not row:
         return "none"
-    if row[0] in NAMINGS:
-        return row[0]
-    return "thing" if row[1] == "object" else "none"
+    data = row[0]
+    if data.get("naming") in NAMINGS:
+        return data["naming"]
+    return "thing" if data.get("family") == "object" else "none"
 
 
-def families(conn: psycopg.Connection) -> dict[str, str]:
-    """Семьи всех видов атомов одним запросом: {код вида: source | work | object}."""
-    rows = conn.execute("SELECT code, data->>'family' FROM concept WHERE scheme = 'kind' ORDER BY code").fetchall()
-    return {code: value or DEFAULT_FAMILY for code, value in rows}
+def families(conn: psycopg.Connection, *, crystal=None) -> dict[str, str]:
+    return {code: data.get("family") or DEFAULT_FAMILY for code, data, _ in rows(conn, "kind", crystal)}
 
 
-def object_kinds(conn: psycopg.Connection) -> list[str]:
-    """Коды видов семьи object — бывших классов сущностей: ими отвечают устаревшие target=entity и entity_class."""
-    return [code for (code,) in conn.execute(
-        "SELECT code FROM concept WHERE scheme = 'kind' AND data->>'family' = 'object' ORDER BY code")]
+def object_kinds(conn: psycopg.Connection, *, crystal=None) -> list[str]:
+    return [code for code, family in families(conn, crystal=crystal).items() if family == "object"]
 
 
-def entries(conn: psycopg.Connection, scheme: str) -> list[dict]:
+def rows(conn, scheme, crystal=None):
+    from .ontology import registry
+    if registry.available(conn):
+        return conn.execute("SELECT c.code,c.body,c.origin FROM ontology_code c JOIN crystal_ontology o "
+                            "ON o.snapshot=c.snapshot WHERE o.crystal=coalesce(%s,amemo_main_crystal()) "
+                            "AND c.scheme=%s ORDER BY c.code", (crystal, scheme)).fetchall()
+    return conn.execute("SELECT code,data,origin FROM concept WHERE scheme=%s ORDER BY code", (scheme,)).fetchall()
+
+
+def entries(conn: psycopg.Connection, scheme: str, *, crystal=None) -> list[dict]:
     """Понятия схемы по коду: code, label (ru, en), definition (или None), pack — откуда понятие (имя пакета,
     schema — служебный перечень схемы, agent — добавил агент), broader (или None); у вида атома ещё family и naming,
     у величины (scheme property) — unit: единица UCUM по умолчанию из словаря или None.
     Схема без понятий — пустой список. Устаревшая схема entity_class (до 0.3.0) — виды семьи object в прежней форме."""
+    values = rows(conn, "kind" if scheme == "entity_class" else scheme, crystal)
     if scheme == "entity_class":
-        rows = conn.execute("SELECT code, data, origin FROM concept WHERE scheme = 'kind' "
-                            "AND data->>'family' = 'object' ORDER BY code").fetchall()
-    else:
-        rows = conn.execute("SELECT code, data, origin FROM concept WHERE scheme = %s ORDER BY code",
-                            (scheme,)).fetchall()
+        values = [r for r in values if r[1].get("family") == "object"]
     aliases: dict[str, list] = {}
     if scheme == "kind":                 # reviewed aliases (migration 0022, amemo/enrichment.py): lookup names only
         for alias, kind, label in conn.execute("SELECT alias, kind, label FROM kind_alias WHERE retired_at IS NULL "
                                                "ORDER BY alias"):
             aliases.setdefault(kind, []).append({"code": alias, "label": label})
     out = []
-    for code, data, origin in rows:
+    for code, data, origin in values:
         entry = {"code": code, "label": data["label"], "definition": data.get("definition"), "pack": origin,
                  "broader": data.get("broader")}
         if scheme == "kind":

@@ -1009,6 +1009,61 @@ paths:
         "422": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
+  /crystals/{id}/ontology:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+    get:
+      tags: [read]
+      operationId: getCrystalOntology
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/OntologyState" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /crystals/{id}/ontology/preview:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+    post:
+      tags: [write]
+      operationId: previewCrystalOntology
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/OntologyProposal" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/OntologyPreview" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /crystals/{id}/ontology/apply:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+    post:
+      tags: [write]
+      operationId: applyCrystalOntology
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [preview], properties: { preview: { type: string, format: uuid } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/OntologyState" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /crystals/{id}/ontology/original/{base}/{revision}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: base, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: revision, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      operationId: getOriginalCrystalRevision
+      tags: [read]
+      summary: Read an imported original revision and its verified historical ontology offline
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/OriginalCrystalRevision" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /crystals/{id}/ontology/export:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+    get:
+      tags: [read]
+      operationId: exportCrystalOntology
+      responses:
+        "200": { description: OK, content: { application/zip: { schema: { type: string, format: binary } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
   /crystals/{id}/kinds:
     parameters:
       - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -1297,8 +1352,10 @@ paths:
     get:
       tags: [read]
       operationId: listTemplates
-      summary: Шаблоны видов с формой для UI (из FieldRule, parameters и блока ui шаблона)
+      summary: Активные формы кристалла или библиотека доступных заготовок
       parameters:
+        - { name: view, in: query, schema: { type: string, enum: [library] }, description: "Библиотека установленных заготовок для редактирования в настройках" }
+        - { name: crystal, in: query, schema: { type: string, format: uuid } }
         - { name: target, in: query, deprecated: true, schema: { type: string, enum: [atom, entity] }, description: "Устарело (до 0.3.0): ответ с заголовками Deprecation и Sunset. entity — виды семьи object" }
       responses:
         "200":
@@ -1312,7 +1369,7 @@ paths:
     put:
       tags: [write]
       operationId: putMyTemplate
-      summary: "Свой вид в пакете «Мои виды»: новая версия шаблона, те же проверки, что у пакета из файла"
+      summary: "Сохранить заготовку в библиотеке. Для применения к кристаллу нужны preview и подтверждение"
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: "#/components/schemas/TemplateDraft" } } }
@@ -1977,7 +2034,9 @@ paths:
       tags: [read]
       operationId: getVocab
       summary: "Коды словаря с подписями ru/en (kind, property, rel, …); entity_class — устарело (до 0.3.0): виды семьи object, ответ с заголовками Deprecation и Sunset"
-      parameters: [{ name: scheme, in: path, required: true, schema: { type: string } }]
+      parameters:
+        - { name: crystal, in: query, schema: { type: string, format: uuid } }
+        - { name: scheme, in: path, required: true, schema: { type: string } }
       responses:
         "200":
           description: OK
@@ -2559,6 +2618,7 @@ paths:
               required: [selection]
               properties:
                 selection: { $ref: "#/components/schemas/Selection" }
+                crystal: { type: string, format: uuid, description: "Owner-only full copy, with history, files, lock and verified ontology versions. Requires an empty selection." }
                 with_files: { type: boolean, default: false }
                 with_packs: { type: boolean, default: false, description: "Копии пакетов, в том числе «Мои виды»: получатель увидит те же виды и формы" }
                 anthology: { type: boolean, default: false }
@@ -4292,10 +4352,101 @@ components:
         text: { type: string }
         problems: { type: array, items: { type: string, enum: [tool_name, record_id, escape, code, about_tools, title_long] } }
         found_at: { type: string, format: date-time }
+    OriginalCrystalRevision:
+      type: object
+      required: [record, base, revision, n, content_hash, payload, recorded_at, agent, person, credit, digest, definitions]
+      properties:
+        record: { type: string, format: uuid }
+        base: { type: string, format: uuid }
+        revision: { type: string, format: uuid }
+        n: { type: integer, minimum: 1 }
+        content_hash: { type: string }
+        payload: { type: object, additionalProperties: true }
+        recorded_at: { type: string, format: date-time }
+        agent: { type: [string, "null"] }
+        person: { type: [string, "null"] }
+        credit: { type: [object, "null"], additionalProperties: true }
+        digest: { type: [string, "null"] }
+        definitions: { type: [object, "null"], additionalProperties: true }
+    OntologyState:
+      type: object
+      required: [generation, digest, lock]
+      properties:
+        generation: { type: integer, minimum: 1 }
+        digest: { type: string, pattern: "^[0-9a-f]{64}$" }
+        lock: { type: object, additionalProperties: true }
+        materialized: { type: boolean }
+        history:
+          type: array
+          items:
+            type: object
+            required: [generation, digest, version]
+            properties:
+              generation: { type: integer }
+              digest: { type: string }
+              version: { type: string }
+    OntologyPackage:
+      type: object
+      required: [format, digest, generation, lock, artifacts]
+      properties:
+        format: { const: "amemo.schema-exchange/1" }
+        digest: { type: string }
+        generation: { type: integer }
+        lock: { type: object, additionalProperties: true }
+        artifacts: { type: object, additionalProperties: { type: string } }
+    OntologyProposal:
+      type: object
+      additionalProperties: false
+      properties:
+        builtin: { type: string, enum: [core, research, project] }
+        library: { type: boolean, const: true }
+        lock: { type: string, description: "Original crystal.lock text" }
+        artifact: { type: string, description: "Original UTF-8 artifact text" }
+        rollback: { type: string, description: "Digest on this crystal branch" }
+        ancestor: { type: string, description: "Common ancestor digest for a three-way merge" }
+        renames: { type: object, additionalProperties: { type: string }, description: Explicit mapping from removed kinds to new kinds }
+        folder: { type: string, description: "Explicitly selected main-crystal folder to move after approval" }
+      oneOf:
+        - required: [builtin]
+        - required: [library]
+        - required: [lock]
+        - required: [rollback]
+    OntologyPreview:
+      type: object
+      required: [preview, digest, generation, source, diff, conflicts, records, links, move, definitions]
+      properties:
+        preview: { type: [string, "null"], format: uuid }
+        digest: { type: string }
+        generation: { type: integer }
+        source: { type: object, additionalProperties: true }
+        diff:
+          type: object
+          required: [added, removed, changed]
+          properties:
+            added: { type: array, items: { type: string } }
+            removed: { type: array, items: { type: string } }
+            changed: { type: array, items: { type: string } }
+        conflicts: { type: array, items: { type: string } }
+        records: { type: integer }
+        links: { type: integer }
+        move: { type: integer }
+        revisions: { type: array, items: { type: string, format: uuid } }
+        transforms:
+          type: array
+          items:
+            type: object
+            required: [record, revision, from, to]
+            properties:
+              record: { type: string, format: uuid }
+              revision: { type: [string, "null"], format: uuid }
+              from: { type: string }
+              to: { type: string }
+        definitions: { type: object, additionalProperties: true }
     SyncState:
       type: object
       required: [format, base, crystal, last, mark, role]
       properties:
+        ontology: { $ref: "#/components/schemas/OntologyPackage" }
         format: { type: string, const: "amem.sync/1" }
         base: { type: string, format: uuid }
         crystal: { type: string, format: uuid }
@@ -4317,11 +4468,13 @@ components:
       properties:
         type: { type: string, enum: [person, changeset, object, folder, record, revision, link, review] }
         credit: { $ref: "#/components/schemas/RevisionCredit" }
+        ontology: { type: [string, "null"] }
       additionalProperties: true
     SyncChanges:
       type: object
       required: [format, base, crystal, after, next, mark, more, documents]
       properties:
+        ontology: { $ref: "#/components/schemas/OntologyPackage" }
         format: { type: string, const: "amem.sync/1" }
         base: { type: string, format: uuid }
         crystal: { type: string, format: uuid }
@@ -4334,6 +4487,7 @@ components:
       type: object
       required: [format, base, crystal, units]
       properties:
+        ontology: { type: object, required: [digest, generation], properties: { digest: { type: string }, generation: { type: integer } } }
         format: { type: string, const: "amem.sync/1" }
         base: { type: string, format: uuid }
         crystal: { type: string, format: uuid }

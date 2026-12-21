@@ -453,10 +453,10 @@ def put(conn: psycopg.Connection, code: str, draft, *, agent: str) -> dict:
     loaded = packs.load_packs()
     with conn.transaction():
         conn.execute("SELECT pg_advisory_xact_lock(%s)", (db.MINE_LOCK,))
-        current = forms.views(conn, target=TARGETS[concept.scheme], code=code) if code in _concepts(conn) else []
+        current = forms.views(conn, target=TARGETS[concept.scheme], code=code, library=True) if code in _concepts(conn) else []
         if not (current and current[0]["editable"] and _norm(current[0]) == _norm(draft)):
             _save(conn, concept, template, loaded)
-    [view] = forms.views(conn, target=TARGETS[concept.scheme], code=code)
+    [view] = forms.views(conn, target=TARGETS[concept.scheme], code=code, library=True)
     return view
 
 

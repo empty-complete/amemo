@@ -12,6 +12,8 @@ import pytest
 
 from maintenance_support import historical_definition, run_id
 
+from ontology_support import activate_library
+
 from amemo import authorship, db, derived, enrichment, link_review, mine, records
 from amemo.catalyst import credits
 from amemo.records import Item
@@ -109,6 +111,7 @@ def strict_kind(kb):
                            "form": [{"key": "about", "path": "about", "label": {"ru": "Куда"}, "type": "object",
                                      "required": True}],
                            "body": "wanted", "widgets": ["sources"]}, agent=OWNER)
+    activate_library(kb)
     return "visit"
 
 

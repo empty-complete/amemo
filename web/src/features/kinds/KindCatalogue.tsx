@@ -6,14 +6,16 @@ import { q } from "../../api/queries";
 import { Icon } from "../../ui/icons";
 import { useText } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
+import { useCrystal } from "../crystals/choice";
 import { sentence } from "./shown";
 import "./catalogue.css";
 
 export function KindCatalogue() {
   const { t } = useTranslation();
   const { lang, text } = useText();
-  const types = useQuery({ ...q.templates("atom"), staleTime: 0 });
-  const vocab = useQuery({ ...q.vocab("kind"), staleTime: 0 });
+  const { id } = useCrystal();
+  const types = useQuery({ ...q.templates("atom", id), staleTime: 0 });
+  const vocab = useQuery({ ...q.vocab("kind", id), staleTime: 0 });
   const definitions = new Map(vocab.data?.map((entry) => [entry.code, entry.definition]));
   const byName = new Intl.Collator(lang);
   const entries = (types.data ?? [])

@@ -42,7 +42,7 @@ def search_candidates(conn: psycopg.Connection, payload: dict, *, crystal=None, 
     слова имени (признак 3) — до ROWS_MAX записей, и тогда truncated = True: частое имя не замедляет запись, но и
     не проходит молча."""
     kind = payload.get("kind") if isinstance(payload, dict) else None
-    naming = vocab.naming(conn, kind) if isinstance(kind, str) else "none"
+    naming = vocab.naming(conn, kind, crystal=crystal) if isinstance(kind, str) else "none"
     if naming == "none":
         return [], False
     keys = _keys(payload, naming)
@@ -198,15 +198,12 @@ def pairs(conn: psycopg.Connection, *, limit: int = PAIRS_MAX) -> list[dict]:
     [{older, newer, kind, rule}] — older раньше создана (затем меньший id). Не больше limit пар за вызов
     (M4 рецензии): соединение идёт по виду и кристаллу, ключи есть только у видов, которые называют вещь, а слова — у
     людей; тела читаются одним запросом."""
-    kinds = naming_kinds(conn)
-    if not kinds:
-        return []
     rows = conn.execute(
         "SELECT DISTINCT k1.record_id, k2.record_id FROM atom a1 "
         "JOIN record_name k1 ON k1.record_id = a1.id "
         "JOIN record_name k2 ON k2.key = k1.key AND k2.record_id > k1.record_id "
         "JOIN atom a2 ON a2.id = k2.record_id AND a2.kind = a1.kind AND a2.crystal = a1.crystal "
-        "WHERE a1.kind = ANY(%(kinds)s) AND a1.status = ANY(%(live)s) AND a2.status = ANY(%(live)s) "
+        "WHERE a1.status = ANY(%(live)s) AND a2.status = ANY(%(live)s) "
         f"AND {visibility.sql('a1')} AND {visibility.sql('a2')} "
         f"AND {access.revision_sql('(SELECT v.id FROM atom_current v WHERE v.atom_id=a1.id)')} "
         f"AND {access.revision_sql('(SELECT v.id FROM atom_current v WHERE v.atom_id=a2.id)')} "
@@ -216,16 +213,19 @@ def pairs(conn: psycopg.Connection, *, limit: int = PAIRS_MAX) -> list[dict]:
         "AND NOT EXISTS (SELECT 1 FROM review_item i WHERE i.reason = 'duplicate' AND i.state <> 'obsolete' "
         "  AND ((i.record_id = k2.record_id AND i.details->>'pair' = 'atm:' || k1.record_id) "
         "    OR (i.record_id = k1.record_id AND i.details->>'pair' = 'atm:' || k2.record_id))) "
-        "ORDER BY 1, 2 LIMIT %(limit)s", {"kinds": list(kinds), "live": list(LIVE), "limit": limit}).fetchall()
+        "ORDER BY 1, 2 LIMIT %(limit)s", {"live": list(LIVE), "limit": limit}).fetchall()
     ids = sorted({str(x) for row in rows for x in row})
     info = {r[0]: r for r in conn.execute(
-        "SELECT a.id, a.kind, a.created_at, c.payload FROM atom a JOIN atom_current c ON c.atom_id = a.id "
+        "SELECT a.id, a.kind, a.created_at, c.payload, a.crystal FROM atom a JOIN atom_current c ON c.atom_id = a.id "
         f"WHERE a.id = ANY(%s::uuid[]) AND {visibility.sql('a')} AND {access.references_sql('c.payload')}", (ids,))} if ids else {}
     out = []
     for x, y in rows:
         if x not in info or y not in info:
             continue
-        rule = names.rule(info[x][3], info[y][3], kinds[info[x][1]])
+        naming = vocab.naming(conn, info[x][1], crystal=info[x][4])
+        if naming == "none":
+            continue
+        rule = names.rule(info[x][3], info[y][3], naming)
         if rule is None:
             continue
         older, newer = sorted((x, y), key=lambda i: (info[i][2], str(i)))
@@ -441,14 +441,14 @@ def clear_blocker(conn: psycopg.Connection, older, newer) -> str | None:
         return "kind"
     if ha != hb:
         return "crystal"
-    why = payload_blocker(pa, pb, vocab.naming(conn, ka))
+    why = payload_blocker(pa, pb, vocab.naming(conn, ka, crystal=ha))
     if why is not None:
         return why
     from . import merges
     conflicts = merges.plan(pa, pb, f"atm:{older}", f"atm:{newer}")["conflicts"]
     if conflicts:
         return f"conflict:{conflicts[0]['field']}"
-    naming = vocab.naming(conn, ka)
+    naming = vocab.naming(conn, ka, crystal=ha)
     linked = _linked_otherwise(conn, older, newer)
     if linked:
         return f"linked:{linked}"
@@ -575,7 +575,7 @@ def propose(conn: psycopg.Connection, a, b, why: str, *, agent: str = CATALYST) 
         raise ProposeError(f"a {kind_x} and a {kind_y} are not one thing: only records of one kind", code="other_kind")
     if home_x != home_y:
         raise ProposeError("the records are in different crystals", code="other_crystal")
-    if vocab.naming(conn, kind_x) == "none":
+    if vocab.naming(conn, kind_x, crystal=home_x) == "none":
         raise ProposeError(f"a {kind_x} does not name a thing: notes about the same subject are not duplicates",
                            code="names_nothing")
     if team_copy(conn, home_x):

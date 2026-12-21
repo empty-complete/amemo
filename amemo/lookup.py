@@ -32,7 +32,7 @@ from .catalyst import credits
 from .objects import object_uuid
 from .records import PREFIX, RecordError, RecordNotFound, Target, as_target, as_uuid, parse_ref, resolve
 
-_OBJECT_KINDS = "(SELECT code FROM concept WHERE scheme = 'kind' AND data->>'family' = 'object')"
+from .vocab import OBJECT_CODES_FOR_RECORD
 
 # порядок ревизий «на момент»: 0 — действующая (none или принятая к этому моменту), 1 — ещё ждёт решения
 _AS_OF_ORDER = """CASE WHEN r.review_state = 'none'
@@ -225,7 +225,7 @@ def _record_filters(t: Target, path: str | None, kinds, statuses, nested: bool =
     if kinds:
         where.append("rec.kind = ANY(%(kinds)s::text[])")
     if objects_only:
-        where.append(f"rec.kind IN {_OBJECT_KINDS}")
+        where.append(f"rec.kind IN {OBJECT_CODES_FOR_RECORD}")
     if statuses:
         where.append("rec.status = ANY(%(statuses)s::text[])")
     return where

@@ -494,9 +494,9 @@ def _graph_node_rows(conn: psycopg.Connection, refs) -> dict:
     with conn.cursor(row_factory=dict_row) as cur:
         rows = cur.execute(
             "SELECT rec.id, rec.key, rec.kind, rec.status, rec.crystal, r.id AS revision_id, r.n AS revision, "
-            "coalesce(k.data->>'family', 'work') AS family FROM atom rec "
+            "coalesce(k.body->>'family', 'work') AS family FROM atom rec "
             "JOIN atom_current r ON r.atom_id = rec.id "
-            "LEFT JOIN concept k ON k.scheme = 'kind' AND k.code = rec.kind "
+            "LEFT JOIN crystal_ontology o ON o.crystal=rec.crystal LEFT JOIN ontology_code k ON k.snapshot=o.snapshot AND k.scheme='kind' AND k.code=rec.kind "
             f"WHERE {visibility.sql('rec')} AND rec.id = ANY(%(ids)s::uuid[]) AND r.atom_id = ANY(%(ids)s::uuid[])",
             {"ids": ids}).fetchall()
     nodes = {}

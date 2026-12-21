@@ -69,6 +69,9 @@ CLD = _r(OFF, why=CLOUD)
 V = "/api/v1"
 
 HTTP: dict[tuple[str, str], Rule] = {
+    ("GET", f"{V}/crystals/{{id}}/ontology/original/{{base}}/{{revision}}"): A,
+    ("GET", f"{V}/crystals/{{id}}/ontology"): A, ("GET", f"{V}/crystals/{{id}}/ontology/export"): A,
+    ("POST", f"{V}/crystals/{{id}}/ontology/preview"): A, ("POST", f"{V}/crystals/{{id}}/ontology/apply"): A,
     # без входа: живость, статика интерфейса, страница и API приглашения
     ("GET", "/health"): PUBLIC, ("GET", "/"): PUBLIC, ("GET", "/ui"): PUBLIC, ("GET", "/ui/{path:path}"): PUBLIC,
     ("GET", "/join"): PUBLIC, ("POST", f"{V}/join"): PUBLIC,

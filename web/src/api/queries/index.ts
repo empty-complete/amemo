@@ -181,10 +181,15 @@ export const q = {
           }),
         ),
     }),
-  vocab: (scheme: string) =>
+  vocab: (scheme: string, crystal?: string | null) =>
     queryOptions({
-      queryKey: ["vocab", scheme],
-      queryFn: async () => data(await api.GET("/vocab/{scheme}", { params: { path: { scheme } } })),
+      queryKey: ["vocab", scheme, ...(crystal ? [crystal] : [])],
+      queryFn: async () =>
+        data(
+          await api.GET("/vocab/{scheme}", {
+            params: { path: { scheme }, query: { crystal: crystal ?? undefined } },
+          }),
+        ),
       staleTime: Infinity,
     }),
   record: (ref: string) =>
@@ -261,10 +266,13 @@ export const q = {
         ),
       staleTime: Infinity,
     }),
-  templates: (target?: "atom" | "entity") =>
+  templates: (target?: "atom" | "entity", crystal?: string | null, view?: "library") =>
     queryOptions({
-      queryKey: ["templates", target ?? "all"],
-      queryFn: async () => data(await api.GET("/templates", { params: { query: { target } } })),
+      queryKey: ["templates", target ?? "all", ...(crystal ? [crystal] : []), ...(view ? [view] : [])],
+      queryFn: async () =>
+        data(
+          await api.GET("/templates", { params: { query: { target, crystal: crystal ?? undefined, view } } }),
+        ),
       staleTime: 5 * 60_000,
     }),
   /** Подсказки при наборе: часть названия без учёта регистра (/suggest), пустой текст — последние записи.

@@ -1,0 +1,195 @@
+"""Verify original bytes before resolving any crystal's definitions."""
+
+import base64
+import functools
+import http.client
+import ipaddress
+import os
+import re
+import socket
+import ssl
+import stat
+from contextlib import ExitStack, closing
+from pathlib import Path
+
+from .. import packs
+from ..model_v1 import Concept, Template
+from .lock import ARTIFACT_LIMIT, REPOSITORY, check_path, decode, digest, encode, make_lock, parse_lock
+
+
+@functools.lru_cache(maxsize=1)
+def core():
+    return packs.load_pack(packs.CORE_PACK)
+
+
+def builtin(name):
+    if name not in ("core", "research", "project"):
+        raise ValueError("unknown builtin ontology")
+    concepts, templates = [], []
+    if name != "core":
+        examples = {
+            "research": ("hypothesis", "experiment", "tests_hypothesis"),
+            "project": ("milestone", "deliverable", "contributes_to"),
+        }
+        target, source, rel = examples[name]
+        for kind in (source, target):
+            concepts.append({"scheme": "kind", "code": kind, "family": "work", "label": {"en": kind}})
+        concepts.append({"scheme": "rel", "code": rel, "pairs": ["atom>atom"], "label": {"en": rel.replace("_", " ")}})
+        templates.append(
+            {
+                "code": source,
+                "target": "atom",
+                "version": "1.0.0",
+                "applies_to": source,
+                "links": {"allowed": [rel], "required": [{"rel": rel, "to_kinds": [target], "severity": "warning"}]},
+            }
+        )
+    doc = {
+        "format": "amemo.ontology/1",
+        "id": name,
+        "version": core().version,
+        "core": core().version,
+        "concepts": concepts,
+        "templates": templates,
+    }
+    raw = encode(doc)
+    return make_lock(doc, raw, {"kind": "builtin"}), raw
+
+
+def local_blob(root, path):
+    parts = check_path(path)
+    if os.open not in os.supports_dir_fd or not hasattr(os, "O_NOFOLLOW"):
+        raise ValueError("upload the selected artifact on this platform")
+    directory = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    with ExitStack() as stack:
+        fd = os.open(root, directory)
+        stack.callback(os.close, fd)
+        for part in parts[:-1]:
+            fd = os.open(part, directory, dir_fd=fd)
+            stack.callback(os.close, fd)
+        fd = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
+        with os.fdopen(fd, "rb") as stream:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_size > ARTIFACT_LIMIT:
+                raise ValueError("invalid artifact file")
+            return stream.read(ARTIFACT_LIMIT + 1)
+
+
+def _github(path):
+    host = "api.github.com"
+    addresses = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+    if not addresses or any(not ipaddress.ip_address(row[4][0]).is_global for row in addresses):
+        raise ValueError("Git host resolved to a restricted address")
+    family, kind, proto, _, addr = addresses[0]
+    with closing(socket.socket(family, kind, proto)) as sock:
+        sock.settimeout(10)
+        sock.connect(addr)
+        with ssl.create_default_context().wrap_socket(sock, server_hostname=host) as tls:
+            with closing(http.client.HTTPSConnection(host, timeout=10)) as client:
+                client.sock = tls
+                client.request("GET", path, headers={"User-Agent": "amemo", "Accept": "application/vnd.github+json"})
+                response = client.getresponse()
+                if response.status != 200:
+                    raise ValueError("Git object unavailable")
+                return decode(response.read(2 * ARTIFACT_LIMIT + 1), 2 * ARTIFACT_LIMIT)
+
+
+def git_blob(source):
+    owner, repo = REPOSITORY.fullmatch(source["url"]).groups()
+    base = f"/repos/{owner}/{repo.removesuffix('.git')}/git"
+    commit = _github(f"{base}/commits/{source['commit']}")
+    if commit.get("sha") != source["commit"]:
+        raise ValueError("wrong commit")
+    tree = commit["tree"]["sha"]
+    parts = check_path(source["path"])
+    for i, part in enumerate(parts):
+        if not isinstance(tree, str) or not re.fullmatch("[0-9a-f]{40}", tree):
+            raise ValueError("invalid tree")
+        listing = _github(f"{base}/trees/{tree}")
+        if listing.get("truncated") or listing.get("sha") != tree:
+            raise ValueError("incomplete Git tree")
+        entry = next((e for e in listing["tree"] if e["path"] == part), {})
+        if i < len(parts) - 1 and entry.get("mode") == "040000":
+            tree = entry["sha"]
+            continue
+        if i != len(parts) - 1 or entry.get("mode") not in ("100644", "100755") or entry["size"] > ARTIFACT_LIMIT:
+            raise ValueError("a regular Git blob is required")
+        blob_id = entry["sha"]
+        if not re.fullmatch("[0-9a-f]{40}", blob_id):
+            raise ValueError("invalid blob")
+        blob = _github(f"{base}/blobs/{blob_id}")
+        if blob.get("sha") != blob_id or blob.get("encoding") != "base64":
+            raise ValueError("invalid Git blob")
+        return base64.b64decode(blob["content"].replace("\n", ""), validate=True)
+    raise ValueError("missing Git blob")
+
+
+def verify(lock, raw):
+    pin = parse_lock(lock)
+    if not isinstance(raw, bytes) or len(raw) > ARTIFACT_LIMIT or digest(raw) != pin["sha256"]:
+        raise ValueError("ontology digest mismatch")
+    doc = decode(raw, ARTIFACT_LIMIT)
+    if (
+        not isinstance(doc, dict)
+        or set(doc) != {"format", "id", "version", "core", "concepts", "templates"}
+        or doc["format"] != "amemo.ontology/1"
+        or any(doc[k] != pin[k] for k in ("id", "version", "core"))
+        or doc["core"] != core().version
+    ):
+        raise ValueError("incompatible ontology")
+    if pin["source"]["kind"] == "builtin" and builtin(pin["id"])[1] != raw:
+        raise ValueError("unknown builtin version")
+    if not all(isinstance(doc[k], list) and len(doc[k]) <= 4096 for k in ("concepts", "templates")):
+        raise ValueError("invalid definitions")
+    concepts = [Concept.model_validate_json(encode(c), strict=True) for c in doc["concepts"]]
+    templates = [Template.model_validate_json(encode(t), strict=True) for t in doc["templates"]]
+    known = {(c.scheme, c.code) for c in core().concepts}
+    broader = {}
+    for c in concepts:
+        key = (c.scheme, c.code)
+        if c.family is not None and c.scheme != "kind":
+            raise ValueError("only a kind can define a family")
+        if c.scheme == "rel" and any(pair != "atom>atom" for pair in c.pairs or []):
+            raise ValueError("invalid relation endpoints")
+        if c.code.startswith("@snapshot/") or key in known or c.scheme in packs.SERVICE.values():
+            raise ValueError("duplicate or reserved definition")
+        known.add(key)
+        if c.broader:
+            broader[key] = (c.scheme, c.broader)
+    for key in broader:
+        seen = set()
+        while key in broader:
+            if key in seen:
+                raise ValueError("cycle in broader")
+            seen.add(key)
+            key = broader[key]
+    file = Path("ontology.json")
+    pack = packs.Pack(
+        doc["id"],
+        doc["version"],
+        file.parent,
+        concepts,
+        templates,
+        pin["sha256"],
+        {t.code: file for t in templates},
+        {},
+    )
+    packs._check_broader([core(), pack])
+    packs._check_templates([core(), pack])
+    return doc
+
+
+def load(lock, *, cached=None, upload=None, directory=None, fetch_git=False):
+    pin = parse_lock(lock)
+    raw = upload if upload is not None else (cached(pin["sha256"]) if cached else None)
+    if raw is None:
+        source = pin["source"]
+        if source["kind"] == "builtin":
+            raw = builtin(pin["id"])[1]
+        elif source["kind"] == "local" and directory is not None:
+            raw = local_blob(directory, source["path"])
+        elif source["kind"] == "git" and fetch_git:
+            raw = git_blob(source)
+        else:
+            raise ValueError("the verified artifact is required")
+    return verify(lock, raw), raw

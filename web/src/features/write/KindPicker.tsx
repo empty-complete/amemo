@@ -20,7 +20,9 @@ export function KindPicker({
   kinds,
   family,
   placeholder,
+  crystal,
 }: {
+  crystal?: string | null;
   value: string;
   onChange: (t: Template) => void;
   onConfigure?: () => void;
@@ -35,7 +37,7 @@ export function KindPicker({
 }) {
   const { t } = useTranslation();
   const { text: shown } = useText();
-  const all = useQuery(q.templates());
+  const all = useQuery(q.templates(undefined, crystal));
   const list = {
     data: all.data?.filter(
       (x) => (!kinds || kinds.includes(x.code)) && (!family || (x.family ?? "work") === family),
