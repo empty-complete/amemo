@@ -421,6 +421,23 @@ def claim(conn, registry, owner, job, live):
                     change(conn, job, "partial" if complete else "failed")
                 return None
             definition = orchestrator.definition(registry, spec["kind"], snap)
+            flag = conn.execute("SELECT independent_review FROM maintenance_state WHERE id=1").fetchone()
+            prior = [complete[k]["evidence"] for k in spec["independent_of"]]
+            if (flag and flag[0] and prior and not cached
+                    and any(not p or p.get("source") != "observed" for p in prior)):
+                # Independent review cannot be proven against a step whose model was never confirmed (Codex does
+                # not report it): refuse before any paid review turn, not after it.
+                attempt = uuid7()
+                conn.execute("INSERT INTO catalyst_step(attempt_id,job,step,attempt,role,app_session,lease_until,"
+                             "status,uncertain,reason) VALUES (%s,%s,%s,%s,%s,%s,clock_timestamp(),'failed',false,"
+                             "'independence_unprovable')", (attempt, job, name, n + 1, definition.role, session_id))
+                options = resources.ordered(definition, policy)
+                if options:
+                    resources.record(conn, attempt, "reserved", options[0], (0, 0, 0))
+                    resources.record(conn, attempt, "settled", options[0], (0, 0, 0))
+                if not running:
+                    change(conn, job, "partial" if complete else "failed")
+                return None
             if cached:
                 candidate = next((c for c in resources.ordered(definition, policy)
                                   if asdict(c) == cached["connection"]), None)
@@ -434,9 +451,7 @@ def claim(conn, registry, owner, job, live):
                 if state != "ready":
                     candidate = None
             else:
-                flag = conn.execute("SELECT independent_review FROM maintenance_state WHERE id=1").fetchone()
-                candidate, state, proposal = _pick(conn, row, name, definition, policy,
-                                                   [complete[k]["evidence"] for k in spec["independent_of"]],
+                candidate, state, proposal = _pick(conn, row, name, definition, policy, prior,
                                                    strict=bool(flag and flag[0]))
                 reservation = candidate
             if not candidate:

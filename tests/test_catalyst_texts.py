@@ -12,7 +12,7 @@ ROUTES = ("http_catalyst_jobs.py", "http_catalyst_memory.py", "http_catalyst_pol
           "http_dialogue.py", "http_research.py", "http_revision.py", "http_ontology.py", "http_documents.py")
 # step reasons and job waits that are not raised as Refused
 STATES = {"executor_failed", "busy", "waiting_budget", "waiting_user", "unconfirmed_dispatch",
-          "bundle_ontology_mismatch", *REFUSED_TURN}
+          "bundle_ontology_mismatch", "independence_unprovable", *REFUSED_TURN}
 
 
 # modules a Catalyst route reaches outside the Catalyst folders (the memory routes write through agents.memory)
