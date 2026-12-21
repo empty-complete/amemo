@@ -8,6 +8,7 @@ import pytest
 from amemo import db, profile, records
 from amemo.records import Item
 from check_support import atom, entity, value
+from ontology_support import activate_library
 
 PACKS = Path(__file__).with_name("packs")
 MODEL, PERSON = "model:claude", "person:alice"
@@ -236,6 +237,7 @@ def interface(ready, tmp_path, monkeypatch):
         "definition: {ru: \"Нагрузка без единицы в словаре.\"}}\n", encoding="utf-8")
     monkeypatch.setenv("AMEMO_PACKS", os.pathsep.join([str(PACKS / "quantities"), str(PACKS / "ontology"), str(extra)]))
     db.prepare(ready)
+    activate_library(ready)
     return ready
 
 
