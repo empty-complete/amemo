@@ -8,7 +8,6 @@ import { SpecialistEditor } from "./SpecialistEditor";
 import { StylePicker } from "./StylePicker";
 import { TeamHistory } from "./TeamHistory";
 import type { Change } from "./teamTypes";
-import "../chat/dialogue-i18n/CatalystTexts";
 import "./team-i18n/load";
 import "./catalyst-ui.css";
 

@@ -25,6 +25,8 @@ import {
 } from "./connections";
 import "../write/write.css";
 import "./connections.css";
+// the team builder at the last step shows Catalyst refusals (team_changed, remote_refused) by their texts
+import "../chat/dialogue-i18n/CatalystTexts";
 
 type Step = "connect" | "cloud" | "done";
 type Answer = "accepted" | "skipped";
