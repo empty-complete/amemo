@@ -41,7 +41,7 @@
 }
 /* строки выбора (провайдер, модель, усилие) — широкое поле; строки-переключатели — обычная ширина */
 .kcard > .settings__row:has(.agentsel, select) {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 30rem);
+  grid-template-columns: minmax(min(8rem, 40%), 1fr) minmax(0, 30rem);
 }
 .keeper-set .settings__ctl > .agentsel,
 .keeper-set .settings__ctl > select {

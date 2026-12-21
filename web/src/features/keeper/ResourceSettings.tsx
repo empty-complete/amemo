@@ -97,9 +97,9 @@ export function ResourceSettings({ scope }: { scope: unknown[] }) {
               );
             });
             return (
-              <Row key={role} label={role}>
+              <Row key={role} label={t(`search.writerRole.${role}`, { defaultValue: role })}>
                 <select
-                  aria-label={role}
+                  aria-label={t(`search.writerRole.${role}`, { defaultValue: role })}
                   value={selected}
                   disabled={save.isPending}
                   onChange={(e) => {
