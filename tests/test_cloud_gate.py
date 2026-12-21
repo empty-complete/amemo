@@ -640,6 +640,16 @@ def test_amemo_gate_declares_every_licence_it_ships(tmp_path):
     assert [p.name for p in tool.licence_files(tmp_path)] == ["LICENSE", "NOTICE.md", "PATENTS"]
 
 
+def test_the_contract_states_what_setting_the_address_does():
+    from pathlib import Path
+
+    import yaml
+    root = Path(__file__).resolve().parents[1]
+    spec = yaml.safe_load((root / "docs" / "api" / "http-v1.openapi.yaml").read_text(encoding="utf-8"))
+    summary = spec["paths"]["/cloud-access/address"]["put"]["summary"]
+    assert "stops the public address helper" in summary and "switches cloud access off" in summary
+
+
 def test_cloud_chat_rows_follow_the_real_access():
     def rows():
         return [{"id": "chatgpt", "state": "unavailable", "reason": "needs_cloud", "way": None, "last_seen": None},

@@ -3587,7 +3587,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Set the public address by hand (https://name, port 443, no path) or clear it (null) and check it. A new address ends every granted token (another resource). Errors: bad_address (400). Only the person */
+        /** Set the public address by hand (https://name, port 443, no path) or clear it (null) and check it. Any value stops the public address helper and replaces its address; null also switches cloud access off. A new address ends every granted token (another resource). Errors: bad_address (400). Only the person */
         put: operations["putCloudAccessAddress"];
         post?: never;
         delete?: never;
