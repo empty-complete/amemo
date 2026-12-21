@@ -902,22 +902,68 @@ RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 
 
 # what starts the amemo service: `amemo serve`, `python -m amemo.service` or the app started in the background
-_STARTS_AMEMO = re.compile(r"amemo(\.exe)?\"?(\s+|</string>\s*<string>)serve\b|-m(\s+|</string>\s*<string>)amemo\.service\b|amemo[^\n]*\s--background\b")
+_STARTS_AMEMO = re.compile(r"amemo(\.exe)?\"?\s+serve\b|-m\s+amemo\.service\b|amemo[^\n]*\s--background\b")
+_OFF = ("false", "0", "no")
+
+
+def _desktop_entry(text: str) -> str | None:
+    """The command of an XDG autostart entry, or None when the entry is turned off (Hidden=true or
+    X-GNOME-Autostart-enabled=false: the desktop does not run it)."""
+    fields: dict[str, str] = {}
+    section = ""
+    for line in text.splitlines():
+        line = line.strip()
+        if line.startswith("["):
+            section = line
+        elif section == "[Desktop Entry]" and "=" in line:
+            key, _, value = line.partition("=")
+            fields.setdefault(key.strip(), value.strip())
+    if fields.get("Hidden", "").lower() == "true" or fields.get("X-GNOME-Autostart-enabled", "").lower() in _OFF:
+        return None
+    return fields.get("Exec", "")
+
+
+def _launchd_job(path: Path) -> str | None:
+    """The command of a launchd job (XML or binary plist), or None when launchd does not start it at login: neither
+    RunAtLoad nor KeepAlive is set."""
+    import plistlib
+
+    try:
+        with path.open("rb") as f:
+            job = plistlib.load(f)
+    except (OSError, ValueError, plistlib.InvalidFileException):
+        return None
+    if not isinstance(job, dict) or not (job.get("RunAtLoad") is True or job.get("KeepAlive") not in (None, False, {})):
+        return None
+    args = job.get("ProgramArguments")
+    words = [str(a) for a in args] if isinstance(args, list) else []
+    return " ".join([str(job.get("Program") or ""), *words]).strip()
 
 
 def _starts_amemo(path: Path) -> bool:
-    try:
-        return bool(_STARTS_AMEMO.search(path.read_text(encoding="utf-8", errors="ignore")))
-    except OSError:
-        return False
+    if path.suffix == ".plist":
+        command = _launchd_job(path)
+    else:
+        try:
+            text = path.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            return False
+        command = _desktop_entry(text) if path.suffix == ".desktop" else text
+    return bool(command and _STARTS_AMEMO.search(command))
 
 
-def _autostart_files(home: Path) -> list[Path]:
+def _config_home(home: Path, env: Mapping[str, str]) -> Path:
+    """The user's config folder: XDG_CONFIG_HOME when it is an absolute path, else ~/.config."""
+    base = env.get("XDG_CONFIG_HOME") or ""
+    return Path(base) if os.path.isabs(base) else home / ".config"
+
+
+def _autostart_files(home: Path, config: Path) -> list[Path]:
     """Where the system keeps what starts at login: XDG autostart and enabled systemd units (Linux), launchd agents
     and daemons (macOS)."""
     found: list[Path] = []
-    for folder, pattern in ((home / ".config" / "autostart", "*.desktop"),
-                            (home / ".config" / "systemd" / "user", "*.wants/*"),
+    for folder, pattern in ((config / "autostart", "*.desktop"),
+                            (config / "systemd" / "user", "*.wants/*"),
                             (Path("/etc/systemd/system"), "*.wants/*"),
                             (home / "Library" / "LaunchAgents", "*.plist"),
                             (Path("/Library/LaunchAgents"), "*.plist"),
@@ -933,15 +979,18 @@ def _in_container() -> bool:
     return Path("/.dockerenv").exists() or Path("/run/.containerenv").exists()
 
 
-def autostart(home: Path | None = None) -> bool | None:
+def autostart(home: Path | None = None, env: Mapping[str, str] | None = None) -> bool | None:
     """Запускается ли amemo вместе с системой. Windows — значение в HKCU/…/Run с amemo (его ставит приложение для
-    Windows, tauri-plugin-autostart). Linux и macOS — запись автозапуска (XDG autostart, включённый юнит systemd,
-    агент launchd), которая запускает службу amemo. В контейнере — None: решает хост, экран молчит. Программы,
+    Windows, tauri-plugin-autostart). Linux и macOS — включённая запись автозапуска (XDG autostart без Hidden и
+    X-GNOME-Autostart-enabled=false, включённый юнит systemd, агент launchd с RunAtLoad или KeepAlive), которая
+    запускает службу amemo; папка настроек — XDG_CONFIG_HOME. В контейнере — None: решает хост, экран молчит. Программы,
     подключённые адресом, видят amemo только пока он запущен, а свободный порт может занять другая программа."""
     if os.name != "nt":
         if _in_container():
             return None
-        return any(_starts_amemo(p) for p in _autostart_files(home or Path.home()))
+        home = home or Path.home()
+        config = _config_home(home, os.environ if env is None else env)
+        return any(_starts_amemo(p) for p in _autostart_files(home, config))
     import winreg
 
     try:

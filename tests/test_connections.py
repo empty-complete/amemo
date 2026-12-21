@@ -382,7 +382,8 @@ def test_autostart_outside_windows_is_read_from_the_login_entries_and_listed(env
     monkeypatch.setattr(connections.os, "name", "posix")
     monkeypatch.setattr(connections, "_in_container", lambda: False)
     monkeypatch.setattr(connections, "_autostart_files",
-                        lambda home: sorted((home / ".config" / "autostart").glob("*.desktop")))
+                        lambda home, config: sorted((config / "autostart").glob("*.desktop")))
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
     home = tmp_path / "home"
     assert connections.autostart(home) is False               # Linux or macOS without an entry: say so
     folder = home / ".config" / "autostart"
@@ -398,16 +399,41 @@ def test_autostart_outside_windows_is_read_from_the_login_entries_and_listed(env
 
 
 def test_a_launchd_agent_and_an_enabled_systemd_unit_count_as_autostart(monkeypatch, tmp_path):
+    import plistlib
     monkeypatch.setattr(connections.os, "name", "posix")
     monkeypatch.setattr(connections, "_in_container", lambda: False)
     agents = tmp_path / "Library" / "LaunchAgents"
     agents.mkdir(parents=True)
-    (agents / "amemo.plist").write_text("<array><string>/usr/local/bin/amemo</string>\n<string>serve</string></array>")
+    job = {"Label": "app.amemo", "ProgramArguments": ["/usr/local/bin/amemo", "serve"], "RunAtLoad": True}
+    (agents / "amemo.plist").write_bytes(plistlib.dumps(job, fmt=plistlib.FMT_BINARY))   # binary plists too
+    assert connections._starts_amemo(agents / "amemo.plist")
+    (agents / "amemo.plist").write_bytes(plistlib.dumps({**job, "RunAtLoad": False}))
+    assert not connections._starts_amemo(agents / "amemo.plist")              # launchd does not start it at login
+    (agents / "amemo.plist").write_bytes(plistlib.dumps({**job, "RunAtLoad": False, "KeepAlive": True}))
     assert connections._starts_amemo(agents / "amemo.plist")
     wants = tmp_path / ".config" / "systemd" / "user" / "default.target.wants"
     wants.mkdir(parents=True)
     (wants / "amemo.service").write_text("[Service]\nExecStart=/usr/bin/python3 -m amemo.service\n")
-    assert {p.name for p in connections._autostart_files(tmp_path)} >= {"amemo.plist", "amemo.service"}
+    found = connections._autostart_files(tmp_path, tmp_path / ".config")
+    assert {p.name for p in found} >= {"amemo.plist", "amemo.service"}
+    assert connections._starts_amemo(wants / "amemo.service")
+
+
+def test_a_disabled_desktop_entry_is_not_autostart_and_xdg_config_home_is_read(monkeypatch, tmp_path):
+    monkeypatch.setattr(connections.os, "name", "posix")
+    monkeypatch.setattr(connections, "_in_container", lambda: False)
+    home, config = tmp_path / "home", tmp_path / "xdg"
+    folder = config / "autostart"
+    folder.mkdir(parents=True)
+    entry = "[Desktop Entry]\nExec=/usr/bin/amemo serve\n"
+    (folder / "amemo.desktop").write_text(entry)
+    env = {"XDG_CONFIG_HOME": str(config)}
+    assert connections.autostart(home, env) is True                     # found under XDG_CONFIG_HOME
+    assert connections.autostart(home, {}) is False                      # not under ~/.config
+    (folder / "amemo.desktop").write_text(entry + "Hidden=true\n")
+    assert connections.autostart(home, env) is False
+    (folder / "amemo.desktop").write_text(entry + "X-GNOME-Autostart-enabled=false\n")
+    assert connections.autostart(home, env) is False
 
 
 def test_a_kimi_command_alone_is_not_kimi_code(env, tmp_path):
