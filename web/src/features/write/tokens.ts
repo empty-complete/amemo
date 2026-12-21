@@ -113,6 +113,31 @@ export function hashtagsOf(text: string): string[] {
   return out;
 }
 
+const FENCE = /^[ \t]{0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^[ \t]{0,3}\1[ \t]*$|(?![\s\S]))/gm;
+const INLINE_CODE = /(`+)(?!`)[\s\S]+?(?<!`)\1/g;
+const WIKI = /!?\[\[[^[\]\n]+?\]\]/g;
+const MD_LINK = /\[[^\]\n]*\]\([^)\n]*\)/g;
+const URL_RE = /\b[a-z][a-z0-9+.-]*:\/\/\S+/gi;
+const BODY_TAG = /(?<=^|\s)#(?=[\p{N}_/-]*\p{L})([\p{L}\p{N}_/-]+)/gu;
+const HEX_COLOUR = /^(?:[0-9a-f]{3}|[0-9a-f]{6}|(?=[a-f]*\d)(?:[0-9a-f]{4}|[0-9a-f]{8}))$/i;
+/** The same text with each match replaced by spaces, line breaks kept: nothing after it moves. */
+const blank = (text: string, re: RegExp) => text.replace(re, (m) => m.replace(/[^\n]/g, " "));
+
+/** The #tags of a Markdown body, as the Obsidian import reads them (amemo/migrate/obsidian.py, inline_tags): code
+ * fences, inline code, links and addresses are left out, a hex colour (#fff, #1a2b3c) is not a tag and a nested tag
+ * (#project/alpha) is one tag. Once each regardless of case, the first spelling wins. */
+export function bodyTags(markdown: string): string[] {
+  let text = blank(blank(markdown.normalize("NFC"), FENCE), INLINE_CODE);
+  for (const re of [WIKI, MD_LINK, URL_RE]) text = blank(text, re);
+  const out: string[] = [];
+  for (const m of text.matchAll(BODY_TAG)) {
+    const tag = (m[1] ?? "").replace(/^\/+|\/+$/g, "");
+    if (!tag || HEX_COLOUR.test(tag) || out.some((x) => x.toLowerCase() === tag.toLowerCase())) continue;
+    out.push(tag);
+  }
+  return out;
+}
+
 /** The token being typed before the caret, unless any of it is private. */
 export function typingAt(text: string, caret: number): Typing | null {
   const head = text.slice(0, caret);

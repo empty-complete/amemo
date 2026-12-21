@@ -241,3 +241,67 @@ test("смена вида подставляет форму шаблона; св
   await user.click(within(kindRow()).getByRole("button", { name: "Исходник" }));
   expect(await screen.findByRole("textbox", { name: "Срочность" })).toHaveValue("высокая");
 });
+
+const CODE_BODY = [
+  "Старый текст #старый.",
+  "```c",
+  "#include <x>",
+  "#define N 1",
+  "```",
+  "```css",
+  "#app { color: #1a2b3c; background: #fff }",
+  "```",
+  "Акцент темы — #7c5cff, вложенный #project/alpha, `#inline` и https://x.io/a#frag",
+].join("\n");
+
+async function codeEditor(sent: { proposals: { payload: { tags?: string[] } }[] }[]) {
+  server.use(
+    http.post("/api/v1/submit", async ({ request }) => {
+      sent.push((await request.clone().json()) as (typeof sent)[number]);
+    }),
+  );
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  await renderWithApp(
+    <RecordEditor
+      initial={{ ...emptyDraft("note"), label: "Заметка", body: CODE_BODY, values: { tags: ["старый"] } }}
+      draftKey="code-body"
+      onQueued={vi.fn()}
+      onCancel={vi.fn()}
+    />,
+  );
+  return user;
+}
+
+test("saving a record with code, colours and nested tags in the body adds no tags", async () => {
+  const sent: { proposals: { payload: { tags?: string[] } }[] }[] = [];
+  const user = await codeEditor(sent);
+  await screen.findByRole("textbox", { name: "Текст записи" });
+  await user.click(screen.getByRole("button", { name: "Записать" }));
+  await act(() => vi.advanceTimersByTimeAsync(UNDO_MS + 50));
+  await waitFor(() => expect(sent).toHaveLength(1));
+  expect(sent[0]?.proposals[0]?.payload.tags).toEqual(["старый"]);
+});
+
+test("only #tags new to the body join, outside code, links and colours; a removed tag stays removed", async () => {
+  const sent: { proposals: { payload: { tags?: string[] } }[] }[] = [];
+  const user = await codeEditor(sent);
+  const textbox = await screen.findByRole("textbox", { name: "Текст записи" });
+  const view = EditorView.findFromDOM(textbox);
+  if (!view) throw new Error("Missing CodeMirror editor");
+  await user.click(screen.getByRole("button", { name: "Убрать старый" }));
+  const end = view.state.doc.length;
+  act(() =>
+    view.dispatch({
+      changes: {
+        from: end,
+        insert: "\n```\n#ifdef X\n```\nцвет #a1b2c3, `#code`, [ссылка](https://a.io/#b), #новый и #area/sub",
+      },
+      userEvent: "input.type",
+    }),
+  );
+  await user.click(screen.getByRole("button", { name: "Записать" }));
+  await act(() => vi.advanceTimersByTimeAsync(UNDO_MS + 50));
+  await waitFor(() => expect(sent).toHaveLength(1));
+  expect(sent[0]?.proposals[0]?.payload.tags).toEqual(["новый", "area/sub"]);
+});

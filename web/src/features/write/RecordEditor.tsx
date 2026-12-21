@@ -32,7 +32,7 @@ import { SameNameHint } from "./SameNameHint";
 import { SourcePicker } from "./SourcePicker";
 import { SourcesEditor } from "./SourcesEditor";
 import { poolSpelling } from "./tagPool";
-import { hashtagsOf } from "./tokens";
+import { bodyTags } from "./tokens";
 import { useSubmit } from "./useSubmit";
 import "./write.css";
 
@@ -212,6 +212,9 @@ export function RecordEditor(p: RecordEditorProps) {
   // of the previous render in the same keystroke, after the field has put its value into the draft
   const latest = useRef(d);
   latest.current = d;
+  // #tags the body had when the editor opened: only tags written during this edit join the field at save, so a
+  // record saved untouched stays as it was and a tag removed from the field does not come back from old text
+  const [openedTags] = useState(() => new Set(bodyTags(p.initial.body).map((x) => x.toLowerCase())));
   const [labels, setLabels] = useState<Record<string, string>>(p.labels ?? {});
   const [source, setSource] = useState(false);
   const [sourceText, setSourceText] = useState("");
@@ -352,14 +355,15 @@ export function RecordEditor(p: RecordEditorProps) {
     let draft: Draft | null = source ? fromSource() : latest.current;
     if (!draft || saving.current) return;
     saving.current = true;
-    // #tags written in the body join the tags, each in the spelling the pool has, as in the capture field; text typed
+    // #tags newly written in the body join the tags, each in the spelling the pool has, as in the capture field; text typed
     // while the pool answers is not lost: the lookups run again on the newer draft (answers are cached by then)
     let known: Record<string, string> = labels;
     let tags: string[] | undefined;
     try {
       for (let round = 0; round < 5; round++) {
         const now: Draft = draft;
-        const typedTags = [...((now.values.tags as string[] | undefined) ?? []), ...hashtagsOf(now.body)];
+        const added = bodyTags(now.body).filter((x) => !openedTags.has(x.toLowerCase()));
+        const typedTags = [...((now.values.tags as string[] | undefined) ?? []), ...added];
         [known, tags] = await Promise.all([
           resolveWiki(now.body, labels),
           typedTags.length ? poolSpelling(qc, typedTags) : undefined,
