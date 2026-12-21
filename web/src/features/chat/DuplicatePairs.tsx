@@ -72,7 +72,7 @@ function PairCard({ pair }: { pair: Pair }) {
           <span>{outcome}</span>
         </p>
       ) : (
-        <span className="clearpairs__acts chatdup__acts" role="group" aria-label={names}>
+        <fieldset className="clearpairs__acts chatdup__acts" aria-label={names}>
           <Button size="sm" className="pillbtn" isDisabled={busy} onPress={() => setMerging(true)}>
             <Icon name="merge" />
             {t("dup.merge")}
@@ -86,7 +86,7 @@ function PairCard({ pair }: { pair: Pair }) {
               {t("dup.clear_open")}
             </Link>
           )}
-        </span>
+        </fieldset>
       )}
       {error && (
         <p className="fielderr" role="alert">

@@ -86,7 +86,9 @@ test("a decided pair shows its outcome from the server, with no actions, and a m
 test("a card names its pair for its actions and tells the two records apart by their creation time", async () => {
   await renderWithApp(
     <DuplicatePairs
-      pairs={[{ a: side(A), b: side(B), rule: "same_name", item: ITEM, clear: false, state: "open", claim: null }]}
+      pairs={[
+        { a: side(A), b: side(B), rule: "same_name", item: ITEM, clear: false, state: "open", claim: null },
+      ]}
     />,
   );
   const group = await screen.findByRole("group", { name: "Пальчиковский В.В. · Пальчиковский В.В." });

@@ -153,6 +153,9 @@
 .chatdup__acts {
   flex-wrap: wrap;
   min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
 }
 .chatdup__acts .navlink {
   white-space: normal;
