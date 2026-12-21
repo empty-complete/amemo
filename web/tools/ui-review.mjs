@@ -3118,7 +3118,8 @@ const scenes = {
     const panel = await catalystChat(page);
     await page.route(
       (url) => url.pathname.endsWith("/api/v1/catalyst/research/offers"),
-      (route) => route.fulfill(problemJson(409, "connection_required")),
+      // тема без слов, адреса и источников: настоящий предпросмотр отвечает clarify_scope
+      (route) => route.fulfill(problemJson(400, "clarify_scope")),
     );
     await panel.getByRole("textbox").last().fill("/research обогрев датчика осадков зимой");
     const offer = panel.getByRole("region", { name: t("research.title") });
@@ -3127,12 +3128,12 @@ const scenes = {
     await offer.getByRole("button", { name: t("research.develop") }).click();
     await offer.getByRole("button", { name: t("research.preview") }).waitFor();
     await shot(page, "71-catalyst-research-form", { offer: await box(offer) });
-    // 72. отказ: подключения нет — текст говорит, что подключить, на языке интерфейса
+    // 72. отказ предпросмотра — текст говорит, что уточнить, на языке интерфейса
     await offer.getByRole("button", { name: t("research.preview") }).click();
     const alert = offer.getByRole("alert");
     await alert.waitFor();
     const text = await alert.innerText();
-    if (!text.includes(t("dialogue.codes.connection_required")))
+    if (!text.includes(t("dialogue.codes.clarify_scope")))
       throw new Error(`отказ без русского текста: ${text}`);
     await shot(page, "72-catalyst-refusal", { alert: await box(alert) });
   },
