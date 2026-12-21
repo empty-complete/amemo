@@ -23,7 +23,7 @@ async def endpoint(request):
                 policy = resources.settings(conn, owner)
             else:
                 policy = resources.configure(conn, owner, registry, body)
-            return {**policy, "choices": resources.choices(registry)}
+            return {**policy, "choices": resources.choices(registry, conn)}
         if job is None:
             if body is None:
                 # Interrupted submissions can have no model-switch proposal. They
@@ -35,7 +35,7 @@ async def endpoint(request):
                     try:
                         item = jobs.inspect(conn, registry, owner, id_)
                     except jobs.Refused as exc:
-                        if exc.status not in (403, 404):
+                        if exc.status not in (403, 404, 409):
                             raise
                         continue
                     if item["state"] == "waiting_user":

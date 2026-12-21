@@ -32,6 +32,11 @@
       "open_review": "Open review"
     }
   },
+  "dialogue": {
+    "ask": "Ask Catalyst",
+    "select": "Select node",
+    "badge": "New results and decisions: {{count}}"
+  },
   "chat": {
     "title": "Catalyst",
     "offline": "The service is offline",

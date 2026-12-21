@@ -14,7 +14,7 @@ from psycopg.types.json import Jsonb
 from ..agents import accounts
 from ..ids import uuid7
 from ..maintenance import attest
-from . import adapters, resources
+from . import adapters, orchestrator, resources
 from .dispatch import Envelope, Outcome, Refused, permitted
 
 MAX_STEPS, MAX_EDGES, MAX_ATTEMPTS = 64, 128, 3
@@ -55,7 +55,7 @@ def build(registry, intent, snap, policy):
     for step in registry.intents[intent](snap):
         if len(result) >= resources.MODES[policy["mode"]][1] or step.key in result or step.kind not in registry.steps:
             raise Refused("invalid_plan")
-        definition = registry.steps[step.kind]
+        definition = orchestrator.definition(registry, step.kind, snap)
         if (not definition.tools <= set(snap["tools"]) or not set(step.independent_of) <= set(step.after)):
             raise Refused("scope_unavailable", 403)
         result[key(step.key)] = {**asdict(step), "revision": definition.revision,
@@ -235,7 +235,7 @@ def _pick(conn, row, name, definition, policy):
         options = options[:1]
     for i, candidate in enumerate(options):
         state = resources.available(conn, row["owner"], row["id"], policy, row["limits"], candidate,
-                                   background=row["intent"] != "chat")
+                                   background=row["intent"] not in ("chat", "compare", "open"))
         if state == "busy":
             return None, "busy", None
         if state == "ready":
@@ -289,7 +289,7 @@ def claim(conn, registry, owner, job, live):
                 if not running:
                     change(conn, job, "partial" if complete else "failed")
                 return None
-            definition = registry.steps[spec["kind"]]
+            definition = orchestrator.definition(registry, spec["kind"], snap)
             if cached:
                 candidate = next((c for c in resources.ordered(definition, policy)
                                   if asdict(c) == cached["connection"]), None)

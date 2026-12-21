@@ -1,0 +1,213 @@
+import "./dialogue-i18n/load";
+import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { type Ref, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useTranslation } from "react-i18next";
+import { api, data } from "../../api/client";
+import { errorText } from "../../api/errors";
+import type { components } from "../../api/schema";
+import { langOf } from "../../ui/lang";
+import { Composer, type ComposerHandle } from "./Composer";
+import { ContextChips } from "./ContextChips";
+import {
+  attachLaunch,
+  contextPayload,
+  draft,
+  draftKey,
+  type Entry,
+  freezeContext,
+  mergePinned,
+  pendingLaunch,
+  subscribe,
+  updateDraft,
+  visible,
+  writeDraft,
+} from "./context";
+import { findMentions, mentionAt } from "./mentions";
+
+export function DialogueComposer({
+  owner,
+  thread,
+  onThread,
+  onLegacy,
+  legacyReady,
+  composerRef,
+  threadsKey,
+  contextOnly = false,
+}: {
+  owner: string;
+  thread: string | null;
+  onThread: (id: string) => void;
+  onLegacy?: (text: string) => void;
+  legacyReady: boolean;
+  contextOnly?: boolean;
+  composerRef?: Ref<ComposerHandle>;
+  threadsKey: unknown[];
+}) {
+  const { t, i18n } = useTranslation();
+  const key = draftKey(owner, thread);
+  const state = useSyncExternalStore(subscribe, () => draft(key));
+  const live = useSyncExternalStore(subscribe, () => visible(owner));
+  const pending = useSyncExternalStore(subscribe, () => pendingLaunch(owner));
+  useEffect(() => {
+    if (pending) attachLaunch(owner, key);
+  }, [owner, key, pending]);
+  const entries = state.entries ?? live;
+  const qc = useQueryClient();
+  const [caret, setCaret] = useState(0);
+  const token = mentionAt(state.text.slice(0, caret));
+  const filterId = (type: string) =>
+    entries.flatMap((e) => (e.kind === "mention" && e.type === type ? [e.id] : [])).at(-1);
+  const crystalFilter = filterId("crystal"),
+    tagFilter = filterId("tag");
+  const suggestions = useInfiniteQuery({
+    queryKey: ["dialogue-mentions", owner, token?.kind, token?.q, crystalFilter, tagFilter],
+    enabled: !!token,
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) =>
+      findMentions(token?.kind ?? "", token?.q ?? "", pageParam, crystalFilter, tagFilter),
+    getNextPageParam: (last) => last.next ?? undefined,
+    retry: false,
+  });
+  const pick = useMutation({
+    mutationFn: async (item: { id: string; label: string }) => {
+      if (!token) return;
+      const patch: Entry[] = [{ kind: "mention", type: token.kind, ...item }];
+      if (token.kind === "atom" || token.kind === "object") {
+        const preview = data(
+          await api.POST("/catalyst/dialogue/context", {
+            body: { atoms: [item.id], language: langOf(i18n.language) },
+          }),
+        );
+        patch.push(...preview.sources.map((source) => ({ kind: "source" as const, source })));
+      }
+      const prefix =
+        state.text.slice(0, token.start) + token.prefix + item.label + (token.prefix === "[[" ? "]] " : " ");
+      if (draft(key).text !== state.text) return;
+      updateDraft(key, {
+        text: prefix + state.text.slice(caret),
+        scoped: true,
+        entries: [...freezeContext(entries), ...patch],
+      });
+      setCaret(0);
+    },
+  });
+  const request = useRef<{ fp: string; id: string } | null>(null);
+  const [preview, setPreview] = useState<unknown>(null);
+  const send = useMutation({
+    mutationFn: async () => {
+      const text = state.text.trim();
+      if (/^\/ontology(?:\s|$)/.test(text)) {
+        const crystals = entries.filter((e) => e.kind === "mention" && e.type === "crystal");
+        const crystal = crystals[0];
+        if (
+          crystals.length !== 1 ||
+          crystal?.kind !== "mention" ||
+          entries.some((e) => e.kind !== "mention" || e.type !== "crystal")
+        )
+          throw Error(t("dialogue.crystal_only"));
+        const raw = text
+          .slice("/ontology".length)
+          .replace("&" + crystal.label, "")
+          .trim();
+        const request: Record<string, unknown> = ["core", "research", "project"].includes(raw)
+          ? { builtin: raw }
+          : JSON.parse(raw);
+        setPreview(
+          data(
+            await api.POST("/catalyst/dialogue/preview", {
+              body: { command: "ontology", crystal: crystal.id, request },
+            }),
+          ).preview,
+        );
+        return;
+      }
+      const context = contextPayload(text, entries);
+      const command = /^\/([a-z][a-z0-9_]*)(?:\s|$)/.exec(text)?.[1];
+      const role = entries.find(
+        (e) =>
+          e.kind === "mention" &&
+          e.type === "role" &&
+          !["catalyst", "dialectician", "reviewer"].includes(e.id),
+      );
+      const intent = command ?? (role?.kind === "mention" ? role.id : "compare");
+      const fp = JSON.stringify([thread, intent, context]);
+      if (request.current?.fp !== fp) request.current = { fp, id: crypto.randomUUID() };
+      const result = data(
+        await api.POST("/catalyst/dialogue", {
+          body: { intent, thread, context, client_key: request.current.id },
+        }),
+      );
+      const remaining = entries.filter((e) => e.pinned);
+      if (draft(key).text === state.text)
+        updateDraft(key, {
+          text: "",
+          scoped: !!remaining.length,
+          entries: remaining.length ? remaining : null,
+        });
+      if (!thread) {
+        updateDraft(draftKey(owner, result.thread), {
+          text: "",
+          scoped: !!remaining.length,
+          entries: remaining.length ? remaining : null,
+        });
+        onThread(result.thread);
+      }
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: threadsKey }),
+        qc.invalidateQueries({ queryKey: ["dialogue-history", owner, result.thread] }),
+      ]);
+    },
+  });
+  const scoped = state.scoped || entries.length > 0 || /^\/[a-z][a-z0-9_]*(?:\s|$)/.test(state.text);
+  const err = send.error ?? pick.error;
+  if (contextOnly && !state.scoped && !entries.length && !state.text && !pending && !preview)
+    return (
+      <button type="button" className="chat-textbtn" onClick={() => updateDraft(key, { scoped: true })}>
+        {t("dialogue.start")}
+      </button>
+    );
+  return (
+    <>
+      <ContextChips
+        visible={state.scoped || !!entries.length}
+        entries={entries}
+        change={(next) => updateDraft(key, { scoped: true, entries: next })}
+        refresh={() => updateDraft(key, { scoped: true, entries: mergePinned(entries, live) })}
+      />
+      {token && (
+        <div className="chat-chips">
+          {suggestions.data?.pages
+            .flatMap((p) => p.items)
+            .map((item) => (
+              <button type="button" className="chat-chip" key={item.id} onClick={() => pick.mutate(item)}>
+                {item.label} · {item.id}
+              </button>
+            ))}
+          {suggestions.hasNextPage && (
+            <button type="button" onClick={() => void suggestions.fetchNextPage()}>
+              {t("dialogue.more")}
+            </button>
+          )}
+        </div>
+      )}
+      {err && <p role="alert">{errorText(err, t("chat.offline"))}</p>}
+      {preview != null && <pre>{JSON.stringify(preview, null, 2)}</pre>}
+      <Composer
+        ref={composerRef}
+        value={state.text}
+        onChange={(value) => writeDraft(owner, key, value)}
+        onCaret={setCaret}
+        onSend={() => {
+          if (scoped) send.mutate();
+          else if (onLegacy) {
+            onLegacy(state.text);
+            updateDraft(key, { text: "", entries: null });
+          }
+        }}
+        canSend={scoped ? entries.length > 0 && !send.isPending && !pick.isPending : legacyReady}
+      />
+    </>
+  );
+}
+
+export type DialogueJob = components["schemas"]["CatalystJob"];

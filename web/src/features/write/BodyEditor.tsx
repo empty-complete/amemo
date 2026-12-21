@@ -101,6 +101,7 @@ const BodyEditor = forwardRef<
     label: string;
     placeholder: string;
     suggest: Suggest;
+    onSelection?: (text: string, from: number, to: number) => void;
     onSubmit?: () => void;
     /** Правая кнопка на выделении — меню оформления в точке щелчка; без выделения — меню браузера. */
     onMenu?: (at: { x: number; y: number }) => void;
@@ -185,6 +186,10 @@ const BodyEditor = forwardRef<
           }),
           EditorView.contentAttributes.of({ "aria-label": p.label, "aria-multiline": "true" }),
           EditorView.updateListener.of((u) => {
+            if ((u.selectionSet || u.docChanged) && live.current.onSelection) {
+              const { from, to } = u.state.selection.main;
+              live.current.onSelection(u.state.doc.toString(), from, to);
+            }
             if (u.docChanged) live.current.onChange(u.state.doc.toString());
           }),
         ],

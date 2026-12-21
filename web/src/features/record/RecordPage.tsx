@@ -9,10 +9,18 @@ import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { creditName, formatDate } from "../../ui/format";
 import { Icon } from "../../ui/icons";
-import { pickText } from "../../ui/lang";
+import { pickText, slotOf } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
 import { StatusText } from "../../ui/StatusText";
 import { useCopy } from "../../ui/useCopy";
+import {
+  type Entry,
+  launchContext,
+  ownerKey,
+  type Source,
+  selectionRange,
+  showContext,
+} from "../chat/context";
 import { useCrystal } from "../crystals/choice";
 import { MoveCrystalDialog } from "../crystals/MoveCrystalDialog";
 import { kindLabel, recordPath } from "../records/RecordList";
@@ -219,6 +227,48 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   const pending = view.open_items.find((i) => i.state === "queued" || i.state === "claimed");
   const summary = distinctSummary(pickText(p.label, lang), pickText(p.summary_plain ?? p.description, lang));
   const body = pickText(p.body, lang);
+  const scopeKey = ownerKey(session.data?.base, session.data?.agent);
+  const field: Source["field"] = body ? "body" : pickText(p.summary_plain, lang) ? "summary_plain" : "label";
+  const slot = slotOf(p[field], lang);
+  const text = pickText(p[field], lang);
+  const [picked, setPicked] = useState<{ key: string; entry: Entry } | null>(null);
+  const contextKey = JSON.stringify([view.ref, view.revision, editing, text, slot, scopeKey]);
+  const noteSource = useMemo(
+    () =>
+      slot && view.crystal
+        ? {
+            atom: uuid,
+            crystal: view.crystal.id,
+            number: view.revision,
+            revision: view.revision_id,
+            field,
+            language: slot,
+          }
+        : null,
+    [uuid, view.crystal, view.revision, view.revision_id, field, slot],
+  );
+  const pick = useCallback(
+    (range: ReturnType<typeof selectionRange>, unsaved: string) => {
+      const entry: Entry | null = unsaved
+        ? { kind: "draft", quote: unsaved }
+        : range && noteSource
+          ? { kind: "source", source: { ...noteSource, ...range } }
+          : null;
+      setPicked(entry ? { key: contextKey, entry } : null);
+    },
+    [contextKey, noteSource],
+  );
+  const noteEntries = useMemo<Entry[]>(() => {
+    if (!session.data?.owner || !noteSource) return [];
+    if (picked?.key === contextKey) return [picked.entry];
+    const quote = Array.from(text).slice(0, 320).join("");
+    return !quote
+      ? []
+      : queued
+        ? [{ kind: "draft", quote }]
+        : [{ kind: "source", source: { ...noteSource, start: 0, end: Array.from(quote).length, quote } }];
+  }, [session.data?.owner, noteSource, picked, contextKey, text, queued]);
+  useEffect(() => showContext(scopeKey, noteEntries), [scopeKey, noteEntries]);
 
   return (
     <div className="recpage">
@@ -377,6 +427,10 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                   }
                 }
                 labels={Object.fromEntries((view.about ?? []).map((a) => [a.ref, a.label]))}
+                onBodySelection={(value, from, to) => {
+                  const range = selectionRange(value, from, to);
+                  pick(range, range && (queued || value !== body) ? range.quote : "");
+                }}
                 recordId={view.ref}
                 base={view.payload as never}
                 draftKey={editKey}
@@ -428,14 +482,35 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                 {main && kind === "parameter" && <p className="bigvalue">{valueLine(main, lang)}</p>}
                 <RecordContent content={p.content as Content | undefined} />
                 {body ? (
-                  <Body text={body} target={target} />
+                  <Body
+                    text={body}
+                    target={target}
+                    onSelection={(range, ambiguous) =>
+                      pick(range, ambiguous || (queued ? (range?.quote ?? "") : ""))
+                    }
+                  />
                 ) : (
                   !summary && <p className="muted">{t("record.no_body")}</p>
                 )}
                 <PropertyView recordRef={view.ref} />
                 <div className="widgets">
                   <SourcesWidget sources={view.sources} active={active} onActive={setActive} />
-                  <AttachmentsWidget files={view.attachments ?? []} />
+                  <AttachmentsWidget
+                    files={view.attachments ?? []}
+                    onAttach={
+                      session.data?.owner
+                        ? (file) =>
+                            launchContext(scopeKey, [
+                              ...noteEntries,
+                              {
+                                kind: "document",
+                                object: file.object.replace(/^obj:/, ""),
+                                version: file.object_version,
+                              },
+                            ])
+                        : undefined
+                    }
+                  />
                   <LinksWidget recordRef={view.ref} />
                   <MentionsWidget recordRef={view.ref} />
                   <KindWidget recordRef={view.ref} />
@@ -505,9 +580,20 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
 }
 
 /** Экран записи как заметки (разд. 5.4): путь, свойства, тело, источники, связи; справа — источник с цитатой. */
-export function RecordPage({ recordRef, view = "human" }: { recordRef: string; view?: RecordMode }) {
-  const { t } = useTranslation();
-  const rec = useQuery(q.record(recordRef));
+export function RecordPage({
+  recordRef,
+  view = "human",
+  revision,
+}: {
+  recordRef: string;
+  view?: RecordMode;
+  revision?: number;
+}) {
+  const { t, i18n } = useTranslation();
+  const lang = i18n.language;
+  const current = useQuery({ ...q.record(recordRef), enabled: !revision });
+  const past = useQuery({ ...q.recordAt(recordRef, revision ?? 1), enabled: !!revision, staleTime: 0 });
+  const rec = revision ? past : current;
   if (rec.isPending) return <RegionState state="loading" />;
   if (rec.isError) {
     return (
@@ -516,6 +602,16 @@ export function RecordPage({ recordRef, view = "human" }: { recordRef: string; v
         message={errorText(rec.error, t("region.offline"))}
         retry={() => rec.refetch()}
       />
+    );
+  }
+  if (revision) {
+    const p = rec.data.payload as Payload;
+    return (
+      <article className="note">
+        <h1>{pickText(p.label, lang)}</h1>
+        <p>{t("record.foot", { revision })}</p>
+        <pre>{pickText(p.body, lang) || pickText(p.summary_plain, lang)}</pre>
+      </article>
     );
   }
   return <Note key={rec.data.ref} view={rec.data} mode={view} />;

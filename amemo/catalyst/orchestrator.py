@@ -1,0 +1,192 @@
+"""Exact source selection and trusted dialogue intents shared by the chat and map."""
+import hashlib
+import json
+from dataclasses import asdict, replace
+from importlib.resources import files
+from uuid import UUID
+
+from .. import private, recipes, verbatim, visibility
+from . import evidence, tariffs
+from .dispatch import Connection, Outcome, Refused, Step, StepType
+
+FIELDS = {"body", "label", "summary_plain"}
+
+
+def atom_ids(values):
+    if not isinstance(values, list) or not 1 <= len(values) <= 64:
+        raise Refused("invalid_selection")
+    try:
+        return list(dict.fromkeys(str(UUID(v)) for v in values))
+    except (ValueError, TypeError, AttributeError):
+        raise Refused("invalid_selection") from None
+
+
+def projection(conn, atoms, language):
+    if visibility.current() is None or language not in ("en", "ru"):
+        raise Refused("invalid_scope", 403)
+    ids = atom_ids(atoms)
+    rows = conn.execute("SELECT a.id,a.crystal,r.id,r.n,r.payload,r.recorded_at FROM atom a "
+                        "JOIN atom_current r ON r.atom_id=a.id WHERE a.id=ANY(%s::uuid[]) AND "
+                        + visibility.sql("a"), (ids,)).fetchall()
+    if len(rows) != len(ids):
+        raise Refused("source_unavailable", 403)
+    exact = verbatim.load(conn, "atom", [r for _, _, r, _, _, _ in rows])
+    return {str(a): (str(c), str(r), n, verbatim.apply(payload, exact.get(r)), at.isoformat())
+            for a, c, r, n, payload, at in rows}
+
+
+def excerpt(atom, row, field, language, start, end):
+    crystal, revision, number, payload, _ = row
+    if not isinstance(field, str) or field not in FIELDS or language not in ("en", "ru"):
+        raise Refused("invalid_selection")
+    text = (payload.get(field) or {}).get(language)
+    if (not isinstance(text, str) or private.marked(text) or not (type(start) is type(end) is int)
+            or not 0 <= start < end <= len(text) or end - start > 4000):
+        raise Refused("selection_changed", 409)
+    return dict(atom=atom, crystal=crystal, revision=revision, number=number, field=field,
+                language=language, start=start, end=end, quote=text[start:end])
+
+
+def preview(conn, ids, language):
+    rows = projection(conn, ids, language)
+    sources = []
+    for atom in ids:
+        row = rows[atom]
+        for field in ("body", "summary_plain", "label"):
+            slots = row[3].get(field) or {}
+            lang = next((k for k in (language, "en", "ru") if isinstance(slots, dict) and slots.get(k)), None)
+            if lang:
+                sources.append(excerpt(atom, row, field, lang, 0, min(len(slots[lang]), 320)))
+                break
+        else:
+            raise Refused("source_unavailable", 403)
+    if visibility.clean(conn, {"sources": sources}) != {"sources": sources}:
+        raise Refused("source_unavailable", 403)
+    links = edges(conn, ids)
+    neighbours = {"atm:" + atom: set() for atom in ids}
+    for edge in links:
+        if edge["src"] != edge["dst"]:
+            neighbours[edge["src"]].add(edge["dst"])
+            neighbours[edge["dst"]].add(edge["src"])
+    nodes = [{"atom": s["atom"], "revision": s["revision"], "number": s["number"],
+              "degree": len(neighbours["atm:" + s["atom"]])} for s in sources]
+    return {"sources": sources, "edges": links, "nodes": nodes}
+
+
+def edges(conn, ids):
+    if not ids:
+        return []
+    refs = ["atm:" + atom for atom in ids]
+    return sorted(({"src": e["src"], "dst": e["dst"], "rel": e["rel"]}
+                   for e in recipes._graph_edges(conn, refs, None, inner=True)),
+                  key=lambda e: (e["src"], e["dst"], e["rel"]))
+
+
+def resolve(conn, owner, context):
+    if not {"scope", "message", "sources"} <= set(context) or set(context) - {
+            "scope", "message", "sources", "drafts", "documents", "mentions", "edges"}:
+        raise Refused("invalid_context")
+    message, sources = context["message"], context["sources"]
+    if (not isinstance(message, str) or not 1 <= len(message.strip()) <= 4000 or private.marked(message)
+            or not isinstance(sources, list) or len(sources) > 64):
+        raise Refused("invalid_context")
+    draft_only = context["scope"] == {"atoms": [], "crystals": []} and context.get("drafts") and not sources
+    atoms = [] if draft_only else atom_ids(context["scope"]["atoms"])
+    rows = projection(conn, atoms, "en") if atoms else {}
+    resolved = []
+    for src in sources:
+        if not isinstance(src, dict) or not isinstance(src.get("atom"), str) or src["atom"] not in rows:
+            raise Refused("invalid_selection")
+        atom = src["atom"]
+        value = excerpt(atom, rows[atom], src.get("field"), src.get("language"), src.get("start"), src.get("end"))
+        if value != {"revision": value["revision"], **src}:
+            raise Refused("selection_changed", 409)
+        resolved.append(value)
+    if visibility.clean(conn, {"sources": resolved}) != {"sources": resolved}:
+        raise Refused("source_unavailable", 403)
+    if ({s["atom"] for s in resolved} != set(atoms)
+            or {s["crystal"] for s in resolved} != set(context["scope"]["crystals"])):
+        raise Refused("invalid_scope", 403)
+    drafts = context.get("drafts", [])
+    if not isinstance(drafts, list) or len(drafts) > 8 or any(
+            not isinstance(d, str) or not 1 <= len(d) <= 4000 or private.marked(d) for d in drafts):
+        raise Refused("invalid_draft")
+    docs = context.get("documents", [])
+    if not isinstance(docs, list) or len(docs) > 16:
+        raise Refused("invalid_document")
+    documents = []
+    for doc in docs:
+        if not isinstance(doc, dict) or set(doc) != {"object", "version"} or type(doc["version"]) is not int:
+            raise Refused("invalid_document")
+        obj = atom_ids([doc["object"]])[0]
+        row = conn.execute("SELECT v.digest FROM object_version v WHERE v.object_id=%s AND v.n=%s AND "
+                           + visibility.object_sql("v.object_id", "v.n"), (obj, doc["version"])).fetchone()
+        if row is None:
+            raise Refused("source_unavailable", 403)
+        documents.append({**doc, "digest": row[0]})
+    mentions = context.get("mentions", [])
+    if not isinstance(mentions, list) or len(mentions) > 64:
+        raise Refused("invalid_mention")
+    from .builtins import ROLES
+    for m in mentions:
+        if not isinstance(m, dict) or set(m) != {"kind", "id"} or not isinstance(m["id"], str):
+            raise Refused("invalid_mention")
+        if m["kind"] in ("atom", "object"):
+            known = m["id"] in rows
+        elif m["kind"] == "role":
+            known = m["id"] in ROLES
+        elif m["kind"] == "crystal":
+            known = m["id"] in context["scope"]["crystals"]
+        elif m["kind"] == "tag":
+            known = any(m["id"] in (r[3].get("tags") or []) for r in rows.values())
+        else:
+            known = False
+        if not known:
+            raise Refused("mention_outside_selection", 403)
+    graph = edges(conn, atoms) if "edges" in context else []
+    if graph != context.get("edges", []):
+        raise Refused("graph_changed", 409)
+    kinds = sorted({r[3].get("kind", "note") for r in rows.values()})
+    schema = conn.execute("SELECT a.code,a.version,t.body_hash FROM template_active a JOIN template t USING(code,version) "
+                          "WHERE t.applies_to IS NULL OR t.applies_to=ANY(%s) ORDER BY a.code", (kinds,)).fetchall()
+    rules = hashlib.sha256(json.dumps(schema).encode()).hexdigest()
+    return {"scope": context["scope"], "revision": {"rules": rules}, "inputs": {
+        "message": message, "sources": resolved, "edges": graph, "drafts": drafts,
+        "documents": documents, "mentions": mentions,
+        "recorded_at": {atom: rows[atom][4] for atom in atoms}}, "tools": ["open_sources"]}
+
+
+def register(registry, *, connections=tariffs.candidates):
+    def compare_context(conn, owner, context):
+        snap = resolve(conn, owner, context)
+        snap["revision"].update(tariff=tariffs.VERSION, connections=[asdict(c) for c in connections(conn)])
+        return snap
+
+    def analyse(envelope):
+        value = evidence.checked(envelope.generate(), envelope.inputs["sources"])
+        return Outcome(value, partial=any(f["unverified"] for f in value["findings"]))
+
+    def open_sources(conn, owner, snap, args):
+        if args:
+            raise Refused("invalid_arguments")
+        return {"sources": snap["inputs"]["sources"]}
+
+    registry.register_operation("open_sources", open_sources)
+    registry.register_step("open_sources", StepType("catalyst", "Open the selected sources.",
+                           frozenset({"open_sources"}), lambda e: Outcome(e.call("open_sources", {}), 0, 0, 0)))
+    registry.register_dialogue_intent("open", lambda snap: [Step("open", "open_sources")], resolve=resolve)
+    for role in ("dialectician", "reviewer"):
+        instruction = files("amemo.catalyst").joinpath("roles", role + ".md").read_text(encoding="utf-8")
+        registry.register_step(role, StepType(role, instruction, frozenset(), analyse))
+    registry.register_dialogue_intent("compare", lambda snap: [
+        Step("dialectician", "dialectician"), Step("reviewer", "reviewer", ("dialectician",), ("dialectician",))
+    ], resolve=compare_context)
+    registry.dynamic_connections.update({role: connections for role in ("dialectician", "reviewer")})
+
+
+def definition(registry, kind, snap):
+    step = registry.steps[kind]
+    if kind not in registry.dynamic_connections:
+        return step
+    candidates = tuple(Connection(**item) for item in snap["revision"]["connections"])
+    return replace(step, connections=candidates if kind != "reviewer" else tuple(reversed(candidates)))

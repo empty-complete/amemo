@@ -1,0 +1,227 @@
+"""Owner-only dialogue history and explicit, version-bound writes."""
+from uuid import UUID
+
+from psycopg.types.json import Jsonb
+
+from .. import api, private, verbatim, visibility
+from ..agents import chat
+from ..ids import uuid7
+from . import credits, destinations, jobs, scope, orchestrator
+from .dispatch import Refused
+
+
+def start(conn, registry, owner, login, body):
+    if (set(body) != {"thread", "client_key", "intent", "context"} or not isinstance(body["intent"], str)
+            or body["intent"] not in registry.dialogue_intents):
+        raise Refused("invalid_dialogue")
+    with conn.transaction():
+        key = jobs.key(body["client_key"])
+        conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,49))", (owner + key,))
+        thread = body["thread"]
+        if thread is None:
+            prior = conn.execute("SELECT t.thread FROM catalyst_request r JOIN catalyst_turn_job t ON t.job=r.job "
+                                 "WHERE r.owner=%s AND r.client_key=%s", (owner, key)).fetchone()
+            if prior:
+                thread = str(prior[0])
+            else:
+                thread = str(uuid7())
+                conn.execute("INSERT INTO agent_chat_thread(id,login,slot,title) VALUES (%s,%s,'linker','Catalyst')",
+                             (thread, login))
+        chat._own_thread(conn, login, "linker", thread, lock=True)
+        context = body["context"]
+        if not isinstance(context, dict) or not isinstance(context.get("message"), str):
+            raise Refused("invalid_context")
+        result = jobs.create(conn, registry, owner, {**body, "limits": {}, "thread": thread})
+        added = conn.execute("INSERT INTO catalyst_turn_job(thread,job,ordinal) SELECT %s,%s,coalesce(max(ordinal),0)+1 "
+                             "FROM catalyst_turn_job WHERE thread=%s ON CONFLICT(job) DO NOTHING RETURNING 1",
+                             (thread, result["id"], thread)).fetchone()
+        if added:
+            conn.execute("UPDATE agent_chat_thread SET updated_at=now() WHERE id=%s", (thread,))
+        return {**result, "thread": thread}
+
+
+def history(conn, registry, owner, login, thread, *, seen=False):
+    with conn.transaction():
+        chat._own_thread(conn, login, "linker", thread)
+        items = []
+        rows = conn.execute("SELECT t.job,j.context FROM catalyst_turn_job t JOIN catalyst_job j ON j.id=t.job "
+                            "WHERE t.thread=%s AND j.owner=%s ORDER BY t.ordinal DESC LIMIT 40", (thread, owner))
+        for job, context in reversed(rows.fetchall()):
+            try:
+                item = jobs.inspect(conn, registry, owner, job)
+            except Refused as exc:
+                if exc.code in ("selection_changed", "graph_changed"):
+                    # projection already checked every current atom under the original policy.
+                    # Never redisplay the old message or findings on an invalidated snapshot.
+                    row = jobs._row(conn, owner, job)
+                    items.append({"message": "", "stale_atoms": context["scope"]["atoms"],
+                                  "job": {**jobs.receipt(row), "steps": [], "proposal": None}})
+                if exc.status not in (403, 404, 409):
+                    raise
+                continue
+            items.append({"job": item, "message": context["message"]})
+            if seen and item["state"] in jobs.TERMINAL:
+                conn.execute("UPDATE catalyst_turn_job SET seen=true WHERE job=%s", (job,))
+        return {"items": items}
+
+
+def badge(conn, registry, owner, login):
+    rows = conn.execute("""
+        SELECT j.id, ((NOT t.seen AND j.state IN ('completed','partial'))::int
+                       + (j.state='waiting_user' AND j.proposal IS NOT NULL)::int) AS notices,
+               (SELECT count(*) FROM catalyst_text_proposal p WHERE p.job=j.id
+                  AND p.receipt IS NULL AND p.expires_at>now() AND p.plan->>'destination'=ANY(%s)) AS decisions
+        FROM catalyst_turn_job t JOIN agent_chat_thread h ON h.id=t.thread JOIN catalyst_job j ON j.id=t.job
+        WHERE h.login=%s AND j.owner=%s AND (NOT t.seen OR j.state='waiting_user' OR EXISTS (
+          SELECT FROM catalyst_text_proposal p WHERE p.job=j.id AND p.receipt IS NULL AND p.expires_at>now()))
+        """, ([str(crystal) for crystal, mode in scope.policy_for(conn, owner.partition("/")[2])[0].items()
+               if mode == "service"], login, owner))
+    count = 0
+    for job, notices, decisions in rows.fetchall():
+        if not (notices or decisions):
+            continue
+        try:
+            jobs.inspect(conn, registry, owner, job)
+        except Refused as exc:
+            if exc.status not in (403, 404, 409):
+                raise
+        else:
+            count += notices + decisions
+    return {"count": count}
+
+
+def _finding(state, index):
+    reviewer = next((s for s in state["steps"] if s["role"] == "reviewer" and s["state"] == "completed"), None)
+    if not reviewer or type(index) is not int or not 0 <= index < len(reviewer["result"]["findings"]):
+        raise Refused("invalid_finding")
+    finding = reviewer["result"]["findings"][index]
+    if finding["unverified"] or not finding["evidence"]:
+        raise Refused("insufficient_evidence")
+    return finding, reviewer
+
+
+def selected_finding(conn, registry, owner, login, job, index):
+    """Handoff one verified finding and its original successful review attempt."""
+    with conn.transaction():
+        row = jobs._row(conn, owner, job, True)
+        chat._own_thread(conn, login, "linker", row["thread"])
+        finding, step = _finding(jobs.inspect(conn, registry, owner, job), index)
+        return {"finding": finding, "job": str(job), "attempt": step["attempt_id"],
+                "fingerprint": jobs.digest([str(job), row["version"], index, finding])}
+
+
+def propose(conn, registry, owner, login, job, body):
+    if set(body) - {"mode", "finding", "source", "text"} or body.get("mode") not in ("edit", "create"):
+        raise Refused("invalid_proposal")
+    with conn.transaction():
+        row = jobs._row(conn, owner, job, True)
+        chat._own_thread(conn, login, "linker", row["thread"])
+        state = jobs.inspect(conn, registry, owner, job)
+        f, reviewer = _finding(state, body.get("finding"))
+        source_index = body.get("source", 0)
+        if type(source_index) is not int or not 0 <= source_index < len(f["evidence"]):
+            raise Refused("invalid_source")
+        src = f["evidence"][source_index]
+        if body["mode"] == "edit" and src["field"] != "body":
+            raise Refused("body_selection_required")
+        text = body.get("text", f["claim"])
+        if not isinstance(text, str) or not text.strip() or len(text) > 4000 or private.marked(text):
+            raise Refused("invalid_text")
+        # A verbatim relay keeps the original successful attempt as writer.
+        author = next((s for s in state["steps"] if s["role"] == "dialectician" and s["state"] == "completed"
+                       and any(v["claim"] == text for v in s["result"]["findings"])), reviewer)
+        principal = owner.partition("/")[2]
+        target = UUID(src["crystal"]) if body["mode"] == "edit" else destinations.assignments(conn, principal).get("agent_inbox")
+        if target is None:
+            raise Refused("destination_unavailable", 403)
+        dest = str(target)
+        with scope.operation(conn, principal, selection=scope.Selection(crystals=frozenset({target})),
+                             epoch=row["snapshot"]["epoch"], service=True):
+            if target not in visibility.current() or conn.execute("SELECT 1 FROM remote WHERE crystal=%s", (target,)).fetchone():
+                raise Refused("destination_unavailable", 403)
+        plan = {"mode": body["mode"], "source": src, "before": src["quote"] if body["mode"] == "edit" else "",
+                "after": text, "destination": dest, "attempt": author["attempt_id"], "human": text != f["claim"]}
+        if plan["mode"] == "edit" and plan["before"] == plan["after"]:
+            raise Refused("unchanged_text", 409)
+        id_, fp = uuid7(), jobs.digest([str(job), row["version"], row["snapshot"], plan])
+        id_, = conn.execute("INSERT INTO catalyst_text_proposal(id,job,fingerprint,plan) VALUES (%s,%s,%s,%s) "
+                            "ON CONFLICT(job,fingerprint) DO UPDATE SET id=CASE WHEN catalyst_text_proposal.expires_at<=now() "
+                            "AND catalyst_text_proposal.receipt IS NULL THEN excluded.id ELSE catalyst_text_proposal.id END, "
+                            "expires_at=excluded.expires_at "
+                            "RETURNING id", (id_, job, fp, Jsonb(plan))).fetchone()
+        return {"id": str(id_), "fingerprint": fp, **{k: plan[k] for k in ("before", "after", "destination")}}
+
+
+def confirm(conn, registry, owner, login, job, body, store, docs):
+    if set(body) != {"id", "fingerprint", "confirm"} or body["confirm"] is not True:
+        raise Refused("confirmation_required")
+    proposal_id = orchestrator.atom_ids([body["id"]])[0]
+    if not isinstance(body["fingerprint"], str):
+        raise Refused("invalid_proposal")
+    principal = owner.partition("/")[2]
+    with conn.transaction():
+        row = jobs._row(conn, owner, job, True)
+        chat._own_thread(conn, login, "linker", row["thread"])
+        proposal = conn.execute("SELECT plan,receipt,expires_at>now() FROM catalyst_text_proposal "
+                                "WHERE job=%s AND id=%s AND fingerprint=%s FOR UPDATE",
+                                (job, proposal_id, body["fingerprint"])).fetchone()
+        if not proposal:
+            raise Refused("proposal_changed", 409)
+        plan, receipt, live = proposal
+        with registry.boundary(conn, owner, row["context"], row["snapshot"]["epoch"]):
+            if receipt:
+                # The edit changed its own source version. Check current access to every dependency.
+                ids = row["context"]["scope"]["atoms"]
+                n, = conn.execute("SELECT count(*) FROM atom a WHERE a.id=ANY(%s::uuid[]) AND "
+                                  + visibility.sql("a"), (ids,)).fetchone()
+                if n != len(ids):
+                    raise Refused("source_unavailable", 403)
+            elif not live:
+                raise Refused("proposal_expired", 409)
+        target = UUID(plan["destination"])
+        destination_scope = scope.Selection(crystals=frozenset({target}))
+        with scope.operation(conn, principal, selection=destination_scope, epoch=row["snapshot"]["epoch"], service=True):
+            if target not in visibility.current():
+                raise Refused("destination_unavailable", 403)
+        write_scope = scope.Selection(crystals=frozenset({target, *map(UUID, row["context"]["scope"]["crystals"])}))
+        if receipt:
+            with scope.operation(conn, principal, selection=write_scope, epoch=row["snapshot"]["epoch"]):
+                if not conn.execute("SELECT 1 FROM atom a WHERE a.id=%s AND " + visibility.sql("a"),
+                                    (receipt["atom"],)).fetchone():
+                    raise Refused("source_unavailable", 403)
+                return receipt
+        # Serialize normal record writers with the source recheck.
+        ids = row["context"]["scope"]["atoms"]
+        conn.execute("SELECT id FROM atom WHERE id=ANY(%s::uuid[]) ORDER BY id FOR UPDATE", (ids,)).fetchall()
+        with jobs.source_step(conn, registry, owner, job, plan["attempt"]) as author:
+            src = plan["source"]
+            if plan["mode"] == "edit":
+                payload, = conn.execute("SELECT payload FROM atom_current WHERE id=%s", (src["revision"],)).fetchone()
+                payload = verbatim.overlay(conn, "atom", src["revision"], payload)
+                text = payload["body"][src["language"]]
+                if text[src["start"]:src["end"]] != plan["before"]:
+                    raise Refused("selection_changed", 409)
+                payload["body"][src["language"]] = text[:src["start"]] + plan["after"] + text[src["end"]:]
+                dependencies = ["atm:" + atom for atom in ids if atom != src["atom"]]
+                if dependencies:
+                    payload["derived_from"] = list(dict.fromkeys([*payload.get("derived_from", []), *dependencies]))
+                record = {"target": "atom", "record_id": src["atom"], "base_revision": src["number"], "payload": payload}
+            else:
+                record = {"target": "atom", "payload": {"kind": "note", "label": {src["language"]: plan["after"][:120]},
+                          "summary_plain": {src["language"]: plan["after"]}, "basis": "assumed",
+                          "derived_from": ["atm:" + atom for atom in ids],
+                          "body": {src["language"]: plan["after"]}}}
+        with scope.operation(conn, principal, selection=write_scope, epoch=row["snapshot"]["epoch"]):
+            if target not in visibility.current() or conn.execute("SELECT 1 FROM remote WHERE crystal=%s", (target,)).fetchone():
+                raise Refused("destination_unavailable", 403)
+            try:
+                result = api.submit(conn, store, docs, agent=principal, proposals=[record], crystal=target,
+                                    reason="Confirmed Catalyst dialogue proposal")
+            except api.CheckRejected:
+                raise Refused("write_validation_failed", 422) from None
+            written = result["records"][0]
+            if not plan["human"]:
+                credits.from_step(conn, written["revision_id"], role=author.role, evidence=author.evidence, effort=author.effort)
+            receipt = {"atom": str(written["record_id"]), "revision": str(written["revision_id"])}
+            conn.execute("UPDATE catalyst_text_proposal SET receipt=%s WHERE id=%s", (Jsonb(receipt), body["id"]))
+            return receipt

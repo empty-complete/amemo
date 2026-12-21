@@ -41,6 +41,155 @@ tags:
   - { name: sync, description: "Team crystal synchronisation (amemo/service/http_sync.py): the change log and push of a team server; on a member device, the sync and publish actions of a connected crystal" }
 
 paths:
+  /catalyst/dialogue:
+    post:
+      summary: Launch a registered dialogue intent in a personal thread
+      operationId: startDialogue
+      tags: [maintenance]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref": "#/components/schemas/DialogueStart"}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {"type": "object", "additionalProperties": false, "required": ["thread", "id", "state", "version"], "properties": {"thread": {"type": "string", "format": "uuid"}, "id": {"type": "string", "format": "uuid"}, "state": {"type": "string"}, "version": {"type": "integer"}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /catalyst/dialogue/preview:
+    post:
+      summary: Preview a command for one explicitly selected crystal
+      operationId: previewDialogueCommand
+      tags: [maintenance]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [command, crystal, request]
+              properties:
+                command: {type: string}
+                crystal: {type: string, format: uuid}
+                request: {type: object, additionalProperties: true}
+      responses:
+        "200":
+          description: Read-only preview of an explicitly requested command
+          content:
+            application/json:
+              schema: {type: object, required: [preview], properties: {preview: {type: object, additionalProperties: true}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /catalyst/dialogue/context:
+    post:
+      summary: Resolve a bounded set of atoms and its exact internal edges
+      operationId: previewDialogueContext
+      tags: [maintenance]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"type": "object", "additionalProperties": false, "required": ["atoms", "language"], "properties": {"atoms": {"type": "array", "items": {"type": "string", "format": "uuid"}}, "language": {"type": "string"}}}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/DialoguePreview"}
+        default: { $ref: "#/components/responses/Problem" }
+  /catalyst/dialogue/mentions:
+    get:
+      summary: Page through references visible to the current owner
+      operationId: findDialogueReferences
+      tags: [maintenance]
+      parameters: [{"in": "query", "name": "kind", "schema": {"type": "string"}},{"in": "query", "name": "q", "schema": {"type": "string"}},{"in": "query", "name": "offset", "schema": {"type": "integer"}},{"in": "query", "name": "object_kind", "schema": {"type": "string"}},{"in":"query","name":"crystal","schema":{"type":"string","format":"uuid"}},{"in":"query","name":"tag","schema":{"type":"string"}}]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {"type": "object", "additionalProperties": false, "required": ["items", "next"], "properties": {"items": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["id", "label"], "properties": {"id": {"type": "string"}, "label": {"type": "string"}}}}, "next": {"type": ["integer", "null"]}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /catalyst/dialogue/badge:
+    get:
+      summary: Count accessible unseen results and outstanding resource decisions
+      operationId: countDialogueResults
+      tags: [maintenance]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {"type": "object", "additionalProperties": false, "required": ["count"], "properties": {"count": {"type": "integer"}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /catalyst/dialogue/threads/{thread}:
+    get:
+      summary: Read the currently authorized jobs in a thread
+      operationId: getDialogueHistory
+      tags: [maintenance]
+      parameters: [{"in": "path", "name": "thread", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/DialogueHistory"}
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      summary: Read a thread and mark returned final results as seen
+      operationId: readDialogueHistory
+      tags: [maintenance]
+      parameters: [{"in": "path", "name": "thread", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"type": "object", "additionalProperties": false, "required": [], "properties": {}}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/DialogueHistory"}
+        default: { $ref: "#/components/responses/Problem" }
+  /catalyst/dialogue/{job}/proposal:
+    post:
+      summary: Preview a write based on reviewed evidence
+      operationId: previewDialogueChange
+      tags: [maintenance]
+      parameters: [{"in": "path", "name": "job", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"type": "object", "additionalProperties": false, "required": ["mode", "finding"], "properties": {"mode": {"type": "string", "enum": ["edit", "create"]}, "finding": {"type": "integer"}, "source": {"type": "integer"}, "text": {"type": "string"}}}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/DialogueOffer"}
+        default: { $ref: "#/components/responses/Problem" }
+  /catalyst/dialogue/{job}/confirm:
+    post:
+      summary: Apply the exact write displayed in a live proposal
+      operationId: confirmDialogueChange
+      tags: [maintenance]
+      parameters: [{"in": "path", "name": "job", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"type": "object", "additionalProperties": false, "required": ["id", "fingerprint", "confirm"], "properties": {"id": {"type": "string", "format": "uuid"}, "fingerprint": {"type": "string"}, "confirm": {"type": "boolean"}}}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {"type": "object", "additionalProperties": false, "required": ["atom", "revision"], "properties": {"atom": {"type": "string", "format": "uuid"}, "revision": {"type": "string", "format": "uuid"}}}
+        default: { $ref: "#/components/responses/Problem" }
   /catalyst/jobs:
     get:
       tags: [maintenance]
@@ -3575,6 +3724,74 @@ components:
           schema: { $ref: "#/components/schemas/Problem" }
 
   schemas:
+    DialogueSource:
+      type: object
+      additionalProperties: false
+      required: ["atom", "crystal", "number", "field", "language", "start", "end", "quote"]
+      properties:
+        atom: {"type": "string", "format": "uuid"}
+        crystal: {"type": "string", "format": "uuid"}
+        number: {"type": "integer"}
+        revision: {"type": "string", "format": "uuid"}
+        field: {"type": "string", "enum": ["body", "label", "summary_plain"]}
+        language: {"type": "string", "enum": ["en", "ru"]}
+        start: {"type": "integer"}
+        end: {"type": "integer"}
+        quote: {"type": "string"}
+    DialogueContext:
+      type: object
+      additionalProperties: false
+      required: ["message", "scope", "sources"]
+      properties:
+        edges: {type: array, items: {type: object, required: [src, dst, rel], properties: {src: {type: string}, dst: {type: string}, rel: {type: string}}}}
+        message: {"type": "string"}
+        scope: {"type": "object", "additionalProperties": false, "required": ["atoms", "crystals"], "properties": {"atoms": {"type": "array", "items": {"type": "string", "format": "uuid"}}, "crystals": {"type": "array", "items": {"type": "string", "format": "uuid"}}}}
+        sources: {"type": "array", "items": {"$ref": "#/components/schemas/DialogueSource"}}
+        drafts: {"type": "array", "items": {"type": "string"}}
+        documents: {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["object", "version"], "properties": {"object": {"type": "string", "format": "uuid"}, "version": {"type": "integer"}}}}
+        mentions: {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["kind", "id"], "properties": {"kind": {"type": "string"}, "id": {"type": "string"}}}}
+    DialoguePreview:
+      type: object
+      additionalProperties: false
+      required: [sources, edges, nodes]
+      properties:
+        nodes:
+          type: array
+          items:
+            type: object
+            required: [atom, revision, number, degree]
+            properties:
+              atom: {type: string, format: uuid}
+              revision: {type: string, format: uuid}
+              number: {type: integer, minimum: 1}
+              degree: {type: integer, minimum: 0}
+        sources: {"type": "array", "items": {"$ref": "#/components/schemas/DialogueSource"}}
+        edges: {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["src", "dst", "rel"], "properties": {"src": {"type": "string"}, "dst": {"type": "string"}, "rel": {"type": "string"}}}}
+    DialogueStart:
+      type: object
+      additionalProperties: false
+      required: ["thread", "client_key", "intent", "context"]
+      properties:
+        thread: {"type": ["string", "null"]}
+        client_key: {"type": "string"}
+        intent: {type: string, description: "Server-registered dialogue intent"}
+        context: {"$ref": "#/components/schemas/DialogueContext"}
+    DialogueHistory:
+      type: object
+      additionalProperties: false
+      required: ["items"]
+      properties:
+        items: {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["message", "job"], "properties": {"message": {"type": "string"}, "job": {"$ref": "#/components/schemas/CatalystJob"}, "stale_atoms": {"type":"array","items":{"type":"string","format":"uuid"}}}}}
+    DialogueOffer:
+      type: object
+      additionalProperties: false
+      required: ["id", "fingerprint", "before", "after", "destination"]
+      properties:
+        id: {"type": "string", "format": "uuid"}
+        fingerprint: {"type": "string"}
+        before: {"type": "string"}
+        after: {"type": "string"}
+        destination: {"type": "string", "format": "uuid"}
     CatalystReceipt:
       type: object
       additionalProperties: false
@@ -4873,6 +5090,7 @@ components:
         ref: { type: string }
         target: { type: string, enum: [atom, entity] }
         revision: { type: integer }
+        revision_id: { type: string, format: uuid }
         credit: { $ref: "#/components/schemas/RevisionCredit" }
         payload: { type: object, description: "тело amem.atom/1 или сущности как есть" }
         status: { $ref: "#/components/schemas/Status" }

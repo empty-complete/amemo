@@ -89,6 +89,23 @@ class Registry:
         self.resolve, self.operations = resolve, dict(operations)
         self.capabilities = {name: name for name in operations}
         self.steps, self.intents, self.resolvers = {}, {}, {}
+        self.dynamic_connections = {}
+        self.previews = {}
+        self.dialogue_intents = set()
+        self.dialogue_roles = {name: name for name in ROLES}
+        self.dialogue_roles.update(catalyst="Каталист", archivist="Архивист", librarian="Библиотекарь",
+                                   linker="Связующий", analyst="Аналитик", dialectician="Диалектик",
+                                   researcher="Исследователь", verifier="Верификатор", reviewer="Рецензент",
+                                   profiler="Профилировщик", ontologist="Онтолог")
+
+    def register_dialogue_intent(self, name, planner, *, resolve):
+        self.register_intent(name, planner, resolve=resolve)
+        self.dialogue_intents.add(name)
+
+    def register_preview(self, command, handler):
+        if command in self.previews or not command.isidentifier() or not callable(handler):
+            raise ValueError('invalid_preview')
+        self.previews[command] = handler
 
     @contextmanager
     def boundary(self, conn, owner, context, epoch=None):
@@ -193,4 +210,6 @@ def default_registry():
     registry.register_step("usage", StepType("catalyst", "Report the owner's measured execution usage by role.",
                                              frozenset({"usage"}), lambda e: Outcome(e.call("usage", {}), 0, 0, 0)))
     registry.register_intent("usage", lambda snapshot: [Step("summary", "usage")])
+    from . import orchestrator
+    orchestrator.register(registry)
     return registry

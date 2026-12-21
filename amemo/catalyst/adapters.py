@@ -21,7 +21,7 @@ def _request(spec, credentials, instruction, user, output_limit):
         return ("api.anthropic.com", "/v1/messages", {"x-api-key": credentials["ANTHROPIC_API_KEY"],
                                                        "anthropic-version": "2023-06-01"}, body)
     body = {"model": spec.model, "instructions": instruction, "input": user,
-            "max_output_tokens": output_limit, "store": False, "tools": []}
+            "max_output_tokens": output_limit, "service_tier": "default", "store": False, "tools": []}
     if spec.effort:
         body["reasoning"] = {"effort": spec.effort}
     return "api.openai.com", "/v1/responses", {"Authorization": "Bearer " + credentials["OPENAI_API_KEY"]}, body

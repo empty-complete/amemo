@@ -49,6 +49,7 @@ const refsOf = (value: unknown): string[] =>
 
 export interface RecordEditorProps {
   initial: Draft;
+  onBodySelection?: (text: string, from: number, to: number) => void;
   labels?: Record<string, string>;
   recordId?: string | null;
   base?: Record<string, unknown>;
@@ -488,6 +489,7 @@ export function RecordEditor(p: RecordEditorProps) {
                 <BodyEditor
                   ref={editor}
                   value={d.body}
+                  onSelection={p.onBodySelection}
                   onChange={(v) => change({ ...d, body: v })}
                   label={t("edit.body")}
                   placeholder={tpl?.body === "required" ? t("edit.body_required") : t("edit.body_ph")}
