@@ -13,15 +13,17 @@ import "./crystals.css";
 
 const ALL = "*";
 
-/** The exchange state of a connected team crystal: its icon, the sentence as the accessible name. */
+/** The exchange state of a connected team crystal: its icon, the sentence as the accessible name and the tooltip. */
 function LinkMark({ remote }: { remote: Remote }) {
   const { t } = useTranslation();
   const state = linkState(remote);
   const [icon, tone] = LOOK[state];
+  const text = stateText(t, state);
   return (
     <span
       role="img"
-      aria-label={stateText(t, state)}
+      aria-label={text}
+      title={text}
       className="crysel__state"
       data-tone={tone}
       data-state={state}
@@ -35,6 +37,7 @@ export function CrystalSelect({ className }: { className?: string }) {
   const { t, i18n } = useTranslation();
   const { id, crystal, crystals, set } = useCrystal();
   const name = crystal?.name ?? t("crystals.all");
+  const state = crystal?.remote ? stateText(t, linkState(crystal.remote)) : "";
   const text = useRef<HTMLSpanElement>(null);
   const [cut, setCut] = useState(false);
   // the tooltip only when the name does not fit
@@ -77,11 +80,17 @@ export function CrystalSelect({ className }: { className?: string }) {
         set(key === ALL ? null : String(key));
       }}
     >
-      <Tip text={name} isDisabled={!cut}>
+      <Tip text={state ? `${name} · ${state}` : name} isDisabled={!cut && !state}>
         <Button className="crysel__btn" data-pointer={quiet || undefined} onBlur={() => setQuiet(false)}>
           <Icon name="crystal" />
           <SelectValue className="crysel__value" ref={text}>
-            {({ selectedText }) => selectedText || name}
+            {({ selectedText }) => (
+              <>
+                {selectedText || name}
+                {/* the trigger is named by its value: the exchange state is read with the crystal's name */}
+                {state && <span className="sr-only">{`, ${state}`}</span>}
+              </>
+            )}
           </SelectValue>
           {crystal?.remote && <LinkMark remote={crystal.remote} />}
           <Icon name="down" className="crysel__chev" />

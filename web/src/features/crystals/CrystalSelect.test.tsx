@@ -109,4 +109,8 @@ test("a connected team crystal shows its exchange state in the list and on the t
   await waitFor(() => expect(localStorage.getItem("amemo.crystal")).toBe(TEAM));
   const trigger = screen.getByRole("button", { name: new RegExp(TEAM_NAME) });
   expect(within(trigger).getByRole("img")).toHaveAttribute("data-state", "offline");
+  // the state is part of the trigger's name and has a tooltip
+  const said = mark.getAttribute("aria-label") ?? "";
+  expect(trigger).toHaveAccessibleName(new RegExp(`${TEAM_NAME}.*${said}`));
+  expect(within(trigger).getByRole("img")).toHaveAttribute("title", said);
 });
