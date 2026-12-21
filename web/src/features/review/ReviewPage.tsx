@@ -66,6 +66,8 @@ export function ReviewPage({
     q.reviewQueue({ state, reason, who, object, about, q: query, crystal, folder }),
   );
   const crystals = useQuery(q.crystals());
+  const session = useQuery(q.session());
+  const scanner = !!session.data?.can_write && !!session.data?.agent.startsWith("person:");
   const folderTree = useQuery(q.folders());
   const [batchFor, setBatchFor] = useState<string | null>(null);
   const [batchDone, setBatchDone] = useState<BatchDone | null>(null);
@@ -302,7 +304,8 @@ export function ReviewPage({
             {t("review.title")}
             {list.data && <span className="count">{total}</span>}
           </h1>
-          {state === "open" && who !== "model" && <DuplicateScan />}
+          {/* найти дубликаты может человек с правом записи: читателю сервера команды обход откажет (M16) */}
+          {state === "open" && who !== "model" && scanner && <DuplicateScan />}
         </div>
         <div className="rtabs" role="tablist" aria-label={t("review.tabs")}>
           <button
