@@ -6,7 +6,6 @@ import { contentUrl, q } from "../../api/queries";
 import { desktop } from "../../ui/desktop";
 import { FileLink } from "../../ui/FileLink";
 
-
 export function EditionLinks({ id, version, name }: { id: string; version: number; name?: string | null }) {
   const { t } = useTranslation();
   const identity = useQuery(q.session());

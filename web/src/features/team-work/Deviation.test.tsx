@@ -329,7 +329,12 @@ test("the start date of a decision: a row in the review queue, a part on the rec
   page.unmount();
   // with an end date the row shows the range and the part is not shown
   const range = view({
-    payload: { kind: "decision", label: { ru: "Анкер М12" }, valid_from: "2026-12-01", valid_to: "2027-03-01" },
+    payload: {
+      kind: "decision",
+      label: { ru: "Анкер М12" },
+      valid_from: "2026-12-01",
+      valid_to: "2027-03-01",
+    },
   });
   await renderWithApp(
     <>
