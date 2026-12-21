@@ -426,6 +426,45 @@ def test_stopping_the_service_never_switches_cloud_access_off(svc, tmp_path):
     assert len(fake.runs()) == 1
 
 
+def test_a_lost_address_is_said_honestly_and_the_helper_comes_back(svc, tmp_path):
+    lost = {"state": "lost", "detail": "the node is not running any more (NeedsLogin)"}
+    fake = _helper(svc, tmp_path, [{"state": "starting"}, {"state": "ready", "address": ADDRESS}, lost], exit=3,
+                   steps=True)
+    svc.human()
+    svc.post(f"{API}/start")
+    fake.next()
+    _until(svc, lambda b: b["state"] == "on")
+    # the next run of the helper gives the address again; the restart waits for its pause
+    fake.plan.write_text(json.dumps({"lines": [{"state": "starting"}, {"state": "ready", "address": ADDRESS}],
+                                     "exit": None, "steps": False}))
+    svc.app.state.gate_retry_at = float("inf")
+    fake.next()                                       # the node is signed out: the address is gone
+    body = _until(svc, lambda b: b["state"] == "error")
+    assert body["enabled"] is True and body["detail"] == gate_.LOST, body
+    with svc.app.state.pool.connection() as conn:
+        assert oauth.state(conn).enabled is True
+    rows = {r["id"]: r for r in svc.get("/api/v1/connections", headers=PERSON).json()["programs"]}
+    assert rows["claude-web"]["state"] == "unavailable"
+    svc.app.state.gate_retry_at = 0.0                 # the pause is over
+    _until(svc, lambda b: b["state"] == "on")
+    assert len(fake.runs()) == 2
+    svc.post(f"{API}/stop")
+
+
+def test_the_helper_tells_a_lost_address_from_a_failed_start(tmp_path):
+    for lines, kind in (([{"state": "starting"}, {"state": "ready", "address": ADDRESS}], "lost"),
+                        ([{"state": "starting"}], "exit")):
+        folder = tmp_path / kind
+        folder.mkdir()
+        fake = Fake(folder, lines, exit=1)
+        helper = Gate(state_dir=folder / "gate", binary=fake.script, digest=gate_.sha256(fake.script))
+        helper.start(8768, 8767)
+        _wait(lambda: helper.status.state == "failed")
+        failure = helper.forget_failure()
+        assert failure.kind == kind
+        assert failure.detail == (gate_.LOST if kind == "lost" else gate_.STOPPED)
+
+
 def test_helper_never_opens_the_service_port(tmp_path):
     fake = Fake(tmp_path, [{"state": "starting"}])
     helper = Gate(state_dir=tmp_path / "gate", binary=fake.script, digest=gate_.sha256(fake.script))

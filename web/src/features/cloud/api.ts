@@ -57,6 +57,7 @@ export async function revokeGrant(id: string): Promise<void> {
 export function detailKey(detail: string | null): string {
   if (!detail) return "unknown";
   if (detail.includes("could not be checked from this computer")) return "not_from_here";
+  if (detail.includes("stopped working")) return "lost";
   if (detail.startsWith("no public address")) return "no_address";
   if (detail.includes("not installed with this amemo")) return "not_shipped";
   if (detail.includes("is damaged")) return "damaged";

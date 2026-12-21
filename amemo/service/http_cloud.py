@@ -451,6 +451,7 @@ async def start(request: Request) -> JSONResponse:
     app.state.gate_wanted = True
     app.state.gate_since, app.state.gate_checked_done, app.state.gate_note = None, False, None
     app.state.gate_attempts, app.state.gate_retry_at, app.state.gate_problem = 0, 0.0, None
+    app.state.gate_ever_ready = False
     await _status(request, lambda conn: oauth.configure(conn, enabled=True))
     await sync(app)
     return await _status(request)
@@ -517,11 +518,8 @@ BACKOFF = (5.0, 15.0, 60.0, 300.0)   # с до новой попытки зап�
 
 
 def _retry_later(app, reason: str) -> None:
-    """Запуск помощника не вышел, но может выйти потом: доступ остаётся включённым, состояние называет причину,
-    sync() пробует снова через BACKOFF."""
-    attempts = app.state.gate_attempts
-    app.state.gate_attempts = attempts + 1
-    app.state.gate_retry_at = anyio.current_time() + BACKOFF[min(attempts, len(BACKOFF) - 1)]
+    """Помощник не работает, но может заработать: доступ остаётся включённым, состояние честно называет причину,
+    sync() запускает его снова не раньше gate_retry_at (BACKOFF растёт с каждой попыткой, ready его сбрасывает)."""
     app.state.gate_problem = reason
     log.warning("public address helper: %s; trying again later", reason)
 
@@ -529,6 +527,9 @@ def _retry_later(app, reason: str) -> None:
 async def _launch(app, helper) -> None:
     """Запустить нужный помощник (нажатие уже было): окончательный отказ — откат, временный — попытка позже."""
     settings = app.state.settings
+    attempts = app.state.gate_attempts
+    app.state.gate_attempts = attempts + 1
+    app.state.gate_retry_at = anyio.current_time() + BACKOFF[min(attempts, len(BACKOFF) - 1)]
     try:
         await anyio.to_thread.run_sync(lambda: helper.start(settings.cloud_port, settings.port))
     except gate.GateError as e:
@@ -588,8 +589,15 @@ async def sync(app) -> None:
             return
         failure = helper.forget_failure()
         if failure is not None:
-            if cloud.enabled:
-                await _rollback(app, failure)
+            if not cloud.enabled:
+                return
+            # адрес уже работал и пропал (узел вышел из сети, ключ истёк, помощник упал): сказать честно и
+            # запустить снова с паузой; отказ до первого адреса после нажатия — откат с причиной (ревью R20, R41)
+            if app.state.gate_wanted and (failure.kind == "lost" or (failure.kind == "exit"
+                                                                       and app.state.gate_ever_ready)):
+                _retry_later(app, gate.LOST)
+            else:
+                await _rollback(app, failure.detail or gate.STOPPED)
             return
         cloud = app.state.cloud
         if cloud.enabled and app.state.gate_wanted and helper.status.state == "idle" and not helper.running:
@@ -599,6 +607,7 @@ async def sync(app) -> None:
         if not cloud.enabled or helper.status.state != "ready":
             return
         address = helper.status.address
+        app.state.gate_ever_ready, app.state.gate_attempts, app.state.gate_problem = True, 0, None
         if cloud.public_url != address:
             try:
                 cloud = await _app_db(app, lambda conn: oauth.configure(conn, address=address))
@@ -662,10 +671,12 @@ async def resume(app) -> None:
         # порт держит другая программа: помощник не запускается; доступ остаётся включённым, состояние говорит,
         # что порт занят, а sync() пробует занять его снова — освободился, адрес возвращается сам
         app.state.gate_wanted = True
+        app.state.gate_ever_ready = True
         log.warning("%s: the public address waits for it", _port_busy(app))
         return
     else:
         app.state.gate_wanted = True
+        app.state.gate_ever_ready = True              # адрес помощника уже работал до перезапуска
         await _launch(app, helper)          # ни одна ошибка помощника не останавливает старт службы (ревью R16, R29)
         return
     await _rollback(app, reason)

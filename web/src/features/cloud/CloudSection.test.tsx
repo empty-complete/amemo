@@ -119,6 +119,7 @@ test("причины службы переводятся по ключу; нез
     "funnel_off",
   );
   expect(detailKey("the public address helper stopped")).toBe("stopped");
+  expect(detailKey("the public address stopped working: amemo is trying again")).toBe("lost");
   expect(detailKey("the cloud port is off (AMEMO_CLOUD_PORT=off)")).toBe("port_off");
   expect(detailKey("the cloud port 8768 is busy: free it and restart amemo")).toBe("port_busy");
   expect(detailKey("cannot start: boom")).toBe("unknown");

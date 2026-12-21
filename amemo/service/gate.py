@@ -35,6 +35,7 @@ LINE_LIMIT = 4096
 NOT_SHIPPED = "the public address helper is not installed with this amemo"
 DAMAGED = "the public address helper is damaged: reinstall amemo"
 STOPPED = "the public address helper stopped"
+LOST = "the public address stopped working: amemo is trying again"
 
 
 PREPARE = "the public address helper could not be prepared"
@@ -104,6 +105,8 @@ class Status:
     url: str | None = None               # ссылка для человека (вход, разрешение)
     address: str | None = None           # https://amemo.<tailnet>.ts.net — когда ready
     detail: str | None = None            # причина failed
+    kind: str | None = None              # failed: error — помощник назвал отказ; lost — адрес работал и пропал;
+    #                                      exit — закончился молча до ready (служба: error и exit — откат, lost — снова)
 
 
 @dataclass
@@ -115,6 +118,7 @@ class Gate:
     digest: str | None = None
     status: Status = field(default_factory=Status)
     _proc: subprocess.Popen | None = field(default=None, repr=False)
+    _was_ready: bool = field(default=False, repr=False)      # этот процесс помощника уже давал адрес
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     @classmethod
@@ -193,6 +197,7 @@ class Gate:
             except OSError as e:
                 raise GateError(f"the public address helper did not start: {e.strerror or e}", retry=True) from None
             self._proc = proc
+            self._was_ready = False
             self.status = Status(state="starting")
         threading.Thread(target=self._read, args=(proc,), name="amemo-gate", daemon=True).start()
 
@@ -217,7 +222,8 @@ class Gate:
             if self.status.state == "stopped":       # остановился чисто (сигнал системы): это не отказ
                 self.status = Status()
             elif self.status.state not in ("failed", "idle"):
-                self.status = Status(state="failed", detail=STOPPED)
+                self.status = (Status(state="failed", detail=LOST, kind="lost") if self._was_ready
+                               else Status(state="failed", detail=STOPPED, kind="exit"))
 
     def _apply(self, event: dict) -> None:
         state = event.get("state")
@@ -230,9 +236,13 @@ class Gate:
             address = text("address")
             if address and address.startswith("https://"):
                 self.status = Status(state="ready", address=address)
+                self._was_ready = True
                 self._remember(address)
         elif state == "error":
-            self.status = Status(state="failed", detail=(text("detail") or STOPPED)[:300])
+            self.status = Status(state="failed", detail=(text("detail") or STOPPED)[:300], kind="error")
+        elif state == "lost":
+            log.warning("public address lost: %s", (text("detail") or "")[:300])
+            self.status = Status(state="failed", detail=LOST, kind="lost")
         elif state == "starting":
             self.status = Status(state="starting")
         elif state == "stopped":
@@ -260,10 +270,10 @@ class Gate:
                 proc.wait()
         log.info("public address helper stopped")
 
-    def forget_failure(self) -> str | None:
-        """Причина последнего отказа — один раз (служба выключает доступ и показывает её человеку)."""
+    def forget_failure(self) -> Status | None:
+        """Последний отказ — один раз (служба выключает доступ с причиной или, если адрес пропал, пробует снова)."""
         with self._lock:
             if self.status.state != "failed":
                 return None
-            detail, self.status = self.status.detail, Status()
-            return detail
+            failure, self.status = self.status, Status()
+            return failure

@@ -10,6 +10,7 @@
 //	                                                                     and Funnel) for the tailnet, one consent page
 //	{"state":"ready","address":"https://amemo.<tailnet>.ts.net"}        node up, Funnel serving, certificate issued
 //	{"state":"error","detail":"…"}                                      then it exits with status 1
+//	{"state":"lost","detail":"…"}         after ready: the node left the tailnet or lost Funnel; exits with status 3
 //	{"state":"stopped"}
 //
 // It stops cleanly when its stdin closes (amemo stops it or amemo itself ends) or on SIGINT/SIGTERM.
@@ -87,6 +88,11 @@ func main() {
 		cancel()
 	}()
 	if err := run(ctx, *dir, *port, *hostname); err != nil {
+		var gone *lostError
+		if errors.As(err, &gone) {
+			emit(event{State: "lost", Detail: gone.Error()})
+			os.Exit(3)
+		}
 		emit(event{State: "error", Detail: err.Error()})
 		os.Exit(1)
 	}
@@ -157,17 +163,69 @@ func run(ctx context.Context, dir string, port int, hostname string) error {
 		r.SetXForwarded()
 	}}
 	server := &http.Server{Handler: proxy, ReadHeaderTimeout: 15 * time.Second}
+	serving, stopServing := context.WithCancel(ctx)
+	defer stopServing()
 	go func() {
-		<-ctx.Done()
+		<-serving.Done()
 		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_ = server.Shutdown(shutdown)
 	}()
+	var lost error
+	var lostMu sync.Mutex
+	go func() { // after ready: the node must stay up and allowed, or amemo is told the address is gone
+		reason := watchNode(serving, lc)
+		if reason != nil {
+			lostMu.Lock()
+			lost = reason
+			lostMu.Unlock()
+			stopServing()
+		}
+	}()
 	emit(event{State: "ready", Address: "https://" + domains[0]})
-	if err := server.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		return fmt.Errorf("the public address stopped: %w", err)
+	err = server.Serve(ln)
+	lostMu.Lock()
+	defer lostMu.Unlock()
+	switch {
+	case lost != nil:
+		return &lostError{lost}
+	case err != nil && !errors.Is(err, http.ErrServerClosed):
+		return &lostError{fmt.Errorf("the public address stopped: %w", err)}
 	}
 	return nil
+}
+
+// lostError: the address worked and is gone now. amemo shows that and starts the helper again later.
+type lostError struct{ err error }
+
+func (e *lostError) Error() string { return e.err.Error() }
+func (e *lostError) Unwrap() error { return e.err }
+
+// watchNode follows the node after the address is ready: signed out (key expiry, device removed) or without the
+// HTTPS or Funnel permission any more, the address cannot work. A failed status read is tried again.
+func watchNode(ctx context.Context, lc *local.Client) error {
+	tick := time.NewTicker(30 * time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-tick.C:
+		}
+		st, err := lc.StatusWithoutPeers(ctx)
+		if ctx.Err() != nil {
+			return nil
+		}
+		if err != nil {
+			continue
+		}
+		if st.BackendState != "Running" {
+			return fmt.Errorf("the node is not running any more (%s)", st.BackendState)
+		}
+		if !allowed(st.Self) {
+			return errors.New("the node may not serve a public address any more")
+		}
+	}
 }
 
 // waitForCertificate asks for the certificate of the address before it is called ready. Let's Encrypt can take a

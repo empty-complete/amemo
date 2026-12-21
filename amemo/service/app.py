@@ -190,6 +190,7 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
     app.state.gate_wanted = False                     # помощник должен работать (нажатие или перезапуск с включённым доступом)
     app.state.gate_attempts = 0                       # подряд неудачных запусков помощника (BACKOFF)
     app.state.gate_retry_at = 0.0                     # не раньше этого времени (anyio) — новая попытка запуска
+    app.state.gate_ever_ready = False                 # адрес помощника уже работал (после нажатия или до перезапуска)
     app.state.gate_problem = None                     # почему помощник сейчас не работает, а доступ включён
     app.state.port_tried = 0.0                        # когда служба последний раз пробовала занять облачный порт
     return app
