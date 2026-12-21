@@ -283,6 +283,38 @@ test("части решения и отклонения — Markdown: списо
   expect(part).not.toHaveTextContent("- анкер");
 });
 
+test("выделение в решении об отклонении не выдаётся за цитату из описания сбоя", async () => {
+  server.use(http.get("/api/v1/records/:ref/links", () => HttpResponse.json([])));
+  const v = view({
+    payload: {
+      kind: "deviation",
+      body: { ru: "Сорвана резьба" },
+      description: { ru: "Заменили анкер" },
+    },
+  });
+  const capture = vi.fn();
+  await renderWithApp(<RecordParts view={v} onSelection={capture} />, "/");
+  const selection = document.getSelection();
+  if (!selection) throw new Error("Missing document selection");
+  const select = async (text: string) => {
+    const paragraph = await screen.findByText(text, { selector: ".prose p" });
+    const range = document.createRange();
+    range.selectNodeContents(paragraph);
+    selection.removeAllRanges();
+    selection.addRange(range);
+    fireEvent(document, new Event("selectionchange"));
+  };
+  try {
+    const body = "Сорвана резьба";
+    await select(body);
+    expect(capture).toHaveBeenLastCalledWith({ start: 0, end: body.length, quote: body }, "");
+    await select("Заменили анкер");
+    expect(capture).toHaveBeenLastCalledWith(null, "Заменили анкер");
+  } finally {
+    selection.removeAllRanges();
+  }
+});
+
 test("два быстрых «Запомнить» ставят в очередь один пакет", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });

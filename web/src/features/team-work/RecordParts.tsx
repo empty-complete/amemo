@@ -86,7 +86,12 @@ export function RecordParts({
           <PartText text={pickText(p.body, lang)} target={target} onSelection={onSelection} />
         </Part>
         <Part name={t("teamwork.deviation.decided")}>
-          <PartText text={pickText(p.description, lang)} target={target} />
+          {/* Description cannot be cited as a range of body. Keep it as an unverified excerpt. */}
+          <PartText
+            text={pickText(p.description, lang)}
+            target={target}
+            onSelection={onSelection && ((range, raw) => onSelection(null, range?.quote ?? raw))}
+          />
         </Part>
         {!!view.about?.length && (
           <Part name={t("teamwork.deviation.about")}>
