@@ -2102,7 +2102,17 @@ const scenes = {
     await ensureCrystals(page);
     await open(page, "/ui/records");
     await page.locator(".crysel__btn").first().waitFor();
-    await shot(page, "31-crystal-records-all");
+    // the filter row stays one line on a computer (audit: a toolbar does not wrap at 1440)
+    const filterLines = await page
+      .locator(".recfilters")
+      .first()
+      .evaluate((el) => {
+        const boxes = [...el.children].map((c) => c.getBoundingClientRect());
+        const firstBottom = Math.min(...boxes.map((b) => b.bottom));
+        return boxes.some((b) => b.top >= firstBottom) ? 2 : 1;
+      });
+    await shot(page, "31-crystal-records-all", { filterLines });
+    if (!phone && filterLines > 1) throw new Error(`the records filter row wraps into ${filterLines} lines`);
     await open(page, "/ui/");
     await page.locator(".thought-suggestions .crysel__btn").waitFor();
     await shot(page, "31-crystal-home-all");
