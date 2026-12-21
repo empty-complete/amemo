@@ -385,6 +385,29 @@ def test_a_file_error_at_restart_never_stops_the_service_and_access_comes_back(s
     svc.post(f"{API}/stop")
 
 
+def test_a_helper_failure_while_the_click_is_saved_is_not_lost(svc, tmp_path, monkeypatch):
+    import threading
+    reason = "cannot start: boom"
+    fake = _helper(svc, tmp_path, [{"state": "error", "detail": reason}], exit=1)
+    configure = oauth.configure
+
+    def slow(conn, **kw):                       # the click is stored after the helper already failed
+        if kw.get("enabled") is True:
+            time.sleep(0.8)
+        return configure(conn, **kw)
+
+    monkeypatch.setattr(oauth, "configure", slow)
+    svc.human()
+    click = threading.Thread(target=lambda: svc.post(f"{API}/start"))
+    click.start()
+    while click.is_alive():                     # the status is read meanwhile, as the watch and the UI do
+        svc.get(API)
+        time.sleep(0.05)
+    body = _until(svc, lambda b: not b["enabled"])
+    assert body["detail"] == reason, body
+    assert len(fake.runs()) == 1
+
+
 def test_an_unfinished_sign_in_ends_after_a_time_limit(svc, tmp_path, monkeypatch):
     monkeypatch.setattr(http_cloud, "PENDING_LIMIT", 0.5)
     fake = _helper(svc, tmp_path, [{"state": "starting"}, {"state": "needs_sign_in", "url": SIGN_IN}])

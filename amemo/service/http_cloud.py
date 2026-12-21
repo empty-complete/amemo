@@ -444,15 +444,21 @@ async def start(request: Request) -> JSONResponse:
         return await _refuse(request, gate.NOT_SHIPPED)
     if not _port_ours(app):                       # помощник публикует только порт, который держит эта служба
         return await _refuse(request, _port_busy(app))
+    # пока нажатие не записано, sync() не трогает помощник: его быстрый отказ иначе прочитан при «выключено» и
+    # потерян, а доступ остаётся включённым без помощника (ревью R17)
+    app.state.gate_starting = True
     try:
-        await anyio.to_thread.run_sync(lambda: helper.start(settings.cloud_port, settings.port))
-    except gate.GateError as e:
-        return await _refuse(request, str(e))
-    app.state.gate_wanted, app.state.gate_started = True, anyio.current_time()
-    app.state.gate_since, app.state.gate_checked_done, app.state.gate_note = None, False, None
-    app.state.gate_attempts, app.state.gate_retry_at, app.state.gate_problem = 0, 0.0, None
-    app.state.gate_ever_ready = False
-    await _status(request, lambda conn: oauth.configure(conn, enabled=True))
+        try:
+            await anyio.to_thread.run_sync(lambda: helper.start(settings.cloud_port, settings.port))
+        except gate.GateError as e:
+            return await _refuse(request, str(e))
+        app.state.gate_wanted, app.state.gate_started = True, anyio.current_time()
+        app.state.gate_since, app.state.gate_checked_done, app.state.gate_note = None, False, None
+        app.state.gate_attempts, app.state.gate_retry_at, app.state.gate_problem = 0, 0.0, None
+        app.state.gate_ever_ready = False
+        await _status(request, lambda conn: oauth.configure(conn, enabled=True))
+    finally:
+        app.state.gate_starting = False
     await sync(app)
     return await _status(request)
 
@@ -583,6 +589,8 @@ async def sync(app) -> None:
     helper, cloud = getattr(app.state, "gate", None), getattr(app.state, "cloud", None)
     if helper is None or cloud is None or getattr(app.state, "closing", False):
         return                                   # служба останавливается: выход помощника — не отказ (ревью R39)
+    if getattr(app.state, "gate_starting", False):
+        return                                   # нажатие ещё записывается: start() сам вызовет sync() после
     lock = app.state.gate_lock
     if lock.locked():
         return
