@@ -62,7 +62,7 @@ export function infer(text: string, ctx: { properties: Property[]; objects?: Obj
   const about: string[] = [];
   const tags: string[] = [];
   let t = text.replace(/#([\p{L}\p{N}_-]+)/gu, (_, tag: string) => {
-    tags.push(tag.toLowerCase());
+    tags.push(tag); // the spelling as typed; the editor matches it to the pool at save
     return "";
   });
   t = t.replace(/@([\p{L}\p{N}._-]+)/gu, (m, word: string) => {

@@ -10,7 +10,7 @@ import pytest
 import yaml
 
 import contract
-from amemo import api, db, embed, folders, objects, recipes, records, review
+from amemo import api, crystals, db, embed, folders, objects, recipes, records, review
 from amemo.ocfl_store import ObjectStore
 from amemo.records import Item
 from conftest import FakeProvider
@@ -905,6 +905,20 @@ def test_tags(serve, world):
     assert contract.check(client.get(f"{V1}/tags", params={"q": "#ВЕТ"}), "/tags") == [{"tag": "ветер", "count": 1}]
     assert contract.check(client.get(f"{V1}/tags", params={"q": "%"}), "/tags") == []
     problem(client.get(f"{V1}/tags", params={"limit": "0"}), 400, "bad_request", "/tags")
+    assert contract.check(client.get(f"{V1}/tags", params={"order": "recent"}), "/tags") == \
+        [{"tag": "ветер", "count": 1}]
+    problem(client.get(f"{V1}/tags", params={"order": "newest"}), 400, "bad_request", "/tags")
+
+
+def test_tags_of_one_crystal(serve, world, pg):
+    """?crystal= narrows the pool to that crystal's records, as the map does; not a UUID is 400."""
+    client = serve()
+    main = str(crystals.main_id(pg))
+    other = crystals.create(pg, "Работа", agent=PERSON)["id"]
+    assert contract.check(client.get(f"{V1}/tags", params={"crystal": main}), "/tags") == \
+        [{"tag": "ветер", "count": 1}]
+    assert contract.check(client.get(f"{V1}/tags", params={"crystal": str(other)}), "/tags") == []
+    problem(client.get(f"{V1}/tags", params={"crystal": "x"}), 400, "bad_request", "/tags")
 
 
 def test_base(serve, world, pg):

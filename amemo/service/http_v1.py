@@ -366,7 +366,8 @@ def get_vocab(request: Request) -> JSONResponse:
 
 def get_tags(request: Request) -> JSONResponse:
     with connection(request) as conn:
-        return JSONResponse(api.tag_counts(conn, q=_q(request, "q"), limit=_q(request, "limit")))
+        return JSONResponse(api.tag_counts(conn, q=_q(request, "q"), limit=_q(request, "limit"),
+                                           order=_q(request, "order"), crystal=_q(request, "crystal")))
 
 
 def get_suggest(request: Request) -> JSONResponse:

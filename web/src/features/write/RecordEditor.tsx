@@ -14,7 +14,6 @@ import {
   SubmenuTrigger,
 } from "react-aria-components";
 import { useTranslation } from "react-i18next";
-import { api, data } from "../../api/client";
 import { q } from "../../api/queries";
 import { Icon } from "../../ui/icons";
 import { langString, pickText } from "../../ui/lang";
@@ -32,6 +31,8 @@ import { type Draft, type FieldIssues, issuesToFields, type Template, toProposal
 import { SameNameHint } from "./SameNameHint";
 import { SourcePicker } from "./SourcePicker";
 import { SourcesEditor } from "./SourcesEditor";
+import { poolSpelling, typedFirst } from "./tagPool";
+import { bodyTags } from "./tokens";
 import { useSubmit } from "./useSubmit";
 import "./write.css";
 
@@ -200,6 +201,14 @@ async function runMenu(key: string, e: BodyEditorApi) {
   }
 }
 
+/** The body of a stored record in all its language slots; a new record has none. */
+function storedBodies(base: Record<string, unknown> | undefined): string[] {
+  const b = base?.body;
+  if (typeof b === "string") return [b];
+  if (b && typeof b === "object") return Object.values(b).filter((x): x is string => typeof x === "string");
+  return [];
+}
+
 /** Правка записи (разд. 5.4) — тот же экран, что чтение: заголовок, вид, свойства, тело, источники. */
 export function RecordEditor(p: RecordEditorProps) {
   const { t, i18n } = useTranslation();
@@ -212,6 +221,21 @@ export function RecordEditor(p: RecordEditorProps) {
   const markLabel = pickText(kindNames.data?.find((v) => v.code === markKind)?.label, lang) || markKind;
   const markName = markLabel.charAt(0).toLocaleLowerCase(lang) + markLabel.slice(1);
   const [d, setD] = useState<Draft>(p.initial);
+  // the draft as of the last change, also before React renders it: Ctrl+Enter in a field reaches the window listener
+  // of the previous render in the same keystroke, after the field has put its value into the draft
+  const latest = useRef(d);
+  latest.current = d;
+  // #tags of the stored body (every language slot): only tags new to it join the field at save, so a record saved
+  // untouched stays as it was and a tag removed from the field does not come back from old text. The baseline is the
+  // stored record, not p.initial: a draft restored from localStorage already holds the #tags typed before
+  const [openedTags] = useState(
+    () =>
+      new Set(
+        storedBodies(p.recordId ? p.base : undefined)
+          .flatMap(bodyTags)
+          .map((x) => x.toLowerCase()),
+      ),
+  );
   const [labels, setLabels] = useState<Record<string, string>>(p.labels ?? {});
   const [source, setSource] = useState(false);
   const [sourceText, setSourceText] = useState("");
@@ -231,6 +255,7 @@ export function RecordEditor(p: RecordEditorProps) {
   const change = useCallback(
     (next: Draft, l?: Record<string, string>) => {
       dirty.current = true;
+      latest.current = next;
       setD(next);
       if (l) setLabels(l);
       saveDraft(p.draftKey, next);
@@ -249,6 +274,7 @@ export function RecordEditor(p: RecordEditorProps) {
         const cur = (prev.values[aboutKey] as string[] | undefined) ?? [];
         if (cur.includes(hit.ref)) return prev;
         const next = { ...prev, values: { ...prev.values, [aboutKey]: [...cur, hit.ref] } };
+        latest.current = next;
         saveDraft(p.draftKey, next);
         return next;
       });
@@ -264,10 +290,13 @@ export function RecordEditor(p: RecordEditorProps) {
     return {
       records: (s) => pick(s),
       objects: (s) => fetchMentions(qc, s),
-      tags: async (s) =>
-        (data(await api.GET("/vocab/{scheme}", { params: { path: { scheme: "tag" } } })) ?? [])
-          .map((x) => x.code)
-          .filter((c) => c.startsWith(s.toLowerCase())),
+      // # completes from the tag pool: by the beginning, or the newest and then the most frequent tags
+      tags: async (s) => {
+        const lists = s
+          ? [await qc.fetchQuery(q.tags(s))]
+          : await Promise.all([qc.fetchQuery(q.tags("", "recent")), qc.fetchQuery(q.tags(""))]);
+        return typedFirst([...new Set(lists.flat().map((x) => x.tag))], s);
+      },
       onPick: (hit, via) => pickRef.current(hit, via),
     };
   }, [qc]);
@@ -340,14 +369,41 @@ export function RecordEditor(p: RecordEditorProps) {
   };
 
   const saving = useRef(false);
+  // Save is disabled while the tag pool and the [[labels]] are asked
+  const [busy, setBusy] = useState(false);
   const save = async () => {
     // из исходника записывается сразу, а не только переводится обратно в правку (раньше нужно было два нажатия)
-    const draft: Draft | null = source ? fromSource() : d;
+    let draft: Draft | null = source ? fromSource() : latest.current;
     if (!draft || saving.current) return;
     saving.current = true;
-    const known = await resolveWiki(draft.body, labels).finally(() => {
+    setBusy(true);
+    // #tags newly written in the body join the tags, each in the spelling the pool has, as in the capture field; text typed
+    // while the pool answers is not lost: the lookups run again on the newer draft (answers are cached by then)
+    let known: Record<string, string> = labels;
+    let tags: string[] | undefined;
+    try {
+      for (let round = 0; round < 5; round++) {
+        const now: Draft = draft;
+        const field = (now.values.tags as string[] | undefined) ?? [];
+        // a body tag the field already has, case aside, is not added a second time
+        const inField = new Set(field.map((x) => x.toLowerCase()));
+        const added = bodyTags(now.body).filter(
+          (x) => !openedTags.has(x.toLowerCase()) && !inField.has(x.toLowerCase()),
+        );
+        const typedTags = [...field, ...added];
+        [known, tags] = await Promise.all([
+          resolveWiki(now.body, labels),
+          typedTags.length ? poolSpelling(qc, typedTags) : undefined,
+        ]);
+        draft = now;
+        if (latest.current === now || round === 4) break;
+        draft = latest.current;
+      }
+    } finally {
       saving.current = false;
-    });
+      setBusy(false);
+    }
+    if (tags) draft = { ...draft, values: { ...draft.values, tags } };
     const resolve = (label: string) =>
       Object.entries(known).find(([, l]) => l.trim().toLowerCase() === label.trim().toLowerCase())?.[0];
     const { proposal, links } = toProposal(draft, tpl, { recordId: p.recordId, base: p.base, resolve });
@@ -556,7 +612,7 @@ export function RecordEditor(p: RecordEditorProps) {
       )}
 
       <div className="editor__foot">
-        <Button className="pillbtn" onPress={save}>
+        <Button className="pillbtn" onPress={save} isDisabled={busy}>
           {t("edit.save")}
         </Button>
         <Button variant="ghost" onPress={cancel}>

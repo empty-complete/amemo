@@ -250,13 +250,36 @@ def _notes(root: Path):
 
 
 def _tags(value) -> list[str]:
+    """Теги шапки как написаны (регистр не меняется: «Работа» остаётся «Работа»), без # и повторов; повтор, который
+    отличается только регистром, — тот же тег (первое написание остаётся)."""
     items = value if isinstance(value, list) else re.split(r"[,\s]+", value) if isinstance(value, str) else []
-    out = []
+    out: list[str] = []
     for t in items:
-        t = str(t).strip().lstrip("#").strip().lower()
-        if t and ":" not in t.split()[0] and t not in out:
+        t = str(t).strip().lstrip("#").strip()
+        if t and ":" not in t.split()[0]:
+            out = merge(out, [t])
+    return out
+
+
+def merge(first: list[str], more: list[str]) -> list[str]:
+    """first и те теги more, которых в first нет без учёта регистра (первое написание остаётся)."""
+    out = list(first)
+    for t in more:
+        if not any(x.lower() == t.lower() for x in out):
             out.append(t)
     return out
+
+
+_HEX = re.compile(r"[0-9a-f]{3}|[0-9a-f]{6}|(?=[a-f]*\d)(?:[0-9a-f]{4}|[0-9a-f]{8})", re.I)
+
+
+def body_tags(text: str) -> list[str]:
+    """#теги текста Markdown, как их читает перенос из Obsidian (вне кода, ссылок и адресов, вложенный тег целиком),
+    без цветов вида #fff и #1a2b3c — так же, как читает текст полный редактор (web/src/features/write/tokens.ts,
+    bodyTags)."""
+    from .migrate.obsidian import inline_tags
+
+    return [t for t in inline_tags(text) if not _HEX.fullmatch(t)]
 
 
 def inspect(root: Path) -> dict:
@@ -307,7 +330,7 @@ def import_(conn: psycopg.Connection, store, docs, root: Path, *, agent: str, dr
     (если поменялись название, текст или теги), иначе — новая заметка (вид из шапки kind, иначе note) в папке по
     пути файла. Объекты выгрузок до 0.1.0a14 (шапка class) не трогаются; объект с шапкой kind — обычная запись. dry_run — только план. Ответ — как у bundle.import_:
     counts (new, changed, same, skipped — ключи как у подборки), changeset_id, warnings, queued, collisions, complete."""
-    from . import check, folders
+    from . import check, drafts, folders
     from .check import Proposal
 
     root = Path(root)
@@ -315,6 +338,8 @@ def import_(conn: psycopg.Connection, store, docs, root: Path, *, agent: str, dr
     warnings: list[str] = []
     proposals: list[Proposal] = []
     places: list[str | None] = []
+    # каждый тег — в написании пула, как при записи из редактора, и одно на всю загрузку: заметки пишутся вместе
+    spell = drafts.Speller(conn)
     for f, rel in _notes(root):
         note = parse(f.read_text(encoding="utf-8", errors="replace"), f.stem)
         meta = note["meta"]
@@ -335,6 +360,12 @@ def import_(conn: psycopg.Connection, store, docs, root: Path, *, agent: str, dr
             p = dict(current["payload"])
             # текст заметки объекта без body — его описание (как в выгрузке): тот же текст — не правка
             shown = _text(p.get("body"), lang) or _text(p.get("description"), lang)
+            # #теги текста — только те, которых в тексте записи не было: выгрузка обратно без правок — не правка
+            had = {t.lower() for t in body_tags(shown or "")}
+            # теги, что уже стоят на записи, — как стоят: пул без выведенных записей переписал бы их без правки
+            own = set(p.get("tags") or [])
+            tags = merge(note["tags"], [t for t in body_tags(note["body"]) if t.lower() not in had])
+            note["tags"] = merge([], [t if t in own else spell([t])[0] for t in tags])
             before = (_text(p.get("label"), lang), shown, p.get("tags") or [])
             if before == (note["title"], note["body"], note["tags"]):
                 counts["same"] += 1
@@ -346,6 +377,7 @@ def import_(conn: psycopg.Connection, store, docs, root: Path, *, agent: str, dr
             proposals.append(Proposal("atom", {k: v for k, v in p.items() if v is not None}, current["record_id"]))
             counts["changed"] += 1
         else:
+            note["tags"] = spell(merge(note["tags"], body_tags(note["body"])))
             plain = summary(str(meta.get("summary") or meta.get("description") or ""), note["body"], note["title"])
             payload = {"ref": f"@n{len(proposals)}", "kind": str(meta.get("kind") or "note"),
                        "label": {lang: note["title"]}, "summary_plain": {lang: plain}, "basis": "author"}

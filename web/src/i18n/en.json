@@ -721,7 +721,6 @@
     "scope": "Memory Map filters",
     "folder": "Folder",
     "folder_any": "Any folder",
-    "tag_any": "Any tag",
     "filtered": "Filtered map",
     "atoms_one": "{{count}} atom",
     "atoms_few": "{{count}} atoms",

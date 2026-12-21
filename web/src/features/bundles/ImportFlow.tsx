@@ -79,7 +79,16 @@ export function ImportFlow() {
       if (dryRun) setDry(r.data ?? null);
       else {
         setDone(r.data ?? null);
-        for (const k of ["records", "folders", "review-items", "review-stats", "base", "changes", "graph"])
+        for (const k of [
+          "records",
+          "folders",
+          "review-items",
+          "review-stats",
+          "base",
+          "changes",
+          "graph",
+          "tags",
+        ])
           qc.invalidateQueries({ queryKey: [k] });
       }
     } catch (e) {
