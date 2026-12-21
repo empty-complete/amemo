@@ -57,16 +57,21 @@ def reservation(inputs, outputs):
 
 def signins(conn, env=None):
     """The keeper's Claude Code or Codex when it is installed, signed in through its own login and set to an exact
-    model. Nothing here reads another program's files: availability is the executable on PATH (executors)."""
+    model. Nothing here reads another program's files: availability is the executable on PATH (executors).
+
+    A provider with an active API-key account in the keeper is not offered as a sign-in: its client then runs on
+    the key (the keeper chat reads the same accounts.effective environment), and a turn without the key would have
+    no login of its own."""
     import os
 
     from ..agents import accounts
     from ..maintenance import runner
-    env = accounts.drop_private(os.environ if env is None else env)
+    env = accounts.effective(conn, os.environ if env is None else env)
+    keyed = {"claude-code": bool(env.get(accounts.CLAUDE_KEY)), "codex": bool(env.get(accounts.OPENAI_ACCOUNT))}
     seen, out = set(), []
     for role in runner.configured(conn, env).values():
         key = (role.client, role.model, role.effort)
-        if role.client in SIGNIN and role.problem is None and key not in seen:
+        if role.client in SIGNIN and not keyed[role.client] and role.problem is None and key not in seen:
             seen.add(key)
             out.append(Connection(SIGNIN_ID, role.client, role.model, role.effort, 0, 0, 1))
     return out

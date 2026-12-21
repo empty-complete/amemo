@@ -88,6 +88,20 @@ def test_claude_api_key_alone_runs_a_question_with_context(compare, pg, monkeypa
     assert pg.execute("SELECT state FROM catalyst_job").fetchone()[0] in ("completed", "partial")
 
 
+def test_an_active_key_wins_over_the_installed_client_of_the_same_provider(compare, pg, monkeypatch):
+    """The keeper runs Claude Code on a Claude API key: `claude` is on PATH but has no login of its own, so the
+    job runs on the key and never tries a sign-in turn."""
+    client, body, calls = compare
+    signin(monkeypatch)
+    accounts.add(pg, "claude", "Work key", "fake-claude-key")
+    client.put("/api/v1/catalyst/settings", json={"cost": 1000, "tokens": 100000, "calls": 4}).raise_for_status()
+    assert {c.client for c in tariffs.candidates(pg)} == {"claude-api"}
+    client.post(URL, json=body).raise_for_status()
+    run(client)
+    assert calls and {c for c, _, _ in calls} == {"claude-api"}
+    assert pg.execute("SELECT state FROM catalyst_job").fetchone()[0] in ("completed", "partial")
+
+
 def test_own_claude_code_runs_without_any_key_and_counts_runs(compare, pg, monkeypatch):
     client, body, calls = compare
     signin(monkeypatch)
