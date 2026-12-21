@@ -2103,16 +2103,24 @@ const scenes = {
     await open(page, "/ui/records");
     await page.locator(".crysel__btn").first().waitFor();
     // the filter row stays one line on a computer (audit: a toolbar does not wrap at 1440)
-    const filterLines = await page
+    const filterRow = await page
       .locator(".recfilters")
       .first()
       .evaluate((el) => {
-        const boxes = [...el.children].map((c) => c.getBoundingClientRect());
-        const firstBottom = Math.min(...boxes.map((b) => b.bottom));
-        return boxes.some((b) => b.top >= firstBottom) ? 2 : 1;
+        // a hidden or empty child has no box: its top equals its bottom and would count as a new line
+        const kids = [...el.children]
+          .map((c) => ({ name: `${c.tagName.toLowerCase()}.${c.className}`, b: c.getBoundingClientRect() }))
+          .filter((k) => k.b.width > 0 && k.b.height > 0);
+        const firstBottom = Math.min(...kids.map((k) => k.b.bottom));
+        const below = kids.filter((k) => k.b.top >= firstBottom).map((k) => k.name);
+        return { lines: below.length ? 2 : 1, below };
       });
+    const filterLines = filterRow.lines;
     await shot(page, "31-crystal-records-all", { filterLines });
-    if (!phone && filterLines > 1) throw new Error(`the records filter row wraps into ${filterLines} lines`);
+    if (!phone && filterLines > 1)
+      throw new Error(
+        `the records filter row wraps into ${filterLines} lines: ${filterRow.below.join(", ")}`,
+      );
     await open(page, "/ui/");
     await page.locator(".thought-suggestions .crysel__btn").waitFor();
     await shot(page, "31-crystal-home-all");
