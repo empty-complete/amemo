@@ -330,13 +330,51 @@ test("a personal copy of a team record: one menu item, even for a reader, and th
   server.use(
     http.post("*/api/v1/records/:ref/personal-copy", ({ params }) => {
       asked.push(String(params.ref));
-      return HttpResponse.json({ ref: OTHER, origin: A3, crystal: TEAM, created: true });
+      return HttpResponse.json({
+        ref: OTHER,
+        origin: A3,
+        crystal: TEAM,
+        created: true,
+        kind: "note",
+        kind_changed: false,
+        status: "verified",
+      });
     }),
   );
   await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
   await user.click(await screen.findByRole("button", { name: main.record.more }));
   await user.click(await screen.findByRole("menuitem", { name: ru.team.record.copy_menu }));
   await waitFor(() => expect(asked).toEqual([A3]));
+});
+
+test("after a personal copy the mounted lists are read again", async () => {
+  const user = userEvent.setup();
+  connectTeam({ role: "reader" });
+  db.placement[A3] = TEAM;
+  let crystalReads = 0;
+  server.use(
+    http.get("*/api/v1/crystals", () => {
+      crystalReads += 1;
+      return undefined;
+    }),
+    http.post("*/api/v1/records/:ref/personal-copy", () =>
+      HttpResponse.json({
+        ref: OTHER,
+        origin: A3,
+        crystal: TEAM,
+        created: false,
+        kind: "note",
+        kind_changed: false,
+        status: "verified",
+      }),
+    ),
+  );
+  await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
+  await user.click(await screen.findByRole("button", { name: main.record.more }));
+  await waitFor(() => expect(crystalReads).toBeGreaterThan(0));
+  const before = crystalReads;
+  await user.click(await screen.findByRole("menuitem", { name: ru.team.record.copy_menu }));
+  await waitFor(() => expect(crystalReads).toBeGreaterThan(before));
 });
 
 test("a personal record offers no personal copy", async () => {

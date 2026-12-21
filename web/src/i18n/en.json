@@ -2229,7 +2229,10 @@
       "needs_server": "No connection to the team server. This record can change only with a connection.",
       "revoked": "Access to the crystal is revoked. Its records cannot change.",
       "detached": "The crystal is disconnected. Its records cannot change. Connect it again.",
-      "copy_menu": "Make a personal copy"
+      "copy_menu": "Make a personal copy",
+      "copy_existing": "The personal copy made before is open.",
+      "copy_as_note": "Copied as a note: a deviation needs a link to a record of the cloud crystal.",
+      "copy_review": "The copy waits for review: the original is not verified yet."
     },
     "publish": {
       "menu": "Publish to a crystal…",

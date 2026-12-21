@@ -135,6 +135,14 @@ function DraftConflict({
   );
 }
 
+// одна строка о личной копии для страницы, на которую уводит копирование: страница копии — новая Note (key = ref)
+let copyNote: { ref: string; text: string } | null = null;
+function takeCopyNote(ref: string): string {
+  const text = copyNote?.ref === ref ? copyNote.text : "";
+  copyNote = null;
+  return text;
+}
+
 function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
@@ -161,7 +169,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   const blocked = !!team.change;
   const own = person && session.data?.agent === (view.credit ? view.credit.writer : view.agent);
   const [editing, setEditing] = useState(false);
-  const [note, setNote] = useState("");
+  const [note, setNote] = useState(() => takeCopyNote(saved.ref));
   const [moving, setMoving] = useState(false);
   // «Перенести в кристалл»: a person, and another crystal to go to
   const [toCrystal, setToCrystal] = useState(false);
@@ -195,6 +203,14 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
       const made = data(
         await api.POST("/records/{ref}/personal-copy", { params: { path: { ref: view.ref } }, body: {} }),
       );
+      // новая запись — в списках, папках, счётчиках и на карте сразу, без ожидания перечитывания (M5, M10)
+      void qc.invalidateQueries();
+      const lines = [
+        made.created ? "" : t("team.record.copy_existing"),
+        made.kind_changed ? t("team.record.copy_as_note") : "",
+        made.status === "needs_review" ? t("team.record.copy_review") : "",
+      ].filter(Boolean);
+      copyNote = lines.length ? { ref: made.ref, text: lines.join(" ") } : null;
       navigate({ to: "/atom/$ref", params: { ref: made.ref } });
     } catch (e) {
       setNote(errorText(e, t("region.offline")));
