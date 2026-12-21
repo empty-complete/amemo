@@ -288,7 +288,9 @@ def test_keeper_reads_real_counts_and_recent_excerpts_and_preserves_snapshots(cl
     org = chat.respond(pg, key=uuid.uuid4(), question="Help me organize", task="organize", thread=totals["thread"],
                        **args)
     assert org["statistics"] is None and org["sources"][0]["revision"] == 1
-    assert stages == ["working", "statistics", "organizing"]
+    # the routing call runs while «working»; the model that writes each reply runs while «answering»
+    # (statistics and organizing are the gathering steps just before it)
+    assert stages == ["working", "answering", "answering"]
     assert chat.history(pg, "test", "linker", PROFILE, os.environ, thread=totals["thread"], owner="person:ann")["turns"] == [totals, org]
     with pytest.raises(chat.ChatError, match="message key"):
         chat.respond(pg, key=org["id"], question=org["question"], task="statistics", **args)
