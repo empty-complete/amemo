@@ -62,13 +62,22 @@ def test_every_job_that_downloads_gate_wheels_gets_the_ones_of_its_own_run():
 
 def test_a_release_publishes_amemo_last():
     """amemo[web] pins amemo-web and amemo-gate of the same version: they go to PyPI first, so a failed upload never
-    leaves amemo public with extras that cannot be installed (review R31, recheck N1)."""
-    steps = _load("release.yml")["jobs"]["publish"]["steps"]
-    dirs = [step.get("with", {}).get("packages-dir", "dist/") for step in steps
-            if str(step.get("uses", "")).startswith("pypa/gh-action-pypi-publish")]
-    assert dirs == ["dist-gate/", "dist-web/", "dist/"], dirs
-    split = next(step["run"] for step in steps if "run" in step)
-    assert "amemo_gate-*" in split and "amemo_web-*" in split
+    leaves amemo public with extras that cannot be installed (review R31, recheck N1). One upload per job: the
+    publish action does not support several calls in one job (recheck F1)."""
+    jobs = _load("release.yml")["jobs"]
+    order = [("publish-gate", "amemo_gate-*", "plugin-channel"), ("publish-web", "amemo_web-*", "publish-gate"),
+             ("publish", "amemo-*", "publish-web")]
+    for name, files, after in order:
+        job = jobs[name]
+        assert after in job["needs"], (name, job["needs"])
+        assert job["environment"]["name"] == "pypi"
+        assert job["permissions"] == {"contents": "read", "id-token": "write"}
+        uploads = [step for step in job["steps"] if str(step.get("uses", "")).startswith("pypa/gh-action-pypi-publish")]
+        assert len(uploads) == 1 and uploads[0]["with"]["packages-dir"] == "up/", name
+        moved = " ".join(step.get("run", "") for step in job["steps"])
+        assert f"mv dist/{files} up/" in moved, (name, moved)
+    assert "publish" in jobs["verify"]["needs"]
+    assert "verify" in jobs["github-release"]["needs"]
 
 
 def test_third_party_actions_are_pinned_by_commit():

@@ -1,5 +1,5 @@
 name: release
-# amemo и amemo-web на PyPI, приложение для Windows и релиз на GitHub. Выпуск — метка vX.Y.Z… на коммите из main
+# amemo-gate, amemo-web и amemo на PyPI (в этом порядке), приложение для Windows и релиз на GitHub. Выпуск — метка vX.Y.Z… на коммите из main
 # (git tag v0.1.0a2 && git push origin v0.1.0a2). На pull request с правками поставки — та же сборка колёс и
 # проверки, без загрузки; приложение на pull request проверяет desktop.yml.
 #
@@ -118,13 +118,17 @@ jobs:
             }
           fi
 
-  publish:
+  # PyPI по одному проекту в задаче (действие публикации не поддерживает несколько вызовов в одной задаче):
+  # amemo-gate, затем amemo-web, затем amemo. amemo последним: amemo[web] требует amemo-web и amemo-gate той же
+  # версии, и сбой загрузки не оставляет на PyPI amemo с дополнениями, которых нет (ревью R31). Первую загрузку
+  # amemo-gate проект создаёт ожидающий издатель (Trusted Publishing, окружение pypi)
+  publish-gate:
     if: github.event_name == 'push' && github.ref_type == 'tag'
     needs: [build, plugin-channel]
     runs-on: ubuntu-latest
     environment:
-      name: pypi                       # Trusted Publishing на PyPI доверяет release.yml в этом окружении; только метки v*
-      url: https://pypi.org/project/amemo/${{ needs.build.outputs.version }}/
+      name: pypi
+      url: https://pypi.org/project/amemo-gate/${{ needs.build.outputs.version }}/
     permissions:
       contents: read
       id-token: write                  # Trusted Publishing: PyPI проверяет OIDC-токен GitHub, секретов нет
@@ -133,21 +137,53 @@ jobs:
         with:
           name: dist
           path: dist
-      # amemo последним: amemo[web] требует amemo-web и amemo-gate той же версии; сбой загрузки не оставляет на PyPI
-      # amemo с дополнениями, которых нет (ревью R31). Первую загрузку amemo-gate проект создаёт ожидающий издатель
-      - name: Split the packages (amemo-gate, amemo-web, then amemo)
-        run: |
-          mkdir dist-gate dist-web
-          mv dist/amemo_gate-* dist-gate/
-          mv dist/amemo_web-* dist-web/
-          ls dist-gate dist-web dist
-      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086   # v1.14.3; Trusted Publishing и аттестации (PEP 740) по умолчанию
-        with:
-          packages-dir: dist-gate/
+      - name: Only the amemo-gate packages
+        run: mkdir up && mv dist/amemo_gate-* up/ && ls up
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086   # v1.14.3
         with:
-          packages-dir: dist-web/
+          packages-dir: up/
+
+  publish-web:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [build, publish-gate]
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/amemo-web/${{ needs.build.outputs.version }}/
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - name: Only the amemo-web packages
+        run: mkdir up && mv dist/amemo_web-* up/ && ls up
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086   # v1.14.3
+        with:
+          packages-dir: up/
+
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [build, publish-web]
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi                       # Trusted Publishing на PyPI доверяет release.yml в этом окружении; только метки v*
+      url: https://pypi.org/project/amemo/${{ needs.build.outputs.version }}/
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - name: Only the amemo packages
+        run: mkdir up && mv dist/amemo-* up/ && ls up
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086   # v1.14.3; аттестации (PEP 740) по умолчанию
+        with:
+          packages-dir: up/
 
   # команды README «с нуля»: pipx install с PyPI в чистой машине
   verify:
