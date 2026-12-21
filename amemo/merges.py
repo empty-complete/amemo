@@ -30,7 +30,7 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from . import duplicates, legacy_entities, names, records, review, search, verbatim
+from . import authorship, duplicates, legacy_entities, names, records, review, search, verbatim
 from .ids import uuid7
 
 LIVE = duplicates.LIVE
@@ -539,8 +539,8 @@ def _why_not(conn, m: dict) -> str | None:
     status_a = conn.execute("SELECT status FROM atom WHERE id = %s", (a,)).fetchone()[0]
     if status_a not in LIVE:
         return "merged_again" if records.merged_into(conn, a) is not None else "status_changed"
-    current = _current(conn, a)
-    if current is None or current[0] != m["survivor_after"]:
+    current = authorship.text_head(conn, a)          # a later tag rename is not an edit of the text
+    if current is None or current[1] != m["survivor_after"]:
         return "edited_later"
     newer = conn.execute("SELECT 1 FROM atom_revision WHERE atom_id = %s AND n > %s AND review_state = 'pending'",
                          (a, m["survivor_after"])).fetchone()

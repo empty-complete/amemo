@@ -93,3 +93,56 @@ def test_records_written_by_hand_are_not_rewritten_by_the_helper(kb):
     """Без переименования ревизия текста — текущая ревизия (никакой разницы с прежним поведением)."""
     [rev] = records.commit(kb, [records.Item("atom", {"kind": "note", "label": {"ru": "x"}})], agent=OTHER).revisions
     assert authorship.text_head(kb, rev.record_id) == (rev.revision_id, 1, OTHER)
+
+
+# --- отмены видят сквозь переименование ---
+
+def plain(text: str, tagged=("yfxer",)) -> dict:
+    return {"kind": "note", "label": {"ru": text}, "summary_plain": {"ru": text}, "tags": list(tagged)}
+
+
+def test_agent_batch_reverts_after_a_rename(kb):
+    [old] = [r.record_id for r in records.commit(kb, [records.Item("atom", plain("было", ()))],
+                                                 agent=PERSON).revisions]
+    batch = records.commit(kb, [records.Item("atom", plain(f"новая {i}")) for i in range(3)]
+                           + [records.Item("atom", plain("стало"), old)], agent=AUTHOR)
+    renamed(kb)
+    out = records.revert(kb, batch.changeset_id, agent=PERSON)
+    assert len(out["retired"]) == 3 and out["restored"] == [f"atm:{old}"] and out["skipped"] == []
+    payload = kb.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (old,)).fetchone()[0]
+    assert payload["label"] == {"ru": "было"} and payload.get("tags", []) == []
+
+
+def test_real_later_edit_still_blocks_the_revert(kb):
+    batch = records.commit(kb, [records.Item("atom", plain("модель"))], agent=AUTHOR)
+    record_id = batch.revisions[0].record_id
+    records.commit(kb, [records.Item("atom", plain("человек"), record_id)], agent=PERSON)
+    renamed(kb)
+    out = records.revert(kb, batch.changeset_id, agent=PERSON)
+    assert out["skipped"] == [{"ref": f"atm:{record_id}", "why": "changed_later"}]
+
+
+def test_rename_changeset_is_not_reverted(kb):
+    [rev] = records.commit(kb, [records.Item("atom", plain("модель"))], agent=AUTHOR).revisions
+    renamed(kb)
+    cs = kb.execute("SELECT changeset_id FROM atom_current WHERE atom_id = %s", (rev.record_id,)).fetchone()[0]
+    before = kb.execute("SELECT count(*) FROM atom_revision").fetchone()[0]
+    logged = kb.execute("SELECT count(*) FROM status_log").fetchone()[0]
+    with pytest.raises(records.RecordError, match="rename the tag back"):
+        records.revert(kb, cs, agent=PERSON)
+    assert kb.execute("SELECT count(*) FROM atom_revision").fetchone()[0] == before
+    assert kb.execute("SELECT count(*) FROM status_log").fetchone()[0] == logged
+
+
+def test_record_merge_is_undone_after_a_rename(kb):
+    from amemo import merges
+    a = records.commit(kb, [records.Item("atom", {"kind": "person", "label": {"ru": "Пальчиковский В.В."},
+                                                  "key": "palchikovsky_vv", "tags": ["yfxer"]})],
+                       agent=AUTHOR).revisions[0].record_id
+    b = records.commit(kb, [records.Item("atom", {"kind": "person", "label": {"ru": "Пальчиковский В.В."},
+                                                  "key": "palchikovsky"})], agent=AUTHOR).revisions[0].record_id
+    done = merges.merge(kb, a, b, agent=PERSON)
+    renamed(kb)
+    assert merges.undoable(kb, done["id"]) == (True, None)
+    merges.undo(kb, done["id"], agent=PERSON)
+    assert status(kb, b) != "superseded"

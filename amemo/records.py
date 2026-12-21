@@ -55,7 +55,7 @@ from psycopg.types.json import Jsonb
 from psycopg.types.range import Range
 
 from .catalyst import credits
-from . import attachments, canon, identity, numbering, search, verbatim
+from . import attachments, authorship, canon, identity, numbering, search, verbatim
 from .ids import uuid7
 
 Target = Literal["atom"]
@@ -985,11 +985,15 @@ def revert(conn: psycopg.Connection, changeset_id, *, agent: str, reason: str | 
     cs = as_uuid(changeset_id, "changeset_id")
     with conn.transaction():
         _ensure_agent(conn, agent)
-        row = conn.execute("SELECT state, created_at FROM changeset WHERE id = %s", (cs,)).fetchone()
+        row = conn.execute("SELECT state, created_at, check_report->>'format' FROM changeset WHERE id = %s",
+                           (cs,)).fetchone()
         if row is None:
             raise RecordNotFound(f"no changeset {cs}")
         if row[0] != "approved":
             raise RecordError(f"the changeset {cs} was rejected by the check: it wrote nothing to revert")
+        if row[2] == authorship.TAG_REPORT:
+            # a general revert would reset the status of each record and close its review items
+            raise RecordError(f"the changeset {cs} is a tag rename: rename the tag back in Settings instead")
         made_at = row[1]
         revisions = [("atom", *r) for r in conn.execute(
             "SELECT atom_id, id, n, review_state FROM atom_revision WHERE changeset_id = %s", (cs,)).fetchall()]
@@ -1013,7 +1017,8 @@ def revert(conn: psycopg.Connection, changeset_id, *, agent: str, reason: str | 
                 out["declined"].append(ref)
                 touched.append((t, record_id))
                 continue
-            current = conn.execute(f"SELECT id FROM {t}_current WHERE {t}_id = %s", (record_id,)).fetchone()
+            # a later tag rename changed a label, not the text: the revision of the batch still holds it
+            current = authorship.text_head(conn, record_id)
             if current is None or current[0] != revision_id:
                 out["skipped"].append({"ref": ref, "why": "changed_later"})
                 continue
