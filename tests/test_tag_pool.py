@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from amemo import api, crystals, db, drafts
+from amemo import api, crystals, db, drafts, titles
 
 OWNER = "person:ann"
 VAULT = "base-a"
@@ -24,17 +24,45 @@ def note(text, tags):
 
 
 def test_a_new_tag_is_first_among_the_recent_and_found_by_its_beginning(kb, store, docs):
-    # more tags than one list holds, each used twice; then a new tag, once
+    # more tags than one list holds, each used twice; then a new tag, once, whose name sorts after all of them
     old = [f"старый{i:02d}" for i in range(api.TAGS_LIMIT + 5)]
     api.submit(kb, store, docs, agent=OWNER, proposals=note("Старая мысль", old))
     api.submit(kb, store, docs, agent=OWNER, proposals=note("Ещё одна старая мысль", old))
-    api.submit(kb, store, docs, agent=OWNER, proposals=note("Новая мысль", ["Новый"]))
+    api.submit(kb, store, docs, agent=OWNER, proposals=note("Новая мысль", ["яНовый"]))
     frequent = [t["tag"] for t in api.tag_counts(kb)]
-    assert len(frequent) == api.TAGS_LIMIT and "Новый" not in frequent
-    assert api.tag_counts(kb, order="recent", limit=3)[0] == {"tag": "Новый", "count": 1}
-    assert api.tag_counts(kb, q="#нов") == [{"tag": "Новый", "count": 1}]
+    assert len(frequent) == api.TAGS_LIMIT and "яНовый" not in frequent
+    assert api.tag_counts(kb, order="recent", limit=3) == [{"tag": "яНовый", "count": 1},
+                                                           {"tag": "старый00", "count": 2},
+                                                           {"tag": "старый01", "count": 2}]
+    assert api.tag_counts(kb, q="#ЯНОВ") == [{"tag": "яНовый", "count": 1}]
     with pytest.raises(api.BadRequest):
         api.tag_counts(kb, order="newest")
+
+
+def test_recent_follows_the_last_write_and_an_edit_brings_old_tags_back(kb, store, docs):
+    first = api.submit(kb, store, docs, agent=OWNER, proposals=note("Первая мысль", ["альфа"]))
+    api.submit(kb, store, docs, agent=OWNER, proposals=note("Вторая мысль", ["бета"]))
+    api.submit(kb, store, docs, agent=OWNER, proposals=note("Третья мысль", ["гамма"]))
+    assert [t["tag"] for t in api.tag_counts(kb, order="recent")] == ["гамма", "бета", "альфа"]
+    payload = {**note("Первая мысль, правка", ["альфа"])[0]["payload"]}
+    del payload["ref"]
+    api.submit(kb, store, docs, agent=OWNER, proposals=[{"target": "atom", "record_id": first["records"][0]["record_id"],
+                                                         "base_revision": 1, "payload": payload}])
+    assert [t["tag"] for t in api.tag_counts(kb, order="recent")] == ["альфа", "гамма", "бета"]
+
+
+def test_the_editor_payload_and_the_delivered_draft_are_one_batch(kb, store, docs):
+    """The editor sends a thought with its #tags; the same draft delivered by the service at start is the same
+    batch, so a re-send under the draft's key is a replay in either order, not 409 client_key_reused."""
+    text = "Записал #Офлайн и [[Запись]]#не-тег"
+    title = titles.title_of(text)                       # the payload QuickWrite.tsx builds, tags by hashtagsOf
+    editor = [{"target": "atom", "payload": {"ref": "@n0", "kind": "note", "basis": "author", "label": {"ru": title},
+                                             "summary_plain": {"ru": title}, "body": {"ru": text},
+                                             "tags": ["Офлайн"]}}]
+    first = api.submit(kb, store, docs, agent=OWNER, proposals=editor, client_key=drafts.key(ID1, text))
+    again = api.submit(kb, store, docs, agent=OWNER, client_key=drafts.key(ID1, text),
+                       proposals=drafts.proposal({"id": ID1, "text": text, "slot": "ru", "about": None}))
+    assert again["replayed"] is True and again["records"][0]["ref"] == first["records"][0]["ref"]
 
 
 def test_hashtags_of_a_draft_reach_the_tags():
