@@ -87,13 +87,23 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
     settingsWindow.open(CLOUD_CHATS);
   };
   const s = cloud.data;
+  // closed by Escape or a click outside while the address is still being made: close access too, as «Пропустить»
+  // does, so access never stays on without an address (recheck N3)
+  const dismiss = () => {
+    const making =
+      start.isPending ||
+      (!!s?.enabled &&
+        (s.state === "starting" || s.state === "needs_sign_in" || s.state === "needs_approval"));
+    if (current === "cloud" && making) stop.mutate();
+    finish();
+  };
   const left = results.filter((r) => r.ok && r.left);
   const failed = results.filter((r) => !r.ok && r.left !== "decide");
   const connected = results.filter((r) => r.ok && !r.left);
   // the person opened access for cloud chats in this wizard: the summary says so (it is a change, not «nothing»)
   const cloudOpened = answers.cloud === "accepted" && !!s?.enabled;
   return (
-    <ModalOverlay isOpen onOpenChange={(open) => !open && finish()} isDismissable className="modal-overlay">
+    <ModalOverlay isOpen onOpenChange={(open) => !open && dismiss()} isDismissable className="modal-overlay">
       <Modal className="modal connwiz">
         <Dialog className="modal__in" aria-describedby="connwiz-text">
           <Heading slot="title">{t("connections.wizard.title")}</Heading>

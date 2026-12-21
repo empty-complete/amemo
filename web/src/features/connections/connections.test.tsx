@@ -126,6 +126,37 @@ test("мастер: одна кнопка доступа облачным чат
   opened.mockRestore();
 }, 10_000);
 
+test("мастер: Escape во время входа в Tailscale закрывает доступ — без адреса он не остаётся включённым", async () => {
+  let state: Record<string, unknown> = cloudOff;
+  let stopped = false;
+  let closed = false;
+  server.use(
+    http.get("/api/v1/cloud-access", () => HttpResponse.json(state)),
+    http.post("/api/v1/cloud-access/start", () => {
+      state = {
+        ...cloudOff,
+        enabled: true,
+        state: "needs_sign_in",
+        action_url: "https://login.tailscale.com/a/x",
+      };
+      return HttpResponse.json(state);
+    }),
+    http.post("/api/v1/cloud-access/stop", () => {
+      stopped = true;
+      state = cloudOff;
+      return HttpResponse.json(state);
+    }),
+  );
+  const user = userEvent.setup();
+  await renderWithApp(<ConnectionWizard onClose={() => (closed = true)} />);
+  await user.click(await screen.findByRole("button", { name: "Пропустить" }));
+  await user.click(await screen.findByRole("button", { name: "Принять" }));
+  await screen.findByText("Войдите в Tailscale в браузере. Потом вернитесь сюда.");
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(stopped).toBe(true));
+  expect(closed).toBe(true);
+});
+
 test("мастер: отказ помощника — доступ выключен, причина одной фразой, можно повторить", async () => {
   server.use(
     http.get("/api/v1/cloud-access", () =>
