@@ -78,3 +78,22 @@ def test_rollback_checks_new_records_and_token_is_one_use(pg):
     refused = changes.preview(pg, home, {"rollback": before["digest"]}, owner=OWNER)
     assert not refused["preview"] and "kind.trial" in refused["conflicts"]
     assert registry.state(pg, home) == after
+
+
+def test_required_edge_allows_draft_and_blocks_completion(pg):
+    db.prepare(pg)
+    home = crystals.main_id(pg)
+    doc = json.loads(local_request(False)["artifact"])
+    doc["templates"][0]["links"]["required"][0]["severity"] = "violation"
+    raw = encode(doc)
+    pin = make_lock(doc, raw, {"kind": "local", "path": "ontology.json"})
+    install(pg, home, {"lock": encode(pin).decode(), "artifact": raw.decode()})
+    trial = records.commit(pg, [records.Item("atom", {"kind": "trial", "label": {"en": "Trial"}})], agent=OWNER)
+    uid = trial.revisions[0].record_id
+    with pytest.raises(records.RecordError, match="examines"):
+        records.set_status(pg, "atom", uid, "verified", agent=OWNER)
+    hypothesis = records.commit(pg, [records.Item("atom", {"kind": "hypothesis", "label": {"en": "H"}})], agent=OWNER)
+    records.commit(pg, [], [{"rel": "examines", "src": f"atm:{uid}", "dst": f"atm:{hypothesis.revisions[0].record_id}"}],
+                   agent=OWNER)
+    records.set_status(pg, "atom", uid, "verified", agent=OWNER)
+    assert pg.execute("SELECT status FROM atom WHERE id=%s", (uid,)).fetchone() == ("verified",)

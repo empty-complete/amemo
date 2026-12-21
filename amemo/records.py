@@ -570,7 +570,7 @@ def _write_revision(conn, plan: _Planned, cs: uuid.UUID, agent: str, reason: str
     item, record_id, body, content_hash = plan.item, plan.record_id, plan.body, plan.content_hash
     target = item.target
     if not plan.new and item.status is not None:
-        set_status_locked(conn, target, record_id, item.status, agent=agent, reason=reason, at=at)
+        set_status_locked(conn, target, record_id, item.status, agent=agent, reason=reason, at=at, pending_body=True)
     same = None if item.checkpoint else _unchanged(conn, plan)
     if same is not None:
         return Revision(target, record_id, same[0], same[1], content_hash, created=False)
@@ -863,6 +863,10 @@ def _commit_planned(conn, planned: list[_Planned], links, refs: dict, created: l
         order = sorted(range(len(link_plans)), key=lambda i: (link_plans[i].payload["rel"], min(link_plans[i].ends)))
         written = {i: _write_link(conn, link_plans[i], cs, agent, at, keep_ids, f"links[{i}]")
                    for i in order}
+        from .check.level1 import require_completion_links
+        for plan in planned:
+            if plan.item.status in ("verified", "auto_verified"):
+                require_completion_links(conn, plan.record_id)
         result.links = [written[i] for i in range(len(link_plans))]          # id — в порядке пачки
     return result
 
@@ -878,13 +882,16 @@ def reject(conn: psycopg.Connection, *, agent: str, check_report: dict, activity
 
 
 def set_status_locked(conn, target: Target, record_id: uuid.UUID, status: str, *, agent: str, reason: str | None,
-                      at: datetime) -> None:
+                      at: datetime, pending_body=False) -> None:
     """Сменить статус записи, уже заблокированной в текущей транзакции; тот же статус — ничего не делает."""
     current = conn.execute(f"SELECT status FROM {target} WHERE id = %s", (record_id,)).fetchone()
     if current is None:
         raise RecordError(f"{PREFIX[target]}:{record_id}: no such record")
     if current[0] == status:
         return
+    if status in ("verified", "auto_verified") and not pending_body:
+        from .check.level1 import require_completion_links
+        require_completion_links(conn, record_id)
     conn.execute(f"UPDATE {target} SET status = %s, status_changed_at = %s WHERE id = %s", (status, at, record_id))
     _log_status(conn, target, record_id, status, agent, reason, at)
     _hide_outdated_links(conn, target, record_id)  # an inactive atom keeps no machine link on the map
