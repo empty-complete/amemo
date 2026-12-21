@@ -10,6 +10,7 @@ import { Composer, type ComposerHandle } from "./Composer";
 import { ContextChips } from "./ContextChips";
 import {
   attachLaunch,
+  bindNewThread,
   contextPayload,
   draft,
   draftKey,
@@ -145,11 +146,7 @@ export function DialogueComposer({
           entries: remaining.length ? remaining : null,
         });
       if (!thread) {
-        updateDraft(draftKey(owner, result.thread), {
-          text: "",
-          scoped: !!remaining.length,
-          entries: remaining.length ? remaining : null,
-        });
+        bindNewThread(owner, result.thread);
         onThread(result.thread);
       }
       await Promise.all([
@@ -158,6 +155,17 @@ export function DialogueComposer({
       ]);
     },
   });
+  const lastKey = useRef(key);
+  const resetSend = send.reset,
+    resetPick = pick.reset;
+  useEffect(() => {
+    if (lastKey.current === key) return;
+    lastKey.current = key;
+    setPreview(null);
+    setCaret(0);
+    resetPick();
+    resetSend();
+  }, [key, resetPick, resetSend]);
   const scoped = state.scoped || entries.length > 0 || /^\/[a-z][a-z0-9_]*(?:\s|$)/.test(state.text);
   const err = send.error ?? pick.error;
   if (contextOnly && !state.scoped && !entries.length && !state.text && !pending && !preview)

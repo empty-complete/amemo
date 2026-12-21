@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import {
+  bindNewThread,
   draft,
   draftKey,
   freezeContext,
@@ -47,4 +48,13 @@ it("treats email and closed formulas as text", () => {
   expect(mentionAt("ann@example.com")).toBeNull();
   expect(mentionAt("$x$ = 2")).toBeNull();
   expect(mentionAt("Compare [[Time")).toMatchObject({ kind: "atom", q: "Time" });
+});
+
+it("moves an unsent follow-up into the assigned thread and leaves a new draft empty", () => {
+  const owner = ownerKey("typing", "owner");
+  const guest = draftKey(owner, null);
+  writeDraft(owner, guest, "My next question");
+  bindNewThread(owner, "assigned");
+  expect(draft(guest).text).toBe("");
+  expect(draft(draftKey(owner, "assigned")).text).toBe("My next question");
 });
