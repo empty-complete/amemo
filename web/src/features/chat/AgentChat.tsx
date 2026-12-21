@@ -483,7 +483,7 @@ export function AgentChat({
           scope={scope}
           owner={ownerId}
         />
-      ) : query.isPending || selected ? (
+      ) : query.isPending || selected || threads.query.isPending ? (
         <p role="status">{t("chat.loading")}</p>
       ) : (
         <div className="chat-empty">

@@ -141,6 +141,8 @@ def propose(conn, registry, owner, login, job, body):
                 raise Refused("destination_unavailable", 403)
         plan = {"mode": body["mode"], "source": src, "before": src["quote"] if body["mode"] == "edit" else "",
                 "after": text, "destination": dest, "attempt": author["attempt_id"], "human": text != f["claim"]}
+        plan["dependencies"] = ["atm:" + atom for atom in row["context"]["scope"]["atoms"]
+                                if plan["mode"] != "edit" or atom != src["atom"]]
         if plan["mode"] == "edit" and plan["before"] == plan["after"]:
             raise Refused("unchanged_text", 409)
         id_, fp = uuid7(), jobs.digest([str(job), row["version"], row["snapshot"], plan])
@@ -149,7 +151,7 @@ def propose(conn, registry, owner, login, job, body):
                             "AND catalyst_text_proposal.receipt IS NULL THEN excluded.id ELSE catalyst_text_proposal.id END, "
                             "expires_at=excluded.expires_at "
                             "RETURNING id", (id_, job, fp, Jsonb(plan))).fetchone()
-        return {"id": str(id_), "fingerprint": fp, **{k: plan[k] for k in ("before", "after", "destination")}}
+        return {"id": str(id_), "fingerprint": fp, **{k: plan[k] for k in ("before", "after", "destination", "dependencies")}}
 
 
 def confirm(conn, registry, owner, login, job, body, store, docs):
@@ -178,6 +180,8 @@ def confirm(conn, registry, owner, login, job, body, store, docs):
                     raise Refused("source_unavailable", 403)
             elif not live:
                 raise Refused("proposal_expired", 409)
+        if not receipt and jobs.digest([str(job), row["version"], row["snapshot"], plan]) != body["fingerprint"]:
+            raise Refused("proposal_changed", 409)
         target = UUID(plan["destination"])
         destination_scope = scope.Selection(crystals=frozenset({target}))
         with scope.operation(conn, principal, selection=destination_scope, epoch=row["snapshot"]["epoch"], service=True):
@@ -202,21 +206,23 @@ def confirm(conn, registry, owner, login, job, body, store, docs):
                 if text[src["start"]:src["end"]] != plan["before"]:
                     raise Refused("selection_changed", 409)
                 payload["body"][src["language"]] = text[:src["start"]] + plan["after"] + text[src["end"]:]
-                dependencies = ["atm:" + atom for atom in ids if atom != src["atom"]]
+                dependencies = plan["dependencies"]
                 if dependencies:
                     payload["derived_from"] = list(dict.fromkeys([*payload.get("derived_from", []), *dependencies]))
                 record = {"target": "atom", "record_id": src["atom"], "base_revision": src["number"], "payload": payload}
             else:
                 record = {"target": "atom", "payload": {"kind": "note", "label": {src["language"]: plan["after"][:120]},
                           "summary_plain": {src["language"]: plan["after"]}, "basis": "assumed",
-                          "derived_from": ["atm:" + atom for atom in ids],
+                          "derived_from": plan["dependencies"],
                           "body": {src["language"]: plan["after"]}}}
         with scope.operation(conn, principal, selection=write_scope, epoch=row["snapshot"]["epoch"]):
-            if target not in visibility.current() or conn.execute("SELECT 1 FROM remote WHERE crystal=%s", (target,)).fetchone():
+            active = conn.execute("SELECT id FROM crystal WHERE id=%s AND retired_at IS NULL FOR UPDATE", (target,)).fetchone()
+            if not active or target not in visibility.current() or conn.execute(
+                    "SELECT 1 FROM remote WHERE crystal=%s", (target,)).fetchone():
                 raise Refused("destination_unavailable", 403)
             try:
                 result = api.submit(conn, store, docs, agent=principal, proposals=[record], crystal=target,
-                                    reason="Confirmed Catalyst dialogue proposal")
+                                    reason="Confirmed Catalyst dialogue proposal", routed=True)
             except api.CheckRejected:
                 raise Refused("write_validation_failed", 422) from None
             written = result["records"][0]

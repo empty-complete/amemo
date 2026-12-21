@@ -79,6 +79,9 @@ function FindingCard({
   return (
     <section>
       <p>{item.claim}</p>
+      <p>
+        {item.kind} · {item.action}
+      </p>
       <p>{item.alternative}</p>
       <p>{item.limitations}</p>
       <p>{item.unverified ? t("dialogue.insufficient") : item.status}</p>
@@ -121,6 +124,11 @@ function FindingCard({
           {offer && (
             <div>
               <p>{offer.destination}</p>
+              <ul>
+                {offer.dependencies.map((ref) => (
+                  <li key={ref}>{ref}</li>
+                ))}
+              </ul>
               <del>{offer.before}</del>
               <ins>{offer.after}</ins>
               <button type="button" disabled={confirm.isPending} onClick={() => confirm.mutate()}>
@@ -141,9 +149,11 @@ function FindingCard({
 }
 function Result({ job, refresh }: { job: DialogueJob; refresh: () => void }) {
   const { t } = useTranslation();
-  const result = job.steps.find(
+  const reviewed = job.steps.find(
     (s) => s.state === "completed" && (s.role === "reviewer" || s.step === "open"),
-  )?.result as { findings?: Finding[]; sources?: Source[] } | undefined;
+  );
+  const last = reviewed ?? job.steps.find((s) => s.state === "completed" && s.role === "dialectician");
+  const result = last?.result as { findings?: Finding[]; sources?: Source[] } | undefined;
   return (
     <>
       <p role="status">{t(`dialogue.states.${job.state}`)}</p>
@@ -156,7 +166,13 @@ function Result({ job, refresh }: { job: DialogueJob; refresh: () => void }) {
         ))}
       {result?.sources && <Sources items={result.sources} />}
       {result?.findings?.map((item, i) => (
-        <FindingCard key={JSON.stringify([i, item])} item={item} index={i} job={job.id} refresh={refresh} />
+        <FindingCard
+          key={JSON.stringify([i, item])}
+          item={reviewed ? item : { ...item, unverified: true }}
+          index={i}
+          job={job.id}
+          refresh={refresh}
+        />
       ))}
       <ResourceDecision job={job} refresh={refresh} />
     </>

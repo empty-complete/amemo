@@ -26,7 +26,7 @@ export function ContextChips({
                 : item.kind === "draft"
                   ? t("dialogue.draft")
                   : item.kind === "mention"
-                    ? item.label
+                    ? `${item.label} · ${item.id}`
                     : `${item.object} · v${item.version}`;
           return (
             <li key={JSON.stringify([label, i])} className="chat-chip">
