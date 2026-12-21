@@ -1219,9 +1219,11 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
     remote = get(conn, name)
     if not remote.sync or remote.state in STOPPED:
         return {"sent": 0}
-    offered = _state(conn, remote, transport).get('ontology')
-    pin = {k: offered[k] for k in ('digest','generation')} if offered else None
+    # Stage local edits even if the first request to the server fails. Sending
+    # still requires the remote ontology check and the current generation.
     queue_units(conn, remote)
+    offered = _state(conn, remote, transport).get("ontology")
+    pin = {k: offered[k] for k in ("digest", "generation")} if offered else None
     rows = conn.execute("SELECT id, agent, records, revisions, links FROM sync_outbox WHERE remote = %s "
                         "AND state IN ('unsent', 'sent') ORDER BY created_at, id", (remote.id,)).fetchall()
     sent = accepted = rejected = 0
