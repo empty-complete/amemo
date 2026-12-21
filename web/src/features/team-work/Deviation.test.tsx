@@ -8,6 +8,7 @@ import { db, MAIN_CRYSTAL } from "../../mocks/db";
 import { server } from "../../mocks/node";
 import { teamWorkMock } from "../../mocks/teamWork";
 import { renderWithApp } from "../../test/render";
+import { rememberCrystal } from "../crystals/choice";
 import { UNDO_MS } from "../write/submitQueue";
 import { DeviationForm, deviationBatch, firstSentence, missing } from "./DeviationForm";
 import { deviationStartFrom } from "./handoff";
@@ -431,4 +432,45 @@ test("«было» из кристалла, где человек только �
     await screen.findByText("В кристалл этой записи писать нельзя. Выберите другую запись."),
   ).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Запомнить" })).toHaveAttribute("aria-disabled", "true");
+});
+
+test("«было» текстом в кристалле, где человек только читает, — форма говорит это до «Запомнить»", async () => {
+  const TEAM = "0193b7c2-0000-7000-8000-0000000000d3";
+  db.crystals.push({
+    id: TEAM,
+    name: "Объект В",
+    main: false,
+    created_at: "2026-12-14T09:00:00Z",
+    remote: {
+      name: "team-c",
+      url: "https://team.example.org",
+      role: "reader",
+      sync: true,
+      state: "in_sync",
+      error: null,
+      unsent: 0,
+      rejected: 0,
+      diverged: 0,
+      parked: 0,
+      parked_reasons: [],
+      incomplete: [],
+      lost: 0,
+      synced_at: "2026-12-14T09:00:00Z",
+    },
+  });
+  rememberCrystal(TEAM);
+  try {
+    const user = userEvent.setup();
+    await renderWithApp(<DeviationForm />, "/new");
+    await user.click(await screen.findByRole("button", { name: "Вписать текстом" }));
+    await user.type(screen.getByLabelText("Было"), "Анкер М10");
+    expect(
+      await screen.findByText(
+        "В выбранный кристалл писать нельзя. Выберите в переключателе другой кристалл или запись «Было».",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Запомнить" })).toHaveAttribute("aria-disabled", "true");
+  } finally {
+    rememberCrystal(null);
+  }
 });

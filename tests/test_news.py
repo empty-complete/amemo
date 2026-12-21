@@ -229,3 +229,56 @@ def test_news_reads_the_events_once(kb, store, docs, monkeypatch):
     found = api.crystal_news(kb, main, owner="person:ann", agent="person:ann")
     assert len(calls) == 1
     assert (found["unread"], found["unread_all"]) == (1, 2)
+
+
+class Rows:
+    """Соединение, которое считает строки, пришедшие из базы."""
+
+    def __init__(self, conn):
+        self.conn = conn
+        self.rows = 0
+
+    def execute(self, *args, **kwargs):
+        cursor, outer = self.conn.execute(*args, **kwargs), self
+
+        class Counted:
+            def fetchall(self):
+                found = cursor.fetchall()
+                outer.rows += len(found)
+                return found
+
+            def fetchone(self):
+                found = cursor.fetchone()
+                outer.rows += found is not None
+                return found
+
+            def __getattr__(self, name):
+                return getattr(cursor, name)
+
+        return Counted()
+
+    def __getattr__(self, name):
+        return getattr(self.conn, name)
+
+
+def test_the_counter_does_not_read_own_records_and_notes(kb, store, docs):
+    # счётчик GET /crystals: свои записи и заметки отбрасывает и считает SQL, в Python приходит одно число
+    main = kb.execute("SELECT amemo_main_crystal()").fetchone()[0]
+    me = "person:ann"
+    api.submit(kb, store, docs, agent=me, proposals=[
+        {"target": "atom", "payload": record("note", f"Моя заметка {i}", f"@m{i}")} for i in range(30)])
+    api.submit(kb, store, docs, agent=me, proposals=[{"target": "atom", "payload": record("decision", "Моё решение")}])
+    api.submit(kb, store, docs, agent="person:boris", proposals=[
+        {"target": "atom", "payload": record("note", f"Заметка Бориса {i}", f"@b{i}")} for i in range(30)])
+    api.submit(kb, store, docs, agent="person:boris",
+               proposals=[{"target": "atom", "payload": record("decision", "Решение Бориса")}])
+    reader = api._reader(kb, me)
+    assert reader is not None
+    spy = Rows(kb)
+    assert news.count(spy, main, person=reader) == 1
+    assert spy.rows < 10
+    # и «Новое» приносит не больше limit строк событий, а числа — те же
+    spy = Rows(kb)
+    found = news.events(spy, main, person=reader, limit=1)
+    assert (found["unread"], found["unread_all"], len(found["events"])) == (1, 31, 1)
+    assert spy.rows < 15
