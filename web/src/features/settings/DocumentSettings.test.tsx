@@ -189,3 +189,33 @@ test.each([
   await renderWithApp(<DocumentSettings />);
   expect(await screen.findByText(text)).toBeInTheDocument();
 });
+
+test("a mistyped folder gets its own message under the field, not «Уже решено»", async () => {
+  server.use(
+    http.get("*/api/v1/settings/documents", () => HttpResponse.json(view())),
+    http.put("*/api/v1/settings/documents", () =>
+      HttpResponse.json(
+        {
+          type: "about:blank",
+          title: "Conflict",
+          status: 409,
+          code: "not_a_folder",
+          detail: "docs: no folder /home/anna/Докуметы",
+        },
+        { status: 409, headers: { "Content-Type": "application/problem+json" } },
+      ),
+    ),
+  );
+  const user = userEvent.setup();
+  await renderWithApp(<DocumentSettings />);
+  await user.type(
+    await screen.findByRole("textbox", { name: "Папка документов" }),
+    "/home/anna/Докуметы{Enter}",
+  );
+  expect(
+    await screen.findByText(
+      "Такой папки нет: /home/anna/Докуметы. Укажите полный путь к существующей папке.",
+    ),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(/Уже решено/)).toBeNull();
+});

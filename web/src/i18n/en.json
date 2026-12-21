@@ -1472,7 +1472,15 @@
       "agent_timeout": "The agent did not answer within 60 seconds. Try again.",
       "agent_bad_output": "The agent returned an unexpected result. Update the agent program, then try again.",
       "agent_failed": "The agent stopped with an error. Try again, or open the service log.",
-      "effort_unsupported": "This model does not accept this effort. Choose another level."
+      "effort_unsupported": "This model does not accept this effort. Choose another level.",
+      "not_a_folder": "No such folder",
+      "download_failed": "The language could not be downloaded",
+      "env_override": "Set in the service environment",
+      "not_cloud": "The record is personal already",
+      "cloud_target": "A copy cannot go there",
+      "copy_kind_missing": "The personal crystal has no such kind",
+      "copy_not_live": "This record is not copied",
+      "settings": "The settings file cannot be changed"
     }
   },
   "roles": {
@@ -2598,6 +2606,7 @@
       "no_model": "the model is not installed (amemo embed enable)",
       "other_model": "another model is active (amemo embed enable)",
       "failed": "the model does not respond"
-    }
+    },
+    "docs_not_found": "No such folder: {{path}}. Give the full path of an existing folder."
   }
 }

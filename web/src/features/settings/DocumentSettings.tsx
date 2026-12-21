@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
-import { errorText } from "../../api/errors";
+import { ApiError, errorText } from "../../api/errors";
 import type { components } from "../../api/schema";
 import { PillSelect } from "../../ui/PillSelect";
 import { RegionState } from "../../ui/RegionState";
@@ -66,6 +66,11 @@ export function DocumentSettings() {
   const v = view.data;
   if (!v) return <RegionState state="loading" />;
   const env = t("docset.env");
+  // папки нет или путь не полный — своя строка под полем, а не общий заголовок ошибки (C17, C20)
+  const noFolder =
+    save.error instanceof ApiError && save.error.code === "not_a_folder"
+      ? (save.variables?.docs ?? path)
+      : null;
   const putDocs = () => {
     const next = path.trim();
     if (next !== shown) save.mutate({ docs: next || null });
@@ -129,6 +134,11 @@ export function DocumentSettings() {
             }
           }}
         />
+        {noFolder && (
+          <span className="fielderr" role="alert">
+            {t("docset.docs_not_found", { path: noFolder })}
+          </span>
+        )}
       </Row>
       <Row label={t("docset.search")} info={t("docset.search_info")} hint={searchHint}>
         <Switch
@@ -175,7 +185,7 @@ export function DocumentSettings() {
             : t("docset.saving")}
         </p>
       )}
-      {save.error && (
+      {save.error && !noFolder && (
         <p className="fielderr" role="alert">
           {errorText(save.error, t("region.offline"))}
         </p>
