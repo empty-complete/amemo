@@ -134,6 +134,7 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
                 finally:
                     tasks.cancel_scope.cancel()
         finally:
+            app.state.closing = True                  # выход помощника при остановке службы — не отказ: доступ остаётся
             if app.state.gate is not None:
                 await anyio.to_thread.run_sync(app.state.gate.stop)
             if not app.state.team and app.state.tokens is None:
@@ -183,6 +184,7 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
     app.state.cloud_failure = None                    # почему доступ из облака не включился или выключился (одна фраза)
     app.state.gate_since = None                       # когда помощник дал адрес (проверка снаружи — до CHECK_WINDOW)
     app.state.gate_checked = 0.0
+    app.state.closing = False                         # lifespan: служба останавливается (sync() помощника молчит)
     app.state.gate_wanted = False                     # помощник должен работать (нажатие или перезапуск с включённым доступом)
     app.state.port_tried = 0.0                        # когда служба последний раз пробовала занять облачный порт
     return app

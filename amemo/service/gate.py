@@ -75,7 +75,7 @@ def sha256(path: Path) -> str:
 
 @dataclass
 class Status:
-    state: str = "idle"                  # idle | starting | needs_sign_in | needs_approval | ready | failed
+    state: str = "idle"                  # idle | starting | needs_sign_in | needs_approval | ready | stopped | failed
     url: str | None = None               # ссылка для человека (вход, разрешение)
     address: str | None = None           # https://amemo.<tailnet>.ts.net — когда ready
     detail: str | None = None            # причина failed
@@ -152,12 +152,15 @@ class Gate:
             for key in ("TS_AUTHKEY", "TS_AUTH_KEY", "TS_CLIENT_SECRET", "TS_CLIENT_ID", "TS_ID_TOKEN",
                         "TS_AUDIENCE", "TS_CONTROL_URL", "TSNET_FORCE_LOGIN"):
                 env.pop(key, None)                  # чужие ключи и серверы из окружения узел не получает
-            flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+            # своя группа процессов: Ctrl+C в терминале `amemo serve` достаётся службе, а не помощнику — его
+            # останавливает служба (закрытием stdin) и он не переживает её: stdin закрывается и при её гибели
+            windows = sys.platform == "win32"
+            flags = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP if windows else 0
             try:
                 proc = subprocess.Popen([str(binary), "--dir", str(node), "--port", str(cloud_port),
                                          "--hostname", HOSTNAME],
                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                        env=env, creationflags=flags)
+                                        env=env, creationflags=flags, start_new_session=not windows)
             except OSError as e:
                 raise GateError(f"the public address helper did not start: {e.strerror or e}") from None
             self._proc = proc
@@ -165,7 +168,7 @@ class Gate:
         threading.Thread(target=self._read, args=(proc,), name="amemo-gate", daemon=True).start()
 
     def _read(self, proc: subprocess.Popen) -> None:
-        """Строки JSON помощника → status. Конец вывода без ready/stopped — failed."""
+        """Строки JSON помощника → status. Конец вывода после stopped — idle (остановка, не отказ), иначе failed."""
         for raw in proc.stdout:
             try:
                 event = json.loads(raw[:LINE_LIMIT].decode("utf-8", "replace"))
@@ -179,9 +182,13 @@ class Gate:
                 self._apply(event)
         proc.wait()
         with self._lock:
-            if self._proc is proc and self.status.state not in ("failed", "idle"):
+            if self._proc is not proc:
+                return
+            self._proc = None
+            if self.status.state == "stopped":       # остановился чисто (сигнал системы): это не отказ
+                self.status = Status()
+            elif self.status.state not in ("failed", "idle"):
                 self.status = Status(state="failed", detail=STOPPED)
-                self._proc = None
 
     def _apply(self, event: dict) -> None:
         state = event.get("state")
@@ -199,6 +206,8 @@ class Gate:
             self.status = Status(state="failed", detail=(text("detail") or STOPPED)[:300])
         elif state == "starting":
             self.status = Status(state="starting")
+        elif state == "stopped":
+            self.status = Status(state="stopped")
 
     def stop(self) -> None:
         """Остановить: закрыть stdin (помощник закрывает узел сам), подождать, затем terminate и kill."""

@@ -27,6 +27,8 @@ plan_path = {plan!r}
 plan = json.load(open(plan_path))
 with open({log!r}, "a") as f:
     f.write(json.dumps(sys.argv[1:]) + "\\n")
+    if hasattr(os, "getpgid"):
+        f.write(f"pgid {{os.getpgid(0)}}\\n")
 for i, line in enumerate(plan["lines"]):
     if plan.get("steps") and i:
         while not os.path.exists(f"{{plan_path}}.{{i}}"):
@@ -95,6 +97,11 @@ class Fake:
         if not self.log.exists():
             return []
         return [json.loads(line) for line in self.log.read_text().splitlines() if line.startswith("[")]
+
+    def groups(self) -> list[int]:
+        if not self.log.exists():
+            return []
+        return [int(line.split()[1]) for line in self.log.read_text().splitlines() if line.startswith("pgid ")]
 
     def stopped(self) -> bool:
         return self.log.exists() and "stopped" in self.log.read_text().splitlines()
@@ -322,6 +329,45 @@ def test_restart_switches_off_access_left_on_without_an_address(svc, tmp_path):
     svc.portal.call(http_cloud.resume, svc.app)
     body = svc.get(API).json()
     assert body["enabled"] is False and body["detail"] == gate_.NOT_SHIPPED
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="process groups of POSIX")
+def test_ctrl_c_in_the_terminal_does_not_reach_the_helper(tmp_path):
+    import os
+    fake = Fake(tmp_path, [{"state": "starting"}])
+    helper = Gate(state_dir=tmp_path / "gate", binary=fake.script, digest=gate_.sha256(fake.script))
+    helper.start(8768, 8767)
+    try:
+        _wait(lambda: fake.groups())
+        assert fake.groups()[0] != os.getpgid(0)      # its own process group: the terminal's SIGINT is not its
+    finally:
+        helper.stop()
+
+
+def test_a_helper_that_stops_cleanly_by_itself_is_not_a_failure(tmp_path):
+    fake = Fake(tmp_path, [{"state": "starting"}, {"state": "ready", "address": ADDRESS}, {"state": "stopped"}],
+                exit=0)
+    helper = Gate(state_dir=tmp_path / "gate", binary=fake.script, digest=gate_.sha256(fake.script))
+    helper.start(8768, 8767)
+    _wait(lambda: fake.runs() and not helper.running and helper._proc is None)
+    assert helper.forget_failure() is None and helper.status.state == "idle"
+
+
+def test_stopping_the_service_never_switches_cloud_access_off(svc, tmp_path):
+    fake = _helper(svc, tmp_path, [{"state": "starting"}, {"state": "ready", "address": ADDRESS}])
+    svc.human()
+    svc.post(f"{API}/start")
+    _until(svc, lambda b: b["state"] == "on")
+    # the service is stopping (Ctrl+C, SIGTERM, the app quits) and the helper ends abruptly meanwhile
+    svc.app.state.closing = True
+    svc.app.state.gate._proc.kill()
+    _wait(lambda: svc.app.state.gate.status.state == "failed")
+    for _ in range(3):
+        svc.get(API)
+    with svc.app.state.pool.connection() as conn:
+        assert oauth.state(conn).enabled is True
+    assert svc.app.state.cloud_failure is None
+    assert len(fake.runs()) == 1
 
 
 def test_helper_never_opens_the_service_port(tmp_path):
