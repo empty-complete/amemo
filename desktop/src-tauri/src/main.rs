@@ -532,8 +532,10 @@ mod tests {
     fn only_a_web_page_is_opened_in_the_browser() {
         assert!(web_link("https://team.example.org/ui/").is_some());
         assert!(web_link("http://127.0.0.1:8767/ui/").is_some());
+        // WHATWG URL parsing skips extra slashes after a special scheme: this is the page https://ui/
+        assert_eq!(web_link("https:///ui/").map(|u| u.to_string()), Some("https://ui/".to_string()));
         for bad in ["file:///C:/Windows/System32/calc.exe", "javascript:alert(1)", "ms-settings:", "https://a:b@team.example.org/",
-                    "https:///ui/", "not a url"] {
+                    "http://", "not a url"] {
             assert!(web_link(bad).is_none(), "{bad}");
         }
     }
