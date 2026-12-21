@@ -30,7 +30,12 @@ function Sources({ items }: { items: Source[] }) {
     <ul>
       {items.map((src) => (
         <li key={JSON.stringify(src)}>
-          <Link to="/atom/$ref" params={{ ref: "atm:" + src.atom }} search={{ revision: src.number }}>
+          <Link
+            className="chat-source"
+            to="/atom/$ref"
+            params={{ ref: "atm:" + src.atom }}
+            search={{ revision: src.number }}
+          >
             <q>{src.quote}</q> · v{src.number} [{src.start}, {src.end})
           </Link>
         </li>

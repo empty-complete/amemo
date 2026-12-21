@@ -50,11 +50,9 @@ function Shell() {
           fromLocation?.href === toLocation.href
         )
           return;
-        if (chatOpen && document.activeElement?.closest("#agent-chat-panel"))
-          chatEntry.current = fromLocation?.state.__TSR_key;
         setChatOpen(!!chatEntry.current && toLocation.state.__TSR_key === chatEntry.current);
       }),
-    [chatOpen, centered, router],
+    [centered, router],
   );
   const opener = useRef<HTMLElement | null>(null);
   function openChat() {
@@ -100,7 +98,19 @@ function Shell() {
           </div>
         </main>
         {chatOpen && (
-          <aside id="agent-chat-panel" className="agent-chat-panel" aria-label={t("chat.title")}>
+          <aside
+            id="agent-chat-panel"
+            className="agent-chat-panel"
+            aria-label={t("chat.title")}
+            onClickCapture={(event) => {
+              // Touch and keyboard navigation may move focus before the router
+              // fires. Save the actual originating entry while it is still active.
+              const link = event.target instanceof Element && event.target.closest("a[href]");
+              if (!link || link.hasAttribute("download") || link.getAttribute("target") === "_blank") return;
+              if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey)
+                chatEntry.current = router.state.location.state.__TSR_key;
+            }}
+          >
             {!centered && (
               <ColumnGrip
                 name="--keeper-w"
