@@ -36,7 +36,7 @@ import { ResearchOffer } from "./ResearchOffer";
 import { RevisionLibrary } from "./RevisionReport";
 import { citedAll, listed } from "./render";
 import { StatsCard } from "./Stats";
-import { CatalystAvatar, WaitingIndicator } from "./slots";
+import { CatalystAvatar, CatalystHero, WaitingIndicator } from "./slots";
 import { Threads } from "./Threads";
 import "./i18n/load";
 import "./chat.css";
@@ -264,6 +264,7 @@ function Conversation({
         {history.isPending && <p role="status">{t("chat.loading")}</p>}
         {empty && history.data && (
           <div className="chat-start">
+            <CatalystHero />
             <p className="chat-greeting">{t("chat.greeting")}</p>
             <Chips label={t("chat.suggestions")} items={firsts} onPick={submit} />
             <PassButton disabled={!agent.available || passBlocked} />
@@ -509,6 +510,7 @@ export function AgentChat({
         <p role="status">{t("chat.loading")}</p>
       ) : (
         <div className="chat-empty">
+          <CatalystHero />
           <p>{t("chat.empty")}</p>
           <ol className="chat-turns">
             <DialogueHistory owner={ownerId} thread={current} />

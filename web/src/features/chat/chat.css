@@ -302,6 +302,13 @@ a.chat-ref:focus-visible {
 .chat-start {
   padding-top: var(--s-xs);
 }
+/* большой кристалл Каталиста по центру панели: пустой чат и «не подключён» */
+.chat-hero {
+  display: flex;
+  justify-content: center;
+  justify-self: stretch;
+  padding-block: var(--s-sm);
+}
 .chat-greeting {
   margin: 0;
   line-height: 1.5;

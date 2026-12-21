@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import type { components } from "../../api/schema";
 import { i18n } from "../../app/i18n";
+import { AgentChat } from "../../features/chat/AgentChat";
 import { draftKey, updateDraft } from "../../features/chat/context";
 import { DialogueComposer } from "../../features/chat/DialogueComposer";
 import session from "../../mocks/fixtures/session.json";
@@ -138,6 +139,33 @@ describe("живой кристалл", () => {
     await user.keyboard("{Enter}");
     await waitFor(() => expect(crystal()).toHaveAttribute("data-state", "thinking"));
     release();
+  });
+});
+
+describe("где стоит большой кристалл", () => {
+  test("пустой чат: живой кристалл в 128 px над приветствием", async () => {
+    await renderWithApp(<AgentChat />);
+    await waitFor(() => expect(document.querySelector(".chat-start .chat-hero .cr")).not.toBeNull());
+    const hero = document.querySelector<HTMLElement>(".chat-hero .cr");
+    expect(hero?.style.getPropertyValue("--cr-size")).toBe("128px");
+    expect(hero).toHaveAttribute("data-state", "idle");
+  });
+
+  test("Каталист не подключён: кристалл спит рядом с кнопкой подключения", async () => {
+    server.use(
+      http.get("/api/v1/chat/agents", () =>
+        HttpResponse.json({
+          enabled: false,
+          paused: false,
+          independent_review: false,
+          activity: { state: "disconnected", reason: null },
+          agents: [],
+        } satisfies Agents),
+      ),
+    );
+    await renderWithApp(<AgentChat />);
+    await waitFor(() => expect(document.querySelector(".chat-empty .chat-hero .cr")).not.toBeNull());
+    expect(document.querySelector(".chat-hero .cr")).toHaveAttribute("data-state", "sleeping");
   });
 });
 

@@ -1,9 +1,12 @@
 // Два места панели, которые заполняет ветка анимации: знак Каталиста и индикатор ожидания. Меняйте только этот файл.
-import { useIsMutating } from "@tanstack/react-query";
+import { useIsMutating, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { q } from "../../api/queries";
+import { CatalystCrystal } from "../../ui/crystal/CatalystCrystal";
 import { type AvatarState, CatalystAvatar as Face } from "../../ui/motion/CatalystAvatar";
 import { ThinkingMark, type ThinkingWhat } from "../../ui/motion/ThinkingMark";
+import { useConnections } from "./api";
 
 const SLEEP_AFTER = 10 * 60_000;
 
@@ -44,6 +47,19 @@ export function WaitingIndicator({ stage }: { stage?: string | null }) {
         what={(stage && ORB[stage]) || "composing"}
         label={known ? t(`chat.activity.${stage}`) : t("chat.thinking")}
       />
+    </div>
+  );
+}
+
+/** Большой кристалл Каталиста: пустой чат и «не подключён» (спецификация кристалла, «Где стоит»). Следит за
+ * Каталистом сам; не подключён — спит. Полный кристалл на экране один: пока идёт обход, его место у сцены обхода. */
+export function CatalystHero() {
+  const { owner } = useConnections();
+  const pass = useQuery({ ...q.maintenanceProgress(), enabled: owner });
+  if (pass.data?.running) return null;
+  return (
+    <div className="chat-hero">
+      <CatalystCrystal size={128} />
     </div>
   );
 }
