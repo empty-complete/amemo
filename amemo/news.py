@@ -22,6 +22,7 @@ search_document, без журнала поиска.
 from __future__ import annotations
 
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timezone
 
 import psycopg
@@ -80,21 +81,38 @@ def _queries(mode: str, topic: str | None, everything: bool) -> list[str]:
     return [
         "SELECT 'created', a.id, a.kind, cs.person, cs.agent, r.recorded_at FROM atom_revision r "
         "JOIN atom a ON a.id = r.atom_id JOIN changeset cs ON cs.id = r.changeset_id "
-        f"WHERE r.n = 1 AND a.crystal = %(crystal)s{kinds} AND {_since(mode, 'r.id', 'r.recorded_at')}{where_topic}",
+        f"WHERE r.n = 1 AND a.crystal = %(crystal)s{kinds} AND {_since(mode, 'r.id', 'r.recorded_at')}{where_topic}"
+        f" AND {_others('cs.person')}",
         "SELECT 'superseded', a.id, a.kind, p.uid, s.agent, s.changed_at FROM status_log s "
         "JOIN atom a ON a.id = s.record_id LEFT JOIN person p ON p.agent = s.agent "
         "WHERE s.status = 'superseded' AND a.crystal = %(crystal)s AND a.status = 'superseded' "
-        f"AND {_touched(mode, 'a.id', 's', 's.changed_at')}{where_topic}",
+        f"AND {_touched(mode, 'a.id', 's', 's.changed_at')}{where_topic} AND {_others('p.uid')}",
         "SELECT 'divergence', a.id, a.kind, cs.person, cs.agent, i.created_at FROM review_item i "
         "JOIN atom a ON a.id = i.record_id LEFT JOIN changeset cs ON cs.id = i.changeset_id "
         "WHERE i.reason = 'divergence' AND i.state IN ('queued', 'claimed') AND a.crystal = %(crystal)s "
-        f"AND {_since(mode, 'i.id', 'i.created_at')}{where_topic}",
+        f"AND {_since(mode, 'i.id', 'i.created_at')}{where_topic} AND {_others('cs.person')}",
         "SELECT 'question_closed', a.id, a.kind, cs.person, cs.agent, l.created_at FROM link l "
         "JOIN atom a ON a.id = l.dst_atom JOIN atom d ON d.id = l.src_atom JOIN changeset cs ON cs.id = l.changeset_id "
         "WHERE l.rel = 'answers' AND l.retired_at IS NULL AND a.kind = 'question' AND d.kind = 'decision' "
         f"AND a.crystal = %(crystal)s AND {_since(mode, 'l.id', 'l.created_at')}{where_topic} "
-        f"AND {visibility.sql('d')}",
+        f"AND {visibility.sql('d')} AND {_others('cs.person')}",
     ]
+
+
+def _others(uid: str) -> str:
+    """Не свои события: автор uid — не человек этого вызова (и не его модели: они пишут с его uid). Автор
+    неизвестен (агент программы) — событие видно; человека нет — видно всё."""
+    return f"(%(person)s::uuid IS NULL OR {uid} IS DISTINCT FROM %(person)s::uuid)"
+
+
+def _union(queries: list[str]) -> str:
+    """События без повторов (событие, запись) — по одному на пару, самое позднее."""
+    return ("SELECT DISTINCT ON (event, atom) event, atom, kind, uid, agent, stamp FROM ("
+            + " UNION ALL ".join(queries)
+            + ") u (event, atom, kind, uid, agent, stamp) ORDER BY event, atom, stamp DESC")
+
+
+IMPORTANT = "(e.event <> 'created' OR e.kind = ANY(%(kinds)s))"
 
 
 def _limit(value) -> int:
@@ -149,39 +167,42 @@ def _related(conn, crystal: uuid.UUID, shown: list[tuple]) -> dict[tuple, uuid.U
     return out
 
 
+@contextmanager
+def _snapshot(conn, crystal: uuid.UUID, person: uuid.UUID | None):
+    """Один снимок для «Нового»: режим (журнал или время), отметка человека, конец журнала, время и параметры
+    запросов. Внутри чужой транзакции — её снимок; ничего не пишет."""
+    mode = "log" if _server(conn) else "time"
+    fresh = conn.info.transaction_status == psycopg.pq.TransactionStatus.IDLE
+    with conn.transaction():
+        if fresh:
+            conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        seq, at = _mark(conn, crystal, person)
+        last = conn.execute("SELECT coalesce(max(seq), 0) FROM sync_log").fetchone()[0] if mode == "log" else 0
+        now = conn.execute("SELECT clock_timestamp()").fetchone()[0]
+        yield mode, seq, at, last, now, {"crystal": crystal, "kinds": list(KINDS), "mark": seq, "last": last, "at": at,
+                                         "now": now, "topic": None, "person": person, "mode": mode}
+
+
 def events(conn: psycopg.Connection, crystal: uuid.UUID, *, person: uuid.UUID | None, everything: bool = False,
            topic=None, limit=None) -> dict:
     """News: события кристалла после отметки человека person (новые первыми), их число и cursor — докуда отметит
     read. Одним снимком; ничего не пишет."""
     limit, topic = _limit(limit), _topic_text(topic)
-    mode = "log" if _server(conn) else "time"
-    fresh = conn.info.transaction_status == psycopg.pq.TransactionStatus.IDLE
-    with conn.transaction():
-        if fresh:                                         # внутри чужой транзакции — её снимок
-            conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
-        seq, at = _mark(conn, crystal, person)
-        last = conn.execute("SELECT coalesce(max(seq), 0) FROM sync_log").fetchone()[0] if mode == "log" else 0
-        now = conn.execute("SELECT clock_timestamp()").fetchone()[0]
-        params = {"crystal": crystal, "kinds": list(KINDS), "mark": seq, "last": last, "at": at, "now": now,
-                  "topic": topic}
-        def gather(every: bool) -> dict[tuple, tuple]:
-            found: dict[tuple, tuple] = {}
-            for sql in _queries(mode, topic, every):
-                for event, atom, kind, uid, agent, when in conn.execute(sql, params).fetchall():
-                    if person is not None and uid == person:
-                        continue                          # свои действия (и своих моделей) — не новость
-                    found.setdefault((event, atom), (event, atom, kind, uid, agent, when))
-            return found
-
-        # один проход по всем событиям: «важное» — те же строки без новых записей других видов. Отметка одна на все
-        # события: «прочитано» до cursor закрывает и то, чего этот ответ не показал (заметки при «важном», события за
-        # limit). unread_all — сколько закрыла бы отметка; экран отмечает при долистывании, только показав всё
-        every = gather(True)
-        unread_all = len(every)
-        found = every if everything else {key: row for key, row in every.items()
-                                          if row[0] != "created" or row[2] in KINDS}
-        rows = sorted(found.values(), key=lambda r: (r[5], str(r[1])), reverse=True)
-        shown = rows[:limit]
+    with _snapshot(conn, crystal, person) as (mode, seq, at, last, now, params):
+        params |= {"topic": topic, "limit": limit}
+        # один проход по всем событиям, свои отброшены и посчитаны в SQL: сюда приходят только два числа и limit
+        # строк. «Важное» — те же события без новых записей других видов. Отметка одна на все события: «прочитано» до
+        # cursor закрывает и то, чего этот ответ не показал (заметки при «важном», события за limit). unread_all —
+        # сколько закрыла бы отметка; экран отмечает при долистывании, только показав всё
+        union = _union(_queries(mode, topic, True))
+        picked = "" if everything else f" WHERE {IMPORTANT}"
+        unread_all, unread = conn.execute(f"SELECT count(*), count(*) FILTER (WHERE {IMPORTANT}) FROM ({union}) e",
+                                          params).fetchone()
+        shown = conn.execute(f"SELECT e.* FROM ({union}) e{picked} "
+                             "ORDER BY e.stamp DESC, e.atom::text COLLATE \"C\" DESC LIMIT %(limit)s",
+                             params).fetchall()
+        if everything:
+            unread = unread_all
         related = _related(conn, crystal, shown)
         labels = dict(conn.execute("SELECT atom_id, payload->'label' FROM atom_current WHERE atom_id = ANY(%s)",
                                    ([r[1] for r in shown] + list(related.values()),)).fetchall())
@@ -195,7 +216,7 @@ def events(conn: psycopg.Connection, crystal: uuid.UUID, *, person: uuid.UUID | 
                         if (event, atom) in related else None)}
            for event, atom, kind, uid, agent, when in shown]
     cursor = str(last) if mode == "log" else now.isoformat()
-    return {"crystal": str(crystal), "all": everything, "topic": topic, "unread": len(rows), "unread_all": unread_all,
+    return {"crystal": str(crystal), "all": everything, "topic": topic, "unread": unread, "unread_all": unread_all,
             "events": out,
             "cursor": cursor, "mark": str(seq) if mode == "log" else (None if at == NEVER else at.isoformat())}
 
@@ -236,4 +257,7 @@ def read(conn: psycopg.Connection, crystal: uuid.UUID, *, person: uuid.UUID, up_
 
 def count(conn: psycopg.Connection, crystal: uuid.UUID, *, person: uuid.UUID | None) -> int:
     """Число непрочитанных событий (по умолчанию — решения, отклонения, вопросы) для счётчика GET /crystals."""
-    return events(conn, crystal, person=person, limit=1)["unread"]
+    with _snapshot(conn, crystal, person) as (_mode, _seq, _at, _last, _now, params):
+        # только «важное» (новые записи — только решения, отклонения, вопросы) и только число: заметки не читаются
+        return conn.execute(f"SELECT count(*) FROM ({_union(_queries(params['mode'], None, False))}) e",
+                            params).fetchone()[0]
