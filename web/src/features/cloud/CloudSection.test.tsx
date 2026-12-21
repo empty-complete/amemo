@@ -251,3 +251,12 @@ test("клавиатура и чтение с экрана: фокус идёт 
   expect(container.querySelector(".cloud-set__fallback")).toBe(fallback);
   opened.mockRestore();
 }, 15_000);
+
+test("сохранённый свой адрес: «Свой адрес» раскрыт, в поле этот адрес, рядом — что сделать с ним при выходе", async () => {
+  status({ address: "https://amemo.example.org", own_address: true });
+  await renderWithApp(<CloudSection />);
+  expect(await screen.findByRole("button", { name: "Свой адрес" })).toHaveAttribute("aria-expanded", "true");
+  expect(screen.getByLabelText("Публичный адрес")).toHaveValue("https://amemo.example.org");
+  expect(screen.getByText(/Если ваш адрес ещё ведёт на этот компьютер/)).toBeInTheDocument();
+  expect(screen.queryByText(/сторонний сервис Tailscale/)).toBeNull();
+});

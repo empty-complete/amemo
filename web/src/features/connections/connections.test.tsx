@@ -547,3 +547,55 @@ test("мастер, адрес готов: «Подключить чат» об�
   expect(screen.getByTestId("settings")).toHaveTextContent("connections/cloud");
   settingsWindow.close();
 });
+
+test("мастер: «Пропустить» во время входа в Tailscale закрывает доступ", async () => {
+  let stopped = false;
+  server.use(
+    http.get("/api/v1/cloud-access", () =>
+      HttpResponse.json({
+        ...cloudOff,
+        enabled: true,
+        state: "needs_sign_in",
+        action_url: "https://login.tailscale.com/a/x",
+      }),
+    ),
+    http.post("/api/v1/cloud-access/stop", () => {
+      stopped = true;
+      return HttpResponse.json(cloudOff);
+    }),
+  );
+  const user = userEvent.setup();
+  await renderWithApp(<ConnectionWizard onClose={() => {}} />);
+  await user.click(await screen.findByRole("button", { name: "Пропустить" }));
+  await screen.findByText("Войдите в Tailscale в браузере. Потом вернитесь сюда.");
+  await user.click(screen.getByRole("button", { name: "Пропустить" }));
+  await waitFor(() => expect(stopped).toBe(true));
+});
+
+test("строка облачного чата при открытом доступе: «Доступ открыт. Подключите amemo в самом чате.»", async () => {
+  resetConnections({
+    programs: [
+      {
+        problems: [],
+        detail: null,
+        plugin_version: null,
+        plugin_api: null,
+        amemo_version: "0.1.0.dev0",
+        last_seen: null,
+        actions: [],
+        reason: null,
+        way: "address",
+        conflict: null,
+        paste: null,
+        id: "chatgpt",
+        name: "ChatGPT",
+        kind: "cloud",
+        installed: true,
+        state: "not_connected",
+      } as ConnectionRow,
+    ],
+  });
+  server.use(http.get("/api/v1/cloud-access", () => new HttpResponse(null, { status: 404 })));
+  await renderWithApp(<ConnectionsSection />);
+  expect(await screen.findByText("Доступ открыт. Подключите amemo в самом чате.")).toBeInTheDocument();
+});
