@@ -135,7 +135,8 @@ def test_an_unfinished_run_changes_nothing(kb, store, docs):
 
 
 def test_the_pass_progress_shows_what_the_verifier_checks_and_how_far(kb, store, docs):
-    first, second = send(kb, store, docs, 1), send(kb, store, docs, 2)
+    first = send(kb, store, docs, 1)
+    send(kb, store, docs, 2)
     p = verifier(kb, 2, 0)
     out = progress.progress(kb)
     assert out["run"]["role"] == "verifier" and out["phase"] == "verifying"
