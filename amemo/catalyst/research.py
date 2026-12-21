@@ -21,7 +21,7 @@ def research_allowed(request_digest, one_use, autonomous):
 def policy(conn, owner):
     row = conn.execute(
         "SELECT enabled,denied,allowed,generation FROM catalyst_browser_policy WHERE owner=%s", (owner,)
-    ).fetchone() or (False, [], [], 0)
+    ).fetchone() or (True, [], [], 0)
     return dict(zip(("enabled", "denied", "allowed", "generation"), row))
 
 
@@ -137,8 +137,8 @@ def prepare(conn, registry, owner, login, body):
         settings = policy(conn, owner)
         if url:
             browser.origin(url, settings)
-        if words and not settings["enabled"]:
-            raise Refused("site_blocked", 403)
+        if words:
+            browser.origin(browser.SEARCH_ENDPOINT, settings)
         if not any((context["sources"], context.get("documents"), words, url)):
             raise Refused("clarify_scope")
         spec = dict(

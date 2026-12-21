@@ -13,6 +13,11 @@ from amemo.catalyst.dispatch import Refused
 def test_domains_and_origins():
     assert not site_allowed("Docs.BÜCHER.example.", {"xn--bcher-kva.example"})
     assert site_allowed("otherprivate.example", {"private.example"})
+    rules = {"enabled": True, "allowed": ["example.org"], "denied": ["private.example.org"]}
+    assert origin("https://docs.example.org/reference", rules)[1] == "docs.example.org"
+    for host in ("other.example", "otherexample.org", "private.example.org", "sub.private.example.org"):
+        with pytest.raises(Refused, match="site_blocked"):
+            origin("https://" + host + "/", rules)
     for addr in (
         "127.0.0.1",
         "::ffff:127.0.0.1",

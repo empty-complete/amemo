@@ -38,6 +38,7 @@ export function BrowserSettings({ scope }: { scope: unknown[] }) {
             />
             {t("research.enable")}
           </label>
+          <p className="muted">{t("research.domain_policy")}</p>
           <table>
             <tbody>
               {(["allowed", "denied"] as const).flatMap((k) =>

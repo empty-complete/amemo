@@ -7,7 +7,7 @@ CREATE TABLE catalyst_research_offer (
     client_key text, receipt jsonb, UNIQUE(owner,login,fingerprint)
 );
 CREATE TABLE catalyst_browser_policy (
-    owner text PRIMARY KEY, enabled boolean NOT NULL DEFAULT false,
+    owner text PRIMARY KEY, enabled boolean NOT NULL DEFAULT true,
     denied text[] NOT NULL DEFAULT '{}', allowed text[] NOT NULL DEFAULT '{}', generation bigint NOT NULL DEFAULT 0
 );
 CREATE TABLE catalyst_research_grant (
