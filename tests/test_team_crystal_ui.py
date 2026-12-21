@@ -143,6 +143,31 @@ def test_the_publish_preview_names_the_personal_records_a_record_refers_to(local
     assert both["missing"] == []
 
 
+def test_a_personal_copy_of_a_cloud_record_goes_into_the_main_crystal_and_names_the_original(local, two):
+    """G16: «Забрать опубликованное назад нельзя. Можно только сделать личную копию» — копия в основном (личном)
+    кристалле с тем же текстом и «выведено из» на исходную; ключ не копируется; повтор отдаёт ту же копию."""
+    from amemo import crystals
+
+    a = two["a"]
+    origin = a.write(doc("Общий регламент", key="rules", summary_plain={"ru": "Порядок обхода."}))["records"][0]["ref"]
+    made = contract.check(local.post(f"{V1}/records/{origin}/personal-copy", json={}, headers=PERSON),
+                          "/records/{ref}/personal-copy", "post")
+    assert made["created"] is True and made["origin"] == origin and made["ref"] != origin
+    assert made["crystal"] == str(crystals.main_id(a.conn))
+    crystal, payload = a.conn.execute("SELECT a.crystal, c.payload FROM atom a JOIN atom_current c ON c.atom_id = a.id "
+                                      "WHERE a.id = %s", (made["ref"][4:],)).fetchone()
+    assert crystal == crystals.main_id(a.conn) and payload["derived_from"] == [origin] and "key" not in payload
+    assert payload["label"] == {"ru": "Общий регламент"} and payload["summary_plain"] == {"ru": "Порядок обхода."}
+    again = local.post(f"{V1}/records/{origin}/personal-copy", json={}, headers=PERSON).json()
+    assert again == {**made, "created": False}
+    personal = local.post(f"{V1}/records/{made['ref']}/personal-copy", json={}, headers=PERSON)
+    assert personal.status_code == 409 and personal.json()["code"] == "not_cloud"
+    into_cloud = local.post(f"{V1}/records/{origin}/personal-copy", json={"crystal": str(a.crystal)}, headers=PERSON)
+    assert into_cloud.status_code == 409 and into_cloud.json()["code"] == "cloud_target"
+    # копия — личная запись: на сервер она не уходит
+    assert all(r["ref"] != made["ref"] for r in local.get(f"{V1}/crystals/{a.crystal}/sync/records").json()["records"])
+
+
 def test_the_team_section_goes_to_the_server_with_this_device_token(local, two):
     a = two["a"]
     tokens = contract.check(local.get(f"{V1}/crystals/{a.crystal}/team/tokens", headers=PERSON),
@@ -399,6 +424,7 @@ PERSON_ROUTES = [
     ("POST", "/crystals/{id}/sync", {"action": "resend", "refs": ["atm:x"]}),
     ("POST", "/crystals/{id}/sync", {"action": "resend_lost"}),
     ("POST", "/crystals/{id}/publish", {"refs": ["atm:x"]}),
+    ("POST", "/records/atm:" + UID + "/personal-copy", {}),
     ("GET", "/crystals/{id}/team/members", None),
     ("PATCH", "/crystals/{id}/team/members/" + UID, {"role": "reader"}),
     ("DELETE", "/crystals/{id}/team/members/" + UID, None),

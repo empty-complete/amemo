@@ -322,6 +322,32 @@ test("a reader sees no write actions on a team record", async () => {
   await waitFor(() => expect(screen.queryByRole("button", { name: /^Править/ })).not.toBeInTheDocument());
 });
 
+test("a personal copy of a team record: one menu item, even for a reader, and the copy opens", async () => {
+  const user = userEvent.setup();
+  connectTeam({ role: "reader" });
+  db.placement[A3] = TEAM;
+  const asked: string[] = [];
+  server.use(
+    http.post("*/api/v1/records/:ref/personal-copy", ({ params }) => {
+      asked.push(String(params.ref));
+      return HttpResponse.json({ ref: OTHER, origin: A3, crystal: TEAM, created: true });
+    }),
+  );
+  await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
+  await user.click(await screen.findByRole("button", { name: main.record.more }));
+  await user.click(await screen.findByRole("menuitem", { name: ru.team.record.copy_menu }));
+  await waitFor(() => expect(asked).toEqual([A3]));
+});
+
+test("a personal record offers no personal copy", async () => {
+  const user = userEvent.setup();
+  connectTeam();
+  await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
+  await user.click(await screen.findByRole("button", { name: main.record.more }));
+  await screen.findAllByRole("menuitem");
+  expect(screen.queryByRole("menuitem", { name: ru.team.record.copy_menu })).toBeNull();
+});
+
 // --- publish ---
 
 test("publish: the chain, by hand with what is still missing, then a confirmation that cannot be taken back", async () => {

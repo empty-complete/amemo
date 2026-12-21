@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { api } from "../../api/client";
+import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
@@ -186,6 +186,18 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   // «Опубликовать в кристалл…»: a personal record, and a team crystal that takes new records
   const [publishing, setPublishing] = useState(false);
   const canPublish = person && !team.remote && publishTargets(crystals as never).length > 0;
+  // «Сделать личную копию» (G16): запись облачного кристалла, человек приложения; копия — в основном кристалле
+  const canCopy = !!session.data?.can_write && !!session.data?.agent.startsWith("person:") && !!team.remote;
+  const personalCopy = async () => {
+    try {
+      const made = data(
+        await api.POST("/records/{ref}/personal-copy", { params: { path: { ref: view.ref } }, body: {} }),
+      );
+      navigate({ to: "/atom/$ref", params: { ref: made.ref } });
+    } catch (e) {
+      setNote(errorText(e, t("region.offline")));
+    }
+  };
   const [derived, setDerived] = useState<DerivedDialog>(null);
   // split and group are the owner's actions on an atom (the service checks the signed-in owner again)
   const owner = person && !!session.data?.can_write && mode === "human";
@@ -349,6 +361,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                     if (key === "move") setMoving(true);
                     if (key === "crystal") setToCrystal(true);
                     if (key === "publish") setPublishing(true);
+                    if (key === "personal-copy") await personalCopy();
                     if (key === "split" || key === "group") setDerived(key);
                     if (key === "merge") setMerging(true);
                     if (key === "deviation")
@@ -377,6 +390,11 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                   {canPublish && (
                     <Dropdown.Item id="publish" textValue={t("team.publish.menu")}>
                       <Label>{t("team.publish.menu")}</Label>
+                    </Dropdown.Item>
+                  )}
+                  {canCopy && (
+                    <Dropdown.Item id="personal-copy" textValue={t("team.record.copy_menu")}>
+                      <Label>{t("team.record.copy_menu")}</Label>
                     </Dropdown.Item>
                   )}
                   {canCrystal && (

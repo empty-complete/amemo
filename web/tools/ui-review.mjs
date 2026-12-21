@@ -2532,6 +2532,35 @@ const scenes = {
     await dialog.locator(".teamdlg__confirm").waitFor();
     await shot(page, "44-team-publish-confirm");
   },
+  // 52. «Сделать личную копию» записи облачного кристалла (G16): пункт меню «Ещё», затем открытая копия; запись
+  // облачная только для приложения (fakeTeam), поэтому ответ копирования подменён ссылкой на настоящую запись образца
+  async "52-team-personal-copy"(page) {
+    const ref = await find("Проверить крепление мачты");
+    const copy = await find("Погрешность влажности В-2");
+    const crystals = await (await api.request.get(`${base}/api/v1/crystals`)).json();
+    const main = crystals.crystals.find((c) => c.main).id;
+    await fakeTeam(page, { states: [{ state: "in_sync", role: "reader" }], teamRefs: [ref] });
+    await page.route(
+      (url) => url.pathname.endsWith("/personal-copy"),
+      (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ ref: copy, origin: ref, crystal: main, created: true }),
+        }),
+    );
+    await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`);
+    await page.getByRole("button", { name: t("record.more") }).click();
+    const item = page.getByRole("menuitem", { name: t("team.record.copy_menu") });
+    await item.waitFor();
+    await item.hover();
+    await shot(page, "52-team-personal-copy-menu");
+    await item.click();
+    await page.waitForURL((url) => url.pathname.includes(copy.slice(4)));
+    await page.locator("h1").first().waitFor();
+    await page.waitForTimeout(400);
+    await shot(page, "52-team-personal-copy-open");
+  },
   async "45-team-divergence"(page) {
     const ref = await find("Проверить крепление мачты");
     await fakeTeam(page, {

@@ -1822,6 +1822,44 @@ def crystal_publish(conn: psycopg.Connection, crystal_id, *, agent: str, refs, w
     return sync.publish(conn, remote.name, [_ref(r, "refs") for r in refs], with_links=with_links, agent=agent)
 
 
+COPY_DROPS = ("key",)          # ключ уникален в кристалле: у копии свой (спецификация синхронизации, «Ключ записи»)
+
+
+def personal_copy(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, ref, *, agent: str,
+                  crystal=None) -> dict:
+    """Личная копия записи облачного кристалла (G16; спецификация 2026-12-14-amemo-crystal-sync-design, «Вернуть запись
+    из командного кристалла в личный нельзя … Можно сделать личную копию»): новая запись в личном кристалле (crystal;
+    по умолчанию основной) с тем же текстом и ссылкой «выведено из» на исходную; связь из личной записи на командную
+    хранится только у себя. Повтор возвращает уже сделанную копию (created: false). Только человек."""
+    from . import sync
+
+    _person_crystals(agent, "makes a personal copy")
+    _, origin = records.resolve(conn, _ref(ref, "ref"))
+    home = conn.execute("SELECT a.crystal, c.payload FROM atom a JOIN atom_current c ON c.atom_id = a.id "
+                        "WHERE a.id = %s", (origin,)).fetchone()
+    if home is None:
+        raise Missing(f"no record atm:{origin}")
+    if sync.by_crystal(conn, home[0]) is None:
+        raise Conflict("only a record of a cloud crystal is copied: this one is already personal",
+                       code="not_cloud")
+    target = _crystal(conn, crystal) or crystals.main_id(conn)
+    if target is None or sync.by_crystal(conn, target) is not None:
+        raise Conflict("a personal copy goes into a personal crystal, not a cloud one", code="cloud_target")
+    crystals.require_active(conn, target)
+    source = f"atm:{origin}"
+    payload = {k: v for k, v in home[1].items() if k not in COPY_DROPS}
+    found = conn.execute("SELECT a.id FROM atom a JOIN atom_current c ON c.atom_id = a.id WHERE a.crystal = %s "
+                         "AND a.status IN ('draft','needs_review','auto_verified','verified') "
+                         "AND c.payload->'derived_from' ? %s AND c.payload->'label' = %s ORDER BY a.id LIMIT 1",
+                         (target, source, Jsonb(payload.get("label")))).fetchone()
+    if found:
+        return {"ref": f"atm:{found[0]}", "origin": source, "crystal": str(target), "created": False}
+    payload["derived_from"] = [source] + [r for r in payload.get("derived_from") or [] if r != source]
+    done = submit(conn, store, docs, agent=agent, proposals=[{"target": "atom", "payload": payload}],
+                  crystal=str(target), reason=f"personal copy of {source}")
+    return {"ref": done["records"][0]["ref"], "origin": source, "crystal": str(target), "created": True}
+
+
 def crystal_kinds(conn: psycopg.Connection, crystal_id, *, counts=False) -> dict:
     """KindsList кристалла: разрешённые и личные виды (team_kinds.view). У подключённой копии — список, пришедший с
     синхронизацией. Права — у маршрута (на сервере команды — администратор)."""

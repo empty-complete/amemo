@@ -2223,7 +2223,8 @@
       "compare": "Compare the texts",
       "needs_server": "No connection to the team server. This record can change only with a connection.",
       "revoked": "Access to the crystal is revoked. Its records cannot change.",
-      "detached": "The crystal is disconnected. Its records cannot change. Connect it again."
+      "detached": "The crystal is disconnected. Its records cannot change. Connect it again.",
+      "copy_menu": "Make a personal copy"
     },
     "publish": {
       "menu": "Publish to a crystal…",

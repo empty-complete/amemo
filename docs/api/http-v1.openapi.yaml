@@ -3583,6 +3583,36 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [name, published], properties: { name: { type: string }, published: { type: array, items: { type: string } } } } } } }
         default: { $ref: "#/components/responses/Problem" }
 
+  /records/{ref}/personal-copy:
+    parameters:
+      - { name: ref, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [sync]
+      operationId: personalCopy
+      summary: "A personal copy of a record of a cloud crystal: a new record in a personal crystal (crystal; the main one by default) with the same text and «derived from» the original; its key is not copied. A repeat returns the copy already made (created false). 409 not_cloud — the record is personal already; 409 cloud_target — the target is a cloud crystal. Only a person. Off on a team server"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                crystal: { type: string, format: uuid }
+      responses:
+        "200":
+          description: The copy
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ref, origin, crystal, created]
+                properties:
+                  ref: { type: string }
+                  origin: { type: string }
+                  crystal: { type: string, format: uuid }
+                  created: { type: boolean }
+        default: { $ref: "#/components/responses/Problem" }
+
   /join/preview:
     post:
       tags: [team]

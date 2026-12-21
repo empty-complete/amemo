@@ -207,7 +207,7 @@ HTTP: dict[tuple[str, str], Rule] = {
     # предпросмотр публикации и раздел «Команда» подключённого кристалла — всё это делает amemo участника
     ("POST", f"{V}/remotes/preview"): LOC, ("POST", f"{V}/remotes"): LOC, ("POST", f"{V}/remotes/finish"): LOC, ("DELETE", f"{V}/crystals/{{id}}/remote"): LOC,
     ("GET", f"{V}/crystals/{{id}}/sync/plan"): LOC, ("GET", f"{V}/crystals/{{id}}/sync/records"): LOC,
-    ("POST", f"{V}/crystals/{{id}}/publish/preview"): LOC,
+    ("POST", f"{V}/crystals/{{id}}/publish/preview"): LOC, ("POST", f"{V}/records/{{ref}}/personal-copy"): LOC,
     ("GET", f"{V}/crystals/{{id}}/team/members"): LOC, ("PATCH", f"{V}/crystals/{{id}}/team/members/{{uid}}"): LOC,
     ("DELETE", f"{V}/crystals/{{id}}/team/members/{{uid}}"): LOC, ("GET", f"{V}/crystals/{{id}}/team/invitations"): LOC,
     ("POST", f"{V}/crystals/{{id}}/team/invitations"): LOC,

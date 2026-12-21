@@ -3192,6 +3192,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/records/{ref}/personal-copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** A personal copy of a record of a cloud crystal: a new record in a personal crystal (crystal; the main one by default) with the same text and «derived from» the original; its key is not copied. A repeat returns the copy already made (created false). 409 not_cloud — the record is personal already; 409 cloud_target — the target is a cloud crystal. Only a person. Off on a team server */
+        post: operations["personalCopy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/join/preview": {
         parameters: {
             query?: never;
@@ -13220,6 +13239,42 @@ export interface operations {
                     "application/json": {
                         name: string;
                         published: string[];
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    personalCopy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    crystal?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The copy */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ref: string;
+                        origin: string;
+                        /** Format: uuid */
+                        crystal: string;
+                        created: boolean;
                     };
                 };
             };
