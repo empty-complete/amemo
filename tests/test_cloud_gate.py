@@ -618,6 +618,9 @@ def test_amemo_web_installs_where_no_helper_wheel_fits():
     assert tool.FALLBACK == "py3-none-any"
     linux = [tag for (goos, _), tag in tool.TARGETS.items() if goos == "linux"]
     assert linux and all("musllinux" in tag for tag in linux)       # the static Linux binaries suit musl too
+    # Go 1.27 binaries need macOS 13 (LC_BUILD_VERSION minos 13.0): older macOS takes the wheel without a binary
+    mac = [tag for (goos, _), tag in tool.TARGETS.items() if goos == "darwin"]
+    assert mac and all(tag.startswith("macosx_13_0_") for tag in mac), mac
 
 
 def test_cloud_chat_rows_follow_the_real_access():

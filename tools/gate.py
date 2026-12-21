@@ -23,13 +23,14 @@ GATE = ROOT / "gate"
 DIST = GATE / "dist"
 PINNED = ROOT / "amemo" / "service" / "gate.sha256.json"
 NOTICES = DIST / "THIRD_PARTY_NOTICES.txt"
-# Go os/arch → wheel platform tag. Go 1.27 needs macOS 12 or later; the Linux binaries are static, so they suit both
+# Go os/arch → wheel platform tag. Go 1.27 needs macOS 13 Ventura or later
+# (older macOS gets the wheel without a binary); the Linux binaries are static, so they suit both
 # glibc (manylinux2014) and musl (musllinux_1_1).
 TARGETS = {
     ("linux", "amd64"): "manylinux2014_x86_64.musllinux_1_1_x86_64",
     ("linux", "arm64"): "manylinux2014_aarch64.musllinux_1_1_aarch64",
-    ("darwin", "amd64"): "macosx_12_0_x86_64",
-    ("darwin", "arm64"): "macosx_12_0_arm64",
+    ("darwin", "amd64"): "macosx_13_0_x86_64",
+    ("darwin", "arm64"): "macosx_13_0_arm64",
     ("windows", "amd64"): "win_amd64",
     ("windows", "arm64"): "win_arm64",
 }
