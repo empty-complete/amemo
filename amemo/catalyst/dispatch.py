@@ -91,6 +91,9 @@ class Registry:
         self.steps, self.intents, self.resolvers = {}, {}, {}
         self.dynamic_connections = {}
         self.previews = {}
+        self.document_changed = None
+        self.report_finding = None
+        self.verify_research_source = None
         self.dialogue_intents = set()
         self.dialogue_roles = {name: name for name in ROLES}
         self.dialogue_roles.update(catalyst="Каталист", archivist="Архивист", librarian="Библиотекарь",
@@ -192,7 +195,7 @@ def _usage(conn, owner, snapshot, args):
     return {"roles": resources.usage(conn, owner, snapshot=None if report else snapshot)}
 
 
-def default_registry():
+def default_registry(*, store=None):
     registry = Registry(resolve=empty_scope, operations={"usage": _usage})
     registry.register_step("usage", StepType("catalyst", "Report the owner's measured execution usage by role.",
                                              frozenset({"usage"}), lambda e: Outcome(e.call("usage", {}), 0, 0, 0)))
@@ -200,8 +203,11 @@ def default_registry():
     from . import orchestrator
     from ..ontology.changes import preview_for_ontologist
     orchestrator.register(registry)
-    from .revision import passes
+    from .revision import passes, reports
     passes.register(registry)
+    registry.report_finding = reports.selected_finding
+    from . import research
+    research.register(registry, store=store)
     registry.register_preview("ontology", preview_for_ontologist)
     from .team import runtime as team_runtime
     team_runtime.register(registry)

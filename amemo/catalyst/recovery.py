@@ -148,7 +148,19 @@ def tick(connect, registry, owner, live_check):
                 break
         else:
             return False
-    jobs.execute(connect, registry, ticket, live_check)
+        # Only the research fan-out has independent literature and critique lanes.
+        # claim applies the same owner/job reservations and parallelism limits to both.
+        sibling = None
+        if ticket["row"]["intent"] == "research" and ticket["spec"]["key"] in ("literature", "critique"):
+            sibling = jobs.claim(conn, registry, owner, job, live_check)
+    if sibling is None:
+        jobs.execute(connect, registry, ticket, live_check)
+    else:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=1, thread_name_prefix="research-lane") as lane:
+            parallel = lane.submit(jobs.execute, connect, registry, sibling, live_check)
+            jobs.execute(connect, registry, ticket, live_check)
+            parallel.result()
     return True
 
 

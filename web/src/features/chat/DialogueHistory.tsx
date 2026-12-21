@@ -6,12 +6,16 @@ import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
 import type { components } from "../../api/schema";
 import { langOf } from "../../ui/lang";
+import { BrowserPanel, type Citation } from "./BrowserPanel";
 import { launchContext, type Source } from "./context";
 import type { DialogueJob } from "./DialogueComposer";
+import { ResearchOffer } from "./ResearchOffer";
 import { ResourceDecision } from "./ResourceDecision";
 import { RevisionReport } from "./RevisionReport";
 
 type Finding = {
+  research?: boolean;
+  citations?: Citation[];
   kind: string;
   claim: string;
   status: string;
@@ -36,11 +40,13 @@ function Sources({ items }: { items: Source[] }) {
 }
 function FindingCard({
   job,
+  thread,
   item,
   index,
   refresh,
 }: {
   job: string;
+  thread: string;
   item: Finding;
   index: number;
   refresh: () => void;
@@ -87,6 +93,10 @@ function FindingCard({
       <p>{item.limitations}</p>
       <p>{item.unverified ? t("dialogue.insufficient") : item.status}</p>
       <Sources items={item.evidence} />
+      {item.citations && <BrowserPanel items={item.citations} />}
+      {!item.unverified && !item.research && (
+        <ResearchOffer thread={thread} topic={item.claim} finding={{ job, index }} onStart={refresh} />
+      )}
       {!item.unverified && !receipt && (
         <details>
           <summary>{t("dialogue.actions")}</summary>
@@ -114,7 +124,7 @@ function FindingCard({
           </select>
           <button
             type="button"
-            disabled={preview.isPending || item.evidence[source]?.field !== "body"}
+            disabled={item.research || preview.isPending || item.evidence[source]?.field !== "body"}
             onClick={() => preview.mutate("edit")}
           >
             {t("dialogue.edit")}
@@ -124,7 +134,14 @@ function FindingCard({
           </button>
           {offer && (
             <div>
-              <p>{offer.destination}</p>
+              <p>
+                {offer.kind} · {offer.destination}
+              </p>
+              {offer.author && (
+                <p>
+                  {offer.author.role} · {offer.author.model}
+                </p>
+              )}
               <ul>
                 {offer.dependencies.map((ref) => (
                   <li key={ref}>{ref}</li>
@@ -148,7 +165,7 @@ function FindingCard({
     </section>
   );
 }
-function Result({ job, refresh }: { job: DialogueJob; refresh: () => void }) {
+function Result({ job, thread, refresh }: { job: DialogueJob; thread: string; refresh: () => void }) {
   const { t } = useTranslation();
   const reviewed = job.steps.find(
     (s) => s.state === "completed" && (s.role === "reviewer" || s.step === "open"),
@@ -165,8 +182,17 @@ function Result({ job, refresh }: { job: DialogueJob; refresh: () => void }) {
         .filter((s) => s.reason)
         .map((s) => (
           <p key={s.attempt_id}>
-            {s.label || s.role} · {s.reason}
+            {s.label || s.role} ·{" "}
+            {s.reason === "browser_isolation_unavailable" ? t("research.isolation") : s.reason}
           </p>
+        ))}
+      {job.steps
+        .filter((s) => s.step === "literature" && s.state === "completed")
+        .map((s) => (
+          <BrowserPanel
+            key={s.attempt_id}
+            items={(s.result as { bibliography?: Citation[] })?.bibliography ?? []}
+          />
         ))}
       {result?.sources && <Sources items={result.sources} />}
       {result?.findings?.map((item, i) => (
@@ -175,6 +201,7 @@ function Result({ job, refresh }: { job: DialogueJob; refresh: () => void }) {
           item={reviewed ? item : { ...item, unverified: true }}
           index={i}
           job={job.id}
+          thread={thread}
           refresh={refresh}
         />
       ))}
@@ -229,9 +256,21 @@ export function DialogueHistory({ owner, thread }: { owner: string; thread: stri
             <>
               <p className="chat-q">{item.message}</p>
               {item.job.report ? (
-                <RevisionReport id={item.job.report} owner={owner} />
+                <RevisionReport
+                  id={item.job.report}
+                  owner={owner}
+                  renderResearch={({ report, topic, claim }) => (
+                    <ResearchOffer
+                      key={report + topic}
+                      thread={thread}
+                      topic={claim}
+                      finding={{ report, topic }}
+                      onStart={() => void history.refetch()}
+                    />
+                  )}
+                />
               ) : (
-                <Result job={item.job} refresh={() => void history.refetch()} />
+                <Result job={item.job} thread={thread ?? ""} refresh={() => void history.refetch()} />
               )}
             </>
           )}

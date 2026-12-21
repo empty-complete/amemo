@@ -1,10 +1,11 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "service",
-  "description": "The amemo web UI served by amemo serve on 127.0.0.1: window controls only, no files, processes or other commands.",
+  "description": "The amemo web UI served by amemo serve on 127.0.0.1: window controls and single-use owner-approved document tickets.",
   "windows": ["main"],
   "remote": { "urls": ["http://127.0.0.1:*/*"] },
   "permissions": [
+    "allow-open-document",
     "core:window:allow-close",
     "core:window:allow-minimize",
     "core:window:allow-toggle-maximize",
