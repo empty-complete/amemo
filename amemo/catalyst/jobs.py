@@ -488,7 +488,7 @@ def claim(conn, registry, owner, job, live):
             flag = conn.execute("SELECT independent_review FROM maintenance_state WHERE id=1").fetchone()
             strict = bool(flag and flag[0])
             return dict(row=row, strict=strict, session_id=session_id, policy_revision=revision, context_limit=resources.CONTEXT_BYTES[policy["mode"]], spec=spec, definition=definition, connection=candidate, attempt=attempt, cached=cached,
-                        parents=parents, retried=n != 0, evidence=[complete[k]["evidence"] for k in spec["independent_of"]])
+                        parents=parents, retried=status == "interrupted", evidence=[complete[k]["evidence"] for k in spec["independent_of"]])
         if not running and len(complete) == len(row["plan"]):
             change(conn, job, "partial" if any(r["partial"] for r in complete.values()) else "completed")
         return None

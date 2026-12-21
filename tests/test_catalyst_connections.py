@@ -176,6 +176,28 @@ def test_a_subscription_limit_offers_the_key_once_and_the_answer_covers_the_job(
     assert pg.execute("SELECT state FROM catalyst_job").fetchone()[0] in ("completed", "partial")
 
 
+def test_the_next_connection_is_not_told_to_resume_a_run_it_never_saw(compare, pg, monkeypatch):
+    client, body, calls = compare
+    signin(monkeypatch)
+    accounts.add(pg, "openai", "Work key", "fake-openai-key")
+    client.put("/api/v1/catalyst/settings", json={"cost": 1000, "tokens": 100000, "calls": 10}).raise_for_status()
+    limited(client, calls)
+    registry = client.app.state.catalyst_registry
+    answer, prompts = registry.complete, []
+
+    def recording(choice, keys, instruction, inputs, parents, attempt):
+        prompts.append((choice.client, instruction))
+        return answer(choice, keys, instruction, inputs, parents, attempt)
+
+    registry.complete = recording
+    client.post(URL, json=body).raise_for_status()
+    run(client, rounds=2)
+    answer_offer(client, pg, "confirm")
+    run(client, rounds=4)
+    paid = [text for c, text in prompts if c == "codex-api"]
+    assert paid and not any(text.startswith(jobs.RESUME) for text in paid)
+
+
 def test_waiting_for_the_subscription_really_waits_and_tries_it_again(compare, pg, monkeypatch):
     client, body, calls = compare
     signin(monkeypatch)
