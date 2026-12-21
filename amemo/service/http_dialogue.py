@@ -77,7 +77,10 @@ async def endpoint(request):
             with conn.transaction(), scope.operation(conn, principal, selection=scope.Selection(crystals=frozenset({crystal}))):
                 if visibility.current() != {crystal} or visibility.current_atoms() is not None:
                     raise Refused("scope_unavailable", 403)
-                return {"preview": handler(conn, crystal, body["request"], owner=principal)}
+                try:
+                    return {"preview": handler(conn, crystal, body["request"], owner=principal)}
+                except (ValueError, KeyError, TypeError, OSError) as exc:
+                    raise Refused("invalid_preview") from exc
         if path.endswith("/mentions"):
             with scope.operation(conn, principal):
                 return mentions(conn, state.catalyst_registry, request.query_params)

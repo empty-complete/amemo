@@ -211,5 +211,7 @@ def default_registry():
                                              frozenset({"usage"}), lambda e: Outcome(e.call("usage", {}), 0, 0, 0)))
     registry.register_intent("usage", lambda snapshot: [Step("summary", "usage")])
     from . import orchestrator
+    from ..ontology.changes import preview_for_ontologist
     orchestrator.register(registry)
+    registry.register_preview("ontology", preview_for_ontologist)
     return registry

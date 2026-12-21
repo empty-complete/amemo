@@ -68,7 +68,7 @@ def history(conn, registry, owner, login, thread, *, seen=False):
 def badge(conn, registry, owner, login):
     rows = conn.execute("""
         SELECT j.id, ((NOT t.seen AND j.state IN ('completed','partial'))::int
-                       + (j.state='waiting_user' AND j.proposal IS NOT NULL)::int) AS notices,
+                       + (j.state='waiting_user')::int) AS notices,
                (SELECT count(*) FROM catalyst_text_proposal p WHERE p.job=j.id
                   AND p.receipt IS NULL AND p.expires_at>now() AND p.plan->>'destination'=ANY(%s)) AS decisions
         FROM catalyst_turn_job t JOIN agent_chat_thread h ON h.id=t.thread JOIN catalyst_job j ON j.id=t.job
@@ -139,7 +139,9 @@ def propose(conn, registry, owner, login, job, body):
                              epoch=row["snapshot"]["epoch"], service=True):
             if target not in visibility.current() or conn.execute("SELECT 1 FROM remote WHERE crystal=%s", (target,)).fetchone():
                 raise Refused("destination_unavailable", 403)
-        plan = {"mode": body["mode"], "source": src, "before": src["quote"] if body["mode"] == "edit" else "",
+            rules = orchestrator.pinned_rules(conn, target)
+        plan = {"mode": body["mode"], "source": src, "destination_rules": rules,
+                "before": src["quote"] if body["mode"] == "edit" else "",
                 "after": text, "destination": dest, "attempt": author["attempt_id"], "human": text != f["claim"]}
         plan["dependencies"] = ["atm:" + atom for atom in row["context"]["scope"]["atoms"]
                                 if plan["mode"] != "edit" or atom != src["atom"]]
@@ -187,6 +189,8 @@ def confirm(conn, registry, owner, login, job, body, store, docs):
         with scope.operation(conn, principal, selection=destination_scope, epoch=row["snapshot"]["epoch"], service=True):
             if target not in visibility.current():
                 raise Refused("destination_unavailable", 403)
+            if not receipt and plan.get("destination_rules") != orchestrator.pinned_rules(conn, target):
+                raise Refused("ontology_changed", 409)
         write_scope = scope.Selection(crystals=frozenset({target, *map(UUID, row["context"]["scope"]["crystals"])}))
         if receipt:
             with scope.operation(conn, principal, selection=write_scope, epoch=row["snapshot"]["epoch"]):

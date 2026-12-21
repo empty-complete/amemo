@@ -9,6 +9,7 @@ from amemo.agents import accounts
 from amemo.catalyst import credits, evidence, recovery, tariffs
 from amemo.catalyst.dispatch import Refused
 from amemo.maintenance.attest import ModelEvidence
+from amemo.ontology import registry as ontology
 
 URL = "/api/v1/catalyst/dialogue"
 
@@ -125,6 +126,45 @@ def test_http_review_replays_without_new_payment_and_preserves_credit(dialogue_r
     assert client.post(job + "/confirm", json={k: offer[k] for k in ("id","fingerprint")} | {"confirm": True}).status_code == 409
     stale, = client.get(thread).json()["items"]
     assert stale["message"] == "" and stale["job"]["steps"] == [] and src["atom"] in stale["stale_atoms"]
+
+
+def test_ontology_command_is_scoped_and_only_previews(serve, pg):
+    client = serve()
+    client.get("/api/v1/session", headers={"Sec-Fetch-Site": "same-origin"})
+    home = crystals.main_id(pg)
+    original = ontology.state(pg, home)
+    command = {"command": "ontology", "crystal": str(home), "request": {"builtin": "research"}}
+    endpoint = URL + "/preview"
+    response = client.post(endpoint, json=command)
+    assert response.status_code == 200, response.text
+    change = response.json()["preview"]
+    assert change["preview"] and change["digest"] != original["digest"]
+    assert change["generation"] == original["generation"]
+    assert client.post(endpoint, json={**command, "request": {"library": True}}).status_code == 403
+    assert client.post(endpoint, json={**command, "request": {"builtin": "unknown"}}).status_code == 400
+    policy = "/api/v1/catalyst/policy"
+    version = client.get(policy).json()["version"]
+    client.put(policy, json={"version": version, "crystal": str(home), "mode": "deny", "priority": "auto"}).raise_for_status()
+    assert client.post(endpoint, json=command).status_code == 403
+    assert ontology.state(pg, home) == original
+
+
+def test_change_of_destination_ontology_invalidates_confirmed_draft(dialogue_run, pg):
+    client, state, body, _, _ = dialogue_run
+    job = URL + "/" + client.post(URL, json=body).json()["id"]
+    for _ in range(2):
+        assert recovery.tick(state.pool.connection, state.catalyst_registry, state.catalyst_owner, lambda: True)
+    proposal = client.post(job + "/proposal", json={"mode": "create", "finding": 0}).json()
+    target = proposal["destination"]
+    command = {"command": "ontology", "crystal": target, "request": {"builtin": "research"}}
+    token = client.post(URL + "/preview", json=command).json()["preview"]["preview"]
+    assert token
+    client.post(f"/api/v1/crystals/{target}/ontology/apply", json={"preview": token}).raise_for_status()
+    count = pg.execute("SELECT count(*) FROM atom_revision").fetchone()
+    choice = {k: proposal[k] for k in ("id", "fingerprint")}
+    denied = client.post(job + "/confirm", json={**choice, "confirm": True})
+    assert denied.status_code == 409 and denied.json()["code"] == "ontology_changed"
+    assert pg.execute("SELECT count(*) FROM atom_revision").fetchone() == count
 
 
 def test_http_direct_open_and_scope_fences(dialogue_run, pg):

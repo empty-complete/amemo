@@ -1,11 +1,10 @@
 """Exact source selection and trusted dialogue intents shared by the chat and map."""
-import hashlib
-import json
 from dataclasses import asdict, replace
 from importlib.resources import files
 from uuid import UUID
 
 from .. import private, recipes, verbatim, visibility
+from ..ontology import registry as ontology
 from . import evidence, tariffs
 from .dispatch import Connection, Outcome, Refused, Step, StepType
 
@@ -82,6 +81,11 @@ def edges(conn, ids):
                   key=lambda e: (e["src"], e["dst"], e["rel"]))
 
 
+def pinned_rules(conn, crystal):
+    state = ontology.state(conn, crystal, locked=True)
+    return {"digest": state["digest"], "generation": state["generation"]}
+
+
 def resolve(conn, owner, context):
     if not {"scope", "message", "sources"} <= set(context) or set(context) - {
             "scope", "message", "sources", "drafts", "documents", "mentions", "edges"}:
@@ -146,10 +150,9 @@ def resolve(conn, owner, context):
     graph = edges(conn, atoms) if "edges" in context else []
     if graph != context.get("edges", []):
         raise Refused("graph_changed", 409)
-    kinds = sorted({r[3].get("kind", "note") for r in rows.values()})
-    schema = conn.execute("SELECT a.code,a.version,t.body_hash FROM template_active a JOIN template t USING(code,version) "
-                          "WHERE t.applies_to IS NULL OR t.applies_to=ANY(%s) ORDER BY a.code", (kinds,)).fetchall()
-    rules = hashlib.sha256(json.dumps(schema).encode()).hexdigest()
+    # A rollback can restore the same digest. Keep the generation as well, and
+    # serialize each check with owner activation for exactly the selected crystals.
+    rules = {key: pinned_rules(conn, UUID(key)) for key in sorted(context["scope"]["crystals"])}
     return {"scope": context["scope"], "revision": {"rules": rules}, "inputs": {
         "message": message, "sources": resolved, "edges": graph, "drafts": drafts,
         "documents": documents, "mentions": mentions,
