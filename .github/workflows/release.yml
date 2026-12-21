@@ -133,7 +133,21 @@ jobs:
         with:
           name: dist
           path: dist
+      # amemo последним: amemo[web] требует amemo-web и amemo-gate той же версии; сбой загрузки не оставляет на PyPI
+      # amemo с дополнениями, которых нет (ревью R31). Первую загрузку amemo-gate проект создаёт ожидающий издатель
+      - name: Split the packages (amemo-gate, amemo-web, then amemo)
+        run: |
+          mkdir dist-gate dist-web
+          mv dist/amemo_gate-* dist-gate/
+          mv dist/amemo_web-* dist-web/
+          ls dist-gate dist-web dist
       - uses: pypa/gh-action-pypi-publish@release/v1   # Trusted Publishing и аттестации (PEP 740) по умолчанию
+        with:
+          packages-dir: dist-gate/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist-web/
+      - uses: pypa/gh-action-pypi-publish@release/v1
 
   # команды README «с нуля»: pipx install с PyPI в чистой машине
   verify:

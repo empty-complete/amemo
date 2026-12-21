@@ -14,7 +14,9 @@ G3, G4, G5. Built on PR #202 (cloud access). PR #206 is left alone.
 2. **Shipping.** Reproducible cross-builds (`CGO_ENABLED=0 -trimpath -buildvcs=false -ldflags "-s -w -buildid="`) for
    linux, macOS, Windows × amd64, arm64. Checksums are committed in `amemo/service/gate.sha256.json` and CI rebuilds
    and compares them. Binaries go into platform wheels of a small package `amemo-gate` (one binary each, notices of
-   Go modules inside), pulled in by `amemo[web]` with platform markers. No download at run time.
+   Go modules inside), plus a `py3-none-any` wheel without a binary. `amemo[web]` pins `amemo-gate==<version>` with
+   no marker: pip takes the platform wheel where one fits and the one without a binary elsewhere (then only «Свой
+   адрес»). No download at run time. A release uploads amemo-gate, then amemo-web, then amemo.
 3. **Service** (`amemo/service/gate.py`): finds the binary, refuses it when its SHA-256 differs from the pinned one,
    starts it only from the person-only `POST /cloud-access/start`, stops it on `/stop` and when the person sets an own
    address. The status fills `needs_sign_in` / `needs_approval` / `action_url`, stores the address when ready and
@@ -31,5 +33,8 @@ G3, G4, G5. Built on PR #202 (cloud access). PR #206 is left alone.
 
 ## Owner actions after merge
 
-- PyPI: add a pending trusted publisher for the new project `amemo-gate` (same workflow and environment as `amemo`).
+- PyPI, before the first tag: add a pending trusted publisher (project `amemo-gate`, owner `empty-complete`, repository
+  `amemo`, workflow `release.yml`, environment `pypi`). Nothing else: the release creates the project on its first
+  upload and the publisher becomes a normal one. Do not upload amemo-gate by hand; PyPI then refuses the pending
+  publisher's token on the tag.
 - Real Tailscale run: sign in, consent, address answers in claude.ai / ChatGPT — not verifiable from CI.

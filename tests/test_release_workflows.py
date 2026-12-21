@@ -58,3 +58,14 @@ def test_every_job_that_downloads_gate_wheels_gets_the_ones_of_its_own_run():
     downloads = [_resolve(step["with"]["name"], {}) for job in runtime["jobs"].values()
                  for step in job.get("steps", []) if str(step.get("uses", "")).startswith("actions/download-artifact")]
     assert set(downloads) <= set(names), (downloads, names)
+
+
+def test_a_release_publishes_amemo_last():
+    """amemo[web] pins amemo-web and amemo-gate of the same version: they go to PyPI first, so a failed upload never
+    leaves amemo public with extras that cannot be installed (review R31, recheck N1)."""
+    steps = _load("release.yml")["jobs"]["publish"]["steps"]
+    dirs = [step.get("with", {}).get("packages-dir", "dist/") for step in steps
+            if str(step.get("uses", "")).startswith("pypa/gh-action-pypi-publish")]
+    assert dirs == ["dist-gate/", "dist-web/", "dist/"], dirs
+    split = next(step["run"] for step in steps if "run" in step)
+    assert "amemo_gate-*" in split and "amemo_web-*" in split
