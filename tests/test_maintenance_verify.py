@@ -169,6 +169,19 @@ def test_the_verify_progress_counts_the_whole_stage_not_one_chunk(kb, store, doc
     assert (out["total"], out["seen"]) == (3, 2) and len(out["recent"]) == 2
 
 
+def test_a_refuted_record_counts_once_after_its_chunk_is_sealed(kb, store, docs):
+    a, _b = (send(kb, store, docs, n) for n in (1, 2))
+    first = verifier(kb, 1, 0, stage=2)
+    verify.queue(kb, principal=first)
+    verify.record(kb, principal=first, item=semantic(a), outcome="refuted", confidence=0.9,
+                  reason="В источнике другое значение.", place=PLACE)
+    finish(kb, first)                      # the seal adds a recommendation on the new semantic_doubt item
+    verifier(kb, 1, 0, stage=2)
+    out = progress.progress(kb)
+    assert (out["total"], out["seen"]) == (2, 1)
+    assert [r["ref"] for r in out["recent"]] == [f"atm:{a.records[0]['record_id']}"]
+
+
 def test_a_recommendation_changes_nothing(kb, store, docs):
     s = send(kb, store, docs, 1)
     warn = person_item(kb, s)
