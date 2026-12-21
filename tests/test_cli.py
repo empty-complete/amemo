@@ -24,6 +24,7 @@ import contract
 from amemo import api, backup, bundle, cli, db, folders, objects, records, review, settings
 from amemo.cli import errors
 from amemo.service import problems
+from ontology_support import activate_library
 from test_service_write import QUOTE, V1, fact, queued, written
 
 pytest_plugins = ["test_service_write", "test_service_read"]     # fixtures kb, start and world
@@ -587,6 +588,7 @@ def test_submit_text_uses_english_rule_messages_with_russian_records(run, kb, st
 
 
 def test_submit_text_keeps_custom_rule_guidance(run, kb, start, tmp_path, monkeypatch):
+    from amemo import crystals
     from check_support import pack
 
     note = "Назовите  оба обозначения — по чертежу １２."
@@ -599,6 +601,8 @@ def test_submit_text_keeps_custom_rule_guidance(run, kb, start, tmp_path, monkey
                    {"path": "tags", "required": True, "message": {"en": english_only}}]}})
     monkeypatch.setenv("AMEMO_PACKS", str(rule_pack))
     db.load_vocab(kb)
+    main = crystals.main_id(kb)
+    activate_library(kb, crystal=main)
     payload = fact()
     del payload["summary_plain"]
     body = {"proposals": [{"target": "atom", "payload": payload}]}
@@ -610,7 +614,7 @@ def test_submit_text_keeps_custom_rule_guidance(run, kb, start, tmp_path, monkey
     client = start(person=True)
     for locale in ("en", "ru"):
         code, out, _ = run("submit", str(path), "--json", "--lang", locale)
-        response = client.post(f"{V1}/submit", json=body, headers={"Accept-Language": locale})
+        response = client.post(f"{V1}/submit", json={**body, "crystal": str(main)}, headers={"Accept-Language": locale})
         assert code == 5 and response.status_code == 422 and response.json()["issues"] == js(out)["issues"]
         assert {issue["message"] for issue in js(out)["issues"]} >= {note, translated[locale], english_only}
 

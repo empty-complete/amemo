@@ -6,6 +6,7 @@ import pytest
 from pydantic import ValidationError
 
 from amemo import db, model_v1, vocab
+from ontology_support import activate_library
 
 
 def test_core_kinds_say_how_they_name(pg):
@@ -19,11 +20,21 @@ def test_core_kinds_say_how_they_name(pg):
     assert vocab.naming(pg, "no_such_kind") == "none"
 
 
-def test_kind_without_the_field_follows_its_family(pg):
+def test_kind_without_the_field_follows_its_family(pg, tmp_path, monkeypatch):
+    from check_support import pack
+
     db.prepare(pg)
-    pg.execute("UPDATE concept SET data = data - 'naming' WHERE scheme = 'kind' AND code IN ('person', 'term')")
-    assert vocab.naming(pg, "person") == "thing"
-    assert vocab.naming(pg, "term") == "none"
+    extra = pack(tmp_path / "legacy", "legacy", {})
+    (extra / "vocab").mkdir()
+    (extra / "vocab" / "kind.yaml").write_text(
+        "scheme: kind\nconcepts:\n"
+        "- {code: contact, family: object, label: {en: Contact}}\n"
+        "- {code: glossary_entry, family: source, label: {en: Glossary entry}}\n", encoding="utf-8")
+    monkeypatch.setenv("AMEMO_PACKS", str(extra))
+    db.load_vocab(pg)
+    activate_library(pg)
+    assert vocab.family(pg, "contact") == "object" and vocab.naming(pg, "contact") == "thing"
+    assert vocab.family(pg, "glossary_entry") == "source" and vocab.naming(pg, "glossary_entry") == "none"
 
 
 def test_merged_into_is_a_directed_link(pg):
