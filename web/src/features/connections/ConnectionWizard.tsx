@@ -83,6 +83,8 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
   const left = results.filter((r) => r.ok && r.left);
   const failed = results.filter((r) => !r.ok && r.left !== "decide");
   const connected = results.filter((r) => r.ok && !r.left);
+  // the person opened access for cloud chats in this wizard: the summary says so (it is a change, not «nothing»)
+  const cloudOpened = answers.cloud === "accepted" && !!s?.enabled;
   return (
     <ModalOverlay isOpen onOpenChange={(open) => !open && finish()} isDismissable className="modal-overlay">
       <Modal className="modal connwiz">
@@ -253,8 +255,13 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
               <p id="connwiz-text">
                 {connected.length || left.length
                   ? t("connections.wizard.done")
-                  : t("connections.wizard.done_none")}
+                  : cloudOpened
+                    ? t("connections.wizard.done_cloud")
+                    : t("connections.wizard.done_none")}
               </p>
+              {cloudOpened && (connected.length > 0 || left.length > 0) && (
+                <p>{t("connections.wizard.done_cloud")}</p>
+              )}
               <p>{t("memory.intro")}</p>
               <ProfileConsent />
               <TeamEntry scope={["onboarding"]} initial="git" />

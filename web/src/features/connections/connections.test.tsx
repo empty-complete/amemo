@@ -113,6 +113,10 @@ test("мастер: одна кнопка доступа облачным чат
     await screen.findByText("https://amemo.tail0.ts.net/mcp", {}, { timeout: 4000 }),
   ).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /Подключить чат/ })).toBeInTheDocument();
+  // the summary says what changed: access for cloud chats is open, not «nothing was changed»
+  await user.click(screen.getByRole("button", { name: "Дальше" }));
+  expect(await screen.findByText(/Облачным чатам открыт доступ к amemo/)).toBeInTheDocument();
+  expect(screen.queryByText(/Ничего не изменено/)).toBeNull();
   opened.mockRestore();
 }, 10_000);
 
