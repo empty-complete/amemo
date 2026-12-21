@@ -15,8 +15,9 @@
 //! - Размер и положение окна запоминаются; видимость — нет: окно показывает приложение.
 //! - Claude выбран в мастере — плагин amemo из аккаунта, когда он появится в Claude Code, заменяет прямую
 //!   установку там (`watch_claude`).
-//! - Обновления (update.rs): при запуске и раз в 6 часов; новая версия ставится сама и переходит на свой комплект
-//!   с бэкапом и откатом (upgrade.rs). Выключатель — пункт значка «Обновлять автоматически».
+//! - Обновления (update.rs): при первом запуске — до мастера, дальше при запуске и раз в 6 часов; новая версия
+//!   ставится сама и переходит на свой комплект с бэкапом и откатом (upgrade.rs). Выключатель — пункт значка
+//!   «Обновлять автоматически».
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -460,10 +461,19 @@ fn main() {
                 handle.state::<App>().service.start();
             }
             watch_claude(handle.clone());
+            if !background && !configured(&handle) {
+                // первый запуск: сначала обновление (нашлось — ставится, мастер покажет новая версия), затем мастер
+                tauri::async_runtime::spawn(async move {
+                    update::before_wizard(&handle).await;
+                    show_main(&handle);
+                    update::schedule(handle, true);
+                });
+                return Ok(());
+            }
             if !background {
                 show_main(&handle);
             }
-            update::schedule(handle);
+            update::schedule(handle, false);
             Ok(())
         })
         .on_window_event(|window, event| {
