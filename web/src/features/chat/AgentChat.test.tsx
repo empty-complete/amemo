@@ -13,6 +13,8 @@ import { KeeperSettings } from "../keeper/KeeperSettings";
 import { RecordPage } from "../record/RecordPage";
 import { StatusBar } from "../statusbar/StatusBar";
 import { AgentChat } from "./AgentChat";
+import { draftKey, updateDraft } from "./context";
+import { DialogueComposer } from "./DialogueComposer";
 import { GroupingProposal } from "./GroupingProposal";
 
 beforeEach(async () => {
@@ -21,6 +23,57 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   await i18n.changeLanguage("ru");
+});
+
+test("the ontology command only previews the explicit crystal and discards a stale preview", async () => {
+  const crystal = "01a292a2-77b1-7888-8989-000000000001";
+  const key = draftKey("ontology-fixture", null);
+  const user = userEvent.setup();
+  updateDraft(key, {
+    text: "/ontology &Lab research",
+    entries: [{ kind: "mention", type: "crystal", id: crystal, label: "Lab" }],
+    scoped: true,
+  });
+  server.use(
+    http.post("/api/v1/catalyst/dialogue/preview", async ({ request }) => {
+      expect(await request.json()).toEqual({
+        command: "ontology",
+        crystal,
+        request: { builtin: "research" },
+      });
+      return HttpResponse.json({
+        preview: {
+          preview: "01a292a2-77b1-7888-8989-000000000002",
+          generation: 1,
+          digest: "a".repeat(64),
+          records: 2,
+          links: 0,
+          move: 0,
+          source: {},
+          definitions: {},
+          diff: { added: ["kind.hypothesis"], removed: [], changed: [] },
+          conflicts: [],
+        },
+      });
+    }),
+  );
+  await renderWithApp(
+    <DialogueComposer
+      owner="ontology-fixture"
+      thread={null}
+      onThread={vi.fn()}
+      threadsKey={[]}
+      legacyReady={false}
+    />,
+  );
+  const input = await screen.findByRole("textbox", { name: "Ask about your records" });
+  await user.click(input);
+  await user.keyboard("{Enter}");
+  expect(await screen.findByText(/Added · kind.hypothesis/)).toBeVisible();
+  expect(screen.queryByRole("button", { name: i18n.t("ontology.apply") })).toBeNull();
+  expect(screen.queryByText("01a292a2-77b1-7888-8989-000000000002")).toBeNull();
+  await user.clear(input);
+  expect(screen.queryByText(/kind.hypothesis/)).toBeNull();
 });
 
 test("one keeper chosen in settings serves the panel and the status bar", async () => {
