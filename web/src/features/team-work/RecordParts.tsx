@@ -22,6 +22,7 @@ type Payload = {
   description?: LangString;
   label?: LangString;
   valid_from?: string;
+  valid_to?: string;
 };
 
 /** Вид записи, у которого страница показывает свои части вместо сплошного текста. */
@@ -116,7 +117,9 @@ export function RecordParts({
   }
   if (p.kind === "decision") {
     const body = pickText(p.body, lang);
-    if (!body && !p.valid_from) return null;
+    // with an end date the Properties row shows the whole range, so the start is not shown twice
+    const since = p.valid_to ? undefined : p.valid_from;
+    if (!body && !since) return null;
     return (
       <div className="tw-parts">
         {body && (
@@ -124,10 +127,10 @@ export function RecordParts({
             <PartText text={body} target={target} onSelection={onSelection} />
           </Part>
         )}
-        {p.valid_from && (
+        {since && (
           <Part name={t("teamwork.parts.valid_from")}>
             <p className="tw-part__text">
-              <time dateTime={p.valid_from}>{formatDate(p.valid_from, lang)}</time>
+              <time dateTime={since}>{formatDate(since, lang)}</time>
             </p>
           </Part>
         )}
