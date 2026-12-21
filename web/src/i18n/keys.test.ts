@@ -24,3 +24,18 @@ test("ru и en имеют одинаковые ключи", () => {
   const keys = [en, keeperEn, builderEn, chatEn, crystalsEn].flatMap((bundle) => flat(bundle));
   expect(new Set(keys).size).toBe(keys.length);
 });
+
+test("Каталист везде назван Каталистом: ни «хранитель», ни keeper в текстах", () => {
+  const bundles = import.meta.glob<{ default: object }>("../**/*i18n/*.json", { eager: true });
+  const values = (o: object): string[] =>
+    Object.values(o).flatMap((v) =>
+      typeof v === "object" && v ? values(v) : typeof v === "string" ? [v] : [],
+    );
+  expect(Object.keys(bundles).length).toBeGreaterThanOrEqual(16);
+  const named = Object.entries(bundles).flatMap(([file, bundle]) =>
+    values(bundle.default)
+      .filter((text) => /хранител|\bkeeper/i.test(text))
+      .map((text) => `${file}: ${text}`),
+  );
+  expect(named).toEqual([]);
+});

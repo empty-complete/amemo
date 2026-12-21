@@ -87,7 +87,7 @@
     "clarify_scope": "Say which records or crystal to look at.",
     "configure_ontology": "Set up the crystal schema (ontology) first: Settings → Crystals → the crystal → Ontology.",
     "confirmation_required": "Confirm the action first.",
-    "connection_required": "Catalyst has nothing to run on. In Settings → Catalyst choose your Claude Code or Codex for the keeper, or add a Claude or OpenAI API key.",
+    "connection_required": "Catalyst has nothing to run on. In Settings → Catalyst choose your Claude Code or Codex, or add a Claude or OpenAI API key.",
     "consent_changed": "Your consent changed. Review the offer again.",
     "consent_required": "This needs your consent first.",
     "definition_conflict": "This definition conflicts with an existing one.",
