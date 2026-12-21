@@ -12,7 +12,7 @@ import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
 import { type Crystal, sortCrystals } from "../crystals/choice";
-import { MigrationFlow, migrationView, useMigrationOpen } from "../crystals/MigrationFlow";
+import { migrationView, useMigrationOpen } from "../crystals/migrationView";
 import { ConnectDialog } from "../team/lazy";
 import { RemoteRow } from "../team/RemoteRow";
 import { UnfinishedRow } from "../team/Unfinished";
@@ -20,6 +20,9 @@ import { MergeDialog } from "./MergeDialog";
 import { ProjectsBlock } from "./ProjectsBlock";
 import "../crystals/crystals.css";
 
+const MigrationFlow = lazy(() =>
+  import("../crystals/MigrationFlow").then((m) => ({ default: m.MigrationFlow })),
+);
 const OntologyWizard = lazy(() =>
   import("../crystals/OntologyWizard").then((m) => ({ default: m.OntologyWizard })),
 );
@@ -30,7 +33,12 @@ const NEW = "new";
 
 export function CrystalsSection() {
   const migrating = useMigrationOpen();
-  if (migrating) return <MigrationFlow onExit={() => migrationView.set(false)} />;
+  if (migrating)
+    return (
+      <Suspense fallback={<RegionState state="loading" />}>
+        <MigrationFlow onExit={() => migrationView.set(false)} />
+      </Suspense>
+    );
   return <CrystalList />;
 }
 

@@ -27,7 +27,7 @@ import { RegionState } from "../../ui/RegionState";
 import { BundleTabs } from "../bundles/BundlesPage";
 import { ConnectionsSection } from "../connections/ConnectionsSection";
 import { useCanConnect } from "../connections/connections";
-import { useMigrationOpen } from "../crystals/MigrationFlow";
+import { useMigrationOpen } from "../crystals/migrationView";
 import { personKinds, sentence } from "../kinds/shown";
 import { SpeechSection } from "../speech/SpeechSection";
 import { usagePolling, useUsagePolling } from "../statusbar/usage";

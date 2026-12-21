@@ -22,6 +22,8 @@
       "!python/amemo_web/dist/assets/DocxView-*.js",
       "!python/amemo_web/dist/assets/Settings*-*.js",
       "!python/amemo_web/dist/assets/KeeperSettings-*.js",
+      "!python/amemo_web/dist/assets/MigrationFlow-*.js",
+      "!python/amemo_web/dist/assets/OntologyWizard-*.js",
       "!python/amemo_web/dist/assets/markdownRenderer-*.js",
       "!python/amemo_web/dist/assets/markdown-*.js",
       "!python/amemo_web/dist/assets/RecordEditor-*.js",
@@ -109,6 +111,18 @@
     "name": "Лениво: стеклянный кристалл Каталиста (свой шейдер WebGL2, без библиотек)",
     "path": "python/amemo_web/dist/assets/CrystalGlass-*.js",
     "limit": "8 kB",
+    "gzip": true
+  },
+  {
+    "name": "Мастер переноса данных и его переводы",
+    "path": "python/amemo_web/dist/assets/MigrationFlow-*.js",
+    "limit": "16 kB",
+    "gzip": true
+  },
+  {
+    "name": "Предпросмотр и подтверждение онтологии кристалла",
+    "path": "python/amemo_web/dist/assets/OntologyWizard-*.js",
+    "limit": "4 kB",
     "gzip": true
   },
   {
