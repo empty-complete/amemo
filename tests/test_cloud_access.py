@@ -1390,7 +1390,11 @@ def test_owner_policy_narrows_an_existing_cloud_grant_before_ranking(svc, kb):
     other = crystals.create(kb, "Forbidden", agent="person:ann")["id"]
     visible = _note(kb, "raven")
     hidden = _note(kb, "raven raven raven", crystal=other)
-    token = _sign_in(svc, crystals=[main, other])["access_token"]
+    # Give the cloud client every active crystal, including the three system destinations.
+    # Only the narrower owner policy should remove the hidden note from this graph.
+    granted = [str(c[0]) for c in kb.execute("SELECT id FROM crystal WHERE retired_at IS NULL")]
+    assert {main, other} <= set(granted)
+    token = _sign_in(svc, crystals=granted)["access_token"]
     sid = _open_mcp(svc, token)
     scope.update(kb, svc.app.state.settings.agent, {"version": 0, "crystal": other, "mode": "deny", "priority": "auto"})
     got = _tool(svc, token, sid, "amemo_search", {"query": "raven", "limit": 1})

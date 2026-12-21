@@ -184,7 +184,8 @@ def test_http_owner_and_external_requests_route_only_new_records(start, kb):
     owner, external = start(person=True), start()
     homes = {c["purpose"]: c["id"] for c in owner.get(f"{V1}/crystals").json()["crystals"] if c.get("purpose")}
     for client, purpose, label in ((owner, "inbox", "Owner choice"), (external, "agent_inbox", "External choice")):
-        proposal = {"target": "atom", "payload": {"kind": "note", "basis": "assumed", "label": {"en": label}, "body": {"en": label}}}
+        proposal = {"target": "atom", "payload": {"kind": "note", "basis": "assumed", "label": {"en": label},
+                                                   "summary_plain": {"en": label}, "body": {"en": label}}}
         response = client.post(f"{V1}/submit", json={"proposals": [proposal], "owner": "person:spoof"})
         assert response.status_code == 200, response.text
         rid = response.json()["records"][0]["record_id"]

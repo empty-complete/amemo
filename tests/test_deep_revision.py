@@ -353,9 +353,25 @@ def test_research_handoff_rechecks_owner_sources_and_freshness(audit, pg):
     assert handoff["fingerprint"] == reports.selected_finding(pg, *args)["fingerprint"]
     with pytest.raises(Refused):
         reports.selected_finding(pg, "other/person:ann", offer["report"], topic)
+    before = pg.execute("SELECT count(*) FROM catalyst_job").fetchone()
+    preview = audit.client.post(API + "/research/offers", json={
+        "finding": {"report": offer["report"], "topic": topic},
+        "topic": "One finding", "words": "", "action": "develop", "cost": 100,
+    })
+    assert preview.status_code == 200, preview.text
+    consent = preview.json()
+    assert consent["sources"] == handoff["finding"]["evidence"]
+    assert consent["cost"] == 100 and consent["status"] == "offered"
+    assert pg.execute("SELECT count(*) FROM catalyst_job").fetchone() == before
     note(pg, "Revised", old=a)
     with pytest.raises(Refused):
         reports.selected_finding(pg, *args)
+    rejected = audit.client.post(API + "/research/decisions", json={
+        "id": consent["id"], "fingerprint": consent["fingerprint"], "decision": "once",
+        "client_key": "do-not-release-stale-evidence",
+    })
+    assert rejected.status_code == 404 and rejected.json()["code"] == "finding_unavailable"
+    assert pg.execute("SELECT count(*) FROM catalyst_job").fetchone() == before
 
 
 def test_replacing_shared_document_and_activating_schema_invalidates_verified_units(

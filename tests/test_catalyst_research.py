@@ -155,6 +155,8 @@ def test_expiry_skip_and_changed_report_finding(case, pg):
     src = request["context"]["sources"][0]
     f = {"report": src["revision"], "topic": "t1"}
     req = {k: v for k, v in request.items() if k != "context"} | {"finding": f}
+    assert client.post(OFFERS, json=req).status_code == 404
+    endpoint.report_finding = None
     assert client.post(OFFERS, json=req).status_code == 409
     received = []
 

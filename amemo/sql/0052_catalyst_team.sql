@@ -23,7 +23,7 @@ CREATE TABLE catalyst_role_state (
 );
 CREATE TABLE catalyst_team_preview (
     owner text NOT NULL REFERENCES catalyst_team,
-    id uuid NOT NULL,
+    id uuid NOT NULL CHECK (id::text ~ '^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab]'),
     generation bigint NOT NULL,
     proposal jsonb NOT NULL,
     expires_at timestamptz NOT NULL DEFAULT now() + interval '15 minutes',
