@@ -9,6 +9,28 @@ import { Row } from "../settings/Row";
 type Update = components["schemas"]["CatalystSettingsUpdate"];
 const numbers = ["cost", "tokens", "calls", "chat_reserve", "parallel"] as const;
 
+type Usage = components["schemas"]["CatalystSettings"]["usage"][number];
+
+// WebView reports coarse device hints. They can justify suggesting a small
+// trial, never a compatibility claim, a provider change, or a download.
+export function localTrial(
+  usage: Pick<Usage, "role" | "completed" | "cost">[],
+  device: { hardwareConcurrency?: number; deviceMemory?: number },
+) {
+  const { hardwareConcurrency: threads, deviceMemory: memory } = device;
+  if (
+    !threads ||
+    !memory ||
+    !Number.isFinite(memory) ||
+    !Number.isInteger(threads) ||
+    threads < 4 ||
+    memory < 8
+  )
+    return null;
+  const repeated = usage.some((row) => row.role === "librarian" && row.completed >= 2 && (row.cost ?? 0) > 0);
+  return repeated ? { threads, memory } : null;
+}
+
 export function ResourceSettings({ scope }: { scope: unknown[] }) {
   const { t } = useTranslation();
   const client = useQueryClient();
@@ -24,6 +46,7 @@ export function ResourceSettings({ scope }: { scope: unknown[] }) {
     refetchInterval: 10000,
   });
   const current = query.data;
+  const trial = "__TAURI__" in window && current?.usage ? localTrial(current.usage, navigator) : null;
   return (
     <section className="kcard" aria-labelledby="job-resources">
       <h3 id="job-resources" className="settings__sub">
@@ -128,6 +151,7 @@ export function ResourceSettings({ scope }: { scope: unknown[] }) {
                     t("keeper.resource_accepted", { percent: Math.round(row.accepted_fraction * 100) })}
                 </Row>
               ))}
+              {trial && <p className="muted">{t("keeper.resource_trial", trial)}</p>}
             </details>
           )}
         </>
