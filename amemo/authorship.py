@@ -44,6 +44,15 @@ def import_report(origin_base: str, authors: dict[str, str | None],
     return {"format": IMPORT_REPORT, "origin_base": origin_base, "authors": authors, "author_persons": persons or {}}
 
 
+TAG_REPORT = "amem.tags/1"             # changeset.check_report of a tag rename: written only by amemo.tags
+
+
+def tag_report(source: str, target: str) -> dict:
+    """check_report of a tag rename changeset (amemo/tags.py). Such a revision changes a label, not the content:
+    where the program asks who wrote the text or when it changed, it looks through it."""
+    return {"format": TAG_REPORT, "from": source, "to": target}
+
+
 def origin_sql(table: str, record: str) -> str:
     """SQL expression: the original author (agent id) of the record whose id is the SQL expression record, or NULL
     when it is unknown. table — atom (entity is the deprecated name of the same table). Only revision 1 and its own changeset

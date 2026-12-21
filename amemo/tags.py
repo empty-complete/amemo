@@ -7,17 +7,33 @@ are two tags. «The same name» ignores case and Unicode form: fold(). A new nam
 rule (tags imported from Obsidian hold / and spaces) and still be a merge target.
 
 rewrite() changes one record body: the tag in tags, #tag in the texts (outside code, [[…]], Markdown links and
-addresses) and a title built mechanically from the text. It never touches codes, aliases or anything else."""
+addresses) and a title built mechanically from the text. It never touches codes, aliases or anything else.
+
+rename() rewrites the current revision of every record of a personal crystal that carries the tag, one rename per
+base at a time (TAGS_LOCK), in batches of BATCH records: each batch is one transaction and one changeset of the
+person marked authorship.tag_report. A record is written like a record merge (records._prepare_body and
+records._write_revision), not through check.submit: its status, its open review items (moved to the new revision with
+their time), its source verdicts, its vector and the text credit of its writer (catalyst.credits.keep_text) stay.
+Each record is written in its own savepoint; a record that cannot be written is skipped and counted. Records with a
+revision waiting for a decision (pending) and records of a connected team crystal (team) are not changed."""
 from __future__ import annotations
 
+import collections
 import copy
 import re
 import unicodedata
+import uuid
 
-from . import titles
+import psycopg
+from psycopg.types.json import Jsonb
+
+from . import authorship, legacy_entities, objects, records, review, titles, verbatim
+from .catalyst import credits
 from .migrate import obsidian
 
 NAME_MAX = 80
+BATCH = 200
+TAGS_LOCK = 0x616D656D00000008     # pg_advisory_lock key of a tag rename: «amemo» + 8 (1–7 are taken)
 TEXTS = ("body", "summary_plain", "description")
 _NAME = re.compile(r"(?=[\d_-]*[^\W\d_])[\w-]+")        # as web/src/features/write/tokens.ts and drafts._TAG
 _SEGMENT = re.compile(r"[\w/-]")
@@ -134,3 +150,162 @@ def rewrite(payload: dict, source: str, target: str) -> dict:
                 lang: new_label[lang] if lang in new_label and v == old_label.get(lang) else out["summary_plain"][lang]
                 for lang, v in summary.items()}
     return out
+
+
+# --- rename across records ---
+
+def _counts(conn) -> dict[str, int]:
+    """Every tag of a current revision and how many records carry it."""
+    return dict(conn.execute(
+        "SELECT t, count(DISTINCT c.atom_id) FROM atom_current c, "
+        "jsonb_array_elements_text(coalesce(c.payload->'tags', '[]')) t GROUP BY t").fetchall())
+
+
+def _decide(conn, source: str, to, merge: bool) -> tuple[str, bool]:
+    """(target, merged) for renaming source to the typed name to; TagError not_found, invalid or exists."""
+    to = clean(to)
+    if not to:
+        raise TagError("the new tag name is empty", code="invalid")
+    counts = _counts(conn)
+    if source not in counts:
+        raise TagError(f"no record carries the tag #{source}", code="not_found")
+    if to == source:
+        return source, False
+    twins = {t: n for t, n in counts.items() if t != source and fold(t) == fold(to)}
+    if not twins:
+        if not valid(to):
+            raise TagError(f"#{to}: letters, digits, _ and - only, with at least one letter, at most {NAME_MAX} "
+                           "characters", code="invalid")
+        return to, False
+    target = to if to in twins else min(twins, key=lambda t: (-twins[t], t))
+    if not merge or to != target:
+        raise TagError(f"the tag #{target} already exists: confirm the merge into it",
+                       code="exists", target={"tag": target, "count": twins[target]})
+    return target, True
+
+
+def rename(conn: psycopg.Connection, source, to, *, agent: str, merge: bool = False) -> dict:
+    """Rename the tag source to to in the current revision of every record of a personal crystal, or merge it into
+    the tag that already has that name (see the module text). Answer: from, to, merged, changed, links_retired,
+    skipped [{why, count, crystal?}]."""
+    if not isinstance(agent, str) or not agent.startswith("person:"):
+        raise PermissionError("only a person renames a tag")
+    if not isinstance(source, str) or not source:
+        raise TagError("the tag to rename is required", code="invalid")
+    source = _nfc(source)
+    records._require_autocommit(conn)
+    records._ensure_agent(conn, agent)
+    conn.execute("SELECT pg_advisory_lock(%s)", (TAGS_LOCK,))
+    try:
+        target, merged = _decide(conn, source, to, merge)
+        out = {"from": source, "to": target, "merged": merged, "changed": 0, "links_retired": 0}
+        skipped: collections.Counter = collections.Counter()
+        if target != source:
+            last = uuid.UUID(int=0)
+            while True:
+                seen = _batch(conn, source, target, merged, last, agent, out, skipped)
+                if not seen:
+                    break
+                last = seen[-1]
+        out["skipped"] = [{"why": why, "count": n} for why, n in sorted(skipped.items())] + \
+                         [{"why": "team", "count": n, "crystal": name} for name, n in _team_counts(conn, source)]
+        return out
+    finally:
+        conn.execute("SELECT pg_advisory_unlock(%s)", (TAGS_LOCK,))
+
+
+def _batch(conn, source, target, merged, after, agent, out, skipped) -> list[uuid.UUID]:
+    """One transaction: up to BATCH records of personal crystals that carry source, after the record after; the ids
+    seen, in order (empty — nothing left)."""
+    with conn.transaction():
+        ids = [r[0] for r in conn.execute(
+            "SELECT r.atom_id FROM atom_revision r JOIN atom a ON a.id = r.atom_id "
+            "WHERE r.payload->'tags' @> %(tag)s "
+            "  AND r.id = (SELECT c.id FROM atom_current c WHERE c.atom_id = r.atom_id) "
+            "  AND NOT EXISTS (SELECT 1 FROM remote t WHERE t.crystal = a.crystal) "
+            "  AND r.atom_id > %(after)s ORDER BY r.atom_id LIMIT %(limit)s",
+            {"tag": Jsonb([source]), "after": after, "limit": BATCH})]
+        if not ids:
+            return []
+        # a source_changed question cannot stay on the previous revision (as check._write)
+        conn.execute("SELECT pg_advisory_xact_lock_shared(%s)", (objects.OBJECTS_LOCK,))
+        last = records._lock_many(conn, [("atom", i) for i in ids])
+        at = max(records._now(), last) if last else records._now()
+        reason = f"tag {'merge' if merged else 'rename'}: #{source} → #{target}"
+        made: list = []          # the changeset of this batch, made before the first record actually written
+
+        def changeset():
+            if not made:
+                made.append(records._new_changeset(conn, agent=agent, activity=None, reason=reason, state="approved",
+                                                   check_report=authorship.tag_report(source, target), at=at))
+            return made[0]
+
+        for atom_id in ids:
+            had = len(made)
+            try:
+                with conn.transaction():
+                    why = _one(conn, atom_id, source, target, changeset, agent, reason, at, out)
+            except _Unchanged:
+                del made[had:]                  # rolled back with the savepoint
+                why = ""
+            except (records.RecordError, psycopg.Error):
+                del made[had:]
+                why = "invalid"
+            if why in ("pending", "invalid"):
+                skipped[why] += 1
+        return ids
+
+
+class _Unchanged(Exception):
+    """The rewritten body equals a revision the record already has: nothing is written."""
+
+
+def _one(conn, atom_id, source, target, changeset, agent, reason, at, out) -> str | None:
+    """Rewrite one locked record; None — written, otherwise why it was not (pending, or "" — nothing to do)."""
+    row = conn.execute(
+        "SELECT c.id, c.n, c.payload, a.crystal, "
+        "  EXISTS (SELECT 1 FROM atom_revision p WHERE p.atom_id = c.atom_id AND p.review_state = 'pending' "
+        "          AND p.n >= c.n), "
+        "  EXISTS (SELECT 1 FROM remote t WHERE t.crystal = a.crystal) "
+        "FROM atom_current c JOIN atom a ON a.id = c.atom_id WHERE c.atom_id = %s", (atom_id,)).fetchone()
+    if row is None:
+        return ""
+    old_id, old_n, payload, crystal, pending, team = row
+    if team or source not in [_nfc(t) for t in payload.get("tags") or [] if isinstance(t, str)]:
+        return ""
+    if pending:
+        return "pending"
+    body = rewrite(legacy_entities.as_atom_payload(verbatim.overlay(conn, "atom", old_id, payload)), source, target)
+    plan = records._Planned(records.Item("atom", body, atom_id), atom_id, f"atm:{atom_id}", new=False,
+                            crystal=crystal)
+    records._prepare_body(conn, plan, {})
+    rev = records._write_revision(conn, plan, changeset(), agent, reason, at)
+    if not rev.created:
+        raise _Unchanged
+    new_id = rev.revision_id
+    credits.keep_text(conn, rev, old_n)
+    conn.execute("UPDATE source n SET verdict = o.verdict, page = o.page, anchor = o.anchor, checked_at = o.checked_at "
+                 "FROM source o WHERE n.atom_revision_id = %(new)s AND o.atom_revision_id = %(old)s "
+                 "AND o.position = n.position AND o.verdict IS NOT NULL", {"new": new_id, "old": old_id})
+    conn.execute("INSERT INTO embedding (target, revision_id, model_id, dims, text_hash, vec, created_at) "
+                 "SELECT target, %(new)s, model_id, dims, text_hash, vec, %(at)s FROM embedding "
+                 "WHERE target = 'atom' AND revision_id = %(old)s ON CONFLICT DO NOTHING",
+                 {"new": new_id, "old": old_id, "at": at})
+    for reason_, details, changeset_id, created_by, created_at in conn.execute(
+            "SELECT reason, details, changeset_id, created_by, created_at FROM review_item "
+            "WHERE atom_revision_id = %s AND state IN ('queued', 'claimed') ORDER BY created_at, id",
+            (old_id,)).fetchall():
+        review.insert_item(conn, "atom", atom_id, new_id, reason_, changeset_id=changeset_id, details=details or {},
+                           agent=created_by, at=created_at)
+    review.close_stale(conn, "atom", atom_id, at=at)
+    out["changed"] += 1
+    return None
+
+
+def _team_counts(conn, source: str) -> list[tuple[str, int]]:
+    """(crystal name, records) of the connected team crystals whose records carry source."""
+    return [(name, n) for name, n in conn.execute(
+        "SELECT coalesce(t.crystal_name, cr.name, ''), count(DISTINCT c.atom_id) FROM atom_current c "
+        "JOIN atom a ON a.id = c.atom_id JOIN remote t ON t.crystal = a.crystal "
+        "LEFT JOIN crystal cr ON cr.id = a.crystal "
+        "WHERE c.payload->'tags' @> %s GROUP BY 1 ORDER BY 1", (Jsonb([source]),)).fetchall()]
