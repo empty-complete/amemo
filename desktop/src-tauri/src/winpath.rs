@@ -15,8 +15,14 @@ mod sys {
         Storage::FileSystem::{GetDiskFreeSpaceExW, GetShortPathNameW},
     };
 
+    /// Строка для функций Windows; длинный путь — в расширенной форме (`super::extended`), без предела MAX_PATH.
     fn wide(text: &OsStr) -> Vec<u16> {
-        text.encode_wide().chain(std::iter::once(0)).collect()
+        let units: Vec<u16> = text.encode_wide().collect();
+        let units = match String::from_utf16(&units) {
+            Ok(text) if units.len() >= 248 => super::extended(&text).encode_utf16().collect(),
+            _ => units,
+        };
+        units.into_iter().chain(std::iter::once(0)).collect()
     }
 
     /// Как `text.encode("mbcs", "strict")` в Python: без «лучшего похожего» символа и без символа по умолчанию.
@@ -78,6 +84,28 @@ mod sys {
     }
 }
 
+/// Расширенная форма абсолютного пути Windows (`\\?\C:\…`, сетевой — `\\?\UNC\…`): функции Windows принимают её
+/// длиннее 260 знаков. Rust std сам так делает для своих файловых функций; эта — для прямых вызовов (`sys`).
+pub fn extended(path: &str) -> String {
+    let path = path.replace('/', "\\");
+    if path.starts_with(r"\\?\") || path.starts_with(r"\\.\") {
+        path
+    } else if let Some(share) = path.strip_prefix(r"\\") {
+        format!(r"\\?\UNC\{share}")
+    } else if path.as_bytes().get(1) == Some(&b':') {
+        format!(r"\\?\{path}")
+    } else {
+        path
+    }
+}
+
+/// `\pg\pg_replslot\<имя слота, 63>\state.tmp` и другие пути кластера внутри папки данных — с запасом.
+const PG_ROOM: usize = 110;
+
+fn fits_postgres(text: &str) -> bool {
+    text.encode_utf16().count() + PG_ROOM < 260
+}
+
 /// Ближайшая существующая папка на пути (сам путь, если он есть).
 pub fn existing_ancestor(path: &Path) -> Option<PathBuf> {
     path.ancestors().find(|p| p.is_dir()).map(Path::to_path_buf)
@@ -91,17 +119,42 @@ pub fn free_space(path: &Path) -> Option<u64> {
 /// Откроют ли программы PostgreSQL этот путь: сам он в кодовой странице ANSI или у него есть короткое имя из
 /// символов ANSI. Короткое имя есть только у существующей папки, поэтому недостающие папки создаются на время
 /// проверки и убираются (только пустые и только созданные здесь).
+///
+/// Путь ещё и должен оставлять место под пути самого кластера: PostgreSQL работает с обычными путями до 260 знаков
+/// (MAX_PATH), а в `<папка>\pg` создаёт пути длиной до `PG_ROOM`. Слишком длинная папка — мастер предлагает запасную.
 pub fn postgres_safe(path: &Path) -> bool {
-    if sys::ansi(&path.to_string_lossy()) {
-        return true;
+    let text = path.to_string_lossy();
+    if sys::ansi(&text) {
+        return fits_postgres(&text);
     }
     let missing: Vec<PathBuf> = path.ancestors().take_while(|p| !p.exists()).map(Path::to_path_buf).collect();
     if std::fs::create_dir_all(path).is_err() {
         return false;
     }
-    let ok = sys::short(path).is_some_and(|short| sys::ansi(&short));
+    let ok = sys::short(path).is_some_and(|short| sys::ansi(&short) && fits_postgres(&short));
     for dir in &missing {
         let _ = std::fs::remove_dir(dir); // от глубокой к верхней; непустую remove_dir не тронет
     }
     ok
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn long_paths_get_the_extended_form() {
+        assert_eq!(extended(r"C:\data\a"), r"\\?\C:\data\a");
+        assert_eq!(extended("C:/data/a"), r"\\?\C:\data\a");
+        assert_eq!(extended(r"\\server\share\a"), r"\\?\UNC\server\share\a");
+        assert_eq!(extended(r"\\?\C:\data"), r"\\?\C:\data");
+        assert_eq!(extended("relative"), "relative");
+    }
+
+    #[test]
+    fn a_data_folder_too_long_for_postgres_is_refused() {
+        assert!(postgres_safe(Path::new(r"C:\amemo-data")));
+        let long = format!(r"C:\{}", "a".repeat(150));
+        assert!(!postgres_safe(Path::new(&long)));
+    }
 }

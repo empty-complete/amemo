@@ -9,11 +9,17 @@
 - O_BINARY — добавлять к флагам os.open: на Windows без него дескриптор открыт в текстовом режиме, и CRT пишет
   "\\r\\n" вместо "\\n" (а TextIOWrapper поверх такого дескриптора — "\\r\\r\\n");
 - home(env) — домашняя папка по окружению env: HOME, а на Windows сначала USERPROFILE — там же свои настройки ищут
-  Claude Code и Codex (и Path.home()); ни одной переменной — Path.home().
+  Claude Code и Codex (и Path.home()); ни одной переменной — Path.home();
+- long_path(path) — путь для файловых функций Windows без предела MAX_PATH (260 знаков): абсолютная расширенная
+  форма \\\\?\\C:\\… (сетевая — \\\\?\\UNC\\сервер\\ресурс\\…). Без неё Windows без LongPathsEnabled (его ставит
+  только администратор) не откроет документ глубоко в папке документов и копию в хранилище. settings.load даёт эту
+  форму корням data и docs — все пути документов, источников и копий строятся от них. Только им: программы
+  PostgreSQL, git и текущая папка процесса расширенную форму не понимают (pg_data, state, backups — обычные).
 """
 from __future__ import annotations
 
 import errno
+import ntpath
 import os
 import time
 from contextlib import contextmanager
@@ -128,3 +134,15 @@ def home(env: Mapping[str, str]) -> Path:
     if WINDOWS and env.get("USERPROFILE"):
         return Path(env["USERPROFILE"])
     return Path(env.get("HOME") or Path.home())
+
+
+def long_path(path: Path | None, *, windows: bool = WINDOWS) -> Path | None:
+    if path is None or not windows:
+        return path
+    text = os.fspath(path)
+    if text.startswith(("\\\\?\\", "\\\\.\\")):
+        return Path(text)
+    text = ntpath.abspath(text)
+    if text.startswith("\\\\"):
+        return Path("\\\\?\\UNC\\" + text[2:])
+    return Path("\\\\?\\" + text)
