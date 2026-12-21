@@ -72,7 +72,8 @@
   color: var(--field-foreground);
   font: inherit;
 }
-.cat-ui textarea {
+/* сильнее общего правила полей (:is берёт специфичность input:not(…)) — иначе высота 30px и без отступов */
+.cat-ui textarea:not([type]) {
   height: auto;
   min-height: 4.5rem;
   padding: var(--s-xs);
