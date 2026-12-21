@@ -84,7 +84,8 @@ def state(conn: psycopg.Connection, role: str | None) -> dict:
     # kinds — необязательное поле amem.sync/1 (план 2026-12-14-amemo-team-work, решение c): разрешённые и личные виды
     # командного кристалла. Прежний клиент его не читает и работает как раньше; формат не меняется
     from . import team_kinds
-    return {"format": FORMAT, "base": str(crystal), "crystal": str(crystal), "last": seq,
+    from .ontology import exchange
+    return {"ontology": exchange.package(conn, crystal), "format": FORMAT, "base": str(crystal), "crystal": str(crystal), "last": seq,
             "mark": str(mark) if mark else None, "role": role, "kinds": team_kinds.as_state(conn, crystal)}
 
 
@@ -110,11 +111,13 @@ def changes(conn: psycopg.Connection, *, after: int = 0, mark: str | None = None
         refs: dict[str, set[uuid.UUID]] = {}
         for r in rows:
             refs.setdefault(r.kind, set()).add(r.ref)
+        from .ontology import exchange
+        ontology = exchange.package(conn, crystal)
         documents = build(conn, crystal, refs)
     end = rows[-1] if rows else None
     return {"format": FORMAT, "base": str(crystal), "crystal": str(crystal), "after": after,
             "next": end.seq if end else after, "mark": str(end.mark) if end else mark, "more": more,
-            "documents": documents}
+            "documents": documents, "ontology": ontology}
 
 
 # --- документы ---
@@ -298,7 +301,8 @@ def _revision_rows(conn, ids: list) -> list[dict]:
             "quote": s[6], "edition_id": _s(s[7]), "role": s[8], "verdict": s[9], "page": s[10], "anchor": s[11],
             "checked_at": _iso(s[12])})
     signatures = credits.revisions(conn, [r[0] for r in rows])
-    return [{"type": "revision", "credit": signatures[str(r[0])], "id": r[0], "record": r[1], "n": r[2], "schema_version": r[3], "payload": r[4],
+    pins = dict(conn.execute("SELECT revision::text,snapshot FROM revision_ontology WHERE revision=ANY(%s)", (ids,)))
+    return [{"type": "revision", "ontology": pins.get(str(r[0])), "credit": signatures[str(r[0])], "id": r[0], "record": r[1], "n": r[2], "schema_version": r[3], "payload": r[4],
              "content_hash": r[5], "changeset": r[6], "valid_from": _iso(r[7]), "valid_to": _iso(r[8]),
              "recorded_at": _iso(r[9]), "review_state": r[10], "reviewed_by": r[11], "reviewed_at": _iso(r[12]),
              "verbatim": r[13], "sources": sources.get(r[0], [])} for r in rows]
@@ -647,6 +651,8 @@ def push(conn: psycopg.Connection, store, docs, state_dir, body, *, agent: str, 
     for unit in checked:
         uid = unit["id"]
         with conn.transaction():
+            from .ontology import exchange
+            exchange.require_match(conn, crystal, body.get("ontology"))
             conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 7))", (str(uid),))
             row = conn.execute("SELECT person FROM changeset WHERE id = %s", (uid,)).fetchone()
             if row is not None:

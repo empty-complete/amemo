@@ -141,11 +141,11 @@ def shown_text(payload: dict, target: Target, lang: str | None = None) -> str:
     return " ".join(fragment for parts in (a, b, c, d) for fragment in _fragments(parts))
 
 
-def _name_keys(conn: psycopg.Connection, payload: dict) -> set[str]:
+def _name_keys(conn: psycopg.Connection, payload: dict, crystal=None) -> set[str]:
     """Ключи record_name (M4 рецензии): только у видов, которые называют вещь; слова имени — только у людей."""
     from . import vocab
     kind = payload.get("kind") or payload.get("entity_class")
-    naming = vocab.naming(conn, kind) if isinstance(kind, str) else "none"
+    naming = vocab.naming(conn, kind, crystal=crystal) if isinstance(kind, str) else "none"
     if naming == "none":
         return set()
     return {k for k in names.keys(payload) if naming == "person" or k.startswith("n:")}
@@ -207,7 +207,8 @@ def refresh_record(conn: psycopg.Connection, target: Target, record_id) -> None:
                             [(target, record_id, code) for code in text.codes])
             if names_:
                 cur.executemany("INSERT INTO record_name (record_id, key) VALUES (%s, %s) ON CONFLICT DO NOTHING",
-                                [(record_id, key) for key in sorted(_name_keys(conn, payload))])
+                                [(record_id, key) for key in sorted(_name_keys(conn, payload, conn.execute(
+                                    "SELECT crystal FROM atom WHERE id=%s", (record_id,)).fetchone()[0]))])
 
 
 def projection_version(conn: psycopg.Connection) -> int:
@@ -247,7 +248,7 @@ _CHANNEL_LIMIT = 50
 _REF_PREFIX = {"atom": "atm"}
 _TARGETS = ("atom", "entity")                       # entity — устаревшее имя атома вида семьи object (до 0.3.0)
 # виды семьи object — бывшие классы сущностей: ими отвечает устаревший target=entity
-_OBJECT_KINDS = "(SELECT code FROM concept WHERE scheme = 'kind' AND data->>'family' = 'object')"
+from .vocab import OBJECT_CODES_FOR_RECORD
 _DEFAULT_STATUSES = ("draft", "needs_review", "auto_verified", "verified")
 _STATUSES = _DEFAULT_STATUSES + ("rejected", "deprecated", "superseded")
 
@@ -285,7 +286,7 @@ def _kind_conditions(table: str, kinds, classes, conditions: list[str], params: 
         conditions.append("rec.kind = ANY(%(kinds)s)")
         params["kinds"] = list(merged)
     if target == "entity":
-        conditions.append(f"rec.kind IN {_OBJECT_KINDS}")
+        conditions.append(f"rec.kind IN {OBJECT_CODES_FOR_RECORD}")
 
 
 SCOPE_DEPTH = 3                    # уровней part_of вниз от объекта: здание → система → изделие → деталь

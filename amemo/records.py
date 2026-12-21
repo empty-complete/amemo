@@ -688,7 +688,15 @@ def _plan_link(conn, payload: dict, refs: dict, label: str, crystal=None) -> _Li
             dst_kind, dst = _node(resolve_ref(conn, payload["dst"], refs, crystal))
         except RecordError as e:
             raise RecordError(f"link {rel}: {e}") from e
-        concept = conn.execute("SELECT data FROM concept WHERE scheme = 'rel' AND code = %s", (rel,)).fetchone()
+        from .ontology import registry
+        if registry.available(conn):
+            source_home, = conn.execute("SELECT crystal FROM atom WHERE id=%s", (src,)).fetchone()
+            dest_home, = conn.execute("SELECT crystal FROM atom WHERE id=%s", (dst,)).fetchone()
+            concept = registry.concept(conn, source_home, "rel", rel)
+            if source_home != dest_home and concept != registry.concept(conn, dest_home, "rel", rel):
+                raise RecordError(f"link {rel}: endpoint ontologies disagree")
+        else:
+            concept = conn.execute("SELECT data FROM concept WHERE scheme='rel' AND code=%s", (rel,)).fetchone()
         if concept is None:
             raise RecordError(f"unknown link type {rel!r}")
         if concept[0].get("via_field"):
@@ -811,8 +819,13 @@ def commit(conn: psycopg.Connection, items: Sequence[Item], links: Sequence[dict
                 raise RecordError(f"{ref}: twice in one batch")
             refs[ref] = f"{PREFIX[item.target]}:{record_id}"
         code = item.payload.get("kind")
-        if code is not None and conn.execute("SELECT 1 FROM concept WHERE scheme = 'kind' AND code = %s",
-                                             (code,)).fetchone() is None:
+        from .ontology import registry
+        if registry.available(conn):
+            home = crystal if new else conn.execute("SELECT crystal FROM atom WHERE id=%s", (record_id,)).fetchone()[0]
+            known = registry.concept(conn, home, "kind", code)
+        else:
+            known = conn.execute("SELECT 1 FROM concept WHERE scheme='kind' AND code=%s", (code,)).fetchone()
+        if code is not None and known is None:
             raise RecordError(f"{label}: kind {code!r}: the loaded packs have no such code")
         planned.append(_Planned(item, record_id, label, new))
     created = [p.record_id for p in planned if p.new]

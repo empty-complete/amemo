@@ -974,11 +974,11 @@ def graph(conn: psycopg.Connection, ref=None, *, depth=None, limit=None, project
     labels = _labels(conn, kept)
     signatures = credits.current(conn, kept)
     places = crystals.of_records(conn, kept)
-    families = vocab.families(conn)
+    families = {c: vocab.families(conn, crystal=c) for c in {place["id"] for place in places.values()}}
     out_nodes = []
     for node in nodes:
         code = node.get("kind") or node.get("entity_class")
-        family = families.get(code, vocab.DEFAULT_FAMILY)
+        family = families.get(places.get(node["ref"], {}).get("id"), {}).get(code, vocab.DEFAULT_FAMILY)
         out_nodes.append({"ref": node["ref"], "label": labels[node["ref"]]["label"], "kind_or_class": code,
                           "family": family, "status": node["status"],
                           **({"depth": node["depth"]} if "depth" in node else {}),
@@ -1241,11 +1241,22 @@ def object_mark(conn: psycopg.Connection, store: ObjectStore, docs: Path | None,
 
 # --- словарь, база, бэкапы ---
 
-def vocab_entries(conn: psycopg.Connection, scheme) -> list[dict]:
+def _schema_crystal(conn, value):
+    from . import visibility
+    allowed = visibility.current()
+    if allowed is not None:
+        if not value and len(allowed) == 1:
+            return next(iter(allowed))
+        if str(value) not in {str(uid) for uid in allowed}:
+            raise Forbidden("select an authorized crystal")
+    return _crystal(conn, value)
+
+
+def vocab_entries(conn: psycopg.Connection, scheme, *, crystal=None) -> list[dict]:
     """VocabEntry[] схемы словаря (kind, entity_class, property, rel, …); неизвестная схема — пустой список."""
     if not _str(scheme, "scheme"):
         raise BadRequest("scheme: the name of a vocabulary scheme is required")
-    return vocab.entries(conn, scheme)
+    return vocab.entries(conn, scheme, crystal=_schema_crystal(conn, crystal))
 
 
 TAGS_LIMIT = 50
@@ -1292,13 +1303,12 @@ def suggest(conn: psycopg.Connection, *, q=None, target=None, limit=None) -> lis
     return [{"ref": r, "target": t, "kind_or_class": k, "label": label or r} for r, t, k, label in rows]
 
 
-def templates(conn: psycopg.Connection, *, target=None) -> list[dict]:
+def templates(conn: psycopg.Connection, *, target=None, crystal=None, library=False) -> list[dict]:
     """TemplateView[] — форма каждого вида атома (amemo/forms.py); target entity (устаревшее) — виды семьи object."""
-    views = forms.views(conn, target="atom" if _enum(target, "target", TARGETS) else None)
-    if _enum(target, "target", TARGETS) == "entity":
-        objects = set(vocab.object_kinds(conn))
-        views = [v for v in views if v["code"] in objects]
-    return views
+    from . import visibility
+    if library and visibility.current() is not None:
+        raise Forbidden("the installed library requires local access")
+    return forms.views(conn, target=_enum(target, "target", TARGETS), crystal=_schema_crystal(conn, crystal), library=library)
 
 
 def template_put(conn: psycopg.Connection, code, draft, *, agent: str) -> dict:
@@ -3097,7 +3107,7 @@ def _filename(title: str | None, bid: str) -> str:
 
 def bundle_export(conn: psycopg.Connection, store: ObjectStore, state: Path, *, agent: str, owner: str,
                   selection, with_files=None, with_packs=None, anthology=None, title=None, notes_format=None,
-                  notes_lang=None, quota: int | None = None) -> dict:
+                  notes_lang=None, quota: int | None = None, crystal=None) -> dict:
     """Подборка в <state>/bundles/<id>: bundle.export по selection или, с anthology, антология (anthology.export,
     title — заголовок отчёта). Ответ — id, summary (counts, packs по именам, with_files, with_packs, selection,
     created_at) и has_report; ссылки на скачивание и отчёт добавляет служба. Отказ библиотеки — BundleError.
@@ -3105,6 +3115,11 @@ def bundle_export(conn: psycopg.Connection, store: ObjectStore, state: Path, *, 
     заметки .md по папкам и файлы источников под исходными именами (notes_md), notes_lang — их язык."""
     sel = _selection(selection)
     fmt = _str(notes_format, "format") or "bundle"
+    if crystal is not None:
+        crystal = _crystal(conn, crystal)
+        if not crystal or selection or fmt != "bundle" or anthology:
+            raise BadRequest("select one crystal without filters for its full export")
+        with_files = True
     if fmt not in ("bundle", "markdown"):
         raise BadRequest(f"format {fmt!r}: bundle or markdown is required")
     md_lang = _str(notes_lang, "lang") or "ru"
@@ -3137,7 +3152,7 @@ def bundle_export(conn: psycopg.Connection, store: ObjectStore, state: Path, *, 
             (folder / REPORT_FILE).write_text(made["report"], encoding="utf-8")
         else:
             manifest = bundle.export(conn, store=store, folder=folder / BUNDLE_FILE, selection=sel, agent=agent,
-                                     with_files=files, with_packs=packs_)
+                                     with_files=files, with_packs=packs_, crystal=crystal)
         summary = _jsonable({"format": manifest["format"], "created_at": manifest["created_at"],
                              "counts": manifest["counts"], "packs": [p["name"] for p in manifest["packs"]],
                              "with_files": manifest["with_files"], "with_packs": manifest["with_packs"],

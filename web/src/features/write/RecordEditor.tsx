@@ -49,6 +49,7 @@ const refsOf = (value: unknown): string[] =>
 
 export interface RecordEditorProps {
   initial: Draft;
+  crystal?: string | null;
   labels?: Record<string, string>;
   recordId?: string | null;
   base?: Record<string, unknown>;
@@ -200,7 +201,7 @@ export function RecordEditor(p: RecordEditorProps) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
   const qc = useQueryClient();
-  const templates = useQuery(q.templates("atom"));
+  const templates = useQuery(q.templates("atom", p.crystal));
   const [d, setD] = useState<Draft>(p.initial);
   const [labels, setLabels] = useState<Record<string, string>>(p.labels ?? {});
   const [source, setSource] = useState(false);
@@ -432,6 +433,7 @@ export function RecordEditor(p: RecordEditorProps) {
       <div className="editor__kind">
         <span className="muted">{t("record.p_kind")}</span>
         <KindPicker
+          crystal={p.crystal}
           value={d.kind}
           onConfigure={p.onConfigure}
           onChange={(nt: Template) => {

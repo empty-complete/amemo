@@ -296,7 +296,7 @@ def get_object_sheet(request: Request) -> JSONResponse:
 def get_vocab(request: Request) -> JSONResponse:
     with connection(request) as conn:
         scheme = request.path_params["scheme"]
-        return JSONResponse(api.vocab_entries(conn, scheme),
+        return JSONResponse(api.vocab_entries(conn, scheme, crystal=_q(request, "crystal")),
                             headers=DEPRECATED if scheme == "entity_class" else None)
 
 
@@ -313,7 +313,8 @@ def get_suggest(request: Request) -> JSONResponse:
 
 def get_templates(request: Request) -> JSONResponse:
     with connection(request) as conn:
-        return JSONResponse(api.templates(conn, target=_q(request, "target")), headers=_deprecated(request))
+        return JSONResponse(api.templates(conn, target=_q(request, "target"), crystal=_q(request, "crystal"),
+                                          library=_q(request, "view") == "library"), headers=_deprecated(request))
 
 
 async def put_my_template(request: Request) -> JSONResponse:
@@ -843,12 +844,14 @@ def _bundle_links(made: dict) -> dict:
 
 async def export_bundle(request: Request) -> JSONResponse:
     body = await _body(request)
+    if body.get('crystal') is not None:
+        session.person_only(request, 'exporting a complete crystal')
     state = request.app.state
     made = await _call(request, lambda conn: api.bundle_export(
         conn, state.store, state.settings.state, agent=request.state.agent, owner=session.owner(request),
         selection=body.get("selection"), with_files=body.get("with_files"), with_packs=body.get("with_packs"),
         anthology=body.get("anthology"), title=body.get("title"), notes_format=body.get("format"),
-        notes_lang=body.get("lang"), quota=state.settings.state_quota))
+        notes_lang=body.get("lang"), quota=state.settings.state_quota, crystal=body.get('crystal')))
     return JSONResponse(_bundle_links(made))
 
 

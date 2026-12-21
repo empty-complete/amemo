@@ -1,6 +1,8 @@
 """Use the same persisted grant as the runner when testing a store with explicit model evidence."""
 from psycopg.types.json import Jsonb
 
+from ontology_support import activate_library
+
 from amemo import enrichment, mine
 from amemo.ids import uuid7
 from amemo.maintenance import runs
@@ -24,6 +26,7 @@ def historical_definition(conn, body, *, proposer=None, reviewer=None, applied=F
                                     "ON a.code=c.code JOIN template t ON t.code=c.code AND t.version=a.version "
                                     "WHERE c.scheme='kind' AND c.code=%s", (code,)).fetchone()
             mine.put(conn, code, body["draft"], agent="person:owner")
+            activate_library(conn)
             result = {"code": code, "version": enrichment._kind_version(conn, code)[1],
                       "previous": dict(zip(("concept", "version", "template"), previous)) if previous else None}
         conn.execute("INSERT INTO enrich_proposal(id,op,proposer_run_id,inputs,atoms,body,digest,state,result,decided_at) "

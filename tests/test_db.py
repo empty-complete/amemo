@@ -23,7 +23,7 @@ MIGRATIONS = ["0001_core.sql", "0002_objects.sql", "0003_packs.sql", "0004_hub.s
               "0036_crystal_sync.sql", "0037_agent_effort.sql", "0038_team_work.sql", "0041_chat_threads.sql",
               "0042_duplicates.sql", "0043_catalyst_review.sql",
               "0044_cloud_access.sql", "0045_catalyst_scope.sql", "0046_catalyst_memory.sql",
-              "0047_catalyst_credit.sql", "0048_catalyst_jobs.sql"]
+              "0047_catalyst_credit.sql", "0048_catalyst_jobs.sql", "0051_crystal_ontology.sql"]
 
 
 def test_migration_files_are_listed():
@@ -49,7 +49,8 @@ def test_trigger_functions_are_renamed(pg):
                      "amemo_sync_note", "amemo_sync_guard", "amemo_sync_history", "amemo_sync_backfill",
                      "amemo_seed_crystal_kinds", "amemo_record_merge_undo", "amemo_distinct_pair_withdraw",
                      "amemo_catalyst_server_mode", "amemo_catalyst_remote_epoch", "amemo_catalyst_public",
-                     "amemo_catalyst_revoke_derived", "amemo_credit_sync"}
+                     "amemo_catalyst_revoke_derived", "amemo_credit_sync", "amemo_record_ontology_change", "amemo_init_ontology",
+                     "amemo_pin_revision", "amemo_definition_key", "amemo_atom_kind_definition", "amemo_link_rel_definition"}
 
 
 def test_migrate_needs_utf8_database():

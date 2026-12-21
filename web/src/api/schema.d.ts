@@ -658,6 +658,99 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/crystals/{id}/ontology": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get: operations["getCrystalOntology"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/crystals/{id}/ontology/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["previewCrystalOntology"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/crystals/{id}/ontology/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["applyCrystalOntology"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/crystals/{id}/ontology/original/{base}/{revision}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                base: string;
+                revision: string;
+            };
+            cookie?: never;
+        };
+        /** Read an imported original revision and its verified historical ontology offline */
+        get: operations["getOriginalCrystalRevision"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/crystals/{id}/ontology/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get: operations["exportCrystalOntology"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/crystals/{id}/kinds": {
         parameters: {
             query?: never;
@@ -914,7 +1007,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Шаблоны видов с формой для UI (из FieldRule, parameters и блока ui шаблона) */
+        /** Активные формы кристалла или библиотека доступных заготовок */
         get: operations["listTemplates"];
         put?: never;
         post?: never;
@@ -934,7 +1027,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Свой вид в пакете «Мои виды»: новая версия шаблона, те же проверки, что у пакета из файла */
+        /** Сохранить заготовку в библиотеке. Для применения к кристаллу нужны preview и подтверждение */
         put: operations["putMyTemplate"];
         post?: never;
         /** Удалить свой вид; 409, если есть записи этого вида */
@@ -3409,7 +3502,107 @@ export interface components {
             /** Format: date-time */
             found_at: string;
         };
+        OriginalCrystalRevision: {
+            /** Format: uuid */
+            record: string;
+            /** Format: uuid */
+            base: string;
+            /** Format: uuid */
+            revision: string;
+            n: number;
+            content_hash: string;
+            payload: {
+                [key: string]: unknown;
+            };
+            /** Format: date-time */
+            recorded_at: string;
+            agent: string | null;
+            person: string | null;
+            credit: {
+                [key: string]: unknown;
+            } | null;
+            digest: string | null;
+            definitions: {
+                [key: string]: unknown;
+            } | null;
+        };
+        OntologyState: {
+            generation: number;
+            digest: string;
+            lock: {
+                [key: string]: unknown;
+            };
+            materialized?: boolean;
+            history?: {
+                generation: number;
+                digest: string;
+                version: string;
+            }[];
+        };
+        OntologyPackage: {
+            /** @constant */
+            format: "amemo.schema-exchange/1";
+            digest: string;
+            generation: number;
+            lock: {
+                [key: string]: unknown;
+            };
+            artifacts: {
+                [key: string]: string;
+            };
+        };
+        OntologyProposal: {
+            /** @enum {string} */
+            builtin?: "core" | "research" | "project";
+            /** @constant */
+            library?: true;
+            /** @description Original crystal.lock text */
+            lock?: string;
+            /** @description Original UTF-8 artifact text */
+            artifact?: string;
+            /** @description Digest on this crystal branch */
+            rollback?: string;
+            /** @description Common ancestor digest for a three-way merge */
+            ancestor?: string;
+            /** @description Explicit mapping from removed kinds to new kinds */
+            renames?: {
+                [key: string]: string;
+            };
+            /** @description Explicitly selected main-crystal folder to move after approval */
+            folder?: string;
+        } & (unknown | unknown | unknown | unknown);
+        OntologyPreview: {
+            /** Format: uuid */
+            preview: string | null;
+            digest: string;
+            generation: number;
+            source: {
+                [key: string]: unknown;
+            };
+            diff: {
+                added: string[];
+                removed: string[];
+                changed: string[];
+            };
+            conflicts: string[];
+            records: number;
+            links: number;
+            move: number;
+            revisions?: string[];
+            transforms?: {
+                /** Format: uuid */
+                record: string;
+                /** Format: uuid */
+                revision: string | null;
+                from: string;
+                to: string;
+            }[];
+            definitions: {
+                [key: string]: unknown;
+            };
+        };
         SyncState: {
+            ontology?: components["schemas"]["OntologyPackage"];
             /** @constant */
             format: "amem.sync/1";
             /** Format: uuid */
@@ -3434,10 +3627,12 @@ export interface components {
             /** @enum {string} */
             type: "person" | "changeset" | "object" | "folder" | "record" | "revision" | "link" | "review";
             credit?: components["schemas"]["RevisionCredit"];
+            ontology?: string | null;
         } & {
             [key: string]: unknown;
         };
         SyncChanges: {
+            ontology?: components["schemas"]["OntologyPackage"];
             /** @constant */
             format: "amem.sync/1";
             /** Format: uuid */
@@ -3452,6 +3647,10 @@ export interface components {
             documents: components["schemas"]["SyncDocument"][];
         };
         SyncPush: {
+            ontology?: {
+                digest: string;
+                generation: number;
+            };
             /** @constant */
             format: "amem.sync/1";
             /** Format: uuid */
@@ -7250,6 +7449,134 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    getCrystalOntology: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OntologyState"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    previewCrystalOntology: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OntologyProposal"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OntologyPreview"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    applyCrystalOntology: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    preview: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OntologyState"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getOriginalCrystalRevision: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                base: string;
+                revision: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OriginalCrystalRevision"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    exportCrystalOntology: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zip": string;
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     getCrystalKinds: {
         parameters: {
             query?: never;
@@ -7741,6 +8068,9 @@ export interface operations {
     listTemplates: {
         parameters: {
             query?: {
+                /** @description Библиотека установленных заготовок для редактирования в настройках */
+                view?: "library";
+                crystal?: string;
                 /**
                  * @deprecated
                  * @description Устарело (до 0.3.0): ответ с заголовками Deprecation и Sunset. entity — виды семьи object
@@ -8750,7 +9080,9 @@ export interface operations {
     };
     getVocab: {
         parameters: {
-            query?: never;
+            query?: {
+                crystal?: string;
+            };
             header?: never;
             path: {
                 scheme: string;
@@ -9803,6 +10135,11 @@ export interface operations {
             content: {
                 "application/json": {
                     selection: components["schemas"]["Selection"];
+                    /**
+                     * Format: uuid
+                     * @description Owner-only full copy, with history, files, lock and verified ontology versions. Requires an empty selection.
+                     */
+                    crystal?: string;
                     /** @default false */
                     with_files?: boolean;
                     /**

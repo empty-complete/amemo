@@ -627,6 +627,10 @@ class _Apply:
             (d["id"], record_id, d["n"], d["schema_version"], Jsonb(body), d["content_hash"], d["changeset"],
              d.get("valid_from"), d.get("valid_to"), d["recorded_at"], d["review_state"],
              self.agent(d.get("reviewed_by")), d.get("reviewed_at")))
+        if d.get('ontology') is None:
+            self.conn.execute('DELETE FROM revision_ontology WHERE revision=%s', (d['id'],))
+        else:
+            self.conn.execute('UPDATE revision_ontology SET snapshot=%s WHERE revision=%s', (d['ontology'], d['id']))
         self._credit(d, new=True)
         if d.get("verbatim"):
             self.conn.execute("INSERT INTO revision_verbatim (revision_id, target, strings) VALUES (%s, 'atom', %s)",
@@ -775,6 +779,15 @@ def apply_batch(conn: psycopg.Connection, remote: Remote, batch: dict, *, retry_
         row = conn.execute("SELECT cursor FROM remote WHERE id = %s FOR UPDATE", (remote.id,)).fetchone()
         if row is None or row[0] != batch["after"]:
             return 0
+        from .ontology import exchange
+        package = batch.get('ontology')
+        exchange.receive(conn, remote, package)
+        verified = package['artifacts'] if package else {}
+        for document in docs:
+            if document.get('type') == 'revision' and document.get('ontology') is not None:
+                checksum = document['ontology']
+                if not isinstance(checksum, str) or checksum not in verified:
+                    raise SyncError('unverified revision ontology', code='ontology_changed')
         if docs:
             # отложенный документ, который порция принесла заново, устарел: применяется новый, старый — долой
             fresh = [list(_identity(d)) for d in docs]
@@ -862,6 +875,9 @@ def _state(conn, remote: Remote, transport: Transport) -> dict:
     if state.get("role") in ("reader", "member", "admin"):
         conn.execute("UPDATE remote SET role = %s WHERE id = %s AND role IS DISTINCT FROM %s",
                      (state["role"], remote.id, state["role"]))
+    if remote.crystal and conn.execute('SELECT 1 FROM crystal WHERE id=%s', (remote.crystal,)).fetchone():
+        from .ontology import exchange
+        exchange.receive(conn, remote, state.get('ontology'))
     if remote.crystal is not None and "kinds" in state:
         # разрешённые и личные виды командного кристалла — в строку копии: устройство без сети отказывает той же
         # причиной, что сервер (team_kinds). Прежний сервер поля не шлёт — у копии остаётся умолчание
@@ -1203,6 +1219,8 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
     remote = get(conn, name)
     if not remote.sync or remote.state in STOPPED:
         return {"sent": 0}
+    offered = _state(conn, remote, transport).get('ontology')
+    pin = {k: offered[k] for k in ('digest','generation')} if offered else None
     queue_units(conn, remote)
     rows = conn.execute("SELECT id, agent, records, revisions, links FROM sync_outbox WHERE remote = %s "
                         "AND state IN ('unsent', 'sent') ORDER BY created_at, id", (remote.id,)).fetchall()
@@ -1251,11 +1269,14 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
                     continue
                 _call(transport, "PUT", f"/api/v1/sync/objects/{digest}", data=data, headers=headers)
             answer = _call(transport, "POST", "/api/v1/sync/push", headers=headers, json_body={
-                "format": FORMAT, "base": str(remote.base), "crystal": str(remote.crystal), "units": [body]})
+                "format": FORMAT, "base": str(remote.base), "crystal": str(remote.crystal), "units": [body], **({'ontology': pin} if pin else {})})
             out = _format(answer.json())
         except SyncError as e:
             if e.state == "offline" and e.sent is False:
                 conn.execute("UPDATE sync_outbox SET state = 'unsent' WHERE id = %s", (unit_id,))
+            if e.code == 'ontology_changed':
+                conn.execute("UPDATE sync_outbox SET state='unsent' WHERE id=%s", (unit_id,))
+                raise
             if e.state == "conflict" and 400 <= (e.status or 0) < 500:
                 _reject_unit(conn, unit_id, _local_report(e.code or "refused", str(e)))
                 rejected += 1

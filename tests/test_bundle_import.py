@@ -11,6 +11,8 @@ from pathlib import Path
 import pytest
 from psycopg.pq import TransactionStatus
 
+from ontology_support import activate_library
+
 from amemo import authorship, bundle, canon, check, crystals, db, folders, identity, lookup, objects, packs, records, review
 from amemo.check import Proposal, level2
 from amemo.ocfl_store import ObjectStore, StoreError
@@ -962,6 +964,7 @@ def _own_kind_record(conn, store, docs) -> str:
     from amemo import mine
 
     mine.put(conn, "weighing", _kind(), agent=PERSON)
+    activate_library(conn)
     r = check.submit(conn, store, docs, [Proposal("atom", atom("@w", kind="weighing", tags=["shared"], basis="author",
                                                                 sources=None,
                                                                 content={"values": [value("mass", 2, "kg")]}))],
@@ -977,6 +980,7 @@ def _mine_kinds(conn) -> list[str]:
 def test_own_kind_travels_with_packs(pg, pg2, monkeypatch, store, store2, docs, tmp_path):
     _prepare(pg, monkeypatch); _prepare(pg2, monkeypatch)
     rid = _own_kind_record(pg, store, docs)
+    activate_library(pg2, source=pg)
     _export(pg, store, tmp_path / "b", with_packs=True)
     plan = bundle.import_(pg2, store2, tmp_path / "b", agent=OTHER, dry_run=True)
     assert plan.kinds == ["weighing"] and plan.counts["kinds"] == 1 and plan.complete, plan.report

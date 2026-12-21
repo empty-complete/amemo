@@ -139,7 +139,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
     .find((pr) => pr.record_id === uuid && pr.target === saved.target);
   const view = queued ? { ...saved, payload: queued.payload as View["payload"] } : saved;
   const p = view.payload as unknown as Payload;
-  const vocab = useQuery(q.vocab("kind"));
+  const vocab = useQuery(q.vocab("kind", view.crystal?.id));
   const links = useQuery(q.links(view.ref));
   const [active, setActive] = useState(0);
   const session = useQuery(q.session());
@@ -171,7 +171,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   // split and group are the owner's actions on an atom (the service checks the signed-in owner again)
   const owner = person && !!session.data?.can_write && mode === "human";
   const [rejected, setRejected] = useState<{ draft: Draft; issues: FieldIssues } | null>(null);
-  const templates = useQuery({ ...q.templates("atom"), enabled: person });
+  const templates = useQuery({ ...q.templates("atom", view.crystal?.id), enabled: person });
   const kindCode = String((view.payload as { kind?: string }).kind ?? "");
   const tpl = templates.data?.find((x) => x.code === kindCode);
   const editKey = draftKey("edit", view.ref);
@@ -369,6 +369,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
               />
             ) : (
               <RecordEditor
+                crystal={view.crystal?.id}
                 key={`${view.ref}-${view.revision}`}
                 initial={
                   draft ?? {
