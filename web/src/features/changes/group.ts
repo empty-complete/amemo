@@ -1,10 +1,8 @@
-import type { ChangeEvent } from "./event";
-
 const dayKey = (d: Date) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
 
 /** События по местным дням: «Сегодня», «Вчера», затем «4 ноября» (год — если не текущий). */
-export function groupByDay(
-  events: ChangeEvent[],
+export function groupByDay<T extends { at: string }>(
+  events: T[],
   now: Date,
   lang: string,
   words: { today: string; yesterday: string } = { today: "Сегодня", yesterday: "Вчера" },
@@ -19,7 +17,7 @@ export function groupByDay(
       month: "long",
       ...(d.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
     }).format(d);
-  const groups: { key: string; title: string; events: ChangeEvent[] }[] = [];
+  const groups: { key: string; title: string; events: T[] }[] = [];
   for (const e of [...events].sort((a, b) => b.at.localeCompare(a.at))) {
     const d = new Date(e.at);
     const key = dayKey(d);

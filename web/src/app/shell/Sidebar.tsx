@@ -33,6 +33,9 @@ export function Sidebar({ chatOpen, onChat }: { chatOpen: boolean; onChat: () =>
   const onMap = home && mapEnabled && showsMap(location.search as Parameters<typeof showsMap>[0]);
   const capturing = home && !showsMap(location.search as Parameters<typeof showsMap>[0]);
   const base = useQuery(q.base());
+  // «Новое»: непрочитанное по всем кристаллам (у командного — из последнего обмена)
+  const crystalList = useQuery(q.crystals());
+  const unread = (crystalList.data?.crystals ?? []).reduce((n, c) => n + (c.unread ?? 0), 0);
   const { name } = useProfileName();
   const initial = Array.from(name)[0]?.toLocaleUpperCase();
   const profile = name ? `${name}, ${t("settings.profile")}` : t("settings.profile");
@@ -104,6 +107,24 @@ export function Sidebar({ chatOpen, onChat }: { chatOpen: boolean; onChat: () =>
               </button>
             </li>
           )}
+          <li>
+            <Link
+              to="/news"
+              className="sidebar__news"
+              aria-label={
+                unread ? `${t("nav.news")}, ${t("teamwork.news.unread", { count: unread })}` : t("nav.news")
+              }
+              data-tip={t("nav.news")}
+            >
+              <Icon name="bell" />
+              <span className="sidebar__label">{t("nav.news")}</span>
+              {unread > 0 && (
+                <span className="n sidebar__news-n" aria-hidden="true">
+                  {unread > 99 ? "99+" : unread}
+                </span>
+              )}
+            </Link>
+          </li>
           <li className="sidebar__library-rail">
             <Link to="/records" activeOptions={{ exact: true }} {...label(t("nav.library"))}>
               <Icon name="folder" />

@@ -2,6 +2,7 @@
 разрешённые и личные виды, вывод исходной записи из оборота принятым отклонением."""
 import json
 import uuid
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -186,6 +187,24 @@ def test_a_deviation_by_a_person_supersedes_the_original(kb, store, docs):
     row = kb.execute("SELECT agent, reason FROM status_log WHERE record_id = %s AND status = 'superseded'",
                      (uuid.UUID(original[4:]),)).fetchone()
     assert row == (PERSON, f"superseded by deviation {ref(made)}")
+    # «Виды записей»: число записей кристалла по видам
+    main = kb.execute("SELECT amemo_main_crystal()").fetchone()[0]
+    counts = api.crystal_kinds(kb, main, counts="true")["counts"]
+    assert counts["decision"] == 1 and counts["deviation"] == 1
+    # без ?counts — без подсчёта: поле записи спрашивает список видов на каждой новой записи
+    assert "counts" not in api.crystal_kinds(kb, main)
+
+
+def test_the_chain_of_replacements_comes_in_one_answer(kb, store, docs):
+    first = ref(write(kb, store, docs, decision("Анкер М10")))
+    second = ref(write(kb, store, docs, deviation(first), links=supersedes(first)))
+    third = ref(write(kb, store, docs, deviation(second, label=text("М12 заменили на М16")),
+                      links=supersedes(second)))
+    middle = api.replacements(kb, second)
+    assert [s["ref"] for s in middle["before"]] == [first] and [s["ref"] for s in middle["after"]] == [third]
+    assert middle["after"][0]["agent"] == PERSON and middle["after"][0]["at"]
+    assert [s["ref"] for s in api.replacements(kb, first)["after"]] == [second, third]
+    assert [s["ref"] for s in api.replacements(kb, third)["before"]] == [first, second]
 
 
 def test_a_deviation_by_a_model_waits_for_a_person(kb, store, docs):
@@ -241,12 +260,58 @@ def test_only_an_administrator_reads_and_sets_the_kinds(server_, world, kb):
     assert state["format"] == "amem.sync/1" and state["kinds"]["allowed"] == body["allowed"]
 
 
+def test_two_administrators_do_not_overwrite_each_others_kinds(server_, world, kb):
+    from test_team_service import auth
+    client = server_()
+    crystal = kb.execute("SELECT amemo_main_crystal()").fetchone()[0]
+    url = f"{V1}/crystals/{crystal}/kinds"
+    admin = auth(world, "admin")
+    seen = client.get(url, headers=admin).json()
+    first = client.put(url, json={"allowed": ["decision", "deviation", "note"], "changed_at": seen["changed_at"]},
+                       headers=admin)
+    assert first.status_code == 200
+    # второй администратор начал со старой версии: его список не перезаписывает первый
+    late = client.put(url, json={"allowed": ["decision", "question"], "changed_at": seen["changed_at"]},
+                      headers=admin)
+    assert late.status_code == 409 and late.json()["code"] == "kinds_changed"
+    assert client.get(url, headers=admin).json()["allowed"] == ["decision", "deviation", "note"]
+    again = client.put(url, json={"allowed": ["decision", "question"], "changed_at": first.json()["changed_at"]},
+                       headers=admin)
+    assert again.status_code == 200 and again.json()["allowed"] == ["decision", "question"]
+
+
 def test_a_member_device_cannot_change_the_kinds_of_the_team_crystal(two):
     a = two["a"]
     with pytest.raises(sync.SyncError) as e:
         api.crystal_kinds_set(a.conn, a.crystal, allowed=["note"], agent=a.agent)
     assert e.value.status == 403
     assert api.crystal_kinds(a.conn, a.crystal)["allowed"] != ["note"]
+
+
+def test_an_admin_changes_the_kinds_from_a_copy_in_another_time_zone(two):
+    # версия, с которой сверяется правка, — выданная сервером как есть: ни часовой пояс сессии копии, ни её now()
+    # при пустом списке сервера не дают ложного 409 kinds_changed
+    a, server = two["a"], two["server"]
+    team.set_role(server, uuid.UUID(a.uid), "admin", actor=uuid.UUID(two["world"]["admin"]["uid"]))
+    # у сервера списка нет (свежий кристалл): засеянную строку убрать, копия получает null обменом
+    server.execute("DELETE FROM crystal_kinds WHERE crystal = %s", (uuid.UUID(team.crystal(server)["id"]),))
+    a.exchange()
+    a.conn.execute("SET TIME ZONE 'Asia/Yekaterinburg'")
+    server.execute("SET TIME ZONE 'UTC'")
+    seen = api.crystal_kinds(a.conn, a.crystal)
+    assert seen["changed_at"] is None                    # у сервера списка ещё нет
+    first = api.crystal_kinds_set(a.conn, a.crystal, allowed=["decision", "deviation", "note"], agent=a.agent,
+                                  changed_at=seen["changed_at"], versioned=True)
+    assert first["allowed"] == ["decision", "deviation", "note"] and first["changed_at"]
+    a.exchange()
+    again = api.crystal_kinds(a.conn, a.crystal)
+    assert again["changed_at"] == first["changed_at"]   # копия хранит версию сервера без изменений
+    second = api.crystal_kinds_set(a.conn, a.crystal, allowed=["decision", "question"], agent=a.agent,
+                                   changed_at=again["changed_at"], versioned=True)
+    assert second["allowed"] == ["decision", "question"]
+    # та же метка в другом часовом поясе — та же версия
+    shifted = datetime.fromisoformat(second["changed_at"]).astimezone(timezone(timedelta(hours=5))).isoformat()
+    assert team_kinds._same_version(shifted, datetime.fromisoformat(second["changed_at"]))
 
 
 def test_an_older_client_ignores_the_kinds_field(two):
@@ -448,11 +513,25 @@ def test_a_long_batch_with_a_deviation_is_accepted_on_push(two):
 
 # --- правила без теста из проверки PR #185 ---
 
-def test_a_deviation_never_supersedes_a_record_of_another_crystal(kb, store, docs):
+def test_a_deviation_into_another_crystal_than_its_original_is_refused(kb, store, docs):
+    # иначе отклонение записалось бы, но запись осталась бы в обороте: человек считал бы её заменённой
     original = ref(write(kb, store, docs, decision("В основном кристалле")))
     other = api.crystal_create(kb, "Проект", agent=PERSON)["id"]
-    write(kb, store, docs, deviation(original), links=supersedes(original), crystal=other)
+    with pytest.raises(api.CheckRejected) as e:
+        write(kb, store, docs, deviation(original), links=supersedes(original), crystal=other)
+    assert "cross_crystal" in [i["code"] for i in e.value.issues]
     assert status(kb, original) == "verified"
+    assert kb.execute("SELECT count(*) FROM atom WHERE kind = 'deviation'").fetchone()[0] == 0
+
+
+def test_a_deviation_of_an_already_replaced_record_is_refused(kb, store, docs):
+    original = ref(write(kb, store, docs, decision()))
+    write(kb, store, docs, deviation(original), links=supersedes(original))
+    assert status(kb, original) == "superseded"
+    with pytest.raises(api.CheckRejected) as e:
+        write(kb, store, docs, deviation(original, label=text("Ещё одна замена")), links=supersedes(original))
+    issue = next(i for i in e.value.issues if i["code"] == "already_replaced")
+    assert "already superseded" in issue["message"]
 
 
 def test_a_model_cannot_accept_a_deviation_over_http(server_, world, kb):
