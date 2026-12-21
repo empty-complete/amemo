@@ -2193,6 +2193,7 @@
     "disconnect": "Disconnect",
     "team_open": "Team",
     "open_server": "Open on the server",
+    "open_server_failed": "The browser did not open. The page address: {{url}}",
     "synced": "The exchange is done.",
     "record": {
       "unsent": "Not sent",

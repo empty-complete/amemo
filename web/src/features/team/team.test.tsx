@@ -166,6 +166,12 @@ test("in the desktop app the server page opens in the browser through the app", 
     const row = await teamRow();
     await user.click(within(row).getByRole("button", { name: "Открыть на сервере" }));
     expect(invoke).toHaveBeenCalledWith("open_link", { url: "https://team.example.org/ui/" });
+    // a failed open is not silent: the row says so and shows the address
+    invoke.mockRejectedValueOnce("browser unavailable");
+    await user.click(within(row).getByRole("button", { name: "Открыть на сервере" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Браузер не открылся. Адрес страницы: https://team.example.org/ui/",
+    );
   } finally {
     delete (window as unknown as { __TAURI__?: unknown }).__TAURI__;
   }

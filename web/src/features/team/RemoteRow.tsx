@@ -84,7 +84,12 @@ export function RemoteRow({
             <IconButton
               icon="external"
               label={t("team.open_server")}
-              onPress={() => void openLink(serverPage(remote.url)).catch(() => {})}
+              onPress={() => {
+                const url = serverPage(remote.url);
+                setFailure("");
+                // a failed open says so and shows the address to copy
+                void openLink(url).catch(() => setFailure(t("team.open_server_failed", { url })));
+              }}
             />
           ) : (
             <Tip text={t("team.open_server")}>
