@@ -1,6 +1,14 @@
 import "./dialogue-i18n/CatalystTexts";
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { type Ref, Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  type Ref,
+  Suspense,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
@@ -51,6 +59,9 @@ export function DialogueComposer({
   threadsKey: unknown[];
 }) {
   const { t, i18n } = useTranslation();
+  // своя ссылка на поле: после выбора команды из подсказки фокус возвращается в поле (список подсказок исчезает)
+  const field = useRef<ComposerHandle>(null);
+  useImperativeHandle(composerRef, () => ({ focus: () => field.current?.focus() }), []);
   const key = draftKey(owner, thread);
   const state = useSyncExternalStore(subscribe, () => draft(key));
   const live = useSyncExternalStore(subscribe, () => visible(owner));
@@ -270,7 +281,14 @@ export function DialogueComposer({
         <ul className="chat-chips" aria-label={t("dialogue.commands.title")}>
           {commandHints(state.text).map((name) => (
             <li key={name}>
-              <button type="button" className="chat-chip" onClick={() => writeDraft(owner, key, `/${name} `)}>
+              <button
+                type="button"
+                className="chat-chip"
+                onClick={() => {
+                  writeDraft(owner, key, `/${name} `);
+                  field.current?.focus();
+                }}
+              >
                 <strong>/{name}</strong> · {t(`dialogue.commands.${name}`)}
               </button>
             </li>
@@ -343,7 +361,7 @@ export function DialogueComposer({
         </fieldset>
       )}
       <Composer
-        ref={composerRef}
+        ref={field}
         value={state.text}
         onChange={(value) => writeDraft(owner, key, value)}
         onCaret={setCaret}
