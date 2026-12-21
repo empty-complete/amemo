@@ -579,10 +579,9 @@ def _export(conn: psycopg.Connection, *, store, folder: Path, selection: Selecti
             found = lookup.revisions_sources(conn, target, [r["revision"]["id"] for r in rows])
             for row in rows:
                 for revision in [row["revision"], *row.get("history", [])]:
-                    if crystal is not None:
-                        for src in revision["payload"].get("sources") or []:
-                            if src.get("object"):
-                                object_ids.add(_ref_uuid(src["object"]))
+                    for src in revision["payload"].get("sources") or []:
+                        if src.get("object"):
+                            object_ids.add(_ref_uuid(src["object"]))
                     for attachment in revision["payload"].get("attachments", []):
                         object_ids.add(_ref_uuid(attachment["object"]))
                 for s in found[uuid.UUID(row["revision"]["id"])]:

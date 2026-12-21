@@ -571,6 +571,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
       </article>
       <SidePanel
         recordRef={view.ref}
+        revision={view.revision_id}
         sources={view.sources}
         basis={p.basis}
         active={active}

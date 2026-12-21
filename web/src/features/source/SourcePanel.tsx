@@ -6,9 +6,10 @@ import { lazy, Suspense, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { contentUrl, q } from "../../api/queries";
 import type { components } from "../../api/schema";
-import { FileLink } from "../../ui/FileLink";
 import { Icon, type IconName } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
+import { DocumentActions } from "./DocumentsWidget";
+import { EditionLinks } from "./EditionLinks";
 import { MarkdownView } from "./FileViews";
 import { fileKind, useSheetNames } from "./kind";
 import { SheetPreview } from "./SheetPreview";
@@ -128,11 +129,13 @@ function SheetSource({ s }: { s: Source }) {
 
 /** Панель источника справа от записи: что за файл, где цитата, нашлась ли — и сама страница. */
 export function SourcePanel({
+  revision,
   sources,
   basis,
   active,
   onActive,
 }: {
+  revision?: string;
   sources: Source[];
   basis?: string | null;
   active: number;
@@ -150,6 +153,15 @@ export function SourcePanel({
   }
   const s = sources[Math.min(active, sources.length - 1)] as Source;
   const place = placeText(s.selectors, t);
+  let link: URL | undefined;
+  if (s.object_kind === "web" && s.object_name) {
+    try {
+      const url = new URL(s.object_name);
+      if (url.protocol === "https:" && !url.username && !url.password) link = url;
+    } catch {
+      /* Older references can have a display name only. */
+    }
+  }
   return (
     <aside className="srcpanel" aria-label={t("source.panel")}>
       <header className="srcpanel__head">
@@ -193,21 +205,28 @@ export function SourcePanel({
       <div className="srcpanel__view">
         <Viewer key={`${s.object}-${active}`} s={s} />
       </div>
+      {s.quote && (s.prefix || s.suffix || (s.object_kind !== "web" && s.object_kind !== "message")) && (
+        <blockquote>
+          {s.prefix}
+          <q>{s.quote}</q>
+          {s.suffix}
+        </blockquote>
+      )}
+      {link ? (
+        <a href={link.href} target="_blank" rel="noreferrer">
+          {s.identifier ?? link.href}
+        </a>
+      ) : (
+        s.identifier && <p>{s.identifier}</p>
+      )}
       <footer className="srcpanel__foot">
+        <DocumentActions id={s.object} revision={revision} />
         <Link to="/object/$id" params={{ id: s.object }} className="navlink">
           <Icon name="file" />
           {t("source.open_page")}
         </Link>
         {s.object_kind !== "web" && s.object_kind !== "message" && (
-          <FileLink
-            className="navlink"
-            href={contentUrl(s.object, s.object_version)}
-            target="_blank"
-            rel="noreferrer"
-          >
-            <Icon name="external" />
-            {t("source.open_file")}
-          </FileLink>
+          <EditionLinks id={s.object} version={s.object_version} name={s.object_name} />
         )}
       </footer>
     </aside>

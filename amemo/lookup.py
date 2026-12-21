@@ -523,7 +523,9 @@ def revisions_sources(conn: psycopg.Connection, target: Target,
     with conn.cursor(row_factory=dict_row) as cur:
         rows = cur.execute(
             f"SELECT {target}_revision_id AS revision_id, id, position, object_id, object_version, selectors, quote, "
-            f"edition_id, role, verdict, page, anchor, checked_at FROM source "
+            f"edition_id, role, verdict, page, anchor, checked_at, "
+            f"(SELECT r.payload->'sources'->source.position FROM atom_revision r WHERE r.id=source.atom_revision_id) "
+            f"AS citation FROM source "
             f"WHERE {target}_revision_id = ANY(%s) AND EXISTS (SELECT 1 FROM atom_revision ar "
             f"WHERE ar.id=source.atom_revision_id AND {visibility.record_sql('ar.atom_id')} "
             f"AND {visibility.revision_sql('ar')}) "
@@ -533,6 +535,8 @@ def revisions_sources(conn: psycopg.Connection, target: Target,
         item = {"id": str(r["id"]), "position": r["position"], "object": f"obj:{r['object_id']}",
                 "object_version": r["object_version"]}
         item |= {k: r[k] for k in ("selectors", "quote", "role", "verdict", "page", "anchor") if r[k] is not None}
+        citation = r["citation"] or {}
+        item.update({k: citation[k] for k in ("prefix", "suffix", "identifier") if k in citation})
         if r["edition_id"] is not None:
             item["edition"] = f"atm:{r['edition_id']}"
         if r["checked_at"] is not None:

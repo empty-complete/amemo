@@ -41,6 +41,125 @@ tags:
   - { name: sync, description: "Team crystal synchronisation (amemo/service/http_sync.py): the change log and push of a team server; on a member device, the sync and publish actions of a connected crystal" }
 
 paths:
+  /catalyst/research/offers:
+    post:
+      summary: Preview the bounded research request
+      operationId: prepareResearch
+      tags: [maintenance]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ResearchRequest"}}}}
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ResearchOffer"}}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /catalyst/research/decisions:
+    post:
+      summary: Decide on an exact research offer
+      operationId: decideResearch
+      tags: [maintenance]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ResearchDecision"}}}}
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ResearchDecisionResult"}}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /catalyst/research/browser:
+    get:
+      summary: Read local site rules
+      operationId: getResearchBrowser
+      tags: [maintenance]
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BrowserPolicy"}}}}
+        default: { $ref: "#/components/responses/Problem" }
+    put:
+      summary: Update site rules at the expected generation
+      operationId: setResearchBrowser
+      tags: [maintenance]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BrowserPolicy"}}}}
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BrowserPolicy"}}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /documents:
+    get:
+      summary: List visible documents
+      operationId: documentList
+      tags: [maintenance]
+      parameters: [{"name": "offset", "in": "query", "schema": {"type": "integer"}}]
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DocumentList"}}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /documents/{id}:
+    get:
+      summary: Read one visible document
+      operationId: getDocument
+      tags: [maintenance]
+      parameters: [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DocumentEntry"}}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /documents/{id}/graph:
+    get:
+      summary: Return the exact induced graph, including isolated atoms
+      operationId: documentGraph
+      tags: [maintenance]
+      parameters: [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DocumentGraph"}}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /documents/{id}/atoms:
+    get:
+      summary: Read current distinct visible citing atoms
+      operationId: documentAtoms
+      tags: [maintenance]
+      parameters: [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "offset", "in": "query", "schema": {"type": "integer"}}]
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DocumentAtoms"}}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /documents/{id}/versions:
+    post:
+      summary: Append an edition after checking all dependencies
+      operationId: replaceDocument
+      tags: [maintenance]
+      parameters: [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DocumentReplacement"}}}}
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DocumentVersion"}}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /documents/{id}/attachments:
+    post:
+      summary: Stage selected bytes for this document
+      operationId: stageDocumentAttachment
+      tags: [maintenance]
+      parameters: [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      requestBody: {"required": true, "content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}}
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DocumentAttachment"}}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /documents/{id}/preference:
+    post:
+      summary: Preview or confirm a document preference
+      operationId: documentPreference
+      tags: [maintenance]
+      parameters: [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DocumentPreference"}}}}
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DocumentConsequences"}}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /documents/{id}/open:
+    post:
+      summary: Prepare one safe file for the desktop viewer
+      operationId: documentOpen
+      tags: [maintenance]
+      parameters: [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["version"], "properties": {"version": {"type": "integer"}}}}}}
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["ticket", "extension"], "properties": {"ticket": {"type": "string", "format": "uuid"}, "extension": {"type": "string"}}}}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /documents/{id}/revisions/{revision}/candidates:
+    get:
+      summary: Find unique verbatim quotations in the current edition
+      operationId: documentCandidates
+      tags: [maintenance]
+      parameters: [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "revision", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DocumentCandidates"}}}}
+        default: { $ref: "#/components/responses/Problem" }
   /catalyst/dialogue:
     post:
       summary: Launch a registered dialogue intent in a personal thread
@@ -3788,6 +3907,26 @@ components:
           schema: { $ref: "#/components/schemas/Problem" }
 
   schemas:
+    ResearchRequest: {"type": "object", "additionalProperties": false, "required": ["topic", "words", "cost", "action"], "properties": {"thread": {"type": ["string", "null"]}, "context": {"$ref": "#/components/schemas/DialogueContext"}, "finding": {"oneOf": [{"type": "object", "additionalProperties": false, "required": ["job", "index"], "properties": {"job": {"type": "string", "format": "uuid"}, "index": {"type": "integer"}}}, {"type": "object", "additionalProperties": false, "required": ["report", "topic"], "properties": {"report": {"type": "string", "format": "uuid"}, "topic": {"type": "string"}}}]}, "topic": {"type": "string"}, "words": {"type": "string"}, "cost": {"type": "integer"}, "action": {"type": "string", "enum": ["develop", "literature_review"]}, "url": {"type": "string"}, "dynamic": {"type": "boolean"}}}
+    ResearchOffer: {"type": "object", "additionalProperties": false, "required": ["id", "fingerprint", "status", "topic", "words", "url", "dynamic", "cost", "action", "sources", "documents"], "properties": {"id": {"type": "string", "format": "uuid"}, "fingerprint": {"type": "string"}, "status": {"type": "string"}, "topic": {"type": "string"}, "words": {"type": "string"}, "url": {"type": "string"}, "dynamic": {"type": "boolean"}, "cost": {"type": "integer"}, "action": {"type": "string"}, "sources": {"type": "array", "items": {"$ref": "#/components/schemas/DialogueSource"}}, "documents": {"type": "array", "items": {"type": "object", "required": ["object", "version"], "properties": {"object": {"type": "string", "format": "uuid"}, "version": {"type": "integer"}}}}}}
+    ResearchDecision: {"type": "object", "additionalProperties": false, "required": ["id", "fingerprint", "decision", "client_key"], "properties": {"id": {"type": "string", "format": "uuid"}, "fingerprint": {"type": "string"}, "decision": {"type": "string", "enum": ["once", "skip", "permit_day", "revoke", "auto"]}, "client_key": {"type": "string"}}}
+    ResearchDecisionResult: {"type": "object", "additionalProperties": false, "required": [], "properties": {"id": {"type": "string", "format": "uuid"}, "thread": {"type": "string", "format": "uuid"}, "state": {"type": "string"}, "version": {"type": "integer"}, "status": {"type": "string"}}}
+    BrowserPolicy: {"type": "object", "additionalProperties": false, "required": ["enabled", "allowed", "denied", "generation"], "properties": {"enabled": {"type": "boolean"}, "allowed": {"type": "array", "items": {"type": "string"}}, "denied": {"type": "array", "items": {"type": "string"}}, "generation": {"type": "integer"}}}
+    DocumentEntry: {"type": "object", "additionalProperties": false, "required": ["id", "kind", "name", "url", "version", "size", "count", "manage", "archived"], "properties": {"id": {"type": "string", "format": "uuid"}, "kind": {"type": "string", "enum": ["file", "web", "message"]}, "name": {"type": "string"}, "url": {"type": ["string", "null"]}, "version": {"type": "integer"}, "size": {"type": ["integer", "null"]}, "count": {"type": "integer"}, "manage": {"type": "boolean"}, "archived": {"type": "boolean"}}}
+    DocumentList: {"type": "object", "additionalProperties": false, "required": ["items", "next"], "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/DocumentEntry"}}, "next": {"type": ["integer", "null"]}}}
+    DocumentGraph:
+      type: object
+      required: [items, edges]
+      properties:
+        items: {type: array, items: {type: object, required: [id, label], properties: {id: {type: string}, label: {type: string}}}}
+        edges: {type: array, items: {type: object, required: [src, dst, rel], properties: {src: {type: string}, dst: {type: string}, rel: {type: string}}}}
+    DocumentAtoms: {"type": "object", "additionalProperties": false, "required": ["items", "next"], "properties": {"items": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["id", "label"], "properties": {"id": {"type": "string", "format": "uuid"}, "label": {"type": "string"}}}}, "next": {"type": ["integer", "null"]}}}
+    DocumentAttachment: {"type": "object", "additionalProperties": false, "required": ["attachment", "digest", "size"], "properties": {"attachment": {"type": "string", "format": "uuid"}, "digest": {"type": "string"}, "size": {"type": "integer"}}}
+    DocumentReplacement: {"type": "object", "additionalProperties": false, "required": ["expected_version", "attachment"], "properties": {"expected_version": {"type": "integer"}, "attachment": {"type": "string", "format": "uuid"}}}
+    DocumentVersion: {"type": "object", "additionalProperties": false, "required": ["version", "object", "action"], "properties": {"version": {"type": "integer"}, "object": {"type": "string", "format": "uuid"}, "action": {"type": "string", "enum": ["append", "unchanged"]}}}
+    DocumentPreference: {"type": "object", "additionalProperties": false, "required": ["action", "expected_version"], "properties": {"action": {"type": "string", "enum": ["remote", "archive"]}, "url": {"type": "string"}, "expected_version": {"type": "integer"}, "fingerprint": {"type": "string"}}}
+    DocumentConsequences: {"type": "object", "additionalProperties": false, "required": ["fingerprint", "allowed", "url", "version", "revisions", "bytes_freed"], "properties": {"fingerprint": {"type": "string"}, "allowed": {"type": "boolean"}, "url": {"type": ["string", "null"]}, "version": {"type": "integer"}, "revisions": {"type": "integer"}, "bytes_freed": {"type": "integer"}}}
+    DocumentCandidates: {"type": "object", "additionalProperties": false, "required": ["version", "items"], "properties": {"version": {"type": "integer"}, "items": {"type": "array", "items": {"oneOf": [{"type": "object", "additionalProperties": false, "required": ["page", "start", "end"], "properties": {"page": {"type": "integer"}, "start": {"type": "integer"}, "end": {"type": "integer"}}}, {"type": "null"}]}}}}
     DialogueSource:
       type: object
       additionalProperties: false
@@ -3851,6 +3990,9 @@ components:
       additionalProperties: false
       required: [id, fingerprint, before, after, destination, dependencies]
       properties:
+        kind: {type: string}
+        citations: {type: array, items: {type: object, additionalProperties: true}}
+        author: {type: object, required: [role], properties: {role: {type: string}, model: {type: [string, "null"]}}}
         dependencies: {type: array, items: {type: string}, description: "Source atom references recorded in derived_from"}
         id: {"type": "string", "format": "uuid"}
         fingerprint: {"type": "string"}
@@ -5220,6 +5362,9 @@ components:
       properties:
         object: { type: string }
         object_name: { type: string }
+        prefix: { type: string }
+        suffix: { type: string }
+        identifier: { type: string }
         object_kind: { type: string, enum: [file, web, message] }
         media_type: { type: string }
         object_version: { type: integer }

@@ -714,7 +714,7 @@ def _sources(conn: psycopg.Connection, target: str, revision_id) -> list[dict]:
         if obj.get("media_type"):
             view["media_type"] = obj["media_type"]
         view |= {"object_version": row["object_version"], "selectors": row.get("selectors") or []}
-        for key in ("quote", "role", "page", "anchor", "edition", "checked_at"):
+        for key in ("quote", "role", "page", "anchor", "edition", "checked_at", "prefix", "suffix", "identifier"):
             if key in row:
                 view[key] = row[key]
         view["verdict"] = row.get("verdict")

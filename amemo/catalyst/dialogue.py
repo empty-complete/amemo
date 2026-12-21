@@ -10,7 +10,7 @@ from . import credits, destinations, jobs, scope, orchestrator
 from .dispatch import Refused
 
 
-def start(conn, registry, owner, login, body):
+def start(conn, registry, owner, login, body, *, limits=None):
     if (set(body) != {"thread", "client_key", "intent", "context"} or not isinstance(body["intent"], str)
             or body["intent"] not in registry.dialogue_intents):
         raise Refused("invalid_dialogue")
@@ -31,7 +31,7 @@ def start(conn, registry, owner, login, body):
         context = body["context"]
         if not isinstance(context, dict) or not isinstance(context.get("message"), str):
             raise Refused("invalid_context")
-        result = jobs.create(conn, registry, owner, {**body, "limits": {}, "thread": thread})
+        result = jobs.create(conn, registry, owner, {**body, "limits": limits or {}, "thread": thread})
         added = conn.execute("INSERT INTO catalyst_turn_job(thread,job,ordinal) SELECT %s,%s,coalesce(max(ordinal),0)+1 "
                              "FROM catalyst_turn_job WHERE thread=%s ON CONFLICT(job) DO NOTHING RETURNING 1",
                              (thread, result["id"], thread)).fetchone()
@@ -95,7 +95,7 @@ def _finding(state, index):
     if not reviewer or type(index) is not int or not 0 <= index < len(reviewer["result"]["findings"]):
         raise Refused("invalid_finding")
     finding = reviewer["result"]["findings"][index]
-    if finding["unverified"] or not finding["evidence"]:
+    if finding["unverified"] or not (finding["evidence"] or finding.get("citations")):
         raise Refused("insufficient_evidence")
     return finding, reviewer
 
@@ -118,14 +118,19 @@ def propose(conn, registry, owner, login, job, body):
         chat._own_thread(conn, login, "linker", row["thread"])
         state = jobs.inspect(conn, registry, owner, job)
         f, reviewer = _finding(state, body.get("finding"))
+        literature = row["intent"] == "research"
+        if literature and body["mode"] != "create":
+            raise Refused("separate_decision_required")
+        sources = f["evidence"] or ([{"language": "ru" if any("а" <= c.lower() <= "я" for c in f["claim"]) else "en"}]
+                                    if literature else [])
         source_index = body.get("source", 0)
-        if type(source_index) is not int or not 0 <= source_index < len(f["evidence"]):
+        if type(source_index) is not int or not 0 <= source_index < len(sources):
             raise Refused("invalid_source")
-        src = f["evidence"][source_index]
+        src = sources[source_index]
         if body["mode"] == "edit" and src["field"] != "body":
             raise Refused("body_selection_required")
         text = body.get("text", f["claim"])
-        if not isinstance(text, str) or not text.strip() or len(text) > 4000 or private.marked(text):
+        if not isinstance(text, str) or not text.strip() or len(text) > (16000 if literature else 4000) or private.marked(text):
             raise Refused("invalid_text")
         # A verbatim relay keeps the original successful attempt as writer.
         author = next((s for s in state["steps"] if s["role"] == "dialectician" and s["state"] == "completed"
@@ -140,9 +145,20 @@ def propose(conn, registry, owner, login, job, body):
             if target not in visibility.current() or conn.execute("SELECT 1 FROM remote WHERE crystal=%s", (target,)).fetchone():
                 raise Refused("destination_unavailable", 403)
             rules = orchestrator.pinned_rules(conn, target)
+            if literature:
+                from .. import team_kinds
+                from ..ontology.registry import concept
+                allowed = team_kinds.effective(conn, target)
+                kind = next((k for k in ("literature_review", "note") if concept(conn, target, "kind", k)
+                             and (not allowed or allowed.allowed is None or k in allowed.allowed)), None)
+                if kind is None:
+                    raise Refused("configure_ontology", 409)
         plan = {"mode": body["mode"], "source": src, "destination_rules": rules,
                 "before": src["quote"] if body["mode"] == "edit" else "",
                 "after": text, "destination": dest, "attempt": author["attempt_id"], "human": text != f["claim"]}
+        if literature:
+            plan.update(kind=kind, citations=f.get("citations", []), author={"role": author["role"],
+                        "model": author["observed_model"]} if not plan["human"] else {"role": "person"})
         plan["dependencies"] = ["atm:" + atom for atom in row["context"]["scope"]["atoms"]
                                 if plan["mode"] != "edit" or atom != src["atom"]]
         if plan["mode"] == "edit" and plan["before"] == plan["after"]:
@@ -153,7 +169,7 @@ def propose(conn, registry, owner, login, job, body):
                             "AND catalyst_text_proposal.receipt IS NULL THEN excluded.id ELSE catalyst_text_proposal.id END, "
                             "expires_at=excluded.expires_at "
                             "RETURNING id", (id_, job, fp, Jsonb(plan))).fetchone()
-        return {"id": str(id_), "fingerprint": fp, **{k: plan[k] for k in ("before", "after", "destination", "dependencies")}}
+        return {"id": str(id_), "fingerprint": fp, **{k: plan[k] for k in ("kind","citations","author") if k in plan}, **{k: plan[k] for k in ("before", "after", "destination", "dependencies")}}
 
 
 def confirm(conn, registry, owner, login, job, body, store, docs):
@@ -172,6 +188,14 @@ def confirm(conn, registry, owner, login, job, body, store, docs):
         if not proposal:
             raise Refused("proposal_changed", 409)
         plan, receipt, live = proposal
+        if row["intent"] == "research":
+            if not receipt and conn.execute("SELECT 1 FROM catalyst_text_proposal WHERE job=%s AND receipt IS NOT NULL",
+                                            (job,)).fetchone():
+                raise Refused("already_saved",409)
+            from .research import selected
+            spec, = conn.execute("SELECT spec FROM catalyst_research_offer WHERE id=%s AND owner=%s",
+                                 (row["context"]["offer"], owner)).fetchone()
+            selected(conn, registry, owner, login, spec)
         with registry.boundary(conn, owner, row["context"], row["snapshot"]["epoch"]):
             if receipt:
                 # The edit changed its own source version. Check current access to every dependency.
@@ -215,10 +239,23 @@ def confirm(conn, registry, owner, login, job, body, store, docs):
                     payload["derived_from"] = list(dict.fromkeys([*payload.get("derived_from", []), *dependencies]))
                 record = {"target": "atom", "record_id": src["atom"], "base_revision": src["number"], "payload": payload}
             else:
-                record = {"target": "atom", "payload": {"kind": "note", "label": {src["language"]: plan["after"][:120]},
-                          "summary_plain": {src["language"]: plan["after"]}, "basis": "assumed",
+                record = {"target": "atom", "payload": {"kind": plan.get("kind", "note"), "label": {src["language"]: plan["after"][:120]},
+                          "summary_plain": {src["language"]: plan["after"][:500] if plan.get("kind") else plan["after"]}, "basis": "assumed",
                           "derived_from": plan["dependencies"],
                           "body": {src["language"]: plan["after"]}}}
+                if citations := plan.get("citations"):
+                    from .. import objects
+                    pinned = []
+                    for cite in citations:
+                        base = {k: cite[k] for k in ("quote","prefix","suffix")}
+                        if "url" in cite:
+                            v = objects.web(conn, cite["url"])
+                            base.update(object=v.ref, object_version=v.n, identifier=cite["url"])
+                        else:
+                            base.update(object="obj:" + cite["object"], object_version=cite["version"], digest=cite["digest"],
+                                        selectors=[{"type": "page", "value": str(cite["page"])}])
+                        pinned.append(base)
+                    record["payload"]["sources"] = pinned
         with scope.operation(conn, principal, selection=write_scope, epoch=row["snapshot"]["epoch"]):
             active = conn.execute("SELECT id FROM crystal WHERE id=%s AND retired_at IS NULL FOR UPDATE", (target,)).fetchone()
             if not active or target not in visibility.current() or conn.execute(

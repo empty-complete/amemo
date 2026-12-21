@@ -85,6 +85,9 @@ export function SourcePicker({
   const [obj, setObj] = useState<Obj | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [page, setPage] = useState(1);
+  const [identifier, setIdentifier] = useState("");
+  const [prefix, setPrefix] = useState("");
+  const [suffix, setSuffix] = useState("");
   const [quote, setQuote] = useState("");
   const [place, setPlace] = useState<{ type: string; value: string }[]>([]);
   const [type, setType] = useState<ObjectType | undefined>(undefined);
@@ -99,6 +102,9 @@ export function SourcePicker({
   const pageCount = version === latest ? obj?.pages : undefined;
   const reset = () => {
     setObj(null);
+    setIdentifier("");
+    setPrefix("");
+    setSuffix("");
     setQuote("");
     setPlace([]);
     setPage(1);
@@ -126,7 +132,8 @@ export function SourcePicker({
       ...(version.digest ? { digest: version.digest } : {}),
       media_type: obj.media_type,
       selectors,
-      quote: quote.trim() || null,
+      quote: quote || null,
+      ...(quote ? { prefix, suffix } : {}),
     });
     reset();
     onClose();
@@ -154,6 +161,35 @@ export function SourcePicker({
           )}
           {!obj ? (
             <>
+              <details>
+                <summary>{t("documents.identifier")}</summary>
+                <label>
+                  {t("documents.identifier")}
+                  <input value={identifier} onChange={(e) => setIdentifier(e.target.value)} />
+                </label>
+                <label>
+                  {t("pick.quote")}
+                  <textarea value={quote} onChange={(e) => setQuote(e.target.value)} />
+                </label>
+                <button
+                  type="button"
+                  disabled={!identifier.trim()}
+                  onClick={() => {
+                    onPick({
+                      object: "",
+                      object_name: identifier,
+                      object_version: 1,
+                      identifier: identifier.trim(),
+                      quote: quote || null,
+                      selectors: [],
+                    });
+                    reset();
+                    onClose();
+                  }}
+                >
+                  {t("pick.done")}
+                </button>
+              </details>
               <div className="pick__find">
                 <input
                   className="fld"
@@ -373,6 +409,19 @@ export function SourcePicker({
                     />
                   </div>
                 </>
+              )}
+              {quote && (
+                <details>
+                  <summary>{t("documents.context")}</summary>
+                  <label>
+                    {t("documents.prefix")}
+                    <input value={prefix} onChange={(e) => setPrefix(e.target.value)} />
+                  </label>
+                  <label>
+                    {t("documents.suffix")}
+                    <input value={suffix} onChange={(e) => setSuffix(e.target.value)} />
+                  </label>
+                </details>
               )}
               {kind !== "sheet" && kind !== "image" && (
                 <label className="pick__quote">
