@@ -101,8 +101,12 @@ def projection(conn, owner, report, *, detail=True):
                 continue
         if proposal:
             proposal = {**proposal, "step": proposal["step"].rsplit("/", 1)[-1]}
+        # A reviewer on the same model still runs separately, and the report says so instead of an independent review.
+        independent = not conn.execute("SELECT 1 FROM catalyst_step WHERE job=%s AND status='completed' "
+                                       "AND result->>'independent'='false' LIMIT 1", (job,)).fetchone()
         return {
             **summary,
+            "independent": independent,
             "method": method,
             "findings": values,
             "scope_key": key,

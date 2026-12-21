@@ -477,3 +477,8 @@ def test_independent_reviewer_reopens_unverified_evidence_once_and_reports_parti
     refined = next(f for f in result["findings"] if f["kind"] == "refinement")
     assert len(refined["evidence"]) == 2 and refined["status"] == "refined"
     assert all(f["unverified"] for f in result["findings"] if f["kind"] == "contradiction")
+    assert result["independent"] is True
+    pg.execute("UPDATE catalyst_step SET result = result || '{\"independent\": false}'::jsonb "
+               "WHERE role='reviewer' AND status='completed'")
+    same = audit.client.get(REPORTS + "/" + offer["report"]).json()
+    assert same["independent"] is False

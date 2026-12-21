@@ -4001,6 +4001,8 @@ export interface components {
                 completed_checks: number;
             };
             method: string;
+            /** @description False when a reviewer ran on the same model as the steps it checked (a separate run, not an independent review) */
+            independent?: boolean;
             findings: components["schemas"]["RevisionFinding"][];
             job: components["schemas"]["CatalystJob"];
             comparison?: {

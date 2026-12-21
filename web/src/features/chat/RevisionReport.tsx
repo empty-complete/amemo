@@ -199,7 +199,7 @@ export function RevisionReport({
       <p>
         {t("dialogue.states." + r.state)} · {t("dialogue.revision_" + r.mode)}
       </p>
-      <p>{t("dialogue.revision_method")}</p>
+      <p>{t(r.independent === false ? "dialogue.revision_method_same_model" : "dialogue.revision_method")}</p>
       <dl>
         {Object.entries(r.coverage).map(([field, count]) => (
           <div key={field}>

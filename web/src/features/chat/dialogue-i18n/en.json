@@ -65,6 +65,7 @@
   "revision_history": "Revision reports",
   "revision_pending_reason": "Unfinished pages are excluded from completed checks. Job status · {{state}}",
   "revision_method": "Structural checks cover each snapshot atom. Specialists read selected excerpts with up to three related records. An independent reviewer checks their findings against those excerpts.",
+  "revision_method_same_model": "Structural checks cover each snapshot atom. Specialists read selected excerpts with up to three related records. A reviewer on the same model checked their findings in a separate run, not another model.",
   "source_unavailable": "Source unavailable",
   "input_limit": "Context size exceeds the limit",
   "codes": {

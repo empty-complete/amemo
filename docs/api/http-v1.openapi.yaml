@@ -4632,6 +4632,9 @@ components:
               minimum: 0
         method:
           type: string
+        independent:
+          type: boolean
+          description: False when a reviewer ran on the same model as the steps it checked (a separate run, not an independent review)
         findings:
           type: array
           items:
