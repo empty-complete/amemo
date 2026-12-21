@@ -374,12 +374,12 @@ def state_of(app, cloud: oauth.Cloud, grants: int = 0) -> dict:
     elif running:
         body.update(state=helper.status.state, action_url=helper.status.url)
     elif not own and helper is not None:
-        # адрес помощника: готов, когда помощник сказал ready (узел, Funnel, сертификат) — проверка с этого же
-        # компьютера только добавляет заметку (ревью R13, R40)
+        # адрес помощника: помощник сказал ready (узел, Funnel, сертификат), и проверка снаружи прошла или её окно
+        # кончилось (тогда «on» с заметкой) — новое имя появляется в DNS за минуты (recheck N4). Адрес, уже
+        # прошедший проверку раньше (check_ok хранится с адресом), — «on» сразу и после перезапуска; проверка
+        # идёт дальше в фоне (recheck NEW-1). Отката по проверке нет никогда
         if helper.status.state == "ready" and address is not None and address == helper.status.address:
-            # «on» only after the outside check passed or its window ended (then with a note): a new public name
-            # takes minutes to appear in DNS, and until then chats cannot connect (recheck N4)
-            if getattr(app.state, "gate_checked_done", False):
+            if getattr(app.state, "gate_checked_done", False) or cloud.check_ok:
                 body.update(state="on", detail=getattr(app.state, "gate_note", None))
             else:
                 body.update(state="starting", detail=CHECKING)
@@ -639,8 +639,8 @@ async def sync(app) -> None:
                 return
             app.state.cloud = cloud
             app.state.gate_since, app.state.gate_checked_done, app.state.gate_note = None, False, None
-        # готовность решает помощник; проверка снаружи с этого компьютера может не пройти, если на нём уже есть
-        # Tailscale (имя ведёт в сеть Tailscale, а слушатель Funnel ей не отвечает): тогда — только заметка
+        # проверка снаружи с этого компьютера может не пройти, если на нём уже есть Tailscale (имя ведёт в сеть
+        # Tailscale, а слушатель Funnel ей не отвечает): тогда по окончании окна — «on» с заметкой, не откат
         if app.state.gate_checked_done:
             return
         now = anyio.current_time()
@@ -654,6 +654,8 @@ async def sync(app) -> None:
             return                                   # пока шла проверка, адрес сменился или доступ закрыли (R18)
         if ok:
             app.state.gate_checked_done, app.state.gate_note = True, None
+            if not app.state.cloud.check_ok:             # запомнить с адресом: после перезапуска — «on» сразу
+                app.state.cloud = await _app_db(app, lambda conn: oauth.record_check(conn, True, address=address))
         elif now - app.state.gate_since > CHECK_WINDOW:
             app.state.gate_checked_done, app.state.gate_note = True, NOT_FROM_HERE
 

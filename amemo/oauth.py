@@ -191,8 +191,13 @@ def configure(conn: psycopg.Connection, *, enabled: bool | None = None, address:
     return state(conn)
 
 
-def record_check(conn: psycopg.Connection, ok: bool) -> Cloud:
-    conn.execute("UPDATE cloud_access SET checked_at = now(), check_ok = %s", (ok,))
+def record_check(conn: psycopg.Connection, ok: bool, *, address: str | None = None) -> Cloud:
+    """Итог проверки адреса. address — записать только если адрес тот же (проверка шла, пока его меняли)."""
+    if address is None:
+        conn.execute("UPDATE cloud_access SET checked_at = now(), check_ok = %s", (ok,))
+    else:
+        conn.execute("UPDATE cloud_access SET checked_at = now(), check_ok = %s WHERE public_url = %s",
+                     (ok, address))
     return state(conn)
 
 
