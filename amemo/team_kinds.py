@@ -222,14 +222,18 @@ def adopt_version(conn: psycopg.Connection, crystal: uuid.UUID, kinds) -> str | 
     return kinds["changed_at"] if same else None
 
 
-def _object(conn: psycopg.Connection, kind: str, cache: dict) -> bool:
+def _object(conn: psycopg.Connection, kind: str, crystal: uuid.UUID | None, cache: dict) -> bool:
     """Вид семьи object (человек, место, документ, проект…) списком не ограничен: такие записи — узлы, к которым
-    относятся записи работы, и в облачном кристалле они разрешены всегда."""
-    key = ("family", kind)
+    относятся записи работы, и в облачном кристалле они разрешены всегда. Семья — по онтологии кристалла записи,
+    как у проверки записи (vocab.family с crystal), а не по общему словарю: копия получает виды сервера с ней."""
+    from . import vocab
+
+    key = ("family", crystal, kind)
     if key not in cache:
-        row = conn.execute("SELECT data->>'family' FROM concept WHERE scheme = 'kind' AND code = %s",
-                           (kind,)).fetchone()
-        cache[key] = row is not None and row[0] == "object"
+        try:
+            cache[key] = vocab.family(conn, kind, crystal=crystal) == "object"
+        except vocab.VocabError:
+            cache[key] = False
     return cache[key]
 
 
@@ -252,7 +256,7 @@ def refusals(conn: psycopg.Connection, kinds: list[tuple[str, str, uuid.UUID | N
         if rules is None or not kind:
             continue
         if ((record_id is None or kind != old_kind) and rules.allowed is not None and kind not in rules.allowed
-                and not _object(conn, kind, cache)):
+                and not _object(conn, kind, home, cache)):
             out.append(("kind_not_allowed", label,
                         f"The kind {kind} is not allowed in this crystal; allowed: {', '.join(rules.allowed)}. Its "
                         "administrator chooses the kinds", {"kind": kind, "allowed": list(rules.allowed)}))

@@ -141,6 +141,28 @@ def test_object_kinds_are_always_allowed_in_a_cloud_crystal(server_, world, kb):
     assert by_model.status_code == 422 and codes(by_model) == ["personal_kind"], by_model.json()
 
 
+def test_an_object_kind_known_only_to_the_crystal_ontology_is_allowed(kb, monkeypatch):
+    """The family comes from the record's crystal ontology, as the write check reads kinds, not from the global
+    vocabulary: a copy gets the server's own object kinds with that ontology."""
+    from amemo import vocab
+    team.init(kb)
+    crystal = uuid.UUID(team.crystal(kb)["id"])
+    team_kinds.store(kb, crystal, ["decision", "note"], [], agent=None)
+    asked = []
+
+    def family(conn, kind, *, crystal=None):
+        asked.append((kind, crystal))
+        if kind == "rig" and crystal is not None:
+            return "object"                           # only the crystal's ontology has it
+        raise vocab.VocabError(kind)
+
+    monkeypatch.setattr(vocab, "family", family)
+    assert team_kinds.refusals(kb, [("@r", "rig", None)], crystal=crystal, agent="person:anna") == []
+    assert ("rig", crystal) in asked
+    found = team_kinds.refusals(kb, [("@w", "weighing", None)], crystal=crystal, agent="person:anna")
+    assert [code for code, *_ in found] == ["kind_not_allowed"]
+
+
 def test_a_model_cannot_write_a_person_record_into_a_team_crystal_on_the_server(server_, world, kb):
     from test_team_service import auth
     team_crystal = kb.execute("SELECT amemo_main_crystal()").fetchone()[0]
