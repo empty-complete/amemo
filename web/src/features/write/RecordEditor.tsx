@@ -350,11 +350,14 @@ export function RecordEditor(p: RecordEditorProps) {
   };
 
   const saving = useRef(false);
+  // Save is disabled while the tag pool and the [[labels]] are asked
+  const [busy, setBusy] = useState(false);
   const save = async () => {
     // из исходника записывается сразу, а не только переводится обратно в правку (раньше нужно было два нажатия)
     let draft: Draft | null = source ? fromSource() : latest.current;
     if (!draft || saving.current) return;
     saving.current = true;
+    setBusy(true);
     // #tags newly written in the body join the tags, each in the spelling the pool has, as in the capture field; text typed
     // while the pool answers is not lost: the lookups run again on the newer draft (answers are cached by then)
     let known: Record<string, string> = labels;
@@ -379,6 +382,7 @@ export function RecordEditor(p: RecordEditorProps) {
       }
     } finally {
       saving.current = false;
+      setBusy(false);
     }
     if (tags) draft = { ...draft, values: { ...draft.values, tags } };
     const resolve = (label: string) =>
@@ -587,7 +591,7 @@ export function RecordEditor(p: RecordEditorProps) {
       )}
 
       <div className="editor__foot">
-        <Button className="pillbtn" onPress={save}>
+        <Button className="pillbtn" onPress={save} isDisabled={busy}>
           {t("edit.save")}
         </Button>
         <Button variant="ghost" onPress={cancel}>

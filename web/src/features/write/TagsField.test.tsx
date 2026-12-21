@@ -113,3 +113,36 @@ test("text typed while save waits for the tag pool is saved too, not the draft s
   expect(sent[0]?.proposals[0]?.payload.tags).toEqual(["квартал"]);
   resetQueue();
 });
+
+test("save asks the pool for all tags at once and Save waits disabled meanwhile", async () => {
+  let open: () => void = () => {};
+  const gate = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  const asked = new Set<string>();
+  server.use(
+    http.get("/api/v1/tags", async ({ request }) => {
+      const url = new URL(request.url);
+      if (url.searchParams.get("limit") === "200") asked.add(url.searchParams.get("q") ?? "");
+      await gate;
+      return HttpResponse.json([]);
+    }),
+  );
+  const onQueued = vi.fn();
+  const user = userEvent.setup();
+  await renderWithApp(
+    <RecordEditor
+      initial={{ ...emptyDraft("note"), label: "Заметка", values: { tags: ["альфа", "бета", "гамма"] } }}
+      draftKey="tags-parallel"
+      onQueued={onQueued}
+      onCancel={vi.fn()}
+    />,
+  );
+  const button = await screen.findByRole("button", { name: "Записать" });
+  await user.click(button);
+  await waitFor(() => expect(asked).toEqual(new Set(["альфа", "бета", "гамма"])));
+  expect(button).toBeDisabled();
+  open();
+  await waitFor(() => expect(onQueued).toHaveBeenCalled());
+  resetQueue();
+});

@@ -38,18 +38,17 @@ export async function knownTag(qc: QueryClient, tag: string, crystal?: string) {
           }),
         ),
       staleTime: 30_000,
+      // save waits for this answer: no retries, and offline it fails at once and the tag stays as typed
+      retry: false,
+      networkMode: "always",
     })
     .catch(() => []);
   return knownSpelling(pool, tag);
 }
 
-/** At save: each typed tag in the spelling the pool has (knownTag), once each. The service does the same for a
+/** At save: each typed tag in the spelling the pool has (knownTag, all asked at once), once each. The service does the same for a
  * delivered draft (amemo/drafts.py, spelling). */
 export async function poolSpelling(qc: QueryClient, tags: readonly string[]) {
-  const out: string[] = [];
-  for (const tag of tags) {
-    const v = (await knownTag(qc, tag)) ?? tag;
-    if (!out.includes(v)) out.push(v);
-  }
-  return out;
+  const spelled = await Promise.all(tags.map(async (tag) => (await knownTag(qc, tag)) ?? tag));
+  return [...new Set(spelled)];
 }
