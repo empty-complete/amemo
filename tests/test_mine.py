@@ -11,6 +11,7 @@ import yaml
 from ontology_support import activate_library
 
 from amemo import check, db, forms, mine
+from amemo.ontology import registry
 
 PACKS = Path(__file__).with_name("packs")
 PERSON = "person:ann"
@@ -370,6 +371,8 @@ def test_text_property_of_my_kind_is_created_and_records_pass(kb, store, docs):
     origin, data = _prop(kb)
     assert origin == "mine" and data["label"] == {"ru": "Что нашли", "en": "Found"} and "unit" not in data
     assert [f["label"] for f in view["form"] if f["key"] == "what_found"] == [{"ru": "Что нашли", "en": "Found"}]
+    assert registry.concept(kb, None, "property", "what_found") is None
+    activate_library(kb)
     done = check.submit(kb, store, docs, [check.Proposal("atom", _walk("Обход 10 ноября", "растяжка ослабла"))],
                         agent=PERSON)
     assert done.state != "rejected", done.report["issues"]
@@ -408,6 +411,7 @@ def test_my_property_goes_with_the_last_kind_but_stays_in_records(kb, store, doc
     assert _prop(kb) is None
     # а запись со свойством его держит
     mine.put(kb, "inspection", inspection(), agent=PERSON)
+    activate_library(kb)
     assert check.submit(kb, store, docs, [check.Proposal("atom", _walk("Обход", "всё в порядке"))],
                         agent=PERSON).state != "rejected"
     mine.put(kb, "inspection", inspection(tags), agent=PERSON)

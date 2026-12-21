@@ -111,10 +111,15 @@ def test_my_kind_in_use_cannot_be_deleted(serve, pg, monkeypatch):
     db.prepare(pg)
     client = _person(serve())
     contract.check(client.put(f"{V1}/packs/mine/templates/weighing", json=DRAFT), MINE, "put")
-    activate_library(pg)
     atom = {"kind": "weighing", "label": {"ru": "Кронштейн весит 2 кг"}, "summary_plain": {"ru": "Два килограмма."},
             "basis": "author", "content": {"values": [{"property": "mass", "amount": 2, "unit": "kg"}]}}
-    submitted = client.post(f"{V1}/submit", json={"proposals": [{"target": "atom", "payload": atom}]})
+    batch = {"proposals": [{"target": "atom", "payload": atom}]}
+    refused = problem(client.post(f"{V1}/submit", json=batch), 422, "check_rejected", "/submit", "post")
+    assert any(issue["code"] == "unknown_code" and issue["path"] == "kind" for issue in refused["issues"])
+    homes = client.get(f"{V1}/crystals").json()["crystals"]
+    inbox = next(c["id"] for c in homes if c.get("purpose") == "inbox")
+    activate_library(pg, crystal=inbox)
+    submitted = client.post(f"{V1}/submit", json=batch)
     assert submitted.status_code == 200, submitted.text
     problem(client.delete(f"{V1}/packs/mine/templates/weighing"), 409, "template_in_use", MINE, "delete")
 
