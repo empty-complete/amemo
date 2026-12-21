@@ -283,6 +283,14 @@ def _turn(row):
             "followups": row[10] or [], "duplicates": row[12]}
 
 
+def _turn_now(conn, row, owner):
+    """Обмен, как его видит читающий сейчас: пары дубликатов — только видимые ему (visible_pairs)."""
+    turn = _turn(row)
+    if turn["duplicates"]:
+        turn["duplicates"] = visible_pairs(conn, owner, turn["duplicates"])
+    return turn
+
+
 def _thread(row):
     return {"id": str(row[0]), "title": row[1], "created_at": row[2].isoformat(), "updated_at": row[3].isoformat()}
 
@@ -351,7 +359,7 @@ def history(conn, login, slot, profile, env, thread=None, *, owner):
     with catalyst_scope.operation(conn, owner):
         row = _own_thread(conn, login, slot, thread)
         turns = _thread_turns(conn, row[0], HISTORY_LIMIT, owner, slot)
-        return {"thread": _thread(row), "turns": [_turn(r) for r in turns]}
+        return {"thread": _thread(row), "turns": [_turn_now(conn, r, owner) for r in turns]}
 
 
 def _exchange_available(conn, row, partition):
@@ -506,7 +514,29 @@ def wants_duplicates(question: str) -> bool:
     return bool(DUPLICATES_ASK.search(question or ""))
 
 
-def _duplicate_pairs(conn):
+def _hidden(conn, owner, ids) -> set[str]:
+    """Записи пар, которых читающий сейчас не видит: вне его кристаллов, приватные или исключённые «забыть»
+    (catalyst_exclusion). Пара с такой записью не показывается; остальные пары ответа остаются (C1, C5)."""
+    if not ids:
+        return set()
+    seen = {str(atom_id) for atom_id, payload in conn.execute(
+        "SELECT a.id, c.payload FROM atom a JOIN atom_current c ON c.atom_id = a.id "
+        f"WHERE a.id = ANY(%s::uuid[]) AND {visibility.sql('a')} "
+        "AND NOT EXISTS (SELECT FROM catalyst_exclusion e WHERE e.owner = %s AND e.source_atom = a.id)",
+        (sorted(ids), owner)).fetchall() if not private.marked_fields(payload)}
+    return set(ids) - seen
+
+
+def visible_pairs(conn, owner, pairs):
+    """Пары сохранённого ответа, которые читающий видит сейчас. Записи пар не закрепляются в memory_context обмена:
+    объединение или правка одной пары не прячет ни ответ, ни другие пары, ни следующие обмены (C1)."""
+    if not pairs:
+        return pairs
+    hidden = _hidden(conn, owner, {p[side]["ref"][4:] for p in pairs for side in ("a", "b")})
+    return [p for p in pairs if p["a"]["ref"][4:] not in hidden and p["b"]["ref"][4:] not in hidden]
+
+
+def _duplicate_pairs(conn, owner):
     """Пары дубликатов для ответа в чате — тем же поиском, что очередь проверки (duplicates.pairs, признаки 1–3), без
     второго детектора и без записи: сначала открытые пункты «дубликат» очереди, затем ещё не предложенные пары.
     [{a, b, rule, item, clear}], a — старшая запись (по умолчанию остаётся), b — более новая; стороны {ref, revision,
@@ -533,8 +563,9 @@ def _duplicate_pairs(conn):
             ref = f"atm:{atom_id}"
             label = lang.pick(payload.get("label"), lang.current()) or ref
             sides[str(atom_id)] = {"ref": ref, "revision": revision, "label": label[:220], "kind": kind}
-    return [{"a": sides[p["a"]], "b": sides[p["b"]], "rule": p["rule"], "item": p["item"], "clear": p["clear"]}
-            for p in found if p["a"] in sides and p["b"] in sides]
+    return visible_pairs(conn, owner, [
+        {"a": sides[p["a"]], "b": sides[p["b"]], "rule": p["rule"], "item": p["item"], "clear": p["clear"]}
+        for p in found if p["a"] in sides and p["b"] in sides])
 
 
 def _unlinked(conn):
@@ -668,7 +699,7 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
         return reply, [], totals, None
     if task == "duplicates":
         stage("searching")
-        pairs[:] = _duplicate_pairs(conn)
+        pairs[:] = _duplicate_pairs(conn, owner)
         payload["duplicate_pairs"] = [{"older": p["a"]["label"], "newer": p["b"]["label"], "kind": p["a"]["kind"],
                                        "rule": p["rule"], "clear": p["clear"]} for p in pairs]
         reply = ask("The application shows duplicate_pairs next to your answer as cards: each pair with Merge (one "
@@ -741,7 +772,7 @@ def _respond(conn, *, login, owner, slot, profile, key, question, env, search_pr
                 raise ChatError(409, "policy_changed", "the previous exchange is unavailable")
             if previous[1] != question or previous[6] != task:
                 raise ChatError(409, "key_reused", "this message key already names another question")
-            return _turn(previous)
+            return _turn_now(conn, previous, owner)
         if not agent["available"]:
             raise ChatError(503, agent["reason"] or "executor_missing", "the selected agent is unavailable")
         if thread is not None:
@@ -787,7 +818,6 @@ def _respond(conn, *, login, owner, slot, profile, key, question, env, search_pr
             conn.execute("SELECT epoch FROM catalyst_policy_epoch WHERE owner=%s FOR SHARE", (owner,))
             if memory_policy.scope(owner):
                 basis.update(_revision_ids(conn, sources))
-                basis.update(_revision_ids(conn, [side for p in pairs for side in (p["a"], p["b"])]))
             check_profile()
             followups = [q for q in (private.strip(q).strip() for q in followups) if q]
             if thread is None:
@@ -803,4 +833,4 @@ def _respond(conn, *, login, owner, slot, profile, key, question, env, search_pr
                                 Jsonb(statistics) if statistics is not None else None, task,
                                 Jsonb(group) if group else None, thread, Jsonb(followups), list(basis), epoch, sorted(visibility.current()),
                                 Jsonb(pairs) if pairs else None)).fetchone()
-            return _turn(row)
+            return _turn_now(conn, row, owner)

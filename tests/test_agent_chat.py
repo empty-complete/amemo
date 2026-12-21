@@ -456,3 +456,53 @@ def test_no_duplicates_is_said_without_cards(client, pg):
     turn = chat.respond(pg, key=uuid.uuid4(), question="find duplicates", login="test", owner="person:ann",
                         slot="linker", profile=PROFILE, complete=complete)
     assert turn["answer"] == "No duplicates were found." and turn["duplicates"] is None
+
+
+def _two_pairs(pg):
+    """Две пары дубликатов: Пальчиковский (люди, одно название) и Лебедев."""
+    from merge_support import owner_pair, put
+
+    a, b = owner_pair(pg)
+    c = put(pg, {"kind": "person", "label": {"ru": "Лебедев К.Н."}, "summary_plain": {"ru": "Мачта."}})
+    d = put(pg, {"kind": "person", "label": {"ru": "Лебедев К.Н."}, "summary_plain": {"ru": "Датчики."}})
+    return a, b, c, d
+
+
+def _pairs_reply(_client, _model, prompt, env):
+    import json
+
+    payload = json.loads(prompt.split("\n", 1)[1])
+    if "duplicate_pairs" in payload:
+        return f"Found {len(payload['duplicate_pairs'])} pairs."
+    return "Noted."
+
+
+def test_merging_one_pair_keeps_the_answer_the_other_pair_and_the_later_turns(client, pg):
+    """C1: записи пар не закрепляются в memory_context обмена — объединение одной пары из карточки не прячет ни
+    ответ, ни вторую пару, ни следующие обмены этого чата."""
+    from amemo import merges
+
+    start(client)
+    a, b, c, d = _two_pairs(pg)
+    args = dict(login="test", owner="person:ann", slot="linker", profile=PROFILE, complete=_pairs_reply)
+    found = chat.respond(pg, key=uuid.uuid4(), question="Найди дубликаты", **args)
+    assert len(found["duplicates"]) == 2
+    later = chat.respond(pg, key=uuid.uuid4(), question="Thanks", thread=found["thread"], **args)
+    merges.merge(pg, a, b, agent="person:ann")
+    turns = chat.history(pg, "test", "linker", PROFILE, os.environ, thread=found["thread"], owner="person:ann")["turns"]
+    assert [t["id"] for t in turns] == [found["id"], later["id"]]
+    assert turns[0]["answer"] == "Found 2 pairs."
+    assert {p["a"]["ref"] for p in turns[0]["duplicates"]} == {f"atm:{a}", f"atm:{c}"}
+
+
+def test_a_forgotten_record_drops_only_its_own_pair(client, pg):
+    """C5: запись, исключённая «забыть», не роняет «найди дубликаты» с 409 и убирает только свою пару."""
+    start(client)
+    a, b, c, d = _two_pairs(pg)
+    args = dict(login="test", owner="person:ann", slot="linker", profile=PROFILE, complete=_pairs_reply)
+    before = chat.respond(pg, key=uuid.uuid4(), question="Найди дубликаты", **args)
+    pg.execute("INSERT INTO catalyst_exclusion (owner, source_atom) VALUES (%s, %s)", ("person:ann", d))
+    found = chat.respond(pg, key=uuid.uuid4(), question="Найди дубликаты", thread=before["thread"], **args)
+    assert [p["a"]["ref"] for p in found["duplicates"]] == [f"atm:{a}"]
+    turns = chat.history(pg, "test", "linker", PROFILE, os.environ, thread=before["thread"], owner="person:ann")["turns"]
+    assert [[p["a"]["ref"] for p in t["duplicates"]] for t in turns] == [[f"atm:{a}"], [f"atm:{a}"]]
