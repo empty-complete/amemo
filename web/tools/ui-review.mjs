@@ -1424,6 +1424,48 @@ const scenes = {
     anchors.filters = anchor(await box(button), await box(panel));
     await shot(page, "06-map-filters");
   },
+  // 6b. the tag field of the map filters: with nothing typed — the newest tags, then the frequent ones (a pool
+  // larger than one list, a tag written once on top); typed — any tag by its start; a picked tag becomes a pill
+  async "06b-map-filters-tags"(page) {
+    const recent = [
+      { tag: "новый-тег", count: 1 },
+      { tag: "зима", count: 2 },
+      { tag: "метрология", count: 3 },
+    ];
+    const frequent = [
+      "метрология",
+      "датчики",
+      "мачта",
+      "зима",
+      "калибровка",
+      "обход",
+      "закупки",
+      "отчёт",
+    ].map((tag, i) => ({ tag, count: 40 - i * 4 }));
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/tags") && !url.searchParams.get("q"),
+      (route) => {
+        const order = new URL(route.request().url()).searchParams.get("order");
+        return route.fulfill({
+          contentType: "application/json",
+          body: JSON.stringify(order === "recent" ? recent : frequent),
+        });
+      },
+    );
+    await open(page, "/ui/?view=map", 3000);
+    await page.getByRole("button", { name: t("filters.title"), exact: true }).click();
+    const panel = page.locator(".home__filter-panel");
+    await panel.waitFor();
+    const field = panel.getByRole("combobox", { name: t("filters.tag") });
+    await field.click();
+    await panel.getByRole("option").first().waitFor();
+    await shot(page, "06b-map-filters-tags", { options: await panel.getByRole("option").count() });
+    await field.fill("мет");
+    await panel.getByRole("option", { name: /#метрология/ }).click();
+    await panel.locator(".pill").first().waitFor();
+    await page.waitForTimeout(800);
+    await shot(page, "06b-map-filters-tag-chosen", { panel: await box(panel) });
+  },
   // 7. карта во весь экран
   async "07-map-fullscreen"(page) {
     await open(page, "/ui/?view=map", 3000);

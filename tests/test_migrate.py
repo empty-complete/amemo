@@ -169,3 +169,31 @@ def test_refusals(kb, store, docs, vault, tmp_path):
         api.migration_inspect(kb, tmp_path, agent=PERSON, owner=PERSON, local_owner=True, path=str(vault),
                               source="onenote")
     assert kb.execute("SELECT count(*) FROM crystal").fetchone()[0] == 1
+
+
+def _tags_by_path(kb, crystal) -> dict[str, list]:
+    return {path: p.get("tags") for path, (_, p, _, _) in atoms(kb, crystal).items()}
+
+
+def test_the_writer_takes_the_spelling_the_pool_has(kb, store, docs, tmp_path):
+    """Тег заметки — в написании, которое уже есть в пуле (drafts.spelling в writer.write), а не как в хранилище."""
+    from amemo import records
+    from amemo.records import Item
+
+    records.commit(kb, [Item("atom", {"kind": "note", "label": {"ru": "Пул"}, "tags": ["Работа"]})], agent=PERSON)
+    assert [t["tag"] for t in api.tag_counts(kb, q="работа")] == ["Работа"]
+    vault = tmp_path / "Пул"
+    vault.mkdir()
+    (vault / "1.md").write_text("---\ntags: [работа]\n---\nТекст", encoding="utf-8")
+    done = migrate(kb, store, docs, vault, name="Пул")
+    assert _tags_by_path(kb, done["crystal"]["id"]) == {"1.md": ["Работа"]}
+
+
+def test_one_run_gives_one_spelling_per_tag(kb, store, docs, tmp_path):
+    """Пул пуст: две заметки одного запуска с «Работа» и «работа» получают одно написание — первое в запуске."""
+    vault = tmp_path / "Случай"
+    vault.mkdir()
+    (vault / "1.md").write_text("---\ntags: [Работа]\n---\nПервая", encoding="utf-8")
+    (vault / "2.md").write_text("Вторая #работа", encoding="utf-8")
+    done = migrate(kb, store, docs, vault, name="Случай")
+    assert _tags_by_path(kb, done["crystal"]["id"]) == {"1.md": ["Работа"], "2.md": ["Работа"]}

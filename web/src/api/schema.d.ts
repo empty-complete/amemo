@@ -1978,7 +1978,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Теги на текущих ревизиях атомов с числом атомов: сначала частые; q — начало тега без учёта регистра */
+        /** Теги на текущих ревизиях живых атомов (без rejected, deprecated, superseded) с числом атомов; crystal — только его записи; сначала частые (order=recent — сначала теги последних записей); q — начало тега без учёта регистра */
         get: operations["getTags"];
         put?: never;
         post?: never;
@@ -11086,6 +11086,8 @@ export interface operations {
             query?: {
                 q?: string;
                 limit?: number;
+                order?: "frequent" | "recent";
+                crystal?: string;
             };
             header?: never;
             path?: never;
