@@ -7,6 +7,7 @@ import pytest
 from amemo import check, db, records, review
 from amemo.check import Proposal
 from check_support import atom, pack, source_md, value
+from ontology_support import activate_library
 
 PACKS = Path(__file__).with_name("packs")
 MODEL, PERSON = "model:claude", "person:alice"
@@ -121,6 +122,7 @@ def test_low_confidence_needs_review_only_with_rule(ready, store, docs, tmp_path
         "extends": ["has_label"], "high_risk": ["low_confidence"]}}, kinds=["measurement"])
     monkeypatch.setenv("AMEMO_PACKS", _packs(extra))
     db.prepare(ready)
+    activate_library(ready)
     low = _submit(ready, store, docs, a("@m", "Масса корпуса 3 кг", "measurement", confidence=0.5, content=mass(),
                                         sources=[source_md(NOTE, "Масса 3 кг.")]), MODEL)
     assert low.records[0]["status"] == "needs_review"

@@ -56,3 +56,29 @@ def test_explicit_rename_preserves_id_and_old_revision(pg):
         (rev.record_id,),
     ).fetchall()
     assert history_rows == [("trial", old["digest"]), ("run", new["digest"])]
+
+
+def test_library_addition_preserves_legacy_body_but_new_field_rule_blocks_it(pg):
+    from amemo import mine, records
+    from amemo.ontology import registry
+    from amemo.ontology.lock import encode, make_lock
+
+    db.prepare(pg)
+    home = crystals.main_id(pg)
+    legacy = records.commit(pg, [records.Item("atom", {"kind": "note", "label": {"en": "Old note"}})],
+                            agent=OWNER).revisions[0]
+    mine.put(pg, "log_entry", {"target": "atom", "family": "work", "label": {"en": "Log entry"},
+                               "form": [], "body": "wanted", "widgets": []}, agent=OWNER)
+    state = install(pg, home, {"library": True})
+    assert registry.concept(pg, home, "kind", "log_entry")
+    assert pg.execute("SELECT id,content_hash FROM atom_current WHERE atom_id=%s", (legacy.record_id,)).fetchone() == (
+        legacy.revision_id, legacy.content_hash)
+
+    doc = registry.document(pg, state["digest"])
+    doc["templates"].append({"code": "require_tags", "version": "1.0.0", "target": "atom",
+                             "fields": [{"path": "tags", "required": True}]})
+    raw = encode(doc)
+    pin = make_lock(doc, raw, {"kind": "local", "path": "ontology.json"})
+    proposal = changes.preview(pg, home, {"lock": encode(pin).decode(), "artifact": raw.decode()}, owner=OWNER)
+    assert proposal["preview"] is None and "note: tags" in proposal["conflicts"]
+    assert registry.state(pg, home) == state

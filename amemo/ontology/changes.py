@@ -1,5 +1,7 @@
 """Plan and confirm one branch change against an exact set of record and edge revisions."""
 
+from dataclasses import replace
+
 from .. import api, crystals, records as record_store, team_kinds, visibility
 from ..catalyst import scope
 from ..check import templates
@@ -163,7 +165,8 @@ def _impact(conn, crystal, pin, raw, folder, renames, owner):
     properties = {c.code for c in artifact.core().concepts if c.scheme == "property"} | {
         c["code"] for c in doc["concepts"] if c["scheme"] == "property"
     }
-    for uid, home, kind, status, revision, body in records:
+    for uid, home, original_kind, status, revision, body in records:
+        kind = original_kind
         if kind in renames:
             dest = renames[kind]
             if uid in pending or not revision or home != str(crystal):
@@ -178,7 +181,17 @@ def _impact(conn, crystal, pin, raw, folder, renames, owner):
         if not body:
             continue
         rules = templates.rules_for(active, "atom", kind, families=families)
-        validator.field_rules(kind, "atom", body, rules)
+        field_rules = rules
+        if home == str(crystal) and kind == original_kind:
+            # Existing records keep their historical bodies. Recheck fields
+            # whose effective rule changes, including inherited template rules.
+            old_fields = validator.rules("atom", kind, applied=False).fields
+            changed = {
+                path: rule for path, rule in rules.fields.items()
+                if old_fields.get(path) != rule or (renames and (rule.get("kinds") or rule.get("entity_classes")))
+            }
+            field_rules = replace(rules, fields=changed)
+        validator.field_rules(kind, "atom", body, field_rules)
         for group in ((body.get("content") or {}).get("values") or [], body.get("qualifiers") or []):
             for entry in group:
                 if entry.get("property") and entry["property"] not in properties:
