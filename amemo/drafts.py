@@ -314,10 +314,23 @@ def hashtags(text: str) -> list[str]:
     return out
 
 
-def proposal(draft: dict) -> list[dict]:
+def spelling(conn, tags: list[str]) -> list[str]:
+    """The spelling each tag already has in the pool, once each, as the editor takes it at save (tagPool.ts,
+    poolSpelling): the same tag if it is there, else the most frequent one that differs only in case, else as written."""
+    out: list[str] = []
+    for tag in tags:
+        found = [t["tag"] for t in api.tag_counts(conn, q=tag, limit=200)]
+        tag = tag if tag in found else next((t for t in found if t.lower() == tag.lower()), tag)
+        if tag not in out:
+            out.append(tag)
+    return out
+
+
+def proposal(draft: dict, conn=None) -> list[dict]:
     """The same note the quick editor submits (web/src/features/write/QuickWrite.tsx): the mechanical title
     (amemo.titles, the rules of title.ts), the whole text verbatim as the body, in the slot captured with the draft,
-    and its #tags in the tags, so a thought delivered here reaches the tag pool like one the editor sent."""
+    and its #tags in the tags, so a thought delivered here reaches the tag pool like one the editor sent; with conn
+    each tag takes the spelling the pool already has (spelling), as the editor does."""
     slot, text = draft["slot"], draft["text"]
     label = titles.title_of(text)
     payload = {"ref": "@n0", "kind": "note", "basis": "author", "label": {slot: label},
@@ -325,7 +338,7 @@ def proposal(draft: dict) -> list[dict]:
     if draft.get("about"):
         payload["about"] = [draft["about"]]
     if tags := hashtags(text):
-        payload["tags"] = tags
+        payload["tags"] = spelling(conn, tags) if conn is not None else tags
     return [{"target": "atom", "payload": payload}]
 
 
@@ -389,11 +402,11 @@ def _deliver_claim(conn, store, docs, state, claim: Path, *, agent: str, vault: 
     client_key = key(id_, draft["text"])
     try:
         try:
-            api.submit(conn, store, docs, agent=agent, proposals=proposal(draft), links=[], client_key=client_key,
+            api.submit(conn, store, docs, agent=agent, proposals=proposal(draft, conn), links=[], client_key=client_key,
                        crystal=draft.get("crystal"))
         except crystals.CrystalError:
             # the chosen crystal is gone (merged or unknown): the thought still lands, in the main crystal
-            api.submit(conn, store, docs, agent=agent, proposals=proposal(draft), links=[], client_key=client_key)
+            api.submit(conn, store, docs, agent=agent, proposals=proposal(draft, conn), links=[], client_key=client_key)
     except api.ReceiptConflict:
         if not _same_thought(conn, client_key, agent, draft):
             row = _receipt(conn, client_key)

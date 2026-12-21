@@ -104,3 +104,11 @@ def test_the_pool_leaves_out_retired_records_and_other_crystals(kb, store, docs)
     assert api.tag_counts(kb, crystal=work) == [{"tag": "рабочий", "count": 1}]
     main = str(crystals.main_id(kb))
     assert {t["tag"] for t in api.tag_counts(kb, crystal=main, order="recent")} == {"живой", "общий"}
+
+
+def test_a_delivered_draft_takes_the_spelling_the_pool_has(kb, store, docs, tmp_path):
+    """#work typed beside the existing #Work is saved as Work, as the editor does at save (poolSpelling)."""
+    api.submit(kb, store, docs, agent=OWNER, proposals=note("Рабочая мысль", ["Work"]))
+    drafts.save(tmp_path, {"id": ID1, "text": "Созвон #work и #новый", "slot": "ru", "about": None}, vault=VAULT)
+    assert drafts.deliver(kb, store, docs, tmp_path, agent=OWNER, vault=VAULT)["delivered"] == [ID1]
+    assert {t["tag"]: t["count"] for t in api.tag_counts(kb)} == {"Work": 2, "новый": 1}
