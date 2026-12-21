@@ -386,13 +386,13 @@ test("cloud access on but not ready: the same icon with a visible tone; a dead a
     http.get("/api/v1/cloud-access", () => HttpResponse.json(body)),
   );
   const { bar: footer } = await bar();
-  const wait = await within(footer).findByRole("button", { name: /^Cloud chats/ });
+  const wait = await within(footer).findByRole("button", { name: /cloud chats/i });
   expect(wait).toHaveAttribute("data-attention");
   expect(wait).toHaveAttribute("data-tone", "accent");
   body = { ...cloud, state: "error", action_url: null, detail: "the public address stopped working" };
   await waitFor(
     () =>
-      expect(within(footer).getByRole("button", { name: /^Cloud chats/ })).toHaveAttribute(
+      expect(within(footer).getByRole("button", { name: /cloud chats/i })).toHaveAttribute(
         "data-tone",
         "danger",
       ),
@@ -403,5 +403,5 @@ test("cloud access on but not ready: the same icon with a visible tone; a dead a
 test("cloud access off: no cloud icon", async () => {
   await bar();
   await new Promise((r) => setTimeout(r, 50));
-  expect(screen.queryByRole("button", { name: /Cloud chats/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /cloud chats/i })).toBeNull();
 });
