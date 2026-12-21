@@ -23,6 +23,7 @@ import {
 import { formatSize } from "../../ui/format";
 import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
+import { canPickFolder, pickFolder } from "../../ui/pickFolder";
 import { RegionState } from "../../ui/RegionState";
 import { useCopy } from "../../ui/useCopy";
 import { settingsWindow } from "../settings/store";
@@ -276,6 +277,18 @@ function SourceStep({
               onChange={(e) => setPath(e.target.value)}
             />
           </span>
+          {canPickFolder() && (
+            <IconButton
+              icon="folder"
+              label={t("migrate.folder_browse")}
+              onPress={async () => {
+                const chosen = await pickFolder(path).catch(() => null);
+                if (!chosen) return;
+                setPath(chosen);
+                onFolder({ kind: app, source: { path: chosen }, label: chosen, zip: false });
+              }}
+            />
+          )}
           <Button type="submit" size="sm" variant="secondary" isDisabled={!path.trim()}>
             {t("migrate.folder_pick")}
           </Button>

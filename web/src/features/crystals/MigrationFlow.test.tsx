@@ -157,3 +157,36 @@ test("a vault without notes: nothing to start, other sources offered", async () 
   expect(screen.getByRole("button", { name: "Выбрать другую папку" })).toBeInTheDocument();
   await waitFor(() => expect(screen.queryByRole("button", { name: /^Перенести/ })).not.toBeInTheDocument());
 });
+
+test("in the desktop app the folder dialog picks the folder and previews it; the browser keeps the typed path", async () => {
+  asLocalOwner();
+  const sent: unknown[] = [];
+  server.use(
+    http.post("*/api/v1/migrations/inspect", async ({ request }) => {
+      sent.push(await request.json());
+      return HttpResponse.json(
+        { type: "about:blank", title: "stop here", status: 503, code: "db_unavailable" },
+        { status: 503, headers: { "content-type": "application/problem+json" } },
+      );
+    }),
+  );
+  const invoke = vi.fn(async () => "C:\\Users\\anna\\Obsidian\\Vault");
+  vi.stubGlobal("__TAURI__", { core: { invoke } });
+  try {
+    const user = await openFlow();
+    await user.click(await screen.findByRole("button", { name: "Найти папку на компьютере" }));
+    expect(invoke).toHaveBeenCalledWith("pick_folder", { initial: null });
+    await waitFor(() =>
+      expect(sent).toEqual([{ source: "obsidian", path: "C:\\Users\\anna\\Obsidian\\Vault" }]),
+    );
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test("a browser has no folder dialog: only the typed path", async () => {
+  asLocalOwner();
+  await openFlow();
+  expect(await screen.findByLabelText("Папка на этом компьютере")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Найти папку на компьютере" })).not.toBeInTheDocument();
+});

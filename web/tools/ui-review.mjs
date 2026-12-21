@@ -3224,6 +3224,34 @@ const scenes = {
     await field.press("Enter");
     await page.locator(".setwin .settings__about").getByText(before).waitFor();
   },
+  // 72. переезд в приложении для компьютера: рядом с путём — системное окно выбора папки (pick_folder). Окна здесь
+  // нет, поэтому __TAURI__ подменяется: «окно» сразу отвечает папкой образца, и перенос показывает просмотр
+  async "72-migration-folder-dialog"(page) {
+    const vault = join(here, "..", "..", "tests", "fixtures", "obsidian-vault");
+    await page.addInitScript((folder) => {
+      window.__TAURI__ = {
+        core: { invoke: async (cmd) => (cmd === "pick_folder" ? folder : null) },
+      };
+    }, vault);
+    await ensureCrystals(page);
+    await open(page, "/ui/");
+    await openSettings(page);
+    await page
+      .locator(".setview__sec")
+      .filter({ hasText: t("settings.s_storage") })
+      .first()
+      .click();
+    await page.getByRole("button", { name: t("migrate.entry") }).click();
+    const browse = page.getByRole("button", { name: t("migrate.folder_browse") });
+    await browse.waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, "72-migration-folder-dialog", { tile: await box(page.locator(".migr__tile").first()) });
+    await browse.click();
+    await page.locator("#migr-name").waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, "72-migration-folder-picked");
+    await page.locator(".migr__back").click();
+  },
   // 71. «Это я на другой машине» (POST /identity/adopt): объяснение, неверный id, подтверждение, отказ «id другого
   // человека», готово; в конце сцены прежний id возвращается тем же путём
   async "71-profile-adopt"(page) {

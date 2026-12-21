@@ -24,6 +24,7 @@
     "folder_placeholder_notion": "/home/…/Downloads/Export-…",
     "folder_placeholder_evernote": "/home/…/Evernote",
     "folder_pick": "Choose folder",
+    "folder_browse": "Find the folder on this computer",
     "zip": ".zip archive",
     "zip_hint": "When the vault is on another computer: pack the folder and upload the archive.",
     "zip_pick": "Choose file",

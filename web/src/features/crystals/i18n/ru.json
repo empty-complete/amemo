@@ -24,6 +24,7 @@
     "folder_placeholder_notion": "/home/…/Загрузки/Export-…",
     "folder_placeholder_evernote": "/home/…/Evernote",
     "folder_pick": "Выбрать папку",
+    "folder_browse": "Найти папку на компьютере",
     "zip": "Архив .zip",
     "zip_hint": "Когда хранилище лежит на другом компьютере: упакуйте папку и загрузите архив.",
     "zip_pick": "Выбрать файл",
