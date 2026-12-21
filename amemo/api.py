@@ -43,7 +43,7 @@ from .catalyst import credits
 from . import __version__, authorship, backup, bundle, check, db, folders, forms, lang, lookup, mine, objects, \
     private, profile, recipes, records, review, tasks, usefulness, vocab
 from . import attachments, crystals, duplicates, identity, link_review, merges, migrate, news, notes_md, team, \
-    verbatim
+    tags, verbatim
 from .migrate import evernote as migrate_evernote, notion as migrate_notion, obsidian as migrate_obsidian, \
     writer as migrate_writer
 from .anthology import default_title as default_anthology_title, export as anthology_export
@@ -1324,6 +1324,17 @@ def tag_counts(conn: psycopg.Connection, *, q=None, limit=None) -> list[dict]:
         f"WHERE {lang.unicode_lower('t')} LIKE {lang.unicode_lower('%s')} "
         "GROUP BY t ORDER BY count(*) DESC, t LIMIT %s", (like, limit)).fetchall()
     return [{"tag": t, "count": n} for t, n in rows]
+
+
+def tags_rename(conn: psycopg.Connection, source, to, *, agent: str, merge=None) -> dict:
+    """TagRenameResult: the tag source renamed to to, or merged into the tag that already has that name, in every
+    record of the personal crystals (amemo/tags.py). Only a person."""
+    if not isinstance(agent, str) or not agent.startswith("person:"):
+        raise Forbidden(f"only a person (person:) renames a tag, not {agent}")
+    for name, value in (("from", source), ("to", to)):
+        if not isinstance(value, str) or not value:
+            raise BadRequest(f"{name}: the tag name is required")
+    return tags.rename(conn, source, to, agent=agent, merge=_bool(merge, "merge", default=False))
 
 
 SUGGEST_LIMIT = 8
