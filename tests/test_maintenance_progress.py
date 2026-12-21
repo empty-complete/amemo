@@ -81,6 +81,30 @@ def test_a_proposal_is_an_event_with_the_record_it_touched(kb):
     assert event["outcome"] == "linked" and event["label"] in ("Ответ", "Вопрос") and event["at"]
 
 
+def test_the_last_pass_keeps_the_linker_proposals_after_the_verify_stage(kb):
+    q = write(kb, "Вопрос", "Где лежит ключ от склада?")
+    a = write(kb, "Ответ", "Ключ от склада лежит у входа на гвозде.")
+    run, p = linker(kb)
+    scan.changed(kb, p, limit=10)
+    link_review.propose(kb, principal=p, rel="answers", src=quote(kb, a, "у входа на гвозде"),
+                        dst=quote(kb, q, "ключ от склада"), reason="answers where the key is",
+                        rules_version="2026-12-04")
+    runs.finish(kb, run, state="done")
+    # the verify stage ran in several chunks after the linker
+    for n in range(1, 4):
+        chunk = runs.start(kb, role="verifier", client="claude-code", requested="claude-opus-5-5", interval_end=None,
+                           flags=["semantic:1", "other:0", "stage:3"])
+        runs.finish(kb, chunk, state="failed", reason="timeout")
+        kb.execute("UPDATE maintenance_run SET started_at = l.finished_at + make_interval(mins => %s), "
+                   "finished_at = l.finished_at + make_interval(mins => %s, secs => 30) "
+                   "FROM maintenance_run l WHERE l.id = %s AND maintenance_run.id = %s", (n, n, run, chunk))
+    kb.execute("UPDATE maintenance_state SET last_result = 'done', last_reasons = '[]', "
+               "last_run_at = (SELECT finished_at FROM maintenance_run WHERE id = %s) + interval '5 minutes' "
+               "WHERE id = 1", (run,))
+    out = progress.progress(kb)
+    assert out["running"] is False and out["last"]["proposed"]["links"] == 1
+
+
 def test_only_the_owner_sees_titles(serve, tmp_path, monkeypatch):
     monkeypatch.setenv("PATH", str(tmp_path / "empty-bin"))
     c = serve({"PATH": str(tmp_path / "empty-bin")})

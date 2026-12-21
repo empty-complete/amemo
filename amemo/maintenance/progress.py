@@ -153,11 +153,15 @@ def progress(conn) -> dict:
         last = {"result": st[0], "reasons": list(st[1] or []), "finished_at": _iso(st[2])}
     if running is None:
         if last and last["finished_at"] and last["result"] in ("done", "failed"):
-            # the runs of the pass that finished last: both end before its result is written, the linker within its
-            # 20-minute limit and the reviewer's after it
+            # the runs of the pass that finished last: a pass starts with its linker run, and every run of it (the
+            # reviewer, the verifier's chunks) ends before its result is written. The linker ends within its
+            # 20-minute limit; the verify stage may take longer, so the window starts at the linker, not at a count
+            linker = conn.execute(
+                f"SELECT started_at FROM maintenance_run r WHERE {binding} AND role = 'linker' AND finished_at <= %s "
+                "AND finished_at > %s - interval '45 minutes' ORDER BY started_at DESC LIMIT 1", (st[2], st[2])).fetchone()
             ids = [r[0] for r in conn.execute(
-                f"SELECT id FROM maintenance_run r WHERE {binding} AND finished_at <= %s AND finished_at > %s - interval '45 minutes' "
-                "ORDER BY started_at DESC LIMIT 2", (st[2], st[2])).fetchall()]
+                f"SELECT id FROM maintenance_run r WHERE {binding} AND finished_at <= %s AND started_at >= %s "
+                "ORDER BY started_at", (st[2], linker[0])).fetchall()] if linker else []
             if ids:
                 start = conn.execute("SELECT min(started_at) FROM maintenance_run WHERE id = ANY(%s::uuid[])",
                                      (ids,)).fetchone()[0]
