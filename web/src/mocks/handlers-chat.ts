@@ -144,7 +144,12 @@ export function chatHandlers() {
     order: ["claude-code", "codex", "opencode", "claude-api", "codex-api"],
     roles: {},
     choices: {},
-    tariff: { version: "openai-standard-2026-12-21", checked: "2026-12-21", review_by: "2027-03-21", stale: false },
+    tariff: {
+      version: "openai-standard-2026-12-21",
+      checked: "2026-12-21",
+      review_by: "2027-03-21",
+      stale: false,
+    },
   };
   const crystalPolicy: components["schemas"]["CatalystPolicy"] = {
     epoch: 0,
