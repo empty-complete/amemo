@@ -158,7 +158,10 @@ func run(ctx context.Context, dir string, port int, hostname string) error {
 		return nil
 	}
 	proxy := newProxy(port)
-	server := &http.Server{Handler: proxy, ReadHeaderTimeout: 15 * time.Second}
+	// the public side: headers and request bodies have deadlines and a size cap, idle connections close, and the
+	// number of open connections is capped; responses have no deadline, so MCP streams keep going
+	server := &http.Server{Handler: guard(proxy), ReadHeaderTimeout: 15 * time.Second, IdleTimeout: 2 * time.Minute}
+	ln = limit(ln, maxConns)
 	serving, stopServing := context.WithCancel(ctx)
 	defer stopServing()
 	go func() {
@@ -189,6 +192,83 @@ func run(ctx context.Context, dir string, port int, hostname string) error {
 		return &lostError{fmt.Errorf("the public address stopped: %w", err)}
 	}
 	return nil
+}
+
+var (
+	maxBody      int64 = 8 << 20          // bytes in one request body (MCP messages are far smaller)
+	bodyDeadline       = 60 * time.Second // to read one request body; a client that trickles it is cut
+	maxConns           = 256              // open connections from the internet at once
+)
+
+// guard caps the request body and gives reading it a deadline. The deadline ends with the body: a background read
+// that hits it later would cancel a long response (an MCP stream), so requests without a body get none.
+func guard(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Body != nil && r.Body != http.NoBody && r.ContentLength != 0 {
+			rc := http.NewResponseController(w)
+			_ = rc.SetReadDeadline(time.Now().Add(bodyDeadline))
+			r.Body = &bodyRead{ReadCloser: http.MaxBytesReader(w, r.Body, maxBody),
+				done: func() { _ = rc.SetReadDeadline(time.Time{}) }}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+type bodyRead struct {
+	io.ReadCloser
+	done func()
+	once sync.Once
+}
+
+func (b *bodyRead) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if err != nil {
+		b.once.Do(b.done)
+	}
+	return n, err
+}
+
+// limit lets at most n connections be open at once; Accept waits for a free place.
+func limit(ln net.Listener, n int) net.Listener {
+	return &limitListener{Listener: ln, places: make(chan struct{}, n), closed: make(chan struct{})}
+}
+
+type limitListener struct {
+	net.Listener
+	places chan struct{}
+	closed chan struct{}
+	once   sync.Once
+}
+
+func (l *limitListener) Accept() (net.Conn, error) {
+	select {
+	case l.places <- struct{}{}:
+	case <-l.closed:
+		return nil, net.ErrClosed
+	}
+	c, err := l.Listener.Accept()
+	if err != nil {
+		<-l.places
+		return nil, err
+	}
+	return &limitConn{Conn: c, free: func() { <-l.places }}, nil
+}
+
+func (l *limitListener) Close() error {
+	l.once.Do(func() { close(l.closed) })
+	return l.Listener.Close()
+}
+
+type limitConn struct {
+	net.Conn
+	free func()
+	once sync.Once
+}
+
+func (c *limitConn) Close() error {
+	err := c.Conn.Close()
+	c.once.Do(c.free)
+	return err
 }
 
 // clientHeaders name the client's address; a client on the internet must not choose them. amemo keys its limit of
