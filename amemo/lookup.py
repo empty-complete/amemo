@@ -569,10 +569,9 @@ def get_object(conn: psycopg.Connection, object_id: uuid.UUID | str) -> dict | N
 
 def object_by_path(conn: psycopg.Connection, path: str) -> str | None:
     """Путь в папке документов → ссылка obj:<UUID> или None; путь — как у objects.ingest («\\» — это «/»)."""
-    if visibility.current() is not None:
-        return None
     key = posixpath.normpath(path.strip().replace("\\", "/"))
-    row = conn.execute("SELECT object_id FROM object_path WHERE path = normalize(%s, NFC)", (key,)).fetchone()
+    row = conn.execute("SELECT p.object_id FROM object_path p WHERE p.path = normalize(%s, NFC) AND "
+                       + visibility.object_sql("p.object_id"), (key,)).fetchone()
     return f"obj:{row[0]}" if row else None
 
 

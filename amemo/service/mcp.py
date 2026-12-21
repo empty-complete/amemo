@@ -53,6 +53,7 @@ from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp_types import CallToolResult, TextContent, ToolAnnotations
+from psycopg.pq import TransactionStatus
 from pydantic import Field, ValidationError
 from starlette.datastructures import Headers
 from starlette.types import Receive, Scope, Send
@@ -201,6 +202,10 @@ class Runtime:
                 self._activities.move_to_end(label)
                 return found
         found = usefulness.session_activity(conn, label)
+        # A refused write rolls back its session row together with the operation.
+        # Only publish IDs which have been committed to the shared activity cache.
+        if conn.info.transaction_status != TransactionStatus.IDLE:
+            return found
         with self._lock:
             self._activities[label] = found
             while len(self._activities) > SESSIONS_KEPT:
@@ -784,9 +789,8 @@ def build(runtime: Runtime) -> MCPServer:
         return await call(ctx, lambda conn, caller: api.object_status(conn, path))
 
     @server.tool(annotations=SETTLE, description=(
-        "Отметить, что из документа атомизировано: parsed, partial или skipped, с заметкой. Файл папки документов, "
-        "которого ещё нет в кристалле, будет принят в кристалл. / Mark document status; an unknown file from the "
-        "documents folder is ingested into the crystal."))
+        "Отметить, что из доступного документа атомизировано: parsed, partial или skipped, с заметкой. / "
+        "Mark the status of a document referenced by an accessible record."))
     async def amemo_mark_object(
             path: Annotated[str, Field(description="путь от корня папки документов или obj:<UUID>")],
             status: Annotated[str, Field(description="parsed | partial | skipped")],

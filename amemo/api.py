@@ -1152,12 +1152,20 @@ def _document(conn: psycopg.Connection, path) -> tuple[str, str | None]:
 def object_status(conn: psycopg.Connection, path) -> dict:
     """Что из документа атомизировано: {path, object, status, note?, agent?, changed_at?, cited_by}. Документа нет
     в базе (его ещё не цитировали и не отмечали) — object и status null: это ответ, а не ошибка."""
+    from . import visibility
     path, ref = _document(conn, path)
     out = {"path": path, "object": ref, "status": None, "cited_by": 0}
     if ref is not None:
         mark = lookup.object_status(conn, ref)
         if mark is not None:
             out |= {**mark, "changed_at": _iso(mark["changed_at"])}
+        elif visibility.current() is not None:
+            # Only the enum is safe to project. An older free-form note may refer to other crystals.
+            row = conn.execute("SELECT m.status FROM object_status m WHERE m.object_id=%s AND "
+                               + visibility.object_sql("m.object_id") + " ORDER BY m.changed_at DESC, m.id DESC LIMIT 1",
+                               (_object_id(ref),)).fetchone()
+            if row:
+                out["status"] = row[0]
         view = lookup.object_view(conn, ref)
         out["cited_by"] = len(view["cited_by"]) if view else 0
     return out
@@ -1222,12 +1230,16 @@ def object_mark(conn: psycopg.Connection, store: ObjectStore, docs: Path | None,
     """Отметить, что из документа атомизировано (objects.mark: parsed, partial, skipped). Документа ещё нет в базе —
     он принимается из папки документов (objects.ingest: копия в хранилище), как источник при submit. Ответ —
     object_status после отметки."""
+    from . import visibility
     statuses = tuple(sorted(objects.STATUSES))
     status = _enum(status, "status", statuses)
     if status is None:
         raise BadRequest(f"status: one of {', '.join(statuses)} is required")
     path, ref = _document(conn, path)
     if ref is None:
+        if visibility.current() is not None:
+            # A hidden path must never be treated as permission to ingest it again.
+            raise Missing("no such document")
         if path.startswith("obj:"):
             raise objects.ObjectError(f"{path}: no such object", code="not_found")
         if docs is None:
@@ -1235,7 +1247,12 @@ def object_mark(conn: psycopg.Connection, store: ObjectStore, docs: Path | None,
                              "(AMEMO_DOCS)")
         objects.require_accepted(conn, path)          # сервер команды: только уже принятый файл
         ref = f"obj:{objects.ingest(conn, store, docs, path, agent=agent).object_id}"
-    objects.mark(conn, ref, status, agent=agent, note=_note(note))
+    cleaned = _note(note)
+    objects.mark(conn, ref, status, agent=agent, note=cleaned)
+    if visibility.current() is not None:
+        # Acknowledge only this caller's own write. Other free-form marks have no source scope.
+        return object_status(conn, ref) | {"path": path, "status": status, "agent": agent,
+                                          **({"note": cleaned} if cleaned else {})}
     return object_status(conn, ref) | {"path": path}
 
 
