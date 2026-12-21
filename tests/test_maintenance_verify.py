@@ -48,9 +48,10 @@ def person_item(conn, result, reason="warning") -> str:
     return str(item["id"])
 
 
-def verifier(conn, semantic_n=5, other_n=5):
+def verifier(conn, semantic_n=5, other_n=5, stage=None):
+    flags = [f"semantic:{semantic_n}", f"other:{other_n}"] + ([f"stage:{stage}"] if stage is not None else [])
     run = runs.start(conn, role="verifier", client="claude-code", requested="claude-opus-5-5", interval_end=None,
-                     flags=[f"semantic:{semantic_n}", f"other:{other_n}"])
+                     flags=flags)
     return runs.RunPrincipal(run_id=run, role="verifier", agent="model:claude-code", model=None,
                              model_source="unknown")
 
@@ -149,6 +150,23 @@ def test_the_pass_progress_shows_what_the_verifier_checks_and_how_far(kb, store,
     label = kb.execute("SELECT payload->'label'->>'ru' FROM atom_current WHERE atom_id = %s",
                        (first.records[0]["record_id"],)).fetchone()[0]
     assert out["recent"] == [{"ref": f"atm:{first.records[0]['record_id']}", "label": label}]
+
+
+def test_the_verify_progress_counts_the_whole_stage_not_one_chunk(kb, store, docs):
+    a, b, _c = (send(kb, store, docs, n) for n in (1, 2, 3))
+    first = verifier(kb, 1, 0, stage=3)
+    verify.queue(kb, principal=first)
+    verify.record(kb, principal=first, item=semantic(a), outcome="confirmed", confidence=0.95,
+                  reason="Источник даёт то же давление.", place=PLACE)
+    finish(kb, first)
+    second = verifier(kb, 1, 0, stage=3)
+    out = progress.progress(kb)
+    assert (out["total"], out["seen"]) == (3, 1)          # the next chunk does not start the count over
+    verify.queue(kb, principal=second)
+    verify.record(kb, principal=second, item=semantic(b), outcome="confirmed", confidence=0.95,
+                  reason="Источник даёт то же давление.", place=PLACE)
+    out = progress.progress(kb)
+    assert (out["total"], out["seen"]) == (3, 2) and len(out["recent"]) == 2
 
 
 def test_a_recommendation_changes_nothing(kb, store, docs):
