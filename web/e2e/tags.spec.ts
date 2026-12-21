@@ -2,7 +2,7 @@
 // no sideways scroll on a phone, no axe violations in either theme, the same words in English.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
-import records from "../src/mocks/fixtures/records.json";
+import records from "../src/mocks/fixtures/records.json" with { type: "json" };
 
 /** The sample as the person of the local app, with one record moved from #метео to #зима. */
 async function seed(page: Page, extra: Record<string, string> = {}) {
