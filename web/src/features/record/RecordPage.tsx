@@ -266,7 +266,14 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
       ? []
       : queued
         ? [{ kind: "draft", quote }]
-        : [{ kind: "source", source: { ...noteSource, start: 0, end: Array.from(quote).length, quote } }];
+        : [
+            {
+              kind: "source",
+              wholeAtom: true,
+              passive: true,
+              source: { ...noteSource, start: 0, end: Array.from(quote).length, quote },
+            },
+          ];
   }, [session.data?.owner, noteSource, picked, contextKey, text, queued]);
   useEffect(() => showContext(scopeKey, noteEntries), [scopeKey, noteEntries]);
 

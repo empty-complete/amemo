@@ -3,7 +3,7 @@ import type { components } from "../../api/schema";
 
 export type Source = components["schemas"]["DialogueSource"];
 export type Entry =
-  | { kind: "source"; source: Source; pinned?: boolean }
+  | { kind: "source"; source: Source; wholeAtom?: boolean; passive?: boolean; pinned?: boolean }
   | { kind: "graph"; edges: readonly { src: string; dst: string; rel: string }[]; pinned?: boolean }
   | { kind: "draft"; quote: string; pinned?: boolean }
   | { kind: "document"; object: string; version: number; pinned?: boolean }
@@ -41,7 +41,13 @@ export function renderedRange(root: HTMLElement, text: string, selection: Select
     : null;
 }
 
-type Draft = { text: string; entries: readonly Entry[] | null; scroll: number; scoped: boolean };
+type Draft = {
+  explicitEmpty?: boolean;
+  text: string;
+  entries: readonly Entry[] | null;
+  scroll: number;
+  scoped: boolean;
+};
 const drafts = new Map<string, Draft>();
 const candidates = new Map<string, readonly Entry[]>();
 const subs = new Set<() => void>();

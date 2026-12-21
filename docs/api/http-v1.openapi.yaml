@@ -41,6 +41,119 @@ tags:
   - { name: sync, description: "Team crystal synchronisation (amemo/service/http_sync.py): the change log and push of a team server; on a member device, the sync and publish actions of a connected crystal" }
 
 paths:
+  /catalyst/revision/preview:
+    post:
+      summary: previewRevision
+      operationId: previewRevision
+      tags:
+      - maintenance
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RevisionOffer'
+        default:
+          $ref: '#/components/responses/Problem'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+              - $ref: '#/components/schemas/RevisionPreviewRequest'
+              - type: object
+                additionalProperties: false
+                required:
+                - prior
+                - mode
+                properties:
+                  prior:
+                    type: string
+                    format: uuid
+                  mode:
+                    type: string
+                    enum:
+                    - incremental
+                    - full
+  /catalyst/reports:
+    get:
+      summary: listRevisionReports
+      operationId: listRevisionReports
+      tags:
+      - maintenance
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - reports
+                properties:
+                  reports:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/RevisionReportSummary'
+        default:
+          $ref: '#/components/responses/Problem'
+  /catalyst/reports/{id}:
+    get:
+      summary: readRevisionReport
+      operationId: readRevisionReport
+      tags:
+      - maintenance
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RevisionReport'
+        default:
+          $ref: '#/components/responses/Problem'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: against
+        in: query
+        schema:
+          type: string
+          format: uuid
+    delete:
+      summary: deleteRevisionReport
+      operationId: deleteRevisionReport
+      tags:
+      - maintenance
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - deleted
+                properties:
+                  deleted:
+                    type: boolean
+        default:
+          $ref: '#/components/responses/Problem'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
   /catalyst/dialogue:
     post:
       summary: Launch a registered dialogue intent in a personal thread
@@ -3788,6 +3901,374 @@ components:
           schema: { $ref: "#/components/schemas/Problem" }
 
   schemas:
+    RevisionSelection:
+      type: object
+      additionalProperties: false
+      required:
+      - atoms
+      - crystals
+      properties:
+        atoms:
+          type:
+          - array
+          - 'null'
+          items:
+            type: string
+            format: uuid
+        crystals:
+          type: array
+          items:
+            type: string
+            format: uuid
+    RevisionPreviewRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - scope
+      - sources
+      - mode
+      - language
+      properties:
+        scope:
+          oneOf:
+          - type: object
+            additionalProperties: false
+            required:
+            - atoms
+            - crystals
+            properties:
+              atoms:
+                type:
+                - array
+                - 'null'
+                items:
+                  type: string
+                  format: uuid
+              crystals:
+                type: array
+                items:
+                  type: string
+                  format: uuid
+          - type: 'null'
+        sources:
+          type: array
+          items:
+            $ref: '#/components/schemas/DialogueSource'
+        mode:
+          type: string
+          enum:
+          - incremental
+          - full
+        language:
+          type: string
+          enum:
+          - en
+          - ru
+    RevisionOffer:
+      type: object
+      additionalProperties: false
+      required:
+      - report
+      - scope
+      - atoms
+      - mode
+      - max_calls
+      - max_cost
+      - crystal_names
+      properties:
+        report:
+          type: string
+          format: uuid
+        scope:
+          type: object
+          additionalProperties: false
+          required:
+          - atoms
+          - crystals
+          properties:
+            atoms:
+              type:
+              - array
+              - 'null'
+              items:
+                type: string
+                format: uuid
+            crystals:
+              type: array
+              items:
+                type: string
+                format: uuid
+        atoms:
+          type: integer
+          minimum: 0
+        mode:
+          type: string
+          enum:
+          - incremental
+          - full
+        max_calls:
+          type: integer
+          minimum: 0
+        max_cost:
+          type: integer
+          minimum: 0
+        crystal_names:
+          type: array
+          items:
+            type: string
+    RevisionFinding:
+      type: object
+      additionalProperties: false
+      required:
+      - topic
+      - kind
+      - claim
+      - status
+      - alternative
+      - limitations
+      - action
+      - evidence
+      - unverified
+      - primary_count
+      - edges
+      - documents
+      properties:
+        topic:
+          type: string
+        kind:
+          type: string
+        claim:
+          type: string
+        status:
+          type: string
+        alternative:
+          type: string
+        limitations:
+          type: string
+        action:
+          type: string
+        evidence:
+          type: array
+          items:
+            $ref: '#/components/schemas/DialogueSource'
+        unverified:
+          type: boolean
+        primary_count:
+          type: integer
+          minimum: 0
+        edges:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required:
+            - src
+            - dst
+            - rel
+            properties:
+              src:
+                type: string
+                format: uuid
+              dst:
+                type: string
+                format: uuid
+              rel:
+                type: string
+        documents:
+          type: array
+          items:
+            type: object
+            required:
+            - id
+            - object
+            - edition
+            - page
+            properties:
+              id:
+                type: string
+                format: uuid
+              object:
+                type: string
+                format: uuid
+              edition:
+                type: integer
+              page:
+                type:
+                - integer
+                - 'null'
+    RevisionReportSummary:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - created
+      - finished
+      - mode
+      - state
+      - coverage
+      - skip_reasons
+      properties:
+        id:
+          type: string
+          format: uuid
+        created:
+          type: string
+        finished:
+          type:
+          - string
+          - 'null'
+        mode:
+          type: string
+          enum:
+          - incremental
+          - full
+        state:
+          type: string
+        coverage:
+          type: object
+          additionalProperties: false
+          required:
+          - atoms
+          - structural
+          - model
+          - reused
+          - skipped
+          - pending
+          - uncertain
+          - completed_checks
+          properties:
+            atoms:
+              type: integer
+              minimum: 0
+            structural:
+              type: integer
+              minimum: 0
+            model:
+              type: integer
+              minimum: 0
+            reused:
+              type: integer
+              minimum: 0
+            skipped:
+              type: integer
+              minimum: 0
+            pending:
+              type: integer
+              minimum: 0
+            uncertain:
+              type: integer
+              minimum: 0
+            completed_checks:
+              type: integer
+              minimum: 0
+        skip_reasons:
+          type: object
+          additionalProperties:
+            type: integer
+            minimum: 0
+    RevisionReport:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - created
+      - finished
+      - mode
+      - state
+      - coverage
+      - method
+      - findings
+      - job
+      - skip_reasons
+      properties:
+        id:
+          type: string
+          format: uuid
+        created:
+          type: string
+        finished:
+          type:
+          - string
+          - 'null'
+        mode:
+          type: string
+          enum:
+          - incremental
+          - full
+        state:
+          type: string
+        coverage:
+          type: object
+          additionalProperties: false
+          required:
+          - atoms
+          - structural
+          - model
+          - reused
+          - skipped
+          - pending
+          - uncertain
+          - completed_checks
+          properties:
+            atoms:
+              type: integer
+              minimum: 0
+            structural:
+              type: integer
+              minimum: 0
+            model:
+              type: integer
+              minimum: 0
+            reused:
+              type: integer
+              minimum: 0
+            skipped:
+              type: integer
+              minimum: 0
+            pending:
+              type: integer
+              minimum: 0
+            uncertain:
+              type: integer
+              minimum: 0
+            completed_checks:
+              type: integer
+              minimum: 0
+        method:
+          type: string
+        findings:
+          type: array
+          items:
+            $ref: '#/components/schemas/RevisionFinding'
+        job:
+          $ref: '#/components/schemas/CatalystJob'
+        comparison:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required:
+            - topic
+            - finding
+            - change
+            properties:
+              topic:
+                type: string
+              finding:
+                $ref: '#/components/schemas/RevisionFinding'
+              change:
+                type: string
+                enum:
+                - resolved
+                - persistent
+                - new
+                - changed
+                - unverified
+        skip_reasons:
+          type: object
+          additionalProperties:
+            type: integer
+            minimum: 0
     DialogueSource:
       type: object
       additionalProperties: false
@@ -3809,7 +4290,9 @@ components:
       properties:
         edges: {type: array, items: {type: object, required: [src, dst, rel], properties: {src: {type: string}, dst: {type: string}, rel: {type: string}}}}
         message: {"type": "string"}
-        scope: {"type": "object", "additionalProperties": false, "required": ["atoms", "crystals"], "properties": {"atoms": {"type": "array", "items": {"type": "string", "format": "uuid"}}, "crystals": {"type": "array", "items": {"type": "string", "format": "uuid"}}}}
+        scope: {"$ref": "#/components/schemas/RevisionSelection"}
+        report: {type: string, format: uuid}
+        confirm: {type: boolean}
         sources: {"type": "array", "items": {"$ref": "#/components/schemas/DialogueSource"}}
         drafts: {"type": "array", "items": {"type": "string"}}
         documents: {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["object", "version"], "properties": {"object": {"type": "string", "format": "uuid"}, "version": {"type": "integer"}}}}
@@ -3973,6 +4456,7 @@ components:
       - steps
       - proposal
       properties:
+        report: {type: string, format: uuid}
         id:
           type: string
           format: uuid

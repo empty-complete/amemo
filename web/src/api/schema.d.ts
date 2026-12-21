@@ -4,6 +4,58 @@
  */
 
 export interface paths {
+    "/catalyst/revision/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** previewRevision */
+        post: operations["previewRevision"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalyst/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** listRevisionReports */
+        get: operations["listRevisionReports"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalyst/reports/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** readRevisionReport */
+        get: operations["readRevisionReport"];
+        put?: never;
+        post?: never;
+        /** deleteRevisionReport */
+        delete: operations["deleteRevisionReport"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/catalyst/dialogue": {
         parameters: {
             query?: never;
@@ -3377,6 +3429,115 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        RevisionSelection: {
+            atoms: string[] | null;
+            crystals: string[];
+        };
+        RevisionPreviewRequest: {
+            scope: {
+                atoms: string[] | null;
+                crystals: string[];
+            } | null;
+            sources: components["schemas"]["DialogueSource"][];
+            /** @enum {string} */
+            mode: "incremental" | "full";
+            /** @enum {string} */
+            language: "en" | "ru";
+        };
+        RevisionOffer: {
+            /** Format: uuid */
+            report: string;
+            scope: {
+                atoms: string[] | null;
+                crystals: string[];
+            };
+            atoms: number;
+            /** @enum {string} */
+            mode: "incremental" | "full";
+            max_calls: number;
+            max_cost: number;
+            crystal_names: string[];
+        };
+        RevisionFinding: {
+            topic: string;
+            kind: string;
+            claim: string;
+            status: string;
+            alternative: string;
+            limitations: string;
+            action: string;
+            evidence: components["schemas"]["DialogueSource"][];
+            unverified: boolean;
+            primary_count: number;
+            edges: {
+                /** Format: uuid */
+                src: string;
+                /** Format: uuid */
+                dst: string;
+                rel: string;
+            }[];
+            documents: {
+                /** Format: uuid */
+                id: string;
+                /** Format: uuid */
+                object: string;
+                edition: number;
+                page: number | null;
+            }[];
+        };
+        RevisionReportSummary: {
+            /** Format: uuid */
+            id: string;
+            created: string;
+            finished: string | null;
+            /** @enum {string} */
+            mode: "incremental" | "full";
+            state: string;
+            coverage: {
+                atoms: number;
+                structural: number;
+                model: number;
+                reused: number;
+                skipped: number;
+                pending: number;
+                uncertain: number;
+                completed_checks: number;
+            };
+            skip_reasons: {
+                [key: string]: number;
+            };
+        };
+        RevisionReport: {
+            /** Format: uuid */
+            id: string;
+            created: string;
+            finished: string | null;
+            /** @enum {string} */
+            mode: "incremental" | "full";
+            state: string;
+            coverage: {
+                atoms: number;
+                structural: number;
+                model: number;
+                reused: number;
+                skipped: number;
+                pending: number;
+                uncertain: number;
+                completed_checks: number;
+            };
+            method: string;
+            findings: components["schemas"]["RevisionFinding"][];
+            job: components["schemas"]["CatalystJob"];
+            comparison?: {
+                topic: string;
+                finding: components["schemas"]["RevisionFinding"];
+                /** @enum {string} */
+                change: "resolved" | "persistent" | "new" | "changed" | "unverified";
+            }[];
+            skip_reasons: {
+                [key: string]: number;
+            };
+        };
         DialogueSource: {
             /** Format: uuid */
             atom: string;
@@ -3400,10 +3561,10 @@ export interface components {
                 rel: string;
             }[];
             message: string;
-            scope: {
-                atoms: string[];
-                crystals: string[];
-            };
+            scope: components["schemas"]["RevisionSelection"];
+            /** Format: uuid */
+            report?: string;
+            confirm?: boolean;
             sources: components["schemas"]["DialogueSource"][];
             drafts?: string[];
             documents?: {
@@ -3487,6 +3648,8 @@ export interface components {
             approved?: boolean;
         };
         CatalystJob: {
+            /** Format: uuid */
+            report?: string;
             /** Format: uuid */
             id: string;
             /** @enum {string} */
@@ -6337,6 +6500,109 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    previewRevision: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RevisionPreviewRequest"] | {
+                    /** Format: uuid */
+                    prior: string;
+                    /** @enum {string} */
+                    mode: "incremental" | "full";
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RevisionOffer"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listRevisionReports: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        reports: components["schemas"]["RevisionReportSummary"][];
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    readRevisionReport: {
+        parameters: {
+            query?: {
+                against?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RevisionReport"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteRevisionReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        deleted: boolean;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     startDialogue: {
         parameters: {
             query?: never;

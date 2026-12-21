@@ -347,3 +347,59 @@ test("paginated suggestions bind the chosen atom and role alias to their ids", a
   ]);
   expect(submitted[0]?.context.scope.atoms).toEqual([atom]);
 });
+
+test("deep revision previews a bare command and submits only the confirmed snapshot", async () => {
+  const { DialogueComposer } = await import("./DialogueComposer");
+  const user = userEvent.setup();
+  const report = crypto.randomUUID();
+  const scope = { crystals: [crypto.randomUUID()], atoms: null };
+  const previews: unknown[] = [];
+  const starts: components["schemas"]["DialogueStart"][] = [];
+  server.use(
+    http.post("/api/v1/catalyst/revision/preview", async ({ request }) => {
+      previews.push(await request.json());
+      return HttpResponse.json({
+        report,
+        scope,
+        atoms: 3,
+        crystal_names: ["Library"],
+        mode: "full",
+        max_calls: 21,
+        max_cost: 42,
+      });
+    }),
+    http.post("/api/v1/catalyst/dialogue", async ({ request }) => {
+      starts.push((await request.json()) as components["schemas"]["DialogueStart"]);
+      return HttpResponse.json({
+        id: crypto.randomUUID(),
+        thread: crypto.randomUUID(),
+        state: "queued",
+        version: 1,
+      });
+    }),
+  );
+  await renderWithApp(
+    <DialogueComposer
+      owner={crypto.randomUUID()}
+      thread={null}
+      onThread={() => {}}
+      threadsKey={[]}
+      legacyReady={false}
+    />,
+  );
+  const field = screen.getByRole("textbox");
+  await user.type(field, "/deep_revision");
+  await user.click(screen.getByRole("checkbox", { name: "Full revision" }));
+  await user.click(field);
+  await user.keyboard("{Enter}");
+  const confirm = await screen.findByRole("button", { name: "Confirm revision" });
+  expect(previews).toEqual([{ scope: null, sources: [], language: "en", mode: "full" }]);
+  expect(starts).toHaveLength(0);
+  expect(screen.getByText("Library")).toBeVisible();
+  await user.click(confirm);
+  await waitFor(() => expect(starts).toHaveLength(1));
+  expect(starts[0]).toMatchObject({
+    intent: "deep_revision",
+    context: { scope, report, sources: [], confirm: true },
+  });
+});

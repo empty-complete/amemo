@@ -1,0 +1,215 @@
+"""Owner-only projections. Redact both sides of comparisons before computing counts or changes."""
+
+from uuid import UUID
+
+from psycopg.types.json import Jsonb
+
+from ... import cloud_scope, visibility
+from .. import jobs, scope
+from ..dispatch import Refused
+from . import runtime, snapshot
+from .scope import report_id
+
+
+def compare(previous, present, checked_resolution):
+    if present:
+        if checked_resolution and previous:
+            return "resolved"
+        return ("persistent" if previous == present else "changed") if previous else "new"
+    return ("resolved" if checked_resolution else "unverified") if previous else "absent"
+
+
+def projection(conn, owner, report, *, detail=True):
+    header = conn.execute(
+        "SELECT r.selection,r.created_at,r.finished_at,r.mode,r.method,r.scope_key,j.id,j.state,"
+        "j.version,j.proposal FROM catalyst_report r JOIN catalyst_job j ON j.id=r.job "
+        "WHERE r.id=%s AND r.owner=%s",
+        (report, owner),
+    ).fetchone()
+    if not header:
+        raise Refused("not_found", 404)
+    selected, created, finished, mode, method, key, job, state, version, proposal = header
+    granted = frozenset(UUID(c) for c in selected["crystals"])
+    with scope.operation(
+        conn,
+        owner.partition("/")[2],
+        selection=scope.Selection(
+            granted, None if selected["atoms"] is None else frozenset(UUID(a) for a in selected["atoms"])
+        ),
+    ):
+        predicate = runtime.visible_unit("item.report", "item.atom")
+        rows = conn.execute(
+            f"""
+            WITH allowed AS MATERIALIZED (SELECT item.atom,u.outcome,u.checks,u.reason FROM catalyst_snapshot_item item
+                LEFT JOIN catalyst_revision_unit u ON u.report=item.report AND u.atom=item.atom
+                WHERE item.report=%s AND {predicate})
+            SELECT count(*), count(*) FILTER(WHERE outcome='reused'), count(*) FILTER(WHERE outcome='skipped'),
+               count(*) FILTER(WHERE outcome='uncertain'), count(*) FILTER(WHERE outcome IS NULL),
+               (SELECT count(DISTINCT d.input_id) FROM allowed a JOIN catalyst_report_dependency d ON
+                d.report=%s AND d.unit=a.atom WHERE EXISTS (SELECT FROM catalyst_step s WHERE s.job=%s
+                AND split_part(s.step,'/',1)=a.atom::text AND s.dispatched AND s.response IS NOT NULL)),
+               coalesce(sum(cardinality(checks)),0),
+               (SELECT coalesce(jsonb_object_agg(reason,n),'{{}}') FROM (
+                    SELECT reason,count(*) n FROM allowed WHERE reason IS NOT NULL GROUP BY reason
+                ) reasons)
+            FROM allowed
+        """,
+            (report, report, job),
+        ).fetchone()
+        total, reused, skipped, uncertain, pending, read, checks, reasons = rows
+        if not total:
+            raise Refused("not_found", 404)
+        if state in ("completed", "partial") or (state in ("cancelled", "failed") and (checks or read)):
+            state = "partial" if skipped or uncertain or pending else "completed"
+        summary = {
+            "id": str(report),
+            "created": created.isoformat(),
+            "finished": finished.isoformat() if finished else None,
+            "mode": mode,
+            "state": state,
+            "skip_reasons": reasons,
+            "coverage": {
+                "atoms": total,
+                "structural": total,
+                "model": read,
+                "reused": reused,
+                "skipped": skipped,
+                "pending": pending,
+                "uncertain": uncertain,
+                "completed_checks": checks,
+            },
+        }
+        if not detail:
+            return summary
+        rows = conn.execute(
+            f"""
+            SELECT DISTINCT ON (f.topic) f.topic,f.body FROM catalyst_finding f JOIN catalyst_snapshot_item item
+            ON item.report=f.report AND item.atom=f.unit WHERE item.report=%s AND {predicate}
+            ORDER BY f.topic,f.unit
+            """,
+            (report,),
+        )
+        values = []
+        for topic, body in rows:
+            try:
+                if visibility.clean(conn, body) == body:
+                    values.append({"topic": topic, **body})
+            except cloud_scope.OutsideGrant:
+                continue
+        if proposal:
+            proposal = {**proposal, "step": proposal["step"].rsplit("/", 1)[-1]}
+        return {
+            **summary,
+            "method": method,
+            "findings": values,
+            "scope_key": key,
+            "job": {"id": str(job), "state": state, "version": version, "proposal": proposal, "steps": []},
+        }
+
+
+def history(conn, owner):
+    items = []
+    for (rid,) in conn.execute(
+        "SELECT id FROM catalyst_report WHERE owner=%s AND job IS NOT NULL ORDER BY created_at DESC,id DESC",
+        (owner,),
+    ).fetchall():
+        try:
+            items.append(projection(conn, owner, rid, detail=False))
+        except Refused as exc:
+            if exc.status != 404:
+                raise
+    return {"reports": items}
+
+
+def read(conn, owner, report, against=None):
+    value = projection(conn, owner, report)
+    key = value.pop("scope_key")
+    if against is not None:
+        base = projection(conn, owner, against)
+        if base["scope_key"] != key or base["method"] != value["method"]:
+            raise Refused("incompatible_reports", 409)
+        previous = {f["topic"]: f for f in base["findings"]}
+        present = {f["topic"]: f for f in value["findings"]}
+        value["comparison"] = [
+            {
+                "topic": t,
+                "finding": present.get(t) or previous[t],
+                "change": compare(
+                    previous.get(t),
+                    present.get(t),
+                    bool(
+                        present.get(t)
+                        and present[t]["status"] == "resolved"
+                        and not present[t]["unverified"]
+                        and present[t]["kind"] == "missing_primary"
+                        and present[t]["primary_count"] > 0
+                    ),
+                ),
+            }
+            for t in sorted(previous.keys() | present.keys())
+        ]
+    return value
+
+
+def selected_finding(conn, owner, report, topic):
+    """Resolve the same reviewed evidence for both 07's offer and its decision."""
+    report = report_id(str(report))
+    if not isinstance(topic, str) or len(topic) != 64:
+        raise Refused("finding_unavailable", 404)
+    with conn.transaction():
+        row = conn.execute(
+            "SELECT selection FROM catalyst_report WHERE id=%s AND owner=%s AND job IS NOT NULL FOR SHARE",
+            (report, owner),
+        ).fetchone()
+        if not row:
+            raise Refused("finding_unavailable", 404)
+        chosen = row[0]
+        atoms = None if chosen["atoms"] is None else frozenset(UUID(a) for a in chosen["atoms"])
+        selection = scope.Selection(frozenset(UUID(c) for c in chosen["crystals"]), atoms)
+        with scope.operation(conn, owner.partition("/")[2], selection=selection) as epoch:
+            conn.execute(
+                "SELECT epoch FROM catalyst_policy_epoch WHERE owner=%s FOR SHARE", (owner.partition("/")[2],)
+            )
+            slices = {
+                str(a): p
+                for a, p in conn.execute(
+                    "SELECT atom,fragments FROM catalyst_snapshot_item WHERE report=%s AND fragments<>'[]'",
+                    (report,),
+                )
+            }
+            row = conn.execute(
+                "WITH current_inputs AS (" + snapshot.metadata_sql() + ") "
+                "SELECT f.unit,f.body FROM catalyst_finding f WHERE f.report=%s AND f.topic=%s AND "
+                + runtime.visible_unit("f.report", "f.unit")
+                + " AND NOT EXISTS (SELECT FROM catalyst_report_dependency dep "
+                "LEFT JOIN current_inputs live ON live.atom=dep.input_id WHERE dep.report=f.report AND dep.unit=f.unit "
+                "AND dep.version IS DISTINCT FROM live.input_hash) ORDER BY f.unit LIMIT 1",
+                (Jsonb(slices), Jsonb(slices), report, topic),
+            ).fetchone()
+            if not row or row[1]["unverified"] or not row[1]["evidence"]:
+                raise Refused("finding_unavailable", 404)
+            try:
+                permitted = visibility.clean(conn, row[1]) == row[1]
+            except cloud_scope.OutsideGrant:
+                permitted = False
+            if not permitted:
+                raise Refused("finding_unavailable", 404)
+            return {
+                "finding": row[1],
+                "fingerprint": jobs.digest([str(report), topic, str(row[0]), epoch, row[1]]),
+            }
+
+
+def delete(conn, owner, report):
+    row = conn.execute(
+        "SELECT j.id,j.state FROM catalyst_report r JOIN catalyst_job j ON j.id=r.job "
+        "WHERE r.owner=%s AND r.id=%s FOR UPDATE OF j,r",
+        (owner, report),
+    ).fetchone()
+    if not row:
+        raise Refused("not_found", 404)
+    if row[1] not in jobs.TERMINAL:
+        raise Refused("revision_active", 409)
+    conn.execute("DELETE FROM catalyst_report WHERE id=%s", (report,))
+    conn.execute("UPDATE catalyst_step SET response=NULL,result=NULL WHERE job=%s", (row[0],))
+    return {"deleted": True}

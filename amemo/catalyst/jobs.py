@@ -140,6 +140,9 @@ def create(conn, registry, owner, body):
             conn.execute("INSERT INTO catalyst_job(id,owner,thread,intent,context,snapshot,limits,plan,work_key) "
                          "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)",
                          (job, owner, thread, intent, Jsonb(context), Jsonb(snap), Jsonb(budget), Jsonb(plan), work))
+            if intent == "deep_revision":
+                from .revision import runtime
+                runtime.bind(conn, registry, owner, context, job)
         result = receipt(_row(conn, owner, job))
         conn.execute("INSERT INTO catalyst_request(owner,client_key,fingerprint,job,receipt) VALUES (%s,%s,%s,%s,%s)",
                      (owner, client, fp, job, Jsonb(result)))
@@ -149,6 +152,16 @@ def create(conn, registry, owner, body):
 def inspect(conn, registry, owner, job):
     with conn.transaction():
         row = _row(conn, owner, job, True)
+        if row["intent"] == "deep_revision":
+            # Page inputs and draft specialist answers are private. The report
+            # endpoint projects only reviewed findings under today's authority.
+            from .revision import reports
+            report = row["context"]["report"]
+            item = reports.projection(conn, owner, report, detail=False)
+            proposal = row["proposal"]
+            if proposal:
+                proposal = {**proposal, "step": proposal["step"].rsplit("/", 1)[-1]}
+            return {**receipt(row), "state": item["state"], "report": report, "steps": [], "proposal": proposal}
         verify(conn, registry, row)
         steps = conn.execute("""
             SELECT s.step,s.attempt_id,s.attempt,s.role,s.status,s.result->'value',r.connection_id,r.client,r.requested_model,
@@ -175,6 +188,8 @@ def change(conn, job, state, proposal=None):
         FROM catalyst_step s JOIN catalyst_usage r ON r.attempt_id=s.attempt_id AND r.billing_event='reserved'
         WHERE s.job=%s AND s.status IN ('failed','interrupted') AND NOT s.dispatched
         ON CONFLICT DO NOTHING""", (job,))
+    if state in TERMINAL:
+        conn.execute("UPDATE catalyst_report SET finished_at=coalesce(finished_at,clock_timestamp()) WHERE job=%s", (job,))
     conn.execute("UPDATE catalyst_job SET state=%s,version=version+1,proposal=%s,"
                  "retry_at=CASE WHEN %s THEN now()+interval '1 minute' END WHERE id=%s",
                  (state, Jsonb(proposal) if proposal else None, state == "waiting_budget", job))
@@ -189,7 +204,8 @@ def action(conn, registry, owner, job, body):
         raise Refused("invalid_version")
     with conn.transaction():
         row = _row(conn, owner, job, True)
-        verify(conn, registry, row)
+        if row["intent"] != "deep_revision" or op not in ("cancel", "pause"):
+            verify(conn, registry, row)
         prior = conn.execute("SELECT fingerprint,receipt FROM catalyst_decision WHERE job=%s AND action_key=%s",
                              (job, action_key)).fetchone()
         if prior:
@@ -272,12 +288,18 @@ def claim(conn, registry, owner, job, live):
             conn.execute("UPDATE catalyst_step SET status='interrupted' WHERE job=%s AND status='running'", (job,))
             change(conn, job, "paused")
             return None
+        plan = row["plan"]
+        if row["intent"] == "deep_revision":
+            from .revision import runtime
+            plan = runtime.page_plan(conn, registry, row)
+            if plan is None:
+                return None
         attempts = conn.execute("SELECT DISTINCT ON(step) step,status,attempt,result,uncertain,response "
-                                "FROM catalyst_step WHERE job=%s ORDER BY step,attempt DESC", (job,)).fetchall()
+                                "FROM catalyst_step WHERE job=%s AND step=ANY(%s) ORDER BY step,attempt DESC", (job, list(plan))).fetchall()
         latest = {s: (status, n, result, uncertain, response) for s, status, n, result, uncertain, response in attempts}
         complete = {s: r for s, (st, _, r, _, _) in latest.items() if st == "completed"}
         running = any(a[0] == "running" for a in latest.values())
-        for name, spec in row["plan"].items():
+        for name, spec in plan.items():
             status, n, _, uncertain, cached = latest.get(name, ("queued", 0, None, False, None))
             if status in ("completed", "running") or not set(spec["after"]) <= complete.keys():
                 continue
@@ -321,7 +343,7 @@ def claim(conn, registry, owner, job, live):
             resources.record(conn, attempt, "reserved", candidate, (reservation.cost, reservation.tokens, reservation.calls))
             change(conn, job, "running")
             revision, = conn.execute("SELECT revision FROM catalyst_settings WHERE owner=%s", (owner,)).fetchone()
-            return dict(row=row, session_id=session_id, policy_revision=revision, spec=spec, definition=definition, connection=candidate, attempt=attempt, cached=cached,
+            return dict(row=row, session_id=session_id, policy_revision=revision, context_limit=resources.CONTEXT_BYTES[policy["mode"]], spec=spec, definition=definition, connection=candidate, attempt=attempt, cached=cached,
                         parents=parents, retried=n != 0, evidence=[complete[k]["evidence"] for k in spec["independent_of"]])
         if not running and len(complete) == len(row["plan"]):
             change(conn, job, "partial" if any(r["partial"] for r in complete.values()) else "completed")
@@ -341,6 +363,9 @@ def fenced(conn, registry, ticket, live):
     if (not live() or ticket["session_id"] != recovery.holder() or not recovery.valid(conn, ticket["session_id"])
             or row["state"] != "running" or not active or row["deadline"] <= datetime.now(timezone.utc)):
         raise Refused("attempt_expired", 409)
+    if row["intent"] == "deep_revision":
+        from .revision import runtime
+        runtime.fence(conn, registry, ticket)
     return verify(conn, registry, row)
 
 
@@ -393,6 +418,12 @@ def execute(connect, registry, ticket, live):
     try:
         with connect() as conn, conn.transaction():
             snapshot = fenced(conn, registry, ticket, live)
+        if row["intent"] == "deep_revision":
+            from .revision import runtime
+            snapshot["inputs"] = runtime.read_inputs(connect, ticket)
+            page_bytes = json.dumps([snapshot["inputs"], ticket["parents"]], ensure_ascii=False).encode()
+            if len(page_bytes) > ticket["context_limit"]:
+                raise Refused("input_limit")
         prompt = definition.instruction
         if ticket["retried"]:
             prompt = RESUME + "\n" + prompt
@@ -414,6 +445,10 @@ def execute(connect, registry, ticket, live):
                 resources.record(conn, attempt, "settled", candidate, (out.cost, out.tokens, out.calls))
             conn.execute("UPDATE catalyst_step SET status='completed',result=%s WHERE attempt_id=%s",
                          (Jsonb(result), attempt))
+            if row["intent"] == "deep_revision":
+                runtime.publish(conn, ticket, result, snapshot["inputs"])
+                change(conn, row["id"], "running")
+                return
             pending = conn.execute("SELECT count(*) FROM catalyst_step WHERE job=%s AND status='completed'",
                                    (row["id"],)).fetchone()[0]
             partial = conn.execute("SELECT 1 FROM catalyst_step WHERE job=%s AND result->>'partial'='true' LIMIT 1",
@@ -440,6 +475,12 @@ def execute(connect, registry, ticket, live):
                                  (row["id"],))
                     if uncertain:
                         change(conn, row["id"], "waiting_user")
+                        return
+                    if row["intent"] == "deep_revision" and isinstance(exc, Refused) and exc.code in (
+                        "source_unavailable", "input_limit",
+                    ):
+                        from .revision import runtime
+                        runtime.skip_page(conn, ticket, exc.code)
                         return
                     change(conn, row["id"], "partial" if conn.execute(
                         "SELECT 1 FROM catalyst_step WHERE job=%s AND status='completed' LIMIT 1", (row["id"],)).fetchone()

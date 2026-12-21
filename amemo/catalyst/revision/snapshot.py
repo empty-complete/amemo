@@ -1,0 +1,197 @@
+"""Pin metadata in one short repeatable-read transaction. Never invoke retrieval or maintenance."""
+
+from dataclasses import asdict
+
+from psycopg.types.json import Jsonb
+
+from ... import visibility
+from ...ids import uuid7
+from .. import jobs, tariffs
+from ..dispatch import Refused
+from . import scope
+
+
+def preview(conn, registry, owner, body):
+    from .passes import method
+
+    with conn.transaction():
+        conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+        prior = None
+        if set(body) == {"prior", "mode"}:
+            prior = scope.report_id(body["prior"])
+            old = conn.execute(
+                "SELECT selection,language FROM catalyst_report WHERE owner=%s AND id=%s AND job IS NOT NULL",
+                (owner, prior),
+            ).fetchone()
+            if not old:
+                raise Refused("not_found", 404)
+            body = {"scope": old[0], "language": old[1], "mode": body["mode"], "sources": []}
+        selected = scope.selection(conn, owner, body)
+        with registry.boundary(conn, owner, {"scope": selected}) as epoch:
+            sources = body["sources"]
+            if selected["atoms"] is not None:
+                if any(not isinstance(s, dict) or s.get("atom") not in selected["atoms"] for s in sources):
+                    raise Refused("invalid_selection")
+                intersection = [
+                    str(a)
+                    for (a,) in conn.execute(
+                        "SELECT a.id FROM atom a JOIN atom_current r ON r.atom_id=a.id WHERE "
+                        + visibility.sql("a")
+                        + " ORDER BY a.id"
+                    )
+                ]
+                if not intersection:
+                    raise Refused("empty_selection")
+                selected = {**selected, "atoms": intersection}
+                sources = [s for s in sources if s["atom"] in intersection]
+            parts = scope.fragments(conn, selected, sources)
+            if prior:
+                # The same offsets in an edited paragraph might point to a different
+                # claim. Ask for a new selection instead of moving a fragment.
+                for aid, rev, current, slices in conn.execute(
+                    "SELECT i.atom,i.revision,r.id,i.fragments FROM catalyst_snapshot_item i "
+                    "LEFT JOIN atom_current r ON r.atom_id=i.atom WHERE i.report=%s AND i.fragments<>'[]'",
+                    (prior,),
+                ):
+                    if rev != current:
+                        raise Refused("selection_changed", 409)
+                    parts[str(aid)] = slices
+            settings = jobs.resources.settings(conn, owner)
+            choices = [asdict(c) for c in tariffs.candidates(conn)]
+            fingerprint = method(registry, settings, choices)
+            # Revision IDs are inputs, not part of scope identity. A changed
+            # paragraph with the same offsets must be checked again.
+            key = jobs.digest(
+                [
+                    selected,
+                    body["language"],
+                    {
+                        a: [{k: v for k, v in p.items() if k != "revision"} for p in slices]
+                        for a, slices in parts.items()
+                    },
+                ]
+            )
+            baseline = conn.execute(
+                "SELECT r.id FROM catalyst_report r JOIN catalyst_job j ON j.id=r.job "
+                "WHERE r.owner=%s AND r.scope_key=%s AND r.epoch=%s AND r.method=%s "
+                "AND j.state='completed' ORDER BY r.finished_at DESC LIMIT 1",
+                (owner, key, epoch, fingerprint),
+            ).fetchone()
+            rid = uuid7()
+            conn.execute(
+                "DELETE FROM catalyst_report WHERE owner=%s AND job IS NULL "
+                "AND created_at<now()-interval '15 minutes'",
+                (owner,),
+            )
+            conn.execute(
+                "INSERT INTO catalyst_report(id,owner,selection,scope_key,epoch,mode,language,method,baseline) "
+                "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                (
+                    rid,
+                    owner,
+                    Jsonb(selected),
+                    key,
+                    epoch,
+                    body["mode"],
+                    body["language"],
+                    fingerprint,
+                    baseline[0] if baseline else None,
+                ),
+            )
+            pin(conn, rid, parts)
+            count = conn.execute(
+                "SELECT count(*) FROM catalyst_snapshot_item WHERE report=%s", (rid,)
+            ).fetchone()[0]
+            if not count:
+                raise Refused("empty_selection")
+            names = [
+                name
+                for (name,) in conn.execute(
+                    "SELECT name FROM crystal WHERE id=ANY(%s::uuid[]) ORDER BY lower(name),id",
+                    (selected["crystals"],),
+                )
+            ]
+            return {
+                "crystal_names": names,
+                "report": str(rid),
+                "scope": selected,
+                "atoms": count,
+                "mode": body["mode"],
+                "max_calls": count * 7,
+                "max_cost": count * 7 * max(c["cost"] for c in choices),
+            }
+
+
+def pin(conn, rid, parts):
+    conn.execute(
+        "INSERT INTO catalyst_snapshot_item(report,atom,revision,crystal,schema_id,generation,input_hash,"
+        "topics,metadata,fragments) SELECT %s,q.* FROM (" + metadata_sql() + ") q",
+        (rid, Jsonb(parts), Jsonb(parts)),
+    )
+
+
+def metadata_sql():
+    # The same projection checks freshness when 07 consumes a report finding.
+    return f"""
+        WITH visible AS MATERIALIZED (
+          SELECT a.id,a.crystal,a.kind,a.status,r.id AS revision,r.content_hash,r.payload->'tags' tags,
+                 r.payload->'attachments' attachments,
+                 md5(nullif(lower(trim(coalesce(r.payload->'label'->>'en',r.payload->'label'->>'ru'))),'')) label_key,
+                 CASE WHEN NOT (%s::jsonb ? a.id::text) THEN md5(nullif((r.payload->'body')::text,'')) END body_key,
+                 o.snapshot,o.generation,coalesce(%s::jsonb->a.id::text,'[]') AS fragments,
+                 EXISTS (SELECT FROM ontology_code oc WHERE oc.snapshot=o.snapshot
+                         AND oc.scheme=a.kind_scheme AND oc.internal=a.kind_reference) AS kind_known
+          FROM atom a JOIN atom_current r ON r.atom_id=a.id JOIN crystal_ontology o ON o.crystal=a.crystal
+          WHERE {visibility.sql("a")}
+        ), endpoints AS (
+          SELECT l.id::text,l.src_atom,l.dst_atom,l.rel,src.crystal<>dst.crystal AS crosses,
+                 coalesce(oc.body->'pairs' ? 'atom>atom',oc.body IS NOT NULL) AS valid
+          FROM link l JOIN visible src ON src.id=l.src_atom JOIN visible dst ON dst.id=l.dst_atom
+          LEFT JOIN ontology_code oc ON oc.snapshot=src.snapshot AND oc.scheme=l.rel_scheme AND oc.code=l.rel
+          WHERE l.retired_at IS NULL AND src.fragments='[]' AND dst.fragments='[]'
+          UNION ALL
+          SELECT concat(dep.rel,':',src.revision,':',dst.id),src.id,dst.id,dep.rel,
+                 src.crystal<>dst.crystal,true
+          FROM visible src CROSS JOIN LATERAL (
+            SELECT 'about' AS rel,about_id AS target FROM atom_about WHERE revision_id=src.revision
+            UNION ALL SELECT 'derived_from',atom_id FROM atom_derived WHERE revision_id=src.revision
+          ) dep JOIN visible dst ON dst.id=dep.target WHERE src.fragments='[]' AND dst.fragments='[]'
+        ), edges AS (
+          SELECT end_id,jsonb_agg(jsonb_build_object('id',id,'src',src_atom,'dst',dst_atom,'rel',rel,
+                    'valid',valid,'cross_crystal',crosses) ORDER BY id) data
+          FROM endpoints CROSS JOIN LATERAL unnest(ARRAY[src_atom,dst_atom]) end_id GROUP BY end_id
+        ), inputs AS (
+          SELECT v.*, CASE WHEN fragments='[]' THEN jsonb_build_object(
+            'kind',kind,'kind_known',kind_known,'status',status,'edges',coalesce(edges.data,'[]'),
+            'body_key',v.body_key,
+            'provenance_missing',docs.data IS NULL,
+            'unconfirmed_sources',EXISTS(SELECT FROM jsonb_array_elements(docs.data) d
+                                        WHERE coalesce(d->>'verdict','') NOT IN ('ok','moved')),
+            'documents',coalesce(docs.data,'[]') || coalesce(attached.data,'[]'::jsonb)) ELSE '{{}}'::jsonb END AS meta,
+            CASE WHEN fragments='[]' THEN array_remove(ARRAY[
+              'label:'||label_key,'body:'||body_key] ||
+              ARRAY(SELECT 'tag:'||md5(lower(t)) FROM jsonb_array_elements_text(tags) t) ||
+              ARRAY(SELECT 'doc:'||(d->>'object') FROM jsonb_array_elements(docs.data) d),NULL)
+              ELSE ARRAY[]::text[] END AS topics
+          FROM visible v
+          LEFT JOIN edges ON edges.end_id=v.id
+          LEFT JOIN LATERAL (
+            SELECT jsonb_agg(jsonb_build_object('object',s.object_id,'edition',s.object_version,'id',s.id,
+                   'role',s.role,'verdict',s.verdict,'page',s.page,'digest',ov.digest,
+                   'quote_hash',encode(sha256(convert_to(s.quote,'UTF8')),'hex'),
+                   'latest',(SELECT max(n) FROM object_version WHERE object_id=s.object_id)) ORDER BY s.position) data
+            FROM source s JOIN object_version ov ON (ov.object_id,ov.n)=(s.object_id,s.object_version)
+            WHERE s.atom_revision_id=v.revision
+          ) docs ON v.fragments='[]'
+          LEFT JOIN LATERAL (
+            SELECT jsonb_agg(jsonb_build_object('object',ov.object_id,'edition',ov.n,'digest',ov.digest,
+                'role','attachment','verdict',null,'quote_hash',null,'latest',
+                (SELECT max(n) FROM object_version WHERE object_id=ov.object_id)) ORDER BY ov.object_id,ov.n) data
+            FROM jsonb_array_elements(v.attachments) entry
+            JOIN object_version ov ON 'obj:'||ov.object_id::text=entry->>'object' AND ov.n=(entry->>'object_version')::int
+          ) attached ON v.fragments='[]'
+        )
+        SELECT id atom,revision,crystal,snapshot,generation,
+               encode(sha256(convert_to(jsonb_build_array(revision,content_hash,crystal,snapshot,generation,
+                   meta,topics,fragments)::text,'UTF8')),'hex') input_hash,topics,meta,fragments FROM inputs
+    """
