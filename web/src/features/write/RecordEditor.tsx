@@ -27,7 +27,7 @@ import type { BodyEditorApi, Hit, Suggest } from "./BodyEditor";
 import { dropDraft, saveDraft } from "./drafts";
 import { PropertyEditor } from "./fields";
 import { KindPicker } from "./KindPicker";
-import { mentionKind, useMentionKind } from "./mentionKind";
+import { fetchMentions, useMentionKind } from "./mentionKind";
 import { type Draft, type FieldIssues, issuesToFields, type Template, toProposal } from "./proposal";
 import { SameNameHint } from "./SameNameHint";
 import { SourcePicker } from "./SourcePicker";
@@ -255,16 +255,15 @@ export function RecordEditor(p: RecordEditorProps) {
     }
   };
   const suggest: Suggest = useMemo(() => {
-    // @ предлагает атомы вида, выбранного в настройках (по умолчанию человек), как в быстрой записи; [[ — любые записи
-    const pick = async (s: string, kind?: string) => {
+    // @ предлагает атомы вида, выбранного в настройках (по умолчанию человек), как в быстрой записи: из записей
+    // этого вида, а не из общего списка подсказок; [[ — любые записи
+    const pick = async (s: string) => {
       const items = (await qc.fetchQuery(q.pick("atom", s))).items ?? [];
-      return items
-        .filter((h) => !kind || h.kind === kind)
-        .map((h) => ({ ref: h.ref, label: h.label ?? h.ref }));
+      return items.map((h) => ({ ref: h.ref, label: h.label ?? h.ref }));
     };
     return {
       records: (s) => pick(s),
-      objects: (s) => pick(s, mentionKind()),
+      objects: (s) => fetchMentions(qc, s),
       tags: async (s) =>
         (data(await api.GET("/vocab/{scheme}", { params: { path: { scheme: "tag" } } })) ?? [])
           .map((x) => x.code)
