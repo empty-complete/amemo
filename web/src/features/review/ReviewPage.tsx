@@ -291,17 +291,19 @@ export function ReviewPage({
         <option value="time">{t("review.by_time")}</option>
         <option value="source">{t("review.by_source")}</option>
       </PillSelect>
-      {state === "open" && who !== "model" && <DuplicateScan />}
     </div>
   );
   return (
     <div className="review" data-item={itemId ? true : undefined}>
       <section className="review__list" aria-labelledby="review-title">
         <ColumnGrip name="--review-w" label={t("review.width")} min={280} max={720} initial={380} />
-        <h1 id="review-title" className="review__h">
-          {t("review.title")}
-          {list.data && <span className="count">{total}</span>}
-        </h1>
+        <div className="review__top">
+          <h1 id="review-title" className="review__h">
+            {t("review.title")}
+            {list.data && <span className="count">{total}</span>}
+          </h1>
+          {state === "open" && who !== "model" && <DuplicateScan />}
+        </div>
         <div className="rtabs" role="tablist" aria-label={t("review.tabs")}>
           <button
             type="button"

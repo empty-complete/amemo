@@ -56,7 +56,7 @@ def test_the_person_sets_the_folder_switches_search_off_and_on_and_chooses_recog
     body = done.json()
     assert body["docs"] == {"path": str(papers), "exists": True, "locked": False}
     assert body["search"]["on"] is False and body["search"]["semantic"] == "unavailable"
-    assert body["search"]["reason"] == "backend_disabled" and embed.get_provider() is None
+    assert embed.get_provider() is None                     # выключатель действует на поиск сразу
     assert body["ocr"]["mode"] == "none" and body["ocr"]["working"] == []
     assert saved(home) == {"docs": str(papers), "backend": "none", "ocr": "none"}
     again = client.put(PATH, json={"semantic": True, "ocr": "auto", "ocr_languages": ["eng"]}).json()

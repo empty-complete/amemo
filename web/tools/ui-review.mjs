@@ -3117,14 +3117,14 @@ const scenes = {
     await page.locator(".samename").waitFor();
     await shot(page, "48-capture-same-name", { hint: await box(page.locator(".samename")) });
   },
-  // 50. «Найти дубликаты» в строке фильтров очереди: значок, затем итог обхода (пара Лебедева из образца)
+  // 50. «Найти дубликаты» в строке заголовка очереди: значок, затем итог обхода (пара Лебедева из образца)
   async "50-duplicate-scan"(page) {
     await open(page, "/ui/review");
     const button = page.getByRole("button", { name: t("dup.scan") });
     await button.waitFor();
     await button.hover();
     await page.waitForTimeout(300);
-    await shot(page, "50-duplicate-scan-button", { row: await box(page.locator(".rfilters")) });
+    await shot(page, "50-duplicate-scan-button", { row: await box(page.locator(".review__top")) });
     await button.click();
     const status = page.locator(".dupscan__text");
     await status.waitFor();
@@ -3209,6 +3209,11 @@ const scenes = {
     await page.route(
       (url) => url.pathname.endsWith("/api/v1/chat/conversations/linker"),
       (route) => route.fulfill(json({ thread: threads[0], turns: [turn] })),
+    );
+    // разговор с заданиями Каталиста у этого чата пуст: служба образца такого чата не знает
+    await page.route(
+      (url) => url.pathname.includes("/api/v1/catalyst/dialogue/threads/"),
+      (route) => route.fulfill(json({ items: [] })),
     );
     const panel = page.locator("#agent-chat-panel .agent-chat");
     await open(page, "/ui/");
