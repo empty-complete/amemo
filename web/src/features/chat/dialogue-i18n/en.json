@@ -202,7 +202,7 @@
     "remote_conflict": "The remote copy conflicts with yours.",
     "remote_owner_mismatch": "The remote repository belongs to someone else.",
     "remote_target_changed": "The remote target changed.",
-    "remote_unavailable": "The remote repository is not available. Sign in with gh auth login in a terminal.",
+    "remote_unavailable": "The GitHub repository could not be read, or it has no team settings. Check the address and the network.",
     "report_unavailable": "The report is not available.",
     "reserved_role": "This role name is reserved.",
     "revision_active": "A revision is already running.",
