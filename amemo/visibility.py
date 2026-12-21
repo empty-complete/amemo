@@ -70,10 +70,13 @@ def keep(ids) -> None:
         _kept.set(_kept.get() | frozenset(str(uuid.UUID(str(i))) for i in ids))
 
 
-def sql(alias: str, *, preserving=False) -> str:
+def sql(alias: str, *, preserving: bool = False) -> str:
     """Условие SQL «запись alias (строка atom) видна вызову»: кристалл из выдачи и не скрытая. Без ограничения —
     TRUE. UUID кристаллов вставляются литералом (только из uuid.UUID): без параметров, в запросах обоих стилей.
-    В тексте нет знака процента — psycopg не примет его за параметр."""
+    В тексте нет знака процента — psycopg не примет его за параметр.
+
+    preserving=True допустим только при восстановлении ссылки по исходному UUID.
+    Поиск по ключу, проверка имён и поиск дубликатов остаются в пределах выдачи."""
     allowed = current()
     if allowed == frozenset():
         return "FALSE"

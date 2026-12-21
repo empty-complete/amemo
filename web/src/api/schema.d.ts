@@ -4388,6 +4388,8 @@ export interface components {
              * @description The «Connect a chat» window is open until then; null — closed
              */
             window_until: string | null;
+            /** @description The cloud port on 127.0.0.1 that the tunnel must lead to (AMEMO_CLOUD_PORT); null — not listened */
+            cloud_port?: number | null;
         };
         CloudSignIn: {
             id: string;

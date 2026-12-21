@@ -317,7 +317,7 @@ def resolve(conn: psycopg.Connection, ref: str, crystal: uuid.UUID | None = None
     _, record_id, key = parse_ref(ref)
     from . import visibility
 
-    seen = visibility.sql("atom", preserving=preserving)             # облачный вызов: запись вне выдачи — как будто её нет
+    seen = visibility.sql("atom", preserving=preserving and record_id is not None)
     if record_id is not None:
         row = conn.execute(f"SELECT id FROM atom WHERE id = %s AND {seen}", (record_id,)).fetchone()
     else:
