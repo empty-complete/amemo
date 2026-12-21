@@ -1960,7 +1960,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Теги на текущих ревизиях атомов с числом записей: сначала частые; q — начало тега без учёта регистра; all=true — все теги по имени; q и limit с ним не передаются */
+        /** Теги на текущих ревизиях атомов с числом атомов: сначала частые; q — начало тега без учёта регистра */
         get: operations["getTags"];
         put?: never;
         post?: never;
@@ -11026,7 +11026,6 @@ export interface operations {
             query?: {
                 q?: string;
                 limit?: number;
-                all?: boolean;
             };
             header?: never;
             path?: never;
