@@ -45,7 +45,8 @@ paths:
     get:
       tags: [maintenance]
       operationId: getCatalystDecisions
-      summary: Pending resource confirmations visible to the current owner
+      summary: Pending model choices and interrupted requests visible to the current owner
+      description: An interrupted step with reason unconfirmed_dispatch may already have incurred a charge. A waiting job without a proposal can be stopped, never confirmed for resubmission.
       responses:
         "200":
           description: OK

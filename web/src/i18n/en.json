@@ -1818,6 +1818,8 @@
     "resource_confirm": "Approve once",
     "resource_wait": "Wait for reset",
     "resource_cancel": "Stop",
+    "resource_interrupted": "Step {{step}} lost its response from {{model}}. The provider may have charged for the request. Catalyst will not send it again.",
+    "resource_blocked": "Job {{id}} has no eligible connection. Check your settings before starting a new job.",
     "settings_link": "Catalyst settings"
   },
   "titleProposal": {

@@ -152,7 +152,9 @@ def inspect(conn, registry, owner, job):
         verify(conn, registry, row)
         steps = conn.execute("""
             SELECT s.step,s.attempt_id,s.attempt,s.role,s.status,s.result->'value',r.connection_id,r.client,r.requested_model,
-                   b.observed_model,r.effort,b.cost,b.tokens,b.calls,s.reason
+                   b.observed_model,r.effort,b.cost,b.tokens,b.calls,
+                   CASE WHEN s.status='interrupted' AND s.uncertain AND s.response IS NULL
+                        THEN 'unconfirmed_dispatch' ELSE s.reason END
             FROM catalyst_step s JOIN catalyst_usage r ON r.attempt_id=s.attempt_id AND r.billing_event='reserved'
             LEFT JOIN catalyst_usage b ON b.attempt_id=s.attempt_id AND b.billing_event='settled'
             WHERE s.job=%s ORDER BY s.step,s.attempt""", (job,)).fetchall()

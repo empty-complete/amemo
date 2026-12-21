@@ -26,8 +26,10 @@ async def endpoint(request):
             return {**policy, "choices": resources.choices(registry)}
         if job is None:
             if body is None:
+                # Interrupted submissions can have no model-switch proposal. They
+                # still need an owner decision, and may never be retried implicitly.
                 rows = conn.execute("SELECT id FROM catalyst_job WHERE owner=%s AND state='waiting_user' "
-                                    "AND proposal IS NOT NULL ORDER BY created_at LIMIT 32", (owner,)).fetchall()
+                                    "ORDER BY created_at, id", (owner,))
                 visible = []
                 for (id_,) in rows:
                     try:
@@ -36,8 +38,10 @@ async def endpoint(request):
                         if exc.status not in (403, 404):
                             raise
                         continue
-                    if item["state"] == "waiting_user" and item["proposal"]:
+                    if item["state"] == "waiting_user":
                         visible.append(item)
+                        if len(visible) == 32:
+                            break
                 return {"jobs": visible}
             return jobs.create(conn, registry, owner, body)
         if body is None:

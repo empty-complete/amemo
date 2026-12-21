@@ -377,6 +377,41 @@ test("«Каталист проверяет записи» выключено, �
   expect(screen.getByRole("button", { name: "Удалить урок" })).toBeInTheDocument();
 });
 
+test("после обрыва платного вызова можно остановить задачу без повторной отправки", async () => {
+  const user = userEvent.setup();
+  serve();
+  const job = {
+    id: "0193b000-0000-7000-8000-000000000022",
+    version: 3,
+    state: "waiting_user",
+    proposal: null,
+    steps: [
+      {
+        step: "analysis",
+        attempt_id: "0193b000-0000-7000-8000-000000000023",
+        reason: "unconfirmed_dispatch",
+        connection: { model: "fixture-model" },
+      },
+    ],
+  };
+  const actions: unknown[] = [];
+  server.use(
+    http.get("/api/v1/catalyst/jobs", () => HttpResponse.json({ jobs: actions.length ? [] : [job] })),
+    http.post(`/api/v1/catalyst/jobs/${job.id}/actions`, async ({ request }) => {
+      actions.push(await request.json());
+      return HttpResponse.json({ id: job.id, version: 4, state: "cancelled" });
+    }),
+  );
+  await renderWithApp(<KeeperSettings />);
+  const warning = await screen.findByText(/fixture-model.+Каталист не отправит запрос повторно/);
+  if (!warning.parentElement) throw new Error("Missing decision controls");
+  const controls = within(warning.parentElement);
+  expect(controls.getAllByRole("button")).toHaveLength(1);
+  await user.click(controls.getByRole("button", { name: "Остановить" }));
+  await waitFor(() => expect(warning).not.toBeInTheDocument());
+  expect(actions).toEqual([{ action: "cancel", expected_version: 3, action_key: expect.any(String) }]);
+});
+
 test("после сохранения запрет загружается заново с сервера", async () => {
   const user = userEvent.setup();
   serve();

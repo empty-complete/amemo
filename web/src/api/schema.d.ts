@@ -11,7 +11,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Pending resource confirmations visible to the current owner */
+        /**
+         * Pending model choices and interrupted requests visible to the current owner
+         * @description An interrupted step with reason unconfirmed_dispatch may already have incurred a charge. A waiting job without a proposal can be stopped, never confirmed for resubmission.
+         */
         get: operations["getCatalystDecisions"];
         put?: never;
         /** Queue a bounded job for the signed-in owner */

@@ -4,7 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 
 from amemo import crystals, db, visibility
-from amemo.catalyst import dispatch, jobs, recovery, scope
+from amemo.catalyst import dispatch, jobs, recovery, resources, scope
 
 URL = "/api/v1/catalyst/jobs"
 BODY = {"client_key": "client", "thread": "chat", "intent": "usage",
@@ -40,6 +40,38 @@ def test_owner_http_job_execution_and_replay(serve, pg):
     assert client.post(URL, json=BODY).json() == receipt
     with pytest.raises(jobs.Refused, match="not_found"):
         jobs.inspect(pg, state.catalyst_registry, "other", job)
+
+
+def test_unknown_dispatch_is_visible_and_can_be_stopped_without_resending(serve, pg):
+    client = serve()
+    client.get("/api/v1/session", headers={"Sec-Fetch-Site": "same-origin"})
+    state = client.app.state
+    registry, owner = state.catalyst_registry, state.catalyst_owner
+    paid = dispatch.Connection("account", "codex-api", "gpt-5.4", cost=2, tokens=800, calls=1)
+    registry.register_step("metered", dispatch.StepType("analyst", "Read.", frozenset(),
+                                                        lambda e: dispatch.Outcome({}), (paid,)))
+    registry.register_intent("metered", lambda s: [dispatch.Step("single", "metered")])
+    resources.configure(pg, owner, registry, {"tokens": 800, "cost": 2, "calls": 1})
+    job = client.post(URL, json={**BODY, "intent": "metered"}).json()["id"]
+    ticket = jobs.claim(pg, registry, owner, job, lambda: True)
+    pg.execute("UPDATE catalyst_step SET dispatched=true,uncertain=true,lease_until=now() WHERE attempt_id=%s",
+               (ticket["attempt"],))
+    recovery.expired(pg, registry, owner, lambda: True)
+
+    pending, = client.get(URL).json()["jobs"]
+    assert pending["id"] == job and pending["proposal"] is None
+    assert pending["steps"][0]["reason"] == "unconfirmed_dispatch"
+    url = f"{URL}/{job}/actions"
+    action = {"action_key": "stop", "expected_version": pending["version"]}
+    assert client.post(url, json={**action, "action": "confirm"}).status_code == 409
+    assert client.post(url, json={**action, "action": "resume"}).status_code == 409
+    receipt = client.post(url, json={**action, "action": "cancel"}).json()
+    assert receipt["state"] == "cancelled"
+    assert client.post(url, json={**action, "action": "cancel"}).json() == receipt
+    assert not client.get(URL).json()["jobs"]
+    assert jobs.claim(pg, registry, owner, job, lambda: True) is None
+    assert pg.execute("SELECT billing_event,cost FROM catalyst_usage WHERE attempt_id=%s",
+                      (ticket["attempt"],)).fetchall() == [("reserved", 2)]
 
 
 def test_old_attempt_cannot_complete_after_pause_resume(pg, dsn):
