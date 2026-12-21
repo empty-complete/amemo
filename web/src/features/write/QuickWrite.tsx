@@ -384,7 +384,6 @@ export function QuickWrite({
     enabled: fresh && source === "records",
   });
   const tagHits = useQuery({ ...q.tags(words), enabled: fresh && source === "tags" });
-  const needle = words.toLocaleLowerCase();
   const options: Option[] = !fresh
     ? []
     : source === "tags"
