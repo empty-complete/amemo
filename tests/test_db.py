@@ -51,7 +51,9 @@ def test_trigger_functions_are_renamed(pg):
                      "amemo_sync_note", "amemo_sync_guard", "amemo_sync_history", "amemo_sync_backfill",
                      "amemo_seed_crystal_kinds", "amemo_record_merge_undo", "amemo_distinct_pair_withdraw",
                      "amemo_catalyst_server_mode", "amemo_catalyst_remote_epoch", "amemo_catalyst_public",
-                     "amemo_catalyst_revoke_derived", "amemo_credit_sync"}
+                     "amemo_catalyst_revoke_derived", "amemo_credit_sync", "amemo_pin_revision",
+                     "amemo_record_ontology_change", "amemo_link_rel_definition", "amemo_init_ontology",
+                     "amemo_atom_kind_definition", "amemo_definition_key"}
 
 
 def test_migrate_needs_utf8_database():
