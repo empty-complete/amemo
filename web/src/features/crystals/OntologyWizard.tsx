@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { ontology, type Preview, type Proposal } from "../../api/queries/ontology";
+import { OntologyImpact } from "./OntologyImpact";
 
 type Choice = "core" | "research" | "project" | "library" | "import" | "rollback";
 
@@ -143,38 +144,7 @@ export function OntologyWizard({ id, close }: { id: string; close: () => void })
           {t("ontology.folder")} <input value={folder} onChange={(e) => setFolder(e.target.value)} />
         </label>
       </fieldset>
-      {preview && (
-        <section aria-live="polite">
-          <p>
-            {t("ontology.impact", { records: preview.records, links: preview.links, move: preview.move })}
-          </p>
-          <p>
-            <code>{preview.digest}</code>
-          </p>
-          {(["added", "removed", "changed"] as const).map(
-            (k) =>
-              preview.diff[k].length > 0 && (
-                <p key={k}>
-                  {t(`ontology.${k}`)} · {preview.diff[k].join(", ")}
-                </p>
-              ),
-          )}
-          {preview.conflicts.length > 0 && (
-            <p role="alert">
-              {t("ontology.conflicts")} · {preview.conflicts.join(", ")}
-            </p>
-          )}
-          {preview.transforms?.map((change) => (
-            <p key={change.record}>
-              <code>{change.record}</code> · {change.from} → {change.to}
-            </p>
-          ))}
-          <details>
-            <summary>{t("ontology.definitions")}</summary>
-            <pre>{JSON.stringify(preview.definitions, null, 2)}</pre>
-          </details>
-        </section>
-      )}
+      {preview && <OntologyImpact preview={preview} />}
       {(error || state.isError) && <p role="alert">{error || errorText(state.error, t("region.offline"))}</p>}
       <button
         type="button"

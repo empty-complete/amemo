@@ -4,8 +4,10 @@ import { type Ref, useEffect, useRef, useState, useSyncExternalStore } from "rea
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
+import type { Preview } from "../../api/queries/ontology";
 import type { components } from "../../api/schema";
 import { langOf } from "../../ui/lang";
+import { OntologyImpact } from "../crystals/OntologyImpact";
 import { Composer, type ComposerHandle } from "./Composer";
 import { ContextChips } from "./ContextChips";
 import {
@@ -93,7 +95,6 @@ export function DialogueComposer({
     },
   });
   const request = useRef<{ fp: string; id: string } | null>(null);
-  const [preview, setPreview] = useState<unknown>(null);
   const send = useMutation({
     mutationFn: async () => {
       const text = state.text.trim();
@@ -113,14 +114,12 @@ export function DialogueComposer({
         const request: Record<string, unknown> = ["core", "research", "project"].includes(raw)
           ? { builtin: raw }
           : JSON.parse(raw);
-        setPreview(
-          data(
-            await api.POST("/catalyst/dialogue/preview", {
-              body: { command: "ontology", crystal: crystal.id, request },
-            }),
-          ).preview,
+        const { preview } = data(
+          await api.POST("/catalyst/dialogue/preview", {
+            body: { command: "ontology", crystal: crystal.id, request },
+          }),
         );
-        return;
+        return { key, text, entries, impact: preview as Preview, label: crystal.label };
       }
       const context = contextPayload(text, entries);
       const command = /^\/([a-z][a-z0-9_]*)(?:\s|$)/.exec(text)?.[1];
@@ -161,12 +160,18 @@ export function DialogueComposer({
   useEffect(() => {
     if (lastKey.current === key) return;
     lastKey.current = key;
-    setPreview(null);
     setCaret(0);
     resetPick();
     resetSend();
   }, [key, resetPick, resetSend]);
   const scoped = state.scoped || entries.length > 0 || /^\/[a-z][a-z0-9_]*(?:\s|$)/.test(state.text);
+  const preview =
+    send.data &&
+    send.data.key === key &&
+    send.data.text === state.text.trim() &&
+    send.data.entries === entries
+      ? send.data
+      : null;
   const err = send.error ?? pick.error;
   if (contextOnly && !state.scoped && !entries.length && !state.text && !pending && !preview)
     return (
@@ -199,7 +204,15 @@ export function DialogueComposer({
         </div>
       )}
       {err && <p role="alert">{errorText(err, t("chat.offline"))}</p>}
-      {preview != null && <pre>{JSON.stringify(preview, null, 2)}</pre>}
+      {preview && (
+        <div>
+          <strong>
+            {t("ontology.title")} · {preview.label}
+          </strong>
+          <OntologyImpact preview={preview.impact} />
+          <p className="muted">{t("dialogue.ontology_preview")}</p>
+        </div>
+      )}
       <Composer
         ref={composerRef}
         value={state.text}

@@ -6,6 +6,7 @@
   "remove": "Remove",
   "refresh": "Refresh context",
   "more": "Show more",
+  "ontology_preview": "This preview leaves the crystal unchanged. To apply a schema, open the crystal in Settings and confirm the changes there.",
   "source": "Source",
   "insufficient": "Insufficient evidence. Some citations could not be verified.",
   "actions": "Finding actions",
