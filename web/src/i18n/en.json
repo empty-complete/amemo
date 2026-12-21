@@ -507,6 +507,7 @@
     },
     "open_page": "Source page",
     "open_file": "Open file",
+    "show_in_folder": "Show in folder",
     "quote_missing": "Could not find the quote on the page",
     "no_preview": "No preview for this file. Open it instead.",
     "which": "Source {{n}}",

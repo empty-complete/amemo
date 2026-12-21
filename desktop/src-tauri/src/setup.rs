@@ -562,7 +562,21 @@ pub fn setup_open_claude() -> Result<(), String> {
 /// Показать файл в Проводнике (выделенным); файла нет — его папку.
 #[tauri::command]
 pub fn setup_show_file(path: String) -> Result<(), String> {
-    let file = PathBuf::from(&path);
+    show_in_folder(Path::new(&path)).map_err(|e| format!("{path}: {e}"))
+}
+
+/// Путь для Проводника: он не понимает расширенную форму `\\?\` (служба даёт её длинным путям: `long_path` в amemo/portable.py).
+pub fn plain(path: &str) -> String {
+    if let Some(rest) = path.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{rest}")
+    } else {
+        path.strip_prefix(r"\\?\").unwrap_or(path).to_string()
+    }
+}
+
+/// Открыть Проводник с выделенным файлом; файла нет — его папку.
+pub fn show_in_folder(file: &Path) -> Result<(), String> {
+    let file = PathBuf::from(plain(&file.to_string_lossy()));
     let mut command = Command::new("explorer.exe");
     if file.is_file() {
         #[cfg(windows)]
@@ -575,7 +589,7 @@ pub fn setup_show_file(path: String) -> Result<(), String> {
     } else {
         command.arg(file.parent().unwrap_or(Path::new(".")));
     }
-    command.spawn().map(|_| ()).map_err(|e| format!("{path}: {e}"))
+    command.spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
@@ -607,6 +621,13 @@ mod tests {
         for reply in ["", "broken", "null", "[]", "{}", r#"{"synced":"false"}"#] {
             assert!(plugin_synced(reply.as_bytes()).is_err(), "{reply:?}");
         }
+    }
+
+    #[test]
+    fn explorer_gets_a_plain_path() {
+        assert_eq!(plain(r"\\?\C:\data\a.pdf"), r"C:\data\a.pdf");
+        assert_eq!(plain(r"\\?\UNC\server\share\a.pdf"), r"\\server\share\a.pdf");
+        assert_eq!(plain(r"C:\data\a.pdf"), r"C:\data\a.pdf");
     }
 
     #[test]
