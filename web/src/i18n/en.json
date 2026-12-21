@@ -2356,6 +2356,7 @@
       "not_from_here": "This computer cannot check the address itself. Cloud chats can still reach it.",
       "stopped": "The address helper stopped. Try again.",
       "port_off": "The cloud port is off in the amemo settings (AMEMO_CLOUD_PORT=off).",
+      "not_finished": "The sign-in to Tailscale was not finished. Press the button again.",
       "port_same": "The cloud port is the same as the amemo service port. Change it in the amemo settings.",
       "no_public": "Tailscale did not give a public address. Try again."
     },

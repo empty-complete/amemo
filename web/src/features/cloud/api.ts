@@ -70,6 +70,7 @@ export function detailKey(detail: string | null): string {
     detail.includes("state directory")
   )
     return "stopped";
+  if (detail.includes("was not finished")) return "not_finished";
   if (detail.includes("AMEMO_CLOUD_PORT=off")) return "port_off";
   if (detail.includes("must differ from the service port") || detail.includes("is the amemo service itself"))
     return "port_same";

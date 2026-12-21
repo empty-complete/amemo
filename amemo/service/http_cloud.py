@@ -448,7 +448,7 @@ async def start(request: Request) -> JSONResponse:
         await anyio.to_thread.run_sync(lambda: helper.start(settings.cloud_port, settings.port))
     except gate.GateError as e:
         return await _refuse(request, str(e))
-    app.state.gate_wanted = True
+    app.state.gate_wanted, app.state.gate_started = True, anyio.current_time()
     app.state.gate_since, app.state.gate_checked_done, app.state.gate_note = None, False, None
     app.state.gate_attempts, app.state.gate_retry_at, app.state.gate_problem = 0, 0.0, None
     app.state.gate_ever_ready = False
@@ -514,6 +514,8 @@ CHECK_EVERY = 10.0      # с между проверками адреса сна
 NOT_FROM_HERE = "the address could not be checked from this computer: cloud chats can still reach it"
 WATCH_EVERY = 2.0       # с между шагами наблюдения за помощником
 PORT_RETRY = 30.0       # с между попытками снова занять облачный порт, пока его держит другая программа
+PENDING_LIMIT = 1800.0  # с: вход и разрешение в Tailscale после нажатия; не закончены за это время — откат (ревью R15)
+NOT_FINISHED = "the sign-in to Tailscale was not finished"
 BACKOFF = (5.0, 15.0, 60.0, 300.0)   # с до новой попытки запустить помощник после сбоя, который может пройти сам
 
 
@@ -600,6 +602,12 @@ async def sync(app) -> None:
                 await _rollback(app, failure.detail or gate.STOPPED)
             return
         cloud = app.state.cloud
+        if (cloud.enabled and app.state.gate_wanted and not app.state.gate_ever_ready
+                and helper.status.state in ("starting", "needs_sign_in", "needs_approval")
+                and anyio.current_time() - app.state.gate_started > PENDING_LIMIT):
+            # человек не закончил вход или разрешение (закрыл страницу, нет сети): не ждать вечно с иконкой
+            await _rollback(app, NOT_FINISHED)
+            return
         if cloud.enabled and app.state.gate_wanted and helper.status.state == "idle" and not helper.running:
             if anyio.current_time() >= app.state.gate_retry_at:
                 await _launch(app, helper)
@@ -667,6 +675,9 @@ async def resume(app) -> None:
         reason = gate.NOT_SHIPPED
     elif settings.cloud_port is None:
         reason = "the cloud port is off (AMEMO_CLOUD_PORT=off)"
+    elif cloud.public_url is None:
+        # помощник так и не дал адреса (вход не закончен): после перезапуска не просить войти снова (ревью R15)
+        reason = NOT_FINISHED
     elif not _port_ours(app):
         # порт держит другая программа: помощник не запускается; доступ остаётся включённым, состояние говорит,
         # что порт занят, а sync() пробует занять его снова — освободился, адрес возвращается сам

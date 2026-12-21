@@ -385,6 +385,31 @@ def test_a_file_error_at_restart_never_stops_the_service_and_access_comes_back(s
     svc.post(f"{API}/stop")
 
 
+def test_an_unfinished_sign_in_ends_after_a_time_limit(svc, tmp_path, monkeypatch):
+    monkeypatch.setattr(http_cloud, "PENDING_LIMIT", 0.5)
+    fake = _helper(svc, tmp_path, [{"state": "starting"}, {"state": "needs_sign_in", "url": SIGN_IN}])
+    svc.human()
+    svc.post(f"{API}/start")
+    _until(svc, lambda b: b["state"] == "needs_sign_in")
+    body = _until(svc, lambda b: not b["enabled"])
+    assert body["state"] == "off" and body["detail"] == http_cloud.NOT_FINISHED, body
+    _wait(fake.stopped)
+
+
+def test_restart_does_not_relaunch_a_helper_that_never_gave_an_address(svc, tmp_path):
+    fake = _helper(svc, tmp_path, [{"state": "starting"}, {"state": "needs_sign_in", "url": SIGN_IN}])
+    svc.human()
+    svc.post(f"{API}/start")
+    _until(svc, lambda b: b["state"] == "needs_sign_in")
+    _restart(svc)
+    _wait(fake.stopped)
+    svc.portal.call(http_cloud.resume, svc.app)
+    body = svc.get(API).json()
+    assert body["enabled"] is False and body["detail"] == http_cloud.NOT_FINISHED, body
+    time.sleep(0.3)
+    assert len(fake.runs()) == 1
+
+
 def test_restart_switches_off_access_left_on_without_an_address(svc, tmp_path):
     svc.app.state.gate = Gate(state_dir=tmp_path / "state" / "gate")
     with svc.app.state.pool.connection() as conn:

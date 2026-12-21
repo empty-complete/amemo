@@ -139,6 +139,7 @@ test("причины службы переводятся по ключу; нез
   expect(detailKey("the public address is not available: Funnel not available; x")).toBe("no_public");
   expect(detailKey("cannot ask the tailnet about public addresses: eof")).toBe("no_public");
   expect(detailKey("the address got no certificate: timeout")).toBe("no_public");
+  expect(detailKey("the sign-in to Tailscale was not finished")).toBe("not_finished");
   expect(detailKey("something new")).toBe("unknown");
 });
 
