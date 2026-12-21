@@ -1357,7 +1357,7 @@
       "revision_stale": "The record changed while you were editing it: open it again and repeat the edit",
       "base_revision_required": "On a team server an edit names the revision it starts from: open the record again and repeat the edit",
       "kind_not_allowed": "The kind is not allowed in this crystal: its administrator chooses the kinds",
-      "personal_kind": "A model does not write a record of a personal kind into a team crystal: it stays in the personal crystal",
+      "personal_kind": "A model does not write a record of a personal kind into a cloud crystal: it stays in the personal crystal",
       "record_error": "The batch is not written",
       "source_unresolved": "Source not found",
       "version_missing": "The file has no such version",
@@ -1961,8 +1961,8 @@
     "entry": "Move from another app"
   },
   "join": {
-    "title": "Join a team crystal",
-    "why": "You were invited to a team crystal. Enter the name others will see; this browser gets its own sign-in.",
+    "title": "Join a cloud crystal",
+    "why": "You were invited to a cloud crystal. Enter the name others will see; this browser gets its own sign-in.",
     "name": "Your name",
     "enter": "Join",
     "invalid": "The invitation is not valid: it may be mistyped, expired or already used. Ask for a new one.",
@@ -2141,7 +2141,7 @@
       "forbidden": "Your role does not allow this.",
       "crystal_taken": "The server names a crystal of this device as its own. The connection is refused and nothing was sent. Tell the administrator of the server."
     },
-    "mark": "Team crystal at {{url}}",
+    "mark": "Cloud crystal at {{url}}",
     "roles": {
       "reader": "reader",
       "member": "member",
@@ -2217,7 +2217,7 @@
     },
     "publish": {
       "menu": "Publish to a crystal…",
-      "link_offer": "A team record cannot refer to the personal record “{{label}}”.",
+      "link_offer": "A record of a cloud crystal cannot refer to the personal record “{{label}}”.",
       "link_do": "Publish it to the crystal…"
     },
     "section": {
@@ -2366,7 +2366,7 @@
     "unverified": "name not verified",
     "unknown_host": "unknown address",
     "crystals_prompt": "Crystals the chat can see",
-    "team_crystal": "Team crystal: it holds other people's records.",
+    "team_crystal": "Cloud crystal: it may hold other people's records.",
     "off_tunnel": "Off. If your tunnel still leads to this computer, stop it: amemo holds the port while it runs, but after it exits another program can take the port.",
     "connect": "Connect a chat",
     "window_hint": "Press it, then start the sign-in in the chat. Without it the chat cannot connect.",

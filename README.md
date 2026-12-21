@@ -976,9 +976,9 @@ ranking. They never change a status or skip a check.
 
 ## Working as a team
 
-A team crystal lives on a [team server](docs/team-server.md): members connect it to their own amemo and keep a
+A cloud crystal lives on a [server](docs/team-server.md): members connect it to their own amemo and keep a
 synchronised copy. Commit `.amemo.toml` (`amemo project bind CRYSTAL`) to a repository, and agents working there write
-decisions, deviations, open questions and notes to the team crystal and keep facts about the person in the personal
+decisions, deviations, open questions and notes to the cloud crystal and keep facts about the person in the personal
 one. A deviation from the project is written in one form (what it was, what did not work, what was decided) and,
 once a person accepts it, supersedes the record it departs from. `amemo news`, `/amemo:news` and a short summary at
 the start of a session show what others decided since you last read.

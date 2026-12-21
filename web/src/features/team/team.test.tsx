@@ -106,7 +106,7 @@ test.each(CASES)("state %s: its own icon, words and next step", async (state, ov
     expect(within(row).queryByRole("img", { name: S.in_sync })).not.toBeInTheDocument();
   if (next) expect(row).toHaveTextContent(next);
   expect(
-    within(row).getByRole("img", { name: /Командный кристалл на https:\/\/team\.example\.org/ }),
+    within(row).getByRole("img", { name: /Облачный кристалл на https:\/\/team\.example\.org/ }),
   ).toBeInTheDocument();
   expect(row).toHaveTextContent("участник");
 });
@@ -162,7 +162,7 @@ test("connect: a pasted link fills both fields, the server names the crystal and
   const user = userEvent.setup();
   await renderWithApp(<CrystalsSection />);
   await user.click(await screen.findByRole("button", { name: "Подключить кристалл" }));
-  const dialog = await screen.findByRole("dialog", { name: "Подключить командный кристалл" });
+  const dialog = await screen.findByRole("dialog", { name: "Подключить облачный кристалл" });
   const address = within(dialog).getByLabelText("Адрес сервера");
   await user.click(address);
   await user.paste("https://team.example.org/join#m3f9a1c0e5b7d2a4c");
@@ -346,7 +346,7 @@ test("publish: the chain, by hand with what is still missing, then a confirmatio
     { ref: "atm:p3", label: "Площадка", kind: "object", person: false, refers: [] },
   ];
   await renderWithApp(<PublishDialog refs={[A3]} label="Погрешность" onClose={() => {}} />);
-  const dialog = await screen.findByRole("dialog", { name: "Опубликовать в командный кристалл" });
+  const dialog = await screen.findByRole("dialog", { name: "Опубликовать в облачный кристалл" });
   expect(await within(dialog).findByText(/ссылается на 1 личную запись/)).toBeInTheDocument();
   expect(within(dialog).getByRole("radio", { name: "Только эту запись" })).toBeDisabled();
   expect(within(dialog).getByText(ru.team.publish.only_off)).toBeInTheDocument();
