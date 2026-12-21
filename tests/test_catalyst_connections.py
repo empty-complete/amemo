@@ -163,6 +163,30 @@ def test_independent_review_on_needs_a_second_model(compare, pg, monkeypatch):
     assert reason == "independence_unverified"
 
 
+def test_the_reviewer_takes_a_second_model_when_one_is_connected(compare, pg, monkeypatch):
+    """Claude Code checks the question and an OpenAI key is connected: with independent review on, the reviewer
+    runs on the OpenAI model instead of repeating Claude Code and failing as not independent."""
+    client, body, calls = compare
+    signin(monkeypatch)
+    accounts.add(pg, "openai", "Work key", "fake-openai-key")
+    client.put("/api/v1/catalyst/settings", json={"cost": 1000, "tokens": 100000, "calls": 10}).raise_for_status()
+    pg.execute("UPDATE maintenance_state SET independent_review=true WHERE id=1")
+    answer = client.app.state.catalyst_registry.complete
+
+    def observed(choice, keys, instruction, inputs, parents, attempt):
+        text, evidence, tokens = answer(choice, keys, instruction, inputs, parents, attempt)
+        return text, ModelEvidence(choice.client, choice.model, choice.model, "observed", evidence.evidence_sha256,
+                                   str(attempt), (choice.model,)), tokens
+
+    client.app.state.catalyst_registry.complete = observed
+    client.post(URL, json=body).raise_for_status()
+    run(client, rounds=3)
+    assert [c for c, _, _ in calls] == ["claude-code", "codex-api"]
+    reviewer, reason = pg.execute("SELECT status, reason FROM catalyst_step WHERE step='reviewer'").fetchone()
+    assert (reviewer, reason) == ("completed", None)
+    assert pg.execute("SELECT state FROM catalyst_job").fetchone()[0] in ("completed", "partial")
+
+
 def test_subscription_runs_are_limited_by_count(compare, pg, monkeypatch):
     client, body, calls = compare
     signin(monkeypatch)

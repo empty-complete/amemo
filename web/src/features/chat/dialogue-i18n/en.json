@@ -105,7 +105,7 @@
     "immutable_preset": "A built-in preset cannot be changed. Make a copy.",
     "incompatible_reports": "These reports cannot be compared.",
     "incomplete_response": "The model did not finish its answer.",
-    "independence_unverified": "Independent review is on, but only one model is connected. Connect a second model or turn independent review off.",
+    "independence_unverified": "Independent review is on, but the reviewer ran on the same model as the step it checks, or on a model that cannot be confirmed (Codex). Pick another model for the reviewer in Settings → Catalyst → Job limits, or turn independent review off.",
     "input_limit": "The context is larger than the limit.",
     "insufficient_evidence": "Not enough evidence for this finding.",
     "invalid_action": "This action is not possible now.",

@@ -266,9 +266,18 @@ def _untried(conn, job, step, options):
     return [c for c in options if (c.id, c.client, c.model, c.effort) not in refused]
 
 
-def _pick(conn, row, name, definition, policy):
+def _independent_first(options, prior):
+    """A step that checks others (the reviewer) prefers a model of another family, then one whose model can be
+    confirmed (Codex never names its model), and only then the model it checks."""
+    families = {attest.family(p.get("model") or p.get("requested") or "") for p in prior if p}
+    if not families:
+        return options
+    return sorted(options, key=lambda c: 2 if attest.family(c.model) in families else 1 if c.client == "codex" else 0)
+
+
+def _pick(conn, row, name, definition, policy, prior=()):
     # A refused sign-in turn falls through to the next connection instead of being tried again.
-    options = _untried(conn, row["id"], name, resources.ordered(definition, policy))
+    options = _independent_first(_untried(conn, row["id"], name, resources.ordered(definition, policy)), prior)
     if not options:
         return None, "waiting_user", None
     proposal = row["proposal"]
@@ -355,7 +364,8 @@ def claim(conn, registry, owner, job, live):
                 if state != "ready":
                     candidate = None
             else:
-                candidate, state, proposal = _pick(conn, row, name, definition, policy)
+                candidate, state, proposal = _pick(conn, row, name, definition, policy,
+                                                   [complete[k]["evidence"] for k in spec["independent_of"]])
                 reservation = candidate
             if not candidate:
                 if not running and state != "busy":
