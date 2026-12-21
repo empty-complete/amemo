@@ -1474,7 +1474,8 @@
       "agent_timeout": "The agent did not answer within 60 seconds. Try again.",
       "agent_bad_output": "The agent returned an unexpected result. Update the agent program, then try again.",
       "agent_failed": "The agent stopped with an error. Try again, or open the service log.",
-      "effort_unsupported": "This model does not accept this effort. Choose another level."
+      "effort_unsupported": "This model does not accept this effort. Choose another level.",
+      "bundle_ontology_mismatch": "The bundle was made for another crystal schema. Apply the same ontology first or import into a new crystal."
     }
   },
   "roles": {
