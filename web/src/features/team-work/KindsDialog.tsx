@@ -45,7 +45,7 @@ export function KindsDialog({
   const rows = useMemo(() => {
     const by = new Intl.Collator(lang);
     // record kinds only: the object family (person, place, document…) is not chosen here (plan 2026-12-15, (d));
-    // its kinds stay as they are in the list the server keeps
+    // the server always allows it, whatever the list says
     return (vocab.data ?? [])
       .filter((v) => v.family !== "object")
       .map((v) => ({
@@ -107,7 +107,12 @@ export function KindsDialog({
               {crystal.name}
             </p>
             {!editable && <p>{t("teamwork.kinds.admin_only")}</p>}
-            {kinds.data && !kinds.data.restricted && <p>{t("teamwork.kinds.all_allowed")}</p>}
+            {kinds.data &&
+              (kinds.data.restricted ? (
+                <p>{t("teamwork.kinds.objects_always")}</p>
+              ) : (
+                <p>{t("teamwork.kinds.all_allowed")}</p>
+              ))}
             {failure && (
               <p className="tw-form__error" role="alert">
                 {failure}

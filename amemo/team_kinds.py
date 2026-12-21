@@ -2,11 +2,12 @@
 
 Разрешённые виды. Строка crystal_kinds задаёт список кристалла; строки нет — у командного кристалла (любой кристалл
 сервера команды и подключённая копия в своём amemo) действует умолчание DEFAULT_ALLOWED, у личного ограничений нет.
+Виды семьи object (человек, место, документ, проект…) список не ограничивает: они разрешены всегда.
 Список проверяется у новых записей и у правки, которая меняет вид: правка старой записи того же вида проходит, иначе
 сужение списка запрещало бы чинить записи. Замечание kind_not_allowed (violation): пакет отклоняется проверкой.
 
 Личные виды. personal — виды, которые модель не пишет в командный кристалл (по умолчанию person — запись о
-человеке): ни новую запись, ни правку. Человек вправе, если вид разрешён. Замечание personal_kind. Умолчание
+человеке): ни новую запись, ни правку. Человек вправе. Замечание personal_kind. Умолчание
 DEFAULT_PERSONAL из списка не убирается.
 
 Проверка одна и та же на сервере (push, POST /submit, MCP) и на устройстве (api.submit в копию без сети), поэтому
@@ -221,6 +222,17 @@ def adopt_version(conn: psycopg.Connection, crystal: uuid.UUID, kinds) -> str | 
     return kinds["changed_at"] if same else None
 
 
+def _object(conn: psycopg.Connection, kind: str, cache: dict) -> bool:
+    """Вид семьи object (человек, место, документ, проект…) списком не ограничен: такие записи — узлы, к которым
+    относятся записи работы, и в облачном кристалле они разрешены всегда."""
+    key = ("family", kind)
+    if key not in cache:
+        row = conn.execute("SELECT data->>'family' FROM concept WHERE scheme = 'kind' AND code = %s",
+                           (kind,)).fetchone()
+        cache[key] = row is not None and row[0] == "object"
+    return cache[key]
+
+
 def refusals(conn: psycopg.Connection, kinds: list[tuple[str, str, uuid.UUID | None]], *, crystal: uuid.UUID | None,
              agent: str) -> list[tuple[str, str, str, dict]]:
     """Замечания (код, где, текст, подробности) для записей пачки kinds = [(метка, вид, id правимой записи)]."""
@@ -239,7 +251,8 @@ def refusals(conn: psycopg.Connection, kinds: list[tuple[str, str, uuid.UUID | N
         rules = cache[home]
         if rules is None or not kind:
             continue
-        if (record_id is None or kind != old_kind) and rules.allowed is not None and kind not in rules.allowed:
+        if ((record_id is None or kind != old_kind) and rules.allowed is not None and kind not in rules.allowed
+                and not _object(conn, kind, cache)):
             out.append(("kind_not_allowed", label,
                         f"The kind {kind} is not allowed in this crystal; allowed: {', '.join(rules.allowed)}. Its "
                         "administrator chooses the kinds", {"kind": kind, "allowed": list(rules.allowed)}))

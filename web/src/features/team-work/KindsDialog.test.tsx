@@ -57,6 +57,8 @@ test("в списке — виды записей без семьи объект
   expect(within(list).getByRole("switch", { name: /Решение: Разрешён/ })).toBeInTheDocument();
   for (const object of [/^Человек:/i, /^Место:/i, /^Документ:/i])
     expect(within(list).queryByRole("switch", { name: object })).toBeNull();
+  // the server always allows them, and the dialog says so in one line
+  expect(screen.getByText("Люди, места и документы разрешены всегда.")).toBeInTheDocument();
 });
 
 test("участник: список без переключателей и фраза, кто меняет", async () => {
@@ -76,7 +78,9 @@ function Allowed() {
 test("поле записи: только разрешённые виды кристалла; без списка — все", async () => {
   teamWorkMock.state.kinds.set(MAIN_CRYSTAL, { allowed: ["decision", "note"] });
   const { unmount } = await renderWithApp(<Allowed />, "/");
-  expect(await screen.findByText("decision,note")).toBeInTheDocument();
+  // object kinds are always allowed: the field offers a person and a document as well
+  expect(await screen.findByText(/^decision,note,.*person/)).toBeInTheDocument();
+  expect(screen.getByText(/document/)).toBeInTheDocument();
   // поле записи не просит считать записи по видам
   expect(teamWorkMock.state.kindGets.length).toBeGreaterThan(0);
   expect(teamWorkMock.state.kindGets).not.toContain(true);

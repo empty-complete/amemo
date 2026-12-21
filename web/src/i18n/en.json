@@ -2535,6 +2535,7 @@
       "count_other": "{{count}} records",
       "admin_only": "An administrator changes the kinds.",
       "all_allowed": "The crystal accepts records of every kind.",
+      "objects_always": "People, places and documents are always allowed.",
       "on": "Allowed",
       "off": "Off",
       "confirm_title": "Turn off the kind «{{kind}}»?",

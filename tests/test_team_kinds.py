@@ -97,6 +97,11 @@ def node(label="Узел крепления фасада") -> dict:
     return {"ref": "@n", "kind": "document", "label": text(label), "summary_plain": text("Узел проекта.")}
 
 
+def fact(label="Анкер М10 держит 3 кН") -> dict:
+    """Вид не из умолчания и не семьи object: его ограничивает список."""
+    return {"ref": "@f", "kind": "fact", "label": text(label), "summary_plain": text("Факт."), "basis": "author"}
+
+
 def server_batch(*payloads) -> dict:
     return {"proposals": [{"target": "atom", "payload": p} for p in payloads]}
 
@@ -114,11 +119,26 @@ def test_a_kind_outside_the_list_is_refused_on_the_server(server_, world, kb):
     from test_team_service import auth
     default_kinds(kb)
     client = server_()
-    response = client.post(f"{V1}/submit", json=server_batch(node()), headers=auth(world, "member"))
+    response = client.post(f"{V1}/submit", json=server_batch(fact()), headers=auth(world, "member"))
     assert response.status_code == 422 and "kind_not_allowed" in codes(response), response.json()
     note = {"ref": "@o", "kind": "note", "label": text("Созвон перенесли"), "summary_plain": text("Перенос."),
             "body": text("Созвон по фасаду — в четверг."), "basis": "author"}
     assert client.post(f"{V1}/submit", json=server_batch(note), headers=auth(world, "member")).status_code == 200
+
+
+def test_object_kinds_are_always_allowed_in_a_cloud_crystal(server_, world, kb):
+    """Список видов не касается семьи object: человек, место и документ пишутся и при умолчании списка, а модель
+    всё так же не пишет запись о человеке (личный вид)."""
+    from test_team_service import auth
+    default_kinds(kb)
+    client = server_()
+    place = {"ref": "@l", "kind": "place", "label": text("Площадка у метеостанции"), "summary_plain": text("Место.")}
+    for payload in (node(), person_record(), place):
+        response = client.post(f"{V1}/submit", json=server_batch(payload), headers=auth(world, "member"))
+        assert response.status_code == 200, response.json()
+    by_model = client.post(f"{V1}/submit", json=server_batch(person_record("Борис работает по вторникам")),
+                           headers=auth(world, "member", **{"X-Amemo-Agent": "model:helper"}))
+    assert by_model.status_code == 422 and codes(by_model) == ["personal_kind"], by_model.json()
 
 
 def test_a_model_cannot_write_a_person_record_into_a_team_crystal_on_the_server(server_, world, kb):
@@ -159,7 +179,7 @@ def test_the_device_gets_the_list_with_sync_and_refuses_offline(two):
         list(team_kinds.DEFAULT_ALLOWED)
     a.transport.cut = True
     with pytest.raises(api.CheckRejected) as e:
-        a.write(node())
+        a.write(fact())
     assert "kind_not_allowed" in [i["code"] for i in e.value.issues]
 
 
@@ -451,7 +471,7 @@ def test_a_queued_record_of_a_kind_not_allowed_is_rejected_and_stays_with_its_au
     from amemo import crystals
     a, server = two["a"], two["server"]
     crystal = server.execute("SELECT amemo_main_crystal()").fetchone()[0]
-    queued = ref(a.write(node("Записано до обновления сервера")))
+    queued = ref(a.write(fact("Записано до обновления сервера")))
     server.execute("UPDATE crystal_kinds SET allowed = %s, upgraded_at = now() + interval '1 hour' "
                    "WHERE crystal = %s", (list(team_kinds.DEFAULT_ALLOWED), crystal))
     a.exchange()
@@ -460,7 +480,7 @@ def test_a_queued_record_of_a_kind_not_allowed_is_rejected_and_stays_with_its_au
     state, reason = a.conn.execute("SELECT state, reason FROM sync_outbox WHERE %s = ANY(records)",
                                    (record_id,)).fetchone()
     assert state == "rejected" and "kind_not_allowed" in str(reason)
-    edited = {k: v for k, v in node("Исправлено у автора").items() if k != "ref"}
+    edited = {k: v for k, v in fact("Исправлено у автора").items() if k != "ref"}
     a.write(records=[(record_id, 1, edited)])                                           # правится у автора
     with sync.local_writes(a.conn):                                                     # и выносится в личный
         crystals.move(a.conn, a.personal, [queued], agent=a.agent)
@@ -603,7 +623,7 @@ def test_a_unit_that_depends_on_a_rejected_one_is_not_sent_and_says_why(two):
     server.execute("UPDATE crystal_kinds SET allowed = %s WHERE crystal = %s", (list(team_kinds.DEFAULT_ALLOWED),
                                                                                 crystal))
     a.transport.cut = True
-    target = ref(a.write(node("Узел, который сервер не примет")))
+    target = ref(a.write(fact("Факт, который сервер не примет")))
     made = a.write(deviation(target), links=supersedes(target))
     a.transport.cut = False
     a.transport.rewrite = _without_kinds              # список видов устройства не меняется — отказывает сервер
