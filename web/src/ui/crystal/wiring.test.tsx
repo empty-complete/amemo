@@ -32,6 +32,16 @@ afterEach(async () => {
   await i18n.changeLanguage("ru");
 });
 
+/** Кристалл, который появляется через `after` мс. */
+function Later({ after, size }: { after: number; size: number }) {
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setShown(true), after);
+    return () => clearTimeout(timer);
+  }, [after]);
+  return shown ? <CatalystCrystal size={size} /> : null;
+}
+
 const crystal = () => document.querySelector<HTMLElement>(".cr");
 
 /** Подключённый хранитель хозяина с заданной стадией работы. */
@@ -254,14 +264,6 @@ describe("один опрос заданий", () => {
       }),
     );
     // как в приложении: строка состояния сразу, шапка панели и большой кристалл позже
-    function Later({ after, size }: { after: number; size: number }) {
-      const [shown, setShown] = useState(false);
-      useEffect(() => {
-        const timer = setTimeout(() => setShown(true), after);
-        return () => clearTimeout(timer);
-      }, [after]);
-      return shown ? <CatalystCrystal size={size} /> : null;
-    }
     await renderWithApp(
       <>
         <CatalystCrystal size={16} />
