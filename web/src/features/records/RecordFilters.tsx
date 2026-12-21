@@ -34,17 +34,19 @@ export function TagFilter({ value, onChange }: { value: string[]; onChange: (v: 
   const typed = text.trim().replace(/^#/, "");
   const query = useDebounced(typed);
   const pool = useTagPool(query, focused);
+  const choose = (tag: string) => {
+    if (tag && !value.includes(tag)) onChange([...value, tag]);
+    setText("");
+  };
   const add = (raw: string) => {
     const tag = raw.trim().replace(/^#/, "");
-    const v = knownSpelling(pool, tag) ?? tag;
-    if (v && !value.includes(v)) onChange([...value, v]);
-    setText("");
+    choose(knownSpelling(pool, tag) ?? tag);
   };
   const options = pool
     .filter((x) => !value.includes(x.tag))
     .map((x) => ({ id: x.tag, label: `#${x.tag}`, meta: String(x.count) }));
   // only a pool that answers what is typed now: Enter never picks a tag of an older query
-  const sug = useSuggest(focused && query === typed ? options : [], (o) => add(o.id));
+  const sug = useSuggest(focused && query === typed ? options : [], (o) => choose(o.id));
   const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
     if (sug.onKey(e)) return;
     if (e.key === "Enter") {

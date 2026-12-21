@@ -17,6 +17,8 @@ export function useTagPool(query: string, enabled: boolean) {
   );
 }
 
-/** The spelling a tag already has in the pool (case aside), so picking a tag never splits it in two. */
+/** The spelling a typed tag already has in the pool: the same tag if it is there, else the first (most frequent) one
+ * that differs only in case, so typing a tag never splits it in two. A tag picked from the list is taken as it is. */
 export const knownSpelling = (pool: readonly { tag: string }[], tag: string) =>
+  pool.find((x) => x.tag === tag)?.tag ??
   pool.find((x) => x.tag.toLocaleLowerCase() === tag.toLocaleLowerCase())?.tag;

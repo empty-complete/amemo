@@ -345,17 +345,19 @@ function TagsField({
   const query = useDebounced(text.trim().replace(/^#/, "").toLowerCase());
   // подсказки — теги, которые уже стоят на записях, с частотой; новый тег — просто Enter
   const known = useQuery({ ...q.tags(query), enabled: query.length > 0 });
+  const choose = (tag: string) => {
+    if (tag && !value.includes(tag)) onChange([...value, tag]);
+    setText("");
+  };
+  // a typed tag already in the pool keeps its spelling: typing «работа» never makes a second tag beside #Работа
   const add = (raw: string) => {
     const typed = raw.trim().replace(/^#/, "");
-    // a tag already in the pool keeps its spelling: picking #Работа never makes a second tag «работа»
-    const v = knownSpelling(known.data ?? [], typed) ?? typed.toLowerCase();
-    if (v && !value.includes(v)) onChange([...value, v]);
-    setText("");
+    choose(knownSpelling(known.data ?? [], typed) ?? typed.toLowerCase());
   };
   const options = (known.data ?? [])
     .filter((x) => !value.includes(x.tag) && x.tag.toLocaleLowerCase() !== query)
     .map((x) => ({ id: x.tag, label: `#${x.tag}`, meta: String(x.count) }));
-  const sug = useSuggest(query ? options : [], (o) => add(o.id));
+  const sug = useSuggest(query ? options : [], (o) => choose(o.id));
   const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
     if (sug.onKey(e)) return;
     if (e.key === "Enter" || e.key === ",") {

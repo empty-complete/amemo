@@ -74,6 +74,22 @@ test("a tag keeps its spelling in the filter: typed in lower case, #Зима sti
   expect(screen.getByText("#Зима")).toBeVisible();
 });
 
+test("case twins: picking #work from the list filters by #work, not by the more frequent #Work", async () => {
+  const user = userEvent.setup();
+  const [a, b, c] = db.records;
+  if (!a || !b || !c) throw new Error("нет образцов");
+  a.tags = ["Work"];
+  b.tags = ["Work"];
+  c.tags = ["work"];
+  await renderWithApp(<FilterHarness />);
+  await screen.findByText(new RegExp(`^${db.records.length} запис`));
+  await user.type(screen.getByRole("combobox", { name: "Теги" }), "wo");
+  await user.click(await screen.findByRole("option", { name: /^#work/ }));
+  expect(await screen.findByText("1 запись")).toBeInTheDocument();
+  expect(screen.getByText(c.label)).toBeInTheDocument();
+  expect(screen.getByText("#work")).toBeVisible();
+});
+
 function FilterHarness() {
   const [f, setF] = useState<RecordFilter>({});
   return <RecordList folder={null} title="Все записи" filter={f} onFilter={setF} />;
