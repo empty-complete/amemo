@@ -8,6 +8,7 @@ import type { components } from "../../api/schema";
 import { Icon } from "../../ui/icons";
 import { PillSelect } from "../../ui/PillSelect";
 import { RegionState } from "../../ui/RegionState";
+import { TagFilter } from "../records/RecordFilters";
 import { kindLabel } from "../records/RecordList";
 import "../records/records.css";
 import { CrystalSelect } from "../crystals/CrystalSelect";
@@ -97,7 +98,6 @@ export function HomeMap({
   const filter: Filter = useMemo(() => ({ families: fams, pendingOnly: pending }), [fams, pending]);
   const kinds = useQuery(q.vocab("kind"));
   const tree = useQuery(q.folders());
-  const tags = useQuery(q.tags(""));
   // без фильтров в адресе — последний выбор на этом устройстве
   const scoped = hasScope(scope);
   // biome-ignore lint/correctness/useExhaustiveDependencies: один раз при открытии главной
@@ -390,18 +390,7 @@ export function HomeMap({
           {!center && (
             // biome-ignore lint/a11y/useSemanticElements: строка фильтров карты, не поля формы
             <div className="home__scope" role="group" aria-label={t("home.scope")}>
-              <PillSelect
-                label={t("filters.tag")}
-                value={scope.tag?.[0] ?? ""}
-                onChange={(v) => setScope({ ...scope, tag: v ? [v] : [] })}
-              >
-                <option value="">{t("home.tag_any")}</option>
-                {[...new Set([...(tags.data?.map((x) => x.tag) ?? []), ...(scope.tag ?? [])])].map((tag) => (
-                  <option key={tag} value={tag}>
-                    #{tag}
-                  </option>
-                ))}
-              </PillSelect>
+              <TagFilter value={scope.tag ?? []} onChange={(tag) => setScope({ ...scope, tag })} />
               <PillSelect
                 label={t("filters.kind")}
                 value={scope.kind ?? ""}

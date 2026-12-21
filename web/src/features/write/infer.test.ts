@@ -47,3 +47,7 @@ test("@объект и #тег вынимаются из текста, но те
 test("неизвестный @ остаётся как есть", () => {
   expect(infer("Спросить @Петра", ctx).label).toBe("Спросить @Петра");
 });
+
+test("a hashtag keeps its spelling: the editor matches it to the pool at save", () => {
+  expect(infer("Проверили мачту #Зима", { properties: [] }).tags).toEqual(["Зима"]);
+});
