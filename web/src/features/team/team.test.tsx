@@ -156,6 +156,21 @@ test("a connected crystal opens on its server, with synchronisation on or off", 
   }
 });
 
+test("in the desktop app the server page opens in the browser through the app", async () => {
+  const invoke = vi.fn(async () => undefined);
+  (window as unknown as { __TAURI__?: unknown }).__TAURI__ = { core: { invoke } };
+  try {
+    connectTeam({});
+    const user = userEvent.setup();
+    await renderWithApp(<CrystalsSection />);
+    const row = await teamRow();
+    await user.click(within(row).getByRole("button", { name: "Открыть на сервере" }));
+    expect(invoke).toHaveBeenCalledWith("open_link", { url: "https://team.example.org/ui/" });
+  } finally {
+    delete (window as unknown as { __TAURI__?: unknown }).__TAURI__;
+  }
+});
+
 // --- connect ---
 
 test("connect: a pasted link fills both fields, the server names the crystal and role, then the first exchange", async () => {

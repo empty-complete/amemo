@@ -163,6 +163,45 @@ fn open_document(window: tauri::WebviewWindow, ticket: String, extension: String
     Err("viewer unavailable".into())
 }
 
+/// An external web page the service UI links to (a cloud crystal's server): only http or https with a host and no
+/// user info, so nothing but a browser page can be opened.
+fn web_link(url: &str) -> Option<tauri::Url> {
+    let parsed = tauri::Url::parse(url).ok()?;
+    let ok = matches!(parsed.scheme(), "http" | "https")
+        && parsed.host_str().is_some_and(|h| !h.is_empty())
+        && parsed.username().is_empty()
+        && parsed.password().is_none();
+    ok.then_some(parsed)
+}
+
+/// Open an external web page in the person's browser: links with target=_blank do not leave the app's webview.
+#[tauri::command]
+fn open_link(window: tauri::WebviewWindow, url: String) -> Result<(), String> {
+    let origin = window.url().map_err(|e| e.to_string())?;
+    if window.label() != MAIN || origin.scheme() != "http" || origin.host_str() != Some("127.0.0.1")
+        || origin.port_or_known_default() != Some(Service::port()) || !origin.path().starts_with("/ui/")
+    {
+        return Err("unavailable".into());
+    }
+    let link = web_link(&url).ok_or("not a web page")?;
+    #[cfg(windows)]
+    {
+        // ShellExecute receives a checked http(s) URL, with no command string or parameters.
+        use std::ptr;
+        use windows_sys::Win32::UI::Shell::ShellExecuteW;
+        let target: Vec<u16> = link.as_str().encode_utf16().chain(Some(0)).collect();
+        let open: Vec<u16> = "open".encode_utf16().chain(Some(0)).collect();
+        let result = unsafe { ShellExecuteW(ptr::null_mut(), open.as_ptr(), target.as_ptr(), ptr::null(), ptr::null(), 1) };
+        if result as isize <= 32 { return Err("browser unavailable".into()); }
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = link;
+        Err("browser unavailable".into())
+    }
+}
+
 /// Start screen while the service is stopped: the drafts written on this device, newest first.
 #[tauri::command]
 fn drafts_list() -> Vec<drafts::Entry> {
@@ -447,6 +486,7 @@ fn main() {
             drafts_list,
             drafts_save,
             open_document,
+            open_link,
         ])
         .setup(move |app| {
             if quit_only {
@@ -482,4 +522,19 @@ fn main() {
             app.state::<App>().service.stop(false);
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::web_link;
+
+    #[test]
+    fn only_a_web_page_is_opened_in_the_browser() {
+        assert!(web_link("https://team.example.org/ui/").is_some());
+        assert!(web_link("http://127.0.0.1:8767/ui/").is_some());
+        for bad in ["file:///C:/Windows/System32/calc.exe", "javascript:alert(1)", "ms-settings:", "https://a:b@team.example.org/",
+                    "https:///ui/", "not a url"] {
+            assert!(web_link(bad).is_none(), "{bad}");
+        }
+    }
 }

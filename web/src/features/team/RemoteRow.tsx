@@ -8,6 +8,7 @@ import { Link } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { refreshTeam, remoteApi } from "../../api/queries/team";
+import { desktop, openLink } from "../../ui/desktop";
 import { IconButton, Tip } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
 import { KindsButton } from "../team-work/KindsButton";
@@ -78,17 +79,26 @@ export function RemoteRow({
           )}
           <span className="cryrow__count">{t("crystals.atoms", { count: crystal.atoms })}</span>
           <StateIcon state={state} />
-          <Tip text={t("team.open_server")}>
-            <Link
-              className="iconbtn"
-              href={serverPage(remote.url)}
-              target="_blank"
-              rel="noreferrer"
-              aria-label={t("team.open_server")}
-            >
-              <Icon name="external" />
-            </Link>
-          </Tip>
+          {desktop() ? (
+            // the desktop app's webview keeps target=_blank links: the app opens the page in the browser
+            <IconButton
+              icon="external"
+              label={t("team.open_server")}
+              onPress={() => void openLink(serverPage(remote.url)).catch(() => {})}
+            />
+          ) : (
+            <Tip text={t("team.open_server")}>
+              <Link
+                className="iconbtn"
+                href={serverPage(remote.url)}
+                target="_blank"
+                rel="noreferrer"
+                aria-label={t("team.open_server")}
+              >
+                <Icon name="external" />
+              </Link>
+            </Tip>
+          )}
           <KindsButton crystal={crystal} person={person} />
           {state !== "detached" && (
             <IconButton
