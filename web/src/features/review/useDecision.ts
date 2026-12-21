@@ -16,6 +16,7 @@ const KEYS = [
   "records-about",
   "changes",
   "graph",
+  "tags",
 ];
 
 /** Решение по пункту — та же очередь с окном отмены, что у записи (часть D): 6 с, keepalive при уходе. */

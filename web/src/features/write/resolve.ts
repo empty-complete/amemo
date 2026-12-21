@@ -4,7 +4,8 @@ import type { QueryClient } from "@tanstack/react-query";
 import { q } from "../../api/queries";
 import type { MarkState } from "./CaptureHighlight";
 import type { QuickDraft } from "./quickDrafts";
-import { bracketLabel, parseTokens, type Token } from "./tokens";
+import { poolSpelling } from "./tagPool";
+import { bracketLabel, hashtagsOf, parseTokens, type Token } from "./tokens";
 
 export type Picked = NonNullable<QuickDraft["picked"]>[number];
 export type Hit = { ref: string; label?: string | null };
@@ -43,12 +44,13 @@ export async function resolveDraft(d: QuickDraft, markKind: string, qc: QueryCli
     if (!lookups.has(label))
       lookups.set(label, (await qc.fetchQuery(q.pick("atom", tk.value)).catch(() => null))?.items ?? []);
   }
-  const tags: string[] = [];
+  // the same reading of #tags as the service's for a delivered draft (hashtagsOf, amemo/drafts.py), each in the
+  // spelling the pool already has (poolSpelling): typing #work beside #Work never makes a twin
+  const tags = d.privateRemoved ? [] : await poolSpelling(qc, hashtagsOf(d.text));
   const about: string[] = [];
   const links: string[] = [];
   for (const tk of all) {
     const r = resolveToken(tk, d.picked, kindList, (label) => lookups.get(label.toLocaleLowerCase()));
-    if (r.state === "tag" && !tags.some((x) => sameLabel(x, tk.value))) tags.push(tk.value);
     if (r.state === "mention" && r.ref && !about.includes(r.ref)) about.push(r.ref);
     if (r.state === "link" && r.ref && !links.includes(r.ref)) links.push(r.ref);
   }

@@ -33,6 +33,7 @@ export function refreshCrystals(qc: QueryClient) {
     "thought-suggestions",
     "base",
     "changes",
+    "tags",
   ])
     void qc.invalidateQueries({ queryKey: [key] });
 }

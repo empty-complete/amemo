@@ -129,6 +129,70 @@
 .home__filters {
   max-width: 100%;
 }
+/* the tag field of the map filters: the same pills as the kind and folder choices, chosen tags as pills */
+.home__scope .refs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-xs);
+  width: 100%;
+}
+.home__scope .pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-3xs);
+  height: 28px;
+  padding: 0 var(--s-3xs) 0 var(--s-sm);
+  border-radius: 999px;
+  background: var(--select);
+  color: var(--foreground);
+  font-size: var(--t-meta);
+  font-weight: 500;
+}
+.home__scope .pill button {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.home__scope .pill button:hover {
+  color: var(--foreground);
+}
+/* the panel scrolls, so the tag list flows under the field and the panel grows to show it */
+.home__scope .suggest__wrap {
+  display: contents;
+}
+.home__scope .suggest {
+  position: static;
+  flex-basis: 100%;
+  min-width: 0;
+  max-width: none;
+}
+.home__scope .fld--inline {
+  width: 8rem;
+  height: 28px;
+  padding: 0 var(--s-sm);
+  border: 0;
+  border-radius: 999px;
+  background: var(--surface-secondary);
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--t-meta);
+}
+.home__scope .fld--inline:hover {
+  background: var(--surface-tertiary);
+}
+.home__scope .fld--inline:focus-visible,
+.home__scope .pill button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
 .home__head h1 {
   margin: 0;
   font-size: var(--t-section);
@@ -285,6 +349,8 @@
   .home__reset,
   .home__chip,
   .home__scope .pillsel,
+  .home__scope .pill,
+  .home__scope .fld--inline,
   .home__foot .navlink {
     min-height: 44px;
   }
