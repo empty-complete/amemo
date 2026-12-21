@@ -13,6 +13,8 @@ import pytest
 from amemo import oauth
 from amemo.service import access
 
+pytest_plugins = ["test_service_write"]  # Supply kb even when running just the cloud checks.
+
 V1 = "/api/v1"
 API = f"{V1}/cloud-access"
 CLOUD = "http://127.0.0.1:8768"
