@@ -3017,6 +3017,8 @@ export interface components {
             one_button: boolean;
             /** @description address is the person's own (their tunnel), not one the helper gave */
             own_address: boolean;
+            /** @description The cloud port on 127.0.0.1 that the tunnel must lead to (AMEMO_CLOUD_PORT); null — not listened */
+            cloud_port?: number | null;
         };
         CloudSignIn: {
             id: string;

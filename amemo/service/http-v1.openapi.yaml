@@ -3379,6 +3379,7 @@ components:
         window_until: { type: [string, "null"], format: date-time, description: "The «Connect a chat» window is open until then; null — closed" }
         one_button: { type: boolean, description: "This installation has the public address helper: start gives an address with no setup" }
         own_address: { type: boolean, description: "address is the person's own (their tunnel), not one the helper gave" }
+        cloud_port: { type: [integer, "null"], description: "The cloud port on 127.0.0.1 that the tunnel must lead to (AMEMO_CLOUD_PORT); null — not listened" }
     CloudSignIn:
       type: object
       required: [id, redirect_host, client_name, known, name_unverified, client_host, write_requested, created_at, expires_at, age_seconds, approved]

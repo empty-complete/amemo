@@ -355,6 +355,8 @@ def status_body(request: Request, cloud: oauth.Cloud, grants: int) -> dict:
     body = {"enabled": cloud.enabled, "state": "off", "address": address,
             "connector_url": cloud.resource if address else None, "action_url": None, "detail": None,
             "grants": grants,
+            # облачный порт этой службы (AMEMO_CLOUD_PORT): туда ведёт туннель, подсказка у адреса называет его
+            "cloud_port": request.app.state.settings.cloud_port,
             "window_until": cloud.window_until.isoformat() if cloud.window_until and cloud.window_until > _utcnow()
             else None,
             "one_button": bool(helper is not None and helper.shipped), "own_address": own}
