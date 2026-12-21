@@ -99,6 +99,21 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+# окружение помощника: только то, что нужно процессу и сети (прокси, сертификаты, временная папка). Пароль базы
+# (AMEMO_DSN), ключи провайдеров и прочее окружение службы помощник, обращённый в интернет, не получает (R34);
+# ключи и серверы Tailscale (TS_AUTHKEY, TS_CONTROL_URL …) — тоже: узел входит только по ссылке человеку
+ENV_KEEP = {"PATH", "HOME", "USERPROFILE", "SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "COMSPEC", "PATHEXT", "TEMP", "TMP",
+            "TMPDIR", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "HTTP_PROXY",
+            "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR", "XDG_CACHE_HOME",
+            "XDG_CONFIG_HOME", "XDG_RUNTIME_DIR"}
+
+
+def helper_env(environ) -> dict[str, str]:
+    env = {k: v for k, v in environ.items() if k.upper() in ENV_KEEP}
+    env["TS_NO_LOGS_NO_SUPPORT"] = "true"
+    return env
+
+
 @dataclass
 class Status:
     state: str = "idle"                  # idle | starting | needs_sign_in | needs_approval | ready | stopped | failed
@@ -185,10 +200,7 @@ class Gate:
                 os.chmod(node, 0o700)
             except OSError as e:               # диск, права, антивирус, старый .exe ещё занят: не роняет службу
                 raise GateError(f"{PREPARE}: {e.strerror or type(e).__name__}", retry=True) from None
-            env = {**os.environ, "TS_NO_LOGS_NO_SUPPORT": "true"}
-            for key in ("TS_AUTHKEY", "TS_AUTH_KEY", "TS_CLIENT_SECRET", "TS_CLIENT_ID", "TS_ID_TOKEN",
-                        "TS_AUDIENCE", "TS_CONTROL_URL", "TSNET_FORCE_LOGIN"):
-                env.pop(key, None)                  # чужие ключи и серверы из окружения узел не получает
+            env = helper_env(os.environ)
             # своя группа процессов: Ctrl+C в терминале `amemo serve` достаётся службе, а не помощнику — его
             # останавливает служба (закрытием stdin) и он не переживает её: stdin закрывается и при её гибели
             windows = sys.platform == "win32"

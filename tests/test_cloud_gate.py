@@ -29,6 +29,7 @@ with open({log!r}, "a") as f:
     f.write(json.dumps(sys.argv[1:]) + "\\n")
     if hasattr(os, "getpgid"):
         f.write(f"pgid {{os.getpgid(0)}}\\n")
+    f.write("env " + json.dumps(sorted(os.environ)) + "\\n")
 for i, line in enumerate(plan["lines"]):
     if plan.get("steps") and i:
         while not os.path.exists(f"{{plan_path}}.{{i}}"):
@@ -102,6 +103,12 @@ class Fake:
         if not self.log.exists():
             return []
         return [int(line.split()[1]) for line in self.log.read_text().splitlines() if line.startswith("pgid ")]
+
+    def env(self) -> list[str]:
+        if not self.log.exists():
+            return []
+        found = [json.loads(line[4:]) for line in self.log.read_text().splitlines() if line.startswith("env ")]
+        return found[-1] if found else []
 
     def stopped(self) -> bool:
         return self.log.exists() and "stopped" in self.log.read_text().splitlines()
@@ -476,6 +483,23 @@ def test_a_relative_state_folder_is_given_to_the_helper_as_an_absolute_one(tmp_p
         (args,) = fake.runs()
         folder = args[args.index("--dir") + 1]
         assert os.path.isabs(folder) and folder == str(tmp_path / "state" / "gate" / "node")
+    finally:
+        helper.stop()
+
+
+def test_the_helper_gets_no_secrets_of_the_service(tmp_path, monkeypatch):
+    monkeypatch.setenv("AMEMO_DSN", "postgresql://amemo:secret@localhost/amemo")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-secret")
+    monkeypatch.setenv("TS_AUTHKEY", "tskey-secret")
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy.local:3128")
+    fake = Fake(tmp_path, [{"state": "starting"}])
+    helper = Gate(state_dir=tmp_path / "gate", binary=fake.script, digest=gate_.sha256(fake.script))
+    helper.start(8768, 8767)
+    try:
+        _wait(lambda: fake.env())
+        env = fake.env()
+        assert "AMEMO_DSN" not in env and "OPENAI_API_KEY" not in env and "TS_AUTHKEY" not in env
+        assert "HTTPS_PROXY" in env and "PATH" in env and "TS_NO_LOGS_NO_SUPPORT" in env
     finally:
         helper.stop()
 
