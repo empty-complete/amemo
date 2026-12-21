@@ -2398,6 +2398,7 @@
     "browser": "Computer Use · research browser",
     "enable": "Allow read-only public web research",
     "allowed": "Allow",
+    "domain_policy": "Public sites are available by default. Add allowed domains to restrict browsing to those domains and their subdomains. Denials always apply. Europe PMC search requires www.ebi.ac.uk.",
     "denied": "Deny including subdomains",
     "remove": "Remove",
     "domain": "Domain",

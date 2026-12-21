@@ -23,9 +23,13 @@ def domain(value):
         raise Refused("invalid_domain") from None
 
 
-def site_allowed(host, denied):
+def site_allowed(host, denied, allowed=()):
     key = domain(host)
-    return not any(key == d or key.endswith("." + d) for d in map(domain, denied))
+
+    def matches(entries):
+        return any(key == d or key.endswith("." + d) for d in map(domain, entries))
+
+    return not matches(denied) and (not allowed or matches(allowed))
 
 
 def public_ip(value):
@@ -60,6 +64,6 @@ def origin(url, rules):
         or host == "localhost"
     ):
         raise Refused("site_blocked", 403)
-    if not rules["enabled"] or not site_allowed(host, rules["denied"]):
+    if not rules["enabled"] or not site_allowed(host, rules["denied"], rules.get("allowed", ())):
         raise Refused("site_blocked", 403)
     return p, host, port

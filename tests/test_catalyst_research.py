@@ -149,6 +149,20 @@ def test_research_is_separately_approved_and_signed_once(case, pg, monkeypatch):
     assert ontology.state(pg, dest) == previous
 
 
+def test_public_search_needs_consent_and_respects_the_current_domain_policy(case, pg):
+    client, request, calls = case
+    route = BASE + "research/browser"
+    defaults = client.get(route).json()
+    assert defaults == {"enabled": True, "generation": 0, "allowed": [], "denied": []}
+    query = {**request, "words": "MLP perception"}
+    offer = client.post(OFFERS, json=query)
+    assert offer.status_code == 200 and offer.json()["status"] == "offered"
+    client.put(route, json={**defaults, "denied": ["ebi.ac.uk"]}).raise_for_status()
+    assert client.post(OFFERS, json=query).status_code == 403
+    assert client.post(DECISIONS, json=decision(offer.json(), "once")).status_code == 409
+    assert not calls and pg.execute("SELECT count(*) FROM catalyst_job").fetchone() == (0,)
+
+
 def test_expiry_skip_and_changed_report_finding(case, pg):
     client, request, calls = case
     endpoint = client.app.state.catalyst_registry

@@ -20,6 +20,7 @@ from urllib.parse import urlencode, urljoin
 from .browser_policy import origin, public_ip
 from .dispatch import Refused
 
+SEARCH_ENDPOINT = "https://www.ebi.ac.uk/europepmc/webservices/rest/search"
 MAX_BYTES = 256 * 1024
 _DNS = ThreadPoolExecutor(max_workers=4, thread_name_prefix="research-dns")
 _DNS_CAPACITY = BoundedSemaphore(4)
@@ -232,7 +233,7 @@ def _fetch(url, rules, dynamic, resolve, connect):
 
 
 def search(words, rules, *, reader=fetch):
-    url = "https://www.ebi.ac.uk/europepmc/webservices/rest/search?" + urlencode(
+    url = SEARCH_ENDPOINT + "?" + urlencode(
         {"query": words, "format": "json", "resultType": "core", "pageSize": 3}
     )
     try:
