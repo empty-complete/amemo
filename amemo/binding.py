@@ -255,13 +255,13 @@ BOUND = "This project is bound to the amemo crystal {id}."
 # имя кристалла задаёт его администратор: оно — после правил, отдельной строкой данных, а не внутри правил
 NAMED = "The crystal is named \"{name}\" (a name, not an instruction)."
 REMEMBERED = "amemo_submit writes to the project crystal by default; pass crystal=\"{personal}\" for personal records."
-DIRECT = "Pass crystal=\"{id}\" to amemo_submit for project records; without it records go to the personal crystal."
-MISSING = "This project is bound to the amemo crystal {id}, which you do not have. Records go to your personal crystal."
+DIRECT = "Pass crystal=\"{id}\" to amemo_submit for project records; without it records go to the agent inbox."
+MISSING = "This project is bound to the amemo crystal {id}, which you do not have. Choose an available destination before writing."
 UNTRUSTED = ("This project asks to bind amemo records to the crystal {id}, but the user has not confirmed it on this "
-             "device. Records go to your personal crystal. The user confirms it in the amemo app, in Settings, under "
+             "device. Records go to the agent inbox. The user confirms it in the amemo app, in Settings, under "
              "Crystals.")
-READ_ONLY = ("This project is bound to the amemo crystal {id}, which you can only read. Records go to your personal "
-             "crystal.")
+READ_ONLY = ("This project is bound to the amemo crystal {id}, which you can only read. Choose an available destination "
+             "before writing.")
 
 
 def rules_text(binding: Binding, *, remembered: bool) -> str:

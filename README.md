@@ -844,9 +844,8 @@ rejects them. A link is published only when amemo observed both models in the cl
 short-lived credential in its environment only; it is never written to config, logs or backups.
 
 ```bash
-amemo maintain enable                      # turn it on (Settings has the same switch); pause / resume / disable
+amemo maintain enable                      # automatic passes while the desktop app is open or in the tray
 amemo maintain configure --reviewer claude-code:claude-sonnet-5-5   # exact model IDs only, not aliases
-amemo maintain schedule install            # one daily systemd user timer or Task Scheduler task "amemo-maintain"
 amemo maintain now                         # one pass right away
 amemo maintain status                      # last pass, executors, why publication is off, pending proposals
 ```
@@ -857,7 +856,7 @@ Background proposals use only the amemo MCP tools. To connect an interactive Ope
 `amemo install opencode` globally or with `--project DIR`. [OpenCode CLI](https://opencode.ai/docs/cli)
 
 Automatic publication requires two different observed models. Choose **Codex (OpenAI API)** or **Claude Code**
-for each role. For Codex API, set `OPENAI_API_KEY` in the amemo service or scheduled runner environment and
+for each role. For Codex API, set `OPENAI_API_KEY` in the amemo service environment and
 use an exact provider snapshot such as `codex-api:gpt-5.4-2026-03-05`. This connection bills that API account.
 amemo checks the serving model on every completed HTTPS response before it seals the run. The ordinary Codex
 connection uses the CLI sign-in and OpenCode uses its configured provider. Their CLI streams omit serving model

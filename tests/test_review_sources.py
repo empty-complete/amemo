@@ -281,3 +281,32 @@ def test_refuted_source_changed_on_pending_edit_declines_the_edit(kb, store, doc
     assert item_state(kb, sc) == "done" and item_state(kb, edit_item) == "obsolete"
     # пункт source_changed текущей ревизии — отдельный вопрос, он остаётся
     assert [st for st, *_ in changed(kb, first["revision_id"])] == ["queued"]
+
+
+def test_replacement_pdf_keeps_exact_edition_and_flags_an_ambiguous_candidate(kb, store, docs):
+    import pymupdf
+    from amemo import documents
+    from amemo.catalyst import scope
+
+    name, quote = "perception-editions.pdf", "The observer identified a familiar image."
+    path = docs / name
+    def edition(lines):
+        with pymupdf.open() as pdf:
+            page = pdf.new_page()
+            for index, line in enumerate(lines):
+                page.insert_text((72, 72 + 20 * index), line)
+            return pdf.tobytes()
+    path.write_bytes(edition([quote, "A second sentence provides context for the first observation."]))
+    old = objects.ingest(kb, store, docs, name, agent=PERSON)
+    pin = {"object": old.ref, "object_version": 1, "digest": old.digest, "quote": quote,
+           "prefix": "", "suffix": "", "selectors": [{"type":"page","value":"1"}]}
+    rec = records.commit(kb,[records.Item("atom", {"kind":"note","label":{"en":"Observer"}, "body":{"en":quote},
+                                                  "sources":[pin]})],agent=PERSON).revisions[0]
+    with scope.operation(kb, PERSON):
+        data = edition([quote,quote])
+        token = documents.attach(kb, PERSON, old.object_id, data)["attachment"]
+        documents.replace(kb, store, PERSON, old.object_id, 1, token)
+        assert documents.candidates(kb, store, PERSON, old.object_id, rec.revision_id) == {"version":2,"items":[None]}
+    assert objects.text(kb, store, old.object_id, 1)[0].count(quote) == 1
+    assert objects.text(kb, store, old.object_id, 2)[0].count(quote) == 2
+    assert changed(kb, rec.revision_id)[0][1] == {"objects":[{"object":old.ref,"from":[1],"to":2}]}

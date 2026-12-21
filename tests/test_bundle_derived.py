@@ -49,7 +49,7 @@ def source(pg):
     q = _note(pg, "question", QUESTION, kind="question")
     a = _note(pg, "answer", ANSWER)
     c = _note(pg, "third", "Закладка из картона, два слова карандашом.")
-    lnk, rev = running("linker"), running()
+    lnk, rev = running(pg, "linker"), running(pg)
     pid = link_review.propose(pg, principal=lnk, rel="answers", src=end(pg, a, "по ним нашёл нужный абзац"),
                               dst=end(pg, q, "место, где остановился"), reason="closes the question",
                               rules_version="linking/1")["proposal_id"]

@@ -279,6 +279,32 @@ def _plan_windows(env, amemo, remove, dry_run, name=NAME, config=None, vault=Non
 Runner = Callable[[list[str], Mapping[str, str]], None]
 
 
+def verify_retirement(report, env):
+    """The cached managed XML is insufficient when a Windows task was replaced in place."""
+    if report.platform != "windows" or not report.commands:
+        return
+    if registration_absent(env, "windows", report.name):
+        report.commands.clear()
+        return
+    from xml.etree import ElementTree
+
+    def identity(xml):
+        task = ElementTree.fromstring(xml)
+        actions = task.find("{*}Actions")
+        if actions is None or len(actions) != 1 or not actions[0].tag.endswith("}Exec"):
+            raise ValueError("unexpected task action")
+        return (task.findtext("{*}RegistrationInfo/{*}Description"),
+                tuple((child.tag, child.text) for child in actions[0]))
+
+    try:
+        result = subprocess.run(["schtasks", "/Query", "/TN", report.name, "/XML"], env=dict(env),
+                                stdin=subprocess.DEVNULL, capture_output=True, timeout=5)
+        if result.returncode or identity(result.stdout) != identity(report.changes[0].before):
+            raise ValueError("different task")
+    except (ValueError, ElementTree.ParseError, OSError, subprocess.TimeoutExpired) as exc:
+        raise ScheduleError("Could not verify the registered amemo task. It was kept.") from exc
+
+
 def run_command(argv: list[str], env: Mapping[str, str]) -> None:
     """The real runner: raise ScheduleError with the command's last output line on failure."""
     try:

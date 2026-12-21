@@ -2,6 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useRouterState } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
+import { auth } from "../../api/auth";
+import { api, data } from "../../api/client";
 import { q } from "../../api/queries";
 import { showsMap } from "../../features/home/entry";
 import { useProfileName } from "../../features/settings/profile";
@@ -33,6 +35,14 @@ export function Sidebar({ chatOpen, onChat }: { chatOpen: boolean; onChat: () =>
   const onMap = home && mapEnabled && showsMap(location.search as Parameters<typeof showsMap>[0]);
   const capturing = home && !showsMap(location.search as Parameters<typeof showsMap>[0]);
   const base = useQuery(q.base());
+  const session = useQuery(q.session());
+  const badge = useQuery({
+    queryKey: ["dialogue-badge", session.data?.base, session.data?.agent, auth.generation()],
+    enabled: session.data?.owner === true,
+    queryFn: async () => data(await api.GET("/catalyst/dialogue/badge")),
+    retry: false,
+    refetchInterval: 10000,
+  });
   // «Новое»: непрочитанное по всем кристаллам (у командного — из последнего обмена)
   const crystalList = useQuery(q.crystals());
   const unread = (crystalList.data?.crystals ?? []).reduce((n, c) => n + (c.unread ?? 0), 0);
@@ -104,6 +114,11 @@ export function Sidebar({ chatOpen, onChat }: { chatOpen: boolean; onChat: () =>
               >
                 <Icon name="chat" />
                 <span className="sidebar__label">{t("chat.title")}</span>
+                {session.data?.owner && !badge.error && !!badge.data?.count && (
+                  <span role="status" aria-label={t("dialogue.badge", { count: badge.data.count })}>
+                    {badge.data.count}
+                  </span>
+                )}
               </button>
             </li>
           )}

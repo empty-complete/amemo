@@ -117,7 +117,7 @@ def view(conn: psycopg.Connection, crystal: uuid.UUID, *, counts: bool = False) 
                if counts else {})}
 
 
-def _codes(conn: psycopg.Connection, value, what: str, *, empty: bool) -> list[str]:
+def _codes(conn: psycopg.Connection, crystal, value, what: str, *, empty: bool) -> list[str]:
     if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
         raise KindsError(f"{what}: a list of kind codes is required")
     codes = list(dict.fromkeys(v.strip() for v in value))
@@ -125,8 +125,8 @@ def _codes(conn: psycopg.Connection, value, what: str, *, empty: bool) -> list[s
         raise KindsError(f"{what}: at least one kind is required")
     if len(codes) > KINDS_MAX:
         raise KindsError(f"{what}: at most {KINDS_MAX} kinds")
-    known = {r[0] for r in conn.execute("SELECT code FROM concept WHERE scheme = 'kind' AND code = ANY(%s)",
-                                        (codes,)).fetchall()}
+    from . import vocab
+    known = {c for c, _, _ in vocab.rows(conn, "kind", crystal)}
     unknown = [c for c in codes if c not in known]
     if unknown:
         raise KindsError(f"{what}: {', '.join(unknown)} — not kinds of this base; an administrator chooses among the "
@@ -158,8 +158,8 @@ def store(conn: psycopg.Connection, crystal: uuid.UUID, allowed, personal=None, 
         if not _same_version(changed_at, current):
             raise KindsChanged("the kinds of this crystal changed after you read them; read them again "
                                "(GET /crystals/{id}/kinds) and repeat the change")
-    allowed = _codes(conn, allowed, "allowed", empty=False)
-    personal = list(dict.fromkeys([*DEFAULT_PERSONAL, *_codes(conn, personal or [], "personal", empty=True)]))
+    allowed = _codes(conn, crystal, allowed, "allowed", empty=False)
+    personal = list(dict.fromkeys([*DEFAULT_PERSONAL, *_codes(conn, crystal, personal or [], "personal", empty=True)]))
     conn.execute("INSERT INTO crystal_kinds (crystal, allowed, personal, changed_at, changed_by) "
                  "VALUES (%s, %s, %s, now(), %s) ON CONFLICT (crystal) DO UPDATE SET allowed = EXCLUDED.allowed, "
                  "personal = EXCLUDED.personal, changed_at = EXCLUDED.changed_at, changed_by = EXCLUDED.changed_by",

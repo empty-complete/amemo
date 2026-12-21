@@ -52,7 +52,7 @@ def seed(dsn, tmp_path, docs) -> dict:
         a = _note(conn, "answer", ANSWER)
         c = _note(conn, "third", "Закладка из картона, два слова карандашом.")
         # a reviewed machine link: proposal, staged accept, both runs sealed on different models
-        lnk, rev = running("linker"), running()
+        lnk, rev = running(conn, "linker"), running(conn)
         pid = link_review.propose(conn, principal=lnk, rel="answers", src=end(conn, a, "по ним нашёл нужный абзац"),
                                   dst=end(conn, q, "место, где остановился"), reason="closes the question",
                                   rules_version="linking/1")["proposal_id"]
@@ -62,10 +62,12 @@ def seed(dsn, tmp_path, docs) -> dict:
         records.commit(conn, [], [{"rel": "see_also", "src": a, "dst": c}], agent=OWNER)
         link_review.withdraw(conn, owner=OWNER, rel="see_also", src=a, dst=c, reason="не про это")
         # a pending proposal that a reviewer has claimed (a live lease)
-        pending = link_review.propose(conn, principal=linker(), rel="refines", src=end(conn, c, "два слова"),
+        pending = link_review.propose(conn, principal=linker(conn), rel="refines", src=end(conn, c, "два слова"),
                                       dst=end(conn, q, "в книге"), reason="the same bookmark habit",
                                       rules_version="linking/1")["proposal_id"]
-        assert [i["proposal_id"] for i in claims.claim(conn, principal=running(), limit=5)] == [pending]
+        assert [i["proposal_id"] for i in claims.claim(conn, principal=running(conn), limit=5)] == [pending]
+        for (rid,) in conn.execute("SELECT id FROM maintenance_run WHERE state='running'"):
+            runs.finish(conn, rid, state="done")
         # authorship: a model wrote it, the owner edited it — the model stays the author
         by_model = _note(conn, "model-note", "Черновик от агента", agent="model:claude-code")
         _edit(conn, by_model, "Черновик от агента, поправлен владельцем")
@@ -197,7 +199,7 @@ def test_interrupted_staged_reviews_return_to_queue(pgdb, tmp_path, recovery):
         db.prepare(conn)
         question = _note(conn, "question", QUESTION, kind="question")
         answer = _note(conn, "answer", ANSWER)
-        proposer = linker()
+        proposer = linker(conn)
         pair = link_review.propose(conn, principal=proposer, rel="answers",
                                    src=end(conn, answer, "по ним нашёл нужный абзац"),
                                    dst=end(conn, question, "место, где остановился"),
@@ -220,7 +222,7 @@ def test_interrupted_staged_reviews_return_to_queue(pgdb, tmp_path, recovery):
             assert acquired
         reason = "interrupted"
     with db.connect(destination) as conn:
-        replacement = running()
+        replacement = running(conn)
         assert [p["proposal_id"] for p in claims.claim(conn, principal=replacement)] == [pair]
         assert [p["id"] for p in enrichment.queue(conn, principal=replacement)] == [batch]
         for table in ("link_review", "enrich_review"):

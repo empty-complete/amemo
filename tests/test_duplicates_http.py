@@ -4,7 +4,7 @@ import uuid
 
 import pytest
 
-from amemo import records
+from amemo import crystals, records
 from merge_support import MODEL, OWNER, owner_pair
 from test_service_write import V1
 from test_team_service import ORIGIN, auth, refused, server_, world  # noqa: F401 — фикстуры сервера команды
@@ -58,7 +58,9 @@ def test_a_model_does_not_merge(start, kb):
 def test_a_model_is_told_what_to_do_over_http(start, kb):
     a, _ = owner_pair(kb)
     client = start()
-    response = client.post(f"{V1}/submit", json={"proposals": [{"target": "atom", "payload": dict(OWNER)}]})
+    response = client.post(f"{V1}/submit", json={
+        "crystal": str(crystals.main_id(kb)), "proposals": [{"target": "atom", "payload": dict(OWNER)}],
+    })
     assert response.status_code == 422
     [issue] = [i for i in response.json()["issues"] if i["code"] == "same_thing"]
     assert issue["message"].startswith(f'Not written: this person has the same name as atm:{a} ')

@@ -1,0 +1,56 @@
+import uuid
+
+import pytest
+
+from amemo import api, crystals, db, records, team, visibility
+from amemo.catalyst import destinations
+
+OWNER = "person:ann"
+
+
+def test_personal_upgrade_preserves_existing_names_notes_and_main(pg, migrations_before):
+    with migrations_before("0046_catalyst_memory.sql"):
+        db.prepare(pg)
+        legacy = crystals.create(pg, "От агентов", agent=OWNER)["id"]
+        db.set_base_name(pg, "Моя библиотека")
+        old = records.commit(pg, [records.Item("atom", {"kind": "note", "label": {"ru": "Старая запись"}})],
+                             agent=OWNER).revisions[0].record_id
+    db.prepare(pg, owner=OWNER)
+    roles = destinations.assignments(pg, OWNER)
+    assert len(set(roles.values())) == 3 and set(roles) == set(destinations.NAMES)
+    assert uuid.UUID(legacy) not in roles.values() and crystals.main_id(pg) not in roles.values()
+    assert crystals.get(pg, roles["agent_inbox"])["name"] == "От агентов (2)"
+    crystals.rename(pg, roles["agent_inbox"], "Ассистенты", agent=OWNER)
+    db.prepare(pg, owner=OWNER)
+    assert destinations.assignments(pg, OWNER) == roles
+    assert crystals.get(pg, crystals.main_id(pg))["name"] == "Моя библиотека"
+    assert pg.execute("SELECT crystal FROM atom WHERE id=%s", (old,)).fetchone()[0] == crystals.main_id(pg)
+    with pytest.raises(crystals.CrystalError, match="system destination"):
+        crystals.merge(pg, roles["agent_inbox"], legacy, agent=OWNER)
+
+
+def test_router_uses_grant_and_never_redirects_an_explicit_or_bound_target(pg):
+    db.prepare(pg, owner=OWNER)
+    new = [{"target": "atom", "payload": {}}]
+    roles = destinations.assignments(pg, OWNER)
+    project = crystals.main_id(pg)
+    with visibility.using([roles["agent_inbox"], project]):
+        assert destinations.for_submit(pg, new, None, external=True, owner=OWNER) == roles["agent_inbox"]
+        assert destinations.for_submit(pg, new, None, bound=project, external=True, owner=OWNER) == project
+        assert destinations.for_submit(pg, new, str(project), bound=roles["inbox"], external=True, owner=OWNER) == project
+        with pytest.raises(api.Forbidden):
+            destinations.for_submit(pg, new, str(roles["inbox"]), bound=project, external=True, owner=OWNER)
+        with pytest.raises(api.Forbidden):
+            destinations.for_submit(pg, new, None, bound=roles["inbox"], external=True, owner=OWNER)
+    with visibility.using([]), pytest.raises(api.Forbidden):
+        destinations.for_submit(pg, new, None, external=True, owner=OWNER)
+    assert destinations.for_submit(pg, new, None, external=False, owner=OWNER) == roles["inbox"]
+    assert destinations.for_submit(pg, [{"record_id": str(project)}], None, external=False, owner=OWNER) is None
+
+
+def test_team_prepare_and_submit_keep_team_placement(pg):
+    db.prepare(pg)
+    team.init(pg)
+    db.prepare(pg, owner=OWNER)
+    assert not destinations.assignments(pg, OWNER)
+    assert destinations.for_submit(pg, [{"target": "atom"}], None, external=True, owner=OWNER) is None

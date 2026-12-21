@@ -5,6 +5,8 @@ import os
 from pathlib import Path
 
 import contract
+from ontology_support import activate_library
+
 from amemo import db
 
 V1 = "/api/v1"
@@ -28,7 +30,7 @@ def test_templates(serve, pg, monkeypatch):
     client = serve()
     every = contract.check(client.get(f"{V1}/templates"), "/templates")
     assert {v["target"] for v in every} == {"atom"}                   # объект — тоже атом
-    atoms = contract.check(client.get(f"{V1}/templates", params={"target": "atom"}), "/templates")
+    atoms = contract.check(client.get(f"{V1}/templates", params={"target": "atom", "view": "library"}), "/templates")
     assert {v["target"] for v in atoms} == {"atom"} and "reading" in {v["code"] for v in atoms}
     reading = next(v for v in atoms if v["code"] == "reading")
     assert {f["type"] for f in reading["form"]} == {"object", "quantity", "period", "choice", "record", "tags"}
@@ -62,7 +64,7 @@ def test_my_kinds_by_the_person(serve, pg, monkeypatch):
     response = client.put(f"{V1}/packs/mine/templates/weighing", json=DRAFT)
     view = contract.check(response, MINE, "put")
     assert (view["code"], view["pack"], view["editable"], view["records"]) == ("weighing", "mine", True, 0)
-    listed = contract.check(client.get(f"{V1}/templates", params={"target": "atom"}), "/templates")
+    listed = contract.check(client.get(f"{V1}/templates", params={"target": "atom", "view": "library"}), "/templates")
     assert next(v for v in listed if v["code"] == "weighing")["editable"]
     problem(client.put(f"{V1}/packs/mine/templates/fact", json=DRAFT), 409, "template_exists", MINE, "put")
     bad = {**DRAFT, "form": [{**DRAFT["form"][0], "path": "content.values[property=nope]"}]}
@@ -87,7 +89,7 @@ def test_my_kind_round_trip_keeps_versions_and_required(serve, pg, monkeypatch):
     contract.check(client.put(f"{V1}/packs/mine/templates/weighing", json=draft), MINE, "put")
 
     def state():
-        [view] = [v for v in contract.check(client.get(f"{V1}/templates", params={"target": "atom"}), "/templates")
+        [view] = [v for v in contract.check(client.get(f"{V1}/templates", params={"target": "atom", "view": "library"}), "/templates")
                   if v["code"] == "weighing"]
         versions = (pg.execute("SELECT version FROM template_active WHERE code = 'weighing'").fetchone(),
                     pg.execute("SELECT count(*) FROM pack WHERE name = 'mine'").fetchone())
@@ -111,7 +113,13 @@ def test_my_kind_in_use_cannot_be_deleted(serve, pg, monkeypatch):
     contract.check(client.put(f"{V1}/packs/mine/templates/weighing", json=DRAFT), MINE, "put")
     atom = {"kind": "weighing", "label": {"ru": "Кронштейн весит 2 кг"}, "summary_plain": {"ru": "Два килограмма."},
             "basis": "author", "content": {"values": [{"property": "mass", "amount": 2, "unit": "kg"}]}}
-    submitted = client.post(f"{V1}/submit", json={"proposals": [{"target": "atom", "payload": atom}]})
+    batch = {"proposals": [{"target": "atom", "payload": atom}]}
+    refused = problem(client.post(f"{V1}/submit", json=batch), 422, "check_rejected", "/submit", "post")
+    assert any(issue["code"] == "unknown_code" and issue["path"] == "kind" for issue in refused["issues"])
+    homes = client.get(f"{V1}/crystals").json()["crystals"]
+    inbox = next(c["id"] for c in homes if c.get("purpose") == "inbox")
+    activate_library(pg, crystal=inbox)
+    submitted = client.post(f"{V1}/submit", json=batch)
     assert submitted.status_code == 200, submitted.text
     problem(client.delete(f"{V1}/packs/mine/templates/weighing"), 409, "template_in_use", MINE, "delete")
 
@@ -138,7 +146,7 @@ def test_core_parameter_and_decision_forms(serve, pg):
     """Формы ядра — как их ждёт веб: у параметра значение величины и период, у решения «действует с»;
     правила без required — строгость проверки не меняется."""
     db.prepare(pg)
-    atoms = contract.check(serve().get(f"{V1}/templates", params={"target": "atom"}), "/templates")
+    atoms = contract.check(serve().get(f"{V1}/templates", params={"target": "atom", "view": "library"}), "/templates")
     by = {v["code"]: v for v in atoms}
     parameter = {f["key"]: f for f in by["parameter"]["form"]}
     assert list(parameter) == ["about", "value", "valid", "tags", "codes"]
@@ -335,3 +343,27 @@ def test_tasks_read_only_token(serve, pg, tmp_path):
     problem(reader.post(f"{V1}/tasks", json=body), 403, "read_only", "/tasks", "post")
     assert contract.check(reader.get(f"{V1}/tasks"), "/tasks") == []
     assert pg.execute("SELECT count(*) FROM task").fetchone()[0] == 0
+
+
+def test_legacy_template_edit_keeps_two_crystal_pins(serve, pg, monkeypatch):
+    from amemo import crystals
+    from amemo.ontology import registry
+
+    monkeypatch.setenv("AMEMO_PACKS", str(PACKS / "quantities"))
+    db.prepare(pg)
+    homes = [crystals.main_id(pg), crystals.create(pg, "Lab", agent="person:owner")["id"]]
+    state = [registry.state(pg, c) for c in homes]
+    client = _person(serve())
+    response = client.put(f"{V1}/packs/mine/templates/weighing", json=DRAFT)
+    assert response.status_code == 200 and contract.check(response, MINE, "put")["editable"]
+    for c in homes:
+        forms = client.get(f"{V1}/templates", params={"crystal": str(c)}).json()
+        assert "weighing" not in {f["code"] for f in forms}
+    assert [registry.state(pg, c) for c in homes] == state
+    root = f"{V1}/crystals/{homes[0]}/ontology"
+    preview = client.post(root + "/preview", json={"library": True})
+    assert preview.status_code == 200, preview.text
+    result = client.post(root + "/apply", json={"preview": preview.json()["preview"]})
+    assert result.status_code == 200, result.text
+    assert registry.state(pg, homes[1]) == state[1]
+    assert registry.state(pg, homes[0])["generation"] == state[0]["generation"] + 1

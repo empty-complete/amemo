@@ -4,6 +4,7 @@ import json
 import threading
 import time
 import unicodedata
+import uuid
 from datetime import datetime, timezone
 
 import psycopg
@@ -603,8 +604,17 @@ def test_tree_of_one_crystal_holds_its_folders_and_the_main_one_keeps_empty_ones
     assert {"Проекты/Мачта", "Области/Привод", "Ресурсы/Пустая"} <= set(_paths(every["folders"]))
 
 
+def _remember(kb, *notes):
+    from amemo.agents import memory
+    from amemo.catalyst import destinations, scope
+
+    destinations.ensure(kb, HUMAN)
+    with scope.operation(kb, HUMAN, service=True):
+        for text in notes:
+            memory.write(kb, None, None, text, owner=HUMAN, purpose="agreement", sources=())
+
+
 def test_tree_counts_follow_the_author_and_keeper_notes_have_their_own_count(kb):
-    from amemo import authorship
 
     def note(label, agent, folder=None):
         done = records.commit(kb, [Item("atom", {"kind": "note", "label": {"ru": label}, "body": {"ru": label}})],
@@ -616,8 +626,7 @@ def test_tree_counts_follow_the_author_and_keeper_notes_have_their_own_count(kb)
 
     note("моя", HUMAN, "Проекты")
     note("агента", MODEL, "Проекты")
-    note("вывод Каталиста", authorship.KEEPER_AGENT)
-    note("ещё вывод", authorship.KEEPER_AGENT)
+    _remember(kb, "вывод Каталиста", "ещё вывод")
 
     every = folders.tree(kb, owner=HUMAN)
     assert _counts(every["folders"])["Проекты"] == 2 and every["unfiled"] == 2 and every["keeper"] == 2
@@ -633,12 +642,33 @@ def test_tree_counts_follow_the_author_and_keeper_notes_have_their_own_count(kb)
         folders.tree(kb, author="robots")
 
 
-def test_records_of_the_library_scope_leave_out_keeper_notes(kb):
+def test_library_membership_is_independent_of_the_writer(kb):
     from amemo import api, authorship
 
     mine = records.commit(kb, [Item("atom", {"kind": "note", "label": {"ru": "моя"}, "body": {"ru": "x"}})],
                           agent=HUMAN)
-    records.commit(kb, [Item("atom", {"kind": "note", "label": {"ru": "Каталиста"}, "body": {"ru": "y"}})],
-                   agent=authorship.KEEPER_AGENT)
+    shared = records.commit(kb, [Item("atom", {"kind": "note", "label": {"ru": "Каталиста"}, "body": {"ru": "y"}})],
+                            agent=authorship.KEEPER_AGENT)
+    _remember(kb, "Вывод из личной памяти")
     listed = api.record_list(kb, author="library", owner=HUMAN, folder="-", nested=False)
-    assert [i["ref"] for i in listed["items"]] == [f"atm:{mine.revisions[0].record_id}"]
+    assert {i["ref"] for i in listed["items"]} == {f"atm:{r.revisions[0].record_id}" for r in (mine, shared)}
+    assert listed["total"] == 2
+    assert folders.tree(kb, owner=HUMAN)["keeper"] == 1
+
+
+def test_delegated_counts_paths_and_suggestions_follow_the_same_selection(kb):
+    from amemo import api
+    from amemo.catalyst import scope
+
+    a = atom(kb, "Visible")
+    b = atom(kb, "Hidden")
+    folders.move(kb, a, "Allowed", agent=HUMAN)
+    folders.move(kb, b, "Restricted", agent=HUMAN)
+    selection = scope.Selection(atoms=frozenset({uuid.UUID(a[4:])}))
+    with scope.operation(kb, HUMAN, selection=selection):
+        tree = folders.tree(kb, owner=HUMAN)
+        assert tree["total"] == 1
+        assert _paths(tree["folders"]) == ["Allowed"]
+        assert [item["ref"] for item in api.thought_suggestions(kb, "")] == [a]
+        assert not api.thought_suggestions(kb, "Hidden")
+    assert folders.tree(kb, owner=HUMAN)["total"] == 2

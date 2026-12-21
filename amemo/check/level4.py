@@ -152,14 +152,14 @@ def _names_channel(conn, items: list[Prepared], report: Report, *, mode: str, cr
     in_batch = [it.record_id for it in items if it.record_id is not None]
     labels = {it.label for it in items}
     for item in items:
-        naming = vocab.naming(conn, item.code) if item.code else "none"
+        home = _home(conn, item, crystal)
+        naming = vocab.naming(conn, item.code, crystal=home) if item.code else "none"
         if naming == "none":
             if item.distinct_from:
                 report.add(LEVEL, "violation", "schema", f"{item.label}: distinct_from",
                            f"Does not match the schema: a {item.code} names no thing, so distinct_from does not apply")
                 refused = True
             continue
-        home = _home(conn, item, crystal)
         try:
             declared = _declared(conn, item, labels, home)
         except _BadDeclaration as e:

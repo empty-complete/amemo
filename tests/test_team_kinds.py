@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from amemo import api, db, packs, records as records_, review, sync, team, team_kinds
+from amemo import api, db, packs, records as records_, review, sync, team, team_kinds, visibility
 
 pytest_plugins = ["test_team_service", "sync_support"]
 
@@ -205,6 +205,13 @@ def test_the_chain_of_replacements_comes_in_one_answer(kb, store, docs):
     assert middle["after"][0]["agent"] == PERSON and middle["after"][0]["at"]
     assert [s["ref"] for s in api.replacements(kb, first)["after"]] == [second, third]
     assert [s["ref"] for s in api.replacements(kb, third)["before"]] == [first, second]
+    main = kb.execute("SELECT amemo_main_crystal()").fetchone()[0]
+    # Neither direction may disclose or traverse the unselected intermediate record.
+    with visibility.using([main], atoms=[uuid.UUID(first[4:]), uuid.UUID(third[4:])]):
+        assert api.replacements(kb, first)["after"] == []
+        assert api.replacements(kb, third)["before"] == []
+    with visibility.using([main], atoms=[uuid.UUID(first[4:]), uuid.UUID(second[4:])]):
+        assert [s["ref"] for s in api.replacements(kb, first)["after"]] == [second]
 
 
 def test_a_deviation_by_a_model_waits_for_a_person(kb, store, docs):

@@ -11,6 +11,7 @@ import yaml
 
 from amemo import db, packs, vocab
 from amemo.check import templates
+from ontology_support import activate_library
 
 CHECK = Path(__file__).with_name("packs") / "check"
 INTERFACES = ("has_label@1.0.0", "has_source@1.1.0", "has_value@1.0.0")
@@ -151,6 +152,8 @@ def test_active_reads_bodies_of_active_versions(pg, monkeypatch):
     assert active["rule"]["version"] == "1.0.0" and active["rule"]["applies_to"] == "rule"
     monkeypatch.delenv("AMEMO_PACKS")
     db.prepare(pg)
+    assert templates.active(pg) == active
+    activate_library(pg)
     assert set(templates.active(pg)) == core
 
 

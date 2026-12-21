@@ -7,7 +7,7 @@ import { limitOverview } from "../../mocks/handlers-c";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import { mapBus } from "./bus";
-import { MemoryMap } from "./MemoryMap";
+import { MemoryMap, useMapGraph } from "./MemoryMap";
 import type { MapModel } from "./model";
 
 vi.mock("./MapCanvas", () => ({
@@ -92,6 +92,33 @@ test("предел — честная строка", async () => {
   server.use(http.get("/api/v1/graph", () => HttpResponse.json(limitOverview(big, 300))));
   await renderWithApp(<MemoryMap centerRef={E3} height={440} />, `/atom/${E3}`);
   expect(await screen.findByText("Показано записей: 300 из 420.")).toBeInTheDocument();
+});
+
+function GroupSize() {
+  const graph = useMapGraph({
+    centerRef: E3,
+    author: "mine",
+    group: { id: "group", name: "Group", members: new Set(), links: new Set(), state: "active" },
+  });
+  return <output>{graph.data?.nodes.length}</output>;
+}
+
+test.each([false, true])("фильтр группы с учётом предела карты, усечена %s", async (truncated) => {
+  const authors: (string | null)[] = [];
+  server.use(
+    http.get("/api/v1/graph", ({ request }) => {
+      const author = new URL(request.url).searchParams.get("author");
+      authors.push(author);
+      return HttpResponse.json(
+        author === "mine"
+          ? limitOverview(big, 1, big.nodes.slice(-1))
+          : limitOverview(big, truncated ? 300 : 500),
+      );
+    }),
+  );
+  await renderWithApp(<GroupSize />);
+  await screen.findByText(truncated ? "1" : "420");
+  expect(authors).toEqual(truncated ? ["all", "mine"] : ["all"]);
 });
 
 test("клавиши: стрелка выбирает, Enter открывает, Esc снимает; aria-live говорит, что выбрано", async () => {

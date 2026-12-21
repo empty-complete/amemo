@@ -47,7 +47,7 @@ JOIN atom_current cs ON cs.atom_id = p.src_atom AND cs.n = p.src_revision
 JOIN atom_current cd ON cd.atom_id = p.dst_atom AND cd.n = p.dst_revision
 JOIN atom_revision rs ON rs.atom_id = p.src_atom AND rs.n = p.src_revision
 JOIN atom_revision rd ON rd.atom_id = p.dst_atom AND rd.n = p.dst_revision
-WHERE p.state = 'pending' AND p.id > %(after)s
+WHERE {visible} AND p.state = 'pending' AND p.id > %(after)s
   AND (p.claimed_by IS NULL OR p.claimed_until <= now())
   AND p.proposer_run_id <> %(run)s
   AND NOT coalesce(p.proposer_model = %(model)s::text, false)
@@ -61,7 +61,7 @@ LIMIT %(batch)s
 # Lock one chosen candidate only if no concurrent reviewer holds it or claimed it since the unlocked read.
 _TAKE = """
 SELECT id FROM link_proposal p
-WHERE id = %(id)s AND state = 'pending' AND (claimed_by IS NULL OR claimed_until <= now())
+WHERE {visible} AND id = %(id)s AND state = 'pending' AND (claimed_by IS NULL OR claimed_until <= now())
   AND NOT EXISTS (SELECT 1 FROM link_review r WHERE r.proposal_id = p.id
                   AND (r.reviewer_run_id = %(run)s OR r.outcome = 'staged'))
 FOR UPDATE SKIP LOCKED
@@ -90,11 +90,12 @@ def _item(conn, run: lr._Run, p: dict) -> dict | None:
             "src": ends["src"], "dst": ends["dst"], "proposer": {"run_id": str(p["proposer_run_id"])}}
 
 
+@lr.bound("reviewer")
 def claim(conn, *, principal, limit: int = 1) -> list[dict]:
     """Lease up to `limit` pending proposals to this reviewer run. Never returns its own proposals, ones it already
     decided, ones with a staged verdict awaiting sealing, ones proposed by the same exact model, stale revisions,
     inactive, unreadable or vetoed ends. Concurrent reviewers skip each other's locked rows."""
-    run = lr._principal(principal, "reviewer")
+    run = principal
     if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= MAX_LIMIT:
         raise lr.Invalid("limit_invalid", f"limit is an integer from 1 to {MAX_LIMIT}")
     out: list[dict] = []
@@ -103,13 +104,15 @@ def claim(conn, *, principal, limit: int = 1) -> list[dict]:
         after = uuid.UUID(int=0)
         with conn.cursor(row_factory=dict_row) as cur:
             while len(out) < limit:
-                rows = cur.execute(_CANDIDATES, {"after": after, "run": run.run_id, "model": run.model,
-                                                 "inactive": list(lr.INACTIVE), "batch": max(limit * 4, 20)}).fetchall()
+                rows = cur.execute(_CANDIDATES.format(visible=lr.visible_proposal()),
+                                   {"after": after, "run": run.run_id, "model": run.model,
+                                    "inactive": list(lr.INACTIVE), "batch": max(limit * 4, 20)}).fetchall()
                 for p in rows:
                     if len(out) >= limit:
                         break
                     item = _item(conn, run, p)
-                    if item is not None and conn.execute(_TAKE, {"id": p["id"], "run": run.run_id}).fetchone():
+                    if item is not None and conn.execute(_TAKE.format(visible=lr.visible_proposal()),
+                                                         {"id": p["id"], "run": run.run_id}).fetchone():
                         out.append(item)
                 if not rows:
                     break
@@ -128,7 +131,8 @@ def claim(conn, *, principal, limit: int = 1) -> list[dict]:
 
 def _lock(conn, pid: uuid.UUID) -> dict:
     with conn.cursor(row_factory=dict_row) as cur:
-        p = cur.execute("SELECT *, claimed_until > now() AS lease_live FROM link_proposal WHERE id = %s FOR UPDATE",
+        p = cur.execute(f"SELECT *, claimed_until > now() AS lease_live FROM link_proposal p WHERE id = %s "
+                        f"AND {lr.visible_proposal()} FOR UPDATE",
                         (pid,)).fetchone()
     if p is None:
         raise lr.NotFound("proposal_missing", f"{pid}: no such proposal")
@@ -145,9 +149,10 @@ def _decided(conn, pid: uuid.UUID, run: lr._Run):
                            "AND reviewer_run_id = %s ORDER BY id LIMIT 1", (pid, run.run_id)).fetchone()
 
 
+@lr.bound("reviewer")
 def release(conn, proposal_id, *, principal) -> dict:
     """Give back an undecided claim this run holds. A staged verdict keeps its claim until sealing."""
-    run = lr._principal(principal, "reviewer")
+    run = principal
     pid = _pid(proposal_id)
     with conn.transaction():
         p = _lock(conn, pid)
@@ -200,10 +205,11 @@ def _answer(pid, review: dict, p: dict, warnings: list) -> dict:
             "counter_proposal": None, "warnings": warnings}
 
 
+@lr.bound("reviewer")
 def resolve(conn, proposal_id, *, principal, verdict: str, reason: str, counter: dict | None = None) -> dict:
     """Stage this reviewer run's verdict on a proposal it holds. Idempotent per (proposal, run): the same verdict
     again returns the first answer; another verdict from the same run is run_reused. Never publishes."""
-    run = lr._principal(principal, "reviewer")
+    run = principal
     if verdict not in lr.VERDICTS:
         raise lr.Invalid("verdict_invalid", f"{verdict!r}: a verdict is one of {', '.join(lr.VERDICTS)}")
     if (verdict == "counter") != (counter is not None):
@@ -232,6 +238,8 @@ def resolve(conn, proposal_id, *, principal, verdict: str, reason: str, counter:
             _check_current(conn, run, p, full=False)
         if verdict == "counter":
             stored = _counter(conn, run, p, counter, warnings)
+        if not lr.access.permits_value(conn, [reason, stored]):
+            raise lr.NotFound("reference_missing", "a review input is unavailable")
         review = {"id": uuid7(), "verdict": verdict, "outcome": "staged"}
         conn.execute("INSERT INTO link_review (id, proposal_id, reviewer_run_id, verdict, reason, counter) "
                      "VALUES (%s, %s, %s, %s, %s, %s)",

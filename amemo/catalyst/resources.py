@@ -1,0 +1,193 @@
+"""Owner settings and reservations. All admission decisions take the same owner row lock."""
+from __future__ import annotations
+
+from dataclasses import asdict
+
+from psycopg.types.json import Jsonb
+
+from .dispatch import Refused
+
+DIMENSIONS = ("cost", "tokens", "calls")
+MODES = {"economy": (1, 8), "balanced": (2, 32), "quality": (4, 64)}
+CONTEXT_BYTES = {"economy": 8192, "balanced": 32768, "quality": 65536}
+DEPTH = {"economy": 3, "balanced": 8, "quality": 16}
+PRIORITY = ("claude-code", "codex", "opencode", "claude-api", "codex-api")
+DEFAULTS = {"mode": "balanced", "currency": "USD", "cost": 0, "tokens": 0, "calls": 0,
+            "chat_reserve": 0, "parallel": 2, "order": list(PRIORITY), "roles": {}}
+
+
+def admit(remaining, reserve, upper_bound, needs_consent):
+    if reserve < 0 or (upper_bound is not None and upper_bound < 0):
+        raise ValueError("invalid_budget")
+    if needs_consent:
+        return "waiting_user"
+    if remaining is not None and (upper_bound is None or upper_bound + reserve > remaining):
+        return "waiting_budget"
+    return "ready"
+
+
+def limits(data, *, settings=False):
+    keys = {*DIMENSIONS, "parallel"} | (set(DEFAULTS) if settings else set())
+    if not isinstance(data, dict) or data.keys() - keys:
+        raise Refused("invalid_limits")
+    for key in (*DIMENSIONS, "parallel", "chat_reserve"):
+        if key in data and (type(data[key]) is not int or not 0 <= data[key] <= 10**12):
+            raise Refused("invalid_limits")
+    if not 1 <= data.get("parallel", 1) <= 4:
+        raise Refused("invalid_limits")
+    return data
+
+
+def settings(conn, owner, *, lock=False):
+    conn.execute("INSERT INTO catalyst_settings (owner) VALUES (%s) ON CONFLICT DO NOTHING", (owner,))
+    row = conn.execute("SELECT policy FROM catalyst_settings WHERE owner=%s" + (" FOR UPDATE" if lock else ""),
+                       (owner,)).fetchone()
+    return DEFAULTS | row[0]
+
+
+def configure(conn, owner, registry, body):
+    limits(body, settings=True)
+    with conn.transaction():
+        before = settings(conn, owner, lock=True)
+        result = before | body
+        order, roles = result["order"], result["roles"]
+        if (result["mode"] not in tuple(MODES) or result["currency"] != "USD"
+                or not isinstance(order, list) or not all(isinstance(s, str) for s in order)
+                or len(order) != len(PRIORITY) or set(order) != set(PRIORITY)
+                or not isinstance(roles, dict)):
+            raise Refused("invalid_settings")
+        for role, assignment in roles.items():
+            if assignment not in choices(registry, conn).get(role, []):
+                raise Refused("invalid_assignment")
+        if result != before:
+            conn.execute("UPDATE catalyst_settings SET policy=%s, revision=revision+1 WHERE owner=%s", (Jsonb(result), owner))
+            conn.execute("UPDATE catalyst_job SET retry_at=now() WHERE owner=%s AND state='waiting_budget'", (owner,))
+        return result
+
+
+def usage(conn, owner, *, snapshot=None):
+    """Aggregate the owner's last day of work. Never return inputs, keys, or record identifiers."""
+    from . import scope
+
+    principal = owner.partition("/")[2]
+    allowed, epoch = scope.policy_for(conn, principal)
+    crystals = [str(c) for c, mode in allowed.items() if mode != "deny"]
+    # Count one acceptance per successful attempt with findings, even when a
+    # finding was saved several times. Saving a human rewrite isn't acceptance.
+    rows = conn.execute("""
+        WITH eligible AS (
+            SELECT j.id,j.denials FROM catalyst_job j
+            WHERE j.owner=%s AND j.intent<>'usage' AND j.created_at >= now()-interval '24 hours'
+              AND j.snapshot->'epoch'=%s AND j.snapshot->'scope'->'crystals' <@ %s
+              AND (%s::jsonb IS NULL OR j.snapshot=%s)
+        ), measured AS (
+            SELECT s.role, count(*) AS attempts, count(*) FILTER (WHERE s.status='completed') AS completed,
+                   count(*) FILTER (WHERE s.status='failed') AS failed,
+                   CASE WHEN count(u.cost)=count(*) THEN sum(u.cost) END AS cost,
+                   CASE WHEN count(coalesce(u.cost,r.cost))=count(*) THEN sum(coalesce(u.cost,r.cost)) END AS ceiling,
+                   CASE WHEN count(u.tokens)=count(*) THEN sum(u.tokens) END AS tokens,
+                   CASE WHEN count(u.calls)=count(*) THEN sum(u.calls) END AS calls,
+                   count(*) FILTER (WHERE s.status='completed' AND s.result->'value'->'findings'->0 IS NOT NULL)
+                       AS offered,
+                   count(*) FILTER (WHERE s.status='completed' AND s.result->'value'->'findings'->0 IS NOT NULL
+                       AND EXISTS (SELECT 1 FROM catalyst_text_proposal p WHERE p.job=s.job
+                           AND p.plan->>'attempt'=s.attempt_id::text AND p.receipt IS NOT NULL
+                           AND p.plan->>'human'='false')) AS accepted
+            FROM eligible j JOIN catalyst_step s ON s.job=j.id
+            JOIN catalyst_usage r ON r.attempt_id=s.attempt_id AND r.billing_event='reserved'
+            LEFT JOIN catalyst_usage u ON u.attempt_id=s.attempt_id AND u.billing_event='settled'
+            WHERE s.status<>'running' GROUP BY s.role
+        ), denied AS (
+            SELECT d->>'role' AS role,count(*) AS refused FROM eligible j, jsonb_array_elements(j.denials) d
+            GROUP BY d->>'role'
+        )
+        SELECT role, attempts, completed, failed, refused, cost, ceiling, tokens, calls, offered, accepted
+        FROM measured FULL JOIN denied USING(role) ORDER BY role
+        """, (owner, Jsonb(epoch), Jsonb(crystals), Jsonb(snapshot) if snapshot is not None else None,
+              Jsonb(snapshot))).fetchall()
+    def amount(value, attempts):
+        return int(value) if value is not None else (None if attempts else 0)
+
+    return [dict(role=role, attempts=n or 0, completed=completed or 0, failed=failed or 0, refused=refused or 0,
+                 cost=amount(cost, n), cost_ceiling=amount(ceiling, n), tokens=amount(tokens, n), calls=amount(calls, n),
+                 accepted_fraction=accepted / offered if offered else None)
+            for role, n, completed, failed, refused, cost, ceiling, tokens, calls, offered, accepted in rows]
+
+
+def identity(connection):
+    return {k: connection[k] for k in ("id", "client", "model", "effort")}
+
+
+def choices(registry, conn=None):
+    out = {}
+    for name, step in registry.steps.items():
+        if name == "team_specialist":
+            continue  # owner-local bindings are managed in the team builder
+        role = out.setdefault(step.role, [])
+        if name in registry.dynamic_connections:
+            try:
+                options = registry.dynamic_connections[name](conn) if conn is not None else ()
+            except Refused:
+                options = ()
+        else:
+            options = step.connections
+        for option in options:
+            item = identity(asdict(option))
+            if item not in role:
+                role.append(item)
+    return out
+
+
+def ordered(definition, policy):
+    options = list(definition.connections)
+    fixed = policy["roles"].get(definition.role)
+    if fixed is not None:
+        return [c for c in options if identity(asdict(c)) == fixed]
+    order = policy["order"]
+    return sorted(options, key=lambda c: order.index(c.client) if c.client in order else len(order))
+
+
+def available(conn, owner, job, policy, budget, conn_spec, *, background):
+    # Job ceilings last for the job. The owner's window is rolling 24h, with
+    # outstanding/uncertain reservations retained until billing is reconciled.
+    row = conn.execute(
+        """WITH ledger AS (
+             SELECT j.id=%s AS same_job, s.status='running' AS active,
+                    (b.attempt_id IS NULL OR b.recorded_at > now()-interval '24 hours') AS in_window,
+                    coalesce(b.cost,r.cost) AS cost, coalesce(b.tokens,r.tokens) AS tokens,
+                    coalesce(b.calls,r.calls) AS calls
+             FROM catalyst_job j JOIN catalyst_step s ON s.job=j.id
+             JOIN catalyst_usage r ON r.attempt_id=s.attempt_id AND r.billing_event='reserved'
+             LEFT JOIN catalyst_usage b ON b.attempt_id=s.attempt_id AND b.billing_event='settled'
+             WHERE j.owner=%s AND (j.id=%s OR b.attempt_id IS NULL OR b.recorded_at > now()-interval '24 hours'))
+           SELECT count(*) FILTER (WHERE active), count(*) FILTER (WHERE active AND same_job),
+                  coalesce(sum(cost) FILTER (WHERE in_window),0), coalesce(sum(tokens) FILTER (WHERE in_window),0),
+                  coalesce(sum(calls) FILTER (WHERE in_window),0), coalesce(sum(cost) FILTER (WHERE same_job),0),
+                  coalesce(sum(tokens) FILTER (WHERE same_job),0), coalesce(sum(calls) FILTER (WHERE same_job),0)
+           FROM ledger""", (job, owner, job)).fetchone()
+    if row[0] >= min(policy["parallel"], MODES[policy["mode"]][0]) or row[1] >= budget.get("parallel", 4):
+        return "busy"
+    for i, key in enumerate(DIMENSIONS):
+        upper = getattr(conn_spec, key)
+        reserve = policy["chat_reserve"] if background and key == "tokens" and upper != 0 else 0
+        if admit(policy[key] - row[2+i], reserve, upper, False) != "ready":
+            return "waiting_budget"
+        if key in budget and admit(budget[key] - row[5+i], 0, upper, False) != "ready":
+            return "waiting_budget"
+    return "ready"
+
+
+def record(conn, attempt, event, spec, amounts, observed=None):
+    if any(v is not None and (type(v) is not int or not 0 <= v <= 10**15) for v in amounts):
+        raise Refused("invalid_usage")
+    values = (spec.id, spec.client, spec.model, observed, spec.effort, *amounts)
+    row = conn.execute(
+        """INSERT INTO catalyst_usage(attempt_id,billing_event,connection_id,client,requested_model,
+                                     observed_model,effort,cost,tokens,calls)
+           VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING RETURNING 1""",
+        (attempt, event, *values)).fetchone()
+    if not row:
+        prior = conn.execute("SELECT connection_id,client,requested_model,observed_model,effort,cost,tokens,calls "
+                             "FROM catalyst_usage WHERE attempt_id=%s AND billing_event=%s", (attempt, event)).fetchone()
+        if prior != values:
+            raise Refused("billing_conflict", 409)

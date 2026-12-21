@@ -138,7 +138,7 @@ export function RecordList({
   const person = !!session.data?.can_write && !!session.data.agent.startsWith("person:");
   const filter: RecordFilter = crystal ? { ...given, crystal } : given;
   const list = useInfiniteQuery(q.recordPages(folder, filter));
-  const vocab = useQuery(q.vocab("kind"));
+  const vocab = useQuery(q.vocab("kind", crystal));
   const end = useRef<HTMLDivElement>(null);
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = list;
   useEffect(() => {

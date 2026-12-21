@@ -92,7 +92,11 @@ EXTENDED_COUNTS = {"0018_verbatim.sql": ("revision_verbatim",),
 # remote holds the plain tokens of the team crystals this person joined (0033, kept like Catalyst keys): a copy never
 # carries them either; after a restore the person adds the crystal again (amemo remote add with a device invitation).
 # sync_known and sync_outbox describe the exchange with that server (0036) and go with remote.
-NO_DATA = ("run_credential", "keeper_account", "remote", "sync_known", "sync_outbox", "sync_object", "sync_parked",
+NO_DATA = ("catalyst_research_offer", "catalyst_research_grant", "document_attachment",
+           "catalyst_team", "catalyst_team_commit", "catalyst_team_preview", "catalyst_role_state",
+           "catalyst_revision_topic", "catalyst_report", "catalyst_snapshot_item", "catalyst_report_dependency", "catalyst_revision_unit",
+           "catalyst_finding", "ontology_preview", "catalyst_turn_job", "catalyst_text_proposal", "catalyst_app_lease", "catalyst_job", "catalyst_request", "catalyst_step", "catalyst_decision", "catalyst_usage",
+           "run_credential", "keeper_account", "remote", "sync_known", "sync_outbox", "sync_object", "sync_parked",
            "sync_fetch", "oauth_token", "oauth_request")      # токены и коды облачных чатов в копию не идут
 RESTORED_REASON = "restored from a backup"
 VERIFY_AGENT = "model:amemo-backup-verify"

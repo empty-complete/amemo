@@ -184,6 +184,7 @@ def test_saving_a_thought_wakes_linker_and_publishes_reviewed_evidence(serve, kb
     import time
     from datetime import timedelta
 
+    from amemo.catalyst import recovery
     from amemo.maintenance import executors, scan
 
     question = atom(kb, QUESTION)
@@ -210,6 +211,8 @@ def test_saving_a_thought_wakes_linker_and_publishes_reviewed_evidence(serve, kb
 
     monkeypatch.setenv("AMEMO_FAKE_SCRIPT_LINKER", "new-note")
     monkeypatch.setattr(executors, "spawn", fake_agent)
+    # The in-app linker is only active while the desktop heartbeat is live.
+    monkeypatch.setattr(recovery, "_deadline", time.monotonic() + 90)
     client = serve()
     client.get("/api/v1/session", headers={"Sec-Fetch-Site": "same-origin"})
     runs.set_flags(kb, enabled=True)

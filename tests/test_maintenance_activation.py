@@ -1,4 +1,4 @@
-"""One owner action: enabling maintenance also registers the vault's daily schedule (fake OS runner, temp profile)."""
+"""One owner action: changing maintenance removes the vault's legacy schedule (fake OS runner, temp profile)."""
 import pytest
 
 from amemo import db
@@ -36,61 +36,55 @@ def vault(conn):
     return conn.execute("SELECT value FROM meta WHERE key = 'base_id'").fetchone()[0]
 
 
-def test_enable_registers_once_and_duplicate_enable_is_a_no_op(kb, env):
-    fake = Fake()
-    out = enable(kb, env, fake)
-    assert out["enabled"] is True and out["schedule"]["installed"] and out["schedule"]["error"] is None
-    assert out["schedule"]["name"] == schedule.name_for(vault(kb)) and out["schedule"]["changed"]
-    n = len(fake.calls)
-    assert n == 2
-    again = enable(kb, env, fake)
-    assert len(fake.calls) == n and again["schedule"]["changed"] is False and again["schedule"]["installed"]
+def seed_legacy(conn, env, config=None):
+    report = schedule.plan(env, amemo=["/opt/amemo"], windows=False, vault=vault(conn), config=config)
+    schedule.apply(report, env, runner=Fake())
 
 
-def test_pause_and_resume_leave_the_schedule_alone(kb, env):
+def test_enable_and_pause_only_change_app_flags(kb, env):
     fake = Fake()
-    enable(kb, env, fake)
-    n = len(fake.calls)
+    for _ in range(2):
+        out = enable(kb, env, fake)
+        assert out["enabled"] and not out["schedule"]["installed"] and not out["schedule"]["changed"]
     runs.set_flags(kb, paused=True)
+    assert enable(kb, env, fake)["enabled"] and runs.state(kb)["paused"]
     runs.set_flags(kb, paused=False)
-    assert len(fake.calls) == n and status.status(kb, env, windows=False)["schedule"]["installed"]
+    assert fake.calls == [] and not runs.state(kb)["paused"]
 
 
-def test_installation_failure_is_reported_and_retry_works(kb, env):
-    out = enable(kb, env, Fake(fail="systemctl --user daemon-reload: exit code 1 Failed to connect to bus"))
-    assert out["enabled"] is True and out["schedule"]["installed"] is False
-    assert "Failed to connect to bus" in out["schedule"]["error"]
-    s = status.status(kb, env, windows=False)
-    assert s["schedule"]["error"] and "Failed to connect to bus" in s["schedule"]["error"]
+@pytest.mark.parametrize("enabled", [True, False])
+def test_switch_removes_old_owned_schedule(kb, env, enabled):
+    seed_legacy(kb, env)
     fake = Fake()
-    out = enable(kb, env, fake)
-    assert out["schedule"]["installed"] and out["schedule"]["error"] is None and fake.calls
-    assert status.status(kb, env, windows=False)["schedule"]["error"] is None
+    out = enable(kb, env, fake, on=enabled)
+    assert out["enabled"] is enabled and not out["schedule"]["installed"]
+    assert out["schedule"]["changed"] and fake.calls[-1] == ["systemctl", "--user", "daemon-reload"]
+    enable(kb, env, fake, on=enabled)
+    assert len(fake.calls) == 2
 
 
-def test_disable_removes_the_schedule(kb, env):
-    fake = Fake()
-    enable(kb, env, fake)
-    out = enable(kb, env, fake, on=False)
-    assert out["enabled"] is False and out["schedule"]["installed"] is False
-    assert ["systemctl", "--user", "daemon-reload"] == fake.calls[-1]
+def test_cleanup_failure_preserves_definition_and_retry_works(kb, env):
+    seed_legacy(kb, env)
+    out = enable(kb, env, Fake(fail="Failed to connect to bus"))
+    assert out["enabled"] and "Failed to connect to bus" in out["schedule"]["error"]
+    assert status.status(kb, env, windows=False)["schedule"]["installed"]
+    assert enable(kb, env, Fake())["schedule"]["error"] is None
+    assert not status.status(kb, env, windows=False)["schedule"]["installed"]
 
 
-def test_two_vaults_get_their_own_schedules(kb, pg2, env):
+def test_two_vaults_clean_up_only_their_own_registration(kb, pg2, env):
     db.prepare(pg2)
-    fake = Fake()
-    enable(kb, env, fake, config="/home/u/a/amemo.toml")
-    enable(pg2, env, fake, config="/home/u/b/amemo.toml")
-    a, b = (status.status(c, env, windows=False)["schedule"] for c in (kb, pg2))
-    assert a["installed"] and b["installed"] and a["name"] != b["name"]
-    enable(kb, env, fake, on=False)
+    seed_legacy(kb, env, "/home/u/a/amemo.toml")
+    seed_legacy(pg2, env, "/home/u/b/amemo.toml")
+    enable(kb, env, Fake(), config="/home/u/a/amemo.toml")
     assert not status.status(kb, env, windows=False)["schedule"]["installed"]
     assert status.status(pg2, env, windows=False)["schedule"]["installed"]
 
 
-def test_foreign_unit_blocks_with_a_clear_error(kb, env, tmp_path):
+def test_cleanup_leaves_foreign_timer_untouched(kb, env, tmp_path):
     unit = tmp_path / "cfg/systemd/user" / f"{schedule.name_for(vault(kb))}.timer"
     unit.parent.mkdir(parents=True)
     unit.write_text("[Timer]\nOnCalendar=hourly\n")
-    out = enable(kb, env, Fake())
-    assert out["schedule"]["installed"] is False and "not written by amemo" in out["schedule"]["error"]
+    fake = Fake()
+    assert enable(kb, env, fake)["enabled"]
+    assert unit.read_text() == "[Timer]\nOnCalendar=hourly\n" and fake.calls == []

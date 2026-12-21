@@ -129,7 +129,8 @@ async def accept_title(request: Request) -> JSONResponse:
     agent = _writer(request)
 
     def run(conn):
-        done = enrichment.title_accept(conn, pid, agent=agent, choice=body.get("choice"), reason=body.get("reason"))
+        done = enrichment.title_accept(conn, pid, agent=agent, choice=body.get("choice"), reason=body.get("reason"),
+                                       title=body.get("title"))
         return _labelled(conn, [done])[0]
     return JSONResponse(await _arun(request, run))
 

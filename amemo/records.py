@@ -54,6 +54,7 @@ import psycopg
 from psycopg.types.json import Jsonb
 from psycopg.types.range import Range
 
+from .catalyst import credits
 from . import attachments, canon, identity, numbering, search, verbatim
 from .ids import uuid7
 
@@ -89,6 +90,7 @@ class Item:
     status: str | None = None
     review_state: Literal["none", "pending"] = "none"
     checkpoint: bool = False
+    restore_revision: int | None = None
 
     def __post_init__(self):
         if self.target == "entity":                # устаревший target: объект — атом вида семьи object
@@ -205,8 +207,10 @@ def _new_changeset(conn, *, agent, activity, reason, state, check_report, at) ->
     person = identity.for_changeset(conn, agent, activity)       # человек пакета — только здесь
     given = _PRESET.get()
     cs = _taken(conn, "changeset", given.changeset, "changeset") if given is not None else uuid7()
+    # Only the issuing transaction may bind a service step to text written by this operation.
     conn.execute("INSERT INTO changeset (id, agent, activity, reason, state, check_report, created_at, person) "
-                 "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+                 "VALUES (%s, %s, %s, %s, %s, %s, %s, %s) "
+                 "RETURNING set_config('amemo.writing_changeset', id::text, true)",
                  (cs, agent, activity, reason, state, Jsonb(check_report) if check_report is not None else None, at,
                   person))
     return cs
@@ -280,8 +284,10 @@ REDIRECT_HOPS = 8          # переадресаций merged_into подряд
 def merged_into(conn: psycopg.Connection, record_id) -> uuid.UUID | None:
     """Запись, с которой объединена эта (действующая связь merged_into, amemo/merges.py); не объединена или уже не
     заменена — None."""
+    from . import visibility
+
     row = conn.execute("SELECT l.dst_atom FROM link l JOIN atom a ON a.id = l.src_atom AND a.status = 'superseded' "
-                       "WHERE l.rel = 'merged_into' AND l.src_atom = %s AND l.retired_at IS NULL "
+                       f"WHERE {visibility.edge_sql('l.src_atom', 'l.dst_atom')} AND l.rel = 'merged_into' AND l.src_atom = %s AND l.retired_at IS NULL "
                        "ORDER BY l.created_at DESC LIMIT 1", (record_id,)).fetchone()
     return None if row is None else row[0]
 
@@ -297,7 +303,7 @@ def follow(conn: psycopg.Connection, record_id: uuid.UUID) -> uuid.UUID:
 
 
 def resolve(conn: psycopg.Connection, ref: str, crystal: uuid.UUID | None = None, *,
-            follow_merge: bool = False) -> tuple[Target, uuid.UUID]:
+            follow_merge: bool = False, preserving: bool = False) -> tuple[Target, uuid.UUID]:
     """atm:/ent: с UUID или ключом → ("atom", UUID записи); ent: — постоянный псевдоним atm: (спецификация
     objects-as-atoms, разд. 2.4). Записи нет — RecordNotFound, не та ссылка — RecordError. Ключ ищется в проекции
     текущей ревизии (atom.key): старый ключ записи не находится.
@@ -311,11 +317,9 @@ def resolve(conn: psycopg.Connection, ref: str, crystal: uuid.UUID | None = None
     _, record_id, key = parse_ref(ref)
     from . import visibility
 
-    seen = visibility.sql("atom")             # облачный вызов: запись вне выдачи — как будто её нет
+    seen = visibility.sql("atom", preserving=preserving and record_id is not None)
     if record_id is not None:
-        # по UUID — и записи, которые облачная правка возвращает в своё поле (visibility.keep); по ключу — нет
-        row = conn.execute(f"SELECT id FROM atom WHERE id = %s AND {visibility.sql('atom', kept=True)}",
-                           (record_id,)).fetchone()
+        row = conn.execute(f"SELECT id FROM atom WHERE id = %s AND {seen}", (record_id,)).fetchone()
     else:
         row = conn.execute(f"SELECT id FROM atom WHERE key = %s AND {seen} ORDER BY crystal = %s IS TRUE DESC, "
                            f"crystal = amemo_main_crystal() IS TRUE DESC, {_team_last(conn)}, id LIMIT 1",
@@ -341,7 +345,7 @@ def resolve_ref(conn: psycopg.Connection, ref: str, refs: dict[str, str], crysta
         return ref
     # ссылки пишутся ровно как названы: переадресация объединённой записи — только при чтении (M1 рецензии), поэтому
     # отмена объединения и восстановление записи ничего в телах не оставляют переписанным
-    target, record_id = resolve(conn, ref, crystal)
+    target, record_id = resolve(conn, ref, crystal, preserving=True)
     return f"{PREFIX[target]}:{record_id}"
 
 
@@ -566,7 +570,7 @@ def _write_revision(conn, plan: _Planned, cs: uuid.UUID, agent: str, reason: str
     item, record_id, body, content_hash = plan.item, plan.record_id, plan.body, plan.content_hash
     target = item.target
     if not plan.new and item.status is not None:
-        set_status_locked(conn, target, record_id, item.status, agent=agent, reason=reason, at=at)
+        set_status_locked(conn, target, record_id, item.status, agent=agent, reason=reason, at=at, pending_body=True)
     same = None if item.checkpoint else _unchanged(conn, plan)
     if same is not None:
         return Revision(target, record_id, same[0], same[1], content_hash, created=False)
@@ -593,6 +597,12 @@ def _write_revision(conn, plan: _Planned, cs: uuid.UUID, agent: str, reason: str
         "valid_from, valid_to, recorded_at, review_state) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
         (revision_id, record_id, n, SCHEMA_VERSION[target], Jsonb(body), content_hash, cs,
          body.get("valid_from"), body.get("valid_to"), at, item.review_state))
+    if item.restore_revision is not None:
+        source = conn.execute("SELECT id, content_hash FROM atom_revision WHERE atom_id = %s AND n = %s",
+                              (record_id, item.restore_revision)).fetchone()
+        if not source or source[1] != content_hash or plan.verbatim != verbatim.load(conn, target, [source[0]]).get(source[0], {}):
+            raise RecordError(f"{plan.label}: restoring requires an exact copy of the selected revision")
+        credits.copy(conn, revision_id, source[0], restored=True)
     verbatim.store(conn, target, revision_id, plan.verbatim)
     _project_atom(conn, revision_id, body)
     for position, source in enumerate(body.get("sources", [])):
@@ -678,7 +688,15 @@ def _plan_link(conn, payload: dict, refs: dict, label: str, crystal=None) -> _Li
             dst_kind, dst = _node(resolve_ref(conn, payload["dst"], refs, crystal))
         except RecordError as e:
             raise RecordError(f"link {rel}: {e}") from e
-        concept = conn.execute("SELECT data FROM concept WHERE scheme = 'rel' AND code = %s", (rel,)).fetchone()
+        from .ontology import registry
+        if registry.available(conn):
+            source_home, = conn.execute("SELECT crystal FROM atom WHERE id=%s", (src,)).fetchone()
+            dest_home, = conn.execute("SELECT crystal FROM atom WHERE id=%s", (dst,)).fetchone()
+            concept = registry.concept(conn, source_home, "rel", rel)
+            if source_home != dest_home and concept != registry.concept(conn, dest_home, "rel", rel):
+                raise RecordError(f"link {rel}: endpoint ontologies disagree")
+        else:
+            concept = conn.execute("SELECT data FROM concept WHERE scheme='rel' AND code=%s", (rel,)).fetchone()
         if concept is None:
             raise RecordError(f"unknown link type {rel!r}")
         if concept[0].get("via_field"):
@@ -801,8 +819,13 @@ def commit(conn: psycopg.Connection, items: Sequence[Item], links: Sequence[dict
                 raise RecordError(f"{ref}: twice in one batch")
             refs[ref] = f"{PREFIX[item.target]}:{record_id}"
         code = item.payload.get("kind")
-        if code is not None and conn.execute("SELECT 1 FROM concept WHERE scheme = 'kind' AND code = %s",
-                                             (code,)).fetchone() is None:
+        from .ontology import registry
+        if registry.available(conn):
+            home = crystal if new else conn.execute("SELECT crystal FROM atom WHERE id=%s", (record_id,)).fetchone()[0]
+            known = registry.concept(conn, home, "kind", code)
+        else:
+            known = conn.execute("SELECT 1 FROM concept WHERE scheme='kind' AND code=%s", (code,)).fetchone()
+        if code is not None and known is None:
             raise RecordError(f"{label}: kind {code!r}: the loaded packs have no such code")
         planned.append(_Planned(item, record_id, label, new))
     created = [p.record_id for p in planned if p.new]
@@ -840,6 +863,10 @@ def _commit_planned(conn, planned: list[_Planned], links, refs: dict, created: l
         order = sorted(range(len(link_plans)), key=lambda i: (link_plans[i].payload["rel"], min(link_plans[i].ends)))
         written = {i: _write_link(conn, link_plans[i], cs, agent, at, keep_ids, f"links[{i}]")
                    for i in order}
+        from .check.level1 import require_completion_links
+        for plan in planned:
+            if plan.item.status in ("verified", "auto_verified"):
+                require_completion_links(conn, plan.record_id)
         result.links = [written[i] for i in range(len(link_plans))]          # id — в порядке пачки
     return result
 
@@ -855,13 +882,16 @@ def reject(conn: psycopg.Connection, *, agent: str, check_report: dict, activity
 
 
 def set_status_locked(conn, target: Target, record_id: uuid.UUID, status: str, *, agent: str, reason: str | None,
-                      at: datetime) -> None:
+                      at: datetime, pending_body=False) -> None:
     """Сменить статус записи, уже заблокированной в текущей транзакции; тот же статус — ничего не делает."""
     current = conn.execute(f"SELECT status FROM {target} WHERE id = %s", (record_id,)).fetchone()
     if current is None:
         raise RecordError(f"{PREFIX[target]}:{record_id}: no such record")
     if current[0] == status:
         return
+    if status in ("verified", "auto_verified") and not pending_body:
+        from .check.level1 import require_completion_links
+        require_completion_links(conn, record_id)
     conn.execute(f"UPDATE {target} SET status = %s, status_changed_at = %s WHERE id = %s", (status, at, record_id))
     _log_status(conn, target, record_id, status, agent, reason, at)
     _hide_outdated_links(conn, target, record_id)  # an inactive atom keeps no machine link on the map
@@ -905,9 +935,12 @@ def decide(conn: psycopg.Connection, target: Target, revision_id: uuid.UUID, acc
     revision_id = as_uuid(revision_id, "revision_id")
     with conn.transaction():
         _ensure_agent(conn, agent)
-        row = conn.execute(f"SELECT {target}_id FROM {target}_revision WHERE id = %s", (revision_id,)).fetchone()
+        row = conn.execute(f"SELECT {target}_id, payload, content_hash FROM {target}_revision WHERE id = %s",
+                           (revision_id,)).fetchone()
         if row is None:
             raise RecordError(f"no revision {revision_id}")
+        if accept and canon.content_hash(row[1]) != row[2]:
+            raise RecordError(f"the stored proposal for revision {revision_id} differs from its content hash")
         record_id = row[0]
         # как у писателей: проекция считается после чужой записи; решение не раньше записи, даже если часы ушли назад
         last = _lock(conn, target, record_id)
@@ -994,9 +1027,10 @@ def revert(conn: psycopg.Connection, changeset_id, *, agent: str, reason: str | 
             else:
                 restored = verbatim.overlay(conn, t, previous[1], previous[0])   # the exact text comes back too
                 restored = legacy_entities.as_atom_payload(restored)            # тело бывшего объекта — в форме атома
-                plan = _Planned(Item(t, restored, record_id), record_id, ref, new=False)
+                plan = _Planned(Item(t, restored, record_id, checkpoint=True), record_id, ref, new=False)
                 _prepare_body(conn, plan, {})
-                _write_revision(conn, plan, new_cs, agent, why, at)
+                made = _write_revision(conn, plan, new_cs, agent, why, at)
+                credits.copy(conn, made.revision_id, previous[1], restored=True)
                 before = conn.execute(
                     "SELECT status FROM status_log WHERE record_id = %s AND changed_at < %s "
                     "ORDER BY changed_at DESC, id DESC LIMIT 1", (record_id, made_at)).fetchone()

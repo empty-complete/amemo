@@ -18,6 +18,7 @@ from amemo.check import Proposal
 from amemo.service import app as service_app
 from amemo.service import http_v1
 from check_support import atom
+from ontology_support import activate_library
 from test_service_core import tokens_file
 
 PERSON = "person:ann"
@@ -649,6 +650,9 @@ def test_vocab_property_unit(serve, pg, monkeypatch):
                "%s, 'agent', now())", (json.dumps({"scheme": "property", "code": "agent_made",
                                                    "label": {"ru": "своя величина"}}),))
     client = serve()
+    before = contract.check(client.get(f"{V1}/vocab/property"), "/vocab/{scheme}")
+    assert "agent_made" not in {e["code"] for e in before}
+    activate_library(pg)
     entries = {e["code"]: e for e in contract.check(client.get(f"{V1}/vocab/property"), "/vocab/{scheme}")}
     assert entries["mass"]["unit"] == "kg" and entries["temperature"]["unit"] == "Cel"
     assert entries["agent_made"]["unit"] is None

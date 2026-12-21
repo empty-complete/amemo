@@ -153,3 +153,21 @@ def test_window_end_precedes_open_transactions(kb, dsn):
 def test_window_end_keeps_a_safety_margin(kb):
     now = kb.execute("SELECT clock_timestamp()").fetchone()[0]
     assert scan.window_end(kb) <= now - scan.SAFETY + timedelta(seconds=1)
+
+
+def test_service_selection_runs_before_the_scan_page_limit(kb):
+    from amemo import crystals
+    from amemo.catalyst import scope
+
+    hidden = write(kb, "first and outside the service grant")
+    chosen = crystals.create(kb, "Service", agent=OWNER)["id"]
+    visible = write(kb, "second and available")
+    crystals.move(kb, chosen, [visible], agent=OWNER)
+    main = crystals.main_id(kb)
+    scope.update(kb, OWNER, {"version": 0, "crystal": str(main), "mode": "read", "priority": "auto"})
+    with scope.operation(kb, OWNER, service=True):
+        _, principal = linker(kb)
+        result = scan.changed(kb, principal, limit=1)
+    assert [row["ref"] for row in result["items"]] == [visible]
+    assert result["complete"] and result["next"] is None
+    assert hidden not in repr(result)

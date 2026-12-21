@@ -42,7 +42,7 @@ import threading
 import time
 import uuid
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Annotated, Any, Literal
 
 import anyio
@@ -53,11 +53,13 @@ from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp_types import CallToolResult, TextContent, ToolAnnotations
+from psycopg.pq import TransactionStatus
 from pydantic import Field, ValidationError
 from starlette.datastructures import Headers
 from starlette.types import Receive, Scope, Send
 
-from .. import __version__, api, crystals, identity, journal, private, tasks, updates, usefulness
+from ..catalyst import destinations
+from .. import __version__, api, identity, journal, private, tasks, updates, usefulness
 from .. import lang as lang_
 from .. import settings as settings_
 from ..agents import hook_tool, seen
@@ -200,6 +202,10 @@ class Runtime:
                 self._activities.move_to_end(label)
                 return found
         found = usefulness.session_activity(conn, label)
+        # A refused write rolls back its session row together with the operation.
+        # Only publish IDs which have been committed to the shared activity cache.
+        if conn.info.transaction_status != TransactionStatus.IDLE:
+            return found
         with self._lock:
             self._activities[label] = found
             while len(self._activities) > SESSIONS_KEPT:
@@ -287,7 +293,6 @@ class _Server(MCPServer):
         refusal = _team_refusal(name, context) or _cloud_refusal(name, context)
         if refusal is not None:
             return failure(_Refused(refusal.status, refusal.code, refusal.detail))
-        arguments = _cloud_defaults(name, arguments, context)
         try:
             return await super().call_tool(name, arguments, context)
         except UnexpectedToolError:
@@ -315,7 +320,7 @@ def _team_refusal(name: str, context):
     return access.tool_refusal(name, state["team"], model=model)
 
 
-def _scoped(conn, scope, ctx, work, caller):
+def _scoped(conn, scope, ctx, work, caller, *, cloud_grant):
     """Облачный вызов. На всё время вызова — visibility.using(кристаллы выдачи): разрешение ссылок и текста, поиск,
     похожие и кандидаты проверки видят только выданные кристаллы без скрытых записей, поэтому запись вне выдачи
     ведёт себя как несуществующая (тот же «нет записи», то же число находок) — ещё до инструмента. Ответ проходит
@@ -328,9 +333,11 @@ def _scoped(conn, scope, ctx, work, caller):
     arguments = params.get("arguments") if isinstance(params, dict) else getattr(params, "arguments", None)
     with visibility.using(scope.crystals):
         try:
-            cloud_scope.check_inputs(conn, scope, name, arguments or {})
-            if name in GRAPH_TOOLS:
-                cloud_scope.require_every_crystal(conn, scope)
+            # For a local new record the destination may be a session binding. Submit validates its resolved target.
+            check_name = "" if name == "amemo_submit" and cloud_grant is None else name
+            cloud_scope.check_inputs(conn, scope, check_name, arguments or {})
+            if cloud_grant is not None and name in GRAPH_TOOLS:
+                cloud_scope.require_every_crystal(conn, cloud_grant)
             try:
                 result = work(conn, caller)
             except api.Ambiguous as e:
@@ -343,6 +350,48 @@ def _scoped(conn, scope, ctx, work, caller):
             raise problems.Problem(404, "not_found", "no such record") from None
         except Exception as e:                     # noqa: BLE001 — каждая ошибка облачного вызова — через фильтр
             raise _cleaned_problem(conn, scope, e) from None
+
+
+# Operations without an inventory of record dependencies belong only to an unrestricted device login.
+_RUN_TOOLS = frozenset({
+    "amemo_link_changes", "amemo_link_propose", "amemo_link_review_claim", "amemo_link_review_release",
+    "amemo_link_review_resolve", "amemo_enrich_propose", "amemo_enrich_queue", "amemo_enrich_review",
+    "amemo_duplicate_propose", "amemo_keeper_note", "amemo_keeper_lesson",
+    "amemo_verify_queue", "amemo_verify_record", "amemo_review_recommend",
+})
+
+
+def _authorized_tool(conn, runtime, ctx, caller, work, *, write):
+    from .. import cloud_scope, visibility
+    from ..catalyst import scope
+    from . import access
+
+    app = getattr(runtime, "app", None)
+    if app is not None and app.state.team:
+        return work(conn, caller)
+    params = ctx.request_context.params or {}
+    name = params.get("name") if isinstance(params, dict) else getattr(params, "name", None)
+    cloud = caller.scope is not None
+    principal = caller.run_principal
+    owner = runtime.settings.agent
+    if principal is not None:
+        if name not in _RUN_TOOLS and access.CLOUD_TOOLS.get(name) != access.CLOUD_READ:
+            raise api.Forbidden("this tool is unavailable to a maintenance run")
+        boundary = scope.run_operation(conn, owner, principal.run_id)
+    else:
+        boundary = scope.operation(conn, owner, granted=caller.scope.crystals if cloud else None, service=write)
+    with boundary:
+        visible = cloud_scope.Scope(visibility.current())
+        if not cloud and principal is None and name in access.CLOUD_NEVER and name not in _RUN_TOOLS:
+            modes, _ = scope.policy_for(conn, owner)
+            if any(mode != "service" for mode in modes.values()) or visibility.current_atoms() is not None:
+                raise api.Forbidden("this tool requires device-wide access")
+        limited = replace(caller, scope=visible) if cloud or name in {"amemo_news", "amemo_vocab"} else caller
+        with conn.transaction() if write else contextlib.nullcontext():
+            if write:
+                conn.execute("SELECT epoch FROM catalyst_policy_epoch WHERE owner=%s FOR SHARE", (owner,))
+                scope.recheck(conn)
+            return _scoped(conn, visible, ctx, work, limited, cloud_grant=caller.scope)
 
 
 def _cleaned_problem(conn, scope, exc: BaseException):
@@ -364,19 +413,6 @@ def _cleaned_problem(conn, scope, exc: BaseException):
 
 
 GRAPH_TOOLS = frozenset({"amemo_graph_roles", "amemo_graph_bridge"})
-
-
-def _cloud_defaults(name: str, arguments, context):
-    """Облачный чат с одним выданным кристаллом: поиск, похожие и «Новое» без crystal — в нём (ранжирование по
-    своему кристаллу, а не фильтр после него)."""
-    request = getattr(getattr(context, "request_context", None), "request", None)
-    state = getattr(request, "scope", {}).get("state") if request is not None else None
-    principal = state.get("cloud") if state else None
-    if principal is None or name not in SCOPED_DEFAULT or len(principal.crystals) != 1:
-        return arguments
-    if isinstance(arguments, dict) and arguments.get("crystal") in (None, ""):
-        return {**arguments, "crystal": str(next(iter(principal.crystals)))}
-    return arguments
 
 
 def _cloud_refusal(name: str, context):
@@ -439,9 +475,7 @@ def build(runtime: Runtime) -> MCPServer:
 
             def run():
                 with runtime.connection() as conn, lang_.using(language), identity.using(caller.owner):
-                    if caller.scope is None:
-                        return work(conn, caller)
-                    return _scoped(conn, caller.scope, ctx, work, caller)
+                    return _authorized_tool(conn, runtime, ctx, caller, work, write=write)
 
             return ok(await anyio.to_thread.run_sync(run))
         except api.Ambiguous as e:
@@ -574,8 +608,11 @@ def build(runtime: Runtime) -> MCPServer:
     # repeatable-read snapshot; scope is relative to the person of this base (settings.agent), as in amemo_search ---
 
     def in_snapshot(conn, read):
+        from psycopg.pq import TransactionStatus
+        own = conn.info.transaction_status == TransactionStatus.IDLE
         with conn.transaction():
-            conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+            if own:
+                conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
             return read()
 
     for uri in (mcp_explorer.URI, mcp_explorer.PREVIOUS_URI):
@@ -684,15 +721,15 @@ def build(runtime: Runtime) -> MCPServer:
             reason: Annotated[str | None, Field(description="причина пакета")] = None,
             crystal: Annotated[str | None, Field(description=(
                 "crystal of the new records (UUID); default: the crystal this project is bound to (.amemo.toml, "
-                "named at the start of the session), otherwise your personal crystal"))] = None) -> CallToolResult:
+                "named at the start of the session), otherwise the agent inbox on a personal base"))] = None) -> CallToolResult:
         def work(conn, caller):
-            where = crystal if crystal not in (None, "") else (
-                runtime.bound(caller.session) if caller.bindable else None)
+            where = destinations.for_submit(conn, proposals, crystal, external=True, owner=runtime.settings.agent,
+                                            bound=runtime.bound(caller.session) if caller.bindable else None)
             result = api.submit(conn, runtime.store, runtime.settings.docs, agent=caller.agent, proposals=proposals,
                                 links=links, reason=reason, activity=runtime.activity(conn, caller.session),
                                 provider=runtime.provider(), crystal=str(where) if where is not None else None)
             # куда легли новые записи — агент видит кристалл в ответе (привязка проекта или явный crystal)
-            return {**result, "crystal": str(where) if where is not None else str(crystals.main_id(conn))}
+            return {**result, **({"crystal": str(where)} if where is not None else {})}
         return await call(ctx, work, write=True)
 
     @server.tool(annotations=SETTLE, description=(
@@ -725,7 +762,7 @@ def build(runtime: Runtime) -> MCPServer:
             chosen = crystal if crystal not in (None, "") else (
                 runtime.bound(caller.session) if caller.bindable else None)
             if chosen is not None:
-                targets = [chosen]
+                targets = [chosen] if caller.scope is None or str(chosen) in {str(c) for c in caller.scope.crystals} else []
             elif caller.scope is not None:     # облачный чат: только выданные кристаллы, ни запроса к чужому серверу
                 targets = [str(c) for c in sorted(caller.scope.crystals, key=str)]
             else:
@@ -752,9 +789,9 @@ def build(runtime: Runtime) -> MCPServer:
         return await call(ctx, lambda conn, caller: api.object_status(conn, path))
 
     @server.tool(annotations=SETTLE, description=(
-        "Отметить, что из документа атомизировано: parsed, partial или skipped, с заметкой. Файл папки документов, "
-        "которого ещё нет в кристалле, будет принят в кристалл. / Mark document status; an unknown file from the "
-        "documents folder is ingested into the crystal."))
+        "Отметить обработку документа, на который ссылается запись доступного кристалла: "
+        "parsed, partial или skipped, с заметкой. / "
+        "Mark the status of a document referenced by an accessible record."))
     async def amemo_mark_object(
             path: Annotated[str, Field(description="путь от корня папки документов или obj:<UUID>")],
             status: Annotated[str, Field(description="parsed | partial | skipped")],
@@ -842,9 +879,18 @@ def build(runtime: Runtime) -> MCPServer:
         "Коды словаря с подписями: kind, property, rel, … (entity_class устарело: виды семьи object). "
         "/ Vocabulary codes with labels."))
     async def amemo_vocab(scheme: Annotated[str, Field(description="схема: kind, property, rel, …")],
-                         ctx: Context) -> CallToolResult:
+                         ctx: Context, crystal: Annotated[str | None, Field(
+                             description="Crystal UUID. Defaults to the only granted crystal or the main crystal."
+                         )] = None) -> CallToolResult:
         def work(conn, caller):
-            entries = api.vocab_entries(conn, scheme)
+            from .. import crystals, visibility
+            selected = crystal
+            allowed = visibility.current()
+            if selected is None and allowed is not None and len(allowed) > 1:
+                # Legacy stdio clients omit the UUID. The API still checks this
+                # default against the grant before opening the pinned schema.
+                selected = crystals.main_id(conn)
+            entries = api.vocab_entries(conn, scheme, crystal=selected)
             if caller.scope is not None:            # облачный чат: без понятий, которые знает только чужой кристалл
                 from .. import cloud_scope
                 entries = cloud_scope.vocab(conn, caller.scope, scheme, entries)
@@ -920,8 +966,8 @@ def build(runtime: Runtime) -> MCPServer:
 
     @server.tool(annotations=WRITE, description=(
         "Propose a revision-pinned batch for review (linker only): classify {items: [{atom,revision,kind,reason}]}; "
-        "split {parent,revision,parts,reason}; group {name,rationale,members}; define {code,draft or alias_of and "
-        "label,reason}; clarify {atom,revision,lang,before,after,reason} fixes a passage if the owner permits; "
+        "split {parent,revision,parts,reason}; group {name,rationale,members}; "
+        "clarify {atom,revision,lang,before,after,reason} fixes a passage if the owner permits; "
         "with field label and 1-3 variants it offers titles the owner picks. See amemo-link."))
     async def amemo_enrich_propose(
             op: Annotated[Literal["classify", "split", "group", "define", "clarify"], Field(description="what the batch does")],
@@ -973,7 +1019,8 @@ def build(runtime: Runtime) -> MCPServer:
             title: Annotated[str | None, Field(description="a short title; by default the first line")] = None
     ) -> CallToolResult:
         return await call(ctx, lambda conn, caller: api.keeper_note(
-            conn, runtime.store, runtime.settings.docs, principal=caller.run_principal, text=text, title=title))
+            conn, runtime.store, runtime.settings.docs, principal=caller.run_principal, text=text, title=title,
+            owner=runtime.settings.agent))
 
     @server.tool(annotations=WRITE, description=(
         "Save one short technical lesson for your later passes: how a tool behaves or a mistake to avoid, at most "
@@ -1130,7 +1177,6 @@ def _cloud_scope(state: dict):
     return cloud_scope.Scope(frozenset(principal.crystals))
 
 
-SCOPED_DEFAULT = frozenset({"amemo_search", "amemo_similar", "amemo_news"})   # crystal по умолчанию — выданный
 
 
 def _scope_state(ctx) -> tuple[dict, Any]:
@@ -1345,6 +1391,8 @@ def open_stdio(settings: settings_.Settings, *, agent: str, provider=None, ready
         with pool.connection() as conn:
             if ready is not None:
                 ready(conn)
+            if not run_credential:
+                destinations.ensure(conn, settings.agent)
             db.seed_ids(conn)
             row = conn.execute("SELECT value FROM meta WHERE key = 'base_id'").fetchone()
         yield StdioRuntime(settings, agent=agent, pool=pool, base_id=row[0] if row else None, provider=provider,

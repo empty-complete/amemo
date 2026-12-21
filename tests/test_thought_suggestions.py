@@ -52,13 +52,18 @@ def test_composer_reads_recent_and_ranked_visible_thoughts_without_recording_dra
     assert not log.exists()
 
 
-def test_recent_thoughts_leave_out_catalysts_notes(pg):
+def test_suggestions_exclude_memory_but_keep_ordinary_catalyst_notes(pg):
     from amemo import api, authorship, db
-    db.prepare(pg)
+    from amemo.agents import memory
+    from amemo.catalyst import scope
+
+    db.prepare(pg, owner="person:ann")
     records.commit(pg, [Item("atom", {"kind": "note", "label": {"en": "Owner thought"}, "body": {"en": "x"}})],
                    agent="person:ann")
     records.commit(pg, [Item("atom", {"kind": "note", "label": {"en": "Catalyst conclusion"}, "body": {"en": "y"}})],
                    agent=authorship.KEEPER_AGENT)
-    assert [r["title"] for r in api.thought_suggestions(pg, "")] == ["Owner thought"]
-    # по тексту заметка Каталиста находится, как и раньше
+    with scope.operation(pg, "person:ann", service=True):
+        memory.write(pg, None, None, "Confidential agreement", owner="person:ann", purpose="agreement", sources=())
+    assert {r["title"] for r in api.thought_suggestions(pg, "")} == {"Owner thought", "Catalyst conclusion"}
+    assert api.thought_suggestions(pg, "Confidential agreement") == []
     assert [r["title"] for r in api.thought_suggestions(pg, "Catalyst conclusion")] == ["Catalyst conclusion"]

@@ -12,6 +12,7 @@ import pytest
 from amemo import db, enrichment, records
 from amemo.maintenance import attest, runner, runs
 from amemo.records import Item
+from maintenance_support import historical_definition, run_id
 
 PERSON = "person:ann"           # the service person in tests (USER=ann)
 V1 = "/api/v1"
@@ -22,7 +23,8 @@ MCP_HEADERS = {"Accept": "application/json, text/event-stream", "Content-Type": 
 
 
 @pytest.fixture
-def kb(pg):
+def kb(pg, monkeypatch):
+    monkeypatch.setenv("AMEMO_AGENT", PERSON)
     db.prepare(pg)
     return pg
 
@@ -164,7 +166,7 @@ def test_owner_withdraws_and_others_cannot_read_proposals(serve, kb):
         model_source: str
 
     q = note(kb, "q", "Как найти место?")
-    p = enrichment.propose(kb, principal=Run(uuid.uuid4(), "linker", None, "unknown"), op="classify",
+    p = enrichment.propose(kb, principal=Run(run_id(kb, "linker"), "linker", None, "unknown"), op="classify",
                            body={"items": [{"atom": q, "revision": 1, "kind": "question", "reason": "asks"}]})
     client = serve()
     problem(client.get(f"{V1}/enrichment/proposals"), 403, "forbidden")
@@ -176,32 +178,9 @@ def test_owner_withdraws_and_others_cannot_read_proposals(serve, kb):
 
 
 def test_owner_rolls_back_a_reviewed_kind_definition_over_http(serve, kb):
-    import uuid
-    from dataclasses import dataclass, replace
+    from test_enrichment import visit_draft
 
-    from amemo import link_review
-
-    @dataclass(frozen=True)
-    class Run:
-        run_id: uuid.UUID
-        role: str
-        model: str | None
-        model_source: str
-        requested: str | None = None
-        evidence_sha256: str | None = None
-        client: str = "claude-code"
-
-    def done(run, model):
-        return replace(run, model=model, model_source="observed", requested=model,
-                       evidence_sha256=hashlib.sha256(run.run_id.bytes).hexdigest())
-
-    draft = {"label": {"ru": "Визит"}, "target": "atom", "family": "source", "form": [], "body": "wanted",
-             "widgets": ["sources"]}
-    lnk, rev = Run(uuid.uuid4(), "linker", None, "unknown"), Run(uuid.uuid4(), "reviewer", None, "unknown")
-    p = enrichment.propose(kb, principal=lnk, op="define", body={"code": "visit", "draft": draft, "reason": "recurs"})
-    enrichment.review(kb, p["id"], principal=rev, verdict="accept", reason="recurring")
-    enrichment.complete_run(kb, done(lnk, "claude-opus-5-5"), read_run=link_review.sealed_evidence)
-    enrichment.complete_run(kb, done(rev, "gpt-5.5-codex"), read_run=link_review.sealed_evidence)
+    p = historical_definition(kb, {"code": "visit", "draft": visit_draft()}, applied=True)
     client = serve()
     problem(client.post(f"{V1}/enrichment/proposals/{p['id']}/rollback", json={}), 403, "forbidden")
     owner = person(client)
@@ -227,27 +206,24 @@ def _linker(kb, client):
         cursor = page["next"]
 
 
-def test_reviewed_alias_through_mcp_is_found_by_ordinary_lookup_and_rolls_back(serve, kb):
+def test_maintenance_cannot_register_a_kind_or_alias_through_mcp(serve, kb):
+    client = serve()
+    run, linker = _linker(kb, client)
+    for body in ({"code": "newkind", "draft": {}, "reason": "new"},
+                 {"code": "thought", "alias_of": "note", "label": {"en": "Thought"}, "reason": "recurs"}):
+        error, refusal = linker("amemo_enrich_propose", op="define", body=body)
+        assert error and refusal["code"] == "owner_decides"
+    finish(kb, run, "claude-code", "claude-opus-5-5")
+    assert kb.execute("SELECT count(*) FROM enrich_proposal").fetchone() == (0,)
+    assert enrichment.resolve_kind(kb, "thought") is None
+    assert enrichment.resolve_kind(kb, "newkind") is None
+
+
+def test_historical_alias_is_found_by_ordinary_lookup_and_rolls_back(serve, kb):
     q = note(kb, "q", "Мысль о закладках.")
     client = serve()
-    lrun, linker = _linker(kb, client)
-    error, proposed = linker("amemo_enrich_propose", op="define", body={
-        "code": "thought", "alias_of": "note", "label": {"ru": "Мысль", "en": "Thought"},
-        "reason": "the owner calls short notes thoughts"})
-    assert not error and proposed["state"] == "pending", proposed
-    error, refused = linker("amemo_enrich_propose", op="define", body={
-        "code": "fact", "alias_of": "note", "label": {"ru": "Ещё"}, "reason": "x"})
-    assert error and refused["code"] == "alias_collision"
-    rrun = runs.start(kb, role="reviewer", client="codex", requested="gpt-5.5-codex",
-                      interval_end=datetime.now(timezone.utc))
-    reviewer = Mcp(client, runs.issue_credential(kb, rrun))
-    error, queue = reviewer("amemo_enrich_queue")
-    assert not error and [i["id"] for i in queue["items"]] == [proposed["id"]]
-    error, staged = reviewer("amemo_enrich_review", proposal=proposed["id"], verdict="accept", reason="a common word")
-    assert not error and staged["outcome"] == "staged"
-    finish(kb, lrun, "claude-code", "claude-opus-5-5")
-    finish(kb, rrun, "codex", "gpt-5.5-codex")
-
+    proposed = historical_definition(kb, {"code": "thought", "alias_of": "note",
+                                          "label": {"ru": "Мысль", "en": "Thought"}}, applied=True)
     owner = person(client)
     kinds = contract.check(owner.get(f"{V1}/vocab/kind"), "/vocab/{scheme}")
     entry = next(k for k in kinds if k["code"] == "note")
@@ -277,7 +253,7 @@ def test_owner_takes_or_declines_a_proposed_title_over_http(serve, kb):
         model_source: str
 
     def propose(ref, *variants):
-        return enrichment.propose(kb, principal=Run(uuid.uuid4(), "linker", None, "unknown"), op="clarify", body={
+        return enrichment.propose(kb, principal=Run(run_id(kb, "linker"), "linker", None, "unknown"), op="clarify", body={
             "atom": ref, "revision": 1, "field": "label", "lang": "ru", "before": ref_label[ref],
             "variants": list(variants), "reason": "a claim reads better"})
 

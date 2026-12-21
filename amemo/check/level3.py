@@ -38,8 +38,7 @@ def check(conn, batch: Batch, report: Report) -> dict[str, list[str]]:
 class _Level3:
     def __init__(self, conn, batch: Batch, report: Report):
         self.conn, self.batch, self.report = conn, batch, report
-        self.properties = {code: data for code, data in conn.execute(
-            "SELECT code, data FROM concept WHERE scheme = 'property'").fetchall()}
+        self.properties_by_crystal = {}
         self.atoms = [it for it in batch.items if it.ok and it.target == "atom"]
         self.names = {it.label: i for i, it in enumerate(batch.items)}
         self.found: dict[str, uuid.UUID | None] = {}
@@ -48,19 +47,22 @@ class _Level3:
         self.report.add(LEVEL, "warning", code, where, message, **details)
 
     def run(self) -> dict[str, list[str]]:
+        from .. import vocab
         for item in self.atoms:
+            if item.crystal not in self.properties_by_crystal:
+                self.properties_by_crystal[item.crystal] = {c: d for c, d, _ in vocab.rows(self.conn, "property", item.crystal)}
             for where, value in canon.values_at(item.payload, "content.values[]"):
                 if isinstance(value, dict):
-                    self.vocabulary(item.label, where, value)
+                    self.vocabulary(item.label, where, value, self.properties_by_crystal[item.crystal])
         return self.agreement()
 
     # --- словарь и диапазон ---
 
-    def vocabulary(self, label: str, where: str, value: dict) -> None:
+    def vocabulary(self, label: str, where: str, value: dict, properties) -> None:
         prop = value.get("property")
-        if not self.properties:
+        if not properties:
             return                                  # словаря величин нет: коды свободны
-        concept = self.properties.get(prop)
+        concept = properties.get(prop)
         if concept is None:
             self.add("unknown_property", f"{label}: {where}.property",
                      f"The property {prop!r} is not in the property vocabulary: a candidate for a new concept.",

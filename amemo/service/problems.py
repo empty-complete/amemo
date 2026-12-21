@@ -80,7 +80,7 @@ REVIEW = {"closed": (409, "review_closed"), "forbidden": (403, "review_forbidden
           "invalid": (400, "review_bad"), "not_found": (404, "not_found")}
 FOLDER = {"exists": (409, "folder_exists"), "not_empty": (409, "folder_not_empty"),
           "not_found": (404, "folder_not_found")}
-CRYSTAL = {"exists": (409, "crystal_exists"), "not_found": (404, "crystal_not_found"),
+CRYSTAL = {"destination": (409, "system_destination"), "exists": (409, "crystal_exists"), "not_found": (404, "crystal_not_found"),
            "retired": (409, "crystal_retired"), "main": (409, "crystal_main"), "invalid": (422, "crystal_invalid")}
 MINE = {"exists": (409, "template_exists"), "in_use": (409, "template_in_use"), "invalid": (422, "template_invalid"),
         "not_found": (404, "not_found"), "forbidden": (403, "forbidden")}

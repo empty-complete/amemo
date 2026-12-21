@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
 import { type LangString, useText } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
+import { useCrystal } from "../crystals/choice";
 import { recordPath } from "../records/RecordList";
 import { draftKey, loadDraft, saveDraft } from "./drafts";
 import type { FieldIssues } from "./proposal";
@@ -108,7 +109,9 @@ function GenericNew({
     if (rejected?.key === key) rejected = null;
   }, [key]);
   const aboutRec = useQuery({ ...q.record(about ?? ""), enabled: !!about });
-  const templates = useQuery(q.templates("atom"));
+  const { writeId, inbox } = useCrystal();
+  const crystal = writeId ?? inbox?.id;
+  const templates = useQuery(q.templates("atom", crystal));
   if ((about && aboutRec.isPending) || templates.isPending) return <RegionState state="loading" />;
   const saved = loadDraft(key);
   const initial = saved ?? emptyDraft(kind ?? "note");
@@ -130,6 +133,7 @@ function GenericNew({
     <article className="note note--new" aria-label={t("edit.new_title")}>
       <NewCrumbs folder={folder === undefined ? newNoteFolder() : folder === "-" ? "" : folder} />
       <RecordEditor
+        crystal={crystal}
         key={key}
         initial={initial}
         labels={about && aboutLabel ? { [about]: aboutLabel } : {}}

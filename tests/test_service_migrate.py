@@ -66,12 +66,13 @@ def test_a_folder_path_only_for_the_owner_of_the_local_service(start, kb, vault,
     model = start()                                         # локальная служба, но не человек
     shared = start({"AMEMO_TOKENS": tokens_file(tmp_path, ("t-ann", PERSON, True))})
     shared.headers["Authorization"] = "Bearer t-ann"       # тот же человек, но служба общая
+    before = set(kb.execute("SELECT id, name FROM crystal"))
     for client in (model, shared):
         for path, body in (("/migrations/inspect", {"path": str(vault)}),
                            ("/migrations", {"path": str(vault), "name": "Чужое"})):
             assert "local service" in problem(client.post(f"{V1}{path}", json=body), 403, "forbidden", path,
                                               "post")["detail"]
-    assert kb.execute("SELECT count(*) FROM crystal").fetchone()[0] == 1
+    assert set(kb.execute("SELECT id, name FROM crystal")) == before
     assert kb.execute("SELECT count(*) FROM atom").fetchone()[0] == 0
 
 

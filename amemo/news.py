@@ -133,13 +133,17 @@ def _related(conn, crystal: uuid.UUID, shown: list[tuple]) -> dict[tuple, uuid.U
     }
     if not any(want.values()):
         return {}
+    from . import visibility
+
     out: dict[tuple, uuid.UUID] = {}
+    # облачный вызов: скрытая запись второй строкой не становится — строки нет, а не событие пропадает целиком
     pick = ("SELECT %s::text, l.{atom}, l.{other}, l.created_at FROM link l JOIN atom o ON o.id = l.{other} "
             "WHERE l.rel = %s AND l.retired_at IS NULL AND l.{atom} = ANY(%s) AND o.crystal = %s")
+    seen = f" AND {visibility.sql('o')}"          # после format: в условии есть фигурные скобки литерала массива
     sql = " UNION ALL ".join([
-        pick.format(atom="src_atom", other="dst_atom"),
-        pick.format(atom="dst_atom", other="src_atom") + " AND o.kind = 'deviation'",
-        pick.format(atom="dst_atom", other="src_atom") + " AND o.kind = 'decision'",
+        pick.format(atom="src_atom", other="dst_atom") + seen,
+        pick.format(atom="dst_atom", other="src_atom") + seen + " AND o.kind = 'deviation'",
+        pick.format(atom="dst_atom", other="src_atom") + seen + " AND o.kind = 'decision'",
     ]) + " ORDER BY 1, 2, 4"
     rows = conn.execute(sql, ("created", "supersedes", want["deviation"], crystal,
                               "superseded", "supersedes", want["superseded"], crystal,

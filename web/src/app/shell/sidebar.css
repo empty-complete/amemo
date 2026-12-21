@@ -110,6 +110,13 @@
   .body[data-chat]:has(.main :is(.home, .capture-home)) {
     grid-template-columns: var(--sidebar-w) minmax(0, 1fr) min(var(--keeper-w, 400px), 50vw);
   }
+  .body[data-chat="center"],
+  .body[data-chat="center"]:has(.main :is(.home, .capture-home)) {
+    grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
+  }
+  .body[data-chat="center"] > .main {
+    display: none;
+  }
   .bar__menu,
   .sidebar .sidebar__sections {
     display: none;

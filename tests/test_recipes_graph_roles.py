@@ -96,9 +96,12 @@ def test_ai_scope_has_only_model_authored_atoms(kb):
     assert [n["ref"] for n in result["nodes"]] == [refs["X"]] and result["totals"]["pairs"] == 0
 
 
-def test_agent_edit_keeps_the_original_author(kb):
+def test_graph_roles_follow_the_writer_of_the_current_revision(kb):
     refs = nine(kb)
-    records.commit(kb, [atom("A2", record_id=uuid.UUID(refs["A"].split(":", 1)[1]))], agent=AI)
+    record_id = uuid.UUID(refs["A"].split(":", 1)[1])
+    records.commit(kb, [atom("A2", record_id=record_id)], agent=AI)
+    assert refs["A"] not in by_ref(roles(kb, scope="mine")) and refs["A"] in by_ref(roles(kb, scope="ai"))
+    records.commit(kb, [atom("A3", record_id=record_id)], agent=OWNER)
     assert refs["A"] in by_ref(roles(kb, scope="mine")) and refs["A"] not in by_ref(roles(kb, scope="ai"))
 
 

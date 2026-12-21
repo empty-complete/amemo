@@ -85,6 +85,8 @@ export function useCrystal() {
   );
   return {
     id,
+    writeId: raw,
+    inbox: crystals.find((c) => c.purpose === "inbox") ?? null,
     crystal: crystals.find((c) => c.id === id) ?? null,
     crystals,
     main: crystals.find((c) => c.main) ?? null,

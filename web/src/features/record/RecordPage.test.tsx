@@ -37,6 +37,34 @@ test("запись: путь, заголовок, свойства, тело, и
   expect(screen.queryByRole("region", { name: "Вложения" })).not.toBeInTheDocument();
 });
 
+test.each([
+  [
+    { writer: "model:keeper", role: "catalyst", observed_model: "Astra 6.3", effort: "xhigh" },
+    "Каталист · Astra 6.3 · xhigh",
+  ],
+  [
+    { writer: "model:keeper", role: "researcher", observed_model: "Astra 6.3", effort: "high" },
+    "Исследователь · Astra 6.3 · high",
+  ],
+  [{ writer: "model:keeper" }, "Каталист"],
+  [{ writer: "model:keeper", role: "dialectician", observed_model: "gpt-5.4" }, "Диалектик · gpt-5.4"],
+  [{ writer: "model:keeper", role: "reviewer" }, "Рецензент"],
+  [{ writer: "model:keeper", role: "unknown_specialist" }, "Агент"],
+  [{ writer: "model:claude-code" }, "Агент"],
+  [{ writer: "person:ann", person: { uid: A3.slice(4), name: "Анна" } }, "Анна"],
+  [{ writer: null }, "Автор неизвестен"],
+])("открытая версия показывает подпись текста %j", async (credit, signature) => {
+  server.use(
+    http.get("/api/v1/records/:ref", () =>
+      HttpResponse.json({ ...views[A3], agent: "person:importer", credit }),
+    ),
+  );
+  await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
+  const props = await screen.findByLabelText("Свойства");
+  expect(within(props).getByText(String(signature))).toBeInTheDocument();
+  expect(props).not.toHaveTextContent(/claude-code|importer/);
+});
+
 test("источник и вложение открывают свои закреплённые версии", async () => {
   const record = views[A3];
   const attachmentId = "0193b7c2-5e1a-7d40-9f2e-0000000000a2";

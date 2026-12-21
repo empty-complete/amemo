@@ -1,7 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import type { components } from "../../src/api/schema";
 
-// The author scope (All / Mine / Agents / Keeper) on the real service and sample: a separate visibility filter by original author. Hidden records and
+// The author scope (All / Mine / Agents / Keeper) on the real service and sample filters by current writer. Hidden records and
 // their links are neither drawn, picked nor reached from the keyboard; visible nodes keep their exact All positions.
 // Needs the e2e build (VITE_E2E_HANDLE=1) for window.__amemoMap: screen geometry of the real canvas.
 

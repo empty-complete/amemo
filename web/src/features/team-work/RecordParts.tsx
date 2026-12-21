@@ -3,7 +3,7 @@
 // «Открыт» или «Закрыт решением»; заменённая запись — полоса «Заменена отклонением» и цепочка замен.
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
 import { tw } from "../../api/queries/teamWork";
@@ -37,16 +37,22 @@ const Ref = ({ r }: { r: { ref: string; label: string } }) => (
 const toSearch = (label: string): WikiTarget => ({ to: "/search", search: { q: label } });
 
 /** Текст части — тем же Body, что и тело записи: Markdown, [[ссылки]] и формулы работают; пусто — тире. */
-function PartText({ text, target }: { text: string; target: (label: string) => WikiTarget }) {
-  return text ? <Body text={text} target={target} /> : <p className="tw-part__text">—</p>;
+function PartText({ text, target, onSelection }: ComponentProps<typeof Body>) {
+  return text ? (
+    <Body text={text} target={target} onSelection={onSelection} />
+  ) : (
+    <p className="tw-part__text">—</p>
+  );
 }
 
 /** Части отклонения, решения и состояние вопроса. Без своих частей у вида — ничего. */
 export function RecordParts({
   view,
   target = toSearch,
+  onSelection,
 }: {
   view: View;
+  onSelection?: ComponentProps<typeof Body>["onSelection"];
   target?: (label: string) => WikiTarget;
 }) {
   const { t, i18n } = useTranslation();
@@ -77,10 +83,15 @@ export function RecordParts({
           </p>
         </Part>
         <Part name={t("teamwork.deviation.failed")}>
-          <PartText text={pickText(p.body, lang)} target={target} />
+          <PartText text={pickText(p.body, lang)} target={target} onSelection={onSelection} />
         </Part>
         <Part name={t("teamwork.deviation.decided")}>
-          <PartText text={pickText(p.description, lang)} target={target} />
+          {/* Description cannot be cited as a range of body. Keep it as an unverified excerpt. */}
+          <PartText
+            text={pickText(p.description, lang)}
+            target={target}
+            onSelection={onSelection && ((range, raw) => onSelection(null, range?.quote ?? raw))}
+          />
         </Part>
         {!!view.about?.length && (
           <Part name={t("teamwork.deviation.about")}>
@@ -103,7 +114,7 @@ export function RecordParts({
     return (
       <div className="tw-parts">
         <Part name={t("teamwork.parts.decision")}>
-          <PartText text={body} target={target} />
+          <PartText text={body} target={target} onSelection={onSelection} />
         </Part>
       </div>
     );

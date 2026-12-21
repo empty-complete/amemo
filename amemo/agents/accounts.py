@@ -156,3 +156,19 @@ def remove(conn, provider, account) -> None:
     if not conn.execute("DELETE FROM keeper_account WHERE id = %s AND provider = %s RETURNING 1",
                         (_id(account), provider)).fetchone():
         raise AccountError(404, "not_found", "no such account")
+
+
+def for_attempt(conn, *, provider, account):
+    """Credentials for a registered, text-only adapter, independent of the global active account.
+
+    API transports get just their own key. System sign-ins require a separately isolated
+    client adapter and are never emulated by forwarding the service environment.
+    """
+    provider = _provider(provider)
+    if account == SYSTEM:
+        return {}
+    row = conn.execute("SELECT secret FROM keeper_account WHERE provider=%s AND id=%s",
+                       (provider, _id(account))).fetchone()
+    if not row:
+        raise AccountError(404, "not_found", "no such account")
+    return {"ANTHROPIC_API_KEY" if provider == "claude" else "OPENAI_API_KEY": row[0]}

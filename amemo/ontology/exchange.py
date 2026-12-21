@@ -1,0 +1,120 @@
+"""Offline, closed schema packages for the authoritative team state and portable copies."""
+
+from functools import lru_cache
+
+from psycopg.types.json import Jsonb
+from .. import packs
+from . import artifact, registry
+from .lock import ARTIFACT_LIMIT, decode, encode, make_lock
+
+
+def transfer(local_digest, server_digest, legacy_compatible):
+    if server_digest is None:
+        return "legacy" if legacy_compatible else "blocked"
+    return "ready" if server_digest == local_digest else "verify_snapshot"
+
+
+@lru_cache(maxsize=1)
+def _legacy_pins():
+    core, _ = artifact.builtin("core")
+    team = packs.load_pack(packs.TEAM_PACK)
+    doc = {
+        "format": "amemo.ontology/1",
+        "id": "installed",
+        "core": artifact.core().version,
+        "version": artifact.core().version,
+        "concepts": [
+            c.model_dump(mode="json", exclude_none=True)
+            for c in sorted(team.concepts, key=lambda c: (c.scheme, c.code))
+        ],
+        "templates": [
+            t.model_dump(mode="json", exclude_none=True) for t in sorted(team.templates, key=lambda t: t.code)
+        ],
+    }
+    return {
+        core["ontology"]["sha256"],
+        make_lock(doc, encode(doc), {"kind": "local", "path": "ontology.json"})["ontology"]["sha256"],
+    }
+
+
+def package(conn, crystal, *, history=True):
+    state = registry.state(conn, crystal)
+    wanted = {state["digest"]}
+    if history:
+        wanted.update(
+            r[0]
+            for r in conn.execute(
+                "SELECT DISTINCT ro.snapshot FROM revision_ontology ro JOIN atom_revision r ON r.id=ro.revision "
+                "JOIN atom a ON a.id=r.atom_id WHERE a.crystal=%s",
+                (crystal,),
+            )
+        )
+    return {
+        **state,
+        "format": "amemo.schema-exchange/1",
+        "artifacts": {s: registry.cached(conn, s).decode() for s in sorted(wanted)},
+    }
+
+
+def verify_package(conn, pkg):
+    if (
+        not isinstance(pkg, dict)
+        or set(pkg) != {"format", "digest", "generation", "lock", "artifacts"}
+        or pkg["format"] != "amemo.schema-exchange/1"
+        or type(pkg["generation"]) is not int
+        or pkg["generation"] < 1
+        or not isinstance(pkg["artifacts"], dict)
+        or pkg["digest"] not in pkg["artifacts"]
+    ):
+        raise ValueError("invalid ontology exchange")
+    for checksum, data in pkg["artifacts"].items():
+        if not isinstance(data, str):
+            raise ValueError("missing ontology artifact")
+        raw = data.encode()
+        doc = decode(raw, ARTIFACT_LIMIT)
+        pin = (
+            pkg["lock"]
+            if checksum == pkg["digest"]
+            else make_lock(doc, raw, {"kind": "local", "path": "ontology.json"})
+        )
+        if registry.store(conn, pin, raw) != checksum:
+            raise ValueError("ontology checksum mismatch")
+
+
+def receive(conn, remote, pkg):
+    from ..sync import SyncError
+
+    with conn.transaction():
+        local = registry.state(conn, remote.crystal, locked=True)
+        if pkg is None:
+            if local["digest"] not in _legacy_pins():
+                raise SyncError("the server cannot verify this ontology", code="ontology_changed")
+            return
+        try:
+            verify_package(conn, pkg)
+        except (ValueError, KeyError, TypeError) as exc:
+            raise SyncError("invalid ontology package", code="ontology_changed") from exc
+        if pkg["digest"] == local["digest"] and pkg["lock"] == local["lock"]:
+            return
+        # Offline revisions retain their original pin and remain available for reconciliation.
+        pending = conn.execute(
+            "SELECT 1 FROM atom_revision r JOIN atom a ON a.id=r.atom_id WHERE a.crystal=%s "
+            "AND NOT EXISTS (SELECT 1 FROM sync_known k WHERE k.remote=%s AND k.ref=r.id) LIMIT 1",
+            (remote.crystal, remote.id),
+        ).fetchone()
+        if pending:
+            raise SyncError("reconcile offline changes before switching ontology", code="ontology_changed")
+        conn.execute(
+            "UPDATE crystal_ontology SET snapshot=%s,lock=%s,generation=generation+1 WHERE crystal=%s",
+            (pkg["digest"], Jsonb(pkg["lock"]), remote.crystal),
+        )
+
+
+def require_match(conn, crystal, expected):
+    from ..sync_docs import SyncError
+
+    current = registry.state(conn, crystal, locked=True)
+    if expected is None and current["digest"] in _legacy_pins():
+        return
+    if expected != {"digest": current["digest"], "generation": current["generation"]}:
+        raise SyncError("the authoritative ontology changed", code="ontology_changed", status=409)

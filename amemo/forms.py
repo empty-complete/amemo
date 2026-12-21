@@ -24,6 +24,7 @@ from dataclasses import dataclass
 import psycopg
 
 from . import packs, vocab
+from .ontology import registry
 from .check import templates
 
 BODY_DEFAULT = "wanted"
@@ -57,12 +58,18 @@ class _Vocab:
     families: dict[str, str]           # вид атома → семья (шаблон object для семьи object без своего шаблона)
 
 
-def _vocab(conn: psycopg.Connection) -> _Vocab:
-    rows = conn.execute("SELECT scheme, code, data FROM concept WHERE scheme IN ('property', 'rel')").fetchall()
-    return _Vocab(active=templates.normalize(templates.active(conn)),
+def _vocab(conn: psycopg.Connection, crystal=None, *, library=False) -> _Vocab:
+    if not library and registry.available(conn):
+        _, bodies, rows = registry.definitions(conn, crystal)
+        return _Vocab(templates.normalize(bodies), {c: d for s, c, d, _ in rows if s == 'property'},
+                      {d['via_field']: c for s, c, d, _ in rows if s == 'rel' and d.get('via_field')},
+                      {c: d.get('family') or vocab.DEFAULT_FAMILY for s, c, d, _ in rows if s == 'kind'})
+    rows = conn.execute("SELECT scheme, code, data FROM concept WHERE scheme IN ('property', 'rel') AND origin <> '@snapshot'").fetchall()
+    return _Vocab(active=templates.library(conn),
                   properties={code: data for scheme, code, data in rows if scheme == "property"},
                   via={data["via_field"]: code for scheme, code, data in rows if scheme == "rel" and data.get("via_field")},
-                  families=vocab.families(conn))
+                  families={c: d.get('family') or vocab.DEFAULT_FAMILY for c, d in conn.execute(
+                      "SELECT code,data FROM concept WHERE scheme='kind' AND origin<>'@snapshot'")})
 
 
 def form_slot(path: str, target: str) -> dict | None:
@@ -180,9 +187,9 @@ def _form(ctx: _Vocab, target: str, code: str) -> tuple[list[dict], str, list[st
     return out, body or BODY_DEFAULT, list(widgets or WIDGETS_DEFAULT)
 
 
-def form(conn: psycopg.Connection, target: str, code: str) -> list[dict]:
+def form(conn: psycopg.Connection, target: str, code: str, *, crystal=None) -> list[dict]:
     """FormField[] вида code (target atom; устаревший entity — то же)."""
-    return _form(_vocab(conn), target, code)[0]
+    return _form(_vocab(conn, crystal), target, code)[0]
 
 
 def _counts(conn: psycopg.Connection) -> dict[tuple[str, str], int]:
@@ -191,18 +198,21 @@ def _counts(conn: psycopg.Connection) -> dict[tuple[str, str], int]:
     return {("atom", code): n for code, n in rows}
 
 
-def views(conn: psycopg.Connection, *, target: str | None = None, code: str | None = None) -> list[dict]:
+def views(conn: psycopg.Connection, *, target: str | None = None, code: str | None = None, crystal=None, library=False) -> list[dict]:
     """TemplateView[] видов (code — один вид), по коду. target — atom; устаревший entity (до 0.3.0) — только виды
     семьи object."""
-    ctx = _vocab(conn)
-    counts = _counts(conn)
+    ctx = _vocab(conn, crystal, library=library)
+    from . import visibility
+    counts = {('atom', c): n for c, n in conn.execute(
+        f"SELECT kind,count(*) FROM atom a WHERE crystal=coalesce(%s,amemo_main_crystal()) AND {visibility.sql('a')} GROUP BY kind",
+        (crystal,))}
     only_objects = target == "entity"
     out = []
     for t in ("atom",):
-        rows = conn.execute("SELECT code, data, origin FROM concept WHERE scheme = %s "
-                            "AND (%s::text IS NULL OR code = %s) "
-                            "AND (NOT %s OR data->>'family' = 'object') ORDER BY code",
-                            (SCHEMES[t], code, code, only_objects)).fetchall()
+        values = (conn.execute("SELECT code,data,origin FROM concept WHERE scheme='kind' AND origin<>'@snapshot' "
+                               "ORDER BY code").fetchall() if library else vocab.rows(conn, SCHEMES[t], crystal))
+        rows = [(c, d, origin) for c, d, origin in values
+                if (code is None or c == code) and (not only_objects or d.get("family") == "object")]
         own = {body["applies_to"]: body for body in ctx.active.values()
                if body["target"] == t and body.get("applies_to")}
         for c, data, origin in rows:
@@ -213,6 +223,6 @@ def views(conn: psycopg.Connection, *, target: str | None = None, code: str | No
                 "description": template.get("description") or data.get("definition"),
                 "family": data.get("family") or vocab.DEFAULT_FAMILY,
                 "form": fields, "body": body, "widgets": widgets,
-                "editable": origin == "mine", "records": counts.get((t, c), 0),
+                "editable": library and origin == "mine", "records": counts.get((t, c), 0),
             })
     return out
