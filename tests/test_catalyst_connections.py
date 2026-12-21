@@ -227,6 +227,23 @@ def test_a_client_without_a_login_is_tried_once_per_job(compare, pg, monkeypatch
     assert pg.execute("SELECT state FROM catalyst_job").fetchone()[0] in ("completed", "partial")
 
 
+def test_a_sign_in_turn_cut_off_by_a_restart_is_settled_and_repeated(compare, pg, monkeypatch):
+    """The service stopped while Claude Code was answering: the outcome is free and known, so the step is settled
+    at no cost and repeated instead of waiting for the owner as an unconfirmed dispatch."""
+    client, body, calls = compare
+    signin(monkeypatch)
+    client.post(URL, json=body).raise_for_status()
+    state = client.app.state
+    job, = pg.execute("SELECT id FROM catalyst_job").fetchone()
+    assert jobs.claim(pg, state.catalyst_registry, state.catalyst_owner, job, lambda: True)
+    pg.execute("UPDATE catalyst_step SET dispatched=true, uncertain=true, lease_until=clock_timestamp()")
+    run(client, rounds=3)
+    assert pg.execute("SELECT state FROM catalyst_job").fetchone()[0] in ("completed", "partial")
+    first, = pg.execute("SELECT b.cost FROM catalyst_step s JOIN catalyst_usage b ON b.attempt_id=s.attempt_id "
+                        "AND b.billing_event='settled' WHERE s.step='dialectician' AND s.attempt=1").fetchone()
+    assert first == 0 and [c for c, _, _ in calls] == ["claude-code", "claude-code"]
+
+
 def test_independent_review_on_needs_a_second_model(compare, pg, monkeypatch):
     client, body, calls = compare
     signin(monkeypatch)

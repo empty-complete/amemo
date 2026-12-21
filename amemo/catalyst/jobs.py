@@ -16,7 +16,7 @@ from ..ids import uuid7
 from ..maintenance import attest
 from . import adapters, orchestrator, resources
 from .team import runtime as team_runtime
-from .dispatch import Envelope, Outcome, Refused, permitted
+from .dispatch import Connection, Envelope, Outcome, Refused, permitted
 
 MAX_STEPS, MAX_EDGES, MAX_ATTEMPTS = 64, 128, 3
 ACTIVE = ("queued", "running")
@@ -318,6 +318,20 @@ def _fall_through(conn, row, definition, attempt, reason):
     return False
 
 
+def settle_signin(conn, attempt):
+    """A sign-in turn cut off by a pause, a refusal or a restart has a known, free outcome: settle it at no cost
+    (once) so the step can be repeated instead of waiting as an unconfirmed dispatch."""
+    row = conn.execute("SELECT connection_id,client,requested_model,effort FROM catalyst_usage "
+                       "WHERE attempt_id=%s AND billing_event='reserved'", (attempt,)).fetchone()
+    if not row or row[1] not in adapters.SIGNIN:
+        return False
+    if not conn.execute("SELECT 1 FROM catalyst_usage WHERE attempt_id=%s AND billing_event='settled'",
+                        (attempt,)).fetchone():
+        resources.record(conn, attempt, "settled", Connection(row[0], row[1], row[2], row[3], 0, 0, 1), (0, None, 1))
+    conn.execute("UPDATE catalyst_step SET uncertain=false WHERE attempt_id=%s", (attempt,))
+    return True
+
+
 def _independent(conn, row, options, prior, policy, background):
     """With independent review on, a step that checks others takes a connection of another model family whose model
     can be confirmed (Codex never names its model), and only one that is ready now. Otherwise the owner's order."""
@@ -403,9 +417,10 @@ def claim(conn, registry, owner, job, live):
             plan = runtime.page_plan(conn, registry, row)
             if plan is None:
                 return None
-        attempts = conn.execute("SELECT DISTINCT ON(step) step,status,attempt,result,uncertain,response "
+        attempts = conn.execute("SELECT DISTINCT ON(step) step,status,attempt,result,uncertain,response,attempt_id "
                                 "FROM catalyst_step WHERE job=%s AND step=ANY(%s) ORDER BY step,attempt DESC", (job, list(plan))).fetchall()
-        latest = {s: (status, n, result, uncertain, response) for s, status, n, result, uncertain, response in attempts}
+        latest = {s: (status, n, result, uncertain and not settle_signin(conn, a) if status == "interrupted" else uncertain,
+                      response) for s, status, n, result, uncertain, response, a in attempts}
         complete = {s: r for s, (st, _, r, _, _) in latest.items() if st == "completed"}
         running = any(a[0] == "running" for a in latest.values())
         for name, spec in plan.items():
@@ -549,6 +564,7 @@ def execute(connect, registry, ticket, live):
                 # known and costs nothing, so the step fails plainly and the run leaves the 24-hour window.
                 with connect() as conn, conn.transaction():
                     resources.record(conn, attempt, "settled", candidate, (0, None, getattr(exc, "runs", 1)))
+                    conn.execute("UPDATE catalyst_step SET uncertain=false WHERE attempt_id=%s", (attempt,))
             raise
         with connect() as conn, conn.transaction():
             # The charge belongs to this attempt even when cancellation won the race.

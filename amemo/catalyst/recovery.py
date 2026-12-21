@@ -124,8 +124,10 @@ def expired(conn, registry, owner, live_check):
                (SELECT FROM catalyst_step s WHERE s.job=j.id AND s.status='running' AND s.lease_until<=clock_timestamp())
                ORDER BY j.id LIMIT 8 FOR UPDATE SKIP LOCKED""", (owner,)).fetchall()
         for (job,) in rows:
-            uncertain = conn.execute("UPDATE catalyst_step SET status='interrupted' WHERE job=%s AND status='running' "
-                                     "RETURNING uncertain AND response IS NULL", (job,)).fetchall()
+            cut = conn.execute("UPDATE catalyst_step SET status='interrupted' WHERE job=%s AND status='running' "
+                               "RETURNING attempt_id, uncertain AND response IS NULL", (job,)).fetchall()
+            # a cut-off sign-in turn is free and known: settled, so the step is repeated instead of waiting
+            uncertain = [(v and not jobs.settle_signin(conn, a),) for a, v in cut]
             row = jobs._row(conn, owner, job)
             try:
                 jobs.verify(conn, registry, row)
