@@ -8,6 +8,7 @@ import { i18n } from "../../app/i18n";
 import { AgentChat } from "../../features/chat/AgentChat";
 import { draftKey, updateDraft } from "../../features/chat/context";
 import { DialogueComposer } from "../../features/chat/DialogueComposer";
+import { StatusBar } from "../../features/statusbar/StatusBar";
 import session from "../../mocks/fixtures/session.json";
 import { chatHandlers } from "../../mocks/handlers-chat";
 import { server } from "../../mocks/node";
@@ -166,6 +167,24 @@ describe("где стоит большой кристалл", () => {
     await renderWithApp(<AgentChat />);
     await waitFor(() => expect(document.querySelector(".chat-empty .chat-hero .cr")).not.toBeNull());
     expect(document.querySelector(".chat-hero .cr")).toHaveAttribute("data-state", "sleeping");
+  });
+});
+
+describe("строка состояния говорит то же, что кристалл", () => {
+  test("хранитель свободен, но задание ждёт решения — «Waiting for your decision»", async () => {
+    const job: components["schemas"]["CatalystJob"] = {
+      id: "0193b000-0000-7000-8000-000000000022",
+      version: 3,
+      state: "waiting_user",
+      proposal: null,
+      steps: [],
+    };
+    server.use(http.get("*/api/v1/catalyst/jobs", () => HttpResponse.json({ jobs: [job], active: 0 })));
+    await renderWithApp(<StatusBar onChat={() => {}} />);
+    await waitFor(() =>
+      expect(document.querySelector(".sbar__state")?.textContent).toBe("Waiting for your decision"),
+    );
+    expect(document.querySelector(".sbar__catalyst .cr")).toHaveAttribute("data-state", "attention");
   });
 });
 

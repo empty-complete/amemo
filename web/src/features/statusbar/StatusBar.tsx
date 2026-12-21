@@ -21,6 +21,7 @@ import { useUpdates } from "../updates/updates";
 import { fullest, type ProviderUsage, useUsage, windowShort, windowWords } from "./usage";
 import "./statusbar.css";
 import { CatalystCrystal } from "../../ui/crystal/CatalystCrystal";
+import { useCatalystCrystalState } from "../../ui/crystal/useCatalystCrystalState";
 
 const PROVIDER: Record<string, string> = {
   "claude-code": "claude",
@@ -107,6 +108,7 @@ function Catalyst({ onChat }: { onChat: () => void }) {
   const { t } = useTranslation();
   const { query, session } = useConnections();
   const pass = usePass();
+  const crystal = useCatalystCrystalState();
   const paused = session.fetchStatus === "paused" || query.fetchStatus === "paused";
   const keeper = keeperOf(query.data);
   const activity = query.data?.activity;
@@ -117,11 +119,16 @@ function Catalyst({ onChat }: { onChat: () => void }) {
   // идущий обход виден сразу и до конца: он важнее «свободен» и общего «разбирает записи»
   const passing = pass != null && ["idle", "organizing", "reviewing", "working"].includes(state);
   if (passing) state = "working";
+  // the keeper is free, yet the crystal listens, thinks over a job or waits for the person: the words say the same
+  const own = state === "idle" && ["listening", "thinking", "attention"].includes(crystal.state);
+  const word = t(`crystal.state.${crystal.state}`);
   const label = passing
     ? (pass as string)
     : !paused && !error && query.isPending
       ? t("chat.loading")
-      : t(`chat.activity.${state}`);
+      : own
+        ? word.charAt(0).toLocaleUpperCase() + word.slice(1)
+        : t(`chat.activity.${state}`);
   const reason = activity?.reason ? t(`maintenance.reason.${activity.reason}`, { defaultValue: "" }) : "";
   const provider = keeper ? (PROVIDER[keeper.client] ?? keeper.client) : null;
   const name = provider ? (NAME[provider] ?? provider) : "";
@@ -134,7 +141,7 @@ function Catalyst({ onChat }: { onChat: () => void }) {
         attention
         tone={state.endsWith("error") ? "danger" : undefined}
       >
-        <CatalystCrystal size={16} decorative />
+        <CatalystCrystal state={crystal.state} level={crystal.level} size={16} decorative />
         <span className="sbar__name">{t("statusbar.catalyst")}</span>{" "}
         <span className="sbar__state">{label}</span>
       </Item>
