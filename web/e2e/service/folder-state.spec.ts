@@ -12,8 +12,9 @@ const test = base.extend<{ branch: Branch }>({
     const name = `Astrolite-${randomUUID().slice(0, 8)}`;
     const folder = `${name}/Pages`;
     const listing = await page.request.get(`/api/v1/records?limit=100&crystal=${crystal}`);
-    const records: { ref: string; folder: string | null }[] = (await listing.json()).items;
-    const record = records.find((r) => r.ref.startsWith("atm:"));
+    const records: { ref: string; folder: string | null; status: string }[] = (await listing.json()).items;
+    // Use a live sample record. Other scenarios leave deprecated revisions in history.
+    const record = records.find((r) => r.ref.startsWith("atm:") && r.status === "verified" && r.folder);
     if (!record) throw new Error("Missing sample atom");
     const place = (folder: string | null) =>
       page.request.patch(`/api/v1/records/${record.ref}/folder`, { headers, data: { folder } });
@@ -95,8 +96,17 @@ test("the next note is actually stored in the moved default folder", async ({ pa
   const response = await placement;
   expect(response.ok()).toBe(true);
   const [ref] = response.request().postDataJSON().refs;
-  const note = await page.request.get(`/api/v1/records/${ref}`);
-  expect(await note.json()).toMatchObject({ folder: `${branch.moved}/Pages` });
+  try {
+    const note = await page.request.get(`/api/v1/records/${ref}`);
+    expect(await note.json()).toMatchObject({ folder: `${branch.moved}/Pages` });
+  } finally {
+    // The new note belongs to Inbox. Leave the sample archive in the main crystal.
+    const cleared = await page.request.patch(`/api/v1/records/${ref}/folder`, {
+      headers: { origin: new URL(page.url()).origin },
+      data: { folder: null },
+    });
+    expect(cleared.ok()).toBe(true);
+  }
 });
 
 for (const action of ["move", "inline rename"] as const) {

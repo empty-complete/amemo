@@ -294,9 +294,16 @@ def test_private_replacement_after_snapshot_and_incomplete_page_do_not_count_as_
     count = len(audit.calls)
     result = audit.finish(nxt)
     assert result["coverage"]["atoms"] == nxt["atoms"] - 1 and result["coverage"]["reused"] == 0
+    # The privacy trigger revokes the entire job epoch. No new call may
+    # consume the old consent, even for an unrelated page that stayed visible.
     assert pg.execute("SELECT state FROM catalyst_job WHERE id=%s", (result["job"]["id"],)).fetchone() == (
-        "partial",
+        "paused",
     )
+    assert len(audit.calls) == count
+    fresh = audit.preview()
+    assert fresh["atoms"] == nxt["atoms"] - 1
+    audit.start(fresh)
+    assert audit.finish(fresh)["state"] == "completed"
     assert all(str(b) not in json.dumps(s) for s, _, _ in audit.calls[count:])
     assert any(s["anchor"] == str(a) for s, _, _ in audit.calls[count:])
     assert reports.compare({"claim": "Old"}, None, False) == "unverified"
@@ -391,10 +398,12 @@ def test_replacing_shared_document_and_activating_schema_invalidates_verified_un
                 {
                     "kind": "note",
                     "label": {"en": "Document"},
+                    "summary_plain": {"en": "First edition."},
                     "body": {"en": "First edition."},
                     "sources": [
                         {
                             "object": first.ref,
+                            "digest": first.digest,
                             "object_version": 1,
                             "role": "primary",
                             "quote": "First edition.",
