@@ -19,6 +19,7 @@ the caller has authenticated as the human owner.
 """
 from __future__ import annotations
 
+import re
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -736,6 +737,46 @@ def reconcile(conn, *, atoms: Iterable | None = None) -> dict:
                          "decided_at = now() WHERE id = %s", (pid,))
         _void_staged(conn, [r[0] for r in rows], "stale_revision")
     return {"stale": len(rows), "hidden": hidden}
+
+
+def _moved(old: str, new: str, start: int, end: int) -> tuple[int, int] | None:
+    """Where the quote old[start:end] stands in new: the same occurrence of it, counted from the start; None when the
+    quote held a changed piece of the text or the number of its occurrences changed."""
+    if old == new:
+        return start, end
+    quote = old[start:end]
+    was = [m.start() for m in re.finditer(re.escape(quote), old)]
+    now = [m.start() for m in re.finditer(re.escape(quote), new)]
+    if start not in was or len(was) != len(now):
+        return None
+    at = now[was.index(start)]
+    return at, at + len(quote)
+
+
+def carry(conn, atom_id, *, old_n: int, old_texts: list[str], new_n: int, new_texts: list[str]) -> int:
+    """Move the pending and published proposals pinned to revision old_n of the atom onto new_n where the quote still
+    stands in the text; return how many sides moved. What it cannot move is left for reconcile(). Used by a tag
+    rename (amemo/tags.py), which changes a label and not the content: its staged verdicts stay. old_texts and
+    new_texts — revision_text() of the exact and the canonical body of each revision (verbatim.payloads)."""
+    moved = 0
+    rows = conn.execute(
+        "SELECT id, src_atom, src_revision, src_quote, src_start, src_end, dst_atom, dst_revision, dst_quote, "
+        "dst_start, dst_end FROM link_proposal WHERE state IN ('pending', 'published') "
+        "AND ((src_atom = %(a)s AND src_revision = %(n)s) OR (dst_atom = %(a)s AND dst_revision = %(n)s)) "
+        "ORDER BY id FOR UPDATE", {"a": atom_id, "n": old_n}).fetchall()
+    for pid, *ends in rows:
+        for side, (atom, rev, quote, start, end) in zip(("src", "dst"), (ends[:5], ends[5:])):
+            if atom != atom_id or rev != old_n:
+                continue
+            old = next((t for t in old_texts if t[start:end] == quote), None)
+            place = None if old is None else next(
+                (m for m in (_moved(old, t, start, end) for t in new_texts) if m is not None), None)
+            if place is None:
+                continue
+            conn.execute(f"UPDATE link_proposal SET {side}_revision = %s, {side}_start = %s, {side}_end = %s "
+                         "WHERE id = %s", (new_n, place[0], place[1], pid))
+            moved += 1
+    return moved
 
 
 def mark_waiting(conn, *, reason: str) -> int:

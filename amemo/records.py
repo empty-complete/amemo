@@ -566,7 +566,10 @@ def rebuild_projections(conn: psycopg.Connection) -> int:
         return len(rows)
 
 
-def _write_revision(conn, plan: _Planned, cs: uuid.UUID, agent: str, reason: str | None, at: datetime) -> Revision:
+def _write_revision(conn, plan: _Planned, cs: uuid.UUID, agent: str, reason: str | None, at: datetime, *,
+                    links: bool = True) -> Revision:
+    """links False — the caller reconciles the machine links of the record itself (a tag rename first carries the
+    proposals whose quote still stands, amemo/tags.py)."""
     item, record_id, body, content_hash = plan.item, plan.record_id, plan.body, plan.content_hash
     target = item.target
     if not plan.new and item.status is not None:
@@ -618,7 +621,7 @@ def _write_revision(conn, plan: _Planned, cs: uuid.UUID, agent: str, reason: str
         search.refresh_record(conn, target, record_id)
     except RecordError as e:
         raise RecordError(f"{plan.label}: {e}") from e
-    if not plan.new:
+    if not plan.new and links:
         _hide_outdated_links(conn, target, record_id)
     return Revision(target, record_id, revision_id, n, content_hash, created=True)
 

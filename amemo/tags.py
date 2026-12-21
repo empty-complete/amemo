@@ -27,7 +27,7 @@ import uuid
 import psycopg
 from psycopg.types.json import Jsonb
 
-from . import authorship, legacy_entities, objects, records, review, titles, verbatim
+from . import authorship, legacy_entities, link_review, objects, records, review, titles, verbatim
 from .catalyst import credits
 from .migrate import obsidian
 
@@ -279,7 +279,8 @@ def _one(conn, atom_id, source, target, changeset, agent, reason, at, out) -> st
     plan = records._Planned(records.Item("atom", body, atom_id), atom_id, f"atm:{atom_id}", new=False,
                             crystal=crystal)
     records._prepare_body(conn, plan, {})
-    rev = records._write_revision(conn, plan, changeset(), agent, reason, at)
+    old_texts = [link_review.revision_text(p) for p in verbatim.payloads(conn, "atom", old_id, payload)]
+    rev = records._write_revision(conn, plan, changeset(), agent, reason, at, links=False)
     if not rev.created:
         raise _Unchanged
     new_id = rev.revision_id
@@ -298,6 +299,11 @@ def _one(conn, atom_id, source, target, changeset, agent, reason, at, out) -> st
         review.insert_item(conn, "atom", atom_id, new_id, reason_, changeset_id=changeset_id, details=details or {},
                            agent=created_by, at=created_at)
     review.close_stale(conn, "atom", atom_id, at=at)
+    written = conn.execute("SELECT payload FROM atom_revision WHERE id = %s", (new_id,)).fetchone()[0]
+    link_review.carry(conn, atom_id, old_n=old_n, old_texts=old_texts, new_n=rev.n,
+                      new_texts=[link_review.revision_text(p) for p in verbatim.payloads(conn, "atom", new_id,
+                                                                                        written)])
+    out["links_retired"] += link_review.reconcile(conn, atoms=[atom_id])["hidden"]
     out["changed"] += 1
     return None
 
