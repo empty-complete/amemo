@@ -228,6 +228,8 @@ test("a name another tag has asks to merge into the tag the service names", asyn
   await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   expect(screen.getByRole("textbox")).toHaveValue("научка");
   expect(db.records[0]?.tags).toEqual(["yfxer"]);
+  // the edit stays open and takes the focus back
+  await waitFor(() => expect(screen.getByRole("textbox")).toHaveFocus());
   await user.keyboard("{Enter}");
   await user.click(
     await within(await screen.findByRole("alertdialog")).findByRole("button", { name: /Объединить/ }),
