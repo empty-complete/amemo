@@ -16,7 +16,7 @@ def status(conn, record_id) -> str:
 def test_renamed_model_draft_is_published_as_the_model_record(two):
     a, server = two["a"], two["server"]
     body = {"kind": "note", "label": {"ru": "Черновик модели"}, "body": {"ru": "#yfxer черновик модели"},
-            "tags": ["yfxer"]}
+            "summary_plain": {"ru": "Черновик модели."}, "basis": "assumed", "tags": ["yfxer"]}
     done = api.submit(a.conn, a.store, a.docs, agent=AUTHOR, proposals=[{"target": "atom", "payload": body}],
                       crystal=str(a.personal))
     record_id = uuid.UUID(done["records"][0]["record_id"])
