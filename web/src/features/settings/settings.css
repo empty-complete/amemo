@@ -25,6 +25,11 @@
 }
 .settings__row--flush {
   padding: 0;
+  min-width: 0;
+}
+/* a wide row is a grid item: without this a long unbreakable line (the id) widens the whole section */
+.settings__wide {
+  min-width: 0;
 }
 .settings__row > .settings__id {
   display: flex;
@@ -33,7 +38,7 @@
   min-width: 0;
 }
 .settings__id code {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
