@@ -10,6 +10,7 @@ import vocabKind from "./fixtures/vocab-kind.json";
 import vocabGroup from "./fixtures/vocab-parameter_group.json";
 import vocabOrigin from "./fixtures/vocab-parameter_origin.json";
 import { isObjectKind } from "./objects";
+import { tagCounts } from "./tags";
 
 const problem = (status: number, title: string, detail?: string) =>
   HttpResponse.json(
@@ -217,10 +218,16 @@ export const handlers = [
   // order=recent — сначала теги новых записей (новые записи стоят в начале db.records)
   http.get("/api/v1/tags", ({ request }) => {
     const url = new URL(request.url);
+    const counts = tagCounts();
+    if (url.searchParams.get("all") === "true") {
+      if (["q", "limit", "order"].some((k) => url.searchParams.has(k)))
+        return problem(400, "bad_request", "all: q, limit and order are not passed with all=true");
+      return HttpResponse.json(
+        [...counts].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([tag, count]) => ({ tag, count })),
+      );
+    }
     const q = (url.searchParams.get("q") ?? "").replace(/^#/, "").toLowerCase();
     const recent = url.searchParams.get("order") === "recent";
-    const counts = new Map<string, number>();
-    for (const r of db.records) for (const t of r.tags ?? []) counts.set(t, (counts.get(t) ?? 0) + 1);
     const items = [...counts]
       .filter(([t]) => t.toLowerCase().startsWith(q))
       .sort((a, b) => (recent ? 0 : b[1] - a[1] || a[0].localeCompare(b[0])))
