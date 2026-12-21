@@ -45,12 +45,11 @@ function Shell() {
   useEffect(
     () =>
       router.subscribe("onBeforeNavigate", ({ fromLocation, toLocation }) => {
-        if (
-          (!centered && !window.matchMedia("(max-width: 60rem)").matches) ||
-          fromLocation?.href === toLocation.href
-        )
-          return;
-        setChatOpen(!!chatEntry.current && toLocation.state.__TSR_key === chatEntry.current);
+        if (!centered && !window.matchMedia("(max-width: 60rem)").matches) return;
+        // Back can arrive while the record is still loading. In that case the
+        // last resolved URL is already the map, but the chat needs restoring.
+        if (chatEntry.current && toLocation.state.__TSR_key === chatEntry.current) setChatOpen(true);
+        else if (fromLocation?.href !== toLocation.href) setChatOpen(false);
       }),
     [centered, router],
   );
