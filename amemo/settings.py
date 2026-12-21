@@ -370,26 +370,32 @@ def write_config(path: Path, values: dict) -> None:
         if value is not None:
             lines.append(f"{name} = {json.dumps(value, ensure_ascii=False)}")
     result = "\n".join(lines) + "\n"
-    after = tomllib.loads(result)
+    try:
+        after = tomllib.loads(result)
+    except tomllib.TOMLDecodeError:              # ключ в кавычках, многострочная строка, «[» в комментарии (M7)
+        after = None
     expected = {k: v for k, v in before.items() if k not in values}
     expected.update({k: v for k, v in values.items() if v is not None})
     if after != expected:                         # правка строк задела чужое — не пишем
         raise SettingsError(f"{target}: {', '.join(values)} could not be edited without touching the rest — write "
                             f"them by hand: {', '.join(f'{k} = {json.dumps(v, ensure_ascii=False)}' for k, v in values.items() if v is not None)}")
-    target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    mode = (target.stat().st_mode & 0o777) if target.exists() else 0o600   # в amemo.toml бывает пароль DSN
     tmp = target.with_name(f".{target.name}.{secrets.token_hex(6)}.tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | portable.O_BINARY, 0o600)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
-            f.write(result)
-            f.flush()
-            os.fsync(f.fileno())
-        os.chmod(tmp, mode)
-        os.replace(tmp, target)
-    except BaseException:
-        tmp.unlink(missing_ok=True)
-        raise
+        target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        mode = (target.stat().st_mode & 0o777) if target.exists() else 0o600   # в amemo.toml бывает пароль DSN
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | portable.O_BINARY, 0o600)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+                f.write(result)
+                f.flush()
+                os.fsync(f.fileno())
+            os.chmod(tmp, mode)
+            os.replace(tmp, target)
+        except BaseException:
+            tmp.unlink(missing_ok=True)
+            raise
+    except OSError as e:                          # файл или папка только для чтения (M7): ответ, а не 500
+        raise SettingsError(f"{target}: cannot be written ({e.strerror or e}) — change it by hand") from None
 
 
 def _config(env: Mapping[str, str], home: Path) -> tuple[Path | None, dict]:

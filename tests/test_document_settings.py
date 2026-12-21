@@ -216,3 +216,32 @@ def test_switching_search_on_wakes_the_vector_loop(serve, kb, home):
     client.app.state.embed_wake = threading.Event()        # тот же set(), что у anyio.Event цикла службы
     client.put(PATH, json={"semantic": True})
     assert client.app.state.embed_wake.is_set()
+
+
+@pytest.mark.parametrize("text", [
+    '"docs" = "/a"\n',                                    # ключ в кавычках
+    'ocr_languages = [\n  "rus", # [main]\n]\n',            # «[» в комментарии списка
+])
+def test_a_hand_written_file_that_cannot_be_edited_is_refused_with_the_lines_to_write(tmp_path, text):
+    """M7: правка, после которой файл не читается, — SettingsError со строками для ручной записи, а не ошибка разбора."""
+    path = tmp_path / "amemo.toml"
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(settings.SettingsError, match="write them by hand"):
+        settings.write_config(path, {"docs": "/b", "ocr_languages": ["eng"]})
+    assert path.read_text(encoding="utf-8") == text
+
+
+def test_an_unwritable_file_is_refused_with_its_name(tmp_path):
+    """M7: папка только для чтения — SettingsError с именем файла, а не внутренняя ошибка службы."""
+    import os
+
+    folder = tmp_path / "ro"
+    folder.mkdir()
+    os.chmod(folder, 0o500)
+    try:
+        if os.access(folder, os.W_OK):
+            pytest.skip("the test runs with rights that ignore the folder mode")
+        with pytest.raises(settings.SettingsError, match="cannot be written"):
+            settings.write_config(folder / "amemo.toml", {"docs": "/b"})
+    finally:
+        os.chmod(folder, 0o700)
