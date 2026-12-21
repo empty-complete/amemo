@@ -37,24 +37,29 @@
       "!python/amemo_web/dist/assets/ThinkingOrbLive-*.js",
       "!python/amemo_web/dist/assets/shell-demo-*.js",
       "!python/amemo_web/dist/assets/AgentChat-*.js",
+      "!python/amemo_web/dist/assets/CatalystPass-*.js",
+      "!python/amemo_web/dist/assets/DocumentsPanel-*.js",
+      "!python/amemo_web/dist/assets/ResourceDecision-*.js",
+      "!python/amemo_web/dist/assets/ReviewPage-*.js",
       "!python/amemo_web/dist/assets/MergeDialog-*.js",
       "!python/amemo_web/dist/assets/DuplicatePair-*.js",
       "!python/amemo_web/dist/assets/DuplicateDecide-*.js",
       "!python/amemo_web/dist/assets/ClearPairs-*.js",
       "!python/amemo_web/dist/assets/ConnectionWizard-*.js"
     ],
-    "limit": "524 kB",
+    "limit": "510 kB",
     "gzip": true
   },
   {
-    "name": "Лениво: дубликаты (окно объединения, пара и группа явных пар в очереди)",
+    "name": "Очередь проверки и диалоги дубликатов по запросу",
     "path": [
+      "python/amemo_web/dist/assets/ReviewPage-*.js",
       "python/amemo_web/dist/assets/MergeDialog-*.js",
       "python/amemo_web/dist/assets/DuplicatePair-*.js",
       "python/amemo_web/dist/assets/DuplicateDecide-*.js",
       "python/amemo_web/dist/assets/ClearPairs-*.js"
     ],
-    "limit": "12 kB",
+    "limit": "26 kB",
     "gzip": true
   },
   {
@@ -100,8 +105,14 @@
     "gzip": true
   },
   {
-    "name": "Лениво: панель Каталиста (переписка, чаты, вопросы, карточки записей)",
-    "path": "python/amemo_web/dist/assets/AgentChat-*.js",
+    "name": "Панели Каталиста по запросу (чат, обслуживание, документы и решения о расходах)",
+    "path": [
+      "python/amemo_web/dist/assets/AgentChat-*.js",
+      "python/amemo_web/dist/assets/AgentChat-*.css",
+      "python/amemo_web/dist/assets/CatalystPass-*.js",
+      "python/amemo_web/dist/assets/DocumentsPanel-*.js",
+      "python/amemo_web/dist/assets/ResourceDecision-*.js"
+    ],
     "limit": "40 kB",
     "gzip": true
   },
@@ -218,6 +229,7 @@
       "!python/amemo_web/dist/assets/katex-*.css",
       "!python/amemo_web/dist/assets/TeamDialogs-*.css",
       "!python/amemo_web/dist/assets/TeamBuilder-*.css",
+      "!python/amemo_web/dist/assets/AgentChat-*.css",
       "!python/amemo_web/dist/assets/shell-demo-*.css"
     ],
     "limit": "53 kB",
