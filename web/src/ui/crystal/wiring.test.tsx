@@ -155,6 +155,26 @@ describe("где стоит большой кристалл", () => {
     expect(hero).toHaveAttribute("data-state", "idle");
   });
 
+  test("чат, начатый запросом Каталисту, уже не пустой: большого кристалла нет", async () => {
+    const thread = "0193b7c2-5e1a-7d40-9f2e-000000000001";
+    const at = "2026-12-21T10:00:00Z";
+    server.use(
+      http.get("/api/v1/chat/threads/:slot", () =>
+        HttpResponse.json({ threads: [{ id: thread, title: "Catalyst", created_at: at, updated_at: at }] }),
+      ),
+      http.get("/api/v1/chat/conversations/:slot", () =>
+        HttpResponse.json({
+          thread: { id: thread, title: "Catalyst", created_at: at, updated_at: at },
+          turns: [],
+        }),
+      ),
+    );
+    await renderWithApp(<AgentChat />);
+    await screen.findByRole("textbox", { name: "Ask about your records" });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(document.querySelector(".chat-hero")).toBeNull();
+  });
+
   test("Каталист не подключён: кристалл спит рядом с кнопкой подключения", async () => {
     server.use(
       http.get("/api/v1/chat/agents", () =>
@@ -312,6 +332,16 @@ describe("оценка повторной ревизии в библиотеке
 });
 
 describe("сигналы", () => {
+  test("снятие ожидания, взятого до сброса, не уводит счёт ниже нуля", () => {
+    const stale = crystalSignals.hold();
+    crystalSignals.reset();
+    stale();
+    const fresh = crystalSignals.hold();
+    expect(crystalSignals.get().attention).toBe(true);
+    fresh();
+    expect(crystalSignals.get().attention).toBe(false);
+  });
+
   test("«нужен человек» держится, пока ждёт хоть одно место", () => {
     const a = crystalSignals.hold();
     const b = crystalSignals.hold();

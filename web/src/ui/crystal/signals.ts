@@ -16,6 +16,8 @@ let value: CrystalSignals = { dictating: false, level: 0, streaming: false, atte
 const subs = new Set<() => void>();
 /** Сколько мест сейчас ждут человека (предложение ждёт подтверждения): «нужен человек», пока есть хоть одно. */
 let holds = 0;
+/** Растёт при сбросе: снятие ожидания, взятого до сброса, ничего не меняет. */
+let generation = 0;
 
 export const crystalSignals = {
   get: () => value,
@@ -31,8 +33,9 @@ export const crystalSignals = {
     holds += 1;
     crystalSignals.set({ attention: true });
     let released = false;
+    const mine = generation;
     return () => {
-      if (released) return;
+      if (released || mine !== generation) return;
       released = true;
       holds -= 1;
       if (holds === 0) crystalSignals.set({ attention: false });
@@ -50,6 +53,7 @@ export const crystalSignals = {
   },
   reset() {
     holds = 0;
+    generation += 1;
     value = { dictating: false, level: 0, streaming: false, attention: false, doneAt: null };
     for (const f of subs) f();
   },

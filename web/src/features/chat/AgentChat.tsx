@@ -227,7 +227,8 @@ function Conversation({
     );
   // неудачный вопрос остаётся на месте, с ошибкой под ним; первые вопросы тогда не показываются
   const failed = send.isError && last && last.thread === thread ? last : null;
-  const empty = !turns.length && !send.isPending && !failed;
+  // a new chat only: a thread started by a Catalyst request has no legacy turns, yet it is a conversation
+  const empty = !thread && !turns.length && !send.isPending && !failed;
   const starters = useStarters(scope, empty && !!history.data);
   const n = turns.length;
   // новый ответ читается с начала: переписка прокручивается к последнему вопросу; во время ответа — вниз
