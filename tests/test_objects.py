@@ -464,3 +464,36 @@ def test_bad_agent_is_object_error(kb, docs, store, agent):
     with pytest.raises(objects.ObjectError, match="person:<name> or model:<name>"):
         objects.resolve_sources(kb, store, docs, {"sources": [{"path": "Заметки/узел.md"}]}, agent=agent)
     assert kb.execute("SELECT count(*) FROM object").fetchone()[0] == 0
+
+
+def test_delegated_document_reads_only_pinned_versions_and_omits_device_metadata(kb, docs, store):
+    from amemo import api
+    from amemo.catalyst import scope
+
+    first = objects.ingest(kb, store, docs, PDF, agent=AGENT)
+    fact = {"kind": "fact", "label": {"en": "Measurement"}, "sources": [{"path": PDF, "quote": "Таблица 1"}]}
+    record = commit(kb, [Item("atom", objects.resolve_sources(kb, store, docs, fact, agent=AGENT))],
+                    agent=AGENT).revisions[0]
+    alias = "Unshared archive.pdf"
+    shutil.copy(docs / PDF, docs / alias)
+    objects.ingest(kb, store, docs, alias, agent=AGENT)
+    old = (docs / PDF).read_bytes()
+    (docs / PDF).write_bytes(old + b"% revised")
+    assert objects.ingest(kb, store, docs, PDF, agent=AGENT).n == 2
+    objects.mark(kb, first.object_id, "partial", agent=AGENT, note="unshared finding")
+    with scope.operation(kb, "person:ann", selection=scope.Selection(atoms=frozenset({record.record_id}))):
+        view = lookup.object_view(kb, first.ref)
+        assert [v["n"] for v in view["versions"]] == [1]
+        assert "logical_paths" not in view and view["status"] is None
+        assert lookup.object_by_path(kb, PDF) == first.ref
+        assert lookup.object_by_path(kb, alias) is None
+        assert lookup.object_search(kb, alias)["items"] == []
+        assert api.object_content(kb, store, first.ref, 1).path.read_bytes() == old
+        with pytest.raises(ObjectError, match="no such document version"):
+            api.object_text(kb, store, first.ref, 2)
+        with scope.operation(kb, "person:ann", selection=scope.Selection(atoms=frozenset())):
+            assert lookup.object_view(kb, first.ref) is None
+            with pytest.raises(ObjectError, match="no such document version"):
+                api.object_sheet(kb, store, first.ref, 1, name="Sheet1")
+    assert lookup.object_by_path(kb, alias) == first.ref
+    assert lookup.object_status(kb, first.ref)["note"] == "unshared finding"

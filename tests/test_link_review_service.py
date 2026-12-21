@@ -5,6 +5,7 @@ import pytest
 
 from amemo import db, records, review
 from amemo.records import Item
+from maintenance_support import run_id
 
 PERSON = "person:ann"           # the service person in tests (USER=ann)
 V1 = "/api/v1"
@@ -15,6 +16,7 @@ SEMANTIC = ("answers", "refines", "example_of", "depends_on", "contradicts", "se
 
 @pytest.fixture
 def kb(pg, monkeypatch):
+    monkeypatch.setenv("AMEMO_AGENT", "person:ann")
     monkeypatch.setenv("AMEMO_BACKEND", "none")
     monkeypatch.setattr(review, "AUDIT_RATE", 0.0)
     db.prepare(pg)
@@ -235,7 +237,7 @@ def _proposed(kb):
                                                     (ref[4:],)).fetchone()[0])
         start = text.index(quote)
         return {"ref": ref, "revision": 1, "quote": quote, "start": start, "end": start + len(quote)}
-    out = link_review.propose(kb, principal=_Run(_uuid.uuid4(), "linker", "claude-opus-5-5", "observed"),
+    out = link_review.propose(kb, principal=_Run(run_id(kb, "linker"), "linker", "claude-opus-5-5", "observed"),
                               rel="answers", src=end(a, "на гвозде"), dst=end(q, "ключ"), reason="it answers the question",
                               rules_version="2026-12-04")
     return q, a, out["proposal_id"]
@@ -311,8 +313,8 @@ def _published(kb):
                                   Item("atom", {"ref": "@a", "kind": "fact", "label": {"ru": "Ключ на гвозде."}, **own})],
                              agent=PERSON)
     q, a = written.refs["@q"], written.refs["@a"]
-    linker = _Run(_uuid.uuid4(), "linker", "claude-opus-5-5", "observed")
-    reviewer = _Run(_uuid.uuid4(), "reviewer", "gpt-5.5-codex", "observed")
+    linker = _Run(run_id(kb, "linker"), "linker", "claude-opus-5-5", "observed")
+    reviewer = _Run(run_id(kb, "reviewer"), "reviewer", "gpt-5.5-codex", "observed")
 
     def end(ref, quote):
         text = link_review.revision_text(kb.execute("SELECT payload FROM atom_current WHERE atom_id = %s",

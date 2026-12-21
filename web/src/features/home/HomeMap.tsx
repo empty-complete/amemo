@@ -14,7 +14,7 @@ import "../records/records.css";
 import { CrystalSelect } from "../crystals/CrystalSelect";
 import { sortCrystals, useCrystal } from "../crystals/choice";
 import { CrystalLegend } from "../map/CrystalLegend";
-import { type MapSummary, MemoryMap } from "../map/MemoryMap";
+import { type MapSummary, MemoryMap, useMapGraph } from "../map/MemoryMap";
 import type { Family, Filter } from "../map/model";
 import { hasScope, type MapScope, savedScope, saveScope } from "../map/prefs";
 import { type AuthorScope, vaultStats } from "../map/roles";
@@ -117,9 +117,15 @@ export function HomeMap({
     saveScope(clean);
     set(clean);
   };
-  const graph = useQuery(
-    center ? q.graph({ ref: center, depth, project, crystal }) : q.overview({ project, ...scope, crystal }),
-  );
+  const graph = useMapGraph({
+    centerRef: center,
+    depth,
+    project,
+    crystal,
+    scope,
+    author: authorScope,
+    group,
+  });
 
   useLayoutEffect(
     () =>

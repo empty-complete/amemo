@@ -6,10 +6,9 @@ import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { CrystalLabel } from "../../ui/CrystalLabel";
-import { agentName, formatDate, formatValue, type ValueLike } from "../../ui/format";
+import { creditName, formatDate, formatValue, type ValueLike } from "../../ui/format";
 import { Icon, type IconName } from "../../ui/icons";
 import { type LangString, pickText } from "../../ui/lang";
-import { AuthorMark } from "../../ui/ProviderMark";
 import { useFamily } from "../../ui/useFamily";
 import { recordPath } from "../records/RecordList";
 import { distinctSummary } from "./summary";
@@ -166,12 +165,8 @@ export function Properties({ view, kindLabel }: { view: View; kindLabel: string 
           </Row>
         ))}
       <Row icon="user" name={t("record.p_by")}>
-        {/* значок и имя автора — одним куском строки: на узком экране значок не уходит на свою строку */}
-        <span>
-          <AuthorMark agent={view.agent} />
-          {agentName(view.agent, lang, view.person)}
-        </span>
-        {p.confidence != null && view.agent.startsWith("model:") && (
+        <span>{creditName(view.credit, t)}</span>
+        {p.confidence != null && view.credit?.writer?.startsWith("model:") && (
           <span className="muted">
             {" · "}
             {t("record.p_confidence")} {Math.round(p.confidence * 100)} %

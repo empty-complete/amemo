@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from ontology_support import activate_library
+
 from amemo import bundle, check, db, model_v1, records
 from amemo.check import Proposal
 from amemo.records import Item
@@ -394,6 +396,7 @@ def test_export_with_packs_writes_own_kinds(world, tmp_path, store, docs):
                  {"key": "mass", "path": "content.values[property=mass]", "label": {"ru": "Масса"},
                   "type": "quantity", "required": True, "property": "mass"}],
         "body": "wanted", "widgets": ["sources"]}, agent=PERSON)
+    activate_library(pg)
     r = check.submit(pg, store, docs, [Proposal("atom", atom("@w", kind="weighing", tags=["weighed"], basis="author",
                                                              sources=None,
                                                              content={"values": [value("mass", 2, "kg")]}))],

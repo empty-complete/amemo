@@ -13,6 +13,8 @@ import pytest
 from amemo import oauth
 from amemo.service import access
 
+pytest_plugins = ["test_service_write"]  # Supply kb even when running just the cloud checks.
+
 V1 = "/api/v1"
 API = f"{V1}/cloud-access"
 CLOUD = "http://127.0.0.1:8768"
@@ -718,11 +720,24 @@ def test_a_grant_with_two_crystals_sees_both_and_writes_only_where_allowed(svc, 
     assert theirs in {item["ref"] for item in found["structuredContent"]["items"]}
     proposal = [{"target": "atom", "payload": {"kind": "note", "label": {"en": "cloud note"},
                                                "body": {"en": "cloud note"}, "basis": "author"}}]
-    assert _refused(_tool(svc, token, sid, "amemo_submit", {"proposals": proposal})) == "bad_request"
+    assert _refused(_tool(svc, token, sid, "amemo_submit", {"proposals": proposal})) == "forbidden"
     assert _refused(_tool(svc, token, sid, "amemo_submit", {"proposals": proposal, "crystal": other})) == \
         "not_found"
     bad = svc.post(f"{API}/requests/x", json={"decision": "approve", "confirm": "AAA-AAA", "crystals": ["nope"]})
     assert bad.status_code in (400, 404)
+
+
+def test_unaddressed_cloud_write_uses_the_granted_agent_inbox(svc, kb):
+    svc.open_()
+    inbox, = kb.execute("SELECT crystal FROM catalyst_destination WHERE purpose='agent_inbox'").fetchone()
+    token = _sign_in(svc, write=True, crystals=[str(inbox)])["access_token"]
+    sid = _open_mcp(svc, token)
+    payload = {"kind": "note", "label": {"en": "Boiler inspection"}, "body": {"en": "Check the feed valve"},
+               "summary_plain": {"en": "Feed valve inspection"}, "basis": "assumed"}
+    result = _tool(svc, token, sid, "amemo_submit", {"proposals": [{"target": "atom", "payload": payload}]})
+    assert not result.get("isError"), result
+    record = result["structuredContent"]["records"][0]["record_id"]
+    assert kb.execute("SELECT crystal FROM atom WHERE id=%s", (record,)).fetchone() == (inbox,)
 
 
 def test_consent_lists_crystals_with_the_main_one_first_and_team_marked(svc, kb):
@@ -922,13 +937,14 @@ def test_graph_needs_every_crystal_and_search_filters_before_the_limit(svc, kb):
     for n in range(3):
         _note(kb, f"walrus ember {n}", scope={"visibility": "private"})
     visible = _note(kb, "walrus ember open")
-    from psycopg.types.json import Jsonb
+    from ontology_support import activate_library
 
-    from amemo import records
+    from amemo import mine, records
     from amemo.records import Item
 
-    kb.execute("INSERT INTO concept (scheme, code, data, origin, updated_at) VALUES ('kind', 'teamonly', %s, "
-               "'agent', now())", (Jsonb({"label": {"en": "Team only"}}),))
+    mine.put(kb, "teamonly", {"target": "atom", "family": "work", "label": {"en": "Team only"},
+                             "form": [], "body": "wanted", "widgets": []}, agent="person:ann")
+    activate_library(kb, crystal=team)
     records.commit(kb, [Item("atom", {"kind": "teamonly", "label": {"en": "team kind user"}})], agent="person:ann",
                    crystal=team)
     main_only = _sign_in(svc)
@@ -939,10 +955,13 @@ def test_graph_needs_every_crystal_and_search_filters_before_the_limit(svc, kb):
     assert [item["ref"] for item in page["structuredContent"]["items"]] == [visible]
     kinds = _tool(svc, token, sid, "amemo_vocab", {"scheme": "kind"})["structuredContent"]["entries"]
     assert "teamonly" not in {entry["code"] for entry in kinds}
-    every = _sign_in(svc, crystals=[str(_main(kb)), team])
+    assert _tool(svc, token, sid, "amemo_vocab", {"scheme": "kind", "crystal": team}).get("isError")
+    every = _sign_in(svc, crystals=[str(r[0]) for r in kb.execute("SELECT id FROM crystal WHERE retired_at IS NULL")])
     token = every["access_token"]
     sid = _open_mcp(svc, token)
     assert not _tool(svc, token, sid, "amemo_graph_roles", {}).get("isError")
+    kinds = _tool(svc, token, sid, "amemo_vocab", {"scheme": "kind", "crystal": team})["structuredContent"]["entries"]
+    assert "teamonly" in {entry["code"] for entry in kinds}
 
 
 MARK = "quokka"            # the probe word the chat sends
@@ -1356,6 +1375,35 @@ def test_news_reads_only_granted_crystals_and_counts_no_private_events(svc, kb, 
                 assert entry["unread"] == len(entry["events"]), entry
 
 
+def test_a_news_event_stays_when_its_related_record_is_hidden(svc, kb):
+    """P3-b of the PR 204 recheck: a visible deviation replaces a private record. The cloud news shows the deviation
+    without its second line, and does not drop the whole event."""
+    from amemo import records
+    from amemo.records import Item
+
+    svc.open_()
+    hidden = records.commit(kb, [Item("atom", {"kind": "decision", "label": {"en": "private decision"},
+                                               "summary_plain": {"en": "private decision"}, "basis": "author",
+                                               "scope": {"visibility": "private"}})], agent="model:teammate")
+    hidden = f"atm:{hidden.revisions[0].record_id}"
+    made = records.commit(kb, [Item("atom", {"ref": "@x", "kind": "deviation", "label": {"en": "visible deviation"},
+                                             "summary_plain": {"en": "changed"}, "body": {"en": "did not hold"},
+                                             "description": {"en": "replaced"}, "basis": "author"})],
+                          [{"rel": "supersedes", "src": "@x", "dst": hidden}], agent="model:teammate")
+    shown = made.refs["@x"]
+    signed = _sign_in(svc)
+    token = signed["access_token"]
+    sid = _open_mcp(svc, token)
+    answer = _tool(svc, token, sid, "amemo_news", {"everything": True, "limit": 100})
+    assert not answer.get("isError"), answer
+    assert hidden.split(":")[1] not in json.dumps(answer)
+    entry = next(e for e in answer["structuredContent"]["crystals"] if isinstance(e, dict) and "events" in e)
+    events = {e["ref"]: e for e in entry["events"]}
+    assert shown in events, entry
+    assert events[shown]["related"] is None
+    assert entry["unread"] == len(entry["events"]), entry
+
+
 def test_a_cloud_edit_keeps_references_the_chat_cannot_see(svc, kb):
     """NEW-8: the chat sees a record without its references to hidden records; its edit keeps them in the stored
     record. Where a hidden reference cannot be kept safely (the body text), the edit is refused and nothing changes."""
@@ -1392,6 +1440,33 @@ def test_a_cloud_edit_keeps_references_the_chat_cannot_see(svc, kb):
                     "summary_plain": {"en": "mentions hidden"}, "basis": "author"}}]})
     assert refused.get("isError") and refused["structuredContent"]["code"] == "hidden_references"
     assert _rows(kb, mention) == before
+
+
+def test_owner_policy_narrows_an_existing_cloud_grant_before_ranking(svc, kb):
+    from amemo import crystals
+    from amemo.catalyst import scope
+
+    svc.open_()
+    main = str(_main(kb))
+    other = crystals.create(kb, "Forbidden", agent="person:ann")["id"]
+    visible = _note(kb, "raven")
+    hidden = _note(kb, "raven raven raven", crystal=other)
+    # Give the cloud client every active crystal, including the three system destinations.
+    # Only the narrower owner policy should remove the hidden note from this graph.
+    granted = [str(c[0]) for c in kb.execute("SELECT id FROM crystal WHERE retired_at IS NULL")]
+    assert {main, other} <= set(granted)
+    token = _sign_in(svc, crystals=granted)["access_token"]
+    sid = _open_mcp(svc, token)
+    scope.update(kb, svc.app.state.settings.agent, {"version": 0, "crystal": other, "mode": "deny", "priority": "auto"})
+    got = _tool(svc, token, sid, "amemo_search", {"query": "raven", "limit": 1})
+    assert [item["ref"] for item in got["structuredContent"]["items"]] == [visible]
+    assert _refused(_tool(svc, token, sid, "amemo_get", {"refs": [hidden]})) == "not_found"
+    graph = _tool(svc, token, sid, "amemo_graph_roles", {})
+    assert not graph.get("isError") and hidden not in json.dumps(graph)
+    empty = _sign_in(svc, crystals=[other])["access_token"]
+    empty_sid = _open_mcp(svc, empty)
+    assert _tool(svc, empty, empty_sid, "amemo_search", {"query": "raven"})["structuredContent"]["items"] == []
+    assert _tool(svc, empty, empty_sid, "amemo_news", {})["structuredContent"]["crystals"] == []
 
 
 def test_keeping_hidden_references_does_not_open_the_name_check(svc, kb):
@@ -1498,13 +1573,17 @@ def test_an_edit_does_not_bring_back_a_record_retired_while_it_was_checked(kb, d
 
 
 def test_a_kind_used_only_by_a_private_record_is_not_in_the_cloud_vocabulary(kb):
+    from ontology_support import activate_library
     from psycopg.types.json import Jsonb
 
     from amemo import api, cloud_scope, records
     from amemo.records import Item
 
+    definition = {"scheme": "kind", "code": "privateonly", "family": "work", "label": {"en": "Private only"}}
     kb.execute("INSERT INTO concept (scheme, code, data, origin, updated_at) VALUES ('kind', 'privateonly', %s, "
-               "'agent', now())", (Jsonb({"label": {"en": "Private only"}}),))
+               "'agent', now())", (Jsonb(definition),))
+    activate_library(kb)
+    assert "privateonly" in {e["code"] for e in api.vocab_entries(kb, "kind")}
     records.commit(kb, [Item("atom", {"kind": "privateonly", "label": {"en": "secret kind user"},
                                       "scope": {"visibility": "private"}})], agent="person:ann")
     entries = cloud_scope.vocab(kb, cloud_scope.Scope(frozenset({_main(kb)})), "kind", api.vocab_entries(kb, "kind"))

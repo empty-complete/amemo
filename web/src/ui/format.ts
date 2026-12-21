@@ -1,3 +1,6 @@
+import type { TFunction } from "i18next";
+import type { components } from "../api/schema";
+
 // Значения, единицы, размеры и даты словами — одно место на весь интерфейс.
 
 const UNITS: Record<string, { ru: string; en: string }> = {
@@ -126,6 +129,18 @@ export function formatTime(at: string, lang = "ru") {
 }
 
 type Person = { uid: string; name?: string | null } | null | undefined;
+
+export function creditName(credit: components["schemas"]["RevisionCredit"] | undefined, t: TFunction) {
+  const writer = credit?.writer;
+  if (!writer) return t("search.authorUnknown");
+  if (writer.startsWith("person:")) return credit?.person?.name || writer.slice(7);
+  if (!writer.startsWith("model:")) return t("search.authorUnknown");
+  const id = credit?.role ?? (writer === KEEPER_AGENT ? "catalyst" : null);
+  const role = id
+    ? t(`search.writerRole.${id}`, { defaultValue: t("search.authorAgent") })
+    : t("search.authorAgent");
+  return [role, credit?.observed_model, credit?.effort].filter(Boolean).join(" · ");
+}
 
 /** Внутреннее имя агента Каталиста (authorship.KEEPER_AGENT службы). */
 export const KEEPER_AGENT = "model:keeper";

@@ -44,12 +44,14 @@ function save(v: Saved) {
 
 export function SidePanel({
   recordRef,
+  revision,
   sources,
   basis,
   active,
   onActive,
 }: {
   recordRef: string;
+  revision?: string;
   sources: Source[];
   basis?: string | null;
   active: number;
@@ -136,7 +138,7 @@ export function SidePanel({
         onPointerDown={onPointerDown}
         onKeyDown={onKey}
       />
-      <SideContext.Provider value={{ sources, basis, active, onActive }}>
+      <SideContext.Provider value={{ sources, basis, active, onActive, revision }}>
         <Tabs
           className="side__tabs"
           selectedKey={s.tab}

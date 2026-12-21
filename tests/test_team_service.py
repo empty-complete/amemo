@@ -60,7 +60,7 @@ def test_every_mcp_tool_has_a_rule(tmp_path):
 def test_rule_totals(tmp_path):
     """Итоги таблицы — те, что записаны в плане; новая строка меняет их осознанно."""
     roles = [access.NAMES[access.HTTP[op].role] for op in _ops(_app(tmp_path))]
-    assert {r: roles.count(r) for r in set(roles)} == {"none": 7, "reader": 53, "member": 16, "admin": 29, "off": 106}
+    assert {r: roles.count(r) for r in set(roles)} == {"none": 7, "reader": 53, "member": 16, "admin": 34, "off": 148}
     tools = [access.NAMES[rule.role] for rule in access.TOOLS.values()]
     assert {r: tools.count(r) for r in set(tools)} == {"reader": 14, "member": 11, "off": 15}
 
@@ -134,7 +134,7 @@ def test_without_a_token_only_health_ui_and_join(server_):
         rule = access.HTTP[(method, path)]
         if rule.role == access.NONE:
             continue
-        url = path.replace("{path:path}", "a").replace("{turn_id:uuid}", str(uuid.uuid4()))
+        url = re.sub(r"{\w+:uuid}", lambda _: str(uuid.uuid4()), path.replace("{path:path}", "a"))
         url = url.replace("{", "").replace("}", "")
         response = client.request(method, url, headers=ORIGIN)
         if response.status_code == 415:               # загрузка и диктовка: тип тела проверяется раньше входа
@@ -231,7 +231,7 @@ def test_former_any_person_operations_are_for_administrators_only(server_, world
         response = client.request(method, url, json=body, headers=auth(world, "admin", **ORIGIN))
         assert allowed(response), (method, url, response.text)
     for method, path in ((m, p) for (m, p), r in access.HTTP.items() if r.role == access.OFF):
-        url = path.replace("{path:path}", "a").replace("{turn_id:uuid}", str(uuid.uuid4()))
+        url = re.sub(r"{\w+:uuid}", lambda _: str(uuid.uuid4()), path.replace("{path:path}", "a"))
         url = url.replace("{", "").replace("}", "")
         response = client.request(method, url, headers=auth(world, "admin", **ORIGIN))
         if path == f"{V1}/speech/transcribe" and response.status_code == 415:

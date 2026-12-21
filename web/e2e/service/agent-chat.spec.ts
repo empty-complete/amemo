@@ -25,9 +25,9 @@ test("a single keeper retrieves an exact source, suggests groups, and reports a 
   await expect(bar.getByRole("button", { name: /^Каталист: Агент не подключён/ })).toBeVisible();
   await page
     .getByRole("navigation", { name: "Разделы" })
-    .getByRole("button", { name: "Катализ", exact: true })
+    .getByRole("button", { name: "Каталист", exact: true })
     .click();
-  const panel = page.getByRole("region", { name: "Катализ", exact: true });
+  const panel = page.getByRole("region", { name: "Каталист", exact: true });
   await panel.getByRole("button", { name: "Подключить модель" }).click();
   const settings = page.getByRole("dialog");
   await settings.getByRole("button", { name: /Провайдер/ }).click();

@@ -201,6 +201,18 @@ class _Level2:
 
     def resolve(self, source: dict, where: str) -> dict | None:
         """Источник с object, object_version и digest или None (замечание уже записано)."""
+        if not source.get("object") and source.get("identifier"):
+            from ..catalyst.citations import reference
+            raw = source["identifier"]
+            url = reference(raw)
+            if url:
+                version = objects.web(self.conn, url)
+            elif raw.startswith("bib:") and 4 < len(raw) <= 256:
+                version = objects.message(self.conn, raw)
+            else:
+                self.add("violation", "source_unresolved", where, "Invalid source identifier")
+                return None
+            return {**source, "object": version.ref, "object_version": version.n}
         if not source.get("object"):
             path = source.get("path")
             if not path:
@@ -312,6 +324,13 @@ class _Level2:
             else:
                 self.add("warning", "no_text", where, f"The file «{name}» has no text: the place is not checked")
             return SourceCheck(i, "no_text", None, None)
+        if "prefix" in src or "suffix" in src:
+            from ..catalyst.citations import candidate
+            hit = candidate(doc.pages, src.get("quote", ""), src.get("prefix", ""), src.get("suffix", ""), page=p.page)
+            if not hit:
+                self.add(quote_sev, "quote_not_found", where, "The exact quotation and context have no unique match")
+                return SourceCheck(i, "not_found", None, None)
+            return SourceCheck(i, "ok", hit["page"], src["quote"], [doc.pages[hit["page"] - 1]])
         v, expected = self.locate(doc, p, name)              # ошибка сверки — ошибка кода: она уходит наружу
         if v.page in doc.ocr:
             self.add("info", "quote_ocr", where, f"The place is checked against OCR text (page {v.page} is "

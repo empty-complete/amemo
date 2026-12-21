@@ -56,6 +56,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from pydantic import ValidationError
 
+from .catalyst import credits
 from . import (__version__, authorship, canon, crystals, identity, legacy_entities, lookup, mine, model_v1, objects, packs,
                records, review, verbatim, vocab)
 from .ids import uuid7
@@ -312,7 +313,9 @@ def _record_rows(conn, target: Target, current: dict[uuid.UUID, dict], with_hist
     # the author's exact strings beside each canonical body (amemo.verbatim): optional, older readers ignore them
     revisions = [r for item in out for r in [item["revision"], *item.get("history", [])]]
     exact = verbatim.load(conn, target, [uuid.UUID(r["id"]) for r in revisions])
+    signatures = credits.revisions(conn, [r["id"] for r in revisions])
     for r in revisions:
+        r["credit"] = signatures[r["id"]]
         if exact.get(uuid.UUID(r["id"])):
             r["verbatim"] = exact[uuid.UUID(r["id"])]
     return out
@@ -517,7 +520,19 @@ def gather(conn: psycopg.Connection, selection: Selection) -> dict[uuid.UUID, di
 
 
 def export(conn: psycopg.Connection, *, store, folder: Path, selection: Selection, agent: str,
-           with_files: bool = False, with_history: bool = False, with_packs: bool = False) -> dict:
+           with_files: bool = False, with_history: bool = False, with_packs: bool = False, crystal=None) -> dict:
+    options = dict(store=store, folder=folder, selection=selection, agent=agent, with_files=with_files,
+                   with_history=with_history, with_packs=with_packs, crystal=crystal)
+    if crystal is None:
+        return _export(conn, **options)
+    with conn.transaction():
+        # Pin the branch and its record graph together.
+        conn.execute("LOCK TABLE atom,atom_revision,link,crystal_ontology IN SHARE MODE")
+        return _export(conn, **options)
+
+
+def _export(conn: psycopg.Connection, *, store, folder: Path, selection: Selection, agent: str,
+           with_files: bool = False, with_history: bool = False, with_packs: bool = False, crystal=None) -> dict:
     """Записать подборку в папку folder (или zip, если имя кончается на .zip) и вернуть манифест.
 
     Подборка собирается во временной папке рядом и появляется под своим именем только целиком: при ошибке
@@ -533,14 +548,40 @@ def export(conn: psycopg.Connection, *, store, folder: Path, selection: Selectio
     work = folder.parent / f".{folder.name}.{uuid7()}.part"
     work.mkdir()
     try:
-        atoms = gather(conn, selection)
+        from .ontology import portable
+        if crystal is None:
+            atoms = gather(conn, selection)
+        else:
+            from . import visibility
+            crystal = crystals.as_id(crystal)
+            crystals.require_active(conn, crystal)
+            if visibility.current() is not None or not agent.startswith("person:"):
+                raise BundleError("a full crystal export requires the owner")
+            if selection != Selection():
+                raise BundleError("a full crystal export cannot have selection filters")
+            with_history = True
+            ids = {r[0] for r in conn.execute("SELECT id FROM atom WHERE crystal=%s", (crystal,))}
+            atoms = _current(conn, "atom", ids)
+            for atom_id in ids - atoms.keys():
+                # All revisions were declined. Preserve the last one and its original review state.
+                row = lookup.history(conn, "atom", atom_id)[-1]
+                key, status, folder_, code = conn.execute("SELECT key,status,folder,kind FROM atom WHERE id=%s",
+                                                          (atom_id,)).fetchone()
+                atoms[atom_id] = {**row, "key": key, "status": status, "folder": folder_, "code": code}
         atom_rows = _record_rows(conn, "atom", atoms, with_history)
+        if crystal is not None:
+            if any(_body_refs(r["payload"]) - atoms.keys() for a in atom_rows for r in [a["revision"], *a["history"]]):
+                raise BundleError("records in this crystal reference another crystal")
+            portable.write(conn, work, crystal, atom_rows)
         link_rows = _links(conn, set(atoms))
         source_rows, object_ids = [], set()
         for target, rows in (("atom", atom_rows),):
             found = lookup.revisions_sources(conn, target, [r["revision"]["id"] for r in rows])
             for row in rows:
                 for revision in [row["revision"], *row.get("history", [])]:
+                    for src in revision["payload"].get("sources") or []:
+                        if src.get("object"):
+                            object_ids.add(_ref_uuid(src["object"]))
                     for attachment in revision["payload"].get("attachments", []):
                         object_ids.add(_ref_uuid(attachment["object"]))
                 for s in found[uuid.UUID(row["revision"]["id"])]:
@@ -548,7 +589,7 @@ def export(conn: psycopg.Connection, *, store, folder: Path, selection: Selectio
                     object_ids.add(_ref_uuid(s["object"]))
         object_rows = [{**lookup.get_object(conn, o), "status": lookup.object_status(conn, o)}
                        for o in sorted(object_ids)]
-        pack_rows, concept_rows = _packs_used(conn, _codes(atom_rows, link_rows))
+        pack_rows, concept_rows = _packs_used(conn, set() if crystal is not None else _codes(atom_rows, link_rows))
         base_id = conn.execute("SELECT value FROM meta WHERE key = 'base_id'").fetchone()
         if base_id is None:
             raise BundleError("the base has no base_id — run prepare")
@@ -983,6 +1024,11 @@ def _check_row(target: Target, row: dict, part: str) -> uuid.UUID:
         _person_ref(r.get("person"), f"{part}: {ref}: revision {r.get('n')}")
     _check_hash(rev.get("payload"), rev.get("content_hash"), f"{part}: {ref}")
     for r in [rev, *history]:
+        if "credit" in r:
+            try:
+                credits.validate(r["credit"])
+            except ValueError as exc:
+                raise BundleError(f"{part}: {ref}: {exc}") from exc
         exact = r.get("verbatim")
         if exact is not None and not (isinstance(exact, dict) and all(
                 isinstance(k, str) and isinstance(v, str) for k, v in exact.items())):
@@ -1447,7 +1493,7 @@ def _plan_links(conn, rows: list[dict], warnings: list[str],
     return create, retire
 
 
-def _level1(conn, recs: list[_Rec], links: list[dict]):
+def _level1(conn, recs: list[_Rec], links: list[dict], crystal=None):
     """Уровень 1 над телами, которые будут записаны: новые записи — под @именами (их ещё нет в базе), правки —
     по record_id. Правила о том, кто пишет (basis author, confidence), не применяются: их проверила база-источник,
     автор — в provenance.origin_agent. Ответ — отчёт и @имя → ссылка, чтобы назвать запись в отказе."""
@@ -1468,7 +1514,7 @@ def _level1(conn, recs: list[_Rec], links: list[dict]):
     report = Report()
     # связи merged_into подборки — следы объединений базы-источника: переносятся как есть (M5 рецензии)
     level1.check(conn, proposals, [_swap({k: v for k, v in l.items() if k != "id"}, names) for l in links], report,
-                 redirects=True)
+                 redirects=True, crystal=crystal)
     return report, {v: k for k, v in names.items() if k.startswith("atm:")}
 
 
@@ -1484,22 +1530,28 @@ def _history_rows(conn, recs: list[_Rec], origin_base: str) -> list[tuple]:
     """Ревизии подборки с историей — для import_history: история и текущая, каких там ещё нет (хэши сверены)."""
     out = []
     for r in recs:
-        have = {n for (n,) in conn.execute("SELECT n FROM import_history WHERE origin_base = %s AND record_id = %s",
-                                           (origin_base, r.record_id))}
+        have = {n: (checksum, original, snapshot) for n, checksum, original, snapshot in conn.execute(
+            "SELECT n,content_hash,origin_revision::text,ontology_digest FROM import_history "
+            "WHERE origin_base=%s AND record_id=%s", (origin_base, r.record_id))}
         for h in [*(r.row.get("history") or []), r.row["revision"]]:
-            if h.get("n") in have:
+            identity = (h["content_hash"], h.get("id"), h.get("ontology"))
+            previous = have.get(h.get("n"))
+            if previous:
+                if previous[0] != identity[0] or (previous[1] and previous != identity):
+                    raise BundleError("conflicting original revision in import history", code=DAMAGED)
                 continue
             try:
                 person = _person_ref(h.get("person"), r.ref)
                 out.append((r.target, r.record_id, int(h["n"]), h["content_hash"], h["payload"], h["recorded_at"],
-                            h.get("agent"), person["uid"] if person else None))
+                            h.get("agent"), person["uid"] if person else None, h.get("id"), h.get("ontology"),
+                            h.get("credit")))
             except (KeyError, TypeError, ValueError) as e:
                 raise BundleError(f"{r.ref}: a revision of the history — an incomplete line ({e})") from e
-            have.add(h["n"])
+            have[h["n"]] = identity
     return out
 
 
-def _own_check(conn, store, rec: _Rec) -> None:
+def _own_check(conn, store, rec: _Rec, crystal=None) -> None:
     """Своя сверка источников тела, которое будет записано (шаг 9), — не верой подборке: файл с копией версии в
     хранилище сверяется уровнем 2 (level2.judge_source: место и цитата по тексту копии); файл без копии — no_file,
     пока файл не придёт; страница сайта и переписка — external. Итоги sources.jsonl не переносятся: чужой вердикт —
@@ -1513,7 +1565,7 @@ def _own_check(conn, store, rec: _Rec) -> None:
     t = rec.target
     rec.checks, rec.unconfirmed = [], []
     kind = rec.body.get("kind") or rec.body.get("entity_class")
-    rules = profile.rules_for_kind(conn, kind) if kind else None       # вид-объект сверяется мягко (шаблон object)
+    rules = profile.rules_for_kind(conn, kind, crystal=crystal) if kind else None       # вид-объект сверяется мягко (шаблон object)
     for position, src in enumerate(rec.body.get("sources") or []):
         try:
             object_id, n = _ref_uuid(src["object"]), src["object_version"]
@@ -1646,6 +1698,14 @@ def import_(conn: psycopg.Connection, store, folder: Path, *, agent: str, trust:
         if damaged:
             raise BundleError(f"{folder.name}: parts of the bundle are damaged: {', '.join(damaged)}", code=DAMAGED,
                               damaged=damaged)
+        from .ontology import portable, registry
+        try:
+            schema = portable.read(root, manifest["parts"])
+        except (ValueError, KeyError, TypeError) as exc:
+            raise BundleError("the bundle ontology is invalid", code=DAMAGED) from exc
+        if schema and registry.state(conn, crystal)["lock"] != schema[0]:
+            raise BundleError("preview and confirm the bundled crystal.lock in the target crystal before importing",
+                              code="bundle_ontology_mismatch")
         installed: list[str] = []
         try:
             kinds = _check_packs(conn, manifest, root, folder)
@@ -1665,7 +1725,19 @@ def import_(conn: psycopg.Connection, store, folder: Path, *, agent: str, trust:
             if manifest["format"] == "amem.bundle/1" else []
         recs = [_Rec("atom", row, _check_row("atom", row, "entities.jsonl"), legacy=True) for row in legacy]
         recs += [_Rec("atom", row, _check_row("atom", row, "atoms.jsonl")) for row in _read_jsonl(root, "atoms.jsonl")]
+        for rec in recs:
+            for rev in [rec.row["revision"], *rec.row.get("history", [])]:
+                if rev.get("ontology") is not None and (not schema or rev["ontology"] not in schema[1]):
+                    raise BundleError("revision requires an unknown schema snapshot", code=DAMAGED)
         link_rows, object_rows = _read_jsonl(root, "links.jsonl"), _read_jsonl(root, "objects.jsonl")
+        if schema:
+            ids = {r.record_id for r in recs}
+            if (any(_body_refs(rev["payload"]) - ids for rec in recs
+                    for rev in [rec.row["revision"], *rec.row.get("history", [])])
+                    or any(_ref_uuid(link[k]) not in ids for link in link_rows for k in ("src", "dst"))
+                    or conn.execute("SELECT 1 FROM atom WHERE id=ANY(%s::uuid[]) AND "
+                                    "crystal<>coalesce(%s,amemo_main_crystal()) LIMIT 1", (list(ids), crystal)).fetchone()):
+                raise BundleError("full copy is not closed within the target crystal", code=DAMAGED)
         concepts = _read_jsonl(root, "concepts.jsonl")
         files = {f"sha256:{PurePosixPath(n).name}": root / n for n in manifest["parts"]
                  if n.startswith("objects/sha256/")}
@@ -1687,13 +1759,13 @@ def import_(conn: psycopg.Connection, store, folder: Path, *, agent: str, trust:
         if kinds or pack_collisions:
             counts["kinds"] = len(new_kinds)
         try:
-            report, names = _level1_with_kinds(conn, recs, new_links, kinds, agent=agent)
+            report, names = _level1_with_kinds(conn, recs, new_links, kinds, agent=agent, crystal=crystal)
         except BundleError as e:
             if not dry_run or e.code != PACK_CONFLICT:
                 raise
             # пробный импорт: вид, который не проходит проверку пакета, — коллизия отчёта, а не отказ
             collisions.extend(e.details.get("collisions") or [str(e)])
-            report, names = _level1(conn, recs, new_links)
+            report, names = _level1(conn, recs, new_links, crystal)
         if dry_run:
             return Imported(None, counts, warnings=warnings, collisions=collisions, report=_report_json(report, names),
                             complete=not collisions and not report.has_violations(), kinds=new_kinds)
@@ -1724,18 +1796,23 @@ def import_(conn: psycopg.Connection, store, folder: Path, *, agent: str, trust:
             if rec.body is None:
                 continue
             try:
-                _own_check(conn, store, rec)
+                _own_check(conn, store, rec, crystal)
             except (objects.ObjectError, StoreError) as e:
                 raise BundleError(f"the bundle is not written: {rec.ref}: own check of the sources is not done ({e}); "
                                   "the objects taken in stay") from e
         try:
             with conn.transaction():
+                if schema:
+                    if registry.state(conn, crystal, locked=True)["lock"] != schema[0]:
+                        raise BundleError("target ontology changed during import", code="bundle_ontology_mismatch")
+                    for pin, raw in schema[1].values():
+                        registry.store(conn, pin, raw)
                 if kinds:                                    # свои виды — до записей: записи их видов проверяются
                     _adopt_kinds(conn, kinds, agent=agent)
                 reason = f"import {origin_base} {manifest['created_at']}"
                 cs, queued = _write(conn, recs, new_links, retire, object_rows, concepts, history, vmap, warnings,
                                     agent=agent, origin_base=origin_base, reason=reason, machine=machine,
-                                    crystal=crystal)
+                                    crystal=crystal, confirmed_credit=agent.startswith("person:") and trust == "keep")
                 if split_rows or molecule_rows:
                     cs, derived_counts = _write_derived(conn, split_rows, molecule_rows, cs, warnings, agent, reason)
                     counts.update(derived_counts)
@@ -1785,16 +1862,16 @@ def _adopt_kinds(conn, kinds: list[tuple], *, agent: str, dry_run: bool = False)
                           collisions=[str(e)]) from e
 
 
-def _level1_with_kinds(conn, recs: list[_Rec], links: list[dict], kinds: list[tuple], *, agent: str):
+def _level1_with_kinds(conn, recs: list[_Rec], links: list[dict], kinds: list[tuple], *, agent: str, crystal=None):
     """Уровень 1 так, как будто новые свои виды подборки уже в mine: виды добавляются в транзакции, которую
     уровень 1 откатывает, — до записи (и у dry_run) в базе их нет."""
     if not kinds:
-        return _level1(conn, recs, links)
+        return _level1(conn, recs, links, crystal)
     out = None
     try:
         with conn.transaction():
             _adopt_kinds(conn, kinds, agent=agent, dry_run=True)
-            out = _level1(conn, recs, links)
+            out = _level1(conn, recs, links, crystal)
             raise _Trial
     except _Trial:
         pass
@@ -1804,7 +1881,7 @@ def _level1_with_kinds(conn, recs: list[_Rec], links: list[dict], kinds: list[tu
 def _write(conn, recs: list[_Rec], new_links: list[dict], retire: list[uuid.UUID], object_rows: list[dict],
            concepts: list[dict], history: list[tuple], vmap: dict[SourceKey, SourceKey], warnings: list[str], *,
            agent: str, origin_base: str, reason: str,
-           machine: dict[str, str | None] | None = None, crystal=None) -> tuple[uuid.UUID | None, list[dict]]:
+           machine: dict[str, str | None] | None = None, crystal=None, confirmed_credit=False) -> tuple[uuid.UUID | None, list[dict]]:
     """Запись импорта в уже открытой транзакции (функции записи ниже становятся точками сохранения). Порядок
     блокировок — как у submit (разд. 7.5 спецификации 3, шаги 1–2): агент, разделяемая блокировка объектов, записи."""
     conn.execute("INSERT INTO agent (id) VALUES (%s) ON CONFLICT (id) DO NOTHING", (agent,))
@@ -1863,6 +1940,12 @@ def _write(conn, recs: list[_Rec], new_links: list[dict], retire: list[uuid.UUID
         cs = done.changeset_id
         for r, rev in zip(writing, done.revisions):
             r.revision = rev
+            foreign = r.row["revision"]
+            if rev.created:
+                if confirmed_credit and "credit" in foreign:
+                    credits.save(conn, rev.revision_id, foreign["credit"])
+                elif foreign.get("n") != 1 or rev.n != 1:
+                    credits.save(conn, rev.revision_id, {"writer": None})
     elif history:
         # записи и связи совпали, а истории ещё нет: строки import_history тоже ссылаются на пакет изменений
         cs = records.new_changeset(conn, agent=agent, reason=reason)
@@ -1889,10 +1972,11 @@ def _write(conn, recs: list[_Rec], new_links: list[dict], retire: list[uuid.UUID
         cs = cs or written.changeset_id
     for link_id in retire:
         records.retire_link(conn, link_id, agent=agent, reason="импорт: связь выведена из оборота в кристалле-источнике")
-    for target, record_id, n, content_hash, payload, recorded_at, by, person in history:
+    for target, record_id, n, content_hash, payload, recorded_at, by, person, original, pin, credit in history:
         conn.execute("INSERT INTO import_history (id, changeset_id, target, record_id, origin_base, n, content_hash, "
-                     "payload, recorded_at, agent, person) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
+                     "payload,recorded_at,agent,person,origin_revision,ontology_digest,origin_credit) "
+                     "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "
                      "ON CONFLICT (origin_base, record_id, n) DO NOTHING",
                      (uuid7(), cs, target, record_id, origin_base, n, content_hash, Jsonb(payload),
-                      recorded_at, by, person))
+                      recorded_at, by, person, original, pin, Jsonb(credit) if credit else None))
     return cs, queued

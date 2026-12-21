@@ -1,6 +1,7 @@
 import { api, data } from "../api/client";
 import { NeighbourhoodWidget, SourceWidget } from "../features/record/side";
 import { settingsWindow } from "../features/settings/store";
+import { DocumentsWidget } from "../features/source/DocumentsWidget";
 import { placeStore } from "../features/write/place";
 import { MOD } from "../ui/platform";
 import type { Plugin } from "./plugin";
@@ -10,6 +11,12 @@ export const corePlugin: Plugin = {
   id: "amemo",
   title: { ru: "Ядро amemo", en: "amemo core" },
   widgets: [
+    {
+      id: "documents",
+      title: { ru: "Документы", en: "Documents" },
+      slots: ["side"],
+      component: DocumentsWidget,
+    },
     { id: "source", title: { ru: "Источник", en: "Source" }, slots: ["side"], component: SourceWidget },
     {
       id: "map.record",

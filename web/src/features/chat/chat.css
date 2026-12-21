@@ -82,6 +82,12 @@
 .chat-turn {
   padding-block: var(--s-md);
 }
+.chat-source {
+  display: block;
+  padding-block: var(--s-xs);
+  color: var(--link);
+  overflow-wrap: anywhere;
+}
 .chat-turn + .chat-turn,
 .chat-turns:not(:empty) + .chat-turn {
   border-top: 1px solid var(--separator);

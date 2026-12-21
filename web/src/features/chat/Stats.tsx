@@ -6,6 +6,7 @@ import { useMaintenance, useMaintenanceActions } from "../maintenance/api";
 import { VerifyOffer } from "../review/VerifyOffer";
 import { settingsWindow } from "../settings/store";
 import type { Turn } from "./api";
+import "./i18n/load";
 
 type Stats = NonNullable<Turn["statistics"]>;
 const ROWS = ["atoms", "objects", "links", "review_open", "pending_proposals"] as const;

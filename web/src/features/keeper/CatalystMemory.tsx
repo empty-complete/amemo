@@ -7,6 +7,8 @@ import { api, data } from "../../api/client";
 import { Icon } from "../../ui/icons";
 import { RelativeTime } from "../../ui/RelativeTime";
 
+import { PersonalMemory } from "./PersonalMemory";
+
 const LESSONS = ["catalyst-lessons"] as const;
 const NOTES = ["catalyst-notes"] as const;
 
@@ -42,6 +44,7 @@ export function CatalystMemory() {
   const items = lessons.data?.items ?? [];
   return (
     <>
+      <PersonalMemory />
       {flagged.length > 0 && (
         <section className="kmem" aria-labelledby="kmem-flagged">
           <h4 id="kmem-flagged" className="kmem__h">

@@ -134,19 +134,13 @@ export function BackgroundRows() {
           />
         </Row>
         <Row label={t("keeper.schedule")}>
-          <span>
-            {s.schedule.installed
-              ? t("keeper.schedule_on")
-              : s.enabled
-                ? t("keeper.schedule_missing")
-                : t("keeper.schedule_off")}
-          </span>
+          <span>{s.enabled ? t("keeper.schedule_app") : t("keeper.schedule_off")}</span>
           {s.schedule.error && writer && (
             <Button
               variant="outline"
               size="sm"
               isDisabled={busy}
-              onPress={() => act.change.mutate({ enabled: true })}
+              onPress={() => act.change.mutate({ enabled: s.enabled })}
             >
               {t("keeper.schedule_retry")}
             </Button>

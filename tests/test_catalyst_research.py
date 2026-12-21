@@ -1,0 +1,197 @@
+"""The production consent, queue, evidence and confirmation paths with an offline provider."""
+
+import json
+from datetime import date
+
+import pytest
+
+from amemo import records
+from amemo.agents import accounts
+from amemo.catalyst import browser, credits, recovery, tariffs
+from amemo.catalyst.dispatch import Refused
+from amemo.catalyst.research import research_allowed
+from amemo.maintenance.attest import ModelEvidence
+from amemo.ontology import registry as ontology
+
+BASE = "/api/v1/catalyst/"
+OFFERS = BASE + "research/offers"
+DECISIONS = BASE + "research/decisions"
+
+
+def test_interest_does_not_authorize_research():
+    assert not research_allowed("a", None, set())
+    assert research_allowed("a", "a", set())
+    assert not research_allowed("b", "a", set())
+    assert research_allowed("b", None, {"b"})
+
+
+@pytest.fixture
+def case(serve, pg, monkeypatch):
+    client = serve()
+    assert client.post(OFFERS, json={}).status_code == 403
+    client.get("/api/v1/session", headers={"Sec-Fetch-Site": "same-origin"}).raise_for_status()
+    topic = "What does this MLP result imply for perception?"
+    atom = records.commit(
+        pg,
+        [
+            records.Item(
+                "atom",
+                {
+                    "kind": "note",
+                    "label": {"en": "Perception"},
+                    "body": {"en": "Perception uses a predictive representation."},
+                    "basis": "assumed",
+                },
+            )
+        ],
+        agent="person:ann",
+    ).revisions[0]
+    (src,) = client.post(BASE + "dialogue/context", json={"atoms": [str(atom.record_id)], "language": "en"}).json()[
+        "sources"
+    ]
+    request = {
+        "thread": None,
+        "topic": topic,
+        "action": "literature_review",
+        "cost": 100,
+        "words": "",
+        "context": {
+            "message": topic,
+            "sources": [src],
+            "scope": {"atoms": [src["atom"]], "crystals": [src["crystal"]]},
+        },
+    }
+    accounts.add(pg, "openai", "test", "fixture-only")
+    monkeypatch.setattr(tariffs, "VALID_THROUGH", date.max)
+    client.put(BASE + "settings", json={"cost": 1000, "tokens": 100000, "calls": 8}).raise_for_status()
+    calls = []
+
+    def transport(choice, keys, instruction, inputs, parents, attempt):
+        calls.append(choice.model)
+        item = {
+            "claim": "The MLP is an analogy for predictive perception.",
+            "kind": "hypothesis",
+            "status": "provisional",
+            "limitations": "One experiment.",
+            "alternative": "Shared training conditions.",
+            "action": "compare",
+            "evidence": [src],
+        }
+        if "verified" in parents:
+            item["citations"] = [{"index": 0, "quote": "Perception in the MLP."}]
+        return (
+            json.dumps({"findings": [item]}),
+            ModelEvidence(
+                choice.client, choice.model, choice.model, "observed", str(attempt), str(attempt), (choice.model,)
+            ),
+            50,
+        )
+
+    client.app.state.catalyst_registry.complete = transport
+    return client, request, calls
+
+
+def decision(offer, action):
+    return {"id": offer["id"], "fingerprint": offer["fingerprint"], "decision": action, "client_key": "owner-request"}
+
+
+def test_research_is_separately_approved_and_signed_once(case, pg, monkeypatch):
+    client, request, calls = case
+    sites = []
+
+    def search(words, rules):
+        sites.append(words)
+        assert rules()["enabled"]
+        return [{"url": "https://doi.org/10.1234/perception", "text": "Perception in the MLP.", "author": "D. Author"}]
+
+    monkeypatch.setattr(browser, "search", search)
+    client.put(
+        BASE + "research/browser", json={"enabled": True, "generation": 0, "allowed": [], "denied": []}
+    ).raise_for_status()
+    offer = client.post(OFFERS, json={**request, "words": "MLP perception"}).json()
+    n = pg.execute("SELECT count(*) FROM atom_revision").fetchone()[0]
+    assert not sites and not calls and pg.execute("SELECT count(*) FROM catalyst_job").fetchone() == (0,)
+    forbidden = {**request["context"], "offer": offer["id"]}
+    assert (
+        client.post(
+            BASE + "dialogue", json={"context": forbidden, "thread": None, "intent": "research", "client_key": "direct"}
+        ).status_code
+        == 403
+    )
+    assert client.post(DECISIONS, json=decision(offer, "auto")).status_code == 403
+    assert client.post(DECISIONS, json=decision(offer, "permit_day")).json() == {"status": "permitted"}
+    job = client.post(DECISIONS, json=decision(offer, "auto"))
+    assert job.status_code == 200, job.text
+    assert client.post(DECISIONS, json=decision(offer, "auto")).json() == job.json()
+    state = client.app.state
+    for _ in range(4):
+        recovery.tick(state.pool.connection, state.catalyst_registry, state.catalyst_owner, lambda: True)
+    assert sites == ["MLP perception"] and len(calls) == 2
+    assert pg.execute("SELECT count(*) FROM atom_revision").fetchone() == (n,)
+    endpoint = BASE + "dialogue/" + job.json()["id"]
+    offer = client.post(endpoint + "/proposal", json={"mode": "create", "finding": 0})
+    assert offer.status_code == 200, offer.text
+    plan = offer.json()
+    assert plan["author"]["role"] == "reviewer" and "Perception in the MLP." in plan["after"]
+    dest = plan["destination"]
+    previous = ontology.state(pg, dest)
+    body = {k: plan[k] for k in ("id", "fingerprint")}
+    assert client.post(endpoint + "/confirm", json={**body, "confirm": False}).status_code == 400
+    result = client.post(endpoint + "/confirm", json={**body, "confirm": True})
+    assert result.status_code == 200, result.text
+    assert client.post(endpoint + "/confirm", json={**body, "confirm": True}).json() == result.json()
+    rid = result.json()["revision"]
+    assert credits.revisions(pg, [rid])[rid]["observed_model"] == calls[-1]
+    assert pg.execute("SELECT payload->'sources'->0->>'quote' FROM atom_revision WHERE id=%s", (rid,)).fetchone() == (
+        "Perception in the MLP.",
+    )
+    assert pg.execute("SELECT count(*) FROM atom_revision").fetchone() == (n + 1,)
+    assert ontology.state(pg, dest) == previous
+
+
+def test_public_search_needs_consent_and_respects_the_current_domain_policy(case, pg):
+    client, request, calls = case
+    route = BASE + "research/browser"
+    defaults = client.get(route).json()
+    assert defaults == {"enabled": True, "generation": 0, "allowed": [], "denied": []}
+    query = {**request, "words": "MLP perception"}
+    offer = client.post(OFFERS, json=query)
+    assert offer.status_code == 200 and offer.json()["status"] == "offered"
+    client.put(route, json={**defaults, "denied": ["ebi.ac.uk"]}).raise_for_status()
+    assert client.post(OFFERS, json=query).status_code == 403
+    assert client.post(DECISIONS, json=decision(offer.json(), "once")).status_code == 409
+    assert not calls and pg.execute("SELECT count(*) FROM catalyst_job").fetchone() == (0,)
+
+
+def test_expiry_skip_and_changed_report_finding(case, pg):
+    client, request, calls = case
+    endpoint = client.app.state.catalyst_registry
+    src = request["context"]["sources"][0]
+    f = {"report": src["revision"], "topic": "t1"}
+    req = {k: v for k, v in request.items() if k != "context"} | {"finding": f}
+    assert client.post(OFFERS, json=req).status_code == 404
+    endpoint.report_finding = None
+    assert client.post(OFFERS, json=req).status_code == 409
+    received = []
+
+    def select(conn, owner, report, topic):
+        received.append((owner, report, topic))
+        return {"finding": {"claim": request["topic"], "evidence": [src]}, "fingerprint": "v1"}
+
+    endpoint.report_finding = select
+    assert client.post(OFFERS, json={**req, "context": request["context"]}).status_code == 400
+    offer = client.post(OFFERS, json=req).json()
+
+    def refuse(*args):
+        raise Refused("report_changed", 409)
+
+    endpoint.report_finding = refuse
+    assert client.post(DECISIONS, json=decision(offer, "once")).status_code == 409
+    assert received == [(client.app.state.catalyst_owner, f["report"], "t1")]
+    endpoint.report_finding = select
+    assert client.post(DECISIONS, json=decision(offer, "skip")).json() == {"status": "skipped"}
+    assert client.post(OFFERS, json={**req, "action": "develop"}).json()["status"] == "skipped"
+    local = client.post(OFFERS, json=request).json()
+    pg.execute("UPDATE catalyst_research_offer SET expires_at=now()-interval '1 second' WHERE id=%s", (local["id"],))
+    assert client.post(DECISIONS, json=decision(local, "once")).status_code == 409
+    assert not calls and pg.execute("SELECT count(*) FROM catalyst_job").fetchone() == (0,)

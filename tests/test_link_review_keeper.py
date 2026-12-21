@@ -81,7 +81,7 @@ def test_turning_the_option_off_lets_a_waiting_proposal_publish_on_the_next_revi
     seal_both(kb, lnk, rev, rm="claude-opus-5-5")
     assert proposal_state(kb, pid)[1] == "same_model"
     independence(kb, on=False)
-    again = running()
+    again = running(kb)
     staged_accept(kb, pid, again)
     seal(kb, again, "claude-opus-5-5")
     assert proposal_state(kb, pid)[0] == "published"

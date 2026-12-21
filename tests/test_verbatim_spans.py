@@ -10,6 +10,8 @@ from dataclasses import dataclass, replace
 
 import pytest
 
+from maintenance_support import run_id
+
 from amemo import api, db, derived, enrichment, link_review, records
 from amemo import link_review_claims as claims
 from amemo.records import Item
@@ -34,8 +36,8 @@ class Run:
     client: str = "claude-code"
 
 
-def run(role, model):
-    return Run(uuid.uuid4(), role, model, "observed")
+def run(kb, role, model):
+    return Run(run_id(kb, role), role, model, "observed")
 
 
 def sealed(r):
@@ -81,7 +83,7 @@ def test_public_exact_offsets_go_through_propose_claim_decision_and_history(kb, 
     canonical = link_review.revision_text(stored(kb, q)[1])
     assert canonical.index("где оставил закладку") != dst["start"]             # the two texts index differently
 
-    lnk, rev = run("linker", "claude-opus-5-5"), run("reviewer", "gpt-5.5-codex")
+    lnk, rev = run(kb, "linker", "claude-opus-5-5"), run(kb, "reviewer", "gpt-5.5-codex")
     pid = link_review.propose(kb, principal=lnk, rel="answers", src=src, dst=dst,
                               reason="the bookmark answers the question", rules_version="linking/1")["proposal_id"]
     [item] = claims.claim(kb, principal=rev)
@@ -104,7 +106,7 @@ def test_offsets_recorded_against_the_canonical_text_stay_valid(kb):
     texts = {ref: link_review.revision_text(stored(kb, ref)[1]) for ref in (q, a)}
     src = end(a, 1, texts[a], "Оставил закладку")
     dst = end(q, 1, texts[q], "где оставил закладку")
-    lnk, rev = run("linker", "claude-opus-5-5"), run("reviewer", "gpt-5.5-codex")
+    lnk, rev = run(kb, "linker", "claude-opus-5-5"), run(kb, "reviewer", "gpt-5.5-codex")
     pid = link_review.propose(kb, principal=lnk, rel="answers", src=src, dst=dst, reason="an older client sent offsets",
                               rules_version="linking/1")["proposal_id"]
     [item] = claims.claim(kb, principal=rev)
@@ -136,7 +138,7 @@ def test_machine_split_proposal_review_and_apply_use_the_same_exact_text(kb):
     text = link_review.revision_text(api.record(kb, parent)["payload"])
     parts = [{"start": text.index(FIRST), "end": text.index(FIRST) + len(FIRST)},
              {"start": text.index(SECOND), "end": text.index(SECOND) + len(SECOND)}]
-    lnk, rev = run("linker", "claude-opus-5-5"), run("reviewer", "gpt-5.5-codex")
+    lnk, rev = run(kb, "linker", "claude-opus-5-5"), run(kb, "reviewer", "gpt-5.5-codex")
     p = enrichment.propose(kb, principal=lnk, op="split", body={"parent": parent, "revision": before[0],
                                                                "parts": parts, "reason": "two tasks"})
     assert [x["quote"] for x in p["body"]["parts"]] == [FIRST, SECOND]

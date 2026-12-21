@@ -101,8 +101,14 @@ describe("the crystal of a new note", () => {
     expect(bodies.at(-1)?.crystal).toBe(WORK);
   });
 
-  test("with every crystal the note goes to the main one and no target is shown", async () => {
-    db.crystals.push({ id: WORK, name: "Работа", main: false, created_at: "2026-12-01T10:00:00Z" });
+  test("with every crystal selected the composer names the assigned inbox and delegates placement to the service", async () => {
+    db.crystals.push({
+      id: WORK,
+      name: "Личный приём",
+      purpose: "inbox",
+      main: false,
+      created_at: "2026-12-01T10:00:00Z",
+    });
     const bodies: { crystal?: string }[] = [];
     server.use(
       http.post("*/api/v1/submit", async ({ request }) => {
@@ -112,9 +118,11 @@ describe("the crystal of a new note", () => {
     const saved = vi.fn();
     await renderWithApp(composer("one", saved));
     fireEvent.change(screen.getByRole("textbox"), { target: { value: "мысль без кристалла" } });
+    expect(await screen.findByTitle("Запись пойдёт в кристалл Личный приём")).toHaveTextContent(
+      "Личный приём",
+    );
     fireEvent.click(screen.getByRole("button", { name: "Запомнить" }));
     await waitFor(() => expect(saved).toHaveBeenCalledTimes(1));
     expect(bodies.at(-1)).not.toHaveProperty("crystal");
-    expect(screen.queryByTitle(/Запись пойдёт в кристалл/)).not.toBeInTheDocument();
   });
 });

@@ -1,5 +1,5 @@
 import { Button, ToggleButton, ToggleButtonGroup } from "@heroui/react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import {
   type KeyboardEvent,
@@ -15,10 +15,13 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import { Icon } from "../../ui/icons";
+import { langOf } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
+import { launchContext, ownerKey } from "../chat/context";
 import { linkKey, MoleculeBadge, type MoleculeHighlight } from "../home/moleculeHighlight";
 import { kindLabel, recordPath } from "../records/RecordList";
 import { placeStore } from "../write/place";
@@ -29,6 +32,7 @@ import { MapCard } from "./MapCard";
 import { arrowNeighbour, buildMap, dimmed, type Filter } from "./model";
 import { type MapScope, useLabelMax } from "./prefs";
 import { type AuthorScope, authorHidden } from "./roles";
+import { induced } from "./selection";
 import type { Shape } from "./shapes";
 import type { MapView } from "./view";
 import "./map.css";
@@ -78,7 +82,7 @@ export interface MemoryMapProps {
   showDepth?: boolean;
   /** Фильтры обзора (главная): теги, вид, папка; к окрестности записи не применяются. */
   scope?: MapScope;
-  /** All / Mine / AI by original author: dims other atoms on the same map, positions stay shared. */
+  /** Filter by current writer, keeping the complete group's layout when switching authors. */
   author?: AuthorScope;
   /** Only this crystal's records (the crystal switcher); null — every crystal. */
   crystal?: string | null;
@@ -89,10 +93,67 @@ export interface MemoryMapProps {
   group?: MoleculeHighlight;
 }
 
+type MapRequest = Pick<
+  MemoryMapProps,
+  "centerRef" | "depth" | "project" | "crystal" | "scope" | "author" | "group"
+>;
+
+/** A group highlights the existing map. A complete map can hide other writers without moving nodes.
+ * A truncated neighborhood needs a separate server query so the author filter precedes the limit. */
+export function useMapGraph({
+  centerRef,
+  depth,
+  project,
+  crystal,
+  scope,
+  author = "all",
+  group,
+}: MapRequest) {
+  const around = { ref: centerRef, depth, project, crystal };
+  const grouped = !!centerRef && !!group?.id;
+  const layout = useQuery(
+    centerRef
+      ? q.graph({ ...around, author: grouped ? "all" : author })
+      : q.overview({ project, ...scope, crystal }),
+  );
+  const narrow = grouped && author !== "all" && !!layout.data?.truncated;
+  const filtered = useQuery({ ...q.graph({ ...around, author }), enabled: narrow });
+  return narrow ? filtered : layout;
+}
+
 /** Окно карты (разд. 4.4): одно на главной, объекте, записи и в проверке — отличается только центром. */
+const mapSelections = new Map<string, string[]>();
 export function MemoryMap(props: MemoryMapProps) {
   const { t, i18n } = useTranslation();
   const partialNoteId = useId();
+  const identity = useQuery(q.session());
+  const owner = ownerKey(identity.data?.base, identity.data?.agent);
+  const selectionKey = JSON.stringify([
+    owner,
+    props.centerRef,
+    props.project,
+    props.crystal,
+    window.history.state?.__TSR_key,
+    location.pathname,
+  ]);
+  const [picked, setPicked] = useState<{ key: string; ids: string[] } | null>(null);
+  const picks = (picked?.key === selectionKey ? picked.ids : mapSelections.get(selectionKey)) ?? [];
+  const [isolated, setIsolated] = useState(false);
+  const ask = useMutation({
+    mutationFn: async (ids: string[]) =>
+      data(
+        await api.POST("/catalyst/dialogue/context", {
+          body: { atoms: ids.map((id) => id.replace(/^atm:/, "")), language: langOf(i18n.language) },
+        }),
+      ),
+    onSuccess: (result) => {
+      launchContext(owner, [
+        ...result.sources.map((source) => ({ kind: "source" as const, wholeAtom: true, source })),
+        { kind: "graph", edges: result.edges },
+      ]);
+      setFull(false);
+    },
+  });
   const navigate = useNavigate();
   const [ownDepth, setOwnDepth] = useState(props.depth ?? 2);
   const depth = props.onDepthChange ? props.depth : ownDepth;
@@ -132,11 +193,7 @@ export function MemoryMap(props: MemoryMapProps) {
   const colors = useMapColors(host);
   const reduced = useReducedMotion();
   const [labelMax] = useLabelMax();
-  const graph = useQuery(
-    props.centerRef
-      ? q.graph({ ref: props.centerRef, depth, project: props.project, crystal: props.crystal })
-      : q.overview({ project: props.project, ...props.scope, crystal: props.crystal }),
-  );
+  const graph = useMapGraph({ ...props, depth });
   const [extra, setExtra] = useState<
     { node: import("./model").MapNode; links: { source: string; target: string; rel: string }[] }[]
   >([]);
@@ -190,6 +247,30 @@ export function MemoryMap(props: MemoryMapProps) {
     return { ...model, nodes, links, byId: new Map(nodes.map((n) => [n.id, n])), neighbours };
   }, [model, hidden]);
   // the group's visible part: members on this map and not hidden by the author scope, real links between them
+  const selectedIds = picks.filter((id) => shown?.byId.has(id));
+  const exact = induced(selectedIds, shown?.links ?? []);
+  const exactView = useQuery({
+    queryKey: ["dialogue-map", owner, selectedIds],
+    enabled: isolated && selectedIds.length > 0 && identity.data?.owner === true,
+    queryFn: async () =>
+      data(
+        await api.POST("/catalyst/dialogue/context", {
+          body: { atoms: selectedIds.map((id) => id.replace(/^atm:/, "")), language: langOf(i18n.language) },
+        }),
+      ),
+    retry: false,
+    gcTime: 0,
+  });
+  const isolatedModel = useMemo(() => {
+    if (!isolated || !graph.data) return null;
+    const data = exactView.error ? undefined : exactView.data;
+    const degrees = new Map(data?.nodes.map((n) => ["atm:" + n.atom, n.degree]));
+    const links = data?.edges ?? [];
+    const nodes = graph.data.nodes
+      .filter((n) => degrees.has(n.ref))
+      .map((n) => ({ ...n, depth: 0, degree: degrees.get(n.ref) ?? 0 }));
+    return buildMap({ ...graph.data, nodes, edges: links, total: nodes.length, truncated: false });
+  }, [isolated, graph.data, exactView.data, exactView.error]);
   const group = useMemo(() => {
     const g = props.group;
     if (!model || !g || g.state !== "active") return undefined;
@@ -207,7 +288,8 @@ export function MemoryMap(props: MemoryMapProps) {
   useEffect(() => {
     if (selected && hidden.has(selected)) select(null);
   }, [selected, hidden, select]);
-  const node = selected && !hidden.has(selected) ? model?.byId.get(selected) : undefined;
+  const activeModel = isolated ? isolatedModel : shown;
+  const node = selected ? activeModel?.byId.get(selected) : undefined;
   // выбранный атом — место для «N»: запись о ней
   useEffect(() => {
     placeStore.setMapNode(node ? { ref: node.id, label: node.label } : null);
@@ -217,13 +299,13 @@ export function MemoryMap(props: MemoryMapProps) {
 
   useEffect(() => {
     if (!props.onSummary) return;
-    if (!shown) {
+    if (!activeModel) {
       props.onSummary(null);
       return;
     }
-    const objects = shown.nodes.filter((n) => n.object).length;
-    props.onSummary({ atoms: shown.nodes.length - objects, objects, links: shown.links.length });
-  }, [shown, props.onSummary]);
+    const objects = activeModel.nodes.filter((n) => n.object).length;
+    props.onSummary({ atoms: activeModel.nodes.length - objects, objects, links: activeModel.links.length });
+  }, [activeModel, props.onSummary]);
 
   // вспышка нового атома по событию части D
   useEffect(
@@ -258,20 +340,22 @@ export function MemoryMap(props: MemoryMapProps) {
   const open = useCallback((id: string) => navigate(recordPath(id)), [navigate]);
 
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (!model || e.target !== e.currentTarget || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (!activeModel || e.target !== e.currentTarget || e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.key.startsWith("Arrow")) {
       e.preventDefault();
-      const visible = (id: string | null | undefined) => (id && !hidden.has(id) ? id : null);
+      const visible = (id: string | null | undefined) => (id && activeModel.byId.has(id) ? id : null);
       const from =
         visible(selected) ??
-        visible(model.center) ??
-        shown?.nodes.find((n) => n.object)?.id ??
-        shown?.nodes[0]?.id ??
+        visible(activeModel.center) ??
+        activeModel.nodes.find((n) => n.object)?.id ??
+        activeModel.nodes[0]?.id ??
         null;
       if (!from) return;
       if (!visible(selected)) return select(from);
       // arrows follow only visible links: a hidden record is never reached from the keyboard
-      const neighbours = new Set([...(model.neighbours.get(from) ?? [])].filter((id) => !hidden.has(id)));
+      const neighbours = new Set(
+        [...(activeModel.neighbours.get(from) ?? [])].filter((id) => !hidden.has(id)),
+      );
       if (!neighbours.size || !renderer.current) return;
       const pos = renderer.current.positions([from, ...neighbours]);
       const next = arrowNeighbour(from, neighbours, pos, e.key);
@@ -332,7 +416,7 @@ export function MemoryMap(props: MemoryMapProps) {
         <Map3D
           ref={canvas3D}
           initialCamera={view === props.initialView && view.mode === "3d" ? view.camera : undefined}
-          model={model}
+          model={isolatedModel ?? model}
           selected={selected}
           dim={dim}
           hidden={hidden}
@@ -347,7 +431,7 @@ export function MemoryMap(props: MemoryMapProps) {
         <MapCanvas
           ref={canvas}
           initialCamera={view === props.initialView && view.mode === "2d" ? view.camera : undefined}
-          model={model}
+          model={isolatedModel ?? model}
           selected={selected}
           dim={dim}
           hidden={hidden}
@@ -372,13 +456,13 @@ export function MemoryMap(props: MemoryMapProps) {
         style={{ height: full ? undefined : props.height }}
         role="application"
         aria-roledescription={t("map.role")}
-        aria-describedby={model?.truncated ? partialNoteId : undefined}
+        aria-describedby={activeModel?.truncated ? partialNoteId : undefined}
         aria-label={
           props.label ??
           (model
             ? t("map.label", {
-                records: t("home.records", { count: shown?.nodes.length ?? 0 }),
-                links: t("map.links", { count: shown?.links.length ?? 0 }),
+                records: t("home.records", { count: activeModel?.nodes.length ?? 0 }),
+                links: t("map.links", { count: activeModel?.links.length ?? 0 }),
               })
             : t("map.name"))
         }
@@ -400,13 +484,46 @@ export function MemoryMap(props: MemoryMapProps) {
           </p>
         )}
         <div className="memory-map__bar">
+          {identity.data?.owner && node && (
+            <button
+              type="button"
+              className="chat-textbtn"
+              aria-pressed={picks.includes(node.id)}
+              onClick={() => {
+                const ids = picks.includes(node.id)
+                  ? picks.filter((id) => id !== node.id)
+                  : [...picks, node.id];
+                mapSelections.set(selectionKey, ids);
+                setPicked({ key: selectionKey, ids });
+                if (!ids.length) setIsolated(false);
+              }}
+            >
+              {t("dialogue.select")}
+            </button>
+          )}
+          {identity.data?.owner && selectedIds.length > 0 && (
+            <>
+              <button type="button" aria-pressed={isolated} onClick={() => setIsolated(!isolated)}>
+                {t("map.depth")} 0
+              </button>
+              <button type="button" disabled={ask.isPending} onClick={() => ask.mutate(exact.ids)}>
+                {t("dialogue.ask")} ({selectedIds.length})
+              </button>
+            </>
+          )}
+          {(ask.error || (isolated && exactView.error)) && (
+            <span role="alert">{errorText(ask.error ?? exactView.error, t("chat.offline"))}</span>
+          )}
           {(props.centerRef || props.showDepth) && (
             <ToggleButtonGroup
               size="sm"
               selectionMode="single"
               disallowEmptySelection
               selectedKeys={new Set([String(depth)])}
-              onSelectionChange={(k) => setDepth(Number([...k][0] ?? 2))}
+              onSelectionChange={(k) => {
+                setIsolated(false);
+                setDepth(Number([...k][0] ?? 2));
+              }}
               aria-label={t("map.depth")}
               className="memory-map__depth"
             >
@@ -451,20 +568,20 @@ export function MemoryMap(props: MemoryMapProps) {
           </Button>
         </div>
         {props.group && <MoleculeBadge highlight={props.group} shown={group?.members.size ?? 0} />}
-        {model?.truncated && (
+        {activeModel?.truncated && (
           <p id={partialNoteId} className="memory-map__note">
-            {t("map.truncated", { shown: model.nodes.length, count: model.total })}
+            {t("map.truncated", { shown: activeModel.nodes.length, count: activeModel.total })}
           </p>
         )}
       </div>
       <span className="sr-only" aria-live="polite">
         {announce}
       </span>
-      {props.card !== "none" && shown && node && (
+      {props.card !== "none" && activeModel && node && (
         <MapCard
           key={node.id}
           node={node}
-          model={shown}
+          model={activeModel}
           floating={props.card === "floating"}
           authorScope={props.author}
           onAround={props.onAround}

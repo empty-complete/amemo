@@ -365,3 +365,38 @@ def test_team_copy_records_are_left_to_the_team(kb, store, docs):
                "state) SELECT %s, %s, id, atom_revision_id, 'recommendation', 'accept', true, 'Fine as it is.', "
                "'published' FROM review_item WHERE id = %s", (uuid7(), run, warn))
     assert review_batch.preview(kb)["items"] == []
+
+
+def test_verifier_selection_precedes_limits_counts_and_replay(kb, store, docs):
+    from amemo.catalyst import scope
+
+    hidden, visible = (send(kb, store, docs, n) for n in (1, 2))
+    selection = scope.Selection(atoms=frozenset({visible.records[0]["record_id"]}))
+    with scope.operation(kb, runs.owner(), selection=selection, service=True):
+        assert verify.open_counts(kb)[0] == 1
+        assert review.stats(kb)["queue"]["semantic"]["queued"] == 1
+        p = verifier(kb, 1, 0)
+    for _ in range(2):
+        batch = verify.queue(kb, principal=p)
+        assert batch["issued"] == 1 and [i["item"] for i in batch["items"]] == [semantic(visible)]
+    with pytest.raises(verify.Refused):
+        verify.record(kb, principal=p, item=semantic(hidden), outcome="doubt", confidence=0.1, reason="Needs review.")
+    verify.record(kb, principal=p, item=semantic(visible), outcome="confirmed", confidence=0.95,
+                  reason="Источник даёт то же давление.", place=PLACE)
+    assert finish(kb, p)["verified"] == 1
+    assert item_state(kb, semantic(hidden)) == "queued" and status(kb, hidden) == "draft"
+
+
+def test_replaying_old_verifier_cannot_use_another_runs_lease(kb, store, docs):
+    s = send(kb, store, docs, 1)
+    item = semantic(s)
+    first, second = verifier(kb, 1, 0), verifier(kb, 1, 0)
+    assert verify.queue(kb, principal=first)["issued"] == 1
+    verify.record(kb, principal=first, item=item, outcome="doubt", confidence=0.4, reason="Needs review.")
+    kb.execute("UPDATE review_item SET claimed_until=now()-interval '1 second' WHERE id=%s", (item,))
+    assert verify.queue(kb, principal=second)["issued"] == 1
+    assert finish(kb, first) == {"verified": 0, "to_person": 0, "recommended": 0, "void": 0}
+    assert status(kb, s) == "draft" and item_state(kb, item) == "claimed"
+    verify.record(kb, principal=second, item=item, outcome="confirmed", confidence=0.95,
+                  reason="Источник даёт то же давление.", place=PLACE)
+    assert finish(kb, second)["verified"] == 1

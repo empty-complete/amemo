@@ -15,6 +15,7 @@ import { type LangString, pickText } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
 import { useCopy } from "../../ui/useCopy";
 import { Body } from "../record/Body";
+import { DocumentActions } from "./DocumentsWidget";
 import "../record/record.css";
 import { recordPath } from "../records/RecordList";
 import { MarkdownView, SlidesView } from "./FileViews";
@@ -323,6 +324,7 @@ function ObjectView_({ o }: { o: Obj }) {
             <Icon name="external" />
             {t("source.open_file")}
           </FileLink>
+          <DocumentActions id={o.id} />
           <span className="spacer" />
           <code className="ref">{o.id}</code>
         </footer>

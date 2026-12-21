@@ -1,0 +1,118 @@
+"""The complete allowlist for a portable team snapshot."""
+
+import json
+import re
+
+from ...ontology.lock import check_path, decode, digest, encode
+from ..dispatch import Refused
+from .registry import identifier, validate_role
+from .styles import FIELDS, customize, presets
+
+FORMAT = "amemo.team/1"
+LIMIT = 256 * 1024
+SHA = re.compile(r"[0-9a-f]{40}")
+REPO = re.compile(r"https://github\.com/([a-zA-Z0-9][a-zA-Z0-9-]{0,38})/([a-zA-Z0-9][a-zA-Z0-9_.-]{0,99})")
+
+
+def validate_pin(pin):
+    if (
+        not isinstance(pin, dict)
+        or pin.keys() != {"url", "commit", "path", "sha256"}
+        or not isinstance(pin["url"], str)
+        or not REPO.fullmatch(pin["url"])
+        or not isinstance(pin["commit"], str)
+        or not SHA.fullmatch(pin["commit"])
+        or not isinstance(pin["sha256"], str)
+        or not re.fullmatch(r"[a-f0-9]{64}", pin["sha256"])
+    ):
+        raise Refused("invalid_package_pin")
+    check_path(pin["path"])
+
+
+def export_settings(config):
+    if (
+        not isinstance(config, dict)
+        or config.get("format") != FORMAT
+        or set(config) - {"format", "style", "language", "model_policy", "roles", "styles", "lock", "package_files"}
+        or len(encode(config)) > LIMIT
+    ):
+        raise Refused("invalid_portable_settings")
+    for field in ("styles", "roles", "lock", "package_files"):
+        entries = config.get(field, {})
+        if not isinstance(entries, dict) or len(entries) > 64:
+            raise Refused("invalid_collection")
+        for key in entries:
+            identifier(key)
+    for key, style in config.get("styles", {}).items():
+        if (
+            not isinstance(style, dict)
+            or style.keys() != {*FIELDS, "id", "builtin"}
+            or style["builtin"] is not False
+            or style["id"] != key
+            or key in presets()
+        ):
+            raise Refused("invalid_style")
+        customize(style, {k: style[k] for k in FIELDS}, key)
+    if (
+        config.get("style", "companion") not in (*presets(), *config.get("styles", {}))
+        or config.get("language", "system") not in ("system", "en", "ru")
+        or config.get("model_policy", "inherit") not in ("inherit", "economy", "quality")
+    ):
+        raise Refused("invalid_preferences")
+    for key, value in config.get("roles", {}).items():
+        if validate_role(value)["id"] != key:
+            raise Refused("invalid_role_id")
+    if config.get("package_files", {}).keys() != config.get("lock", {}).keys():
+        raise Refused("missing_package_contents")
+    for key, pin in config.get("lock", {}).items():
+        validate_pin(pin)
+        raw = config["package_files"][key]
+        if (
+            not isinstance(raw, str)
+            or digest(raw.encode()) != pin["sha256"]
+            or key not in config.get("roles", {})
+            or decode(raw, LIMIT) != config["roles"][key]
+        ):
+            raise Refused("package_digest_mismatch")
+    return dict(config)
+
+
+def defaults():
+    return dict(
+        format=FORMAT,
+        style="companion",
+        roles={},
+        styles={},
+        lock={},
+        package_files={},
+        language="system",
+        model_policy="inherit",
+    )
+
+
+def documents(config):
+    config = export_settings(config)
+    result = {
+        name: json.dumps(value, ensure_ascii=True, indent=2, sort_keys=True) + "\n"
+        for name, value in (
+            ("catalyst.json", {k: v for k, v in config.items() if k not in ("lock", "package_files")}),
+            ("catalyst.lock", config.get("lock", {})),
+        )
+    }
+    result.update({f"agents/{key}/role.json": value for key, value in config.get("package_files", {}).items()})
+    return result
+
+
+def load_documents(contents):
+    if "catalyst.json" not in contents or sum(len(s) for s in contents.values()) > LIMIT * 3:
+        raise Refused("unexpected_settings_files")
+    config = decode(contents["catalyst.json"], LIMIT)
+    if not isinstance(config, dict) or config.keys() & {"lock", "package_files"}:
+        raise Refused("invalid_portable_settings")
+    pins = decode(contents.get("catalyst.lock", "{}"), LIMIT)
+    if not isinstance(pins, dict):
+        raise Refused("invalid_package_pin")
+    files = {k: contents.get(f"agents/{identifier(k)}/role.json") for k in pins}
+    if set(contents) - {"catalyst.json", "catalyst.lock", *(f"agents/{k}/role.json" for k in pins)}:
+        raise Refused("unexpected_settings_files")
+    return defaults() | export_settings({**config, "lock": pins, "package_files": files})

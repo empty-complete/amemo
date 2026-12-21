@@ -68,6 +68,7 @@ from starlette.responses import FileResponse, JSONResponse, Response, StreamingR
 from starlette.routing import Route
 
 from .. import api, binding, bundle, drafts, journal, private
+from ..catalyst import destinations
 from . import access, problems, session, timing
 from .app import API, connection, provider
 
@@ -307,7 +308,7 @@ def get_graph(request: Request) -> JSONResponse:
                                       project=_q(request, "project"), rels=_many(request, "rels"),
                                       status=_many(request, "status"), tag=_many(request, "tag"),
                                       kind=_many(request, "kind"), folder=_q(request, "folder"),
-                                      owner=_owner(request), crystal=_q(request, "crystal")))
+                                      owner=_owner(request), author=_q(request, "author"), crystal=_q(request, "crystal")))
 
 
 def get_graph_roles(request: Request) -> JSONResponse:
@@ -359,7 +360,7 @@ def get_object_sheet(request: Request) -> JSONResponse:
 def get_vocab(request: Request) -> JSONResponse:
     with connection(request) as conn:
         scheme = request.path_params["scheme"]
-        return JSONResponse(api.vocab_entries(conn, scheme),
+        return JSONResponse(api.vocab_entries(conn, scheme, crystal=_q(request, "crystal")),
                             headers=DEPRECATED if scheme == "entity_class" else None)
 
 
@@ -377,7 +378,8 @@ def get_suggest(request: Request) -> JSONResponse:
 
 def get_templates(request: Request) -> JSONResponse:
     with connection(request) as conn:
-        return JSONResponse(api.templates(conn, target=_q(request, "target")), headers=_deprecated(request))
+        return JSONResponse(api.templates(conn, target=_q(request, "target"), crystal=_q(request, "crystal"),
+                                          library=_q(request, "view") == "library"), headers=_deprecated(request))
 
 
 async def put_my_template(request: Request) -> JSONResponse:
@@ -718,11 +720,16 @@ async def create_task(request: Request) -> JSONResponse:
 
 async def submit(request: Request) -> JSONResponse:
     body = await _body(request)
+    if api.CREDIT_INPUT_FIELDS.intersection(body):
+        raise problems.Problem(400, "bad_request", "the service assigns revision credit")
     state = request.app.state
     result = await _call(request, lambda conn: api.submit(
         conn, state.store, state.settings.docs, agent=request.state.agent, proposals=body.get("proposals"),
         links=body.get("links"), reason=body.get("reason"), provider=provider(request),
-        client_key=body.get("client_key"), crystal=body.get("crystal")))
+        client_key=body.get("client_key"), inferred_destination=body.get("crystal") is None,
+        crystal=destinations.for_submit(
+            conn, body.get("proposals"), body.get("crystal"), owner=state.settings.agent,
+            external=not request.state.cookie_person or request.state.agent != state.settings.agent)))
     if request.state.agent.startswith("person:") and any(r.get("ref", "").startswith("atm:") for r in result["records"]):
         state.capture_work.wake.set()
     return JSONResponse(result)
@@ -903,12 +910,14 @@ def _bundle_links(made: dict) -> dict:
 
 async def export_bundle(request: Request) -> JSONResponse:
     body = await _body(request)
+    if body.get('crystal') is not None:
+        session.person_only(request, 'exporting a complete crystal')
     state = request.app.state
     made = await _call(request, lambda conn: api.bundle_export(
         conn, state.store, state.settings.state, agent=request.state.agent, owner=session.owner(request),
         selection=body.get("selection"), with_files=body.get("with_files"), with_packs=body.get("with_packs"),
         anthology=body.get("anthology"), title=body.get("title"), notes_format=body.get("format"),
-        notes_lang=body.get("lang"), quota=state.settings.state_quota))
+        notes_lang=body.get("lang"), quota=state.settings.state_quota, crystal=body.get('crystal')))
     return JSONResponse(_bundle_links(made))
 
 

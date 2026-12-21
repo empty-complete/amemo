@@ -141,8 +141,8 @@ test("читатель по токену видит историю, но не «
   await expect(panel.getByText("claude-sonnet-5-5")).toBeVisible();
   await expect(panel.getByRole("button", { name: "Убрать связь" })).toHaveCount(0);
   await page.goto(`${info.token_url}/ui/settings`);
-  await page.getByRole("button", { name: "Катализ", exact: true }).click();
-  await expect(page.getByText("Менять настройки Катализа может только владелец.")).toBeVisible();
+  await page.getByRole("button", { name: "Каталист", exact: true }).click();
+  await expect(page.getByText("Менять настройки Каталиста может только владелец.")).toBeVisible();
   await expect(page.getByRole("switch", { name: "Фоновая работа" })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Запустить сейчас" })).toHaveCount(0);
 });
@@ -159,11 +159,11 @@ test("другой человек с правом записи не владел
   await expect(page.getByRole("button", { name: "Убрать связь" })).toHaveCount(0);
 });
 
-test("настройки Катализа: состояние простыми словами, включение, пауза, продолжение, проход", async ({
+test("настройки Каталиста: состояние простыми словами, включение, пауза, продолжение, проход", async ({
   page,
 }) => {
   await page.goto("settings");
-  await page.getByRole("button", { name: "Катализ", exact: true }).click();
+  await page.getByRole("button", { name: "Каталист", exact: true }).click();
   const sec = page.locator(".keeper-set");
   await expect(sec.getByRole("status").first()).toHaveText(/Выключена|Ждёт следующего прохода|На паузе/);
   // в изолированном окружении нет ни Claude Code, ни Codex: проверка честно недоступна
@@ -194,7 +194,7 @@ test("настройки Катализа: состояние простыми �
   expect(passes.length).toBeGreaterThanOrEqual(1);
   // перезагрузка: состояние хранит служба, а не страница
   await page.reload();
-  await page.getByRole("button", { name: "Катализ", exact: true }).click();
+  await page.getByRole("button", { name: "Каталист", exact: true }).click();
   await expect(page.locator(".keeper-set").getByText("Ждёт следующего прохода")).toBeVisible();
   await shot(page, "settings-after");
   await page.locator(".keeper-set").getByRole("switch", { name: "Фоновая работа" }).click();

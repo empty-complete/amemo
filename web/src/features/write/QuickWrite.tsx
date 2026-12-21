@@ -18,7 +18,6 @@ import { ApiError, errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import { primaryModifier } from "../../app/keys";
 import { newNoteFolder } from "../../app/shell/folderTree";
-import { CrystalLabel } from "../../ui/CrystalLabel";
 import { InfoTip } from "../../ui/InfoTip";
 import { Icon } from "../../ui/icons";
 import { langOf, pickText, textLang } from "../../ui/lang";
@@ -87,8 +86,8 @@ export function QuickWrite({
   focusSearch: () => void;
 }) {
   const { t, i18n } = useTranslation();
-  // where the note goes: the chosen crystal, or the main one with «Все кристаллы»; read at save time
-  const { id: crystalId, crystal: target } = useCrystal();
+  const { writeId: crystalId, crystal, inbox, main } = useCrystal();
+  const target = crystal ?? (!crystalId ? (inbox ?? main) : null);
   const crystalNow = useRef(crystalId);
   crystalNow.current = crystalId;
   const qc = useQueryClient();

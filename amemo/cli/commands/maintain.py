@@ -1,7 +1,4 @@
-"""Background maintenance (plan 2026-12-04-amemo-linking-agents): the owner's switches, the one-shot pass, status,
-executor configuration and the one managed OS schedule. Only a person changes the switches or starts a pass; the
-OS schedule runs `amemo maintain run --once --scheduled`, which does nothing while maintenance is off or paused.
-"""
+"""Owner switches, manual one-shot passes and legacy OS schedule cleanup."""
 from __future__ import annotations
 
 import os
@@ -21,6 +18,7 @@ def register(sub, shared) -> None:
     add(inner, shared, "resume", "Resume paused background maintenance.", run_resume)
     add(inner, shared, "status", "Show switches, last pass, executors and pending proposals.", run_status)
     add(inner, shared, "now", "Run one pass now.", run_now)
+    add(inner, shared, "desktop-session", "Hold the live desktop session for an existing service.", run_desktop_session)
     p = add(inner, shared, "run", "Run one pass (the OS schedule calls this).", run_run)
     p.add_argument("--once", action="store_true", required=True, help="run a single pass and exit")
     p.add_argument("--scheduled", action="store_true", help="started by the OS schedule: skip while turned off")
@@ -28,8 +26,8 @@ def register(sub, shared) -> None:
     p = add(inner, shared, "configure", "Choose the linker and reviewer clients and exact models.", run_configure)
     p.add_argument("--linker", metavar="CLIENT:MODEL", help="for example claude-code:claude-opus-5-5, or default")
     p.add_argument("--reviewer", metavar="CLIENT:MODEL", help="for example claude-code:claude-sonnet-5-5, or default")
-    _, sched = group(inner, shared, "schedule", "Install, remove or show the OS schedule.")
-    for name, text in (("install", "Install the daily schedule (idempotent)."),
+    _, sched = group(inner, shared, "schedule", "Inspect or remove an old managed OS schedule.")
+    for name, text in (("install", "Explain how to enable in-app background passes."),
                        ("remove", "Remove the schedule amemo installed."),
                        ("show", "Show whether the schedule is installed.")):
         p = add(sched, shared, name, text, run_schedule)
@@ -129,12 +127,40 @@ def _pass(ctx, *, scheduled: bool, vault: str | None = None) -> int:
     from ...agents.install import amemo_command
     from ...maintenance import activation, runner
 
+    # Legacy OS invocations have no desktop lifecycle pipe. Do not open the queue.
+    if scheduled:
+        from ...catalyst import recovery
+        if not recovery.live():
+            ctx.emit({"result": "skipped", "reasons": ["app_inactive"], "label": "The app is closed."},
+                     lambda out: out["label"])
+            return 0
     conn = ctx.connect()
     if vault is not None and activation.vault_id(conn) != vault:
         raise CliError("The scheduled crystal differs from this configuration.", exit=USAGE, code="vault_mismatch")
     out = runner.run_once(conn, ctx.env, amemo=amemo_command(ctx.env)[0], scheduled=scheduled,
-                          semantic_ok=ctx.provider() is not None)
+                          owner=ctx.settings.agent, semantic_ok=ctx.provider() is not None)
     ctx.emit(out, lambda o: "\n".join([o["label"], *(f"  - {runner.reason_label(r)}" for r in o["reasons"])]))
+    return 0
+
+
+def run_desktop_session(ctx, args):
+    import sys
+    from ... import team
+    from ...catalyst import recovery
+    from ...maintenance import activation
+
+    _person(ctx, "holds a desktop session")
+    if ctx.env.get("AMEMO_DESKTOP_PIPE") != "1" or sys.stdin.isatty():
+        raise CliError("This command needs the desktop parent's heartbeat pipe.", exit=USAGE, code="app_inactive")
+    conn = ctx.connect()
+    if team.initialised(conn) or ctx.settings.tokens is not None:
+        raise CliError("Desktop jobs require a personal service.", exit=USAGE, code="person_required")
+    owner = f"{activation.vault_id(conn)}/{ctx.settings.agent}"
+    try:
+        while sys.stdin.buffer.read(1) == b".":
+            recovery.renew(conn, owner, recovery.SESSION)
+    finally:
+        recovery.release(conn, owner, recovery.SESSION)
     return 0
 
 
@@ -189,12 +215,15 @@ def run_schedule(ctx, args) -> int:
                  lambda s: f"Schedule {s['name']}: {'installed' if s['installed'] else 'not installed'} ({s['platform']})")
         return 0
     _person(ctx, "changes the maintenance schedule")
-    command, note = amemo_command(ctx.env)
+    if args.schedule_action == "install":
+        raise CliError("Run amemo maintain enable and open the desktop app for automatic passes.",
+                       exit=USAGE, code="app_schedule")
+    command, _ = amemo_command(ctx.env)
     try:
-        report = schedule.plan(ctx.env, amemo=command, windows=windows, remove=args.schedule_action == "remove",
+        report = schedule.plan(ctx.env, amemo=command, windows=windows, remove=True,
                                dry_run=args.dry_run, vault=vault, config=_config(ctx))
-        if note and args.schedule_action == "install":
-            report.notes.append(note)
+        if not args.dry_run:
+            schedule.verify_retirement(report, ctx.env)
         schedule.apply(report, ctx.env, runner=lambda argv, env: schedule.run_command(argv, env))
     except schedule.ScheduleError as e:
         raise CliError(str(e), exit=USAGE, code="schedule") from None

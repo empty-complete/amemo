@@ -8,6 +8,7 @@ import { db, MAIN_CRYSTAL } from "../../mocks/db";
 import { server } from "../../mocks/node";
 import { teamWorkMock } from "../../mocks/teamWork";
 import { renderWithApp } from "../../test/render";
+import { rememberCrystal } from "../crystals/choice";
 import { UNDO_MS } from "../write/submitQueue";
 import { DeviationForm, deviationBatch, firstSentence, missing } from "./DeviationForm";
 import { deviationStartFrom } from "./handoff";
@@ -283,6 +284,38 @@ test("части решения и отклонения — Markdown: списо
   expect(part).not.toHaveTextContent("- анкер");
 });
 
+test("выделение в решении об отклонении не выдаётся за цитату из описания сбоя", async () => {
+  server.use(http.get("/api/v1/records/:ref/links", () => HttpResponse.json([])));
+  const v = view({
+    payload: {
+      kind: "deviation",
+      body: { ru: "Сорвана резьба" },
+      description: { ru: "Заменили анкер" },
+    },
+  });
+  const capture = vi.fn();
+  await renderWithApp(<RecordParts view={v} onSelection={capture} />, "/");
+  const selection = document.getSelection();
+  if (!selection) throw new Error("Missing document selection");
+  const select = async (text: string) => {
+    const paragraph = await screen.findByText(text, { selector: ".prose p" });
+    const range = document.createRange();
+    range.selectNodeContents(paragraph);
+    selection.removeAllRanges();
+    selection.addRange(range);
+    fireEvent(document, new Event("selectionchange"));
+  };
+  try {
+    const body = "Сорвана резьба";
+    await select(body);
+    expect(capture).toHaveBeenLastCalledWith({ start: 0, end: body.length, quote: body }, "");
+    await select("Заменили анкер");
+    expect(capture).toHaveBeenLastCalledWith(null, "Заменили анкер");
+  } finally {
+    selection.removeAllRanges();
+  }
+});
+
 test("два быстрых «Запомнить» ставят в очередь один пакет", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
@@ -399,4 +432,45 @@ test("«было» из кристалла, где человек только �
     await screen.findByText("В кристалл этой записи писать нельзя. Выберите другую запись."),
   ).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Запомнить" })).toHaveAttribute("aria-disabled", "true");
+});
+
+test("«было» текстом в кристалле, где человек только читает, — форма говорит это до «Запомнить»", async () => {
+  const TEAM = "0193b7c2-0000-7000-8000-0000000000d3";
+  db.crystals.push({
+    id: TEAM,
+    name: "Объект В",
+    main: false,
+    created_at: "2026-12-14T09:00:00Z",
+    remote: {
+      name: "team-c",
+      url: "https://team.example.org",
+      role: "reader",
+      sync: true,
+      state: "in_sync",
+      error: null,
+      unsent: 0,
+      rejected: 0,
+      diverged: 0,
+      parked: 0,
+      parked_reasons: [],
+      incomplete: [],
+      lost: 0,
+      synced_at: "2026-12-14T09:00:00Z",
+    },
+  });
+  rememberCrystal(TEAM);
+  try {
+    const user = userEvent.setup();
+    await renderWithApp(<DeviationForm />, "/new");
+    await user.click(await screen.findByRole("button", { name: "Вписать текстом" }));
+    await user.type(screen.getByLabelText("Было"), "Анкер М10");
+    expect(
+      await screen.findByText(
+        "В выбранный кристалл писать нельзя. Выберите в переключателе другой кристалл или запись «Было».",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Запомнить" })).toHaveAttribute("aria-disabled", "true");
+  } finally {
+    rememberCrystal(null);
+  }
 });

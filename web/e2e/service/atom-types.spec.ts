@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { activateSampleLibrary } from "./sample-crystal";
 
 test("Settings lists atom kinds in place and a row opens its exact ordinary list by keyboard", async ({
   page,
@@ -13,7 +14,8 @@ test("Settings lists atom kinds in place and a row opens its exact ordinary list
   await expect(settings.getByRole("button", { name: "Открыть таблицу" })).toHaveCount(0);
   const kinds = settings.getByRole("region", { name: "Виды атомов" });
   const row = kinds.getByRole("link", { name: /^Вопрос/ });
-  const count = (await (await page.request.get("/api/v1/records?target=atom&kind=question")).json()).total;
+  const search = new URL(await row.evaluate((el) => (el as HTMLAnchorElement).href)).search;
+  const count = (await (await page.request.get(`/api/v1/records${search}`)).json()).total;
   await expect(row).toContainText(String(count));
   await page.screenshot({ path: testInfo.outputPath("ru-settings-kinds.png") });
   await row.focus();
@@ -57,6 +59,7 @@ test("the English catalogue on a narrow screen: and every tile agrees with its p
     },
   });
   expect(created.ok()).toBe(true);
+  const home = await activateSampleLibrary(page);
   // the catalogue left the column for Settings; its full table stays at /kinds
   await page.goto("./kinds");
   const region = page.getByRole("region", { name: "Atom types" });
@@ -74,6 +77,7 @@ test("the English catalogue on a narrow screen: and every tile agrees with its p
   );
   for (const link of links) {
     const { search } = new URL(link.href);
+    expect(new URLSearchParams(search).get("crystal")).toBe(home);
     const list = await (await page.request.get(`/api/v1/records${search}`)).json();
     expect(link.text).toMatch(new RegExp(`(?:^|\\D)${list.total} records?$`));
     expect(
@@ -97,6 +101,7 @@ test("the English catalogue on a narrow screen: and every tile agrees with its p
   await expect(page.locator("main .page-head .count")).toHaveText("0 records");
   await expect(page.getByText("Nothing matches these filters.")).toBeVisible();
   expect((await page.request.delete(path)).ok()).toBe(true);
+  await activateSampleLibrary(page);
 });
 
 test("the command palette opens atom types and the full editor opens «Мои виды» in Settings", async ({

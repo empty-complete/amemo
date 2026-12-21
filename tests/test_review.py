@@ -249,6 +249,26 @@ def test_author_model_cannot_resolve_its_semantic(kb, store, docs):
         review.resolve(kb, queued(s, "semantic"), "confirmed", confidence=0.9, agent=AUTHOR)
 
 
+def test_model_cannot_claim_or_verify_its_text_after_a_human_restores_it(kb, store, docs):
+    from amemo.catalyst import credits
+    first = send(kb, store, docs, wind(), agent=PERSON).records[0]
+    middle = send(kb, store, docs, wind(summary_plain=lab("Agent wording")), first["record_id"], agent=AUTHOR)
+    rev = middle.records[0]
+    if rev["review_state"] == "pending":
+        records.decide(kb, "atom", rev["revision_id"], True, agent=PERSON)
+    # A new checkpoint is operated by a person, with a verified copy of the agent's text.
+    body, n = kb.execute("SELECT payload, n FROM atom_revision WHERE id = %s", (rev["revision_id"],)).fetchone()
+    restored = records.commit(kb, [records.Item("atom", body, first["record_id"], checkpoint=True,
+                                               restore_revision=n)], agent=PERSON)
+    copy = restored.revisions[0]
+    assert credits.current_writer(kb, f"atm:{first['record_id']}") == AUTHOR
+    item = review.insert_item(kb, "atom", first["record_id"], copy.revision_id, "semantic",
+                              changeset_id=restored.changeset_id, details={}, agent=PERSON, at=datetime.now(timezone.utc))
+    assert item["id"] not in [r["id"] for r in review.claim(kb, agent=AUTHOR)]
+    with pytest.raises(review.ReviewError, match="author"):
+        review.resolve(kb, item["id"], "confirmed", confidence=0.9, agent=AUTHOR)
+
+
 def test_person_on_semantic(kb, store, docs):
     s = send(kb, store, docs, wind())
     rec = s.records[0]

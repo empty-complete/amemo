@@ -70,6 +70,7 @@ function fresh() {
       id: string;
       name: string;
       main: boolean;
+      purpose?: "inbox" | "agent_inbox" | "catalyst";
       created_at: string;
       retired?: boolean;
       /** A team crystal connected on this device: its exchange (GET /crystals). */

@@ -13,6 +13,7 @@ from pydantic import ValidationError
 from amemo import backup, db, embed, folders, ids, model_v1, packs, recipes, records, review, usefulness, vocab
 from amemo.records import Item, RecordError
 from conftest import FakeProvider
+from ontology_support import activate_library
 
 AGENT = "model:test"
 HUMAN = "person:ann"
@@ -391,6 +392,9 @@ def test_family_only_for_kinds(tmp_path):
 def test_vocab_family_and_entries(kb, monkeypatch):
     monkeypatch.setattr(packs, "discover", lambda: [packs.CORE_PACK, EXAMPLE])
     db.load_vocab(kb)
+    with pytest.raises(vocab.VocabError, match="idea"):
+        vocab.family(kb, "idea")
+    activate_library(kb)
 
     assert vocab.family(kb, "fact") == "source" and vocab.family(kb, "note") == "work"
     assert vocab.family(kb, "idea") == "work"                          # вид пакета без family — work

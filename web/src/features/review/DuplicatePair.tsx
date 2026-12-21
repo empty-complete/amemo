@@ -3,7 +3,7 @@
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import type { components } from "../../api/schema";
-import { agentName, formatDate } from "../../ui/format";
+import { creditName, formatDate } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { type LangString, pickText } from "../../ui/lang";
 import { StatusText } from "../../ui/StatusText";
@@ -31,7 +31,7 @@ function Side({ view, keep }: { view: View; keep: boolean }) {
       </h2>
       {!!p.aliases?.length && <p className="muted">{p.aliases.join(" · ")}</p>}
       <p className="muted dpair__meta">
-        <StatusText status={view.status} /> {agentName(view.agent, i18n.language, view.person)} ·{" "}
+        <StatusText status={view.status} /> {creditName(view.credit, t)} ·{" "}
         {formatDate(view.recorded_at, i18n.language)}
       </p>
       {text ? <p className="dpair__text">{text}</p> : <p className="muted">{t("record.no_body")}</p>}

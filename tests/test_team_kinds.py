@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from amemo import api, db, packs, records as records_, review, sync, team, team_kinds
+from amemo import api, db, packs, records as records_, review, sync, team, team_kinds, visibility
 
 pytest_plugins = ["test_team_service", "sync_support"]
 
@@ -205,6 +205,13 @@ def test_the_chain_of_replacements_comes_in_one_answer(kb, store, docs):
     assert middle["after"][0]["agent"] == PERSON and middle["after"][0]["at"]
     assert [s["ref"] for s in api.replacements(kb, first)["after"]] == [second, third]
     assert [s["ref"] for s in api.replacements(kb, third)["before"]] == [first, second]
+    main = kb.execute("SELECT amemo_main_crystal()").fetchone()[0]
+    # Neither direction may disclose or traverse the unselected intermediate record.
+    with visibility.using([main], atoms=[uuid.UUID(first[4:]), uuid.UUID(third[4:])]):
+        assert api.replacements(kb, first)["after"] == []
+        assert api.replacements(kb, third)["before"] == []
+    with visibility.using([main], atoms=[uuid.UUID(first[4:]), uuid.UUID(second[4:])]):
+        assert [s["ref"] for s in api.replacements(kb, first)["after"]] == [second]
 
 
 def test_a_deviation_by_a_model_waits_for_a_person(kb, store, docs):
@@ -312,6 +319,30 @@ def test_an_admin_changes_the_kinds_from_a_copy_in_another_time_zone(two):
     # та же метка в другом часовом поясе — та же версия
     shifted = datetime.fromisoformat(second["changed_at"]).astimezone(timezone(timedelta(hours=5))).isoformat()
     assert team_kinds._same_version(shifted, datetime.fromisoformat(second["changed_at"]))
+
+
+def test_an_upgraded_copy_without_a_version_makes_its_first_change(two):
+    # P3-a ревью PR 204: копия, обновлённая до 0045, ещё не знает версии сервера (обмена не было). Первая правка не
+    # получает ложного 409; если же список правда изменил другой администратор — отказ, и копия уже знает новый список
+    a, server = two["a"], two["server"]
+    team.set_role(server, uuid.UUID(a.uid), "admin", actor=uuid.UUID(two["world"]["admin"]["uid"]))
+    a.exchange()
+    crystal = uuid.UUID(str(a.crystal))
+    a.conn.execute("UPDATE crystal_kinds SET server_version = NULL WHERE crystal = %s", (crystal,))
+    seen = api.crystal_kinds(a.conn, a.crystal)
+    assert seen["changed_at"] is None and seen["allowed"]
+    first = api.crystal_kinds_set(a.conn, a.crystal, allowed=["decision", "deviation", "note"], agent=a.agent,
+                                  changed_at=seen["changed_at"], versioned=True)
+    assert first["allowed"] == ["decision", "deviation", "note"] and first["changed_at"]
+    # снова без версии, а сервер тем временем изменил другой администратор
+    a.conn.execute("UPDATE crystal_kinds SET server_version = NULL WHERE crystal = %s", (crystal,))
+    team_kinds.store(server, uuid.UUID(str(team.crystal(server)["id"])), ["decision", "question"], [], agent=None)
+    with pytest.raises(sync.SyncError) as refused:
+        api.crystal_kinds_set(a.conn, a.crystal, allowed=["decision", "note"], agent=a.agent, changed_at=None,
+                              versioned=True)
+    assert refused.value.code == "kinds_changed"
+    again = api.crystal_kinds(a.conn, a.crystal)
+    assert again["allowed"] == ["decision", "question"] and again["changed_at"]
 
 
 def test_an_older_client_ignores_the_kinds_field(two):

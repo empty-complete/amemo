@@ -295,8 +295,8 @@ def tree(conn: psycopg.Connection, *, crystal: uuid.UUID | None = None, author: 
 
     crystal — дерево одного кристалла (amemo.crystals): папки с его записями; папки, где нет записей ни одного
     кристалла, — у основного. author — all / library / mine / agents / keeper / ai (amemo.authorship): счётчики
-    по исходному автору; набор папок от автора не зависит. keeper считается в том же кристалле при любом author."""
-    from . import authorship                                      # authorship читает записи; folders — ниже по слою
+    по автору текущей ревизии; набор папок от автора не зависит. keeper считается в том же кристалле при любом author."""
+    from . import authorship, visibility
 
     scope = authorship.check_scope(author)
     where, params = [], {}
@@ -304,19 +304,20 @@ def tree(conn: psycopg.Connection, *, crystal: uuid.UUID | None = None, author: 
         where.append("a.crystal = %(crystal)s")
         params["crystal"] = crystal
     counted = list(where)
-    authorship.scope_condition("atom", "a.id", scope, owner, counted, params)
-    params["keeper"] = authorship.KEEPER_AGENT
-    keeper = f"{authorship.origin_sql('atom', 'a.id')} = %(keeper)s"
+    authorship.scope_condition(conn, "atom", "a.id", scope, owner, counted, params)
+    keeper = authorship.memory_sql("a.id", owner=owner, active=True, params=params)
+    visible = visibility.sql("a")
+    paths = "SELECT path, 0::bigint, false, false FROM folder UNION ALL " if visibility.current() is None else ""
     on = " AND ".join(where) or "true"
     # одним запросом — один снимок: реестр и счётчики не расходятся. Строка: путь, число записей под фильтром
     # автора, есть ли там записи этого кристалла вообще, есть ли записи любого кристалла
     rows = conn.execute(
-        "SELECT path, 0::bigint, false, false FROM folder UNION ALL "
+        f"{paths}"
         f"SELECT a.folder, count(*) FILTER (WHERE {' AND '.join(counted) or 'true'}), bool_or({on}), true "
-        "FROM atom a GROUP BY a.folder",
+        f"FROM atom a WHERE {visible} GROUP BY a.folder",
         params,
     ).fetchall()
-    keepers = conn.execute(f"SELECT count(*) FROM atom a WHERE {on} AND {keeper}", params).fetchone()[0]
+    keepers = conn.execute(f"SELECT count(*) FROM atom a WHERE {visible} AND {on} AND {keeper}", params).fetchone()[0]
     main = crystal is None or conn.execute("SELECT %s = amemo_main_crystal()", (crystal,)).fetchone()[0]
     counts: dict[str, int] = {}
     here: set[str] = set()          # папки с записями этого кристалла (и их родители)

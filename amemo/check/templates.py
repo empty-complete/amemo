@@ -29,9 +29,17 @@ class Rules:
     parameter_origins: dict[str, str] = field(default_factory=dict)
 
 
-def active(conn) -> dict[str, dict]:
+def active(conn, crystal=None) -> dict[str, dict]:
     """code → тело шаблона (с version) из template_active ⋈ template, в новом формате (normalize): шаблон класса
     сущности — шаблон атома, расширяющий object."""
+    from ..ontology import registry
+    if registry.available(conn):
+        _, bodies, _ = registry.definitions(conn, crystal)
+        return normalize(bodies)
+    return library(conn)
+
+
+def library(conn):
     rows = conn.execute("SELECT t.code, t.body FROM template_active a "
                         "JOIN template t ON t.code = a.code AND t.version = a.version ORDER BY t.code").fetchall()
     return normalize({code: body for code, body in rows})

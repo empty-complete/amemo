@@ -52,6 +52,7 @@ class Proposal:
     # «это другая вещь» (спецификация дубликатов): [{ref, reason}] — эти записи не дубликаты новой; пары пишутся в
     # distinct_pair вместе с записью, причина — и в отчёт пакета
     distinct_from: list[dict] | None = None
+    restore_revision: int | None = None
 
 
 @dataclass
@@ -141,7 +142,7 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, prop
     level4.check_semantic_error(on_semantic_error)       # и у пакета, который до уровня 4 не дойдёт
     report = Report()
     levels = {"1": "done", "2": "done", "3": "skipped", "4": "skipped"}
-    batch = level1.check(conn, proposals, links, report, agent=agent)
+    batch = level1.check(conn, proposals, links, report, agent=agent, crystal=crystal)
     # виды кристалла: разрешённые и личные (план 2026-12-14-amemo-team-work, решения c и d) — тот же отказ на сервере
     # и на устройстве без сети
     team_kinds.check(conn, batch, report, crystal=crystal, agent=agent)
@@ -158,6 +159,11 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, prop
     plans = [_risk(item, report, conflicts, person=person) for item in batch.items]
     try:
         with conn.transaction():
+            from ..ontology import registry
+            for home, generation in sorted(batch.generations.items(), key=lambda pair: str(pair[0])):
+                if registry.state(conn, home, locked=True)['generation'] != generation:
+                    report.add(1, 'violation', 'schema', 'crystal', 'Ontology changed during validation.')
+                    return _reject(conn, report, batch, levels, degraded=degraded, agent=agent, activity=activity, reason=reason)
             return _write(conn, batch, plans, checks, report, levels, degraded, agent=agent, activity=activity,
                           reason=reason, crystal=crystal, on_stale=on_stale)
     except _Stale as e:
@@ -292,7 +298,8 @@ def _write(conn, batch: Batch, plans: list[_Plan], checks: dict[str, list[Source
     items = [records.Item(p.item.target, p.item.payload, p.item.record_id,
                           status=p.status if p.item.record_id is None else None,
                           review_state="pending" if p.pending else "none",
-                          checkpoint=p.person and p.item.base_revision is not None) for p in plans]
+                          checkpoint=p.person and p.item.base_revision is not None,
+                          restore_revision=p.item.restore_revision) for p in plans]
     result = records.commit(conn, items, batch.links, agent=agent, activity=activity, reason=reason,
                             check_report=body, crystal=crystal)
     cs = result.changeset_id

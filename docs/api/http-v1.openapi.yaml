@@ -41,6 +41,575 @@ tags:
   - { name: sync, description: "Team crystal synchronisation (amemo/service/http_sync.py): the change log and push of a team server; on a member device, the sync and publish actions of a connected crystal" }
 
 paths:
+  /catalyst/revision/preview:
+    post:
+      summary: previewRevision
+      operationId: previewRevision
+      tags:
+      - maintenance
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RevisionOffer'
+        default:
+          $ref: '#/components/responses/Problem'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+              - $ref: '#/components/schemas/RevisionPreviewRequest'
+              - type: object
+                additionalProperties: false
+                required:
+                - prior
+                - mode
+                properties:
+                  prior:
+                    type: string
+                    format: uuid
+                  mode:
+                    type: string
+                    enum:
+                    - incremental
+                    - full
+  /catalyst/reports:
+    get:
+      summary: listRevisionReports
+      operationId: listRevisionReports
+      tags:
+      - maintenance
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - reports
+                properties:
+                  reports:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/RevisionReportSummary'
+        default:
+          $ref: '#/components/responses/Problem'
+  /catalyst/reports/{id}:
+    get:
+      summary: readRevisionReport
+      operationId: readRevisionReport
+      tags:
+      - maintenance
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RevisionReport'
+        default:
+          $ref: '#/components/responses/Problem'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: against
+        in: query
+        schema:
+          type: string
+          format: uuid
+    delete:
+      summary: deleteRevisionReport
+      operationId: deleteRevisionReport
+      tags:
+      - maintenance
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - deleted
+                properties:
+                  deleted:
+                    type: boolean
+        default:
+          $ref: '#/components/responses/Problem'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+  /catalyst/research/offers:
+    post:
+      summary: Preview the bounded research request
+      operationId: prepareResearch
+      tags: [maintenance]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ResearchRequest"}}}}
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ResearchOffer"}}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /catalyst/research/decisions:
+    post:
+      summary: Decide on an exact research offer
+      operationId: decideResearch
+      tags: [maintenance]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ResearchDecision"}}}}
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ResearchDecisionResult"}}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /catalyst/research/browser:
+    get:
+      summary: Read local site rules
+      operationId: getResearchBrowser
+      tags: [maintenance]
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BrowserPolicy"}}}}
+        default: { $ref: "#/components/responses/Problem" }
+    put:
+      summary: Update site rules at the expected generation
+      operationId: setResearchBrowser
+      tags: [maintenance]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BrowserPolicy"}}}}
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BrowserPolicy"}}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /documents:
+    get:
+      summary: List visible documents
+      operationId: documentList
+      tags: [maintenance]
+      parameters: [{"name": "offset", "in": "query", "schema": {"type": "integer"}}]
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DocumentList"}}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /documents/{id}:
+    get:
+      summary: Read one visible document
+      operationId: getDocument
+      tags: [maintenance]
+      parameters: [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DocumentEntry"}}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /documents/{id}/graph:
+    get:
+      summary: Return the exact induced graph, including isolated atoms
+      operationId: documentGraph
+      tags: [maintenance]
+      parameters: [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DocumentGraph"}}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /documents/{id}/atoms:
+    get:
+      summary: Read current distinct visible citing atoms
+      operationId: documentAtoms
+      tags: [maintenance]
+      parameters: [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "offset", "in": "query", "schema": {"type": "integer"}}]
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DocumentAtoms"}}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /documents/{id}/versions:
+    post:
+      summary: Append an edition after checking all dependencies
+      operationId: replaceDocument
+      tags: [maintenance]
+      parameters: [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DocumentReplacement"}}}}
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DocumentVersion"}}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /documents/{id}/attachments:
+    post:
+      summary: Stage selected bytes for this document
+      operationId: stageDocumentAttachment
+      tags: [maintenance]
+      parameters: [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      requestBody: {"required": true, "content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}}
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DocumentAttachment"}}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /documents/{id}/preference:
+    post:
+      summary: Preview or confirm a document preference
+      operationId: documentPreference
+      tags: [maintenance]
+      parameters: [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DocumentPreference"}}}}
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DocumentConsequences"}}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /documents/{id}/open:
+    post:
+      summary: Prepare one safe file for the desktop viewer
+      operationId: documentOpen
+      tags: [maintenance]
+      parameters: [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["version"], "properties": {"version": {"type": "integer"}}}}}}
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["ticket", "extension"], "properties": {"ticket": {"type": "string", "format": "uuid"}, "extension": {"type": "string"}}}}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /documents/{id}/revisions/{revision}/candidates:
+    get:
+      summary: Find unique verbatim quotations in the current edition
+      operationId: documentCandidates
+      tags: [maintenance]
+      parameters: [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "revision", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DocumentCandidates"}}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /catalyst/dialogue:
+    post:
+      summary: Launch a registered dialogue intent in a personal thread
+      operationId: startDialogue
+      tags: [maintenance]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref": "#/components/schemas/DialogueStart"}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {"type": "object", "additionalProperties": false, "required": ["thread", "id", "state", "version"], "properties": {"thread": {"type": "string", "format": "uuid"}, "id": {"type": "string", "format": "uuid"}, "state": {"type": "string"}, "version": {"type": "integer"}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /catalyst/dialogue/preview:
+    post:
+      summary: Preview a command for one explicitly selected crystal
+      operationId: previewDialogueCommand
+      tags: [maintenance]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [command, crystal, request]
+              properties:
+                command: {type: string}
+                crystal: {type: string, format: uuid}
+                request: {type: object, additionalProperties: true}
+      responses:
+        "200":
+          description: Read-only preview of an explicitly requested command
+          content:
+            application/json:
+              schema: {type: object, required: [preview], properties: {preview: {type: object, additionalProperties: true}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /catalyst/dialogue/context:
+    post:
+      summary: Resolve a bounded set of atoms and its exact internal edges
+      operationId: previewDialogueContext
+      tags: [maintenance]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"type": "object", "additionalProperties": false, "required": ["atoms", "language"], "properties": {"atoms": {"type": "array", "items": {"type": "string", "format": "uuid"}}, "language": {"type": "string"}}}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/DialoguePreview"}
+        default: { $ref: "#/components/responses/Problem" }
+  /catalyst/dialogue/mentions:
+    get:
+      summary: Page through references visible to the current owner
+      operationId: findDialogueReferences
+      tags: [maintenance]
+      parameters: [{"in": "query", "name": "kind", "schema": {"type": "string"}},{"in": "query", "name": "q", "schema": {"type": "string"}},{"in": "query", "name": "offset", "schema": {"type": "integer"}},{"in": "query", "name": "object_kind", "schema": {"type": "string"}},{"in":"query","name":"crystal","schema":{"type":"string","format":"uuid"}},{"in":"query","name":"tag","schema":{"type":"string"}}]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {"type": "object", "additionalProperties": false, "required": ["items", "next"], "properties": {"items": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["id", "label"], "properties": {"id": {"type": "string"}, "label": {"type": "string"}}}}, "next": {"type": ["integer", "null"]}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /catalyst/dialogue/badge:
+    get:
+      summary: Count accessible unseen results and outstanding resource decisions
+      operationId: countDialogueResults
+      tags: [maintenance]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {"type": "object", "additionalProperties": false, "required": ["count"], "properties": {"count": {"type": "integer"}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /catalyst/dialogue/threads/{thread}:
+    get:
+      summary: Read the currently authorized jobs in a thread
+      operationId: getDialogueHistory
+      tags: [maintenance]
+      parameters: [{"in": "path", "name": "thread", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/DialogueHistory"}
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      summary: Read a thread and mark returned final results as seen
+      operationId: readDialogueHistory
+      tags: [maintenance]
+      parameters: [{"in": "path", "name": "thread", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"type": "object", "additionalProperties": false, "required": [], "properties": {}}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/DialogueHistory"}
+        default: { $ref: "#/components/responses/Problem" }
+  /catalyst/dialogue/{job}/proposal:
+    post:
+      summary: Preview a write based on reviewed evidence
+      operationId: previewDialogueChange
+      tags: [maintenance]
+      parameters: [{"in": "path", "name": "job", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"type": "object", "additionalProperties": false, "required": ["mode", "finding"], "properties": {"mode": {"type": "string", "enum": ["edit", "create"]}, "finding": {"type": "integer"}, "source": {"type": "integer"}, "text": {"type": "string"}}}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/DialogueOffer"}
+        default: { $ref: "#/components/responses/Problem" }
+  /catalyst/dialogue/{job}/confirm:
+    post:
+      summary: Apply the exact write displayed in a live proposal
+      operationId: confirmDialogueChange
+      tags: [maintenance]
+      parameters: [{"in": "path", "name": "job", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"type": "object", "additionalProperties": false, "required": ["id", "fingerprint", "confirm"], "properties": {"id": {"type": "string", "format": "uuid"}, "fingerprint": {"type": "string"}, "confirm": {"type": "boolean"}}}
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: {"type": "object", "additionalProperties": false, "required": ["atom", "revision"], "properties": {"atom": {"type": "string", "format": "uuid"}, "revision": {"type": "string", "format": "uuid"}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /catalyst/jobs:
+    get:
+      tags: [maintenance]
+      operationId: getCatalystDecisions
+      summary: Pending model choices and interrupted requests visible to the current owner
+      description: An interrupted step with reason unconfirmed_dispatch may already have incurred a charge. A waiting job without a proposal can be stopped, never confirmed for resubmission.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [jobs]
+                properties:
+                  jobs: { type: array, items: { $ref: "#/components/schemas/CatalystJob" } }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      tags:
+      - maintenance
+      operationId: createCatalystJob
+      summary: Queue a bounded job for the signed-in owner
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CatalystCreate'
+      responses:
+        '202':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CatalystReceipt'
+        default:
+          $ref: '#/components/responses/Problem'
+  /catalyst/jobs/{id}:
+    parameters:
+    - in: path
+      name: id
+      required: true
+      schema:
+        type: string
+        format: uuid
+    get:
+      tags:
+      - maintenance
+      operationId: getCatalystJob
+      summary: Read a job in its current scope
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CatalystJob'
+        default:
+          $ref: '#/components/responses/Problem'
+  /catalyst/jobs/{id}/actions:
+    parameters:
+    - in: path
+      name: id
+      required: true
+      schema:
+        type: string
+        format: uuid
+    post:
+      tags:
+      - maintenance
+      operationId: actOnCatalystJob
+      summary: Apply an owner decision once
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CatalystAction'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CatalystReceipt'
+        default:
+          $ref: '#/components/responses/Problem'
+  /catalyst/team:
+    get:
+      tags: [maintenance]
+      operationId: getCatalystTeam
+      summary: List owner-local team settings and installed specialists
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TeamState' }
+        default: { $ref: '#/components/responses/Problem' }
+  /catalyst/team/preview:
+    post:
+      tags: [maintenance]
+      operationId: previewCatalystTeam
+      summary: Review the exact files and local changes
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TeamChange' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TeamPreview' }
+        default: { $ref: '#/components/responses/Problem' }
+  /catalyst/team/apply:
+    post:
+      tags: [maintenance]
+      operationId: applyCatalystTeam
+      summary: Confirm a versioned settings preview
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TeamConfirmation' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TeamState' }
+        default: { $ref: '#/components/responses/Problem' }
+  /catalyst/settings:
+    get:
+      tags:
+      - maintenance
+      operationId: getCatalystSettings
+      summary: Read local job limits and assignments
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CatalystSettings'
+        default:
+          $ref: '#/components/responses/Problem'
+    put:
+      tags:
+      - maintenance
+      operationId: setCatalystSettings
+      summary: Change local job limits and assignments
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CatalystSettingsUpdate'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CatalystSettings'
+        default:
+          $ref: '#/components/responses/Problem'
+  /catalyst/policy:
+    get:
+      operationId: getCatalystPolicy
+      tags: [maintenance]
+      summary: Read the local owner's crystal permissions for Catalyst
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CatalystPolicy" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    put:
+      operationId: setCatalystPolicy
+      tags: [maintenance]
+      summary: Change one crystal permission at the expected settings version
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CatalystPolicyChange" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CatalystPolicy" } } } }
+        default: { $ref: "#/components/responses/Problem" }
   /speech:
     get:
       tags: [speech]
@@ -227,7 +796,7 @@ paths:
     get:
       tags: [read]
       operationId: getFolders
-      summary: "Дерево папок (scope.folder) со счётчиками. crystal — дерево одного кристалла: папки с его записями, а папки без записей ни одного кристалла — у основного; author — счётчики по исходному автору (набор папок от автора не зависит)"
+      summary: "Дерево папок (scope.folder) со счётчиками. crystal — дерево одного кристалла: папки с его записями, а папки без записей ни одного кристалла — у основного; author — счётчики по автору текущей ревизии (набор папок от автора не зависит)"
       parameters:
         - { $ref: "#/components/parameters/Crystal" }
         - { $ref: "#/components/parameters/AuthorScope" }
@@ -311,7 +880,7 @@ paths:
                 text: { type: string, description: "Verbatim text" }
                 slot: { type: string, enum: [ru, en], description: "Language slot chosen by the editor at capture" }
                 about: { type: [string, "null"], description: "Record the thought is about" }
-                crystal: { type: [string, "null"], format: uuid, description: "Crystal chosen in the editor (GET /crystals): a delivery from the device writes the note there; gone by then — the main crystal; without it — the main crystal" }
+                crystal: { type: [string, "null"], format: uuid, description: "Crystal chosen in the editor (GET /crystals): a delivery from the device writes the note there; gone by then — the draft stays on the device; without it — the personal inbox" }
       responses:
         "404": { $ref: "#/components/responses/Problem" }
         "200":
@@ -738,6 +1307,65 @@ paths:
         "422": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
+  /crystals/{id}/ontology:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+    get:
+      tags: [read]
+      operationId: getCrystalOntology
+      summary: Read the active ontology and its branch history
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/OntologyState" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /crystals/{id}/ontology/preview:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+    post:
+      tags: [write]
+      operationId: previewCrystalOntology
+      summary: Preview a verified change to this crystal’s ontology
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/OntologyProposal" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/OntologyPreview" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /crystals/{id}/ontology/apply:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+    post:
+      tags: [write]
+      operationId: applyCrystalOntology
+      summary: Apply a confirmed ontology preview
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [preview], properties: { preview: { type: string, format: uuid } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/OntologyState" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /crystals/{id}/ontology/original/{base}/{revision}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: base, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: revision, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      operationId: getOriginalCrystalRevision
+      tags: [read]
+      summary: Read an imported original revision and its verified historical ontology offline
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/OriginalCrystalRevision" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /crystals/{id}/ontology/export:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+    get:
+      tags: [read]
+      operationId: exportCrystalOntology
+      summary: Export the active lock and schema as a clean template
+      responses:
+        "200": { description: OK, content: { application/zip: { schema: { type: string, format: binary } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
   /crystals/{id}/kinds:
     parameters:
       - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -932,6 +1560,7 @@ paths:
         - { $ref: "#/components/parameters/StatusFilter" }
         - { name: tag, in: query, schema: { type: array, items: { type: string } }, style: form, explode: true, description: "Только обзор: записи со всеми этими тегами и связанные с ними объекты" }
         - { $ref: "#/components/parameters/Kind" }
+        - { $ref: "#/components/parameters/AuthorScope" }
         - { name: folder, in: query, schema: { type: string }, description: "Только обзор: папка с вложенными; «-» — без папки" }
         - { $ref: "#/components/parameters/Crystal" }
       responses:
@@ -1030,8 +1659,10 @@ paths:
     get:
       tags: [read]
       operationId: listTemplates
-      summary: Шаблоны видов с формой для UI (из FieldRule, parameters и блока ui шаблона)
+      summary: Активные формы кристалла или библиотека доступных заготовок
       parameters:
+        - { name: view, in: query, schema: { type: string, enum: [library] }, description: "Библиотека установленных заготовок для редактирования в настройках" }
+        - { name: crystal, in: query, schema: { type: string, format: uuid } }
         - { name: target, in: query, deprecated: true, schema: { type: string, enum: [atom, entity] }, description: "Устарело (до 0.3.0): ответ с заголовками Deprecation и Sunset. entity — виды семьи object" }
       responses:
         "200":
@@ -1045,7 +1676,7 @@ paths:
     put:
       tags: [write]
       operationId: putMyTemplate
-      summary: "Свой вид в пакете «Мои виды»: новая версия шаблона, те же проверки, что у пакета из файла"
+      summary: "Сохранить заготовку в библиотеке. Для применения к кристаллу нужны preview и подтверждение"
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: "#/components/schemas/TemplateDraft" } } }
@@ -1670,7 +2301,7 @@ paths:
                 crystal:
                   type: [string, "null"]
                   format: uuid
-                  description: "Crystal of the new records of the batch (GET /crystals); without it — the main crystal. An edited record stays in its crystal. No such crystal — 404 crystal_not_found, a merged one — 409 crystal_retired"
+                  description: "Crystal of the new records of the batch (GET /crystals); without it — the personal inbox for the owner, the agent inbox for external clients, or the main crystal on a team server. An edited record stays in its crystal. No such crystal — 404 crystal_not_found, a merged one — 409 crystal_retired"
             example:
               proposals:
                 - target: atom
@@ -1710,7 +2341,9 @@ paths:
       tags: [read]
       operationId: getVocab
       summary: "Коды словаря с подписями ru/en (kind, property, rel, …); entity_class — устарело (до 0.3.0): виды семьи object, ответ с заголовками Deprecation и Sunset"
-      parameters: [{ name: scheme, in: path, required: true, schema: { type: string } }]
+      parameters:
+        - { name: crystal, in: query, schema: { type: string, format: uuid } }
+        - { name: scheme, in: path, required: true, schema: { type: string } }
       responses:
         "200":
           description: OK
@@ -2073,8 +2706,8 @@ paths:
       operationId: putMaintenance
       summary: "Turn maintenance on or off, pause or resume it, choose executors; only a person (person:) with write access"
       description: >-
-        enabled true also installs the vault's daily OS schedule (idempotent); false removes it. A failed
-        registration keeps enabled and reports schedule.error; sending enabled true again retries. Paused stays
+        Automatic passes require the live desktop app. Changing enabled removes an older managed OS schedule.
+        Cleanup failures appear in schedule.error; repeating the change retries. Paused stays
         paused when enabled again and never touches the schedule. An executor is "client:exact-model" (client claude-code, codex, codex-api or opencode) or
         null to clear the setting. The owner chooses the agents, checking by another model and the wording-edit permission. Clearing a role restores its legacy
         default until an owner explicitly configures agent connections; thereafter that role stays disconnected.
@@ -2094,7 +2727,7 @@ paths:
                 reviewer: { type: [string, "null"] }
                 allow_clarity: { type: boolean, description: "Owner permission for independently reviewed wording edits. Off initially." }
                 independent_review: { type: boolean, description: "«Проверять другой моделью». Off: the keeper reviews its own proposals in a separate run. On: publication needs two different observed models. Owner only." }
-                keeper_writes: { type: boolean, description: "«Катализ может записывать своё»: the keeper saves short notes of its own (conclusions, agreements, observations) as atoms authored by the keeper. On initially. Owner only." }
+                keeper_writes: { type: boolean, description: "«Каталист может записывать своё»: the keeper saves short notes of its own (conclusions, agreements, observations) as atoms authored by the keeper. On initially. Owner only." }
                 catalyst_verifies: { type: boolean, description: "«Каталист проверяет записи». On initially. Owner only." }
                 verify_budget: { type: integer, minimum: 1, maximum: 500, description: "Review items per pass. Owner only." }
                 auto_merge: { type: boolean, description: "«Каталист объединяет явные дубликаты»: two records of one kind with one name, written by models and untouched by a person, are merged by the maintenance pass when the pair is clear (undo on the record page). Off initially: the pass only proposes. Owner only; never on a team server." }
@@ -2117,6 +2750,73 @@ paths:
         "202": { description: Accepted, content: { application/json: { schema: { $ref: "#/components/schemas/MaintenanceStatus" } } } }
         "403": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /catalyst/consent:
+    get:
+      operationId: catalystConsent
+      tags: [maintenance]
+      summary: Read the signed-in owner's profile choice
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CatalystConsent" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /catalyst/memory:
+    get:
+      operationId: catalystMemory
+      tags: [maintenance]
+      summary: Current owner consent, available memory and legacy candidates for explicit inclusion
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CatalystMemoryState" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      operationId: rememberOwnerStatement
+      tags: [maintenance]
+      summary: Save the owner's own words as an agreement without enabling profiling
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [text], properties: { text: { type: string, minLength: 1, maxLength: 1000 } } }
+      responses:
+        "200":
+          description: The saved agreement
+          content:
+            application/json:
+              schema: { type: object, required: [ref, revision, label], properties: { ref: { type: string }, revision: { type: integer }, label: { type: string } } }
+        default: { $ref: "#/components/responses/Problem" }
+    put:
+      operationId: catalystProfileConsent
+      tags: [maintenance]
+      summary: Change the signed-in owner's profile consent at the displayed epoch
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/CatalystConsent" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CatalystConsent" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /catalyst/memory/{atom}:
+    post:
+      operationId: changeCatalystMemory
+      tags: [maintenance]
+      summary: Confirm inclusion of a legacy note, correct, delete or forget a displayed memory
+      parameters:
+        - { name: atom, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action, revision]
+              additionalProperties: false
+              properties:
+                action: { type: string, enum: [include, correct, delete, forget] }
+                revision: { type: integer, minimum: 1 }
+                text: { type: string, description: Required only for a correction, maxLength: 1000 }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [updated], properties: { updated: { type: boolean } } } } } }
         default: { $ref: "#/components/responses/Problem" }
 
   /maintenance/lessons:
@@ -2227,6 +2927,7 @@ paths:
               required: [selection]
               properties:
                 selection: { $ref: "#/components/schemas/Selection" }
+                crystal: { type: string, format: uuid, description: "Owner-only full copy, with history, files, lock and verified ontology versions. Requires an empty selection." }
                 with_files: { type: boolean, default: false }
                 with_packs: { type: boolean, default: false, description: "Копии пакетов, в том числе «Мои виды»: получатель увидит те же виды и формы" }
                 anthology: { type: boolean, default: false }
@@ -2631,13 +3332,13 @@ paths:
     post:
       tags: [enrichment]
       operationId: acceptEnrichmentTitle
-      summary: "enrichment.title_accept: the owner accepts one variant of a title the keeper proposed (op clarify, field label) — a new revision with only the title changed (and the summary when it repeated the old title), written as the owner's edit. 409 stale_revision when the record changed since, proposal_closed once decided; 400 not_title for other proposals. Owner only"
+      summary: "enrichment.title_accept: the owner accepts one variant of a title the keeper proposed (op clarify, field label) — a new revision with only the title changed (and the summary when it repeated the old title), credited to the proposing agent for an exact match or to the owner for a revised title. 409 stale_revision when the record changed since, proposal_closed once decided; 400 not_title for other proposals. Owner only"
       parameters: [{ $ref: "#/components/parameters/ItemId" }]
       requestBody:
         required: true
         content:
           application/json:
-            schema: { type: object, additionalProperties: false, required: [choice], properties: { choice: { type: integer, minimum: 0, maximum: 2, description: "index of the accepted variant" }, reason: { type: string } } }
+            schema: { type: object, additionalProperties: false, required: [choice], properties: { choice: { type: integer, minimum: 0, maximum: 2, description: "index of the accepted variant" }, title: { type: string, minLength: 1, maxLength: 80, description: "Owner-edited wording" }, reason: { type: string } } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/EnrichProposal" } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -2657,7 +3358,7 @@ paths:
     post:
       tags: [enrichment]
       operationId: rollbackEnrichmentDefinition
-      summary: "enrichment.define_rollback: the owner rolls back an applied kind definition — the previous definition returns as a new template version, or a kind the batch created is removed when no record uses it (409 in_use, stale_version, already_rolled_back, incompatible). Owner only"
+      summary: "enrichment.define_rollback: the owner rolls back a previously applied kind definition or alias. The previous definition returns as a new template version, or an unused new kind or alias is removed (409 in_use, stale_version, already_rolled_back, incompatible). Owner only"
       parameters: [{ $ref: "#/components/parameters/ItemId" }]
       requestBody: { $ref: "#/components/requestBodies/KindPinChange" }
       responses:
@@ -3344,13 +4045,13 @@ components:
   parameters:
     Ref: { name: ref, in: path, required: true, schema: { type: string, pattern: "^(atm|ent):.+" } }
     Crystal: { name: crystal, in: query, schema: { type: string, format: uuid }, description: "Only records of this crystal (GET /crystals); without it — every crystal. Applied before ranking, the limit and counting; on the graph an edge to an atom of another crystal is not shown. Not a UUID — 400, unknown id — 404 crystal_not_found" }
-    AuthorScope: { name: author, in: query, schema: { type: string, enum: [all, library, mine, agents, keeper, ai], default: all }, description: "Whose records by original author: all — every visible record, including other people and unknown origin; library — every visible record except the vault keeper's own notes (the library tree gives them a node of their own); mine — the person of the base; agents — written by a model or agent other than the vault keeper; keeper — the vault keeper's own notes (its memory); ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting" }
+    AuthorScope: { name: author, in: query, schema: { type: string, enum: [all, library, memory, mine, agents, keeper, ai], default: all }, description: "Whose records by current revision writer: all — every visible record, including other people and unknown origin; library — every visible record except the vault keeper's own notes (the library tree gives them a node of their own); mine — the person of the base; agents — written by a model or agent other than the vault keeper; keeper — text written by Catalyst; memory — the memory node; ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting" }
     ObjectId: { name: id, in: path, required: true, schema: { type: string } }
     VersionN: { name: n, in: path, required: true, schema: { type: integer, minimum: 1 } }
     ItemId: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
     FolderPath: { name: path, in: path, required: true, schema: { type: string }, description: "Путь папки целиком в encodeURIComponent: «/» внутри пути — %2F" }
     Kind: { name: kind, in: query, schema: { type: array, items: { type: string } }, style: form, explode: true }
-    RoleScope: { name: scope, in: query, schema: { type: string, enum: [all, library, mine, agents, keeper, ai], default: all }, description: "all — every visible atom; mine — the original author is the owner of this base; agents — a model or agent other than the vault keeper; keeper — the vault keeper; ai — agents and keeper together. Applied before counting" }
+    RoleScope: { name: scope, in: query, schema: { type: string, enum: [all, library, memory, mine, agents, keeper, ai], default: all }, description: "all — every visible atom; mine — the current writer is the owner of this base; agents — a model or agent other than the vault keeper; keeper — the vault keeper; ai — agents and keeper together. Applied before counting" }
     StatusFilter: { name: status, in: query, schema: { type: array, items: { $ref: "#/components/schemas/Status" } }, style: form, explode: true }
     EntityClass: { name: entity_class, in: query, deprecated: true, schema: { type: array, items: { type: string } }, style: form, explode: true, description: "Устарело (до 0.3.0): ответ с заголовками Deprecation и Sunset. То же, что kind" }
 
@@ -3392,6 +4093,1056 @@ components:
           schema: { $ref: "#/components/schemas/Problem" }
 
   schemas:
+    TeamDefinition:
+      type: object
+      additionalProperties: false
+      required: ["id","name","purpose","instruction","input","output","example_input","example_output","tools","sources","model","effort"]
+      properties:
+        id: {"type":"string"}
+        name: {"type":"string"}
+        purpose: {"type":"string"}
+        instruction: {"type":"string"}
+        input: {"type":"string"}
+        output: {"type":"string"}
+        example_input: {"type":"string"}
+        example_output: {"type":"string"}
+        tools: {"type":"array","items":{"type":"string"}}
+        sources: {"type":"array","items":{"type":"string"}}
+        model: {"type":"string"}
+        effort: {"type":"string"}
+    CatalystTeamRole:
+      type: object
+      additionalProperties: false
+      required: ["id","name","purpose","instruction","input","output","example_input","example_output","tools","sources","model","effort","alias","archived","connection_id","pinned","temporary","running","available","builtin","archive_suggested","read_selected"]
+      properties:
+        id: {"type":"string"}
+        name: {"type":"string"}
+        purpose: {"type":"string"}
+        instruction: {"type":"string"}
+        input: {"type":"string"}
+        output: {"type":"string"}
+        example_input: {"type":"string"}
+        example_output: {"type":"string"}
+        tools: {"type":"array","items":{"type":"string"}}
+        sources: {"type":"array","items":{"type":"string"}}
+        model: {"type":"string"}
+        effort: {"type":"string"}
+        alias: {"type":["string","null"]}
+        archived: {"type":"boolean"}
+        connection_id: {"type":["string","null"]}
+        pinned: {"type":"boolean"}
+        temporary: {"type":"boolean"}
+        running: {"type":"boolean"}
+        available: {"type":"boolean"}
+        builtin: {"type":"boolean"}
+        archive_suggested: {"type":"boolean"}
+        read_selected: {"type":"boolean"}
+    TeamStyle:
+      type: object
+      additionalProperties: false
+      required: ["id","builtin","initiative","tone","detail","focus"]
+      properties:
+        id: {"type":"string"}
+        builtin: {"type":"boolean"}
+        initiative: {"type":"string"}
+        tone: {"type":"string"}
+        detail: {"type":"string"}
+        focus: {"type":"string"}
+    TeamState:
+      type: object
+      additionalProperties: false
+      required: ["generation","head","roles","styles","style","language","choices","history"]
+      properties:
+        generation: {"type":"integer"}
+        head: {"type":["string","null"]}
+        roles: {"type":"array","items":{"$ref":"#/components/schemas/CatalystTeamRole"}}
+        styles: {"type":"array","items":{"$ref":"#/components/schemas/TeamStyle"}}
+        style: {"type":"string"}
+        language: {"type":"string","enum":["system","en","ru"]}
+        choices: {"type":"array","items":{"$ref":"#/components/schemas/CatalystConnection"}}
+        history: {"type":"array","items":{"type":"object","additionalProperties":false,"required":["commit","summary"],"properties":{"commit":{"type":"string"},"summary":{"type":"string"}}}}
+    TeamLocalChange:
+      type: object
+      additionalProperties: false
+      properties:
+        alias: {type: [string, "null"]}
+        pinned: {type: boolean}
+        archived: {type: boolean}
+        read_selected: {type: boolean}
+        connection_id: {type: [string, "null"]}
+    TeamChange:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [action, generation, data]
+          properties:
+            action: {"type":"string","enum":["role","temporary"]}
+            generation: {type: integer, minimum: 0}
+            data: {"type":"object","additionalProperties":false,"required":["role"],"properties":{"role":{"$ref":"#/components/schemas/TeamDefinition"},"edit":{"type":"boolean"},"local":{"$ref":"#/components/schemas/TeamLocalChange"}}}
+        - type: object
+          additionalProperties: false
+          required: [action, generation, data]
+          properties:
+            action: {"type":"string","enum":["local"]}
+            generation: {type: integer, minimum: 0}
+            data: {"type":"object","additionalProperties":false,"required":["id","patch"],"properties":{"id":{"type":"string"},"patch":{"$ref":"#/components/schemas/TeamLocalChange"}}}
+        - type: object
+          additionalProperties: false
+          required: [action, generation, data]
+          properties:
+            action: {"type":"string","enum":["style"]}
+            generation: {type: integer, minimum: 0}
+            data: {"type":"object","additionalProperties":false,"required":["base","patch"],"properties":{"base":{"type":"string"},"id":{"type":"string"},"copy":{"type":"boolean"},"patch":{"type":"object","additionalProperties":false,"properties":{"initiative":{"type":"string"},"tone":{"type":"string"},"focus":{"type":"string"},"detail":{"type":"string"}}}}}
+        - type: object
+          additionalProperties: false
+          required: [action, generation, data]
+          properties:
+            action: {"type":"string","enum":["select"]}
+            generation: {type: integer, minimum: 0}
+            data: {"type":"object","additionalProperties":false,"required":["style","language"],"properties":{"style":{"type":"string"},"language":{"type":"string","enum":["system","en","ru"]}}}
+        - type: object
+          additionalProperties: false
+          required: [action, generation, data]
+          properties:
+            action: {"type":"string","enum":["restore"]}
+            generation: {type: integer, minimum: 0}
+            data: {"type":"object","additionalProperties":false,"required":["commit"],"properties":{"commit":{"type":"string"}}}
+        - type: object
+          additionalProperties: false
+          required: [action, generation, data]
+          properties:
+            action: {"type":"string","enum":["reset"]}
+            generation: {type: integer, minimum: 0}
+            data: {"type":"object","additionalProperties":false,"properties":{}}
+        - type: object
+          additionalProperties: false
+          required: [action, generation, data]
+          properties:
+            action: {"type":"string","enum":["import"]}
+            generation: {type: integer, minimum: 0}
+            data: {"type":"object","additionalProperties":false,"required":["url"],"properties":{"url":{"type":"string"}}}
+        - type: object
+          additionalProperties: false
+          required: [action, generation, data]
+          properties:
+            action: {"type":"string","enum":["publish"]}
+            generation: {type: integer, minimum: 0}
+            data: {"type":"object","additionalProperties":false,"required":["url","visibility"],"properties":{"url":{"type":"string"},"visibility":{"type":"string","enum":["private","public"]}}}
+        - type: object
+          additionalProperties: false
+          required: [action, generation, data]
+          properties:
+            action: {"type":"string","enum":["package"]}
+            generation: {type: integer, minimum: 0}
+            data: {"type":"object","additionalProperties":false,"required":["pin"],"properties":{"pin":{"type":"object","additionalProperties":false,"required":["url","commit","path","sha256"],"properties":{"url":{"type":"string"},"commit":{"type":"string"},"path":{"type":"string"},"sha256":{"type":"string"}}}}}
+    TeamPreview:
+      type: object
+      additionalProperties: false
+      required: ["id","fingerprint","generation","summary","before","files","matches","local","control","remote","temporary"]
+      properties:
+        id: {"type":"string"}
+        fingerprint: {"type":"string"}
+        generation: {"type":"integer"}
+        summary: {"type":"string"}
+        before: {"type":"object","additionalProperties":{"type":"string"}}
+        files: {"type":"object","additionalProperties":{"type":"string"}}
+        matches: {"type":"array","items":{"type":"string"}}
+        local: {"type":"object","additionalProperties":{"type":"object","additionalProperties":false,"properties":{"alias":{"type":["string","null"]},"pinned":{"type":"boolean"},"read_selected":{"type":"boolean"},"archived":{"type":"boolean"},"connection_id":{"type":["string","null"]}}}}
+        control: {"type":["object","null"],"additionalProperties":true}
+        remote: {"type":["object","null"],"additionalProperties":true}
+        temporary: {"oneOf":[{"$ref":"#/components/schemas/TeamDefinition"},{"type":"null"}]}
+    TeamConfirmation:
+      type: object
+      additionalProperties: false
+      required: ["id","fingerprint","confirm"]
+      properties:
+        id: {"type":"string"}
+        fingerprint: {"type":"string"}
+        confirm: {"type":"boolean","const":true}
+    RevisionSelection:
+      type: object
+      additionalProperties: false
+      required:
+      - atoms
+      - crystals
+      properties:
+        atoms:
+          type:
+          - array
+          - 'null'
+          items:
+            type: string
+            format: uuid
+        crystals:
+          type: array
+          items:
+            type: string
+            format: uuid
+    RevisionPreviewRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - scope
+      - sources
+      - mode
+      - language
+      properties:
+        scope:
+          oneOf:
+          - type: object
+            additionalProperties: false
+            required:
+            - atoms
+            - crystals
+            properties:
+              atoms:
+                type:
+                - array
+                - 'null'
+                items:
+                  type: string
+                  format: uuid
+              crystals:
+                type: array
+                items:
+                  type: string
+                  format: uuid
+          - type: 'null'
+        sources:
+          type: array
+          items:
+            $ref: '#/components/schemas/DialogueSource'
+        mode:
+          type: string
+          enum:
+          - incremental
+          - full
+        language:
+          type: string
+          enum:
+          - en
+          - ru
+    RevisionOffer:
+      type: object
+      additionalProperties: false
+      required:
+      - report
+      - scope
+      - atoms
+      - mode
+      - max_calls
+      - max_cost
+      - crystal_names
+      properties:
+        report:
+          type: string
+          format: uuid
+        scope:
+          type: object
+          additionalProperties: false
+          required:
+          - atoms
+          - crystals
+          properties:
+            atoms:
+              type:
+              - array
+              - 'null'
+              items:
+                type: string
+                format: uuid
+            crystals:
+              type: array
+              items:
+                type: string
+                format: uuid
+        atoms:
+          type: integer
+          minimum: 0
+        mode:
+          type: string
+          enum:
+          - incremental
+          - full
+        max_calls:
+          type: integer
+          minimum: 0
+        max_cost:
+          type: integer
+          minimum: 0
+        crystal_names:
+          type: array
+          items:
+            type: string
+    RevisionFinding:
+      type: object
+      additionalProperties: false
+      required:
+      - topic
+      - kind
+      - claim
+      - status
+      - alternative
+      - limitations
+      - action
+      - evidence
+      - unverified
+      - primary_count
+      - edges
+      - documents
+      properties:
+        topic:
+          type: string
+        kind:
+          type: string
+        claim:
+          type: string
+        status:
+          type: string
+        alternative:
+          type: string
+        limitations:
+          type: string
+        action:
+          type: string
+        evidence:
+          type: array
+          items:
+            $ref: '#/components/schemas/DialogueSource'
+        unverified:
+          type: boolean
+        primary_count:
+          type: integer
+          minimum: 0
+        edges:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required:
+            - src
+            - dst
+            - rel
+            properties:
+              src:
+                type: string
+                format: uuid
+              dst:
+                type: string
+                format: uuid
+              rel:
+                type: string
+        documents:
+          type: array
+          items:
+            type: object
+            required:
+            - id
+            - object
+            - edition
+            - page
+            properties:
+              id:
+                type: string
+                format: uuid
+              object:
+                type: string
+                format: uuid
+              edition:
+                type: integer
+              page:
+                type:
+                - integer
+                - 'null'
+    RevisionReportSummary:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - created
+      - finished
+      - mode
+      - state
+      - coverage
+      - skip_reasons
+      properties:
+        id:
+          type: string
+          format: uuid
+        created:
+          type: string
+        finished:
+          type:
+          - string
+          - 'null'
+        mode:
+          type: string
+          enum:
+          - incremental
+          - full
+        state:
+          type: string
+        coverage:
+          type: object
+          additionalProperties: false
+          required:
+          - atoms
+          - structural
+          - model
+          - reused
+          - skipped
+          - pending
+          - uncertain
+          - completed_checks
+          properties:
+            atoms:
+              type: integer
+              minimum: 0
+            structural:
+              type: integer
+              minimum: 0
+            model:
+              type: integer
+              minimum: 0
+            reused:
+              type: integer
+              minimum: 0
+            skipped:
+              type: integer
+              minimum: 0
+            pending:
+              type: integer
+              minimum: 0
+            uncertain:
+              type: integer
+              minimum: 0
+            completed_checks:
+              type: integer
+              minimum: 0
+        skip_reasons:
+          type: object
+          additionalProperties:
+            type: integer
+            minimum: 0
+    RevisionReport:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - created
+      - finished
+      - mode
+      - state
+      - coverage
+      - method
+      - findings
+      - job
+      - skip_reasons
+      properties:
+        id:
+          type: string
+          format: uuid
+        created:
+          type: string
+        finished:
+          type:
+          - string
+          - 'null'
+        mode:
+          type: string
+          enum:
+          - incremental
+          - full
+        state:
+          type: string
+        coverage:
+          type: object
+          additionalProperties: false
+          required:
+          - atoms
+          - structural
+          - model
+          - reused
+          - skipped
+          - pending
+          - uncertain
+          - completed_checks
+          properties:
+            atoms:
+              type: integer
+              minimum: 0
+            structural:
+              type: integer
+              minimum: 0
+            model:
+              type: integer
+              minimum: 0
+            reused:
+              type: integer
+              minimum: 0
+            skipped:
+              type: integer
+              minimum: 0
+            pending:
+              type: integer
+              minimum: 0
+            uncertain:
+              type: integer
+              minimum: 0
+            completed_checks:
+              type: integer
+              minimum: 0
+        method:
+          type: string
+        findings:
+          type: array
+          items:
+            $ref: '#/components/schemas/RevisionFinding'
+        job:
+          $ref: '#/components/schemas/CatalystJob'
+        comparison:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required:
+            - topic
+            - finding
+            - change
+            properties:
+              topic:
+                type: string
+              finding:
+                $ref: '#/components/schemas/RevisionFinding'
+              change:
+                type: string
+                enum:
+                - resolved
+                - persistent
+                - new
+                - changed
+                - unverified
+        skip_reasons:
+          type: object
+          additionalProperties:
+            type: integer
+            minimum: 0
+    ResearchRequest: {"type": "object", "additionalProperties": false, "required": ["topic", "words", "cost", "action"], "properties": {"thread": {"type": ["string", "null"]}, "context": {"$ref": "#/components/schemas/DialogueContext"}, "finding": {"oneOf": [{"type": "object", "additionalProperties": false, "required": ["job", "index"], "properties": {"job": {"type": "string", "format": "uuid"}, "index": {"type": "integer"}}}, {"type": "object", "additionalProperties": false, "required": ["report", "topic"], "properties": {"report": {"type": "string", "format": "uuid"}, "topic": {"type": "string"}}}]}, "topic": {"type": "string"}, "words": {"type": "string"}, "cost": {"type": "integer"}, "action": {"type": "string", "enum": ["develop", "literature_review"]}, "url": {"type": "string"}, "dynamic": {"type": "boolean"}}}
+    ResearchOffer: {"type": "object", "additionalProperties": false, "required": ["id", "fingerprint", "status", "topic", "words", "url", "dynamic", "cost", "action", "sources", "documents"], "properties": {"id": {"type": "string", "format": "uuid"}, "fingerprint": {"type": "string"}, "status": {"type": "string"}, "topic": {"type": "string"}, "words": {"type": "string"}, "url": {"type": "string"}, "dynamic": {"type": "boolean"}, "cost": {"type": "integer"}, "action": {"type": "string"}, "sources": {"type": "array", "items": {"$ref": "#/components/schemas/DialogueSource"}}, "documents": {"type": "array", "items": {"type": "object", "required": ["object", "version"], "properties": {"object": {"type": "string", "format": "uuid"}, "version": {"type": "integer"}}}}}}
+    ResearchDecision: {"type": "object", "additionalProperties": false, "required": ["id", "fingerprint", "decision", "client_key"], "properties": {"id": {"type": "string", "format": "uuid"}, "fingerprint": {"type": "string"}, "decision": {"type": "string", "enum": ["once", "skip", "permit_day", "revoke", "auto"]}, "client_key": {"type": "string"}}}
+    ResearchDecisionResult: {"type": "object", "additionalProperties": false, "required": [], "properties": {"id": {"type": "string", "format": "uuid"}, "thread": {"type": "string", "format": "uuid"}, "state": {"type": "string"}, "version": {"type": "integer"}, "status": {"type": "string"}}}
+    BrowserPolicy: {"type": "object", "additionalProperties": false, "required": ["enabled", "allowed", "denied", "generation"], "properties": {"enabled": {"type": "boolean"}, "allowed": {"type": "array", "items": {"type": "string"}}, "denied": {"type": "array", "items": {"type": "string"}}, "generation": {"type": "integer"}}}
+    DocumentEntry: {"type": "object", "additionalProperties": false, "required": ["id", "kind", "name", "url", "version", "size", "count", "manage", "archived"], "properties": {"id": {"type": "string", "format": "uuid"}, "kind": {"type": "string", "enum": ["file", "web", "message"]}, "name": {"type": "string"}, "url": {"type": ["string", "null"]}, "version": {"type": "integer"}, "size": {"type": ["integer", "null"]}, "count": {"type": "integer"}, "manage": {"type": "boolean"}, "archived": {"type": "boolean"}}}
+    DocumentList: {"type": "object", "additionalProperties": false, "required": ["items", "next"], "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/DocumentEntry"}}, "next": {"type": ["integer", "null"]}}}
+    DocumentGraph:
+      type: object
+      required: [items, edges]
+      properties:
+        items: {type: array, items: {type: object, required: [id, label], properties: {id: {type: string}, label: {type: string}}}}
+        edges: {type: array, items: {type: object, required: [src, dst, rel], properties: {src: {type: string}, dst: {type: string}, rel: {type: string}}}}
+    DocumentAtoms: {"type": "object", "additionalProperties": false, "required": ["items", "next"], "properties": {"items": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["id", "label"], "properties": {"id": {"type": "string", "format": "uuid"}, "label": {"type": "string"}}}}, "next": {"type": ["integer", "null"]}}}
+    DocumentAttachment: {"type": "object", "additionalProperties": false, "required": ["attachment", "digest", "size"], "properties": {"attachment": {"type": "string", "format": "uuid"}, "digest": {"type": "string"}, "size": {"type": "integer"}}}
+    DocumentReplacement: {"type": "object", "additionalProperties": false, "required": ["expected_version", "attachment"], "properties": {"expected_version": {"type": "integer"}, "attachment": {"type": "string", "format": "uuid"}}}
+    DocumentVersion: {"type": "object", "additionalProperties": false, "required": ["version", "object", "action"], "properties": {"version": {"type": "integer"}, "object": {"type": "string", "format": "uuid"}, "action": {"type": "string", "enum": ["append", "unchanged"]}}}
+    DocumentPreference: {"type": "object", "additionalProperties": false, "required": ["action", "expected_version"], "properties": {"action": {"type": "string", "enum": ["remote", "archive"]}, "url": {"type": "string"}, "expected_version": {"type": "integer"}, "fingerprint": {"type": "string"}}}
+    DocumentConsequences: {"type": "object", "additionalProperties": false, "required": ["fingerprint", "allowed", "url", "version", "revisions", "bytes_freed"], "properties": {"fingerprint": {"type": "string"}, "allowed": {"type": "boolean"}, "url": {"type": ["string", "null"]}, "version": {"type": "integer"}, "revisions": {"type": "integer"}, "bytes_freed": {"type": "integer"}}}
+    DocumentCandidates: {"type": "object", "additionalProperties": false, "required": ["version", "items"], "properties": {"version": {"type": "integer"}, "items": {"type": "array", "items": {"oneOf": [{"type": "object", "additionalProperties": false, "required": ["page", "start", "end"], "properties": {"page": {"type": "integer"}, "start": {"type": "integer"}, "end": {"type": "integer"}}}, {"type": "null"}]}}}}
+    DialogueSource:
+      type: object
+      additionalProperties: false
+      required: ["atom", "crystal", "number", "field", "language", "start", "end", "quote"]
+      properties:
+        atom: {"type": "string", "format": "uuid"}
+        crystal: {"type": "string", "format": "uuid"}
+        number: {"type": "integer"}
+        revision: {"type": "string", "format": "uuid"}
+        field: {"type": "string", "enum": ["body", "label", "summary_plain"]}
+        language: {"type": "string", "enum": ["en", "ru"]}
+        start: {"type": "integer"}
+        end: {"type": "integer"}
+        quote: {"type": "string"}
+    DialogueContext:
+      type: object
+      additionalProperties: false
+      required: ["message", "scope", "sources"]
+      properties:
+        ui_language: {type: string, enum: [en, ru]}
+        edges: {type: array, items: {type: object, required: [src, dst, rel], properties: {src: {type: string}, dst: {type: string}, rel: {type: string}}}}
+        message: {"type": "string"}
+        scope: {"$ref": "#/components/schemas/RevisionSelection"}
+        report: {type: string, format: uuid}
+        confirm: {type: boolean}
+        sources: {"type": "array", "items": {"$ref": "#/components/schemas/DialogueSource"}}
+        drafts: {"type": "array", "items": {"type": "string"}}
+        documents: {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["object", "version"], "properties": {"object": {"type": "string", "format": "uuid"}, "version": {"type": "integer"}}}}
+        mentions: {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["kind", "id"], "properties": {"kind": {"type": "string"}, "id": {"type": "string"}}}}
+    DialoguePreview:
+      type: object
+      additionalProperties: false
+      required: [sources, edges, nodes]
+      properties:
+        nodes:
+          type: array
+          items:
+            type: object
+            required: [atom, revision, number, degree]
+            properties:
+              atom: {type: string, format: uuid}
+              revision: {type: string, format: uuid}
+              number: {type: integer, minimum: 1}
+              degree: {type: integer, minimum: 0}
+        sources: {"type": "array", "items": {"$ref": "#/components/schemas/DialogueSource"}}
+        edges: {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["src", "dst", "rel"], "properties": {"src": {"type": "string"}, "dst": {"type": "string"}, "rel": {"type": "string"}}}}
+    DialogueStart:
+      type: object
+      additionalProperties: false
+      required: ["thread", "client_key", "intent", "context"]
+      properties:
+        thread: {"type": ["string", "null"]}
+        client_key: {"type": "string"}
+        intent: {type: string, description: "Server-registered dialogue intent"}
+        context: {"$ref": "#/components/schemas/DialogueContext"}
+    DialogueHistory:
+      type: object
+      additionalProperties: false
+      required: ["items"]
+      properties:
+        items: {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["message", "job"], "properties": {"message": {"type": "string"}, "job": {"$ref": "#/components/schemas/CatalystJob"}, "stale_atoms": {"type":"array","items":{"type":"string","format":"uuid"}}}}}
+    DialogueOffer:
+      type: object
+      additionalProperties: false
+      required: [id, fingerprint, before, after, destination, dependencies]
+      properties:
+        kind: {type: string}
+        citations: {type: array, items: {type: object, additionalProperties: true}}
+        author: {type: object, required: [role], properties: {role: {type: string}, model: {type: [string, "null"]}}}
+        dependencies: {type: array, items: {type: string}, description: "Source atom references recorded in derived_from"}
+        id: {"type": "string", "format": "uuid"}
+        fingerprint: {"type": "string"}
+        before: {"type": "string"}
+        after: {"type": "string"}
+        destination: {"type": "string", "format": "uuid"}
+    CatalystReceipt:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - state
+      - version
+      properties:
+        id:
+          type: string
+          format: uuid
+        state:
+          type: string
+          enum:
+          - queued
+          - running
+          - completed
+          - waiting_user
+          - waiting_budget
+          - paused
+          - interrupted
+          - partial
+          - failed
+          - cancelled
+        version:
+          type: integer
+    CatalystConnection:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - client
+      - model
+      - effort
+      properties:
+        id:
+          type: string
+        client:
+          type: string
+        model:
+          type:
+          - string
+          - 'null'
+        effort:
+          type:
+          - string
+          - 'null'
+    CatalystProposal:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - step
+      - expires
+      - connection
+      properties:
+        id:
+          type: string
+          format: uuid
+        step:
+          type: string
+        expires:
+          type: integer
+          minimum: 0
+          maximum: 1000000000000
+        connection:
+          type: object
+          additionalProperties: false
+          required:
+          - id
+          - client
+          - model
+          - effort
+          - cost
+          - tokens
+          - calls
+          properties:
+            id:
+              type: string
+            client:
+              type: string
+            model:
+              type:
+              - string
+              - 'null'
+            effort:
+              type:
+              - string
+              - 'null'
+            cost:
+              type:
+              - integer
+              - 'null'
+              minimum: 0
+            tokens:
+              type:
+              - integer
+              - 'null'
+              minimum: 0
+            calls:
+              type:
+              - integer
+              - 'null'
+              minimum: 0
+        approved:
+          type: boolean
+    CatalystJob:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - state
+      - version
+      - steps
+      - proposal
+      properties:
+        report: {type: string, format: uuid}
+        id:
+          type: string
+          format: uuid
+        state:
+          type: string
+          enum:
+          - queued
+          - running
+          - completed
+          - waiting_user
+          - waiting_budget
+          - paused
+          - interrupted
+          - partial
+          - failed
+          - cancelled
+        version:
+          type: integer
+        steps:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required:
+            - step
+            - attempt
+            - attempt_id
+            - role
+            - state
+            - result
+            - reason
+            - connection
+            - observed_model
+            - usage
+            properties:
+              step:
+                type: string
+              role: { type: string }
+              attempt_id: { type: string, format: uuid }
+              attempt:
+                type: integer
+                minimum: 0
+                maximum: 1000000000000
+              state:
+                type: string
+                enum:
+                - running
+                - completed
+                - interrupted
+                - failed
+              reason: { type: [string, "null"] }
+              connection: { $ref: "#/components/schemas/CatalystConnection" }
+              label: { type: string, description: "Specialist label at admission" }
+              observed_model: { type: [string, "null"] }
+              usage:
+                type: object
+                required: [cost, tokens, calls]
+                properties:
+                  cost: { type: [integer, "null"] }
+                  tokens: { type: [integer, "null"] }
+                  calls: { type: [integer, "null"] }
+              result:
+                type:
+                - object
+                - 'null'
+                additionalProperties: true
+        proposal:
+          oneOf:
+          - $ref: '#/components/schemas/CatalystProposal'
+          - type: 'null'
+    CatalystLimits:
+      type: object
+      additionalProperties: false
+      properties:
+        cost:
+          type: integer
+          minimum: 0
+          maximum: 1000000000000
+        tokens:
+          type: integer
+          minimum: 0
+          maximum: 1000000000000
+        calls:
+          type: integer
+          minimum: 0
+          maximum: 1000000000000
+        parallel:
+          type: integer
+          minimum: 1
+          maximum: 4
+    CatalystCreate:
+      type: object
+      additionalProperties: false
+      required:
+      - client_key
+      - intent
+      - thread
+      - context
+      - limits
+      properties:
+        client_key:
+          type: string
+        intent:
+          type: string
+        thread:
+          type: string
+        context:
+          type: object
+          additionalProperties: true
+          required:
+          - scope
+          properties:
+            scope:
+              type: object
+              additionalProperties: false
+              required: [crystals, atoms]
+              properties:
+                crystals: { type: array, maxItems: 256, items: { type: string, format: uuid } }
+                atoms: { type: [array, "null"], maxItems: 256, items: { type: string, format: uuid } }
+        limits:
+          $ref: '#/components/schemas/CatalystLimits'
+    CatalystAction:
+      type: object
+      additionalProperties: false
+      required:
+      - action_key
+      - expected_version
+      - action
+      properties:
+        action_key:
+          type: string
+        expected_version:
+          type: integer
+          minimum: 0
+          maximum: 1000000000000
+        action:
+          type: string
+          enum:
+          - pause
+          - resume
+          - cancel
+          - confirm
+          - wait
+        proposal_id:
+          type: string
+          format: uuid
+    CatalystSettings:
+      type: object
+      additionalProperties: false
+      required:
+      - usage
+      - cost
+      - tokens
+      - calls
+      - parallel
+      - mode
+      - currency
+      - chat_reserve
+      - order
+      - roles
+      - choices
+      properties:
+        usage:
+          type: array
+          description: Usage by role for jobs created in the last 24 hours within the current policy.
+          items:
+            type: object
+            additionalProperties: false
+            required: [role, attempts, completed, failed, refused, cost, cost_ceiling, tokens, calls, accepted_fraction]
+            properties:
+              role: { type: string }
+              attempts: { type: integer, minimum: 0 }
+              completed: { type: integer, minimum: 0 }
+              failed: { type: integer, minimum: 0 }
+              refused: { type: integer, minimum: 0 }
+              cost:
+                type: [integer, "null"]
+                minimum: 0
+                description: Settled US cents, or null if a charge is unknown.
+              cost_ceiling:
+                type: [integer, "null"]
+                minimum: 0
+                description: Settled amounts plus the reservation for each unknown charge, in US cents.
+              tokens: { type: [integer, "null"], minimum: 0 }
+              calls: { type: [integer, "null"], minimum: 0 }
+              accepted_fraction:
+                type: [number, "null"]
+                minimum: 0
+                maximum: 1
+                description: Fraction of completed attempts with findings saved verbatim at least once. Null if none had findings.
+        choices:
+          type: object
+          additionalProperties:
+            type: array
+            items: { $ref: "#/components/schemas/CatalystConnection" }
+        cost:
+          type: integer
+          minimum: 0
+          maximum: 1000000000000
+        tokens:
+          type: integer
+          minimum: 0
+          maximum: 1000000000000
+        calls:
+          type: integer
+          minimum: 0
+          maximum: 1000000000000
+        parallel:
+          type: integer
+          minimum: 1
+          maximum: 4
+        mode:
+          type: string
+          enum:
+          - economy
+          - balanced
+          - quality
+        currency:
+          type: string
+          enum:
+          - USD
+        chat_reserve:
+          type: integer
+          minimum: 0
+          maximum: 1000000000000
+        order:
+          type: array
+          items:
+            type: string
+        roles:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/CatalystConnection'
+    CatalystSettingsUpdate:
+      type: object
+      additionalProperties: false
+      properties:
+        cost:
+          type: integer
+          minimum: 0
+          maximum: 1000000000000
+        tokens:
+          type: integer
+          minimum: 0
+          maximum: 1000000000000
+        calls:
+          type: integer
+          minimum: 0
+          maximum: 1000000000000
+        parallel:
+          type: integer
+          minimum: 1
+          maximum: 4
+        mode:
+          type: string
+          enum:
+          - economy
+          - balanced
+          - quality
+        currency:
+          type: string
+          enum:
+          - USD
+        chat_reserve:
+          type: integer
+          minimum: 0
+          maximum: 1000000000000
+        order:
+          type: array
+          items:
+            type: string
+        roles:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/CatalystConnection'
+    CatalystPolicyMode: { type: string, enum: [deny, read, service] }
+    CatalystPriority: { type: string, enum: [auto, low, normal, high] }
+    CatalystPolicyChange:
+      type: object
+      required: [version, crystal, mode, priority]
+      additionalProperties: false
+      properties:
+        version: { type: integer, minimum: 0 }
+        crystal: { type: string, format: uuid }
+        mode: { $ref: "#/components/schemas/CatalystPolicyMode" }
+        priority: { $ref: "#/components/schemas/CatalystPriority" }
+    CatalystPolicy:
+      type: object
+      required: [epoch, version, crystals]
+      properties:
+        epoch: { type: integer, minimum: 0, description: Delegated access epoch }
+        version: { type: integer, minimum: 0, description: Settings version for optimistic updates }
+        crystals:
+          type: array
+          items:
+            type: object
+            required: [crystal, name, mode, priority, server, effective]
+            properties:
+              crystal: { type: string, format: uuid }
+              name: { type: string }
+              mode: { $ref: "#/components/schemas/CatalystPolicyMode" }
+              priority: { $ref: "#/components/schemas/CatalystPriority" }
+              server: { $ref: "#/components/schemas/CatalystPolicyMode" }
+              effective: { $ref: "#/components/schemas/CatalystPolicyMode" }
     CloudAccess:
       type: object
       required: [enabled, state, address, connector_url, action_url, detail, grants, window_until]
@@ -3448,6 +5199,44 @@ components:
         batch: { type: string, format: uuid }
         undone: { type: array, items: { type: object, required: [item, ref, reopened], properties: { item: { type: string }, ref: { type: string }, reopened: { type: array, items: { type: string } } } } }
         skipped: { type: array, items: { type: object, required: [item, code], properties: { item: { type: string }, code: { type: string } } } }
+    CatalystConsent:
+      type: object
+      required: [profile, epoch]
+      properties:
+        profile: { type: boolean }
+        epoch: { type: integer, minimum: 0 }
+    CatalystMemoryNote:
+      type: object
+      required: [ref, revision, label, note]
+      properties:
+        ref: { type: string }
+        revision: { type: integer }
+        label: { type: string }
+        note: { type: string }
+    CatalystMemoryState:
+      allOf:
+        - { $ref: "#/components/schemas/CatalystConsent" }
+        - type: object
+          required: [items, legacy]
+          properties:
+            legacy: { type: array, items: { $ref: "#/components/schemas/CatalystMemoryNote" } }
+            items:
+              type: array
+              items:
+                allOf:
+                  - { $ref: "#/components/schemas/CatalystMemoryNote" }
+                  - type: object
+                    required: [purpose, partition, sources]
+                    properties:
+                      purpose: { type: string, enum: [profile, agreement, observation] }
+                      partition: { type: string }
+                      sources:
+                        type: array
+                        items:
+                          type: object
+                          required: [ref, revision]
+                          properties: { ref: { type: string }, revision: { type: integer } }
+
     CatalystLesson:
       type: object
       required: [id, text, origin, created_at]
@@ -3465,10 +5254,101 @@ components:
         text: { type: string }
         problems: { type: array, items: { type: string, enum: [tool_name, record_id, escape, code, about_tools, title_long] } }
         found_at: { type: string, format: date-time }
+    OriginalCrystalRevision:
+      type: object
+      required: [record, base, revision, n, content_hash, payload, recorded_at, agent, person, credit, digest, definitions]
+      properties:
+        record: { type: string, format: uuid }
+        base: { type: string, format: uuid }
+        revision: { type: string, format: uuid }
+        n: { type: integer, minimum: 1 }
+        content_hash: { type: string }
+        payload: { type: object, additionalProperties: true }
+        recorded_at: { type: string, format: date-time }
+        agent: { type: [string, "null"] }
+        person: { type: [string, "null"] }
+        credit: { type: [object, "null"], additionalProperties: true }
+        digest: { type: [string, "null"] }
+        definitions: { type: [object, "null"], additionalProperties: true }
+    OntologyState:
+      type: object
+      required: [generation, digest, lock]
+      properties:
+        generation: { type: integer, minimum: 1 }
+        digest: { type: string, pattern: "^[0-9a-f]{64}$" }
+        lock: { type: object, additionalProperties: true }
+        materialized: { type: boolean }
+        history:
+          type: array
+          items:
+            type: object
+            required: [generation, digest, version]
+            properties:
+              generation: { type: integer }
+              digest: { type: string }
+              version: { type: string }
+    OntologyPackage:
+      type: object
+      required: [format, digest, generation, lock, artifacts]
+      properties:
+        format: { const: "amemo.schema-exchange/1" }
+        digest: { type: string }
+        generation: { type: integer }
+        lock: { type: object, additionalProperties: true }
+        artifacts: { type: object, additionalProperties: { type: string } }
+    OntologyProposal:
+      type: object
+      additionalProperties: false
+      properties:
+        builtin: { type: string, enum: [core, research, project] }
+        library: { type: boolean, const: true }
+        lock: { type: string, description: "Original crystal.lock text" }
+        artifact: { type: string, description: "Original UTF-8 artifact text" }
+        rollback: { type: string, description: "Digest on this crystal branch" }
+        ancestor: { type: string, description: "Common ancestor digest for a three-way merge" }
+        renames: { type: object, additionalProperties: { type: string }, description: Explicit mapping from removed kinds to new kinds }
+        folder: { type: string, description: "Explicitly selected main-crystal folder to move after approval" }
+      oneOf:
+        - required: [builtin]
+        - required: [library]
+        - required: [lock]
+        - required: [rollback]
+    OntologyPreview:
+      type: object
+      required: [preview, digest, generation, source, diff, conflicts, records, links, move, definitions]
+      properties:
+        preview: { type: [string, "null"], format: uuid }
+        digest: { type: string }
+        generation: { type: integer }
+        source: { type: object, additionalProperties: true }
+        diff:
+          type: object
+          required: [added, removed, changed]
+          properties:
+            added: { type: array, items: { type: string } }
+            removed: { type: array, items: { type: string } }
+            changed: { type: array, items: { type: string } }
+        conflicts: { type: array, items: { type: string } }
+        records: { type: integer }
+        links: { type: integer }
+        move: { type: integer }
+        revisions: { type: array, items: { type: string, format: uuid } }
+        transforms:
+          type: array
+          items:
+            type: object
+            required: [record, revision, from, to]
+            properties:
+              record: { type: string, format: uuid }
+              revision: { type: [string, "null"], format: uuid }
+              from: { type: string }
+              to: { type: string }
+        definitions: { type: object, additionalProperties: true }
     SyncState:
       type: object
       required: [format, base, crystal, last, mark, role]
       properties:
+        ontology: { $ref: "#/components/schemas/OntologyPackage" }
         format: { type: string, const: "amem.sync/1" }
         base: { type: string, format: uuid }
         crystal: { type: string, format: uuid }
@@ -3486,14 +5366,17 @@ components:
     SyncDocument:
       type: object
       required: [type]
-      description: "A document of amem.sync/1; fields by type are listed in docs/superpowers/plans/2026-12-14-amemo-crystal-sync.md, section (a)"
+      description: "Revision documents carry an optional server-issued credit. Client push units cannot assign credit. A document of amem.sync/1; fields by type are listed in docs/superpowers/plans/2026-12-14-amemo-crystal-sync.md, section (a)"
       properties:
         type: { type: string, enum: [person, changeset, object, folder, record, revision, link, review] }
+        credit: { $ref: "#/components/schemas/RevisionCredit" }
+        ontology: { type: [string, "null"] }
       additionalProperties: true
     SyncChanges:
       type: object
       required: [format, base, crystal, after, next, mark, more, documents]
       properties:
+        ontology: { $ref: "#/components/schemas/OntologyPackage" }
         format: { type: string, const: "amem.sync/1" }
         base: { type: string, format: uuid }
         crystal: { type: string, format: uuid }
@@ -3506,6 +5389,7 @@ components:
       type: object
       required: [format, base, crystal, units]
       properties:
+        ontology: { type: object, required: [digest, generation], properties: { digest: { type: string }, generation: { type: integer } } }
         format: { type: string, const: "amem.sync/1" }
         base: { type: string, format: uuid }
         crystal: { type: string, format: uuid }
@@ -3665,6 +5549,7 @@ components:
         target: { type: string, enum: [atom, entity], description: "atom. Устарело (до 0.3.0): entity — переводится в атом (entity_class → kind), в отчёте замечание deprecated_target" }
         payload: { type: object, description: "Тело атома (AtomPayload схемы v1) как есть; @имя записи для ссылок внутри пакета — в его поле ref. Статус тело не задаёт: его ставит автопроверка" }
         record_id: { type: [string, "null"], format: uuid, description: "Новая запись — без record_id или null; правка существующей — её UUID" }
+        restore_revision: { type: integer, minimum: 1, description: "Exact copy of this revision of the same record. Requires a person and base_revision. The service verifies the body and copies the original credit." }
         base_revision: { type: [integer, "null"], minimum: 1, description: "Правка: номер ревизии (revision из GET /records/{ref}), от которой она начата. Текущая ревизия к записи уже другая — пакет отклоняется с revision_stale; при сохранении человеком создаётся следующая ревизия даже для неизменённого текста. Повтор с тем же client_key возвращает результат первой записи. Без base_revision правка ложится поверх любой текущей" }
 
     LinkProposal:
@@ -3837,6 +5722,7 @@ components:
         id: { type: string, format: uuid }
         name: { type: string }
         main: { type: boolean }
+        purpose: { type: string, enum: [inbox, agent_inbox, catalyst], description: Stable personal destination for this owner }
         atoms: { type: integer, description: "Records in the crystal" }
         created_at: { type: string, format: date-time }
         unread: { type: [integer, "null"], description: "News of this crystal the person has not read (GET /crystals/{id}/news, default events). A connected team crystal — from the last exchange, without the network; null — unknown" }
@@ -4136,10 +6022,21 @@ components:
         into: { oneOf: [{ $ref: "#/components/schemas/MergeView" }, { type: "null" }], description: "This record was merged into that one (the bar «Merged into»)" }
         merged: { type: array, items: { $ref: "#/components/schemas/MergeView" }, description: "Records merged into this one" }
 
+    RevisionCredit:
+      type: object
+      required: [writer]
+      additionalProperties: false
+      properties:
+        writer: { type: [string, "null"], description: "Authenticated text writer. Null for unknown authorship." }
+        person: { oneOf: [{ $ref: "#/components/schemas/PersonRef" }, { type: "null" }] }
+        role: { type: [string, "null"] }
+        observed_model: { type: [string, "null"] }
+        effort: { type: [string, "null"] }
+        restored_from: { type: [string, "null"], format: uuid }
     AuthorClass:
       type: string
       enum: [owner, agent, keeper, person, unknown]
-      description: "Original author of the record (creator of revision 1, kept across edits, export and import) relative to the person of the base: owner — that person; agent — a model or agent other than the vault keeper; keeper — the vault keeper (model:keeper, its own notes); person — another human; unknown — origin not recorded (migrated or imported without an author)"
+      description: "Writer of the current text revision relative to the person of the base: owner — that person; agent — a model or agent other than the vault keeper; keeper — the vault keeper (model:keeper, its own notes); person — another human; unknown — origin not recorded (migrated or imported without an author)"
 
     SearchHit:
       type: object
@@ -4154,6 +6051,7 @@ components:
         kind: { type: string }
         entity_class: { type: string }
         about: { type: array, items: { $ref: "#/components/schemas/RefLabel" } }
+        credit: { $ref: "#/components/schemas/RevisionCredit" }
         author: { $ref: "#/components/schemas/AuthorClass" }
         crystal: { $ref: "#/components/schemas/CrystalRef" }
         part_of: { type: string, description: "Search only: this hit is a part of an applied split whose original is also a hit of this result (atm: ref). Set after scope and permissions; a parent outside the result is never named" }
@@ -4192,8 +6090,9 @@ components:
         about: { type: array, items: { $ref: "#/components/schemas/RefLabel" } }
         tags: { type: array, items: { type: string } }
         recorded_at: { type: string, format: date-time }
-        agent: { type: string, description: "Author of the shown revision" }
+        agent: { type: string, description: "Actor who recorded the revision" }
         person: { oneOf: [{ $ref: "#/components/schemas/PersonRef" }, { type: "null" }] }
+        credit: { $ref: "#/components/schemas/RevisionCredit" }
         author: { $ref: "#/components/schemas/AuthorClass" }
         crystal: { $ref: "#/components/schemas/CrystalRef" }
 
@@ -4238,6 +6137,9 @@ components:
       properties:
         object: { type: string }
         object_name: { type: string }
+        prefix: { type: string }
+        suffix: { type: string }
+        identifier: { type: string }
         object_kind: { type: string, enum: [file, web, message] }
         media_type: { type: string }
         object_version: { type: integer }
@@ -4267,6 +6169,8 @@ components:
         ref: { type: string }
         target: { type: string, enum: [atom, entity] }
         revision: { type: integer }
+        revision_id: { type: string, format: uuid }
+        credit: { $ref: "#/components/schemas/RevisionCredit" }
         payload: { type: object, description: "тело amem.atom/1 или сущности как есть" }
         status: { $ref: "#/components/schemas/Status" }
         review_state: { $ref: "#/components/schemas/ReviewState" }
@@ -4413,6 +6317,7 @@ components:
       type: object
       required: [type, id, at]
       properties:
+        credit: { $ref: "#/components/schemas/RevisionCredit", description: "Text credit on revision events. The agent field identifies the operation actor." }
         type: { type: string, enum: [revision, review, status, folder, link_created, link_retired] }
         id: { type: string }
         at: { type: string, format: date-time }
@@ -4542,6 +6447,7 @@ components:
         depth: { type: integer }
         pending: { type: boolean, description: "Есть открытый пункт проверки (queued или claimed)" }
         degree: { type: integer, description: "Число всех текущих связей узла в базе, в том числе к узлам вне фильтра статусов и вне выдачи; может быть больше числа видимых линий" }
+        credit: { $ref: "#/components/schemas/RevisionCredit" }
         author: { $ref: "#/components/schemas/AuthorClass" }
         crystal: { $ref: "#/components/schemas/CrystalRef" }
 
@@ -4565,7 +6471,7 @@ components:
       required: [rules, scope, snapshot, rels, totals, nodes, cyclic_blocks, tight_cores, bridges]
       properties:
         rules: { type: string, const: graph-roles/1 }
-        scope: { type: string, enum: [all, library, mine, agents, keeper, ai] }
+        scope: { type: string, enum: [all, library, memory, mine, agents, keeper, ai] }
         snapshot: { type: string, description: "sha256 of the scope's atoms and pairs: the same data — the same snapshot" }
         rels: { type: array, items: { type: string }, description: "Semantic link types that make pairs" }
         totals:
@@ -4627,7 +6533,7 @@ components:
       required: [rules, scope, snapshot, ref, parts_after_removal, groups, criterion, labels]
       properties:
         rules: { type: string, const: graph-roles/1 }
-        scope: { type: string, enum: [all, library, mine, agents, keeper, ai] }
+        scope: { type: string, enum: [all, library, memory, mine, agents, keeper, ai] }
         snapshot: { type: string }
         ref: { type: string }
         parts_after_removal: { type: integer }
@@ -4776,7 +6682,7 @@ components:
             at: { type: string, format: date-time }
         item: { $ref: "#/components/schemas/ReviewItem" }
         record: { $ref: "#/components/schemas/RecordView" }
-        current: { type: [object, "null"], description: "для edit и imported — текущая ревизия записи (revision, payload, review_state, recorded_at, agent); null — текущей нет" }
+        current: { type: [object, "null"], description: "для edit и imported — текущая ревизия записи (revision, payload, review_state, recorded_at, agent, credit); null — текущей нет" }
         proposed: { type: [object, "null"], description: "для edit и imported — ревизия пункта (те же поля и changes — отличия от текущей, пути RFC 6901)" }
         versions: { type: [object, "null"], description: "для source_changed — objects: объект (UUID), его имя, прежние версии (from) и новая (to)" }
         pair: { oneOf: [{ $ref: "#/components/schemas/DuplicatePair" }, { type: "null" }], description: "for duplicate — the other record of the pair and the proposed merged text" }
@@ -5284,7 +7190,7 @@ components:
       properties:
         enabled: { type: boolean }
         allow_clarity: { type: boolean, default: false }
-        keeper_writes: { type: boolean, default: true, description: "«Катализ может записывать своё»; on by default" }
+        keeper_writes: { type: boolean, default: true, description: "«Каталист может записывать своё»; on by default" }
         auto_merge: { type: boolean, default: false, description: "«Каталист объединяет явные дубликаты»; off by default" }
         independent_review: { type: boolean, description: "«Проверять другой моделью»; off by default" }
         paused: { type: boolean }

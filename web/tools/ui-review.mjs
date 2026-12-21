@@ -28,13 +28,18 @@ const phone = viewportName === "phone";
 const TIMEOUT = 15_000;
 
 const dict = JSON.parse(readFileSync(join(here, "..", "src", "i18n", "ru.json"), "utf8"));
-// the words of the team dialogs load with the dialogs (src/features/team/i18n): merged as the app merges them
+// Include the dictionaries that load when their respective panels open.
 const merge = (a, b) => {
   for (const [k, v] of Object.entries(b))
     a[k] = v && typeof v === "object" && a[k] && typeof a[k] === "object" ? merge(a[k], v) : v;
   return a;
 };
-merge(dict, JSON.parse(readFileSync(join(here, "..", "src", "features", "team", "i18n", "ru.json"), "utf8")));
+for (const feature of ["team", "keeper", "chat", "crystals"]) {
+  merge(
+    dict,
+    JSON.parse(readFileSync(join(here, "..", "src", "features", feature, "i18n", "ru.json"), "utf8")),
+  );
+}
 const t = (key) => {
   const s = key.split(".").reduce((o, k) => o?.[k], dict);
   if (typeof s !== "string") throw new Error(`нет перевода ${key}`);
@@ -179,7 +184,7 @@ const probe = (page) =>
   });
 
 /** Снимок с замерами: NN-<сцена>-<тема>-<размер>.png */
-/** Открыть «Настройки → Катализ» и дождаться провайдеров. */
+/** Открыть «Настройки → Каталист» и дождаться провайдеров. */
 async function openKeeper(page) {
   await open(page, "/ui/");
   await openSettings(page);
@@ -193,7 +198,7 @@ async function openKeeper(page) {
   await page.waitForTimeout(600);
 }
 
-/** Подмена провайдеров, моделей и выбора Катализа (в CI клиентов нет): по контракту AgentProviders,
+/** Подмена провайдеров, моделей и выбора Каталиста (в CI клиентов нет): по контракту AgentProviders,
  * ProviderModels и ChatAgents. failPut — PUT /chat/agents отвечает «агент не вошёл»; linker — выбранная модель. */
 async function keeperMocks(page, { failPut = false, linker = null } = {}) {
   // расход лимита у входа в систему (строка учётной записи): как ответил бы Claude Code
@@ -1959,7 +1964,7 @@ const scenes = {
     await page.waitForTimeout(600);
     await shot(page, "16-scope-search-agents", { select: await box(pick()) });
   },
-  // 17. Катализ по образцу Orca: «Агент и модель» (провайдер, модель с версией, усилие), «Проверка», провайдеры
+  // 17. Каталист по образцу Orca: «Агент и модель» (провайдер, модель с версией, усилие), «Проверка», провайдеры
   // с аккаунтами строками, поля ключа только после «Добавить аккаунт», память и фоновая работа. В CI клиентов нет,
   // поэтому список провайдеров и моделей подменяется (форма — по контракту AgentProviders/ProviderModels)
   async "17-keeper-accounts"(page) {
@@ -2354,10 +2359,10 @@ const scenes = {
       visible: await write.isVisible(),
     });
   },
-  // 38. строка автора со значком провайдера: в образце у модели-автора нет провайдера (model:extractor), поэтому
-  // ответ службы о записи подменяется одним полем — автор model:claude-code; остальное — настоящая запись
+  // 38. Подпись текущей версии в свойствах и внизу записи, включая фактическую модель и усилие.
   async "38-author-mark"(page) {
     const ref = await find("Проверить крепление мачты");
+    const credit = { writer: "model:keeper", role: "catalyst", observed_model: "Astra 6.3", effort: "xhigh" };
     await page.route(
       (url) =>
         url.pathname.endsWith(`/api/v1/records/${encodeURIComponent(ref)}`) &&
@@ -2365,15 +2370,21 @@ const scenes = {
       async (route) => {
         const response = await route.fetch();
         const body = await response.json();
-        await route.fulfill({ response, json: { ...body, agent: "model:claude-code" } });
+        await route.fulfill({ response, json: { ...body, agent: "model:claude-code", credit } });
       },
     );
     await open(page, `/ui/atom/${encodeURIComponent(ref)}`, 2500);
-    const mark = page.locator(".props .provmark--inline").first();
+    const signature = "Каталист · Astra 6.3 · xhigh";
+    const mark = page.locator(".props").getByText(signature, { exact: true });
+    const foot = page.locator(".foot").getByText(signature);
     await mark.waitFor();
+    await foot.waitFor();
+    if (await page.locator(".props .provmark--inline, .foot .provmark--inline").count()) {
+      throw new Error("Подпись версии раскрывает провайдера");
+    }
     await shot(page, "38-author-mark", {
       mark: await box(mark),
-      foot: await box(page.locator(".foot .provmark--inline").first()),
+      foot: await box(foot),
     });
   },
   // 41. очередь проверки владельца в сотни пунктов (tools/seed_review_queue.py): группы по причине, совет Каталиста,
@@ -2616,7 +2627,7 @@ const scenes = {
     await page.waitForTimeout(400);
     await shot(page, "47-team-member-devices");
   },
-  // 48. страница самого сервера команды: вход по токену, Катализа и диктовки нет, в настройках — «Команда»
+  // 48. страница самого сервера команды: вход по токену, Каталиста и диктовки нет, в настройках — «Команда»
   async "48-team-server"(page) {
     await fakeTeam(page, { states: [] });
     await page.route(

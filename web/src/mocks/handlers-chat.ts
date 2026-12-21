@@ -1,5 +1,8 @@
 import { HttpResponse, http } from "msw";
 import type { components } from "../api/schema";
+import { type LangString, pickText, slotOf } from "../ui/lang";
+import { db, MAIN_CRYSTAL } from "./db";
+import graph from "./fixtures/graph-base.json";
 
 type Agents = components["schemas"]["ChatAgents"];
 type Slot = components["schemas"]["ChatSlot"];
@@ -110,6 +113,7 @@ export function chatHandlers() {
   // чаты: по одному списку обменов на чат; заголовок — первый вопрос (как у службы)
   type Thread = components["schemas"]["ChatThread"];
   const threads: { meta: Thread; turns: Turn[] }[] = [];
+  const dialogues = new Map<string, components["schemas"]["DialogueHistory"]["items"]>();
   const path = "/api/v1/chat/conversations/:slot";
   const list = () => ({
     threads: [...threads]
@@ -121,7 +125,165 @@ export function chatHandlers() {
       { type: "about:blank", title: code, status, code, detail: code },
       { status, headers: { "Content-Type": "application/problem+json" } },
     );
+  let browserPolicy: components["schemas"]["BrowserPolicy"] = {
+    enabled: true,
+    allowed: [],
+    denied: [],
+    generation: 0,
+  };
+  let resourceSettings: components["schemas"]["CatalystSettings"] = {
+    usage: [],
+    parallel: 2,
+    cost: 0,
+    tokens: 0,
+    calls: 0,
+    chat_reserve: 0,
+    mode: "balanced",
+    currency: "USD",
+    order: ["claude-code", "codex", "opencode", "claude-api", "codex-api"],
+    roles: {},
+    choices: {},
+  };
+  const crystalPolicy: components["schemas"]["CatalystPolicy"] = {
+    epoch: 0,
+    version: 0,
+    crystals: [
+      {
+        crystal: "0193b000-0000-7000-8000-000000000001",
+        name: "Метеоплощадка",
+        mode: "service",
+        effective: "service",
+        server: "service",
+        priority: "auto",
+      },
+    ],
+  };
   return [
+    http.get("/api/v1/catalyst/dialogue/badge", () => HttpResponse.json({ count: 0 })),
+    http.post("/api/v1/catalyst/dialogue/threads/:thread", ({ params }) =>
+      HttpResponse.json({ items: dialogues.get(String(params.thread)) ?? [] }),
+    ),
+    http.get("/api/v1/catalyst/dialogue/mentions", ({ request }) => {
+      const query = new URL(request.url).searchParams;
+      const offset = Number(query.get("offset") ?? 0),
+        term = (query.get("q") ?? "").toLowerCase();
+      const items = Object.entries(db.views)
+        .map(([ref, view]) => ({ id: ref.slice(4), label: pickText(view.payload.label, "ru") }))
+        .filter((row) => row.label.toLowerCase().includes(term))
+        .sort((a, b) => a.label.localeCompare(b.label));
+      return HttpResponse.json({
+        items: items.slice(offset, offset + 25),
+        next: offset + 25 < items.length ? offset + 25 : null,
+      });
+    }),
+    http.post("/api/v1/catalyst/dialogue/context", async ({ request }) => {
+      const { atoms, language } = (await request.json()) as { atoms: string[]; language: string };
+      const refs = atoms.map((a) => "atm:" + a);
+      const sources = refs.flatMap((ref, i) => {
+        const view = db.views[ref],
+          node = graph.nodes.find((n) => n.ref === ref);
+        if (!view && !node) return [];
+        const p = view?.payload as { body?: LangString; label?: LangString } | undefined;
+        const field = p?.body ? "body" : "label";
+        const text = p?.[field] ?? { ru: node?.label ?? ref };
+        const lang = slotOf(text, language) ?? "en";
+        const quote = Array.from(pickText(text, lang)).slice(0, 320).join("");
+        return [
+          {
+            atom: atoms[i],
+            revision: atoms[i],
+            crystal: MAIN_CRYSTAL,
+            number: view?.revision ?? 1,
+            field,
+            language: lang,
+            start: 0,
+            end: Array.from(quote).length,
+            quote,
+          },
+        ];
+      });
+      const edges = graph.edges
+        .filter((e) => refs.includes(e.src) && refs.includes(e.dst))
+        .map(({ src, dst, rel }) => ({ src, dst, rel }));
+      const nodes = sources.map(({ atom, revision, number }) => ({
+        atom,
+        revision,
+        number,
+        degree: new Set(
+          edges
+            .flatMap((e) => (e.src === "atm:" + atom ? [e.dst] : e.dst === "atm:" + atom ? [e.src] : []))
+            .filter((id) => id !== "atm:" + atom),
+        ).size,
+      }));
+      return HttpResponse.json({ sources, edges, nodes });
+    }),
+    http.post("/api/v1/catalyst/dialogue", async ({ request }) => {
+      const b = (await request.json()) as components["schemas"]["DialogueStart"];
+      if (b.intent !== "open") return problem(409, "api_account_required");
+      const id = crypto.randomUUID(),
+        thread = b.thread ?? crypto.randomUUID(),
+        now = new Date().toISOString();
+      if (!b.thread)
+        threads.push({
+          meta: { id: thread, title: "Catalyst", created_at: now, updated_at: now },
+          turns: [],
+        });
+      dialogues.set(thread, [
+        ...(dialogues.get(thread) ?? []),
+        {
+          message: b.context.message,
+          job: {
+            id,
+            state: "completed",
+            version: 3,
+            proposal: null,
+            steps: [
+              {
+                step: "open",
+                role: "catalyst",
+                attempt_id: crypto.randomUUID(),
+                attempt: 1,
+                state: "completed",
+                result: { sources: b.context.sources },
+                reason: null,
+                connection: { id: "local", client: "local", model: null, effort: null },
+                observed_model: null,
+                usage: { calls: 0, cost: 0, tokens: 0 },
+              },
+            ],
+          },
+        },
+      ]);
+      return HttpResponse.json({ thread, id, version: 1, state: "queued" });
+    }),
+    http.get("/api/v1/catalyst/policy", () => HttpResponse.json(crystalPolicy)),
+    http.put("/api/v1/catalyst/policy", async ({ request }) => {
+      const change = (await request.json()) as components["schemas"]["CatalystPolicyChange"];
+      if (change.version !== crystalPolicy.version) return problem(409, "policy_changed");
+      const row = crystalPolicy.crystals.find((c) => c.crystal === change.crystal);
+      if (!row) return problem(404, "not_found");
+      if (row.mode !== change.mode || row.priority !== change.priority) {
+        if (row.mode !== change.mode) crystalPolicy.epoch++;
+        Object.assign(row, { mode: change.mode, effective: change.mode, priority: change.priority });
+        crystalPolicy.version++;
+      }
+      return HttpResponse.json(crystalPolicy);
+    }),
+    http.get("*/api/v1/documents", () => HttpResponse.json({ items: [], next: null })),
+    http.get("*/api/v1/catalyst/reports", () => HttpResponse.json({ reports: [] })),
+    http.get("*/api/v1/catalyst/research/browser", () => HttpResponse.json(browserPolicy)),
+    http.put("*/api/v1/catalyst/research/browser", async ({ request }) => {
+      const next = (await request.json()) as components["schemas"]["BrowserPolicy"];
+      browserPolicy = { ...next, generation: browserPolicy.generation + 1 };
+      return HttpResponse.json(browserPolicy);
+    }),
+    http.get("*/api/v1/catalyst/jobs", () => HttpResponse.json({ jobs: [] })),
+    http.get("*/api/v1/catalyst/settings", () => HttpResponse.json(resourceSettings)),
+    http.put("*/api/v1/catalyst/settings", async ({ request }) => {
+      const patch = (await request.json()) as components["schemas"]["CatalystSettingsUpdate"];
+      resourceSettings = { ...resourceSettings, ...patch };
+      return HttpResponse.json(resourceSettings);
+    }),
     http.get("/api/v1/chat/agents", () => HttpResponse.json(state)),
     http.get("/api/v1/chat/providers", () => HttpResponse.json({ providers })),
     http.get("/api/v1/chat/usage", () => {

@@ -254,7 +254,7 @@ function FieldRow({
 export function KindDrawer({ page = false }: { page?: boolean } = {}) {
   const { t, i18n } = useTranslation();
   const qc = useQueryClient();
-  const list = useQuery(q.templates("atom"));
+  const list = useQuery(q.templates("atom", undefined, "library"));
   const mine = (list.data ?? []).filter((x) => x.editable);
   const [code, setCode] = useState<string | null>(null);
   const [codeTouched, setCodeTouched] = useState(false);
