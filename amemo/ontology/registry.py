@@ -44,6 +44,17 @@ def store(conn, pin, raw, *, origins=None):
     if fresh:
         shared = [_data(c) for c in [*core.concepts, *packs.service_concepts()]]
         definitions = [(c, c["code"], "schema" if c["scheme"] in packs.SERVICE.values() else "core") for c in shared]
+        if origins is None and doc["concepts"]:
+            # A preview can outlive a change to the installed library. Attribute a
+            # definition to a local pack only when the entire definition matches.
+            origins = {
+                (scheme, code): origin
+                for scheme, code, origin in conn.execute(
+                    "SELECT c.scheme,c.code,c.origin FROM jsonb_array_elements(%s::jsonb) d(body) "
+                    "JOIN concept c ON c.scheme=d.body->>'scheme' AND c.code=d.body->>'code' AND c.data=d.body",
+                    (Jsonb(doc["concepts"]),),
+                )
+            }
         for c in doc["concepts"]:
             origin = (origins or {}).get((c["scheme"], c["code"]))
             internal = "@snapshot/" + digest(encode(c))
