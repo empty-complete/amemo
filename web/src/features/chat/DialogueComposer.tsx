@@ -303,9 +303,11 @@ export function DialogueComposer({
       {teamCommand !== null && (
         <Suspense fallback={null}>
           <TeamBuilder key={key + teamCommand} scope={[owner]} initial={teamCommand} />
-          <button type="button" onClick={() => setTeamCommand(null)}>
-            {t("teamBuilder.close")}
-          </button>
+          <div className="cat-ui">
+            <button type="button" onClick={() => setTeamCommand(null)}>
+              {t("teamBuilder.close")}
+            </button>
+          </div>
         </Suspense>
       )}
       {revision && (

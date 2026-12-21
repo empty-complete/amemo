@@ -1,7 +1,8 @@
 {
   "teamBuilder": {
     "title": "Catalyst team and Git settings",
-    "close": "Close team settings"
+    "close": "Close team settings",
+    "open": "Set up"
   },
   "ontology": {
     "fullCopy": "Download full crystal copy",
