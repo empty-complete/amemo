@@ -6522,20 +6522,20 @@ export interface components {
                 /** Format: uuid */
                 id: string;
                 /** @enum {string} */
-                role: "linker" | "reviewer";
+                role: "linker" | "reviewer" | "verifier";
                 /** Format: date-time */
                 started_at: string;
             } | null;
             /**
-             * @description reading — the linker pages through changed records; reviewing — the reviewer judges proposals
+             * @description reading — the linker pages through changed records; reviewing — the reviewer judges proposals; verifying — the verifier checks queued records against their sources
              * @enum {string|null}
              */
-            phase: "reading" | "reviewing" | null;
-            /** @description Records in the linker's window; null while reviewing */
+            phase: "reading" | "reviewing" | "verifying" | null;
+            /** @description Records in the linker's window or in the verifier's batch; null while reviewing or before the verifier takes its batch */
             total: number | null;
-            /** @description Records the linker has read so far */
+            /** @description Records the linker has read or the verifier has answered so far */
             seen: number;
-            /** @description The latest records the linker read, oldest first */
+            /** @description The latest records the linker read or the verifier answered, oldest first */
             recent: {
                 ref: string;
                 label: string;

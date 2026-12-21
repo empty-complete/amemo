@@ -96,7 +96,7 @@ function usePass(): string | null {
   if (running) {
     const role = m?.runs.find((r) => r.state === "running")?.role;
     const what = t(role ? `statusbar.pass_${role}` : "statusbar.pass_running");
-    return progress?.running && progress.phase === "reading" && progress.total
+    return progress?.running && progress.phase !== "reviewing" && progress.total
       ? `${what} · ${t("crystal.pass.count", { seen: progress.seen, total: progress.total })}`
       : what;
   }

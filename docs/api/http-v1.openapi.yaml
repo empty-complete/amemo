@@ -7134,15 +7134,15 @@ components:
           required: [id, role, started_at]
           properties:
             id: { type: string, format: uuid }
-            role: { type: string, enum: [linker, reviewer] }
+            role: { type: string, enum: [linker, reviewer, verifier] }
             started_at: { type: string, format: date-time }
-        phase: { type: [string, "null"], enum: [reading, reviewing, null], description: "reading — the linker pages through changed records; reviewing — the reviewer judges proposals" }
-        total: { type: [integer, "null"], description: "Records in the linker's window; null while reviewing" }
-        seen: { type: integer, description: "Records the linker has read so far" }
+        phase: { type: [string, "null"], enum: [reading, reviewing, verifying, null], description: "reading — the linker pages through changed records; reviewing — the reviewer judges proposals; verifying — the verifier checks queued records against their sources" }
+        total: { type: [integer, "null"], description: "Records in the linker's window or in the verifier's batch; null while reviewing or before the verifier takes its batch" }
+        seen: { type: integer, description: "Records the linker has read or the verifier has answered so far" }
         recent:
           type: array
           maxItems: 12
-          description: "The latest records the linker read, oldest first"
+          description: "The latest records the linker read or the verifier answered, oldest first"
           items:
             type: object
             required: [ref, label]

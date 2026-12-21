@@ -52,6 +52,8 @@
       "starting": "Начинает обход…",
       "reading": "Ищет связи · {{seen}} из {{total}}",
       "reviewing": "Проверяет предложения · проверено {{count}}",
+      "verifying": "Сверяет записи с источниками",
+      "verifying_count": "Сверяет записи с источниками · {{seen}} из {{total}}",
       "links_one": "{{count}} связь",
       "links_few": "{{count}} связи",
       "links_many": "{{count}} связей",
@@ -2029,7 +2031,8 @@
     "pass_requested": "Обход запрошен",
     "pass_running": "Идёт обход",
     "pass_linker": "Ищет связи",
-    "pass_reviewer": "Проверяет связи"
+    "pass_reviewer": "Проверяет связи",
+    "pass_verifier": "Сверяет записи с источниками"
   },
   "merge": {
     "menu": "Объединить с…",

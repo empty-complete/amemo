@@ -8,7 +8,7 @@ import pytest
 from amemo import api, authorship, check, db, link_review, records, review
 from amemo.check import Proposal
 from amemo.ids import uuid7
-from amemo.maintenance import runs, verify
+from amemo.maintenance import progress, runs, verify
 from catalyst_support import distinct
 from check_support import CHECK_PACK, PDF, atom, source_pdf
 
@@ -132,6 +132,22 @@ def test_an_unfinished_run_changes_nothing(kb, store, docs):
                   reason="Источник даёт то же давление.", place=PLACE)
     assert finish(kb, p, state="failed")["void"] == 1
     assert status(kb, s) == "draft" and item_state(kb, semantic(s)) == "queued"
+
+
+def test_the_pass_progress_shows_what_the_verifier_checks_and_how_far(kb, store, docs):
+    first, second = send(kb, store, docs, 1), send(kb, store, docs, 2)
+    p = verifier(kb, 2, 0)
+    out = progress.progress(kb)
+    assert out["run"]["role"] == "verifier" and out["phase"] == "verifying"
+    assert out["total"] is None and out["seen"] == 0 and out["recent"] == []    # the batch is not taken yet
+    verify.queue(kb, principal=p)
+    verify.record(kb, principal=p, item=semantic(first), outcome="confirmed", confidence=0.95,
+                  reason="Источник даёт то же давление.", place=PLACE)
+    out = progress.progress(kb)
+    assert (out["total"], out["seen"]) == (2, 1)
+    label = kb.execute("SELECT payload->'label'->>'ru' FROM atom_current WHERE atom_id = %s",
+                       (first.records[0]["record_id"],)).fetchone()[0]
+    assert out["recent"] == [{"ref": f"atm:{first.records[0]['record_id']}", "label": label}]
 
 
 def test_a_recommendation_changes_nothing(kb, store, docs):

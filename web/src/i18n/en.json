@@ -52,6 +52,8 @@
       "starting": "Starting the pass…",
       "reading": "Looking for links · {{seen}} of {{total}}",
       "reviewing": "Reviewing proposals · {{count}} checked",
+      "verifying": "Checking records against sources",
+      "verifying_count": "Checking records against sources · {{seen}} of {{total}}",
       "links_one": "{{count}} link",
       "links_other": "{{count}} links",
       "links_few": "{{count}} links",
@@ -2029,7 +2031,8 @@
     "pass_requested": "Pass requested",
     "pass_running": "Pass in progress",
     "pass_linker": "Finding links",
-    "pass_reviewer": "Checking links"
+    "pass_reviewer": "Checking links",
+    "pass_verifier": "Checking records against sources"
   },
   "merge": {
     "menu": "Merge with…",
