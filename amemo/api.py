@@ -1895,12 +1895,19 @@ def personal_copy(conn: psycopg.Connection, store: ObjectStore, docs: Path | Non
     if target is None or sync.by_crystal(conn, target) is not None:
         raise Conflict("a personal copy goes into a personal crystal, not a cloud one", code="cloud_target")
     crystals.require_active(conn, target)
+    if conn.execute("SELECT 1 FROM catalyst_destination WHERE crystal = %s AND purpose = 'catalyst'",
+                    (target,)).fetchone():
+        # в кристалл памяти Каталиста записи пишет только его действие памяти, как и при POST /submit (M3)
+        raise Conflict("a personal copy does not go into the Catalyst memory crystal: choose another crystal",
+                       code="cloud_target")
     source = f"atm:{origin}"
     payload, fallback = _copy_body(conn, home[1], target)
-    found = conn.execute("SELECT a.id, a.status FROM atom a JOIN atom_current c ON c.atom_id = a.id WHERE a.crystal = %s "
-                         "AND a.status IN ('draft','needs_review','auto_verified','verified') "
-                         "AND c.payload->'derived_from' ? %s AND c.payload->'label' = %s ORDER BY a.id LIMIT 1",
-                         (target, source, Jsonb(payload.get("label")))).fetchone()
+    # копию узнают по пакету, которым её записали («personal copy of atm:…»), а не по названию: переименованная копия
+    # остаётся той же, своя заметка с тем же названием копией не считается (M2)
+    found = conn.execute("SELECT a.id, a.status FROM atom a JOIN atom_revision r ON r.atom_id = a.id AND r.n = 1 "
+                         "JOIN changeset cs ON cs.id = r.changeset_id WHERE a.crystal = %s AND a.status = ANY(%s) "
+                         "AND cs.reason = %s ORDER BY a.id LIMIT 1",
+                         (target, list(duplicates.LIVE), f"personal copy of {source}")).fetchone()
     if found:
         return {"ref": f"atm:{found[0]}", "origin": source, "crystal": str(target), "created": False,
                 "kind": payload["kind"], "kind_changed": fallback is not None, "status": found[1]}

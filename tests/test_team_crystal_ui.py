@@ -239,6 +239,33 @@ def test_a_verified_record_gives_a_verified_copy(local, two):
     assert local.post(f"{V1}/records/{origin}/personal-copy", json={}, headers=PERSON).json()["status"] == "verified"
 
 
+def test_a_repeat_finds_the_copy_by_its_batch_not_by_its_label(local, two):
+    """M2: переименованная копия остаётся копией (повтор её и отдаёт); своя заметка с тем же названием и «выведено из»
+    копией не считается."""
+    from amemo import crystals, records
+
+    a = two["a"]
+    origin = a.write(doc("Регламент мачты"))["records"][0]["ref"]
+    own = a.write({**doc("Регламент мачты"), "derived_from": [origin]}, crystal=crystals.main_id(a.conn))
+    made = local.post(f"{V1}/records/{origin}/personal-copy", json={}, headers=PERSON).json()
+    assert made["created"] is True and made["ref"] != own["records"][0]["ref"]
+    records.commit(a.conn, [records.Item("atom", {**doc("Мой регламент мачты"), "derived_from": [origin]},
+                                         made["ref"][4:])], agent="person:alex")
+    again = local.post(f"{V1}/records/{origin}/personal-copy", json={}, headers=PERSON).json()
+    assert again["ref"] == made["ref"] and again["created"] is False
+
+
+def test_the_catalyst_memory_crystal_is_not_a_copy_target(local, two):
+    """M3: в кристалл памяти Каталиста копия не пишется — как и POST /submit туда."""
+    from amemo.catalyst import destinations
+
+    a = two["a"]
+    memory = destinations.ensure(a.conn, "person:alex")["catalyst"]
+    origin = a.write(doc("Регламент"))["records"][0]["ref"]
+    refused = local.post(f"{V1}/records/{origin}/personal-copy", json={"crystal": str(memory)}, headers=PERSON)
+    assert refused.status_code == 409 and refused.json()["code"] == "cloud_target"
+
+
 def test_a_kind_the_personal_crystal_lacks_is_refused_in_one_sentence(two):
     """M4: вида нет в онтологии личного кристалла — отказ copy_kind_missing одной фразой."""
     from amemo import api, crystals
