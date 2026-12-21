@@ -3669,6 +3669,21 @@ async function crystalStates(page) {
   };
   const take = async (state) => {
     await hero(state).waitFor({ timeout: 20_000 });
+    // the panel title never touches the first tool (phone: «Каталист» against the pencil)
+    const gap = await page.evaluate(() => {
+      const title = document.querySelector("#agent-chat-panel .chat-header h2");
+      const tool = document.querySelector("#agent-chat-panel .chat-header__tools > *");
+      if (!title || !tool) return null;
+      const range = document.createRange();
+      range.selectNodeContents(title);
+      const text = range.getBoundingClientRect();
+      const box = tool.getBoundingClientRect();
+      // the tool on the same line as the title
+      if (box.top >= text.bottom || box.bottom <= text.top) return Number.POSITIVE_INFINITY;
+      return box.left - text.right;
+    });
+    if (gap != null && gap < 4)
+      throw new Error(`заголовок панели касается кнопки: зазор ${gap.toFixed(1)} px`);
     await shot(page, `70-crystal-${state}`, {
       state,
       head: await page

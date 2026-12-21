@@ -17,7 +17,8 @@
   border-bottom: 1px solid var(--separator);
 }
 .chat-header__name {
-  flex: 1;
+  /* the title keeps its whole word; on a narrow panel the tools wrap instead of running into it */
+  flex: 1 0 auto;
   min-width: 0;
 }
 .chat-header h2 {
@@ -48,7 +49,11 @@
 }
 .chat-header__tools {
   display: flex;
-  flex: none;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  min-width: 0;
   gap: var(--s-3xs);
 }
 .chat-header__tools .iconbtn[aria-pressed="true"] {
