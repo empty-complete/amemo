@@ -12,8 +12,8 @@ def test_reveal_resolves_the_documents_file_then_the_store_copy(serve, pg, store
     (docs / "Отчёты").mkdir(parents=True)
     original = docs / "Отчёты" / "report.txt"
     original.write_text("A report.", encoding="utf-8")
+    client = serve({"AMEMO_DOCS": str(docs), "AMEMO_STATE": str(state)})    # the service makes the schema
     v = objects.ingest(pg, store, docs, "Отчёты/report.txt", agent="person:ann")
-    client = serve({"AMEMO_DOCS": str(docs), "AMEMO_STATE": str(state)})
     path = f"{BASE}/{v.object_id}/reveal"
     assert client.post(path, json={"version": 1}).status_code == 403          # no person session yet
     client.get("/api/v1/session", headers={"Sec-Fetch-Site": "same-origin"}).raise_for_status()
