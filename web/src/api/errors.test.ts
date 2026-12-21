@@ -73,6 +73,12 @@ test("заголовок — по коду на языке интерфейса;
   expect(problemText(russian)).toBe("нет записи с ключом wind_old");
   const bare = await problem({ status: 409, code: "folder_exists" }, 409);
   expect(problemText(bare)).toBe("Папка уже есть");
+  // код без своего текста: общий заголовок по статусу не заменяет подробность
+  const untexted = await problem(
+    { status: 409, code: "brand_new_refusal", detail: "brand new refusal" },
+    409,
+  );
+  expect(problemText(untexted)).toContain("brand new refusal");
   const unknown = await problem({ title: "Teapot", status: 418, code: "brand_new" }, 418);
   expect(unknown.title).toBe("Teapot");
   // без code — ответ не от службы amemo: его заголовок точнее общего по статусу

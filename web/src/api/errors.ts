@@ -70,8 +70,10 @@ export function offlineError(cause: unknown): ApiError {
  * в русском интерфейсе впереди идёт заголовок по коду на русском, за ним подробность службы как есть. Подробность
  * уже по-русски (служба прежней версии) или интерфейс английский — она одна. */
 export function problemText(err: ApiError): string {
-  // подробность Каталиста — тот же код словами («api account required»): заголовка по коду достаточно
-  if (!err.detail || (err.code && err.detail === err.code.replaceAll("_", " "))) return err.title;
+  // подробность Каталиста — тот же код словами («api account required»): заголовка по коду достаточно, но только
+  // когда у кода есть свой текст; иначе заголовок общий по статусу («Уже решено») и без подробности вводит в заблуждение
+  const words = err.code && err.detail === err.code.replaceAll("_", " ");
+  if (!err.detail || (words && i18n.exists(`error.code.${err.code}`))) return err.title;
   if (i18n.language !== "ru" || russian(err.detail)) return err.detail;
   return `${err.title}: ${err.detail}`;
 }
