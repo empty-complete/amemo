@@ -403,6 +403,26 @@ paths:
           content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/LinkView" } } } }
         default: { $ref: "#/components/responses/Problem" }
 
+  /records/{ref}/replacements:
+    get:
+      tags: [read]
+      operationId: getRecordReplacements
+      summary: "The chain of replacements of a record in one answer: by live supersedes links, what it replaced (before, earliest first) and what replaced it (after), at most 6 steps each way"
+      parameters: [{ $ref: "#/components/parameters/Ref" }]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ref, before, after]
+                properties:
+                  ref: { type: string }
+                  before: { type: array, items: { $ref: "#/components/schemas/ReplacementStep" } }
+                  after: { type: array, items: { $ref: "#/components/schemas/ReplacementStep" } }
+        default: { $ref: "#/components/responses/Problem" }
+
   /link-proposals:
     get:
       tags: [read]
@@ -725,6 +745,8 @@ paths:
       tags: [read]
       operationId: getCrystalKinds
       summary: "The kinds a crystal accepts (allowed) and the kinds a model never writes into a team crystal (personal). Without a stored list a team crystal accepts decision, deviation, question and note, and person is personal; a personal crystal accepts every kind (restricted false). On a team server — an administrator; members get the list with synchronisation (GET /sync/state)"
+      parameters:
+        - { name: counts, in: query, required: false, schema: { type: boolean, default: false }, description: "Add counts: records of the crystal by kind (it counts the whole crystal)" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CrystalKinds" } } } }
         "403": { $ref: "#/components/responses/Problem" }
@@ -744,10 +766,12 @@ paths:
               properties:
                 allowed: { type: array, items: { type: string }, minItems: 1, maxItems: 200 }
                 personal: { type: array, items: { type: string }, maxItems: 200 }
+                changed_at: { type: [string, "null"], format: date-time, description: "The changed_at of the list this change starts from (GET answer; null — the default list). Another version now — 409 kinds_changed, so two administrators do not overwrite each other. Without it the list is written as is" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CrystalKinds" } } } }
         "400": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
   /crystals/{id}/news:
@@ -760,11 +784,12 @@ paths:
       parameters:
         - { name: all, in: query, required: false, schema: { type: boolean, default: false } }
         - { name: topic, in: query, required: false, schema: { type: string, maxLength: 400 }, description: "Only events whose record matches the text (full-text search)" }
-        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 500, default: 20 } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CrystalNews" } } } }
         "400": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
   /crystals/{id}/read:
@@ -3932,6 +3957,7 @@ components:
         changed_at: { type: [string, "null"], format: date-time }
         upgraded_at: { type: [string, "null"], format: date-time, description: "The list was set when this version was installed on a crystal that already had records: every kind used in it plus the default four. A queued record of a kind outside the list is rejected and stays with its author" }
         defaults: { type: object, required: [allowed, personal], properties: { allowed: { type: array, items: { type: string } }, personal: { type: array, items: { type: string } } } }
+        counts: { type: object, additionalProperties: { type: integer }, description: "Records of the crystal by kind (every status but rejected); only with ?counts=true" }
 
     ProjectList:
       type: object
@@ -3958,9 +3984,21 @@ components:
         all: { type: boolean }
         topic: { type: [string, "null"] }
         unread: { type: integer, description: "Events after the mark (all of them, not only those listed)" }
+        unread_all: { type: integer, description: "Events after the mark of every kind, whatever all says: POST /crystals/{id}/read marks all of them. A screen marks read only when it has shown that many" }
         events: { type: array, items: { $ref: "#/components/schemas/NewsEvent" } }
         cursor: { type: string, description: "Pass it to POST /crystals/{id}/read to mark exactly this answer as read" }
         mark: { type: [string, "null"] }
+        offline: { type: boolean, description: "A connected team crystal without a connection: the events of the last exchange (at most five, the default events), not the server's answer" }
+        fetched_at: { type: [string, "null"], format: date-time, description: "With offline — when the events were received" }
+
+    ReplacementStep:
+      allOf:
+        - $ref: "#/components/schemas/RefLabel"
+        - type: object
+          required: [agent, at]
+          properties:
+            agent: { type: string, description: "Who wrote the supersedes link" }
+            at: { type: string, format: date-time }
 
     NewsEvent:
       type: object
@@ -3972,6 +4010,13 @@ components:
         label: { type: [string, "null"] }
         by: { type: object, required: [uid, name, agent], properties: { uid: { type: [string, "null"], format: uuid }, name: { type: [string, "null"] }, agent: { type: [string, "null"] } } }
         at: { type: string, format: date-time }
+        related:
+          description: "The second line of the event: for a new deviation — the record it replaces; for a superseded record — the deviation that replaced it; for a closed question — the decision. null — none"
+          oneOf:
+            - type: "null"
+            - type: object
+              required: [ref, label]
+              properties: { ref: { type: string }, label: { type: [string, "null"] } }
 
     CrystalList:
       type: object
