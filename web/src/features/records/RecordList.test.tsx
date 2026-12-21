@@ -138,6 +138,33 @@ test("Enter before the list answers still finds the stored spelling: «Зима�
   expect(screen.getByText(last.label)).toBeInTheDocument();
 });
 
+test("the arrows keep the highlighted tag in view: ArrowUp wraps to the last one and scrolls to it", async () => {
+  const user = userEvent.setup();
+  const scrolled: Element[] = [];
+  // jsdom has no scrollIntoView
+  Element.prototype.scrollIntoView ??= () => {};
+  const spy = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (this: Element) {
+    scrolled.push(this);
+  });
+  try {
+    // eight newest tags and four more frequent ones: twelve in the list for an empty field
+    db.records.forEach((r, i) => {
+      r.tags =
+        i < 12 ? [`tag${String(i).padStart(2, "0")}`] : i < 20 ? ["tag08", "tag09", "tag10", "tag11"] : [];
+    });
+    await renderWithApp(<FilterHarness />);
+    await screen.findByText(new RegExp(`^${db.records.length} запис`));
+    await user.click(screen.getByRole("combobox", { name: "Теги" }));
+    const list = await screen.findByRole("listbox");
+    await within(list).findByRole("option", { name: /#tag11/ });
+    expect(within(list).getAllByRole("option")).toHaveLength(12);
+    await user.keyboard("{ArrowUp}");
+    expect(scrolled.at(-1)).toBe(within(list).getAllByRole("option").at(-1));
+  } finally {
+    spy.mockRestore();
+  }
+});
+
 function FilterHarness() {
   const [f, setF] = useState<RecordFilter>({});
   return <RecordList folder={null} title="Все записи" filter={f} onFilter={setF} />;

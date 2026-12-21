@@ -62,6 +62,11 @@ export function useSuggest(options: Option[], onPick: (o: Option) => void, opts?
     return false;
   };
   const optId = (i: number) => `${id}-o${i}`;
+  // the list scrolls (up to 16 tags): the highlighted option stays in view as the arrows move it
+  // biome-ignore lint/correctness/useExhaustiveDependencies: optId is derived from id
+  useEffect(() => {
+    if (open) document.getElementById(optId(at))?.scrollIntoView?.({ block: "nearest" });
+  }, [open, at, id]);
   return {
     open,
     /** Новый ввод снова открывает закрытый по Esc список. */
@@ -77,7 +82,13 @@ export function useSuggest(options: Option[], onPick: (o: Option) => void, opts?
       "aria-activedescendant": open ? optId(at) : undefined,
     },
     list: open ? (
-      <div id={id} role="listbox" className="palette palette__list suggest">
+      <div
+        id={id}
+        role="listbox"
+        className="palette palette__list suggest"
+        // the field keeps focus while the list is scrolled with the mouse
+        onMouseDown={(e) => e.preventDefault()}
+      >
         {options.map((o, i) => (
           <div
             key={o.id}
