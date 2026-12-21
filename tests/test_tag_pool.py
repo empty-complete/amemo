@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from amemo import api, db, drafts
+from amemo import api, crystals, db, drafts
 
 OWNER = "person:ann"
 VAULT = "base-a"
@@ -61,3 +61,18 @@ def test_hashtags_read_what_the_editor_reads(sample):
     """The service and the editor (tokens.ts hashtagsOf, hashtags.test.ts) read the same tags from one list of
     texts: decomposed letters, [[…]]#x, #½, JavaScript's whitespace and case twins included."""
     assert drafts.hashtags(sample["text"]) == sample["tags"]
+
+
+def test_the_pool_leaves_out_retired_records_and_other_crystals(kb, store, docs):
+    """The map shows neither rejected, deprecated nor superseded records nor other crystals: their tags are not
+    offered, and the count beside a tag is the number of records the map can show."""
+    work = crystals.create(kb, "Работа", agent=OWNER)["id"]
+    api.submit(kb, store, docs, agent=OWNER, proposals=note("Живая мысль", ["живой", "общий"]))
+    for status in ("rejected", "deprecated", "superseded"):
+        made = api.submit(kb, store, docs, agent=OWNER, proposals=note(f"Мысль {status}", [status, "общий"]))
+        kb.execute("UPDATE atom SET status = %s WHERE id = %s", (status, made["records"][0]["record_id"]))
+    api.submit(kb, store, docs, agent=OWNER, proposals=note("Рабочая мысль", ["рабочий"]), crystal=work)
+    assert {t["tag"]: t["count"] for t in api.tag_counts(kb)} == {"живой": 1, "общий": 1, "рабочий": 1}
+    assert api.tag_counts(kb, crystal=work) == [{"tag": "рабочий", "count": 1}]
+    main = str(crystals.main_id(kb))
+    assert {t["tag"] for t in api.tag_counts(kb, crystal=main, order="recent")} == {"живой", "общий"}

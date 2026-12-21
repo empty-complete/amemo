@@ -295,12 +295,17 @@ export const q = {
         ),
       staleTime: 30_000,
     }),
-  /** Теги на записях с частотой (подсказки # и поля тегов); text — начало тега; recent — сначала теги последних записей. */
-  tags: (text: string, order?: "recent") =>
+  /** Теги на записях с частотой (подсказки # и поля тегов); text — начало тега; recent — сначала теги последних записей;
+   * crystal — только записи этого кристалла (как на карте). */
+  tags: (text: string, order?: "recent", crystal?: string) =>
     queryOptions({
-      queryKey: ["tags", text, ...(order ? [order] : [])],
+      queryKey: ["tags", text, order ?? "frequent", crystal ?? ""],
       queryFn: async () =>
-        data(await api.GET("/tags", { params: { query: { q: text || undefined, limit: 8, order } } })),
+        data(
+          await api.GET("/tags", {
+            params: { query: { q: text || undefined, limit: 8, order, crystal: crystal || undefined } },
+          }),
+        ),
       staleTime: 30_000,
     }),
   objects: (text: string) =>

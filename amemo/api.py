@@ -1230,20 +1230,26 @@ TAGS_LIMIT = 50
 TAG_ORDERS = ("frequent", "recent")
 
 
-def tag_counts(conn: psycopg.Connection, *, q=None, limit=None, order=None) -> list[dict]:
-    """TagCount[] — теги, которые стоят на текущих ревизиях атомов, с числом атомов: для подсказок в окне записи,
-    в поле тегов и в фильтрах. q — начало тега без учёта регистра. order: frequent (по умолчанию) — сначала частые,
-    затем по алфавиту; recent — сначала теги последних записей, чтобы новый тег был виден сразу."""
+def tag_counts(conn: psycopg.Connection, *, q=None, limit=None, order=None, crystal=None) -> list[dict]:
+    """TagCount[] — теги, которые стоят на текущих ревизиях живых атомов (без отклонённых, выведенных из оборота
+    и заменённых при слиянии — их нет на карте и в подсказках), с числом атомов: для подсказок в окне записи, в поле
+    тегов и в фильтрах. q — начало тега без учёта регистра; crystal — только записи этого кристалла (как карта).
+    order: frequent (по умолчанию) — сначала частые, затем по алфавиту; recent — сначала теги последних записей,
+    чтобы новый тег был виден сразу."""
     q = _str(q, "q")
     limit = _int(limit, "limit", low=1, high=200, default=TAGS_LIMIT)
     order = _enum(order, "order", TAG_ORDERS, default="frequent")
+    crystal = _crystal(conn, crystal)
     prefix = unicodedata.normalize("NFC", q.strip().lstrip("#")) if q else ""
     like = prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
     rank = "max(c.recorded_at) DESC, t" if order == "recent" else "count(*) DESC, t"
     rows = conn.execute(
-        "SELECT t, count(*) FROM atom_current c, jsonb_array_elements_text(coalesce(c.payload->'tags', '[]')) t "
-        f"WHERE {lang.unicode_lower('t')} LIKE {lang.unicode_lower('%s')} "
-        f"GROUP BY t ORDER BY {rank} LIMIT %s", (like, limit)).fetchall()
+        "SELECT t, count(*) FROM atom r JOIN atom_current c ON c.atom_id = r.id, "
+        "jsonb_array_elements_text(coalesce(c.payload->'tags', '[]')) t "
+        "WHERE r.status NOT IN ('rejected', 'deprecated', 'superseded') "
+        "AND (%s::uuid IS NULL OR r.crystal = %s::uuid) "
+        f"AND {lang.unicode_lower('t')} LIKE {lang.unicode_lower('%s')} "
+        f"GROUP BY t ORDER BY {rank} LIMIT %s", (crystal, crystal, like, limit)).fetchall()
     return [{"tag": t, "count": n} for t, n in rows]
 
 
