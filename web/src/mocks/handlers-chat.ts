@@ -125,6 +125,12 @@ export function chatHandlers() {
       { type: "about:blank", title: code, status, code, detail: code },
       { status, headers: { "Content-Type": "application/problem+json" } },
     );
+  let browserPolicy: components["schemas"]["BrowserPolicy"] = {
+    enabled: true,
+    allowed: [],
+    denied: [],
+    generation: 0,
+  };
   let resourceSettings: components["schemas"]["CatalystSettings"] = {
     usage: [],
     parallel: 2,
@@ -262,6 +268,14 @@ export function chatHandlers() {
         crystalPolicy.version++;
       }
       return HttpResponse.json(crystalPolicy);
+    }),
+    http.get("*/api/v1/documents", () => HttpResponse.json({ items: [], next: null })),
+    http.get("*/api/v1/catalyst/reports", () => HttpResponse.json({ reports: [] })),
+    http.get("*/api/v1/catalyst/research/browser", () => HttpResponse.json(browserPolicy)),
+    http.put("*/api/v1/catalyst/research/browser", async ({ request }) => {
+      const next = (await request.json()) as components["schemas"]["BrowserPolicy"];
+      browserPolicy = { ...next, generation: browserPolicy.generation + 1 };
+      return HttpResponse.json(browserPolicy);
     }),
     http.get("*/api/v1/catalyst/jobs", () => HttpResponse.json({ jobs: [] })),
     http.get("*/api/v1/catalyst/settings", () => HttpResponse.json(resourceSettings)),

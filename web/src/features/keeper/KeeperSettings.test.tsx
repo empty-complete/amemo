@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
+import type { components } from "../../api/schema";
 import session from "../../mocks/fixtures/session.json";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
@@ -380,7 +381,7 @@ test("«Каталист проверяет записи» выключено, �
 test("после обрыва платного вызова можно остановить задачу без повторной отправки", async () => {
   const user = userEvent.setup();
   serve();
-  const job = {
+  const job: components["schemas"]["CatalystJob"] = {
     id: "0193b000-0000-7000-8000-000000000022",
     version: 3,
     state: "waiting_user",
@@ -390,7 +391,13 @@ test("после обрыва платного вызова можно оста�
         step: "analysis",
         attempt_id: "0193b000-0000-7000-8000-000000000023",
         reason: "unconfirmed_dispatch",
-        connection: { model: "fixture-model" },
+        attempt: 1,
+        role: "analyst",
+        state: "interrupted",
+        result: null,
+        connection: { id: "fixture", client: "codex-api", model: "fixture-model", effort: null },
+        observed_model: null,
+        usage: { calls: null, tokens: null, cost: null },
       },
     ],
   };
