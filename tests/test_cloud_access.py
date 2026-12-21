@@ -1356,6 +1356,35 @@ def test_news_reads_only_granted_crystals_and_counts_no_private_events(svc, kb, 
                 assert entry["unread"] == len(entry["events"]), entry
 
 
+def test_a_news_event_stays_when_its_related_record_is_hidden(svc, kb):
+    """P3-b of the PR 204 recheck: a visible deviation replaces a private record. The cloud news shows the deviation
+    without its second line, and does not drop the whole event."""
+    from amemo import records
+    from amemo.records import Item
+
+    svc.open_()
+    hidden = records.commit(kb, [Item("atom", {"kind": "decision", "label": {"en": "private decision"},
+                                               "summary_plain": {"en": "private decision"}, "basis": "author",
+                                               "scope": {"visibility": "private"}})], agent="model:teammate")
+    hidden = f"atm:{hidden.revisions[0].record_id}"
+    made = records.commit(kb, [Item("atom", {"ref": "@x", "kind": "deviation", "label": {"en": "visible deviation"},
+                                             "summary_plain": {"en": "changed"}, "body": {"en": "did not hold"},
+                                             "description": {"en": "replaced"}, "basis": "author"})],
+                          [{"rel": "supersedes", "src": "@x", "dst": hidden}], agent="model:teammate")
+    shown = made.refs["@x"]
+    signed = _sign_in(svc)
+    token = signed["access_token"]
+    sid = _open_mcp(svc, token)
+    answer = _tool(svc, token, sid, "amemo_news", {"everything": True, "limit": 100})
+    assert not answer.get("isError"), answer
+    assert hidden.split(":")[1] not in json.dumps(answer)
+    entry = next(e for e in answer["structuredContent"]["crystals"] if isinstance(e, dict) and "events" in e)
+    events = {e["ref"]: e for e in entry["events"]}
+    assert shown in events, entry
+    assert events[shown]["related"] is None
+    assert entry["unread"] == len(entry["events"]), entry
+
+
 def test_a_cloud_edit_keeps_references_the_chat_cannot_see(svc, kb):
     """NEW-8: the chat sees a record without its references to hidden records; its edit keeps them in the stored
     record. Where a hidden reference cannot be kept safely (the body text), the edit is refused and nothing changes."""
