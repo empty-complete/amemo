@@ -132,8 +132,10 @@ def _unsupported(source: Source) -> list[dict]:
     return [{"kind": kind, "count": count} for kind, count in sorted(source.unsupported.items())]
 
 
-def preview(conn: psycopg.Connection, source: Source, *, agent: str) -> dict:
-    """Отчёт просмотра; в базу ничего не пишет (только читает словари, шаблоны и записи по amemo_id)."""
+def preview(conn: psycopg.Connection, source: Source, *, agent: str, crystal=None) -> dict:
+    """Отчёт просмотра; в базу ничего не пишет (только читает словари, шаблоны и записи по amemo_id). crystal —
+    повторный перенос в действующий кристалл: into — что станет новым, изменённым, останется без изменений и чего
+    в источнике больше нет (по тем же правилам, что write)."""
     rejected: list[dict] = []
     accepted: set[str] = set()
     warnings = list(source.warnings)
@@ -156,10 +158,32 @@ def preview(conn: psycopg.Connection, source: Source, *, agent: str) -> dict:
               "links": len(pairs(source, accepted)), "dangling": len(source.dangling),
               "files": len(source.attachments), "files_size": sum(a.size for a in source.attachments),
               "unused": len(source.unused), "rejected": len(rejected)}
-    return {"source": source.kind, "name": source.name, "counts": counts,
-            "dangling": [{"path": p, "text": t} for p, t in source.dangling[:SAMPLE]],
-            "unused": source.unused[:SAMPLE], "unsupported": _unsupported(source), "rejected": rejected,
-            "warnings": warnings}
+    out = {"source": source.kind, "name": source.name, "counts": counts,
+           "dangling": [{"path": p, "text": t} for p, t in source.dangling[:SAMPLE]],
+           "unused": source.unused[:SAMPLE], "unsupported": _unsupported(source), "rejected": rejected,
+           "warnings": warnings}
+    if crystal is not None:
+        out["into"] = _against(conn, source, crystals.as_id(crystal), accepted)
+    return out
+
+
+def _against(conn, source: Source, crystal: uuid.UUID, accepted: set[str]) -> dict:
+    """Повторный перенос в кристалл crystal: заметка с тем же import_hash — same, с другим — changed, без пары —
+    new (не прошедшие проверку не считаются: они уйдут в отчёт); missing — записи кристалла из этого источника,
+    чьей заметки больше нет (они не трогаются)."""
+    name = crystals.require_active(conn, crystal)
+    existing = _existing(conn, crystal, source.kind)
+    counts = {"new": 0, "changed": 0, "same": 0}
+    for note in source.notes:
+        found = _amemo_record(conn, note) or existing.get(note.path)
+        if found and found[1] == note.hash:
+            counts["same"] += 1
+        elif note.path in accepted:
+            counts["changed" if found else "new"] += 1
+    paths = {note.path for note in source.notes}
+    missing = [{"path": path, "ref": f"atm:{rid}"} for path, (rid, _) in sorted(existing.items()) if path not in paths]
+    return {"crystal": {"id": str(crystal), "name": name}, **counts, "missing": len(missing),
+            "missing_list": missing[:SAMPLE]}
 
 
 def _existing(conn, crystal: uuid.UUID, kind: str) -> dict[str, tuple[uuid.UUID, str | None]]:

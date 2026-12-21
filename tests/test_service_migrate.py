@@ -62,6 +62,36 @@ def test_preview_then_migrate_a_folder_in_the_background(start, kb, vault):
     problem(client.post(f"{V1}/migrations/inspect", json={}), 400, "bad_request", "/migrations/inspect", "post")
 
 
+def test_a_preview_into_an_existing_crystal_tells_what_is_new_changed_and_gone(start, kb, vault):
+    """Аудит G11: повторный перенос из приложения — до подтверждения видно, что новое, что изменилось и чего в
+    источнике больше нет (эти записи остаются)."""
+    client = start(person=True)
+    first = client.post(f"{V1}/migrations", json={"path": str(vault), "name": "Из Obsidian"})
+    done = wait(client, contract.check(first, "/migrations", "post")["id"])
+    crystal = done["crystal"]["id"]
+    plain = contract.check(client.post(f"{V1}/migrations/inspect", json={"path": str(vault)}),
+                           "/migrations/inspect", "post")
+    assert "into" not in plain
+    (vault / "Входящие" / "Идея.md").write_text("# Идея\n\nДругой текст идеи.\n", encoding="utf-8")
+    (vault / "Справочник.md").unlink()
+    (vault / "Новое.md").write_text("# Новое\n\nЗаметка после первого переноса.\n", encoding="utf-8")
+    preview = contract.check(client.post(f"{V1}/migrations/inspect", json={"path": str(vault), "crystal": crystal}),
+                             "/migrations/inspect", "post")
+    into = preview["into"]
+    assert into["crystal"] == {"id": crystal, "name": "Из Obsidian"}
+    assert (into["new"], into["changed"], into["same"], into["missing"]) == (1, 1, 5, 1), into
+    assert [m["path"] for m in into["missing_list"]] == ["Справочник.md"]
+    assert kb.execute("SELECT count(*) FROM atom WHERE crystal = %s", (crystal,)).fetchone()[0] == 7   # не пишет
+    again = wait(client, contract.check(client.post(f"{V1}/migrations", json={"path": str(vault), "crystal": crystal}),
+                                        "/migrations", "post")["id"])
+    counts = again["report"]["counts"]
+    assert (counts["atoms"], counts["revised"], counts["same"]) == (1, 1, 5)
+    assert [m["path"] for m in again["report"]["missing"]] == ["Справочник.md"]
+    problem(client.post(f"{V1}/migrations/inspect", json={"path": str(vault),
+                                                          "crystal": "0193b7c2-5e1a-7d40-9f2e-000000000099"}),
+            404, "crystal_not_found", "/migrations/inspect", "post")
+
+
 def test_a_folder_path_only_for_the_owner_of_the_local_service(start, kb, vault, tmp_path):
     model = start()                                         # локальная служба, но не человек
     shared = start({"AMEMO_TOKENS": tokens_file(tmp_path, ("t-ann", PERSON, True))})

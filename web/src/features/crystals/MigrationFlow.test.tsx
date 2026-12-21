@@ -190,3 +190,47 @@ test("a browser has no folder dialog: only the typed path", async () => {
   expect(await screen.findByLabelText("Папка на этом компьютере")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Найти папку на компьютере" })).not.toBeInTheDocument();
 });
+
+test("again into an existing crystal: a taken name leads there, the preview tells new, changed and gone", async () => {
+  asLocalOwner();
+  const { db } = await import("../../mocks/db");
+  db.crystals.push({
+    id: "0193b7c2-0000-7000-8000-00000000c0f1",
+    name: "Vault",
+    main: false,
+    created_at: "2026-12-01T10:00:00Z",
+  });
+  const user = await openFlow();
+  await user.type(await screen.findByLabelText("Папка на этом компьютере"), "/home/sample/Vault");
+  await user.click(screen.getByRole("button", { name: "Выбрать папку" }));
+  expect(await screen.findByText("Шаг 2 из 3 · Просмотр")).toBeInTheDocument();
+  expect(screen.getByRole("alert")).toHaveTextContent("Кристалл «Vault» уже есть.");
+  await user.click(screen.getByRole("button", { name: "Подтянуть изменения в «Vault»" }));
+  expect(screen.getByRole("radio", { name: "В существующий" })).toBeChecked();
+  expect(screen.getByRole("combobox", { name: "Кристалл" })).toHaveDisplayValue("Vault");
+  const changes = await screen.findByRole("region", { name: "Что изменится" });
+  const line = (name: string) => within(changes).getByText(name).closest(".migr__line") as HTMLElement;
+  expect(line("Новые")).toHaveTextContent("3");
+  expect(line("Изменённые")).toHaveTextContent("5");
+  expect(line("Без изменений")).toHaveTextContent("200");
+  expect(line("Нет в источнике")).toHaveTextContent("2");
+  expect(
+    within(changes).getByText("2 записей больше нет в источнике: они останутся в кристалле"),
+  ).toBeInTheDocument();
+  expect(within(changes).getByText("Проекты/Старая мачта.md")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Подтянуть 8 изменений" }));
+  // the name is taken: only a run into the existing crystal starts
+  expect(await screen.findByText("Переносим в кристалл «Vault»")).toBeInTheDocument();
+});
+
+test("«Новый кристалл» goes back to the name", async () => {
+  asLocalOwner();
+  const user = await openFlow();
+  await user.type(await screen.findByLabelText("Папка на этом компьютере"), "/home/sample/Сад");
+  await user.click(screen.getByRole("button", { name: "Выбрать папку" }));
+  await user.click(await screen.findByRole("radio", { name: "В существующий" }));
+  expect(await screen.findByRole("region", { name: "Что изменится" })).toBeInTheDocument();
+  expect(screen.queryByLabelText("Имя нового кристалла")).not.toBeInTheDocument();
+  await user.click(screen.getByRole("radio", { name: "Новый кристалл" }));
+  expect(screen.getByLabelText("Имя нового кристалла")).toHaveValue("Сад");
+});

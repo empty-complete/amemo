@@ -6,7 +6,7 @@
 // Визуальные различия не роняют прогон; падает он, если сцена не нашла свой элемент (тогда рядом
 // failed-<сцена>.png, а остальные сцены всё равно снимаются) или если ширина содержимого изменилась, когда страница
 // стала прокручиваться (layout-shift.json, failures): место под полосу прокрутки должно быть зарезервировано.
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -3223,6 +3223,38 @@ const scenes = {
     await field.fill(before);
     await field.press("Enter");
     await page.locator(".setwin .settings__about").getByText(before).waitFor();
+  },
+  // 74. снова в существующий кристалл (сцена 36 перенесла образец в «Хранилище»): копия хранилища с одной
+  // изменённой, одной удалённой и одной новой заметкой — просмотр «Что изменится», затем итог с пропавшими
+  async "74-migration-again"(page) {
+    const vault = join(mkdtempSync(join(tmpdir(), "amemo-vault-")), "Хранилище");
+    cpSync(join(here, "..", "..", "tests", "fixtures", "obsidian-vault"), vault, { recursive: true });
+    writeFileSync(join(vault, "Входящие", "Идея.md"), "# Идея\n\nДругой текст идеи.\n");
+    rmSync(join(vault, "Справочник.md"));
+    writeFileSync(join(vault, "Новое.md"), "# Новое\n\nЗаметка после первого переноса.\n");
+    await open(page, "/ui/");
+    await openSettings(page);
+    await page
+      .locator(".setview__sec")
+      .filter({ hasText: t("settings.s_storage") })
+      .first()
+      .click();
+    await page.getByRole("button", { name: t("migrate.entry") }).click();
+    await page.locator("#migr-path").fill(vault);
+    await page.getByRole("button", { name: t("migrate.folder_pick") }).click();
+    await page.locator("#migr-name").waitFor();
+    await page.locator(".migr .cryrow__error").waitFor();
+    await shot(page, "74-migration-name-taken-into");
+    await page.getByRole("button", { name: /^Подтянуть изменения в/ }).click();
+    const changes = page.getByRole("region", { name: t("migrate.into_title") });
+    await changes.waitFor();
+    await page.waitForTimeout(300);
+    await changes.scrollIntoViewIfNeeded();
+    await shot(page, "74-migration-into-preview", { changes: await box(changes) });
+    await page.locator(".migr__into .migr__buttons button").last().click();
+    await page.locator(".migr__done").waitFor({ timeout: 60_000 });
+    await page.waitForTimeout(400);
+    await shot(page, "74-migration-into-result");
   },
   // 73. «Проекты»: привязать папку к кристаллу из настроек (POST /projects/bind), другая привязка — только явно,
   // отвязать (POST /projects/unbind). Папка — временный репозиторий на машине службы: .amemo.toml пишется туда

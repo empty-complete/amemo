@@ -6855,6 +6855,19 @@ export interface components {
             unsupported: components["schemas"]["MigrationUnsupported"];
             rejected: components["schemas"]["MigrationRejected"];
             warnings: string[];
+            /** @description Only with crystal: the same source moved again into that crystal. A note with the same text is skipped (same), another text makes a new revision (changed), a note without a record makes a new one (new); missing — records of the crystal whose note is gone from the source: they stay as they are */
+            into?: {
+                crystal: components["schemas"]["CrystalRef"];
+                new: number;
+                changed: number;
+                same: number;
+                missing: number;
+                /** @description First records gone from the source */
+                missing_list: {
+                    path: string;
+                    ref: string;
+                }[];
+            };
         };
         MigrationReport: {
             crystal: components["schemas"]["CrystalRef"];
@@ -12411,6 +12424,11 @@ export interface operations {
                     /** @description Absolute path of the folder on the machine of the service: the vault, the unpacked Notion export, or a folder of .enex files */
                     path?: string;
                     upload_id?: components["schemas"]["MigrationUpload"];
+                    /**
+                     * Format: uuid
+                     * @description A migration again into this active crystal (amemo migrate --into): the preview tells in into what is new, changed, unchanged and gone from the source. No such crystal — 404, merged — 409
+                     */
+                    crystal?: string;
                 };
             };
         };

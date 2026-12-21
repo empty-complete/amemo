@@ -1285,7 +1285,7 @@ async def inspect_migration(request: Request) -> JSONResponse:
     return JSONResponse(await _call(request, lambda conn: api.migration_inspect(
         conn, state.settings.state, agent=request.state.agent, owner=session.owner(request),
         local_owner=_local_owner(request), source=body.get("source"), path=body.get("path"),
-        upload_id=body.get("upload_id"))))
+        upload_id=body.get("upload_id"), crystal=body.get("crystal"))))
 
 
 async def start_migration(request: Request) -> JSONResponse:

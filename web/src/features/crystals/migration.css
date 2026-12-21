@@ -296,3 +296,42 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* куда переносить: новый кристалл или снова в существующий (подтянуть изменения) */
+.migr__target {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-xs);
+  margin-top: var(--s-md);
+}
+.migr__choice {
+  padding: var(--s-2xs) var(--s-md);
+  border: 1px solid var(--separator);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--foreground);
+  font-size: var(--t-label);
+  cursor: pointer;
+}
+.migr__choice[data-hovered] {
+  background: var(--surface-secondary);
+}
+.migr__choice[data-selected] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.migr__choice[data-focus-visible] {
+  box-shadow: 0 0 0 2px var(--focus);
+}
+.migr__choice[data-disabled] {
+  opacity: 0.5;
+  cursor: default;
+}
+.migr__into {
+  display: grid;
+  gap: var(--s-xs);
+  min-width: 0;
+}
+.migr__into > .fld {
+  max-width: 24rem;
+}

@@ -3439,11 +3439,16 @@ def _migration_source(state: Path, *, source, path, upload_id, owner: str, local
 
 
 def migration_inspect(conn: psycopg.Connection, state: Path, *, agent: str, owner: str, local_owner: bool,
-                      source=None, path=None, upload_id=None, paths=None, work: Path | None = None) -> dict:
-    """MigrationPreview: что перенос заберёт и что не сможет; в базу ничего не пишет."""
+                      source=None, path=None, upload_id=None, paths=None, work: Path | None = None,
+                      crystal=None) -> dict:
+    """MigrationPreview: что перенос заберёт и что не сможет; в базу ничего не пишет. crystal — повторный перенос в
+    действующий кристалл: into — новые, изменённые, без изменений и пропавшие из источника."""
+    crystal_id = _crystal(conn, crystal)
+    if crystal_id is not None:
+        crystals.require_active(conn, crystal_id)
     read = _migration_source(state, source=source, path=path, upload_id=upload_id, owner=owner,
                              local_owner=local_owner, paths=paths, work=work)
-    return _jsonable(migrate_writer.preview(conn, read, agent=agent))
+    return _jsonable(migrate_writer.preview(conn, read, agent=agent, crystal=crystal_id))
 
 
 def _migration_target(conn: psycopg.Connection, *, agent: str, can_write: bool, name, crystal) -> dict:

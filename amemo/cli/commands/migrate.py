@@ -46,6 +46,11 @@ def _preview(d: dict) -> str:
     lines += [f"  Not moved: {u['kind']} — {u['count']}" for u in d["unsupported"]]
     lines += [f"  Will not pass the check: {r['path']} — {r['reason']}" for r in d["rejected"]]
     lines += [f"  Warning: {w}" for w in d["warnings"]]
+    into = d.get("into")
+    if into:
+        lines.append(f"  Into «{into['crystal']['name']}»: new {into['new']}, changed {into['changed']}, "
+                     f"unchanged {into['same']}, gone from the source (kept) {into['missing']}")
+        lines += [f"  Gone from the source: {m['path']} — {m['ref']}" for m in into["missing_list"]]
     lines.append("To move, repeat without --dry-run and with --name NAME (or --into CRYSTAL).")
     return "\n".join(lines)
 
@@ -70,7 +75,8 @@ def _run(ctx, args, *, source: str, path: str | None = None, paths: list[str] | 
     conn = ctx.connect()
     if args.dry_run:
         ctx.emit(api.migration_inspect(conn, ctx.settings.state, agent=ctx.agent, owner=ctx.agent, local_owner=True,
-                                       source=source, path=path, paths=paths, work=work), _preview)
+                                       source=source, path=path, paths=paths, work=work, crystal=args.into),
+                 _preview)
         return 0
     if (args.name is None) == (args.into is None):
         raise CliError("exactly one of --name (a new crystal) and --into (an existing one) is required",

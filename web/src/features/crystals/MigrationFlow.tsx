@@ -27,7 +27,7 @@ import { canPickFolder, pickFolder } from "../../ui/pickFolder";
 import { RegionState } from "../../ui/RegionState";
 import { useCopy } from "../../ui/useCopy";
 import { settingsWindow } from "../settings/store";
-import { rememberCrystal, useCrystal } from "./choice";
+import { type Crystal, rememberCrystal, sortCrystals, useCrystal } from "./choice";
 import "./migration.css";
 import "./i18n/load";
 import { readRun, type SavedRun, writeRun } from "./savedRun";
@@ -181,7 +181,7 @@ export function MigrationFlow({ onExit }: { onExit: () => void }) {
         local={local}
         onChange={() => setStep({ kind: "source", app: kindOf(step.picked) })}
         onFiles={(files) => upload(kindOf(step.picked), files)}
-        onStart={(name) => start(step.picked, { name })}
+        onStart={(target) => start(step.picked, target)}
       />
     );
   else
@@ -395,13 +395,19 @@ function PreviewStep({
   local: boolean;
   onChange: () => void;
   onFiles: (files: File[]) => void;
-  onStart: (name: string) => Promise<void>;
+  onStart: (target: { name: string } | { crystal: string }) => Promise<void>;
 }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
   const { crystals } = useCrystal();
   const [name, setName] = useState(preview.name);
   const [failure, setFailure] = useState("");
+  // a migration again into an existing crystal pulls changes: its preview says what is new, changed and gone
+  const own = sortCrystals(
+    crystals.filter((x) => !x.remote),
+    lang,
+  );
+  const [into, setInto] = useState<string | null>(null);
   const file = useRef<HTMLInputElement>(null);
   const kind = kindOf(picked);
   const app = APP[kind];
@@ -506,52 +512,190 @@ function PreviewStep({
           ))}
         </>
       )}
-      <h4 className="migr__sub">
-        <label htmlFor="migr-name">{t("migrate.name")}</label>
-      </h4>
-      <form
-        className="migr__name"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (!trimmed || taken) return;
-          onStart(trimmed).catch((err) =>
-            setFailure(
-              err instanceof ApiError && err.code === "crystal_exists"
-                ? t("crystals.taken", { name: trimmed })
-                : errorText(err, t("region.offline")),
-            ),
-          );
+      <RadioGroup
+        aria-label={t("migrate.target")}
+        className="migr__target"
+        orientation="horizontal"
+        value={into === null ? "new" : "into"}
+        onChange={(v) => {
+          setFailure("");
+          setInto(v === "into" ? (own.find((x) => !x.main)?.id ?? own[0]?.id ?? null) : null);
         }}
       >
-        <input
-          id="migr-name"
-          className="fld"
-          value={name}
-          maxLength={80}
-          aria-invalid={error ? true : undefined}
-          aria-describedby={error ? "migr-name-error migr-name-hint" : "migr-name-hint"}
-          onChange={(e) => {
-            setFailure("");
-            setName(e.target.value);
-          }}
+        <Radio value="new" className="migr__choice">
+          {t("migrate.target_new")}
+        </Radio>
+        <Radio value="into" className="migr__choice" isDisabled={!own.length}>
+          {t("migrate.target_into")}
+        </Radio>
+      </RadioGroup>
+      {into !== null ? (
+        <IntoStep
+          picked={picked}
+          crystal={into}
+          crystals={own}
+          onCrystal={setInto}
+          onBack={onChange}
+          onStart={(crystal) => onStart({ crystal })}
         />
-        <span className="migr__buttons">
-          <Button size="sm" variant="ghost" onPress={onChange}>
-            {t("migrate.back")}
-          </Button>
-          <Button type="submit" size="sm" isDisabled={!trimmed || !!taken || !atoms}>
-            {t("migrate.start", { count: atoms })}
-          </Button>
-        </span>
-      </form>
-      {error && (
-        <p id="migr-name-error" ref={bringIntoView} className="cryrow__error" role="alert">
-          {error}
+      ) : (
+        <>
+          <h4 className="migr__sub">
+            <label htmlFor="migr-name">{t("migrate.name")}</label>
+          </h4>
+          <form
+            className="migr__name"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!trimmed || taken) return;
+              onStart({ name: trimmed }).catch((err) =>
+                setFailure(
+                  err instanceof ApiError && err.code === "crystal_exists"
+                    ? t("crystals.taken", { name: trimmed })
+                    : errorText(err, t("region.offline")),
+                ),
+              );
+            }}
+          >
+            <input
+              id="migr-name"
+              className="fld"
+              value={name}
+              maxLength={80}
+              aria-invalid={error ? true : undefined}
+              aria-describedby={error ? "migr-name-error migr-name-hint" : "migr-name-hint"}
+              onChange={(e) => {
+                setFailure("");
+                setName(e.target.value);
+              }}
+            />
+            <span className="migr__buttons">
+              <Button size="sm" variant="ghost" onPress={onChange}>
+                {t("migrate.back")}
+              </Button>
+              <Button type="submit" size="sm" isDisabled={!trimmed || !!taken || !atoms}>
+                {t("migrate.start", { count: atoms })}
+              </Button>
+            </span>
+          </form>
+          {error && (
+            <p id="migr-name-error" ref={bringIntoView} className="cryrow__error" role="alert">
+              {error}
+              {taken && !taken.remote && (
+                <>
+                  {" "}
+                  <button type="button" className="migr__link" onClick={() => setInto(taken.id)}>
+                    {t("migrate.into_taken", { name: taken.name })}
+                  </button>
+                </>
+              )}
+            </p>
+          )}
+          <p id="migr-name-hint" className="migr__muted migr__meta">
+            {t("migrate.name_hint")}
+          </p>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Again into an existing crystal (amemo migrate --into): the service compares the source with what the crystal
+ * holds from it — new notes, changed ones, unchanged ones and the records whose note is gone (they stay). */
+function IntoStep({
+  picked,
+  crystal,
+  crystals,
+  onCrystal,
+  onBack,
+  onStart,
+}: {
+  picked: Picked;
+  crystal: string;
+  crystals: Crystal[];
+  onCrystal: (id: string) => void;
+  onBack: () => void;
+  onStart: (crystal: string) => Promise<void>;
+}) {
+  const { t, i18n } = useTranslation();
+  const n = (x: number | undefined) => (x ?? 0).toLocaleString(i18n.language);
+  const [failure, setFailure] = useState("");
+  const against = useQuery({
+    queryKey: ["migration-into", kindOf(picked), picked.source, crystal],
+    queryFn: () => migrationApi.inspect(kindOf(picked), picked.source, crystal),
+    retry: false,
+  });
+  const into = against.data?.into;
+  const work = (into?.new ?? 0) + (into?.changed ?? 0);
+  const missing = (into?.missing_list ?? []).map((m) => m.path);
+  return (
+    <div className="migr__into">
+      <label className="migr__sub" htmlFor="migr-into">
+        {t("migrate.into_crystal")}
+      </label>
+      <select
+        id="migr-into"
+        className="fld"
+        value={crystal}
+        onChange={(e) => {
+          setFailure("");
+          onCrystal(e.target.value);
+        }}
+      >
+        {crystals.map((c) => (
+          <option key={c.id} value={c.id}>
+            {c.name}
+          </option>
+        ))}
+      </select>
+      {against.isPending ? (
+        <RegionState state="loading" />
+      ) : against.isError ? (
+        <RegionState
+          state="error"
+          message={errorText(against.error, t("region.offline"))}
+          retry={() => against.refetch()}
+        />
+      ) : (
+        into && (
+          <section aria-label={t("migrate.into_title")}>
+            <h4 className="migr__sub">{t("migrate.into_title")}</h4>
+            <Line name={t("migrate.into_new")} value={n(into.new)} quiet={!into.new} />
+            <Line name={t("migrate.into_changed")} value={n(into.changed)} quiet={!into.changed} />
+            <Line name={t("migrate.into_same")} value={n(into.same)} quiet />
+            <Line
+              name={t("migrate.into_missing")}
+              hint={into.missing ? t("migrate.into_missing_hint") : undefined}
+              value={n(into.missing)}
+              quiet={!into.missing}
+            />
+            {into.missing > 0 && (
+              <Warning
+                text={t("migrate.into_missing_warn", { count: into.missing })}
+                example={missing[0]}
+                all={missing}
+              />
+            )}
+          </section>
+        )
+      )}
+      <span className="migr__buttons">
+        <Button size="sm" variant="ghost" onPress={onBack}>
+          {t("migrate.back")}
+        </Button>
+        <Button
+          size="sm"
+          isDisabled={!into || !work}
+          onPress={() => onStart(crystal).catch((e) => setFailure(errorText(e, t("region.offline"))))}
+        >
+          {work ? t("migrate.into_start", { count: work }) : t("migrate.into_nothing")}
+        </Button>
+      </span>
+      {failure && (
+        <p className="cryrow__error" role="alert">
+          {failure}
         </p>
       )}
-      <p id="migr-name-hint" className="migr__muted migr__meta">
-        {t("migrate.name_hint")}
-      </p>
     </div>
   );
 }
@@ -717,7 +861,9 @@ function RunStep({
     <div className="migr__body">
       <div className="migr__done">
         <Icon name="check" />
-        <strong>{t("migrate.created", { crystal })}</strong>
+        <strong>
+          {t((c.revised ?? 0) + (c.same ?? 0) > 0 ? "migrate.updated" : "migrate.created", { crystal })}
+        </strong>
       </div>
       <Line
         name={t("migrate.notes")}
@@ -731,6 +877,16 @@ function RunStep({
       />
       <Line name={t("migrate.files")} value={n(c.files)} />
       <Line name={t("migrate.tags")} value={n(c.tags)} />
+      {(c.revised ?? 0) + (c.same ?? 0) > 0 && (
+        <Line name={t("migrate.into_changed")} value={n(c.revised)} quiet={!c.revised} />
+      )}
+      {(report?.missing.length ?? 0) > 0 && (
+        <Warning
+          text={t("migrate.into_missing_warn", { count: report?.missing.length ?? 0 })}
+          example={report?.missing[0]?.path}
+          all={(report?.missing ?? []).map((m) => m.path)}
+        />
+      )}
       <div className="migr__actions">
         <Button
           size="sm"

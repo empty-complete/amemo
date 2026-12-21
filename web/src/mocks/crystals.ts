@@ -53,6 +53,8 @@ type Run = {
   finished_at: string | null;
   polls: number;
   error?: string;
+  /** Again into an existing crystal: the report counts changed, unchanged and gone notes. */
+  again?: boolean;
 };
 const runs = new Map<string, Run>();
 const VAULT = { notes: 212, atoms: 208, folders: 14, tags: 37, links: 640, dangling: 12, files: 48 };
@@ -157,8 +159,15 @@ export const handlersCrystals = [
   }),
   // a migration: «пустое» is a source with nothing to take, «нет» is a missing folder
   http.post("/api/v1/migrations/inspect", async ({ request }) => {
-    const body = (await request.json()) as { source?: string; path?: string; upload_id?: string | string[] };
+    const body = (await request.json()) as {
+      source?: string;
+      path?: string;
+      upload_id?: string | string[];
+      crystal?: string;
+    };
     const source = body.source ?? "obsidian";
+    const into = body.crystal ? db.crystals.find((c) => c.id === body.crystal && !c.retired) : undefined;
+    if (body.crystal && !into) return problem(404, "crystal_not_found", `no crystal ${body.crystal}`);
     const path = body.path ?? "";
     if (!path && !body.upload_id) return problem(400, "bad_request", "path or upload_id is required");
     if (path.includes("нет")) return problem(404, "not_found", `no folder ${path}`);
@@ -185,6 +194,22 @@ export const handlersCrystals = [
             { path: "Шаблоны/Ежедневная.md", reason: "template" },
           ],
       warnings: [],
+      // again into a crystal: what the crystal already holds from this source
+      ...(into
+        ? {
+            into: {
+              crystal: { id: into.id, name: into.name },
+              new: 3,
+              changed: 5,
+              same: VAULT.atoms - 8,
+              missing: 2,
+              missing_list: [
+                { path: "Проекты/Старая мачта.md", ref: "atm:0193b7c2-5e1a-7d40-9f2e-0000000000f1" },
+                { path: "Входящие/Черновик.md", ref: "atm:0193b7c2-5e1a-7d40-9f2e-0000000000f2" },
+              ],
+            },
+          }
+        : {}),
     });
   }),
   http.post("/api/v1/migrations", async ({ request }) => {
@@ -213,6 +238,7 @@ export const handlersCrystals = [
       finished_at: null,
       polls: 0,
       error: (body.path ?? "").includes("сбой") ? "the vault folder could not be read" : undefined,
+      again: !!body.crystal,
     };
     runs.set(run.id, run);
     db.save();
@@ -262,7 +288,7 @@ const UNSUPPORTED: Record<string, { kind: string; count: number }[]> = {
 };
 
 function publicRun(run: Run) {
-  const { polls: _p, error, ...rest } = run;
+  const { polls: _p, error, again, ...rest } = run;
   const done = run.state === "done";
   return {
     ...rest,
@@ -271,13 +297,20 @@ function publicRun(run: Run) {
       ? {
           report: {
             crystal: run.crystal,
-            counts: { ...VAULT, revised: 0, same: 0, unused: 5, rejected: 2 },
+            counts: again
+              ? { ...VAULT, atoms: 3, revised: 5, same: VAULT.atoms - 8, unused: 5, rejected: 2 }
+              : { ...VAULT, revised: 0, same: 0, unused: 5, rejected: 2 },
             rejected: [
               { path: "Входящие/Без названия.md", reason: "empty note" },
               { path: "Шаблоны/Ежедневная.md", reason: "template" },
             ],
             unused: ["Вложения/скан-01.png"],
-            missing: [],
+            missing: again
+              ? [
+                  { path: "Проекты/Старая мачта.md", ref: "atm:0193b7c2-5e1a-7d40-9f2e-0000000000f1" },
+                  { path: "Входящие/Черновик.md", ref: "atm:0193b7c2-5e1a-7d40-9f2e-0000000000f2" },
+                ]
+              : [],
             unsupported: [{ kind: "canvas", count: 3 }],
             warnings: [],
           },
