@@ -89,7 +89,7 @@ function folders(url: URL) {
 
 /** Обработчики контракта v1 на образцах (метеостанция МС-1). Особые запросы: «ошибка» — 503, «без смысла» — смысловой канал выключен. */
 export const handlers = [
-  http.get("/api/v1/session", () => HttpResponse.json(session)),
+  http.get("/api/v1/session", () => HttpResponse.json({ ...session, ...db.session })),
   // доступ из облачных чатов: выключен, как по умолчанию
   http.get("/api/v1/cloud-access", () =>
     HttpResponse.json({
