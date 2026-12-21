@@ -44,8 +44,12 @@ def listing(conn, owner):
 
 def assign(conn, owner, purpose, crystal):
     """Point one destination at another active crystal of this computer. A crystal serves one purpose; a connected
-    team crystal is never a personal destination."""
-    if purpose not in NAMES:
+    team crystal is never a personal destination.
+
+    Catalyst's memory moves only to an empty crystal that is not the main one, and it moves there whole: every
+    record of the old memory crystal follows in the same transaction, so nothing Catalyst remembers drops out of
+    Settings, recall, forget or delete."""
+    if not isinstance(purpose, str) or purpose not in NAMES:
         raise api.BadRequest("purpose: inbox, agent_inbox or catalyst")
     if not owner or not owner.startswith("person:") or team.initialised(conn):
         raise api.Forbidden("personal destinations exist only on a local service")
@@ -55,17 +59,42 @@ def assign(conn, owner, purpose, crystal):
         raise api.Forbidden("destination unavailable")
     ensure(conn, owner)
     with conn.transaction():
+        if purpose == "catalyst":
+            from . import memory_policy
+            memory_policy.lock(conn, owner, invalidating=True)
         conn.execute("SELECT pg_advisory_xact_lock(%s)", (crystals.CRYSTALS_LOCK,))
         crystals.require_active(conn, target)
         if conn.execute("SELECT to_regclass('remote') IS NOT NULL").fetchone()[0] and conn.execute(
                 "SELECT 1 FROM remote WHERE crystal=%s", (target,)).fetchone():
             raise api.Forbidden("a team crystal cannot be a personal destination")
-        other = conn.execute("SELECT purpose FROM catalyst_destination WHERE crystal=%s", (target,)).fetchone()
-        if other and other[0] != purpose:
+        if conn.execute("SELECT 1 FROM catalyst_destination WHERE crystal=%s AND NOT (owner=%s AND purpose=%s)",
+                        (target, owner, purpose)).fetchone():
             raise api.Conflict("this crystal already serves another destination", code="destination_taken")
+        if purpose == "catalyst":
+            _move_memory(conn, owner, target)
         conn.execute("UPDATE catalyst_destination SET crystal=%s WHERE owner=%s AND purpose=%s",
                      (target, owner, purpose))
     return listing(conn, owner)
+
+
+def _move_memory(conn, owner, target):
+    from .. import records
+    old, = conn.execute("SELECT crystal FROM catalyst_destination WHERE owner=%s AND purpose='catalyst'",
+                        (owner,)).fetchone()
+    if old == target:
+        return
+    if target == crystals.main_id(conn) or conn.execute("SELECT 1 FROM atom WHERE crystal=%s LIMIT 1",
+                                                        (target,)).fetchone():
+        raise api.Conflict("Catalyst's memory moves only to an empty crystal that is not the main one",
+                           code="catalyst_memory_crystal")
+    atoms = [r[0] for r in conn.execute("SELECT id FROM atom WHERE crystal=%s ORDER BY id", (old,))]
+    if not atoms:
+        return
+    person = crystals._actor(conn, owner)
+    last = records._lock_many(conn, [("atom", atom) for atom in atoms])
+    at = max(crystals._now(), last) if last else crystals._now()
+    conn.execute("UPDATE atom SET crystal=%s WHERE id=ANY(%s::uuid[])", (target, atoms))
+    crystals._log_moves(conn, [(atom, old) for atom in atoms], agent=owner, person=person, crystal=target, at=at)
 
 
 def destination(explicit, bound, *, external, defaults, allowed):

@@ -24,6 +24,10 @@ export function Destinations({ scope }: { scope: unknown[] }) {
     },
   });
   const local = (crystals.data?.crystals ?? []).filter((c) => !c.remote);
+  // a crystal serves one destination; Catalyst's memory moves only to an empty crystal other than the main one
+  type Crystal = (typeof local)[number];
+  const offered = (c: Crystal, purpose: string) =>
+    !c.purpose && (purpose !== "catalyst" || (!c.main && c.atoms === 0));
   return (
     <section className="kcard" aria-labelledby="catalyst-destinations">
       <h3 id="catalyst-destinations" className="settings__sub">
@@ -47,14 +51,17 @@ export function Destinations({ scope }: { scope: unknown[] }) {
             {!local.some((c) => c.id === d.crystal) && (
               <option value={d.crystal}>{d.name ?? d.crystal}</option>
             )}
-            {local.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
+            {local
+              .filter((c) => c.id === d.crystal || offered(c, d.purpose))
+              .map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
           </select>
         </Row>
       ))}
+      {query.data && <p className="muted">{t("keeper.destination_catalyst_move")}</p>}
     </section>
   );
 }

@@ -75,3 +75,36 @@ def test_owner_sees_and_changes_the_three_destinations(serve, pg):
     assert taken.status_code == 409 and taken.json()["code"] == "destination_taken"
     assert client.put(url, json={"purpose": "elsewhere", "crystal": project}).status_code == 400
     assert client.put(url, json={"purpose": "inbox"}).status_code == 400
+
+
+def test_catalyst_memory_moves_only_to_an_empty_crystal_and_takes_its_memory(serve, pg):
+    client = serve()
+    client.get("/api/v1/session", headers={"Sec-Fetch-Site": "same-origin"})
+    url, memory = "/api/v1/catalyst/destinations", "/api/v1/catalyst/memory"
+    noted = client.post(memory, json={"text": "Answer briefly, in Russian."})
+    assert noted.status_code == 200, noted.text
+    item, = client.get(memory).json()["items"]
+    old = {r["purpose"]: r["crystal"] for r in client.get(url).json()["destinations"]}["catalyst"]
+    main = str(crystals.main_id(pg))
+    refused = client.put(url, json={"purpose": "catalyst", "crystal": main})
+    assert refused.status_code == 409 and refused.json()["code"] == "catalyst_memory_crystal"
+    busy = crystals.create(pg, "С записями", agent=OWNER)["id"]
+    note = records.commit(pg, [records.Item("atom", {"kind": "note", "label": {"en": "Ordinary"}})],
+                          agent=OWNER).revisions[0].record_id
+    crystals.move(pg, busy, [f"atm:{note}"], agent=OWNER)
+    refused = client.put(url, json={"purpose": "catalyst", "crystal": busy})
+    assert refused.status_code == 409 and refused.json()["code"] == "catalyst_memory_crystal"
+    empty = crystals.create(pg, "Память", agent=OWNER)["id"]
+    moved = client.put(url, json={"purpose": "catalyst", "crystal": empty})
+    assert moved.status_code == 200, moved.text
+    assert {r["purpose"]: r["crystal"] for r in moved.json()["destinations"]}["catalyst"] == empty
+    assert not pg.execute("SELECT 1 FROM atom WHERE crystal=%s", (old,)).fetchone()
+    after, = client.get(memory).json()["items"]
+    assert after["ref"] == item["ref"]
+    atom = item["ref"].removeprefix("atm:")
+    assert str(pg.execute("SELECT crystal FROM atom WHERE id=%s", (atom,)).fetchone()[0]) == empty
+    forgot = client.post(f"{memory}/{atom}", json={"action": "forget", "revision": after["revision"]})
+    assert forgot.status_code == 200, forgot.text
+    assert client.get(memory).json()["items"] == []
+    bad = client.put(url, json={"purpose": ["inbox"], "crystal": empty})
+    assert bad.status_code == 400

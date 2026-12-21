@@ -245,7 +245,8 @@
     "keeper_writes_off": "Catalyst's own notes are turned off in Settings → Catalyst.",
     "note_rules": "This note does not meet Catalyst's note rules.",
     "note_limit": "Catalyst has already made as many notes as one run allows.",
-    "profile_disabled": "The personal profile is off. Turn it on in Settings → Catalyst."
+    "profile_disabled": "The personal profile is off. Turn it on in Settings → Catalyst.",
+    "catalyst_memory_crystal": "Catalyst's memory can move only to an empty crystal that is not the main one."
   },
   "commands": {
     "title": "Commands",

@@ -176,7 +176,8 @@
     "resource_via_claude-api": "Claude API key",
     "resource_via_codex-api": "OpenAI API key",
     "resource_via_opencode": "OpenCode",
-    "resource_via_local": "On this computer"
+    "resource_via_local": "On this computer",
+    "destination_catalyst_move": "Catalyst's memory moves only to an empty crystal, whole, with all its notes."
   },
   "memory": {
     "notes": "Saved memory ({{count}})",
