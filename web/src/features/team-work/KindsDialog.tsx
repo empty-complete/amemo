@@ -44,7 +44,10 @@ export function KindsDialog({
   const top = first.current;
   const rows = useMemo(() => {
     const by = new Intl.Collator(lang);
+    // record kinds only: the object family (person, place, document…) is not chosen here (plan 2026-12-15, (d));
+    // its kinds stay as they are in the list the server keeps
     return (vocab.data ?? [])
+      .filter((v) => v.family !== "object")
       .map((v) => ({
         code: v.code,
         label: kindLabel(vocab.data, v.code, lang),

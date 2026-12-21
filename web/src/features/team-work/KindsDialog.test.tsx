@@ -50,6 +50,15 @@ test("администратор: переключатели; выключить
   expect(teamWorkMock.state.puts[1]?.allowed).not.toContain("decision");
 });
 
+test("в списке — виды записей без семьи объектов: человек, место, документ здесь не выбираются", async () => {
+  teamWorkMock.state.kinds.set(TEAM, { allowed: ["decision", "deviation", "question", "note"], team: true });
+  await renderWithApp(<KindsDialog crystal={crystal("admin")} editable onClose={() => {}} />, "/");
+  const list = await screen.findByRole("list", { name: "Виды записей" });
+  expect(within(list).getByRole("switch", { name: /Решение: Разрешён/ })).toBeInTheDocument();
+  for (const object of [/^Человек:/i, /^Место:/i, /^Документ:/i])
+    expect(within(list).queryByRole("switch", { name: object })).toBeNull();
+});
+
 test("участник: список без переключателей и фраза, кто меняет", async () => {
   teamWorkMock.state.kinds.set(TEAM, { allowed: ["decision", "note"], team: true });
   await renderWithApp(<KindsDialog crystal={crystal("member")} editable={false} onClose={() => {}} />, "/");
