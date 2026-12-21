@@ -69,3 +69,17 @@ def test_a_release_publishes_amemo_last():
     assert dirs == ["dist-gate/", "dist-web/", "dist/"], dirs
     split = next(step["run"] for step in steps if "run" in step)
     assert "amemo_gate-*" in split and "amemo_web-*" in split
+
+
+def test_third_party_actions_are_pinned_by_commit():
+    """Actions outside GitHub's own run by commit SHA, not by a moving branch or tag (review R37): the publish action
+    runs in the only job with id-token: write."""
+    loose = []
+    for path in sorted(WORKFLOWS.glob("*.yml")):
+        for line in path.read_text(encoding="utf-8").splitlines():
+            m = re.search(r"uses:\s*([^\s#]+)", line)
+            if not m or m.group(1).startswith(("./", "actions/")):
+                continue
+            if not re.fullmatch(r"[\w.-]+/[\w./-]+@[0-9a-f]{40}", m.group(1)):
+                loose.append(f"{path.name}: {m.group(1)}")
+    assert loose == []

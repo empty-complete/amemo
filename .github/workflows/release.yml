@@ -141,13 +141,13 @@ jobs:
           mv dist/amemo_gate-* dist-gate/
           mv dist/amemo_web-* dist-web/
           ls dist-gate dist-web dist
-      - uses: pypa/gh-action-pypi-publish@release/v1   # Trusted Publishing и аттестации (PEP 740) по умолчанию
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086   # v1.14.3; Trusted Publishing и аттестации (PEP 740) по умолчанию
         with:
           packages-dir: dist-gate/
-      - uses: pypa/gh-action-pypi-publish@release/v1
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086   # v1.14.3
         with:
           packages-dir: dist-web/
-      - uses: pypa/gh-action-pypi-publish@release/v1
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086   # v1.14.3
 
   # команды README «с нуля»: pipx install с PyPI в чистой машине
   verify:
