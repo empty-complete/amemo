@@ -136,3 +136,31 @@ test("Hotkeys: «Сохранить запись» for Ctrl+Enter, no «++»", a
   const save = within(region).getByText("Сохранить запись").closest("tr");
   expect(save?.querySelectorAll("kbd")).toHaveLength(2);
 });
+
+test("«Это я на другой машине» takes the id after a confirmation and refuses another person's id", async () => {
+  const user = userEvent.setup();
+  await renderWithApp(<SettingsView />);
+  const profile = screen.getByRole("region", { name: "Профиль" });
+  expect(await within(profile).findByText(db.person.uid)).toBeInTheDocument();
+  await user.click(within(profile).getByRole("button", { name: "Это я на другой машине" }));
+  const form = within(profile).getByRole("form", { name: "Это я на другой машине" });
+  const field = within(form).getByRole("textbox", { name: "id с другой машины" });
+  await user.type(field, "anna");
+  expect(within(form).getByRole("alert")).toHaveTextContent("Это не id");
+  expect(within(form).getByRole("button", { name: "Дальше" })).toBeDisabled();
+  await user.clear(field);
+  await user.type(field, "0193b000-0000-7000-8000-0000000000b0");
+  await user.click(within(form).getByRole("button", { name: "Дальше" }));
+  expect(within(form).getByText(/Заменить ваш id здесь/)).toBeInTheDocument();
+  await user.click(within(form).getByRole("button", { name: "Заменить id" }));
+  expect(await within(form).findByText("Этот id здесь принадлежит другому человеку.")).toBeInTheDocument();
+  expect(db.person.uid).toBe("0193b000-0000-7000-8000-0000000000a0");
+  const mine = "0193c111-0000-7000-8000-0000000000c1";
+  await user.clear(field);
+  await user.type(field, mine);
+  await user.click(within(form).getByRole("button", { name: "Дальше" }));
+  await user.click(within(form).getByRole("button", { name: "Заменить id" }));
+  await vi.waitFor(() => expect(db.person.uid).toBe(mine));
+  expect(await within(profile).findByText(mine)).toBeInTheDocument();
+  expect(within(profile).getByText(/Готово: здесь вы тот же человек/)).toBeInTheDocument();
+});

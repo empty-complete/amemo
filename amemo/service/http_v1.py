@@ -217,6 +217,17 @@ async def rename_identity(request: Request) -> JSONResponse:
         _identity, request, lambda conn, identity: identity.rename(conn, owner, body.get("name"))))
 
 
+async def adopt_identity(request: Request) -> JSONResponse:
+    """«Это я на другой машине» (amemo identity adopt): uid человека службы — тот, что у него уже есть в другом
+    кристалле; ссылки пакетов обновляются сами. uid другого человека этого кристалла — 409 identity_taken. Только
+    человек в приложении: модель, сменившая uid, переписала бы авторство владельца."""
+    session.person_only(request, "adopting the id of another crystal")
+    body = await _body(request)
+    owner = request.app.state.settings.agent
+    return JSONResponse(await run_in_threadpool(
+        _identity, request, lambda conn, identity: identity.adopt(conn, owner, body.get("uid"))))
+
+
 def _identity(request: Request, operation) -> dict:
     """operation(conn, amemo.identity) с переводом отказа: identity_taken — 409, прочее — 400."""
     from .. import identity
@@ -1326,6 +1337,7 @@ ROUTES = [
     Route(f"{API}/session", get_session, methods=["GET"]),
     Route(f"{API}/identity", get_identity, methods=["GET"]),
     Route(f"{API}/identity", rename_identity, methods=["PATCH"]),
+    Route(f"{API}/identity/adopt", adopt_identity, methods=["POST"]),
     Route(f"{API}/search", search, methods=["GET"]),
     Route(f"{API}/thought-suggestions", thought_suggestions, methods=["POST"]),
     Route(f"{API}/similar", similar, methods=["GET"]),

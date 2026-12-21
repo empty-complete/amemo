@@ -35,6 +35,7 @@ import { TeamSection } from "../team/lazy";
 import { UpdatesSection } from "../updates/UpdatesSection";
 import { useMentionKind } from "../write/mentionKind";
 import { CrystalsSection } from "./CrystalsSection";
+import { PersonId } from "./PersonId";
 import { useProfileName } from "./profile";
 import { Row, Switch } from "./Row";
 import {
@@ -457,6 +458,7 @@ function useSections(onMine: () => void): Section[] {
           info: t("settings.name_info"),
           render: () => <DisplayName />,
         },
+        { id: "person-id", label: t("settings.id"), bare: true, render: () => <PersonId /> },
         { id: "language", label: t("settings.language"), render: () => <Language /> },
         { id: "updates", label: t("updates.title"), wide: true, render: () => <UpdatesSection /> },
         { id: "about", label: t("settings.s_about"), wide: true, render: () => <About /> },

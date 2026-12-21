@@ -753,6 +753,27 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
+  /identity/adopt:
+    post:
+      tags: [session]
+      operationId: adoptIdentity
+      summary: "«This is me on another machine» (amemo identity adopt): the person of this service takes the id they already have in another crystal; the changesets they made here follow it. An id known here only from moved records becomes theirs. The id of another person of this crystal — 409 identity_taken; not a UUID — 400. Only the person signed in to the app — otherwise 403 person_required. Off on a team server"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [uid]
+              properties:
+                uid: { type: string, format: uuid }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Identity" } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
   /search:
     get:
       tags: [read]

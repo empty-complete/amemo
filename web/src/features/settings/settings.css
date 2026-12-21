@@ -23,6 +23,39 @@
 .settings__row .fld {
   width: 100%;
 }
+.settings__id {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3xs);
+  min-width: 0;
+}
+.settings__id code {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--t-meta);
+}
+.settings__note:empty {
+  display: none;
+}
+.settings__adopt {
+  display: grid;
+  gap: var(--s-xs);
+  padding: var(--s-sm) 0;
+}
+.settings__adopt p {
+  margin: 0;
+}
+.settings__confirm {
+  font-size: var(--t-label);
+}
+.settings__buttons {
+  display: flex;
+  gap: var(--s-xs);
+  flex-wrap: wrap;
+}
 .settings__name {
   display: grid;
   gap: var(--s-3xs);

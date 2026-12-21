@@ -3224,6 +3224,59 @@ const scenes = {
     await field.press("Enter");
     await page.locator(".setwin .settings__about").getByText(before).waitFor();
   },
+  // 71. «Это я на другой машине» (POST /identity/adopt): объяснение, неверный id, подтверждение, отказ «id другого
+  // человека», готово; в конце сцены прежний id возвращается тем же путём
+  async "71-profile-adopt"(page) {
+    await open(page, "/ui/");
+    await openSettings(page);
+    const win = page.locator(".setwin");
+    const id = win.locator(".settings__id code");
+    await id.waitFor();
+    const mine = (await id.textContent()).trim();
+    await shot(page, "71-profile-id", { id: await box(id) });
+    const adopt = async (uid, { taken = false, keep = false } = {}) => {
+      await win.getByRole("button", { name: t("settings.adopt"), exact: true }).click();
+      const form = win.getByRole("form", { name: t("settings.adopt") });
+      await form.waitFor();
+      const field = form.getByRole("textbox", { name: t("settings.adopt_field") });
+      await field.fill(uid);
+      await form.getByRole("button", { name: t("settings.adopt_next") }).click();
+      await form.locator(".settings__confirm").waitFor();
+      if (keep) await shot(page, "71-profile-adopt-confirm", { form: await box(form) });
+      if (taken)
+        await page.route(
+          (url) => url.pathname.endsWith("/api/v1/identity/adopt"),
+          (route) =>
+            route.fulfill({
+              status: 409,
+              contentType: "application/problem+json",
+              body: JSON.stringify({ title: "The id is already here", status: 409, code: "identity_taken" }),
+            }),
+          { times: 1 },
+        );
+      await form.getByRole("button", { name: t("settings.adopt_do") }).click();
+      if (taken) {
+        await form.getByText(t("settings.adopt_taken")).waitFor();
+        await shot(page, "71-profile-adopt-taken", { form: await box(form) });
+        await form.getByRole("button", { name: t("settings.adopt_cancel") }).click();
+        return;
+      }
+      await win.getByText(t("settings.adopt_done")).waitFor();
+    };
+    await win.getByRole("button", { name: t("settings.adopt"), exact: true }).click();
+    const form = win.getByRole("form", { name: t("settings.adopt") });
+    await form.getByRole("textbox", { name: t("settings.adopt_field") }).fill("anna");
+    await form.getByText(t("settings.adopt_invalid")).waitFor();
+    await shot(page, "71-profile-adopt-invalid", { form: await box(form) });
+    await form.getByRole("button", { name: t("settings.adopt_cancel") }).click();
+    await adopt("0193b000-0000-7000-8000-0000000000b0", { taken: true, keep: true });
+    const other = "0193c111-0000-7000-8000-0000000000c1";
+    await adopt(other);
+    await win.locator(".settings__id code", { hasText: other }).waitFor();
+    await shot(page, "71-profile-adopt-done");
+    await adopt(mine);
+    await win.locator(".settings__id code", { hasText: mine }).waitFor();
+  },
   // 41. сцена диктовки с постоянной громкостью: тишина, тихий голос, громкий — тяга к ядру видна на одном кадре
   ...Object.fromEntries(
     Object.keys(VOICE).map((name) => [

@@ -215,7 +215,7 @@ HTTP: dict[tuple[str, str], Rule] = {
     # выключено: подтверждение привязки проекта — дело человека своего устройства, в его приложении
     ("GET", f"{V}/projects"): DEV, ("POST", f"{V}/projects/decide"): DEV,
     # выключено: человек своей службы — его имя и uid (на сервере команды их ведут приглашения)
-    ("GET", f"{V}/identity"): DEV, ("PATCH", f"{V}/identity"): DEV,
+    ("GET", f"{V}/identity"): DEV, ("PATCH", f"{V}/identity"): DEV, ("POST", f"{V}/identity/adopt"): DEV,
     # доступ из облачных чатов (http_cloud): только у личной службы
     **{key: CLD for key in (
         ("GET", "/.well-known/oauth-protected-resource"), ("GET", "/.well-known/oauth-protected-resource/mcp"),
