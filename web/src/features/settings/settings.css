@@ -384,3 +384,37 @@
 .setpage .kindspage {
   max-width: none;
 }
+
+/* «Проекты»: привязать папку к кристаллу и отвязать её (ProjectsBlock) */
+.projbind {
+  display: grid;
+  gap: var(--s-xs);
+  max-width: 36rem;
+}
+.projbind__field {
+  display: grid;
+  gap: var(--s-3xs);
+  font-size: var(--t-label);
+}
+.projbind__path {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3xs);
+}
+.projbind__path .fld {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.projbind__confirm {
+  display: grid;
+  gap: var(--s-xs);
+  margin: 0;
+  padding: var(--s-xs) 0;
+  font-size: var(--t-label);
+}
+.projbind__confirm p {
+  margin: 0;
+}
+.projbind__status:empty {
+  display: none;
+}

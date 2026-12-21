@@ -20,6 +20,12 @@ export type ProjectDecision = "trust" | "decline" | "withdraw";
 export const projectApi = {
   decide: async (body: { root: string; crystal: string; decision: ProjectDecision }) =>
     data(await api.POST("/projects/decide", { body })),
+  /** Bind a folder of this computer to a crystal (.amemo.toml at the git root, trusted at once). */
+  bind: async (body: { path: string; crystal: string; force?: boolean }) =>
+    data(await api.POST("/projects/bind", { body })),
+  /** Drop the trust and remove the file of this crystal. */
+  unbind: async (body: { root: string; crystal: string }) =>
+    data(await api.POST("/projects/unbind", { body })),
 };
 
 /** Lists, counts, labels and the map show crystals: read them again after a change. */

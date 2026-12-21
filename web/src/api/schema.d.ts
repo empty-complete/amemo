@@ -1347,6 +1347,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/projects/bind": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Bind a folder of this computer to a crystal (amemo project bind): the folder lies inside a git repository, .amemo.toml is written at its root and the binding is trusted at once — the person does it in the app. The crystal is an active one the person writes to (else 403 or 404). A file that binds the repository to another crystal is replaced only with force (else 409 binding_exists); not a folder or not inside git — 400. Only the person of the local service signed in to the app (no tokens) — otherwise 403. Off on a team server */
+        post: operations["bindProject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/unbind": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Unbind a project: the trust on this device is dropped, and .amemo.toml at the root is removed when it binds the repository to this crystal (the person commits the removal); a file of another crystal is left. Only the person of the local service signed in to the app — otherwise 403. Off on a team server */
+        post: operations["unbindProject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/records/move": {
         parameters: {
             query?: never;
@@ -9735,6 +9769,91 @@ export interface operations {
             };
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    bindProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description A folder on the computer of the service: the repository root or a folder inside it */
+                    path: string;
+                    /** Format: uuid */
+                    crystal: string;
+                    /**
+                     * @description Replace a file that binds the repository to another crystal
+                     * @default false
+                     */
+                    force?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        root: string;
+                        /** Format: uuid */
+                        crystal: string;
+                        crystal_name: string;
+                        /** @enum {string} */
+                        state: "trusted";
+                        file: string;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    unbindProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The repository root exactly as GET /projects gives it */
+                    root: string;
+                    /** Format: uuid */
+                    crystal: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        root: string;
+                        /** Format: uuid */
+                        crystal: string;
+                        /** @description The file was removed */
+                        removed: boolean;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };

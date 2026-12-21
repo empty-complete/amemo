@@ -77,6 +77,15 @@ function fresh() {
       remote?: Record<string, unknown> | null;
     }[],
     placement: {} as Record<string, string>,
+    /** Projects bound on this device (GET /projects): root, crystal, its name, state and dates. */
+    projects: [] as {
+      root: string;
+      crystal: string;
+      crystal_name: string | null;
+      state: "pending" | "trusted";
+      requested_at: string;
+      decided_at: string | null;
+    }[],
     /** The person of this service (GET /identity): the display name signs their records. */
     person: { uid: "0193b000-0000-7000-8000-0000000000a0", name: "anna", agent: "person:anna" },
   };

@@ -6,7 +6,7 @@
 // Визуальные различия не роняют прогон; падает он, если сцена не нашла свой элемент (тогда рядом
 // failed-<сцена>.png, а остальные сцены всё равно снимаются) или если ширина содержимого изменилась, когда страница
 // стала прокручиваться (layout-shift.json, failures): место под полосу прокрутки должно быть зарезервировано.
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -3223,6 +3223,51 @@ const scenes = {
     await field.fill(before);
     await field.press("Enter");
     await page.locator(".setwin .settings__about").getByText(before).waitFor();
+  },
+  // 73. «Проекты»: привязать папку к кристаллу из настроек (POST /projects/bind), другая привязка — только явно,
+  // отвязать (POST /projects/unbind). Папка — временный репозиторий на машине службы: .amemo.toml пишется туда
+  async "73-projects-bind"(page) {
+    const folder = mkdtempSync(join(tmpdir(), "amemo-project-"));
+    mkdirSync(join(folder, ".git"));
+    const made = await ensureCrystals(page);
+    await open(page, "/ui/");
+    await openSettings(page);
+    await page
+      .locator(".setview__sec")
+      .filter({ hasText: t("settings.s_storage") })
+      .first()
+      .click();
+    const block = page.locator(".crystals-set__projects");
+    await block.waitFor();
+    await block.getByRole("button", { name: t("crystals.project_bind") }).click();
+    const form = block.getByRole("form", { name: t("crystals.project_bind") });
+    await form.waitFor();
+    await form.scrollIntoViewIfNeeded();
+    await shot(page, "73-projects-bind-form", { form: await box(form) });
+    await form.getByRole("textbox", { name: t("crystals.project_folder") }).fill(folder);
+    const [first, second] = Object.values(made);
+    await form.getByRole("combobox", { name: t("crystals.project_crystal") }).selectOption(first.id);
+    await form.getByRole("button", { name: t("crystals.project_bind_do") }).click();
+    const row = block.locator(".cryrow__item", { hasText: folder });
+    await row.waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, "73-projects-bound", { block: await box(block) });
+    await block.getByRole("button", { name: t("crystals.project_bind") }).click();
+    await form.getByRole("textbox", { name: t("crystals.project_folder") }).fill(folder);
+    await form.getByRole("combobox", { name: t("crystals.project_crystal") }).selectOption(second.id);
+    await form.getByRole("button", { name: t("crystals.project_bind_do") }).click();
+    await form.getByText(t("crystals.project_exists")).waitFor();
+    await shot(page, "73-projects-bind-replace", { form: await box(form) });
+    await form.getByRole("button", { name: t("crystals.project_cancel") }).click();
+    await row.getByRole("button", { name: t("crystals.project_unbind") }).click();
+    await row.getByText(t("crystals.project_unbind_confirm")).waitFor();
+    await shot(page, "73-projects-unbind-confirm", { row: await box(row) });
+    await row
+      .getByRole("alert")
+      .getByRole("button", { name: t("crystals.project_unbind") })
+      .click();
+    await block.getByText(t("crystals.project_unbound")).waitFor();
+    await shot(page, "73-projects-unbound", { block: await box(block) });
   },
   // 72. переезд в приложении для компьютера: рядом с путём — системное окно выбора папки (pick_folder). Окна здесь
   // нет, поэтому __TAURI__ подменяется: «окно» сразу отвечает папкой образца, и перенос показывает просмотр

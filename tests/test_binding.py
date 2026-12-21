@@ -8,7 +8,9 @@ import pytest
 from amemo import api, binding
 from amemo.agents import hook_tool, hooks
 from amemo.ids import uuid7
+import contract
 from test_mcp import call, connect, sync
+from test_service_write import problem
 
 pytest_plugins = ["test_service_write", "test_cli", "test_mcp"]     # kb, env, run (сервер команды — в test_team_kinds)
 
@@ -412,6 +414,45 @@ def test_only_the_person_in_the_app_decides_and_never_on_a_team_server(start, kb
     assert binding.resolve(kb, hooks.project_root(cwd)).state == "bound"
     withdrawn = person.post("/api/v1/projects/decide", json={**body, "decision": "withdraw"})
     assert withdrawn.status_code == 200 and binding.resolve(kb, hooks.project_root(cwd)).state == "untrusted"
+
+
+def test_the_person_binds_and_unbinds_a_folder_in_the_app(start, kb, tmp_path):
+    """Аудит G14: привязка и отвязка папки из настроек, без amemo project bind в терминале."""
+    target, other = crystal(kb), crystal(kb, "Сайт")
+    cwd = repo(tmp_path, None)
+    root = hooks.project_root(cwd)
+    model = start()                                                # без cookie — модель
+    problem(model.post("/api/v1/projects/bind", json={"path": cwd, "crystal": str(target)}), 403, "person_required",
+            "/projects/bind", "post")
+    assert binding.read(root) is None
+    person = start(person=True)
+    done = person.post("/api/v1/projects/bind", json={"path": cwd, "crystal": str(target)})
+    assert done.status_code == 200, done.text
+    body = contract.check(done, "/projects/bind", "post")
+    assert body["root"] == str(root) and body["state"] == "trusted" and body["crystal_name"] == "Манипулятор"
+    assert binding.read(root).crystal == target and binding.resolve(kb, root).state == "bound"
+    assert [(p["root"], p["state"]) for p in person.get("/api/v1/projects").json()["projects"]] == \
+        [(str(root), "trusted")]
+    # другой кристалл — только явно: файл и доверие прежнего не остаются
+    problem(person.post("/api/v1/projects/bind", json={"path": str(root), "crystal": str(other)}), 409,
+            "binding_exists", "/projects/bind", "post")
+    assert binding.read(root).crystal == target
+    forced = person.post("/api/v1/projects/bind", json={"path": str(root), "crystal": str(other), "force": True})
+    assert forced.status_code == 200, forced.text
+    assert binding.read(root).crystal == other and binding.resolve(kb, root).state == "bound"
+    assert [p["crystal"] for p in person.get("/api/v1/projects").json()["projects"]] == [str(other)]
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    problem(person.post("/api/v1/projects/bind", json={"path": str(plain), "crystal": str(target)}), 400,
+            "bad_request", "/projects/bind", "post")
+    # отвязать: файл этого кристалла удаляется, доверия больше нет
+    problem(model.post("/api/v1/projects/unbind", json={"root": str(root), "crystal": str(other)}), 403,
+            "person_required", "/projects/unbind", "post")
+    gone = person.post("/api/v1/projects/unbind", json={"root": str(root), "crystal": str(other)})
+    assert gone.status_code == 200, gone.text
+    assert contract.check(gone, "/projects/unbind", "post")["removed"] is True
+    assert not (root / binding.FILE).exists() and binding.resolve(kb, root) is None
+    assert person.get("/api/v1/projects").json()["projects"] == []
 
 
 # --- P2: запросов ждущих — не больше PENDING_MAX, старые выпадают; отклонённый не показывается снова ---

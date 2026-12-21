@@ -901,6 +901,28 @@ async def decide_project(request: Request) -> JSONResponse:
         conn, root, crystal_id, body.get("decision"), agent=request.state.agent)))
 
 
+async def bind_project(request: Request) -> JSONResponse:
+    """Привязать папку-репозиторий к кристаллу из приложения (amemo project bind): файл .amemo.toml пишется на машине
+    службы — только человек своей локальной службы (cookie сессии, без токенов); на сервере команды выключено."""
+    session.person_only(request, "binding a project")
+    if not _local_owner(request):
+        raise api.Forbidden("a folder on this computer is bound only by the person of the local service")
+    body = await _body(request)
+    return JSONResponse(await _call(request, lambda conn: binding.bind(
+        conn, body.get("path"), body.get("crystal"), agent=request.state.agent, force=body.get("force") is True)))
+
+
+async def unbind_project(request: Request) -> JSONResponse:
+    """Отвязать проект: доверие снимается, файл .amemo.toml этого кристалла удаляется — как bind, только человек
+    своей локальной службы."""
+    session.person_only(request, "unbinding a project")
+    if not _local_owner(request):
+        raise api.Forbidden("a folder on this computer is unbound only by the person of the local service")
+    body = await _body(request)
+    return JSONResponse(await _call(request, lambda conn: binding.unbind(
+        conn, body.get("root"), body.get("crystal"), agent=request.state.agent)))
+
+
 # --- папки ---
 
 async def create_folder(request: Request) -> JSONResponse:
@@ -1352,6 +1374,8 @@ ROUTES = [
     Route(f"{API}/crystals/{{id}}/read", post_crystal_read, methods=["POST"]),
     Route(f"{API}/projects", get_projects, methods=["GET"]),
     Route(f"{API}/projects/decide", decide_project, methods=["POST"]),
+    Route(f"{API}/projects/bind", bind_project, methods=["POST"]),
+    Route(f"{API}/projects/unbind", unbind_project, methods=["POST"]),
     Route(f"{API}/folders", get_folders, methods=["GET"]),
     Route(f"{API}/folders", create_folder, methods=["POST"]),
     Route(f"{API}/folders/{{path:path}}", delete_folder, methods=["DELETE"]),

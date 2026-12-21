@@ -60,8 +60,43 @@ const VAULT = { notes: 212, atoms: 208, folders: 14, tags: 37, links: 640, dangl
 export const handlersCrystals = [
   http.get("/api/v1/crystals", () => HttpResponse.json({ crystals: active().map(view) })),
   // projects: none wait in the mocks; a test sets its own list with server.use
-  http.get("/api/v1/projects", () => HttpResponse.json({ projects: [] })),
+  http.get("/api/v1/projects", () => HttpResponse.json({ projects: db.projects })),
   http.post("/api/v1/projects/decide", () => problem(404, "not_found", "no such project request")),
+  // a folder is bound like amemo project bind: the root is the folder itself here (no git in the mocks)
+  http.post("/api/v1/projects/bind", async ({ request }) => {
+    const { path, crystal, force } = (await request.json()) as {
+      path?: string;
+      crystal?: string;
+      force?: boolean;
+    };
+    const root = (path ?? "").trim().replace(/[\\/]+$/, "");
+    if (!/^([a-z]:)?[\\/]/i.test(root)) return problem(400, "bad_request", `${path}: not a folder`);
+    const c = db.crystals.find((x) => x.id === crystal && !x.retired);
+    if (!c) return problem(404, "crystal_not_found", `no crystal ${crystal}`);
+    const other = db.projects.find((p) => p.root === root && p.crystal !== c.id);
+    if (other && !force)
+      return problem(409, "binding_exists", `${root} is bound to ${other.crystal_name ?? other.crystal}`);
+    const now = new Date().toISOString();
+    db.projects = [
+      { root, crystal: c.id, crystal_name: c.name, state: "trusted", requested_at: now, decided_at: now },
+      ...db.projects.filter((p) => p.root !== root),
+    ];
+    db.save();
+    return HttpResponse.json({
+      root,
+      crystal: c.id,
+      crystal_name: c.name,
+      state: "trusted",
+      file: `${root}/.amemo.toml`,
+    });
+  }),
+  http.post("/api/v1/projects/unbind", async ({ request }) => {
+    const { root, crystal } = (await request.json()) as { root?: string; crystal?: string };
+    const had = db.projects.some((p) => p.root === root && p.crystal === crystal);
+    db.projects = db.projects.filter((p) => !(p.root === root && p.crystal === crystal));
+    db.save();
+    return HttpResponse.json({ root: root ?? "", crystal: crystal ?? "", removed: had });
+  }),
   http.post("/api/v1/crystals", async ({ request }) => {
     const { name } = (await request.json()) as { name?: string };
     if (typeof name !== "string")

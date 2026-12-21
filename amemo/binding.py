@@ -215,6 +215,79 @@ def decide(conn: psycopg.Connection, root, crystal: uuid.UUID, decision: str, *,
     return {"root": key, "crystal": str(crystal), "state": row[0]}
 
 
+def bind(conn: psycopg.Connection, folder, crystal, *, agent: str, force: bool = False) -> dict:
+    """Привязать из приложения (как amemo project bind, спецификация 2026-12-14-amemo-team-work-design): папка folder
+    на машине службы — внутри репозитория git; в его корень пишется .amemo.toml, и привязка сразу доверена: её
+    делает человек в своём окне. Кристалл — действующий и такой, куда человек пишет; файл с другим кристаллом
+    заменяется только с force (иначе Conflict binding_exists)."""
+    from . import api, crystals
+    from .agents import hooks
+
+    if not isinstance(agent, str) or not agent.startswith("person:"):
+        raise api.Forbidden(f"only the person signed in to the amemo app binds a project, not {agent}")
+    if not isinstance(folder, str) or not folder.strip() or len(folder) > 4096:
+        raise api.BadRequest("path: a folder on this computer is required")
+    path = Path(folder.strip()).expanduser()
+    if not path.is_absolute() or not path.is_dir():
+        raise api.BadRequest(f"{folder[:200]}: not a folder on this computer (a full path is required)")
+    root = hooks.project_root(str(path))
+    if root is None:
+        raise api.BadRequest(f"{folder[:200]} is not inside a git repository: the binding lives at the git root "
+                             "(the folder with .git)")
+    crystal_id = crystals.as_id(crystal)
+    name = crystals.require_active(conn, crystal_id)
+    why = refusal(conn, crystal_id)
+    if why is not None:
+        raise api.Forbidden(why)
+    try:
+        current = read(root)
+    except BindingError:
+        current = None                    # кривой файл заменяется: его и так никто не читает
+    if current is not None and current.crystal != crystal_id and not force:
+        other = conn.execute("SELECT name FROM crystal WHERE id = %s", (current.crystal,)).fetchone()
+        raise api.Conflict(f"{root} is bound to {other[0] if other else current.crystal}: replace it explicitly",
+                           code="binding_exists")
+    try:
+        written = write(root, crystal_id, name, force=True)
+    except (BindingError, OSError) as e:
+        raise api.BadRequest(f"{FILE} cannot be written in {root}: {e}") from None
+    with conn.transaction():
+        if current is not None and current.crystal != crystal_id:
+            conn.execute("DELETE FROM project_trust WHERE root = %s AND crystal = %s", (_key(root), current.crystal))
+        request(conn, root, crystal_id, name)
+        conn.execute("UPDATE project_trust SET state = 'trusted', decided_at = now(), decided_by = %s "
+                     "WHERE root = %s AND crystal = %s", (agent, _key(root), crystal_id))
+    return {"root": _key(root), "crystal": str(crystal_id), "crystal_name": name, "state": "trusted",
+            "file": str(written)}
+
+
+def unbind(conn: psycopg.Connection, root, crystal, *, agent: str) -> dict:
+    """Отвязать из приложения: доверие на этом устройстве снимается, а .amemo.toml в корне root удаляется, если он
+    привязывает к этому кристаллу (файл другого кристалла не трогается). Удаление файла — изменение репозитория:
+    его коммитит человек."""
+    from . import api, crystals
+
+    if not isinstance(agent, str) or not agent.startswith("person:"):
+        raise api.Forbidden(f"only the person signed in to the amemo app unbinds a project, not {agent}")
+    if not isinstance(root, str) or not root or len(root) > 4096:
+        raise api.BadRequest("root: the repository root from GET /projects is required")
+    crystal_id = crystals.as_id(crystal)
+    removed = False
+    try:
+        found = read(Path(root))
+    except BindingError:
+        found = None
+    if found is not None and found.crystal == crystal_id:
+        try:
+            (Path(root) / FILE).unlink()
+            removed = True
+        except OSError as e:
+            raise api.BadRequest(f"{FILE} cannot be removed from {root}: {e}") from None
+    if _has(conn, "project_trust"):
+        conn.execute("DELETE FROM project_trust WHERE root = %s AND crystal = %s", (_key(root), crystal_id))
+    return {"root": _key(root), "crystal": str(crystal_id), "removed": removed}
+
+
 def withdraw(conn: psycopg.Connection, crystal: uuid.UUID, root=None) -> int:
     """amemo project untrust: отозвать доверие к этому репозиторию (root) или, без root, ко всем репозиториям
     кристалла на устройстве (--all). Отзыв только строже, поэтому CLI вправе. Ответ — сколько снято."""
