@@ -215,3 +215,39 @@ test("адрес есть, но ещё не отвечает из интерне
   expect(await screen.findByText(/Проверяем адрес из интернета/)).toBeInTheDocument();
   expect(screen.queryByText(/Адрес готов/)).toBeNull();
 });
+
+test("клавиатура и чтение с экрана: фокус идёт к следующему действию, состояние — в одной живой области", async () => {
+  let body: Record<string, unknown> = off;
+  server.use(
+    http.get("/api/v1/cloud-access", () => HttpResponse.json(body)),
+    http.post("/api/v1/cloud-access/start", () => {
+      body = { ...off, enabled: true, state: "starting" };
+      return HttpResponse.json(body);
+    }),
+  );
+  const opened = vi.spyOn(window, "open").mockImplementation(() => null);
+  const user = userEvent.setup();
+  const { container } = await renderWithApp(<CloudSection />);
+  const open = await screen.findByRole("button", { name: "Открыть доступ облачным чатам" });
+  await waitFor(() => expect(open).toBeEnabled());
+  open.focus();
+  await user.keyboard("{Enter}");
+  // the pressed button is gone: focus is not lost but on the switch
+  await waitFor(() => expect(screen.getByRole("switch")).toHaveFocus());
+  const live = container.querySelector(".cloud-set__live");
+  expect(live).toHaveAttribute("role", "status");
+  expect(live).toHaveTextContent("Получаем адрес…");
+  body = { ...off, enabled: true, state: "needs_sign_in", action_url: "https://login.tailscale.com/a/x" };
+  // the next action appears: focus moves to it; the same live region says what changed
+  await waitFor(() => expect(screen.getByRole("button", { name: "Войти" })).toHaveFocus(), { timeout: 6000 });
+  expect(container.querySelector(".cloud-set__live")).toBe(live);
+  expect(live).toHaveTextContent("Войдите в Tailscale в браузере и вернитесь сюда.");
+  expect(live?.querySelectorAll('[role="status"]').length).toBe(0);
+  // the fallback link is announced by a region that was there before the press
+  const fallback = container.querySelector(".cloud-set__fallback");
+  expect(fallback).toHaveAttribute("aria-live", "polite");
+  await user.keyboard("{Enter}");
+  expect(await screen.findByText("https://login.tailscale.com/a/x")).toBeInTheDocument();
+  expect(container.querySelector(".cloud-set__fallback")).toBe(fallback);
+  opened.mockRestore();
+}, 15_000);

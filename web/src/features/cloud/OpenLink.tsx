@@ -5,6 +5,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { IconButton } from "../../ui/IconButton";
 import { useCopy } from "../../ui/useCopy";
+import "./cloud.css";
 
 /** opened — ссылка, которую человек уже пытался открыть (тогда показывается запасной путь). */
 export function useOpenLink() {
@@ -19,9 +20,10 @@ export function useOpenLink() {
 export function LinkFallback({ url }: { url: string | null }) {
   const { t } = useTranslation();
   const { copy, message } = useCopy(t("connections.copy_failed"));
-  if (!url) return null;
+  // the region is there before the press, so the link that appears in it is announced (R8)
+  if (!url) return <div className="cloud-set__fallback" aria-live="polite" />;
   return (
-    <div className="cloud-set__fallback">
+    <div className="cloud-set__fallback" aria-live="polite">
       <small className="muted">{t("cloud.link_fallback")}</small>
       <div className="cloud-set__line">
         <code className="cloud-set__url">{url}</code>

@@ -57,10 +57,30 @@ export function CloudSection() {
     seen.current = granted;
   }, [granted, client]);
   const put = (s: CloudAccess) => client.setQueryData(cloudAccess.queryKey, s);
+  // keyboard: the pressed «Открыть доступ» is replaced by the switch row; focus goes to the switch and then to the
+  // next action («Войти», «Разрешить») when it appears, as long as the person has not moved it elsewhere (R8)
+  const box = useRef<HTMLDivElement>(null);
+  const follow = useRef(false);
   const toggle = useMutation({
     mutationFn: (v: boolean) => (v ? startCloud() : stopCloud()),
-    onSuccess: put,
+    onSuccess: (data, v) => {
+      put(data);
+      follow.current = v;
+    },
   });
+  useEffect(() => {
+    const root = box.current;
+    const now = status.data;
+    if (!follow.current || !root || !now) return;
+    const active = document.activeElement;
+    if (active && active !== document.body && !root.contains(active)) {
+      follow.current = false; // the person went elsewhere: leave focus there
+      return;
+    }
+    const step = root.querySelector<HTMLElement>(".cloud-set__step button");
+    (step ?? root.querySelector<HTMLElement>('[role="switch"]'))?.focus();
+    if (step || !now.enabled || now.state === "on") follow.current = false;
+  }, [status.data]);
 
   if (status.isPending) return <p role="status">{t("cloud.loading")}</p>;
   if (status.isError) return <p role="alert">{errorText(status.error, t("cloud.offline"))}</p>;
@@ -68,7 +88,7 @@ export function CloudSection() {
   const s = status.data;
   const canOpen = s.one_button || (s.own_address && !!s.address);
   return (
-    <div className="cloud-set">
+    <div className="cloud-set" ref={box}>
       {s.enabled ? (
         <div className="cloud-set__row">
           <span>
@@ -96,7 +116,10 @@ export function CloudSection() {
       {!s.enabled && s.address && s.own_address && (
         <p className="muted cloud-set__note">{t("cloud.off_tunnel")}</p>
       )}
-      {s.enabled && <Progress s={s} />}
+      {/* one live region for every state change, kept mounted, so each step is announced (R8) */}
+      <div className="cloud-set__live" role="status">
+        {s.enabled && <Progress s={s} />}
+      </div>
       {s.enabled && s.state === "on" && (
         <>
           {s.connector_url && <Connector url={s.connector_url} />}
@@ -155,7 +178,7 @@ function Progress({ s }: { s: CloudAccess }) {
     const sign = s.state === "needs_sign_in";
     return (
       <>
-        <div className="cloud-set__row cloud-set__step" role="status">
+        <div className="cloud-set__row cloud-set__step">
           <span>{t(sign ? "cloud.sign_in_hint" : "cloud.approve_hint")}</span>
           <Button
             size="sm"
@@ -172,7 +195,7 @@ function Progress({ s }: { s: CloudAccess }) {
   }
   if (s.state === "starting")
     return (
-      <p className="cloud-set__state" role="status">
+      <p className="cloud-set__state">
         <span className="cloud-set__spin" aria-hidden="true">
           <Icon name="refresh" />
         </span>
@@ -201,7 +224,7 @@ function StateLine({ s }: { s: CloudAccess }) {
   const ok = s.state === "on";
   return (
     <>
-      <p className={ok ? "cloud-set__state cloud-set__state--on" : "cloud-set__state"} role="status">
+      <p className={ok ? "cloud-set__state cloud-set__state--on" : "cloud-set__state"}>
         <Icon name={ok ? "check" : "warn"} />
         {ok ? t("cloud.state_on") : t(`cloud.detail.${detailKey(s.detail)}`)}
       </p>

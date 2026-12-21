@@ -192,3 +192,17 @@
   gap: var(--s-xs);
   min-width: 0;
 }
+/* live regions stay mounted while empty: out of the flow, so they add no gap */
+.cloud-set__live {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-md);
+  min-width: 0;
+}
+.cloud-set__live:empty,
+.cloud-set__fallback:empty {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
