@@ -529,3 +529,17 @@ def test_a_decided_pair_keeps_its_outcome_from_the_server_and_is_not_offered_aga
                              owner="person:ann")["turns"][-1]["duplicates"]
     assert claimed["state"] == "open" and claimed["claim"] == {"agent": "model:claude",
                                                                "reason": "Разные отчества в источниках."}
+
+
+def test_namesakes_without_a_rule_do_not_hide_a_real_pair(client, pg):
+    """C2: семь «Иван …» с разными фамилиями дают 21 кандидата с общим словом и без признака; настоящая пара,
+    записанная позже, всё равно находится: число режется после проверки признака."""
+    from merge_support import owner_pair, put
+
+    start(client)
+    for surname in ("Абрамов", "Белов", "Волков", "Глебов", "Демин", "Ершов", "Жуков"):
+        put(pg, {"kind": "person", "label": {"ru": f"Иван {surname}"}})
+    a, b = owner_pair(pg)
+    found = chat.respond(pg, key=uuid.uuid4(), question="Найди дубликаты", login="test", owner="person:ann",
+                         slot="linker", profile=PROFILE, complete=_pairs_reply)
+    assert [(p["a"]["ref"], p["b"]["ref"]) for p in found["duplicates"]] == [(f"atm:{a}", f"atm:{b}")]

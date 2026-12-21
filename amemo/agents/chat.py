@@ -556,21 +556,19 @@ def pair_state(conn, a, b) -> dict:
 def _duplicate_pairs(conn, owner):
     """Пары дубликатов для ответа в чате — тем же поиском, что очередь проверки (duplicates.pairs, признаки 1–3), без
     второго детектора и без записи: сначала открытые пункты «дубликат» очереди, затем ещё не предложенные пары.
-    [{a, b, rule, item, clear}], a — старшая запись (по умолчанию остаётся), b — более новая; стороны {ref, revision,
-    label, kind}. Не больше DUPLICATES_SHOWN; записи с приватными полями пропускаются."""
+    [{a, b, rule, item, clear, state, claim}], a — старшая запись (по умолчанию остаётся), b — более новая; стороны
+    {ref, revision, label, kind}. Сначала ищутся настоящие пары (признак проверен, обе записи видны и действуют), и
+    только потом их число режется до DUPLICATES_SHOWN (C2): кандидаты с общим словом, но без признака, места не
+    занимают."""
     rows = conn.execute("SELECT i.id, i.details->>'pair', i.record_id, i.details->>'rule', "
                         "coalesce((i.details->>'clear')::boolean, false) FROM review_item i "
                         "WHERE i.reason = 'duplicate' AND i.state IN ('queued', 'claimed') "
                         f"AND {visibility.record_sql('i.record_id')} AND {access.references_sql('i.details')} "
-                        "ORDER BY i.created_at, i.id LIMIT %s", (DUPLICATES_SHOWN,)).fetchall()
+                        "ORDER BY i.created_at, i.id").fetchall()
     found = [{"item": str(r[0]), "a": str(r[1]).removeprefix("atm:"), "b": str(r[2]), "rule": r[3],
               "clear": bool(r[4])} for r in rows if r[1]]
-    if len(found) < DUPLICATES_SHOWN:
-        found += [{"item": None, "a": str(p["older"]), "b": str(p["newer"]), "rule": p["rule"], "clear": False}
-                  for p in duplicates.pairs(conn, limit=DUPLICATES_SHOWN - len(found))
-                  # утверждение модели «это разные» человеку предлагают один раз, как обход (M1)
-                  if not (duplicates.distinct_mark(conn, p["older"], p["newer"])
-                          and duplicates.proposed_before(conn, p["older"], p["newer"]))]
+    found += [{"item": None, "a": str(p["older"]), "b": str(p["newer"]), "rule": p["rule"], "clear": False}
+              for p in duplicates.pairs(conn)]
     ids_ = sorted({x for p in found for x in (p["a"], p["b"])})
     sides = {}
     if ids_:
@@ -583,9 +581,20 @@ def _duplicate_pairs(conn, owner):
             ref = f"atm:{atom_id}"
             label = lang.pick(payload.get("label"), lang.current()) or ref
             sides[str(atom_id)] = {"ref": ref, "revision": revision, "label": label[:220], "kind": kind}
-    return visible_pairs(conn, owner, [
-        {"a": sides[p["a"]], "b": sides[p["b"]], "rule": p["rule"], "item": p["item"], "clear": p["clear"]}
-        for p in found if p["a"] in sides and p["b"] in sides])
+    hidden = _hidden(conn, owner, set(sides))
+    shown = []
+    for p in found:
+        if len(shown) == DUPLICATES_SHOWN:
+            break
+        if p["a"] not in sides or p["b"] not in sides or p["a"] in hidden or p["b"] in hidden:
+            continue
+        # утверждение модели «это разные» человеку предлагают один раз, как обход (M1)
+        if p["item"] is None and duplicates.distinct_mark(conn, p["a"], p["b"]) \
+                and duplicates.proposed_before(conn, p["a"], p["b"]):
+            continue
+        shown.append({"a": sides[p["a"]], "b": sides[p["b"]], "rule": p["rule"], "item": p["item"],
+                      "clear": p["clear"], **pair_state(conn, p["a"], p["b"])})
+    return shown
 
 
 def _unlinked(conn):
