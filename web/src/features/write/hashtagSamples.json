@@ -1,0 +1,65 @@
+{
+  "_comment": "Texts and the #tags both readers must find in them: amemo/drafts.py hashtags() and web/src/features/write/tokens.ts hashtagsOf(). Tested by tests/test_tag_pool.py and tokens.test.ts.",
+  "samples": [
+    {
+      "text": "Мысль про #Работа и #работа, не #5, не a#b",
+      "tags": ["Работа"]
+    },
+    {
+      "text": "[[Запись #x]] и #план-2027\n#конец",
+      "tags": ["план-2027", "конец"]
+    },
+    {
+      "text": "см. [[План]]#срочно",
+      "tags": []
+    },
+    {
+      "text": "@[[Иван Петров]]#встреча",
+      "tags": []
+    },
+    {
+      "text": "[[a|b]]#x и [[]]#y",
+      "tags": []
+    },
+    {
+      "text": "[[План]] #срочно",
+      "tags": ["срочно"]
+    },
+    {
+      "text": "#5² #² #½ #Ⅷ #1",
+      "tags": []
+    },
+    {
+      "text": "#1a #_x #-y",
+      "tags": ["1a", "_x", "-y"]
+    },
+    {
+      "text": "#Straße #STRASSE",
+      "tags": ["Straße", "STRASSE"]
+    },
+    {
+      "text": "﻿#bom",
+      "tags": ["bom"]
+    },
+    {
+      "text": "a\u001c#fs b#nel",
+      "tags": []
+    },
+    {
+      "text": "a #nbsp",
+      "tags": ["nbsp"]
+    },
+    {
+      "text": "#Йога и #ёлка, #café",
+      "tags": ["Йога", "ёлка", "café"]
+    },
+    {
+      "text": "# Заголовок\nC# и #include <x>",
+      "tags": ["include"]
+    },
+    {
+      "text": "https://example.org/a#frag и цвет #fff",
+      "tags": ["fff"]
+    }
+  ]
+}

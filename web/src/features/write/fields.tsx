@@ -22,6 +22,7 @@ import { langOf, pickText, typedString, useText } from "../../ui/lang";
 import { KindPicker } from "./KindPicker";
 import type { Draft, FieldValue, FormField, Quantity, Template } from "./proposal";
 import { useDebounced, useSuggest } from "./Suggest";
+import { knownSpelling } from "./tagPool";
 import "../record/record.css";
 import "./write.css";
 
@@ -344,16 +345,31 @@ function TagsField({
   const query = useDebounced(text.trim().replace(/^#/, "").toLowerCase());
   // подсказки — теги, которые уже стоят на записях, с частотой; новый тег — просто Enter
   const known = useQuery({ ...q.tags(query), enabled: query.length > 0 });
-  const add = (raw: string) => {
-    const v = raw.trim().replace(/^#/, "").toLowerCase();
-    if (v && !value.includes(v)) onChange([...value, v]);
+  const choose = (tag: string) => {
+    if (tag && !value.includes(tag)) onChange([...value, tag]);
     setText("");
   };
+  // the typed tag goes into the draft at once (Ctrl+Enter may save in the same keystroke), in the list's spelling when
+  // the list has answered; save() then gives every tag the spelling the pool has (poolSpelling)
+  const add = (raw: string) => {
+    const typed = raw.trim().replace(/^#/, "");
+    choose(knownSpelling(known.data ?? [], typed) ?? typed.toLowerCase());
+  };
   const options = (known.data ?? [])
-    .filter((x) => !value.includes(x.tag) && x.tag !== query)
+    .filter((x) => !value.includes(x.tag) && x.tag.toLocaleLowerCase() !== query)
     .map((x) => ({ id: x.tag, label: `#${x.tag}`, meta: String(x.count) }));
-  const sug = useSuggest(query ? options : [], (o) => add(o.id));
+  const sug = useSuggest(query ? options : [], (o) => choose(o.id));
+  // a tag typed in full (case aside) is the one Enter adds, even when a longer one is highlighted, unless the arrows
+  // chose another one
+  const typedNow = text.trim().replace(/^#/, "");
+  const whole =
+    typedNow && query === typedNow.toLowerCase() ? knownSpelling(known.data ?? [], typedNow) : undefined;
   const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Enter" && whole && !sug.moved) {
+      e.preventDefault();
+      choose(whole);
+      return;
+    }
     if (sug.onKey(e)) return;
     if (e.key === "Enter" || e.key === ",") {
       e.preventDefault();

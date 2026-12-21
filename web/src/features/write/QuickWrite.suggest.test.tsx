@@ -148,6 +148,19 @@ test("# suggests tags with counts; the tag stays highlighted in the text and is 
   });
 });
 
+test("a typed #tag takes the spelling the pool has: #work beside #Work is saved as Work", async () => {
+  const [a] = db.records;
+  if (!a) throw new Error("нет образцов");
+  a.tags = ["Work"];
+  const sent = watchSubmits();
+  await renderWithApp(<TopBar />);
+  const field = await startCapture();
+  await userEvent.type(field, "Созвон #work и #новый ");
+  await userEvent.click(screen.getByRole("button", { name: "Готово" }));
+  await waitFor(() => expect(sent).toHaveLength(1), { timeout: SAVED });
+  expect(sent[0]?.proposals?.[0]?.payload).toMatchObject({ tags: ["Work", "новый"] });
+});
+
 test("+ suggests records, inserts +[[Label]] and sends a see_also link from the new note", async () => {
   const bodies = watchSubmits();
   await renderWithApp(<TopBar />);

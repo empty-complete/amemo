@@ -88,7 +88,7 @@ def test_api_markdown_format(world, store, tmp_path):
 
 def test_parse_front_matter_title_and_generated_sections():
     note = notes_md.parse('---\ntitle: "Своё"\ntags: [Работа, "#наука", "объект:x"]\n---\n# Не заголовок\nТекст', "f")
-    assert note["title"] == "Своё" and note["tags"] == ["работа", "наука"] and note["body"].startswith("# Не")
+    assert note["title"] == "Своё" and note["tags"] == ["Работа", "наука"] and note["body"].startswith("# Не")
     assert notes_md.parse("# Заголовок\n\nТекст", "f")["title"] == "Заголовок"
     assert notes_md.parse("Просто текст", "Имя файла")["title"] == "Имя файла"
     assert notes_md.parse("---\n: : кривая\n---\nТекст", "f") == {"meta": {}, "title": "f", "body": "Текст", "tags": []}
@@ -124,6 +124,68 @@ def test_round_trip_and_obsidian_vault(world, store, docs, tmp_path):
     idea = pg.execute("SELECT a.folder, r.payload->>'kind', r.payload->'tags' FROM atom a "
                       "JOIN atom_current r ON r.atom_id = a.id WHERE r.payload->'label'->>'ru' = 'Идея'").fetchone()
     assert idea == ("Входящие", "note", ["наука"])
+
+
+def test_upload_keeps_tag_spelling_and_reads_new_body_tags(pg, monkeypatch, store, docs, tmp_path):
+    """Теги загрузки — в написании пула, без перевода в строчные; #теги текста вне кода и цветов — тоже теги;
+    выгруженная заметка обратно без правок — без новой ревизии, даже если в её тексте есть #слово не из тегов."""
+    monkeypatch.setenv("AMEMO_PACKS", os.pathsep.join([str(PACKS / "quantities"), str(PACKS / "ontology")]))
+    db.prepare(pg)
+    body = "Текст #Работа и #Старое.\n\n```c\n#include <x>\n```"
+    r = check.submit(pg, store, docs, [
+        Proposal("atom", atom("@n", kind="note", body={"ru": body}, basis="author", tags=["Работа"], sources=None)),
+    ], links=[], agent=PERSON)
+    assert r.state == "approved", r.report
+    out = tmp_path / "notes.zip"
+    notes_md.export(pg, store=store, out=out, selection=bundle.Selection(tags=("Работа",)), agent=PERSON)
+    root = tmp_path / "up"
+    with zipfile.ZipFile(out) as z:
+        z.extractall(root)
+    assert notes_md.import_(pg, store, docs, root, agent=PERSON, dry_run=True)["counts"] == \
+        {"new": 0, "changed": 0, "same": 1, "skipped": 0}
+    (root / "Новая.md").write_text("---\ntags: [работа]\n---\nМысль #Наука, `#код`, цвет #fff, https://a.io/#b",
+                                   encoding="utf-8")
+    done = notes_md.import_(pg, store, docs, root, agent=PERSON, dry_run=False)
+    assert done["counts"] == {"new": 1, "changed": 0, "same": 1, "skipped": 0}
+    tags = pg.execute("SELECT r.payload->'tags' FROM atom_current r WHERE r.payload->'label'->>'ru' = 'Новая'"
+                      ).fetchone()[0]
+    assert tags == ["Работа", "Наука"]
+
+
+def test_one_upload_gives_one_spelling_per_tag(pg, monkeypatch, store, docs, tmp_path):
+    """Пул пуст: две новые заметки одной загрузки с «Работа» и «работа» получают одно написание — первое в загрузке."""
+    monkeypatch.setenv("AMEMO_PACKS", os.pathsep.join([str(PACKS / "quantities"), str(PACKS / "ontology")]))
+    db.prepare(pg)
+    root = tmp_path / "up"
+    root.mkdir()
+    (root / "1.md").write_text("---\ntags: [Работа]\n---\nПервая", encoding="utf-8")
+    (root / "2.md").write_text("Вторая #работа", encoding="utf-8")
+    done = notes_md.import_(pg, store, docs, root, agent=PERSON, dry_run=False)
+    assert done["counts"]["new"] == 2
+    tags = pg.execute("SELECT r.payload->'label'->>'ru', r.payload->'tags' FROM atom_current r ORDER BY 1").fetchall()
+    assert tags == [("1", ["Работа"]), ("2", ["Работа"])]
+
+
+def test_header_tags_differing_only_in_case_are_one_tag():
+    assert notes_md.parse("---\ntags: [Работа, работа, Наука]\n---\nТекст", "x")["tags"] == ["Работа", "Наука"]
+
+
+def test_an_unchanged_upload_of_a_retired_record_gets_no_revision(pg, monkeypatch, store, docs, tmp_path):
+    """Теги самой записи не переписываются по пулу: пул без выведенных записей дал бы «работа» вместо «Работа»."""
+    monkeypatch.setenv("AMEMO_PACKS", os.pathsep.join([str(PACKS / "quantities"), str(PACKS / "ontology")]))
+    db.prepare(pg)
+    old = records.commit(pg, [Item("atom", {"kind": "note", "label": {"ru": "Старая"}, "body": {"ru": "Текст."},
+                                            "tags": ["Работа"]})],
+                         agent=PERSON).revisions[0].record_id
+    records.commit(pg, [Item("atom", {"kind": "note", "label": {"ru": "Живая"}, "tags": ["работа"]})], agent=PERSON)
+    out = tmp_path / "notes.zip"
+    notes_md.export(pg, store=store, out=out, selection=bundle.Selection(refs=(f"atm:{old}",)), agent=PERSON)
+    pg.execute("UPDATE atom SET status = 'deprecated' WHERE id = %s", (old,))
+    root = tmp_path / "up"
+    with zipfile.ZipFile(out) as z:
+        z.extractall(root)
+    assert notes_md.import_(pg, store, docs, root, agent=PERSON, dry_run=True)["counts"] == \
+        {"new": 0, "changed": 0, "same": 1, "skipped": 0}
 
 
 def test_object_is_an_ordinary_note_in_its_folder(pg, store, tmp_path):
