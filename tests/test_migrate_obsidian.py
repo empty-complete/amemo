@@ -147,3 +147,9 @@ def test_folder_root_and_unpacked_root(vault, tmp_path):
     (empty / "файл.txt").write_text("не заметка", encoding="utf-8")
     with pytest.raises(MigrationError):
         obsidian.read(empty)
+
+
+def test_colours_in_prose_are_not_tags(tmp_path):
+    """Цвет #fff или #1a2b3c в тексте — не тег, как при загрузке заметок и в редакторе (notes_md.body_tags)."""
+    (tmp_path / "Цвета.md").write_text("Фон #fff, рамка #1a2b3c, тема #идея", encoding="utf-8")
+    assert notes(obsidian.read(tmp_path))["Цвета.md"].tags == ["идея"]
