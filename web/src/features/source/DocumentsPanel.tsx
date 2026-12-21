@@ -108,7 +108,9 @@ function Connections({ doc, owner }: { doc: Doc; owner: string }) {
   );
 }
 
-function Actions({ doc, owner, revision }: { doc: Doc; owner: string; revision?: string }) {
+type DocumentContext = { revision?: string; citedVersion?: number };
+
+function Actions({ doc, owner, revision, citedVersion }: { doc: Doc; owner: string } & DocumentContext) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const params = { path: { id: doc.id } };
@@ -206,7 +208,7 @@ function Actions({ doc, owner, revision }: { doc: Doc; owner: string; revision?:
       )}
       {doc.kind === "file" && (
         <>
-          <EditionLinks id={doc.id} version={doc.version} name={doc.name} />
+          {citedVersion !== doc.version && <EditionLinks id={doc.id} version={doc.version} name={doc.name} />}
           {revision && (
             <button type="button" onClick={() => setChecking(true)}>
               {t("documents.recheck")}
@@ -304,7 +306,7 @@ function Actions({ doc, owner, revision }: { doc: Doc; owner: string; revision?:
   );
 }
 
-export function DocumentActions({ id, revision }: { id: string; revision?: string }) {
+export function DocumentActions({ id, ...context }: { id: string } & DocumentContext) {
   const owner = useDocumentOwner();
   const [expanded, setExpanded] = useState(false);
   const { t } = useTranslation();
@@ -323,7 +325,7 @@ export function DocumentActions({ id, revision }: { id: string; revision?: strin
       </button>
       {expanded && doc.error && <p role="alert">{errorText(doc.error, t("chat.offline"))}</p>}
       {expanded && doc.data && !doc.error && (
-        <Actions key={owner + id + doc.data.version} doc={doc.data} owner={owner} revision={revision} />
+        <Actions key={owner + id + doc.data.version} doc={doc.data} owner={owner} {...context} />
       )}
     </>
   );

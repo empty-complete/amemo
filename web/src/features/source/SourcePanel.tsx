@@ -220,7 +220,7 @@ export function SourcePanel({
         s.identifier && <p>{s.identifier}</p>
       )}
       <footer className="srcpanel__foot">
-        <DocumentActions id={s.object} revision={revision} />
+        <DocumentActions id={s.object} revision={revision} citedVersion={s.object_version} />
         <Link to="/object/$id" params={{ id: s.object }} className="navlink">
           <Icon name="file" />
           {t("source.open_page")}

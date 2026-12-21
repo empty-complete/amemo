@@ -9,10 +9,10 @@ export function DocumentsWidget() {
     </Suspense>
   );
 }
-export function DocumentActions({ id, revision }: { id: string; revision?: string }) {
+export function DocumentActions(props: React.ComponentProps<typeof Actions>) {
   return (
     <Suspense fallback={null}>
-      <Actions id={id} revision={revision} />
+      <Actions {...props} />
     </Suspense>
   );
 }
