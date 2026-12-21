@@ -125,6 +125,7 @@ export function ResourceSettings({ scope }: { scope: unknown[] }) {
               <input
                 key={current[name]}
                 type="number"
+                className="fld num"
                 aria-label={t(`keeper.resource_${name}`)}
                 min={name === "parallel" ? 1 : 0}
                 max={name === "parallel" ? 4 : 1_000_000_000_000}

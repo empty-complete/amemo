@@ -276,6 +276,12 @@
     flex: 1 1 auto;
     min-width: min(100%, max-content);
   }
+  .cryrow:not(.cryrow--edit) .cryrow__acts {
+    flex-shrink: 1;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    min-width: 0;
+  }
 }
 
 /* where the note goes (K-08): the whole name or only the glyph, never a cut name */
