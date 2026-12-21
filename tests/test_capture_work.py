@@ -34,7 +34,7 @@ def test_checkpoint_only_reopens_for_human_writes(pg, store, docs):
 def test_http_capture_wakes_after_commit_without_waiting_for_timer(serve, pg, monkeypatch):
     from amemo.service import capture_work
 
-    from amemo.catalyst import recovery
+    from amemo.catalyst import recovery, scope
     monkeypatch.setattr(recovery, "live", lambda: True)
     checked, processed = Event(), Event()
     calls = []
@@ -47,8 +47,15 @@ def test_http_capture_wakes_after_commit_without_waiting_for_timer(serve, pg, mo
 
     def process(conn):
         calls.append(conn.execute("SELECT payload->'body'->>'en' FROM atom_current").fetchall())
-        conn.execute("UPDATE maintenance_state SET checkpoint = %s WHERE id = 1",
-                     (scan.window_end(conn, lag=timedelta()),))
+        # A bare timestamp without a matching completed delegation is deliberately ignored.
+        with scope.operation(conn, client.app.state.settings.agent, service=True):
+            run = runs.start(conn, role="linker", client="codex", requested=None,
+                             interval_end=scan.window_end(conn, lag=timedelta()))
+            principal = runs.RunPrincipal(run_id=run, role="linker", agent="model:codex",
+                                          model=None, model_source="unknown")
+            with runs.run_operation(conn, run):
+                scan.changed(conn, principal)
+            assert runs.finish(conn, run, state="done") == ("done", None)
         processed.set()
         return {"result": "done"}
 
