@@ -47,12 +47,12 @@ test("documents folder, semantic search and scan recognition: what acts now, and
   const folder = await screen.findByRole("textbox", { name: "Папка документов" });
   expect(folder).toHaveAttribute("placeholder", "Не задана");
   expect(screen.getByText("Работает")).toBeInTheDocument();
-  expect(screen.getByText("Распознаёт: Русский, English")).toBeInTheDocument();
+  expect(screen.getByText("Распознаёт: Русский, Английский")).toBeInTheDocument();
   await user.type(folder, "/home/anna/Документы{Enter}");
   await waitFor(() => expect(sent).toEqual([{ docs: "/home/anna/Документы" }]));
   await user.click(screen.getByRole("switch", { name: "Смысловой поиск" }));
   expect(await screen.findByText("Выключен: поиск только по словам")).toBeInTheDocument();
-  await user.click(screen.getByRole("checkbox", { name: "English" }));
+  await user.click(screen.getByRole("checkbox", { name: "Английский" }));
   await waitFor(() => expect(sent.at(-1)).toEqual({ ocr_languages: ["rus"] }));
   await user.selectOptions(screen.getByRole("combobox", { name: "Распознавание сканов" }), "none");
   await waitFor(() => expect(sent.at(-1)).toEqual({ ocr: "none" }));
@@ -69,4 +69,70 @@ test("settings the service environment sets are shown and cannot be changed here
   expect(await screen.findByRole("textbox", { name: "Папка документов" })).toBeDisabled();
   expect(screen.getByRole("switch", { name: "Смысловой поиск" })).toBeDisabled();
   expect(screen.getAllByText("Задано в окружении службы")).toHaveLength(2);
+});
+
+test("a configured language that is not downloaded is not ticked, and turning recognition on says what it downloads", async () => {
+  const sent: unknown[] = [];
+  let release: () => void = () => {};
+  server.use(
+    http.get("*/api/v1/settings/documents", () =>
+      HttpResponse.json(
+        view({
+          ocr: {
+            mode: "auto",
+            languages: ["rus", "eng", "deu"],
+            choices: ["rus", "eng", "deu"],
+            installed: ["deu"],
+            working: ["deu"],
+            locked: false,
+          },
+        }),
+      ),
+    ),
+    http.put("*/api/v1/settings/documents", async ({ request }) => {
+      sent.push(await request.json());
+      await new Promise<void>((done) => {
+        release = done;
+      });
+      return HttpResponse.json(view());
+    }),
+  );
+  const user = userEvent.setup();
+  await renderWithApp(<DocumentSettings />);
+  expect(await screen.findByText("Распознаёт: Немецкий")).toBeInTheDocument();
+  expect(screen.getByRole("checkbox", { name: "Русский" })).not.toBeChecked();
+  expect(screen.getByRole("checkbox", { name: "Немецкий" })).toBeChecked();
+  await user.selectOptions(screen.getByRole("combobox", { name: "Распознавание сканов" }), "tesseract");
+  expect(await screen.findByText("Скачиваю язык распознавания: Русский, Английский…")).toBeInTheDocument();
+  expect(screen.getByRole("combobox", { name: "Распознавание сканов" })).toBeDisabled();
+  expect(sent).toEqual([{ ocr: "tesseract" }]);
+  release();
+});
+
+test("ticking a language keeps the other installed ones", async () => {
+  const sent: unknown[] = [];
+  server.use(
+    http.get("*/api/v1/settings/documents", () =>
+      HttpResponse.json(
+        view({
+          ocr: {
+            mode: "tesseract",
+            languages: ["rus", "deu"],
+            choices: ["rus", "eng", "deu"],
+            installed: ["rus", "deu"],
+            working: ["rus", "deu"],
+            locked: false,
+          },
+        }),
+      ),
+    ),
+    http.put("*/api/v1/settings/documents", async ({ request }) => {
+      sent.push(await request.json());
+      return HttpResponse.json(view());
+    }),
+  );
+  const user = userEvent.setup();
+  await renderWithApp(<DocumentSettings />);
+  await user.click(await screen.findByRole("checkbox", { name: "Английский" }));
+  await waitFor(() => expect(sent).toEqual([{ ocr_languages: ["rus", "deu", "eng"] }]));
 });

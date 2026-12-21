@@ -22,8 +22,25 @@ type Change = {
 
 const KEY = ["settings-documents"];
 
+// коды tessdata, у которых нет тега языка BCP 47 напрямую (chi_sim, chi_tra); остальные — ISO 639 (rus, eng, deu)
+const TESSDATA_TAG: Record<string, string> = { chi_sim: "zh-Hans", chi_tra: "zh-Hant" };
+
+/** Имя языка распознавания на языке интерфейса (C12, C18): из Intl, а не из словаря на два языка; не нашлось —
+ * сам код, но никогда не ключ словаря. */
+export function ocrLanguageName(code: string, uiLang: string): string {
+  const tag = TESSDATA_TAG[code] ?? code.split("_")[0] ?? code;
+  try {
+    const name = new Intl.DisplayNames([uiLang], { type: "language" }).of(tag);
+    if (name && name !== tag) return name.charAt(0).toLocaleUpperCase(uiLang) + name.slice(1);
+  } catch {
+    // неизвестный тег — код
+  }
+  return code;
+}
+
 export function DocumentSettings() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const langName = (code: string) => ocrLanguageName(code, i18n.language);
   const qc = useQueryClient();
   const view = useQuery({
     queryKey: KEY,
@@ -52,11 +69,23 @@ export function DocumentSettings() {
     if (next !== shown) save.mutate({ docs: next || null });
   };
   const langs = v.ocr.languages;
+  // галочка — язык задан и есть на устройстве (C15): заданный, но не скачанный язык не выглядит включённым
+  const ticked = langs.filter((l) => v.ocr.installed.includes(l));
   const toggle = (lang: string, on: boolean) => {
-    const rest = langs.filter((l) => l !== lang && v.ocr.choices.includes(l));
+    // уже заданные языки, которых нет в списке выбора, не теряются (C12)
+    const rest = ticked.filter((l) => l !== lang);
     const next = on ? [...rest, lang] : rest;
     if (next.length) save.mutate({ ocr_languages: next });
   };
+  // что скачивается этим сохранением: показывается, пока оно идёт (C11)
+  const pending = save.variables;
+  const fetching = !save.isPending
+    ? []
+    : pending?.ocr_languages
+      ? pending.ocr_languages.filter((l) => !v.ocr.installed.includes(l))
+      : pending?.ocr === "tesseract"
+        ? langs.filter((l) => !v.ocr.installed.includes(l))
+        : [];
   const searchHint = v.search.locked
     ? env
     : v.search.semantic === "used"
@@ -67,7 +96,7 @@ export function DocumentSettings() {
   const ocrHint = v.ocr.locked
     ? env
     : v.ocr.working.length
-      ? t("docset.ocr_working", { langs: v.ocr.working.map((l) => t(`docset.lang.${l}`)).join(", ") })
+      ? t("docset.ocr_working", { langs: v.ocr.working.map(langName).join(", ") })
       : t("docset.ocr_off");
   return (
     <>
@@ -109,6 +138,7 @@ export function DocumentSettings() {
             <PillSelect
               label={t("docset.ocr")}
               value={v.ocr.mode}
+              disabled={save.isPending}
               onChange={(mode) => save.mutate({ ocr: mode as View["ocr"]["mode"] })}
             >
               <option value="auto">{t("docset.ocr_auto")}</option>
@@ -121,18 +151,20 @@ export function DocumentSettings() {
               <label key={lang} className="docset__lang">
                 <input
                   type="checkbox"
-                  checked={langs.includes(lang)}
-                  disabled={v.ocr.locked || save.isPending || (langs.length === 1 && langs.includes(lang))}
+                  checked={ticked.includes(lang)}
+                  disabled={v.ocr.locked || save.isPending || (ticked.length === 1 && ticked.includes(lang))}
                   onChange={(e) => toggle(lang, e.target.checked)}
                 />
-                {t(`docset.lang.${lang}`)}
+                {langName(lang)}
               </label>
             ))}
         </span>
       </Row>
       {save.isPending && (
         <p className="muted" role="status">
-          {t("docset.saving")}
+          {fetching.length
+            ? t("docset.fetching", { langs: fetching.map(langName).join(", ") })
+            : t("docset.saving")}
         </p>
       )}
       {save.error && (

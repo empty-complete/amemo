@@ -665,8 +665,14 @@ async def document_settings(request: Request) -> JSONResponse:
     if request.method == "PUT":
         session.person_only(request, "changing the documents, search and recognition settings")
         body = await _body(request)
+        def run():
+            # недостающие языки — до блокировки (загрузка долгая); само изменение — под LOCK и к настройкам, какие
+            # они сейчас: параллельное сохранение из другого окна не теряется (M6)
+            doc_settings.fetch(state.settings, body)
+            with doc_settings.LOCK:
+                state.settings = doc_settings.change(state.settings, body)
         try:
-            state.settings = await run_in_threadpool(doc_settings.change, state.settings, body)
+            await run_in_threadpool(run)
         except doc_settings.DocSettingsError as e:
             raise problems.Problem(e.status, e.code, str(e)) from None
         if "semantic" in body:

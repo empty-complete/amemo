@@ -2587,9 +2587,6 @@
     "ocr_working": "Recognises: {{langs}}",
     "ocr_off": "Scans are not recognised",
     "saving": "Saving…",
-    "lang": {
-      "rus": "Russian",
-      "eng": "English"
-    }
+    "fetching": "Downloading recognition language: {{langs}}…"
   }
 }

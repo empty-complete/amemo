@@ -14,9 +14,13 @@ PATH = f"{V1}/settings/documents"
 
 @pytest.fixture
 def home(tmp_path, monkeypatch):
-    """HOME службы и процесса — одна папка: embed.get_provider читает amemo.toml по окружению процесса."""
+    """HOME службы и процесса — одна папка: embed.get_provider читает amemo.toml по окружению процесса. Системного
+    tesseract нет: языки — только в ocr_data."""
+    from amemo import sources
+
     folder = tmp_path / "home"
     monkeypatch.setenv("HOME", str(folder))
+    monkeypatch.setattr(sources, "system_tessdata", lambda: None)
     tessdata = folder / ".local" / "share" / "amemo" / "tessdata"
     tessdata.mkdir(parents=True)
     for lang in ("rus", "eng"):
@@ -106,7 +110,7 @@ def test_a_missing_language_is_downloaded_before_it_is_written(kb, home, tmp_pat
     config = settings.load({"HOME": str(home)})
     (home / ".local" / "share" / "amemo" / "tessdata" / "eng.traineddata").unlink()
     got = []
-    changed = doc_settings.change(config, {"ocr_languages": ["eng", "rus"]},
+    changed = doc_settings.apply(config, {"ocr_languages": ["eng", "rus"]},
                                   download=lambda lang, folder: got.append((lang, folder)))
     assert got == [("eng", config.ocr_data)] and changed.ocr_languages == ("eng", "rus")
 
@@ -114,7 +118,7 @@ def test_a_missing_language_is_downloaded_before_it_is_written(kb, home, tmp_pat
         raise OSError("no network")
 
     with pytest.raises(doc_settings.DocSettingsError) as failed:
-        doc_settings.change(changed, {"ocr_languages": ["eng"]}, download=broken)
+        doc_settings.apply(changed, {"ocr_languages": ["eng"]}, download=broken)
     assert failed.value.code == "download_failed" and saved(home) == {"ocr_languages": ["eng", "rus"]}
 
 
@@ -128,3 +132,46 @@ def test_mcp_and_migrations_use_the_new_folder_at_once(serve, kb, home, tmp_path
     state = client.app.state
     assert state.mcp.runtime.settings.docs == papers
     assert state.migrations.docs == papers
+
+
+def _tessdata(home):
+    return home / ".local" / "share" / "amemo" / "tessdata"
+
+
+def test_turning_recognition_on_downloads_the_languages_at_once(serve, kb, home, monkeypatch):
+    """C11, C15: по умолчанию языков нет; «Включено» скачивает заданные языки сразу, и сканы распознаются."""
+    from amemo import doc_settings
+
+    for lang in ("rus", "eng"):
+        (_tessdata(home) / f"{lang}.traineddata").unlink()
+    got = []
+
+    def download(lang, folder):
+        got.append(lang)
+        (folder / f"{lang}.traineddata").write_bytes(b"x")
+
+    monkeypatch.setattr(doc_settings, "_download", download)
+    client = person(serve)
+    before = client.get(PATH).json()["ocr"]
+    assert before["installed"] == [] and before["working"] == []
+    body = client.put(PATH, json={"ocr": "tesseract"}).json()
+    assert got == ["rus", "eng"] and body["ocr"]["working"] == ["rus", "eng"]
+    assert saved(home) == {"ocr": "tesseract"}
+
+
+def test_a_language_installed_from_the_command_line_is_kept(serve, kb, home, monkeypatch):
+    """C12, C18: язык, поставленный `amemo ocr install deu`, — среди выбора; его можно оставить и снять, а не
+    теряется при любой галочке."""
+    from amemo import doc_settings
+
+    (_tessdata(home) / "deu.traineddata").write_bytes(b"x")
+    config = home / ".config" / "amemo"
+    config.mkdir(parents=True)
+    (config / "amemo.toml").write_text('ocr = "tesseract"\nocr_languages = ["rus", "eng", "deu"]\n', encoding="utf-8")
+    monkeypatch.setattr(doc_settings, "_download", lambda lang, folder: pytest.fail("nothing to download"))
+    client = person(serve)
+    seen = client.get(PATH).json()["ocr"]
+    assert "deu" in seen["choices"] and seen["languages"] == ["rus", "eng", "deu"] and "deu" in seen["working"]
+    done = client.put(PATH, json={"ocr_languages": ["rus", "deu"]})
+    assert done.status_code == 200, done.text
+    assert saved(home)["ocr_languages"] == ["rus", "deu"]

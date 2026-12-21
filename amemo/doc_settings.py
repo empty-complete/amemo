@@ -12,6 +12,7 @@
 настройку, заданную окружением, отсюда не поменять (locked, отказ env_override)."""
 from __future__ import annotations
 
+import threading
 from dataclasses import replace
 from pathlib import Path
 
@@ -19,8 +20,12 @@ import psycopg
 
 from . import recipes, settings, sources
 
-OCR_LANGS = ("rus", "eng")            # языки на выбор, как в мастере (web/src/setup/bridge.ts)
+OCR_LANGS = ("rus", "eng")            # языки на выбор, как в мастере (web/src/setup/bridge.ts); сверх них — уже
+                                      # заданные и поставленные (`amemo ocr install deu`): их не теряют (C12)
 OCR_CHOICES = ("auto", "tesseract", "none")
+# изменения настроек службы — по одному: длинная загрузка языка идёт до него, а применяется изменение к настройкам,
+# какие они сейчас, — так одно сохранение не затирает другое (M6)
+LOCK = threading.Lock()
 
 
 class DocSettingsError(ValueError):
@@ -36,12 +41,23 @@ def _locked(config: settings.Settings, *names: str) -> bool:
     return any(n in config.fixed for n in names)
 
 
-def _installed(folder: Path) -> list[str]:
+def _in_folder(folder: Path | None) -> list[str]:
+    if folder is None:
+        return []
     try:
         return sorted(p.name[:-len(".traineddata")] for p in Path(folder).iterdir()
                       if p.name.endswith(".traineddata") and p.is_file())
     except OSError:
         return []
+
+
+def _installed(config: settings.Settings) -> list[str]:
+    """Языки, которые есть на этом устройстве: в ocr_data (amemo ocr install) и у системного tesseract."""
+    return sorted(set(_in_folder(config.ocr_data)) | set(_in_folder(sources.system_tessdata())))
+
+
+def _choices(config: settings.Settings) -> list[str]:
+    return list(dict.fromkeys([*OCR_LANGS, *config.ocr_languages, *_installed(config)]))
 
 
 def view(conn: psycopg.Connection, config: settings.Settings, provider=None) -> dict:
@@ -54,19 +70,67 @@ def view(conn: psycopg.Connection, config: settings.Settings, provider=None) -> 
                  "locked": _locked(config, "docs")},
         "search": {"semantic": found["semantic"], "reason": found["reason"],
                    "on": (config.backend or "").strip().lower() != "none", "locked": _locked(config, "backend")},
-        "ocr": {"mode": config.ocr, "languages": list(config.ocr_languages), "choices": list(OCR_LANGS),
-                "installed": _installed(config.ocr_data), "working": list(setup.languages.split("+")) if setup else [],
+        "ocr": {"mode": config.ocr, "languages": list(config.ocr_languages), "choices": _choices(config),
+                "installed": _installed(config), "working": list(setup.languages.split("+")) if setup else [],
                 "locked": _locked(config, "ocr", "ocr_languages")},
         "config": str(config.config_file or settings.config_path()),
     }
 
 
-def change(config: settings.Settings, body, *, download=None) -> settings.Settings:
-    """Записать в amemo.toml то, что пришло в body ({docs?, semantic?, ocr?, ocr_languages?}); вернуть новые
-    Settings (для app.state.settings: папка документов действует сразу). download(lang, folder) — скачать язык
-    (по умолчанию — как `amemo ocr install`)."""
+def _body(body) -> dict:
     if not isinstance(body, dict) or not body or set(body) - {"docs", "semantic", "ocr", "ocr_languages"}:
         raise DocSettingsError("send one or more of docs, semantic, ocr, ocr_languages", code="bad_request")
+    return body
+
+
+def _languages(config: settings.Settings, langs) -> list[str]:
+    choices = _choices(config)
+    if (not isinstance(langs, list) or not langs or len(set(langs)) != len(langs)
+            or any(not isinstance(x, str) or not settings.OCR_LANGUAGE.fullmatch(x) or x not in choices
+                   for x in langs)):
+        raise DocSettingsError(f"ocr_languages: a non-empty list of {', '.join(choices)}", code="bad_request")
+    return langs
+
+
+def missing(config: settings.Settings, body) -> list[str]:
+    """Языки, которые это изменение включает, а их на устройстве нет: выбранные галочкой и — когда распознавание
+    включают — уже заданные (C11, C15: «Включено» без языков ничего бы не распознавало)."""
+    body = _body(body)
+    if _locked(config, "ocr", "ocr_languages") or body.get("ocr") == "none":
+        return []
+    if "ocr_languages" in body:
+        wanted = _languages(config, body["ocr_languages"])
+    elif body.get("ocr") == "tesseract":
+        wanted = list(config.ocr_languages)
+    else:
+        return []
+    have = set(_installed(config))
+    return [x for x in wanted if x not in have]
+
+
+def fetch(config: settings.Settings, body, *, download=None) -> list[str]:
+    """Скачать недостающие языки изменения (missing) до записи настроек — как `amemo ocr install`; скачанные."""
+    got = []
+    for lang in missing(config, body):
+        try:
+            (download or _download)(lang, Path(config.ocr_data))
+        except Exception as e:                       # сеть, ответ не тот, место на диске, нет прав на папку
+            raise DocSettingsError(f"language {lang} could not be downloaded: {e}", code="download_failed",
+                                   status=502) from None
+        got.append(lang)
+    return got
+
+
+def apply(config: settings.Settings, body, *, download=None) -> settings.Settings:
+    """fetch, затем change: так зовут служба и тесты. Служба зовёт change под LOCK с настройками, какие они сейчас."""
+    fetch(config, body, download=download)
+    return change(config, body)
+
+
+def change(config: settings.Settings, body) -> settings.Settings:
+    """Записать в amemo.toml то, что пришло в body ({docs?, semantic?, ocr?, ocr_languages?}); вернуть новые
+    Settings (для app.state.settings: папка документов действует сразу). Языки уже скачаны (fetch)."""
+    body = _body(body)
     values: dict = {}
     if "docs" in body:
         if _locked(config, "docs"):
@@ -97,19 +161,7 @@ def change(config: settings.Settings, body, *, download=None) -> settings.Settin
             raise DocSettingsError(f"ocr: one of {', '.join(OCR_CHOICES)}", code="bad_request")
         values["ocr"] = None if body["ocr"] == "auto" else body["ocr"]
     if "ocr_languages" in body:
-        langs = body["ocr_languages"]
-        if (not isinstance(langs, list) or not langs or len(set(langs)) != len(langs)
-                or any(lang not in OCR_LANGS for lang in langs)):
-            raise DocSettingsError(f"ocr_languages: a non-empty list of {', '.join(OCR_LANGS)}", code="bad_request")
-        have = set(_installed(config.ocr_data))
-        for lang in langs:
-            if lang not in have:
-                try:
-                    (download or _download)(lang, Path(config.ocr_data))
-                except Exception as e:                       # сеть, ответ не тот, место на диске
-                    raise DocSettingsError(f"language {lang} could not be downloaded: {e}", code="download_failed",
-                                           status=502) from None
-        values["ocr_languages"] = langs
+        values["ocr_languages"] = _languages(config, body["ocr_languages"])
     try:
         settings.write_config(config.config_file or settings.config_path(), values)
     except settings.SettingsError as e:
