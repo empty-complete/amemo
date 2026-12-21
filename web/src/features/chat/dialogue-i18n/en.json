@@ -247,7 +247,9 @@
     "note_rules": "This note does not meet Catalyst's note rules.",
     "note_limit": "Catalyst has already made as many notes as one run allows.",
     "profile_disabled": "The personal profile is off. Turn it on in Settings → Catalyst.",
-    "catalyst_memory_crystal": "Catalyst's memory can move only to an empty crystal that is not the main one."
+    "catalyst_memory_crystal": "Catalyst's memory can move only to an empty crystal that is not the main one.",
+    "provider_timeout": "The model did not answer in time (75 seconds for one step). Try again, or choose a faster model in Settings → Catalyst → Job limits.",
+    "provider_limit": "Your Claude Code or Codex has reached its usage limit. Wait for the limit to reset, or add an API key in Settings → Catalyst."
   },
   "commands": {
     "title": "Commands",

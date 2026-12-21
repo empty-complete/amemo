@@ -4,13 +4,15 @@ import json
 import re
 from pathlib import Path
 
+from amemo.catalyst.adapters import REFUSED_TURN
+
 ROOT = Path(__file__).resolve().parents[1]
 BUNDLE = ROOT / "web/src/features/chat/dialogue-i18n"
 ROUTES = ("http_catalyst_jobs.py", "http_catalyst_memory.py", "http_catalyst_policy.py", "http_catalyst_team.py",
           "http_dialogue.py", "http_research.py", "http_revision.py", "http_ontology.py", "http_documents.py")
 # step reasons and job waits that are not raised as Refused
 STATES = {"executor_failed", "busy", "waiting_budget", "waiting_user", "unconfirmed_dispatch",
-          "bundle_ontology_mismatch"}
+          "bundle_ontology_mismatch", *REFUSED_TURN}
 
 
 # modules a Catalyst route reaches outside the Catalyst folders (the memory routes write through agents.memory)

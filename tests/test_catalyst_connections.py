@@ -236,11 +236,13 @@ def test_codex_turn_reads_its_answer_file_and_never_gets_a_key(monkeypatch):
     assert "OPENAI_API_KEY" not in seen["env"] and seen["prompt"] == '{"inputs": {}, "dependencies": {}}'
 
 
-def test_failed_client_turn_is_a_provider_refusal():
+@pytest.mark.parametrize("reason, code", [("auth_required", "provider_refused"), ("timeout", "provider_timeout"),
+                                          ("usage_limit", "provider_limit")])
+def test_failed_client_turn_says_why_it_failed(reason, code):
     spec = Connection("signin", "claude-code", "claude-opus-5-5", None, 0, 0, 1)
-    with pytest.raises(Refused, match="provider_refused"):
+    with pytest.raises(Refused, match=code):
         adapters.signin_response(spec, "r", {}, {}, "a3", env={"PATH": "/usr/bin"},
-                                 spawn=lambda *a, **k: Result("failed", "auth_required"))
+                                 spawn=lambda *a, **k: Result("failed", reason))
 
 
 def test_switch_off_stops_new_jobs_and_lets_running_ones_finish(compare, pg, monkeypatch):

@@ -22,6 +22,9 @@ PROVIDERS = {"claude-api": "claude", "codex-api": "openai"}
 SIGNIN = ("claude-code", "codex")
 SIGNIN_TIMEOUT = 75   # inside the 90-second step lease
 API_KEYS = ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
+# a client turn that came back without an answer: the owner sees why (a limit or the time, not the sign-in)
+TURN_CODES = {"timeout": "provider_timeout", "usage_limit": "provider_limit"}
+REFUSED_TURN = ("provider_refused", *TURN_CODES.values())
 
 
 def _signin_command(spec, cwd, instruction, answer):
@@ -52,7 +55,7 @@ def signin_response(spec, instruction, inputs, parents, attempt, *, env=None, sp
                                             timeout=SIGNIN_TIMEOUT, cwd=cwd, input_text=prompt)
         if result.state != "done":
             # A known outcome: no answer came back. "skipped" means nothing started (no run is counted).
-            refused = Refused("provider_refused")
+            refused = Refused(TURN_CODES.get(result.reason, "provider_refused"))
             refused.runs = 0 if result.state == "skipped" else 1
             raise refused
         try:

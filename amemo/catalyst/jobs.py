@@ -258,7 +258,7 @@ def _refused(conn, job, step):
     return {tuple(r) for r in conn.execute(
         "SELECT r.connection_id,r.client,r.requested_model,r.effort FROM catalyst_step s "
         "JOIN catalyst_usage r ON r.attempt_id=s.attempt_id AND r.billing_event='reserved' "
-        "WHERE s.job=%s AND s.step=%s AND s.status='failed' AND s.reason='provider_refused'", (job, step))}
+        "WHERE s.job=%s AND s.step=%s AND s.status='failed' AND s.reason=ANY(%s)", (job, step, list(adapters.REFUSED_TURN)))}
 
 
 def _untried(conn, job, step, options):
@@ -538,13 +538,13 @@ def execute(connect, registry, ticket, live):
                 reason = exc.code if isinstance(exc, Refused) and exc.code in (
                     "invalid_result", "model_unattested", "scope_changed", "attempt_expired", "forbidden",
                     "settings_changed", "independence_unverified", "adapter_unavailable", "input_limit",
-                    "output_limit", "incomplete_response", "provider_refused", "browser_isolation_unavailable",
+                    "output_limit", "incomplete_response", *adapters.REFUSED_TURN, "browser_isolation_unavailable",
                     "browser_timeout", "site_blocked", "browser_unavailable", "document_too_large", "unsupported_document",
                     "redirect_limit", "unverified_citation", "source_unavailable") else "executor_failed"
                 updated = conn.execute("UPDATE catalyst_step SET status=%s,reason=%s WHERE attempt_id=%s AND status='running' "
                                        "AND lease_until > clock_timestamp() RETURNING 1",
                                        ("interrupted" if uncertain else "failed", reason, attempt)).fetchone()
-                if updated and not uncertain and reason == "provider_refused" and candidate.client in adapters.SIGNIN:
+                if updated and not uncertain and reason in adapters.REFUSED_TURN and candidate.client in adapters.SIGNIN:
                     step, = conn.execute("SELECT step FROM catalyst_step WHERE attempt_id=%s", (attempt,)).fetchone()
                     if _untried(conn, row["id"], step, resources.ordered(definition, resources.settings(conn, row["owner"]))):
                         change(conn, row["id"], "running")
