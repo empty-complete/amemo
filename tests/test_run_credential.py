@@ -172,14 +172,19 @@ def test_verifier_run_cannot_resolve_or_claim_through_any_tool(kb, dsn, tmp_path
     """Ключ стадии проверки: решать пункт (amemo_review_resolve), захватывать его (amemo_review_claim) и писать
     (amemo_submit) он не может — только ставить вердикты и рекомендации своими инструментами."""
     import anyio
+    from dataclasses import replace
     from mcp import Client
 
     from amemo import settings
     from amemo.service import mcp
-    run, secret = live(kb, role="verifier")
-    s = settings.load({"AMEMO_DSN": dsn, "HOME": str(tmp_path)})
+    _, secret = live(kb, role="verifier")
+    s = settings.load({"AMEMO_DSN": dsn, "HOME": str(tmp_path), "AMEMO_AGENT": runs.owner()})
 
     async def main():
+        with mcp.open_stdio(replace(s, agent="person:other"), agent="model:claude-code", run_credential=secret) as rt:
+            async with Client(mcp.build(rt)) as client:
+                result = await client.call_tool("amemo_verify_queue", {})
+                assert result.is_error and result.structured_content["code"] == "forbidden"
         with mcp.open_stdio(s, agent="model:claude-code", run_credential=secret) as rt:
             async with Client(mcp.build(rt)) as client:
                 for name, args in (("amemo_review_resolve", {"item": "0193b7c2-5e1a-7d40-9f2e-000000000001",
