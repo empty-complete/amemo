@@ -6457,16 +6457,32 @@ export interface components {
                 connected: boolean;
             })[];
         };
+        ChatDuplicateSide: {
+            ref: string;
+            revision: number;
+            label: string;
+            kind: string;
+        };
         ChatTurn: {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            task: "ask" | "statistics" | "organize";
+            task: "ask" | "statistics" | "organize" | "duplicates";
             /**
              * Format: uuid
              * @description The chat of this exchange
              */
             thread: string;
+            /** @description Duplicate pairs shown with the answer, as they were when it was given: open «duplicate» review items first (item), then pairs not yet proposed (item null), found by the same signs 1-3 as the review queue. a is the older record (it stays by default) */
+            duplicates?: {
+                a: components["schemas"]["ChatDuplicateSide"];
+                b: components["schemas"]["ChatDuplicateSide"];
+                /** @enum {string} */
+                rule: "same_name" | "other_name" | "initials" | "meaning";
+                /** Format: uuid */
+                item: string | null;
+                clear: boolean;
+            }[] | null;
             /** @description Questions the owner may ask next, from the same model turn; empty when the model gave none */
             followups: string[];
             /** Format: date-time */
@@ -11502,10 +11518,11 @@ export interface operations {
                     /** Format: uuid */
                     client_key: string;
                     /**
+                     * @description duplicates — list the duplicate pairs (also chosen for an ask like «найди дубликаты»)
                      * @default ask
                      * @enum {string}
                      */
-                    task?: "ask" | "statistics" | "organize";
+                    task?: "ask" | "statistics" | "organize" | "duplicates";
                     message: string;
                     /**
                      * Format: uuid

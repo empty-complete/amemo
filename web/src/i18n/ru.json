@@ -2141,7 +2141,8 @@
     "scan_found_many": "Новых пар: {{count}}",
     "scan_found_other": "Новых пар: {{count}}",
     "scan_merged": "объединено: {{count}}",
-    "scan_more": "есть ещё — найдите снова"
+    "scan_more": "есть ещё — найдите снова",
+    "chat_pairs": "Пары дубликатов"
   },
   "team": {
     "connect": "Подключить кристалл",

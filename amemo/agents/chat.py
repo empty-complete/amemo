@@ -15,7 +15,7 @@ from threading import Lock
 
 from psycopg.types.json import Jsonb
 
-from .. import api, ids, lang, private, visibility
+from .. import access, api, duplicates, ids, lang, private, visibility
 from ..catalyst import memory_policy
 from ..catalyst import scope as catalyst_scope
 from ..maintenance import attest, executors, runner, runs
@@ -34,7 +34,8 @@ KEEP_DAYS = 365
 TITLE_LIMIT = 60
 FOLLOWUP_LIMIT = 3
 TURN_FIELDS = ("client_key, question, answer, sources, created_at, statistics, task, grouping, applied_molecule, "
-               "thread, followups, memory_context")
+               "thread, followups, memory_context, duplicates")
+TASKS = ("ask", "statistics", "organize", "duplicates")
 THREAD_FIELDS = "id, title, created_at, updated_at"
 GLOSSARY = json.loads((Path(__file__).with_name("glossary.json")).read_text(encoding="utf-8"))
 NAMES = GLOSSARY["names"]
@@ -279,7 +280,7 @@ def _turn(row):
         group = {**group, "molecule_id": str(row[8]) if row[8] else None}
     return {"id": str(row[0]), "question": row[1], "answer": row[2], "sources": row[3], "created_at": row[4].isoformat(),
             "statistics": row[5], "grouping": group, "task": row[6], "thread": str(row[9]),
-            "followups": row[10] or []}
+            "followups": row[10] or [], "duplicates": row[12]}
 
 
 def _thread(row):
@@ -496,6 +497,46 @@ def _statistics(conn):
             "review_oldest_days": (datetime.now(timezone.utc) - oldest).days if oldest else None}
 
 
+# «найди дубликаты» и очевидные формулировки (спецификация дубликатов, «Интерфейс»): без вызова модели для выбора
+DUPLICATES_ASK = re.compile(r"дубл|duplicat|dedup|\bdupes?\b|одинаков\w* запис|same records", re.IGNORECASE)
+DUPLICATES_SHOWN = 20
+
+
+def wants_duplicates(question: str) -> bool:
+    return bool(DUPLICATES_ASK.search(question or ""))
+
+
+def _duplicate_pairs(conn):
+    """Пары дубликатов для ответа в чате — тем же поиском, что очередь проверки (duplicates.pairs, признаки 1–3), без
+    второго детектора и без записи: сначала открытые пункты «дубликат» очереди, затем ещё не предложенные пары.
+    [{a, b, rule, item, clear}], a — старшая запись (по умолчанию остаётся), b — более новая; стороны {ref, revision,
+    label, kind}. Не больше DUPLICATES_SHOWN; записи с приватными полями пропускаются."""
+    rows = conn.execute("SELECT i.id, i.details->>'pair', i.record_id, i.details->>'rule', "
+                        "coalesce((i.details->>'clear')::boolean, false) FROM review_item i "
+                        "WHERE i.reason = 'duplicate' AND i.state IN ('queued', 'claimed') "
+                        f"AND {visibility.record_sql('i.record_id')} AND {access.references_sql('i.details')} "
+                        "ORDER BY i.created_at, i.id LIMIT %s", (DUPLICATES_SHOWN,)).fetchall()
+    found = [{"item": str(r[0]), "a": str(r[1]).removeprefix("atm:"), "b": str(r[2]), "rule": r[3],
+              "clear": bool(r[4])} for r in rows if r[1]]
+    if len(found) < DUPLICATES_SHOWN:
+        found += [{"item": None, "a": str(p["older"]), "b": str(p["newer"]), "rule": p["rule"], "clear": False}
+                  for p in duplicates.pairs(conn, limit=DUPLICATES_SHOWN - len(found))]
+    ids_ = sorted({x for p in found for x in (p["a"], p["b"])})
+    sides = {}
+    if ids_:
+        for atom_id, revision, kind, payload in conn.execute(
+                "SELECT a.id, c.n, a.kind, c.payload FROM atom a JOIN atom_current c ON c.atom_id = a.id "
+                f"WHERE a.id = ANY(%s::uuid[]) AND a.status = ANY(%s) AND {visibility.sql('a')}",
+                (ids_, list(duplicates.LIVE))).fetchall():
+            if private.marked_fields(payload):
+                continue
+            ref = f"atm:{atom_id}"
+            label = lang.pick(payload.get("label"), lang.current()) or ref
+            sides[str(atom_id)] = {"ref": ref, "revision": revision, "label": label[:220], "kind": kind}
+    return [{"a": sides[p["a"]], "b": sides[p["b"]], "rule": p["rule"], "item": p["item"], "clear": p["clear"]}
+            for p in found if p["a"] in sides and p["b"] in sides]
+
+
 def _unlinked(conn):
     return conn.execute("SELECT count(*) FROM atom a WHERE a.status IN ('draft','needs_review','auto_verified',"
                         f"'verified') AND {visibility.sql('a')} AND NOT EXISTS (SELECT 1 FROM link l WHERE l.retired_at IS NULL "
@@ -569,8 +610,9 @@ def _remember(conn, choice, writes, store, docs, owner, partition, basis):
 
 
 def _answer(conn, agent, env, payload, task, owner, search_provider, complete, stage, check_profile, writes=False,
-            store=None, docs=None, followups=None, partition=None, basis=()):
+            store=None, docs=None, followups=None, partition=None, basis=(), pairs=None):
     followups = [] if followups is None else followups
+    pairs = [] if pairs is None else pairs
 
     from ..catalyst.team import styles
     configured = conn.execute("SELECT config FROM catalyst_team WHERE owner=(SELECT value #>> '{}' FROM meta WHERE key='base_id')"
@@ -591,6 +633,8 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
         return text
 
     query = None
+    if task == "ask" and wants_duplicates(payload.get("question", "")):
+        task = "duplicates"
     if task == "ask":
         remember = ('When the owner asks you to remember something, or you and the owner agreed on something worth '
                     'keeping, return {"remember":"one short note in your own words, in the owner’s language",'
@@ -598,14 +642,14 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
                     'Saving your own notes is turned off by the owner; if asked to remember something, say so. ')
         reply = ask('For a note lookup return only {"search":"short keywords in the notes’ language"}. '
                     'For counts or crystal health return {"action":"statistics"}. For organizing recent notes return '
-                    '{"action":"organize"}. ' + remember + 'Otherwise respond directly without inventing evidence.')
+                    '{"action":"organize"}. For finding duplicate records return {"action":"duplicates"}. ' + remember + 'Otherwise respond directly without inventing evidence.')
         choice = _reply_object(reply)
         if (isinstance(choice, dict) and isinstance(choice.get("remember"), str) and choice["remember"].strip()
                 and isinstance(choice.get("answer"), str) and choice["answer"].strip()):
             return choice["answer"], _remember(conn, choice, writes, store, docs, owner, partition, basis), None, None
         if isinstance(choice, dict) and isinstance(choice.get("search"), str) and choice["search"].strip():
             query = private.strip(choice["search"]).strip()[:400]
-        elif isinstance(choice, dict) and choice.get("action") in ("statistics", "organize"):
+        elif isinstance(choice, dict) and choice.get("action") in ("statistics", "organize", "duplicates"):
             task = choice["action"]
         else:
             return reply, [], None, None
@@ -622,6 +666,18 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
                     f"When review_open is over {REVIEW_LARGE}, say in one sentence that the queue is large and what "
                     "most of it is, and " + _large_queue_offer(conn))
         return reply, [], totals, None
+    if task == "duplicates":
+        stage("searching")
+        pairs[:] = _duplicate_pairs(conn)
+        payload["duplicate_pairs"] = [{"older": p["a"]["label"], "newer": p["b"]["label"], "kind": p["a"]["kind"],
+                                       "rule": p["rule"], "clear": p["clear"]} for p in pairs]
+        reply = ask("The application shows duplicate_pairs next to your answer as cards: each pair with Merge (one "
+                    "record stays, the other becomes superseded; undoable) and Different (the pair is not proposed "
+                    "again). Say in one or two sentences how many pairs there are and what most of them are; rule "
+                    "same_name is an equal name, other_name is one name equal to the other's alias, initials is one "
+                    f"surname with compatible initials. At most {DUPLICATES_SHOWN} pairs are shown at once. Use only "
+                    "these pairs and do not list them again. If there are none, say that no duplicates were found.")
+        return reply, [], None, None
     if task == "organize":
         stage("organizing")
         sources = _recent_sources(conn)
@@ -663,7 +719,7 @@ def _respond(conn, *, login, owner, slot, profile, key, question, env, search_pr
              store, docs, thread):
     epoch = catalyst_scope.current_step().epoch
     env = accounts.effective(conn, os.environ if env is None else env)
-    if task not in ("ask", "statistics", "organize"):
+    if task not in TASKS:
         raise ChatError(400, "bad_request", "unknown Catalyst task")
     try:
         key = uuid.UUID(str(key))
@@ -720,17 +776,18 @@ def _respond(conn, *, login, owner, slot, profile, key, question, env, search_pr
                 if not basis.issubset(valid):
                     raise ChatError(409, "context_changed", "the conversation context changed")
 
-        followups = []
+        followups, pairs = [], []
         with tracker as stage:
             answer, sources, statistics, group = _answer(conn, agent, env, payload, task, owner, search_provider,
                                                         complete, stage, check_profile, writes, store, docs,
-                                                        followups, slot, basis)
+                                                        followups, slot, basis, pairs)
             answer = private.strip(answer).strip()
             if not answer or "\x00" in answer or any(0xD800 <= ord(c) <= 0xDFFF for c in answer):
                 raise ChatError(503, "client_error", "the agent did not return a visible answer")
             conn.execute("SELECT epoch FROM catalyst_policy_epoch WHERE owner=%s FOR SHARE", (owner,))
             if memory_policy.scope(owner):
                 basis.update(_revision_ids(conn, sources))
+                basis.update(_revision_ids(conn, [side for p in pairs for side in (p["a"], p["b"])]))
             check_profile()
             followups = [q for q in (private.strip(q).strip() for q in followups) if q]
             if thread is None:
@@ -740,9 +797,10 @@ def _respond(conn, *, login, owner, slot, profile, key, question, env, search_pr
             else:
                 conn.execute("UPDATE agent_chat_thread SET updated_at=now() WHERE id=%s", (thread,))
             row = conn.execute("INSERT INTO agent_chat_turn (login,slot,profile,client_key,question,answer,sources,"
-                               "statistics,task,grouping,thread,followups,memory_context,policy_epoch,policy_crystals) "
-                               f"VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING {TURN_FIELDS}",
+                               "statistics,task,grouping,thread,followups,memory_context,policy_epoch,policy_crystals,"
+                               f"duplicates) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING {TURN_FIELDS}",
                                (login, slot, profile, key, question, answer, Jsonb(sources),
                                 Jsonb(statistics) if statistics is not None else None, task,
-                                Jsonb(group) if group else None, thread, Jsonb(followups), list(basis), epoch, sorted(visibility.current()))).fetchone()
+                                Jsonb(group) if group else None, thread, Jsonb(followups), list(basis), epoch, sorted(visibility.current()),
+                                Jsonb(pairs) if pairs else None)).fetchone()
             return _turn(row)

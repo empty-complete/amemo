@@ -2,7 +2,7 @@
 // открытого чата, подсказки «что спросить» и поле вопроса. Чаты, вопросы и слова — в той же панели вместо переписки.
 import { Button } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { ApiError, errorText } from "../../api/errors";
@@ -41,6 +41,9 @@ import { Threads } from "./Threads";
 import "./i18n/load";
 import "./chat.css";
 
+// пары дубликатов с окном объединения грузятся, только когда Каталист их нашёл (бюджет size-limit)
+const DuplicatePairs = lazy(() => import("./DuplicatePairs").then((m) => ({ default: m.DuplicatePairs })));
+
 type Ask = { id: string; text: string; task: Task; thread: string | null };
 type History = { thread: unknown; turns: Turn[] };
 
@@ -78,6 +81,11 @@ function Exchange({
         <div className="chat-a__body">
           <Answer text={turn.answer} sources={turn.sources} />
           {turn.statistics && <StatsCard stats={turn.statistics} />}
+          {turn.duplicates && turn.duplicates.length > 0 && (
+            <Suspense fallback={null}>
+              <DuplicatePairs pairs={turn.duplicates} />
+            </Suspense>
+          )}
           <RecordCards items={cards} label={t("chat.cards")} />
           {turn.grouping && (
             <GroupingProposal

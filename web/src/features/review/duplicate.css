@@ -119,3 +119,19 @@
   align-items: center;
   gap: var(--s-2xs);
 }
+
+/* пары дубликатов в ответе Каталиста: имена, вид и признак, действия — столбиком */
+.chatdups {
+  margin-top: var(--s-xs);
+}
+.chatdup {
+  display: grid;
+  justify-content: stretch;
+  gap: 2px;
+}
+.chatdup__names {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2xs);
+  min-width: 0;
+}

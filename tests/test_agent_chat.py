@@ -402,3 +402,57 @@ def test_chat_rechecks_policy_before_history_replay_and_statistics(client, pg):
     assert history.json()["turns"] == []
     assert client.post(SLOT, json=msg).status_code == 409
     assert client.get(V1 + "/chat/starters").json()["starters"][0] == "start"
+
+
+def test_catalyst_answers_find_duplicates_with_the_pairs_and_their_review_items(client, pg):
+    """G19: «найди дубликаты» — пары тем же поиском, что очередь проверки (duplicates.pairs и открытые пункты
+    «дубликат»), без второго детектора; ответ хранит пары для карточек с «Объединить» и «Это разные»."""
+    import json
+
+    from amemo import duplicates
+    from merge_support import owner_pair
+
+    start(client)
+    a, b = owner_pair(pg)
+    prompts = []
+
+    def complete(_client, _model, prompt, env):
+        payload = json.loads(prompt.split("\n", 1)[1])
+        prompts.append(payload)
+        if "duplicate_pairs" in payload:
+            return f"Found {len(payload['duplicate_pairs'])} pair."
+        return json.dumps({"action": "duplicates"})
+
+    args = dict(login="test", owner="person:ann", slot="linker", profile=PROFILE, complete=complete)
+    first = chat.respond(pg, key=uuid.uuid4(), question="Найди дубликаты", **args)
+    assert len(prompts) == 1                    # явная просьба — без вызова модели для выбора задачи
+    assert first["answer"] == "Found 1 pair." and first["task"] == "ask"
+    [pair] = first["duplicates"]
+    assert (pair["a"]["ref"], pair["b"]["ref"], pair["item"]) == (f"atm:{a}", f"atm:{b}", None)
+    assert pair["rule"] == "same_name" and pair["a"]["label"] == "Пальчиковский В.В." and pair["a"]["kind"] == "person"
+    assert pg.execute("SELECT count(*) FROM review_item WHERE reason = 'duplicate'").fetchone()[0] == 0  # не пишет
+
+    duplicates.scan(pg)
+    [item] = [str(r[0]) for r in pg.execute("SELECT id FROM review_item WHERE reason = 'duplicate'")]
+    worded = chat.respond(pg, key=uuid.uuid4(), question="Are some records here twice?", thread=first["thread"],
+                          **args)
+    assert worded["duplicates"][0]["item"] == item and len(worded["duplicates"]) == 1
+    direct = chat.respond(pg, key=uuid.uuid4(), question="Check", task="duplicates", thread=first["thread"], **args)
+    assert direct["task"] == "duplicates" and direct["duplicates"] == worded["duplicates"]
+    turns = chat.history(pg, "test", "linker", PROFILE, os.environ, thread=first["thread"], owner="person:ann")["turns"]
+    assert [t["duplicates"] for t in turns] == [first["duplicates"], worded["duplicates"], direct["duplicates"]]
+
+
+def test_no_duplicates_is_said_without_cards(client, pg):
+    import json
+
+    start(client)
+    records.commit(pg, [Item("atom", {"kind": "note", "label": {"en": "One"}, "body": {"en": "One"},
+                                     "basis": "author"})], agent="person:ann")
+    def complete(_client, _model, prompt, env):
+        payload = json.loads(prompt.split("\n", 1)[1])
+        assert payload["duplicate_pairs"] == []
+        return "No duplicates were found."
+    turn = chat.respond(pg, key=uuid.uuid4(), question="find duplicates", login="test", owner="person:ann",
+                        slot="linker", profile=PROFILE, complete=complete)
+    assert turn["answer"] == "No duplicates were found." and turn["duplicates"] is None

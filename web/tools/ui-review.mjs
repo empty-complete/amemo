@@ -3105,6 +3105,102 @@ const scenes = {
     await shot(page, "50-duplicate-scan-result", { text: await status.textContent() });
   },
 
+  // 51. Каталист в чате на «найди дубликаты» (G19): ответ и пары карточками с «Объединить» и «Это разные»;
+  // модели в CI нет — ответ подменён, записи пар настоящие (Пальчиковский и Лебедев из образца)
+  async "51-catalyst-duplicates"(page) {
+    const json = (body) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+    const agent = (slot, source) => ({
+      slot,
+      client: "claude-code",
+      model: "claude-opus-5-5",
+      effort: "high",
+      connected: true,
+      available: true,
+      source,
+      reason: null,
+    });
+    const state = {
+      activity: { state: "idle", reason: null },
+      enabled: false,
+      paused: false,
+      independent_review: false,
+      agents: [agent("linker", "settings"), agent("reviewer", "keeper")],
+    };
+    const refs = async (q) => {
+      const r = await api.request.get(`${base}/api/v1/search?q=${encodeURIComponent(q)}`);
+      const hits = (await r.json()).items.filter((x) => (x.label ?? "").startsWith(q));
+      const unique = hits
+        .filter((h, i, all) => all.findIndex((x) => x.ref === h.ref) === i)
+        .map((h) => h.ref);
+      if (unique.length < 2) throw new Error(`образец: нет двух записей «${q}»`);
+      return unique.slice(0, 2).sort();
+    };
+    const side = (ref, label) => ({ ref, revision: 1, label, kind: "person" });
+    const [p1, p2] = await refs("Пальчиковский");
+    const [l1, l2] = await refs("Лебедев");
+    const thread = "0193b7c2-5e1a-7d40-9f2e-000000000051";
+    const turn = {
+      id: "0193b7c2-5e1a-7d40-9f2e-000000000151",
+      thread,
+      task: "ask",
+      created_at: new Date().toISOString(),
+      question: "Найди дубликаты",
+      answer:
+        "Нашёл две пары: обе — люди с одинаковым названием. Объедините их или отметьте, что это разные.",
+      sources: [],
+      followups: [],
+      duplicates: [
+        {
+          a: side(p1, "Пальчиковский В.В."),
+          b: side(p2, "Пальчиковский В.В."),
+          rule: "same_name",
+          item: null,
+          clear: true,
+        },
+        {
+          a: side(l1, "Лебедев К.Н."),
+          b: side(l2, "Лебедев К.Н."),
+          rule: "same_name",
+          item: null,
+          clear: false,
+        },
+      ],
+    };
+    const threads = [
+      { id: thread, title: "Найди дубликаты", created_at: turn.created_at, updated_at: turn.created_at },
+    ];
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/chat/agents"),
+      (route) => route.fulfill(json(state)),
+    );
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/chat/threads/linker"),
+      (route) => route.fulfill(json({ threads })),
+    );
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/chat/conversations/linker"),
+      (route) => route.fulfill(json({ thread: threads[0], turns: [turn] })),
+    );
+    const panel = page.locator("#agent-chat-panel .agent-chat");
+    await open(page, "/ui/");
+    if (phone) await openMenu(page);
+    await page.locator(".sidebar__keeper").click();
+    await panel.waitFor();
+    const list = panel.locator(".chatdups");
+    await list.waitFor();
+    await page.waitForLoadState("networkidle").catch(() => {});
+    await page.waitForTimeout(600);
+    await shot(page, "51-catalyst-duplicates", { pairs: await list.locator("li").count() });
+    await list
+      .getByRole("button", { name: t("dup.merge") })
+      .first()
+      .click();
+    await page.locator(".merge__keep").waitFor();
+    await page.waitForTimeout(400);
+    await shot(page, "51-catalyst-duplicates-merge", { dialog: await box(page.locator(".merge")) });
+    await page.keyboard.press("Escape");
+  },
+
   // 41–43. эффекты: сцена диктовки, волна сохранения, Каталист думает — при «Эффекты: все» и «выключены»
   // (диктовка — ещё и при «спокойных»).
   // amemo.effects.still=1 держит каждый эффект одним неподвижным кадром, чтобы снимок не зависел от времени.

@@ -1,0 +1,44 @@
+import { screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { HttpResponse, http } from "msw";
+import { server } from "../../mocks/node";
+import { renderWithApp } from "../../test/render";
+import { DuplicatePairs } from "./DuplicatePairs";
+
+const A = "atm:019a0000-0000-7000-8000-000000000001";
+const B = "atm:019a0000-0000-7000-8000-000000000002";
+const ITEM = "5f0c2a8e-1d3b-4c6a-9e7f-0a1b2c3d4eff";
+const side = (ref: string) => ({ ref, revision: 1, label: "Пальчиковский В.В.", kind: "person" });
+
+test("пара из ответа Каталиста: обе записи, признак, «Объединить», «Это разные» и ссылка на пункт очереди", async () => {
+  const sent: unknown[] = [];
+  server.use(
+    http.post("*/api/v1/duplicates/distinct", async ({ request }) => {
+      sent.push(await request.json());
+      return HttpResponse.json({ a: A, b: B, reason: "" }, { status: 201 });
+    }),
+  );
+  const user = userEvent.setup();
+  await renderWithApp(
+    <DuplicatePairs pairs={[{ a: side(A), b: side(B), rule: "same_name", item: ITEM, clear: true }]} />,
+  );
+  expect(await screen.findByRole("list", { name: "Пары дубликатов" })).toBeInTheDocument();
+  expect(screen.getAllByRole("link", { name: "Пальчиковский В.В." })).toHaveLength(2);
+  expect(screen.getByText(/Одно название/)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Объединить" })).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Сравнить" })).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Это разные" }));
+  expect(await screen.findByText("Запомнено: это разные записи.")).toBeInTheDocument();
+  expect(sent).toEqual([{ a: A, b: B, review_item: ITEM }]);
+});
+
+test("пара, ещё не предложенная в очереди, — без ссылки на пункт; «Объединить» открывает окно объединения", async () => {
+  const user = userEvent.setup();
+  await renderWithApp(
+    <DuplicatePairs pairs={[{ a: side(A), b: side(B), rule: "initials", item: null, clear: false }]} />,
+  );
+  expect(await screen.findByText(/Одна фамилия/)).toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: "Сравнить" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Объединить" }));
+  expect(await screen.findByRole("dialog")).toBeInTheDocument();
+});

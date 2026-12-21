@@ -1,0 +1,108 @@
+// Ответ Каталиста на «найди дубликаты» (G19; спецификация 2026-12-15-amemo-duplicates-design, «Интерфейс»): пары
+// карточками с теми же действиями, что в очереди проверки, — «Объединить» (то же окно) и «Это разные».
+import { Button } from "@heroui/react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { errorText } from "../../api/errors";
+import { q } from "../../api/queries";
+import { markDistinct, refreshAfterMerge } from "../../api/queries/duplicates";
+import type { components } from "../../api/schema";
+import { Icon } from "../../ui/icons";
+import { MergeDialog } from "../record/MergeDialog";
+import { kindLabel } from "../records/RecordList";
+import "../review/duplicate.css";
+
+type Pair = NonNullable<components["schemas"]["ChatTurn"]["duplicates"]>[number];
+
+function PairCard({ pair }: { pair: Pair }) {
+  const { t, i18n } = useTranslation();
+  const qc = useQueryClient();
+  const vocab = useQuery(q.vocab("kind"));
+  const [merging, setMerging] = useState(false);
+  const [done, setDone] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const different = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await markDistinct({ a: pair.a.ref, b: pair.b.ref, ...(pair.item ? { review_item: pair.item } : {}) });
+      refreshAfterMerge(qc);
+      setDone(t("dup.done_different"));
+    } catch (e) {
+      setError(errorText(e, t("region.offline")));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const side = (s: Pair["a"]) => (
+    <Link to="/atom/$ref" params={{ ref: s.ref }} className="navlink">
+      {s.label}
+    </Link>
+  );
+  return (
+    <li className="clearpairs__pair chatdup">
+      <div className="chatdup__names">
+        {side(pair.a)}
+        <span className="muted">·</span>
+        {side(pair.b)}
+      </div>
+      <span className="muted">
+        {kindLabel(vocab.data, pair.a.kind, i18n.language)} · {t(`dup.rule.${pair.rule}`)}
+      </span>
+      {done ? (
+        <p className="clearpairs__head" role="status">
+          <Icon name="check" />
+          <span>{done}</span>
+        </p>
+      ) : (
+        <span className="clearpairs__acts">
+          <Button size="sm" className="pillbtn" isDisabled={busy} onPress={() => setMerging(true)}>
+            <Icon name="merge" />
+            {t("dup.merge")}
+          </Button>
+          <Button size="sm" variant="ghost" isDisabled={busy} onPress={different}>
+            <Icon name="cross" />
+            {t("dup.different")}
+          </Button>
+          {pair.item && (
+            <Link to="/review/$itemId" params={{ itemId: pair.item }} className="navlink">
+              {t("dup.clear_open")}
+            </Link>
+          )}
+        </span>
+      )}
+      {error && (
+        <p className="fielderr" role="alert">
+          {error}
+        </p>
+      )}
+      {merging && (
+        <MergeDialog
+          current={{ ref: pair.a.ref, label: pair.a.label }}
+          other={{ ref: pair.b.ref, label: pair.b.label }}
+          kind={pair.a.kind}
+          reviewItem={pair.item ?? undefined}
+          onClose={() => setMerging(false)}
+          onMerged={() => {
+            setMerging(false);
+            setDone(t("dup.done_merged"));
+          }}
+        />
+      )}
+    </li>
+  );
+}
+
+export function DuplicatePairs({ pairs }: { pairs: Pair[] }) {
+  const { t } = useTranslation();
+  return (
+    <ul className="clearpairs__list chatdups" aria-label={t("dup.chat_pairs")}>
+      {pairs.map((p) => (
+        <PairCard key={`${p.a.ref}-${p.b.ref}`} pair={p} />
+      ))}
+    </ul>
+  );
+}

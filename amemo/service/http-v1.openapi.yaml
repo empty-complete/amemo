@@ -2656,7 +2656,7 @@ paths:
               properties:
                 profile: { type: string }
                 client_key: { type: string, format: uuid }
-                task: { type: string, enum: [ask, statistics, organize], default: ask }
+                task: { type: string, enum: [ask, statistics, organize, duplicates], default: ask, description: "duplicates — list the duplicate pairs (also chosen for an ask like «найди дубликаты»)" }
                 message: { type: string, minLength: 1, maxLength: 4000 }
                 thread: { type: string, format: uuid, description: "The open chat; omitted — start a new chat" }
       responses:
@@ -7086,13 +7086,34 @@ components:
                 properties:
                   slot: { $ref: "#/components/schemas/ChatSlot" }
                   connected: { type: boolean }
+    ChatDuplicateSide:
+      type: object
+      required: [ref, revision, label, kind]
+      properties:
+        ref: { type: string }
+        revision: { type: integer, minimum: 1 }
+        label: { type: string }
+        kind: { type: string }
     ChatTurn:
       type: object
       required: [id, created_at, question, answer, sources, task, thread, followups]
       properties:
         id: { type: string, format: uuid }
-        task: { type: string, enum: [ask, statistics, organize] }
+        task: { type: string, enum: [ask, statistics, organize, duplicates] }
         thread: { type: string, format: uuid, description: "The chat of this exchange" }
+        duplicates:
+          type: [array, "null"]
+          description: "Duplicate pairs shown with the answer, as they were when it was given: open «duplicate» review items first (item), then pairs not yet proposed (item null), found by the same signs 1-3 as the review queue. a is the older record (it stays by default)"
+          maxItems: 20
+          items:
+            type: object
+            required: [a, b, rule, item, clear]
+            properties:
+              a: { $ref: "#/components/schemas/ChatDuplicateSide" }
+              b: { $ref: "#/components/schemas/ChatDuplicateSide" }
+              rule: { type: string, enum: [same_name, other_name, initials, meaning] }
+              item: { type: [string, "null"], format: uuid }
+              clear: { type: boolean }
         followups: { type: array, maxItems: 3, items: { type: string }, description: "Questions the owner may ask next, from the same model turn; empty when the model gave none" }
         created_at: { type: string, format: date-time }
         question: { type: string }
