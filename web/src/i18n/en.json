@@ -2391,6 +2391,8 @@
     "sign_in": "Sign in",
     "sign_in_hint": "Sign in to Tailscale in the browser, then come back here.",
     "approve": "Allow",
+    "link_fallback": "The browser did not open? Copy the link and open it in your browser.",
+    "copy_link": "Copy the link",
     "approve_hint": "Allow a public address in Tailscale, then come back here.",
     "starting": "Getting the address…",
     "checking": "Checking the address from the internet. This takes up to a few minutes.",

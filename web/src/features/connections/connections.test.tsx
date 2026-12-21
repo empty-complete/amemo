@@ -101,6 +101,7 @@ test("мастер: одна кнопка доступа облачным чат
   ).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Войти" }));
   expect(opened).toHaveBeenCalledWith("https://login.tailscale.com/a/x", "_blank", "noopener,noreferrer");
+  expect(await screen.findByRole("button", { name: "Скопировать ссылку" })).toBeInTheDocument();
   state = {
     ...cloudOff,
     enabled: true,

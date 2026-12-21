@@ -186,3 +186,9 @@
     flex-wrap: wrap;
   }
 }
+/* «Войти» / «Разрешить» нажаты: ссылка для копирования, если приложение не открыло браузер */
+.cloud-set__fallback {
+  display: grid;
+  gap: var(--s-xs);
+  min-width: 0;
+}

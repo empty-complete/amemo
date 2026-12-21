@@ -28,6 +28,7 @@ import {
   startCloud,
   stopCloud,
 } from "./api";
+import { LinkFallback, useOpenLink } from "./OpenLink";
 import "./cloud.css";
 
 const POLL = 3000; // мс: новый вход из чата появляется сам, пока раздел открыт и доступ включён
@@ -142,21 +143,25 @@ function OpenAccess({
 /** Включено, адрес ещё не готов: что происходит и одно действие человека (вход, разрешение) в браузере. */
 function Progress({ s }: { s: CloudAccess }) {
   const { t } = useTranslation();
+  const link = useOpenLink();
   if (s.state === "on") return <StateLine s={s} />;
   if (s.state === "needs_sign_in" || s.state === "needs_approval") {
     const sign = s.state === "needs_sign_in";
     return (
-      <div className="cloud-set__row cloud-set__step" role="status">
-        <span>{t(sign ? "cloud.sign_in_hint" : "cloud.approve_hint")}</span>
-        <Button
-          size="sm"
-          isDisabled={!s.action_url}
-          onPress={() => s.action_url && window.open(s.action_url, "_blank", "noopener,noreferrer")}
-        >
-          <Icon name="external" />
-          {t(sign ? "cloud.sign_in" : "cloud.approve")}
-        </Button>
-      </div>
+      <>
+        <div className="cloud-set__row cloud-set__step" role="status">
+          <span>{t(sign ? "cloud.sign_in_hint" : "cloud.approve_hint")}</span>
+          <Button
+            size="sm"
+            isDisabled={!s.action_url}
+            onPress={() => s.action_url && link.open(s.action_url)}
+          >
+            <Icon name="external" />
+            {t(sign ? "cloud.sign_in" : "cloud.approve")}
+          </Button>
+        </div>
+        <LinkFallback url={link.opened === s.action_url ? s.action_url : null} />
+      </>
     );
   }
   if (s.state === "starting")

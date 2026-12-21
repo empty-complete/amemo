@@ -49,8 +49,12 @@ test("вход в Tailscale: «Войти» открывает страницу 
   const opened = vi.spyOn(window, "open").mockImplementation(() => null);
   await renderWithApp(<CloudSection />);
   expect(await screen.findByText("Войдите в Tailscale в браузере и вернитесь сюда.")).toBeInTheDocument();
+  expect(screen.queryByText("https://login.tailscale.com/a/x")).toBeNull();
   await userEvent.setup().click(screen.getByRole("button", { name: "Войти" }));
   expect(opened).toHaveBeenCalledWith("https://login.tailscale.com/a/x", "_blank", "noopener,noreferrer");
+  // the app may not open the browser: the link itself is there to copy
+  expect(await screen.findByText("https://login.tailscale.com/a/x")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Скопировать ссылку" })).toBeInTheDocument();
   opened.mockRestore();
 });
 

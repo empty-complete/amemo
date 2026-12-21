@@ -11,6 +11,7 @@ import { Icon } from "../../ui/icons";
 import { ProviderMark } from "../../ui/ProviderMark";
 import { useCopy } from "../../ui/useCopy";
 import { detailKey } from "../cloud/api";
+import { LinkFallback, useOpenLink } from "../cloud/OpenLink";
 import { ProfileConsent } from "../keeper/ProfileConsent";
 import { TeamEntry } from "../keeper/TeamEntry";
 import {
@@ -42,6 +43,7 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
   const start = useCloudStart();
   const stop = useCloudStop();
   const chat = useCloudWindow();
+  const link = useOpenLink();
   const { copy, message } = useCopy(t("connections.copy_failed"));
   const programs = toConnect(list.data?.programs ?? []);
   const decide = toDecide(list.data?.programs ?? []);
@@ -178,6 +180,9 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
                 </p>
               )}
               {s.state === "on" && s.window_until && <p className="muted">{t("cloud.window_hint")}</p>}
+              {s.enabled && (s.state === "needs_sign_in" || s.state === "needs_approval") && (
+                <LinkFallback url={link.opened === s.action_url ? s.action_url : null} />
+              )}
               {start.error && (
                 <p className="conn__error" role="alert">
                   {errorText(start.error, t("region.offline"))}
@@ -213,9 +218,7 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
                     <Button
                       autoFocus
                       isDisabled={!s.action_url}
-                      onPress={() =>
-                        s.action_url && window.open(s.action_url, "_blank", "noopener,noreferrer")
-                      }
+                      onPress={() => s.action_url && link.open(s.action_url)}
                     >
                       <Icon name="external" />
                       {t(`connections.wizard.open_${s.state}`)}
