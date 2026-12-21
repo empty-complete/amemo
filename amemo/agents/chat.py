@@ -505,8 +505,17 @@ def _statistics(conn):
             "review_oldest_days": (datetime.now(timezone.utc) - oldest).days if oldest else None}
 
 
-# «найди дубликаты» и очевидные формулировки (спецификация дубликатов, «Интерфейс»): без вызова модели для выбора
-DUPLICATES_ASK = re.compile(r"дубл|duplicat|dedup|\bdupes?\b|одинаков\w* запис|same records", re.IGNORECASE)
+# «найди дубликаты» и такие же прямые просьбы (спецификация дубликатов, «Интерфейс»): без вызова модели для выбора.
+# Только явная просьба — глагол «найти / показать / проверить» и «дубликаты» в начале, или одно слово «дубликаты»
+# (C3): «Дублин», «дублёр», «дублирование», «не ищи дубликаты, а…» остаются вопросами к модели, у которой есть свой
+# {"action":"duplicates"}
+DUPLICATES_ASK = re.compile(
+    r"^\W*(?:(?:пожалуйста|please)\W+)?(?:"
+    r"(?:найди|найти|поищи|ищи|покажи|показать|выведи|проверь|проверить|есть\s+ли)\s+(?:мне\s+)?(?:все\s+)?"
+    r"(?:дубликат\w*|дубли)(?:\s+записей)?"
+    r"|(?:find|show|list|check\s+for|look\s+for|search\s+for|are\s+there)\s+(?:me\s+)?(?:all\s+|the\s+|any\s+)?"
+    r"(?:duplicates|duplicate\s+records|dupes)"
+    r"|дубликаты|duplicates)\W*$", re.IGNORECASE)
 DUPLICATES_SHOWN = 20
 
 

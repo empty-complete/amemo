@@ -543,3 +543,15 @@ def test_namesakes_without_a_rule_do_not_hide_a_real_pair(client, pg):
     found = chat.respond(pg, key=uuid.uuid4(), question="Найди дубликаты", login="test", owner="person:ann",
                          slot="linker", profile=PROFILE, complete=_pairs_reply)
     assert [(p["a"]["ref"], p["b"]["ref"]) for p in found["duplicates"]] == [(f"atm:{a}", f"atm:{b}")]
+
+
+@pytest.mark.parametrize("question,wanted", [
+    ("Найди дубликаты", True), ("Покажи все дубликаты!", True), ("дубликаты?", True), ("find duplicates", True),
+    ("Are there any duplicates?", True),
+    ("Что я писал про поездку в Дублин?", False), ("Кто дублёр Иванова на проекте?", False),
+    ("Что решили про дублирование каналов связи?", False), ("Запомни: счета дублируем бухгалтеру", False),
+    ("Не ищи дубликаты, а найди заметку про X", False), ("why did we duplicate the payment service?", False),
+])
+def test_only_a_clear_request_goes_straight_to_the_duplicate_search(question, wanted):
+    """C3: сразу к поиску дубликатов ведёт только явная просьба; остальное решает модель."""
+    assert chat.wants_duplicates(question) is wanted
