@@ -362,8 +362,10 @@ def import_(conn: psycopg.Connection, store, docs, root: Path, *, agent: str, dr
             shown = _text(p.get("body"), lang) or _text(p.get("description"), lang)
             # #теги текста — только те, которых в тексте записи не было: выгрузка обратно без правок — не правка
             had = {t.lower() for t in body_tags(shown or "")}
-            note["tags"] = spell(merge(note["tags"], [t for t in body_tags(note["body"])
-                                                               if t.lower() not in had]))
+            # теги, что уже стоят на записи, — как стоят: пул без выведенных записей переписал бы их без правки
+            own = set(p.get("tags") or [])
+            tags = merge(note["tags"], [t for t in body_tags(note["body"]) if t.lower() not in had])
+            note["tags"] = merge([], [t if t in own else spell([t])[0] for t in tags])
             before = (_text(p.get("label"), lang), shown, p.get("tags") or [])
             if before == (note["title"], note["body"], note["tags"]):
                 counts["same"] += 1

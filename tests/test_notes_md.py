@@ -170,6 +170,24 @@ def test_header_tags_differing_only_in_case_are_one_tag():
     assert notes_md.parse("---\ntags: [Работа, работа, Наука]\n---\nТекст", "x")["tags"] == ["Работа", "Наука"]
 
 
+def test_an_unchanged_upload_of_a_retired_record_gets_no_revision(pg, monkeypatch, store, docs, tmp_path):
+    """Теги самой записи не переписываются по пулу: пул без выведенных записей дал бы «работа» вместо «Работа»."""
+    monkeypatch.setenv("AMEMO_PACKS", os.pathsep.join([str(PACKS / "quantities"), str(PACKS / "ontology")]))
+    db.prepare(pg)
+    old = records.commit(pg, [Item("atom", {"kind": "note", "label": {"ru": "Старая"}, "body": {"ru": "Текст."},
+                                            "tags": ["Работа"]})],
+                         agent=PERSON).revisions[0].record_id
+    records.commit(pg, [Item("atom", {"kind": "note", "label": {"ru": "Живая"}, "tags": ["работа"]})], agent=PERSON)
+    out = tmp_path / "notes.zip"
+    notes_md.export(pg, store=store, out=out, selection=bundle.Selection(refs=(f"atm:{old}",)), agent=PERSON)
+    pg.execute("UPDATE atom SET status = 'deprecated' WHERE id = %s", (old,))
+    root = tmp_path / "up"
+    with zipfile.ZipFile(out) as z:
+        z.extractall(root)
+    assert notes_md.import_(pg, store, docs, root, agent=PERSON, dry_run=True)["counts"] == \
+        {"new": 0, "changed": 0, "same": 1, "skipped": 0}
+
+
 def test_object_is_an_ordinary_note_in_its_folder(pg, store, tmp_path):
     db.prepare(pg)
     made = records.commit(pg, [Item("atom", {"kind": "project", "label": {"ru": "Альфа"}})], agent=PERSON)
