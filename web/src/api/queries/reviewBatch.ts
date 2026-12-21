@@ -26,4 +26,5 @@ export const BATCH_KEYS = [
   "record",
   "records",
   "changes",
+  "tags",
 ];

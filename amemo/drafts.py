@@ -295,15 +295,71 @@ def remove(state: Path | str, id_: str, file: str | None = None) -> None:
     _sync_dir(path.parent)
 
 
-def proposal(draft: dict) -> list[dict]:
+# #tag as the quick editor reads it (web/src/features/write/tokens.ts, hashtagsOf): in the NFC text, after a space
+# (JavaScript's \s, not Python's) or at the start, letters, digits, _ and -, with at least one letter (#5 and #½ are
+# numbers, not tags). [[…]] labels are links, not tags, and a # right after one does not stand after a space.
+# web/src/features/write/hashtagSamples.json holds the cases both readers are tested on.
+_JS_SPACE = "\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"
+_TAG = re.compile(rf"(?:^|(?<=[{_JS_SPACE}]))#([\w-]+)")        # \w in str patterns: \p{L}, \p{N} and _
+_BRACKETS = re.compile(r"\[\[[^\[\]\n]*\]\]")
+
+
+def hashtags(text: str) -> list[str]:
+    """The #tags of a thought in order, once each regardless of case (the first spelling wins), as the editor saves."""
+    out: list[str] = []
+    text = _BRACKETS.sub(lambda b: "\0" * len(b.group()), unicodedata.normalize("NFC", text))
+    for m in _TAG.finditer(text):
+        tag = m.group(1)
+        if any(ch.isalpha() for ch in tag) and not any(t.lower() == tag.lower() for t in out):
+            out.append(tag)
+    return out
+
+
+def spelling(conn, tags: list[str]) -> list[str]:
+    """The spelling each tag already has in the pool, once each, as the editor takes it at save (tagPool.ts,
+    poolSpelling): the same tag if it is there, else the most frequent one that differs only in case, else as written."""
+    out: list[str] = []
+    for tag in tags:
+        found = [t["tag"] for t in api.tag_counts(conn, q=tag, limit=200)]
+        tag = tag if tag in found else next((t for t in found if t.lower() == tag.lower()), tag)
+        if tag not in out:
+            out.append(tag)
+    return out
+
+
+class Speller:
+    """One spelling per tag for a whole run (a migration, a notes upload): the notes are spelled before any is written,
+    so the pool alone would give «Работа» to one note and «работа» to the next. The first spelling of a tag in the run
+    wins: the pool's (spelling, asked once per tag), else the first note's."""
+
+    def __init__(self, conn):
+        self.conn = conn
+        self.known: dict[str, str] = {}
+
+    def __call__(self, tags: list[str]) -> list[str]:
+        out: list[str] = []
+        for tag in tags:
+            key = tag.lower()
+            if key not in self.known:
+                self.known[key] = spelling(self.conn, [tag])[0]
+            if self.known[key] not in out:
+                out.append(self.known[key])
+        return out
+
+
+def proposal(draft: dict, conn=None) -> list[dict]:
     """The same note the quick editor submits (web/src/features/write/QuickWrite.tsx): the mechanical title
-    (amemo.titles, the rules of title.ts), the whole text verbatim as the body, in the slot captured with the draft."""
+    (amemo.titles, the rules of title.ts), the whole text verbatim as the body, in the slot captured with the draft,
+    and its #tags in the tags, so a thought delivered here reaches the tag pool like one the editor sent; with conn
+    each tag takes the spelling the pool already has (spelling), as the editor does."""
     slot, text = draft["slot"], draft["text"]
     label = titles.title_of(text)
     payload = {"ref": "@n0", "kind": "note", "basis": "author", "label": {slot: label},
                "summary_plain": {slot: label}, "body": {slot: text}}
     if draft.get("about"):
         payload["about"] = [draft["about"]]
+    if tags := hashtags(text):
+        payload["tags"] = spelling(conn, tags) if conn is not None else tags
     return [{"target": "atom", "payload": payload}]
 
 
@@ -368,7 +424,7 @@ def _deliver_claim(conn, store, docs, state, claim: Path, *, agent: str, vault: 
         return
     client_key = key(id_, draft["text"])
     try:
-        proposals = proposal(draft)
+        proposals = proposal(draft, conn)
         explicit = draft.get("crystal")
         target = destinations.for_submit(conn, proposals, explicit, owner=agent, external=False)
         api.submit(conn, store, docs, agent=agent, proposals=proposals, links=[], client_key=client_key,

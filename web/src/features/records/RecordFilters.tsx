@@ -1,13 +1,15 @@
 // Строка фильтров над списком записей: теги (все сразу), вид, статус, объект. Значения — в адресе страницы.
-import { useQuery } from "@tanstack/react-query";
-import { type KeyboardEvent, type ReactNode, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { type KeyboardEvent, type ReactNode, useRef, useState } from "react";
 import { ComboBox, Input, ListBox, ListBoxItem, Popover } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { q, type RecordFilter } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { Icon } from "../../ui/icons";
 import { pickText } from "../../ui/lang";
+import { useCrystal } from "../crystals/choice";
 import { useDebounced, useSuggest } from "../write/Suggest";
+import { knownSpelling, knownTag, useTagPool } from "../write/tagPool";
 import { kindChoice, kindCode } from "./kindChoice";
 import "../palette/palette.css";
 
@@ -25,21 +27,51 @@ const STATUSES: Status[] = [
 export const hasFilter = (f: RecordFilter) =>
   !!(f.tag?.length || f.kind?.length || f.status?.length || f.about);
 
+/** Tags, all at once: typed with or without #, picked from the pool. A tag keeps its spelling: the filter is exact. */
 export function TagFilter({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
   const { t } = useTranslation();
+  const qc = useQueryClient();
   const [text, setText] = useState("");
-  const query = useDebounced(text.trim().replace(/^#/, "").toLowerCase());
-  const known = useQuery({ ...q.tags(query), enabled: query.length > 0 });
-  const add = (raw: string) => {
-    const v = raw.trim().replace(/^#/, "").toLowerCase();
-    if (v && !value.includes(v)) onChange([...value, v]);
-    setText("");
+  const [focused, setFocused] = useState(false);
+  const typed = text.trim().replace(/^#/, "");
+  const query = useDebounced(typed);
+  const pool = useTagPool(query, focused);
+  const crystal = useCrystal().id ?? undefined;
+  // the tags as of the last change: a lookup that answers late adds to them, not to the value of its own render
+  const current = useRef(value);
+  current.current = value;
+  const choose = (tag: string, clear = true) => {
+    const now = current.current;
+    if (tag && !now.includes(tag)) {
+      current.current = [...now, tag];
+      onChange(current.current);
+    }
+    if (clear) setText("");
   };
-  const options = (known.data ?? [])
+  // typed text takes the pool's spelling, asked from the service if the list has not answered yet (the filter is
+  // exact: «Зима» typed fast must still find «зима»); text typed meanwhile stays in the field
+  const add = async (raw: string) => {
+    const tag = raw.trim().replace(/^#/, "");
+    setText("");
+    if (tag) choose((await knownTag(qc, tag, crystal)) ?? tag, false);
+  };
+  const options = pool
     .filter((x) => !value.includes(x.tag))
     .map((x) => ({ id: x.tag, label: `#${x.tag}`, meta: String(x.count) }));
-  const sug = useSuggest(query ? options : [], (o) => add(o.id));
+  // only a pool that answers what is typed now: Enter never picks a tag of an older query
+  // Tab picks only what was typed for or chosen with the arrows: in an empty field it moves on to the next filter
+  const sug = useSuggest(focused && query === typed ? options : [], (o) => choose(o.id), {
+    tabPicks: typed.length > 0,
+  });
+  // a tag typed in full (case aside) is the one Enter adds, even when a longer or more frequent one is highlighted,
+  // unless the arrows chose another one
+  const whole = typed && query === typed ? knownSpelling(pool, typed) : undefined;
   const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Enter" && whole && !sug.moved) {
+      e.preventDefault();
+      choose(whole);
+      return;
+    }
     if (sug.onKey(e)) return;
     if (e.key === "Enter") {
       e.preventDefault();
@@ -73,6 +105,11 @@ export function TagFilter({ value, onChange }: { value: string[]; onChange: (v: 
             sug.reopen();
           }}
           onKeyDown={onKey}
+          onFocus={() => {
+            setFocused(true);
+            sug.reopen();
+          }}
+          onBlur={() => setFocused(false)}
           {...sug.fieldProps}
         />
         {sug.list}

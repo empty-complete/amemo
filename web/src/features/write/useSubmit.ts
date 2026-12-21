@@ -69,6 +69,7 @@ export function useSubmit() {
               "search",
               "crystals",
               "thought-suggestions",
+              "tags",
               "replacement-chain",
               "crystal-kinds",
             ])

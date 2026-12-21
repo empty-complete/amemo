@@ -90,9 +90,20 @@ def test_markdown_links_to_notes_are_links(vault):
     ("адрес https://example.org/#якорь и a#b", []),
     ("`#код` и\n```\n#блок\n```\n~~~\n#тильды\n~~~", []),
     ("[[#Раздел]] и [ссылка](#якорь) и #2024 и #2024-й", ["2024-й"]),
+    ("```inline``` код в начале строки\n#после", ["после"]),          # не открывает блок кода
+    ("```\n#блок\n````\n#после", ["после"]),                          # закрывающая строка длиннее
 ])
 def test_inline_tags(text, tags):
     assert obsidian.inline_tags(text) == tags
+
+
+def test_tags_keep_their_case_and_twins_join(tmp_path):
+    """Теги шапки и текста — как написаны (без перевода в строчные); тег, который отличается только регистром,
+    второй раз не добавляется."""
+    root = tmp_path / "Хранилище"
+    root.mkdir()
+    (root / "Заметка.md").write_text("---\ntags: [Работа]\n---\nТекст #работа и #Наука, #наука.", encoding="utf-8")
+    assert notes(obsidian.read(root))["Заметка.md"].tags == ["Работа", "Наука"]
 
 
 def test_symbolic_links_are_not_followed(vault, tmp_path):
@@ -138,3 +149,9 @@ def test_folder_root_and_unpacked_root(vault, tmp_path):
     (empty / "файл.txt").write_text("не заметка", encoding="utf-8")
     with pytest.raises(MigrationError):
         obsidian.read(empty)
+
+
+def test_colours_in_prose_are_not_tags(tmp_path):
+    """Цвет #fff или #1a2b3c в тексте — не тег, как при загрузке заметок и в редакторе (notes_md.body_tags)."""
+    (tmp_path / "Цвета.md").write_text("Фон #fff, рамка #1a2b3c, тема #идея", encoding="utf-8")
+    assert notes(obsidian.read(tmp_path))["Цвета.md"].tags == ["идея"]

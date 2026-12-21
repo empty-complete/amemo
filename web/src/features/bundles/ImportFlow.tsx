@@ -100,6 +100,7 @@ export function ImportFlow() {
           "changes",
           "graph",
           "crystals",
+          "tags",
         ])
           qc.invalidateQueries({ queryKey: [k] });
       }
