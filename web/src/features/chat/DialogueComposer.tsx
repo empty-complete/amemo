@@ -9,9 +9,9 @@ import type { components } from "../../api/schema";
 import { langOf } from "../../ui/lang";
 import { OntologyImpact } from "../crystals/OntologyImpact";
 import { TeamBuilder } from "../keeper/TeamEntry";
-import { commandHints } from "./commands";
 import { Composer, type ComposerHandle } from "./Composer";
 import { ContextChips } from "./ContextChips";
+import { commandHints } from "./commands";
 import {
   attachLaunch,
   bindNewThread,
@@ -267,19 +267,15 @@ export function DialogueComposer({
         </div>
       )}
       {commandHints(state.text).length > 0 && (
-        <div className="chat-chips" role="list" aria-label={t("dialogue.commands.title")}>
+        <ul className="chat-chips" aria-label={t("dialogue.commands.title")}>
           {commandHints(state.text).map((name) => (
-            <button
-              type="button"
-              role="listitem"
-              className="chat-chip"
-              key={name}
-              onClick={() => writeDraft(owner, key, `/${name} `)}
-            >
-              <strong>/{name}</strong> · {t(`dialogue.commands.${name}`)}
-            </button>
+            <li key={name}>
+              <button type="button" className="chat-chip" onClick={() => writeDraft(owner, key, `/${name} `)}>
+                <strong>/{name}</strong> · {t(`dialogue.commands.${name}`)}
+              </button>
+            </li>
           ))}
-        </div>
+        </ul>
       )}
       {/^\/(research|literature_review)(?:\s|$)/.test(state.text) && (
         <ResearchOffer
