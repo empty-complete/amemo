@@ -10,14 +10,14 @@ test("cancelling a folder preview never activates the branch or moves its record
   const apply = vi.fn();
   server.use(
     http.get("*/api/v1/crystals/:id/ontology", () =>
-      HttpResponse.json({ generation: 1, digest: "abc", history: [] }),
+      HttpResponse.json({ generation: 1, digest: "a".repeat(64), lock: {}, history: [] }),
     ),
     http.post("*/api/v1/crystals/:id/ontology/preview", async ({ request }) => {
       expect(await request.json()).toMatchObject({ builtin: "research", folder: "Lab" });
       return HttpResponse.json({
-        preview: "uuid",
+        preview: "01a292a2-77b1-7888-8989-000000000001",
         generation: 1,
-        digest: "abc",
+        digest: "b".repeat(64),
         source: {},
         diff: { added: [], removed: [], changed: [] },
         conflicts: [],
