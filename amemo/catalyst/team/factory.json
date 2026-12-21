@@ -1,0 +1,13 @@
+{
+  "catalyst": "Coordinate the owner's selected specialists",
+  "archivist": "Suggest reversible archival changes",
+  "librarian": "Organize selected sources",
+  "linker": "Suggest connections between ideas",
+  "analyst": "Identify patterns and outstanding questions",
+  "dialectician": "Compare positions and alternatives",
+  "researcher": "Find relevant evidence for a question",
+  "verifier": "Check claims against the evidence",
+  "reviewer": "Independently review findings",
+  "profiler": "Describe owner-approved preferences",
+  "ontologist": "Preview changes to a crystal ontology"
+}

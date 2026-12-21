@@ -40,6 +40,8 @@ TABLES: dict[str, tuple[str, str | None]] = {
     "maintenance_state": (LOCAL, None), "maintenance_run": (LOCAL, None), "run_credential": (LOCAL, None),
     "keeper_account": (LOCAL, None), "agent_chat_turn": (LOCAL, None), "agent_chat_thread": (LOCAL, None),
     "activity": (LOCAL, None),
+    "catalyst_team": (LOCAL, None), "catalyst_team_commit": (LOCAL, None),
+    "catalyst_role_state": (LOCAL, None), "catalyst_team_preview": (LOCAL, None),
     "catalyst_policy": (LOCAL, None), "catalyst_policy_epoch": (LOCAL, None),
     "catalyst_run_scope": (LOCAL, None),
     "catalyst_app_lease": (LOCAL, None),

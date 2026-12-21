@@ -11,6 +11,14 @@ from .dispatch import Refused
 
 
 def start(conn, registry, owner, login, body):
+    if isinstance(body, dict) and isinstance(body.get("intent"), str) and body["intent"] not in registry.dialogue_intents:
+        from .team.registry import config_for, role_states
+        role = body["intent"]
+        if role in config_for(conn, owner).get("roles", {}) or role_states(conn, owner).get(role, {}).get("temporary"):
+            context = body.get("context")
+            if not isinstance(context, dict) or {"kind": "role", "id": role} not in (context.get("mentions") or []):
+                raise Refused("one_custom_role_required")
+            body = {**body, "intent": "specialist"}
     if (set(body) != {"thread", "client_key", "intent", "context"} or not isinstance(body["intent"], str)
             or body["intent"] not in registry.dialogue_intents):
         raise Refused("invalid_dialogue")

@@ -6,6 +6,7 @@ import { BackgroundRows } from "./BackgroundRows";
 import { ConnectionRows } from "./ConnectionRows";
 import { CrystalPolicy } from "./CrystalPolicy";
 import { ResourceSettings } from "./ResourceSettings";
+import { TeamEntry } from "./TeamEntry";
 import "./i18n/load";
 import "./keeper.css";
 
@@ -23,6 +24,7 @@ export function KeeperSettings() {
       )}
       {owner && <CrystalPolicy scope={scope} />}
       {owner && <ResourceSettings scope={scope} />}
+      {owner && <TeamEntry scope={scope} />}
       <BackgroundRows />
     </div>
   );

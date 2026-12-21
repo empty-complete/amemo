@@ -152,16 +152,19 @@ function Result({ job, refresh }: { job: DialogueJob; refresh: () => void }) {
   const reviewed = job.steps.find(
     (s) => s.state === "completed" && (s.role === "reviewer" || s.step === "open"),
   );
-  const last = reviewed ?? job.steps.find((s) => s.state === "completed" && s.role === "dialectician");
+  const last =
+    reviewed ??
+    job.steps.find((s) => s.state === "completed" && (s.role === "dialectician" || s.step === "specialist"));
   const result = last?.result as { findings?: Finding[]; sources?: Source[] } | undefined;
   return (
     <>
       <p role="status">{t(`dialogue.states.${job.state}`)}</p>
+      {last?.label && <p>{last.label}</p>}
       {job.steps
         .filter((s) => s.reason)
         .map((s) => (
           <p key={s.attempt_id}>
-            {s.role} · {s.reason}
+            {s.label || s.role} · {s.reason}
           </p>
         ))}
       {result?.sources && <Sources items={result.sources} />}
