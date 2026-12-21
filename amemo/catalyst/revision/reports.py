@@ -40,13 +40,16 @@ def projection(conn, owner, report, *, detail=True):
         predicate = runtime.visible_unit("item.report", "item.atom")
         rows = conn.execute(
             f"""
-            WITH allowed AS MATERIALIZED (SELECT item.atom,u.outcome,u.checks,u.reason FROM catalyst_snapshot_item item
+            WITH items AS MATERIALIZED (SELECT item.atom,u.outcome,u.checks,u.reason,{predicate} AS reviewed_visible
+                FROM catalyst_snapshot_item item
                 LEFT JOIN catalyst_revision_unit u ON u.report=item.report AND u.atom=item.atom
-                WHERE item.report=%s AND {predicate})
+                WHERE item.report=%s AND {runtime.visible_unit("item.report","item.atom",self_only=True)}),
+            allowed AS (SELECT atom, reviewed_visible, CASE WHEN reviewed_visible THEN outcome END outcome,
+                CASE WHEN reviewed_visible THEN checks END checks, CASE WHEN reviewed_visible THEN reason END reason FROM items)
             SELECT count(*), count(*) FILTER(WHERE outcome='reused'), count(*) FILTER(WHERE outcome='skipped'),
                count(*) FILTER(WHERE outcome='uncertain'), count(*) FILTER(WHERE outcome IS NULL),
                (SELECT count(DISTINCT d.input_id) FROM allowed a JOIN catalyst_report_dependency d ON
-                d.report=%s AND d.unit=a.atom WHERE EXISTS (SELECT FROM catalyst_step s WHERE s.job=%s
+                d.report=%s AND d.unit=a.atom WHERE a.reviewed_visible AND EXISTS (SELECT FROM catalyst_step s WHERE s.job=%s
                 AND split_part(s.step,'/',1)=a.atom::text AND s.dispatched AND s.response IS NOT NULL)),
                coalesce(sum(cardinality(checks)),0),
                (SELECT coalesce(jsonb_object_agg(reason,n),'{{}}') FROM (

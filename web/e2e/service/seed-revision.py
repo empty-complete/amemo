@@ -55,7 +55,7 @@ def seed(conn, connect):
             registry,
             {"mode": "balanced", "roles": {}, "cost": 10000, "tokens": 100000, "calls": 100},
         )
-        for title in ("Открытое основание", "Закрываемое основание"):
+        for title in ("Наблюдение ряби", "Оптика минералов"):
             label = title + " " + str(uuid7())
             cid = str(crystals.create(conn, label, agent=principal)["id"])
             ids.append(cid)

@@ -134,14 +134,18 @@ def metadata_sql():
     # The same projection checks freshness when 07 consumes a report finding.
     return f"""
         WITH visible AS MATERIALIZED (
-          SELECT a.id,a.crystal,a.kind,a.status,r.id AS revision,r.content_hash,r.payload->'tags' tags,
-                 r.payload->'attachments' attachments,
+          SELECT a.id,a.crystal,a.kind,a.status,r.id AS revision,r.content_hash,nullif(r.payload->'tags','null') tags,
+                 nullif(r.payload->'attachments','null') attachments,
+                 ARRAY(SELECT 'lex:'||md5(word) FROM unnest(tsvector_to_array(
+                   ts_filter(sd.search_vector, ARRAY['A','B']::"char"[]))) word
+                   WHERE word ~ '^[[:alpha:]]{{4,}}$' ORDER BY length(word) DESC,word LIMIT 8) lexemes,
                  md5(nullif(lower(trim(coalesce(r.payload->'label'->>'en',r.payload->'label'->>'ru'))),'')) label_key,
                  CASE WHEN NOT (%s::jsonb ? a.id::text) THEN md5(nullif((r.payload->'body')::text,'')) END body_key,
                  o.snapshot,o.generation,coalesce(%s::jsonb->a.id::text,'[]') AS fragments,
                  EXISTS (SELECT FROM ontology_code oc WHERE oc.snapshot=o.snapshot
                          AND oc.scheme=a.kind_scheme AND oc.internal=a.kind_reference) AS kind_known
           FROM atom a JOIN atom_current r ON r.atom_id=a.id JOIN crystal_ontology o ON o.crystal=a.crystal
+          LEFT JOIN search_document sd ON sd.target='atom' AND sd.record_id=a.id AND sd.revision_id=r.id
           WHERE {visibility.sql("a")}
         ), endpoints AS (
           SELECT l.id::text,l.src_atom,l.dst_atom,l.rel,src.crystal<>dst.crystal AS crosses,
@@ -169,7 +173,7 @@ def metadata_sql():
                                         WHERE coalesce(d->>'verdict','') NOT IN ('ok','moved')),
             'documents',coalesce(docs.data,'[]') || coalesce(attached.data,'[]'::jsonb)) ELSE '{{}}'::jsonb END AS meta,
             CASE WHEN fragments='[]' THEN array_remove(ARRAY[
-              'label:'||label_key,'body:'||body_key] ||
+              'label:'||label_key,'body:'||body_key] || lexemes ||
               ARRAY(SELECT 'tag:'||md5(lower(t)) FROM jsonb_array_elements_text(tags) t) ||
               ARRAY(SELECT 'doc:'||(d->>'object') FROM jsonb_array_elements(docs.data) d),NULL)
               ELSE ARRAY[]::text[] END AS topics

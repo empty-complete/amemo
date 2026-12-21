@@ -9,7 +9,7 @@ test("reopening and comparing revision reports projects both sides after a cryst
     execFileSync(process.env.AMEMO_PYTHON ?? "python", [resolve("e2e/service/seed-revision.py")], {
       encoding: "utf8",
     }),
-  ) as { crystals: string[]; labels: string[]; reports: string[] };
+  ) as { crystals: [string, string]; labels: [string, string]; reports: [string, string] };
   const open = async () => {
     await page.goto("./");
     const nav = page.getByRole("navigation", { name: "Разделы" });

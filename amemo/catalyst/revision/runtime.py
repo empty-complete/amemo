@@ -32,14 +32,14 @@ def authorized(conn, report, unit):
     return conn.execute("SELECT " + visible_unit("%s::uuid", "%s::uuid"), (report, unit)).fetchone()[0]
 
 
-def visible_unit(report, unit):
+def visible_unit(report, unit, *, self_only=False):
     # The caller supplies SQL columns or placeholders, never request text.
     return f"""NOT EXISTS (
           SELECT FROM catalyst_report_dependency d JOIN catalyst_snapshot_item i
             ON i.report=d.report AND i.atom=d.input_id
           LEFT JOIN atom a ON a.id=i.atom AND a.crystal=i.crystal
           LEFT JOIN atom_revision r ON r.id=i.revision AND r.atom_id=i.atom
-          WHERE d.report={report} AND d.unit={unit} AND (a.id IS NULL OR r.id IS NULL OR
+          WHERE d.report={report} AND d.unit={unit} {"AND d.input_id=d.unit" if self_only else ""} AND (a.id IS NULL OR r.id IS NULL OR
             NOT EXISTS (SELECT FROM atom_current cur_rev WHERE cur_rev.atom_id=i.atom) OR
             NOT {visibility.sql("a")} OR NOT {visibility.revision_sql("r")} OR EXISTS (
               SELECT FROM jsonb_array_elements(i.metadata->'documents') doc
