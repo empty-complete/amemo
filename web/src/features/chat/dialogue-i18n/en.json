@@ -250,7 +250,8 @@
     "provider_timeout": "The model did not answer in time (75 seconds for one step). Try again, or choose a faster model in Settings → Catalyst → Job limits.",
     "provider_limit": "Your Claude Code or Codex has reached its usage limit. Wait for the limit to reset, or add an API key in Settings → Catalyst.",
     "catalyst_memory_fixed": "In this version Catalyst's memory stays in its own crystal.",
-    "independence_unprovable": "Independent review cannot be proven: the checked step ran on Codex, and Codex does not report which model answered. Give those steps a Claude model in Settings → Catalyst, or turn independent review off."
+    "independence_unprovable": "Independent review cannot be proven: the checked step ran on Codex, and Codex does not report which model answered. Give those steps a Claude model in Settings → Catalyst, or turn independent review off.",
+    "github_signin_required": "You are not signed in to GitHub: for a private repository and publishing, run gh auth login in a terminal."
   },
   "commands": {
     "title": "Commands",
