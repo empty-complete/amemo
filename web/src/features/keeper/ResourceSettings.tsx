@@ -7,7 +7,7 @@ import { ResourceDecision } from "../chat/ResourceDecision";
 import { Row } from "../settings/Row";
 
 type Update = components["schemas"]["CatalystSettingsUpdate"];
-const numbers = ["cost", "tokens", "calls", "chat_reserve", "parallel"] as const;
+const numbers = ["runs", "cost", "tokens", "calls", "chat_reserve", "parallel"] as const;
 
 type Usage = components["schemas"]["CatalystSettings"]["usage"][number];
 

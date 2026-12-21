@@ -1,15 +1,71 @@
-"""One text-only API request to a fixed provider. No tools, redirects, automatic retries or subprocess."""
+"""One text-only request: an API request to a fixed provider (no tools, redirects, automatic retries or
+subprocess), or one headless turn of the owner's own Claude Code or Codex.
+
+The sign-in turn reuses the keeper chat's command lines (agents.chat, maintenance.executors): documented options
+only, no tools, no MCP servers, no user settings, nothing saved. The child keeps the client's own login; the
+service never reads it. API keys of the service environment are removed, so a subscription is never billed to a key.
+"""
 from __future__ import annotations
 
 import hashlib
 import http.client
 import json
+import os
+import tempfile
 from contextlib import closing
+from pathlib import Path
 
 from ..maintenance.attest import ModelEvidence
 from .dispatch import Refused
 
 PROVIDERS = {"claude-api": "claude", "codex-api": "openai"}
+SIGNIN = ("claude-code", "codex")
+SIGNIN_TIMEOUT = 75   # inside the 90-second step lease
+API_KEYS = ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
+
+
+def _signin_command(spec, cwd, instruction, answer):
+    from ..agents import chat
+    from ..maintenance import executors
+    if spec.client == "codex":
+        return chat.codex_command(cwd, spec.model, answer, spec.effort, base=instruction)
+    return executors.claude_turn_argv("claude", model=spec.model, mcp_config=executors.empty_mcp_config(cwd),
+                                      effort=spec.effort)
+
+
+def signin_response(spec, instruction, inputs, parents, attempt, *, env=None, spawn=None):
+    """One headless turn of the owner's Claude Code or Codex. Model evidence: Claude Code names the serving model
+    (observed); Codex does not (unknown), which is enough for a run but never for an independence claim."""
+    from ..agents import accounts, chat
+    from ..maintenance import executors
+    if spec.client not in SIGNIN or spec.calls != 1:
+        raise Refused("adapter_unavailable")
+    user = json.dumps({"inputs": inputs, "dependencies": parents}, ensure_ascii=False)
+    base = accounts.drop_private(os.environ if env is None else env)
+    base = {k: v for k, v in base.items() if k.upper() not in API_KEYS}
+    with tempfile.TemporaryDirectory(prefix="amemo-catalyst-") as tmp:
+        cwd = Path(tmp)
+        answer = cwd / "answer.txt"
+        command = _signin_command(spec, cwd, instruction, answer)
+        prompt = user if spec.client == "codex" else instruction + "\n\n" + user
+        result = (spawn or executors.spawn)(command, env=chat.client_env(base, spec.client, spec.model),
+                                            timeout=SIGNIN_TIMEOUT, cwd=cwd, input_text=prompt)
+        if result.state != "done":
+            raise Refused("provider_refused")
+        try:
+            if spec.client == "codex":
+                with answer.open(encoding="utf-8") as file:
+                    text = file.read(262145)
+            else:
+                text = json.loads(result.stdout)["result"]
+        except (OSError, ValueError, KeyError, TypeError):
+            raise Refused("incomplete_response") from None
+    if not isinstance(text, str) or not text.strip():
+        raise Refused("incomplete_response")
+    if len(text) > 262144:
+        raise Refused("output_limit")
+    evidence = executors.evidence(spec.client, spec.model, result.stdout, run_id=str(attempt))
+    return text.strip(), evidence, None
 
 
 def _request(spec, credentials, instruction, user, output_limit):
@@ -47,6 +103,8 @@ def _answer(client, reply):
 def text_response(spec, credentials, instruction, inputs, parents, attempt):
     # The registered adapter supplies a hard token bound and the corresponding
     # monetary upper bound. Reserve UTF-8 bytes plus protocol overhead for input.
+    if spec.client in SIGNIN:
+        return signin_response(spec, instruction, inputs, parents, attempt)
     if spec.client not in PROVIDERS or not spec.tokens or spec.calls != 1 or spec.cost is None:
         raise Refused("adapter_unavailable")
     user = json.dumps({"inputs": inputs, "dependencies": parents}, ensure_ascii=False)

@@ -4991,6 +4991,7 @@ components:
       - cost
       - tokens
       - calls
+      - runs
       - parallel
       - mode
       - currency
@@ -5055,6 +5056,11 @@ components:
           type: integer
           minimum: 0
           maximum: 1000000000000
+        runs:
+          type: integer
+          minimum: 0
+          maximum: 1000000000000
+          description: Runs of the owner's own Claude Code or Codex per rolling 24 hours. A subscription has no per-token price.
         parallel:
           type: integer
           minimum: 1
@@ -5097,6 +5103,11 @@ components:
           type: integer
           minimum: 0
           maximum: 1000000000000
+        runs:
+          type: integer
+          minimum: 0
+          maximum: 1000000000000
+          description: Runs of the owner's own Claude Code or Codex per rolling 24 hours. A subscription has no per-token price.
         parallel:
           type: integer
           minimum: 1

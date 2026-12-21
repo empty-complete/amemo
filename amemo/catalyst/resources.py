@@ -12,7 +12,10 @@ MODES = {"economy": (1, 8), "balanced": (2, 32), "quality": (4, 64)}
 CONTEXT_BYTES = {"economy": 8192, "balanced": 32768, "quality": 65536}
 DEPTH = {"economy": 3, "balanced": 8, "quality": 16}
 PRIORITY = ("claude-code", "codex", "opencode", "claude-api", "codex-api")
-DEFAULTS = {"mode": "balanced", "currency": "USD", "cost": 0, "tokens": 0, "calls": 0,
+SIGNIN = ("claude-code", "codex")
+# cost, tokens and calls bound API keys (money). A subscription has no per-token price: its runs are counted
+# separately ("runs", per rolling 24 hours), each run bounded in time by the adapter.
+DEFAULTS = {"mode": "balanced", "currency": "USD", "cost": 0, "tokens": 0, "calls": 0, "runs": 40,
             "chat_reserve": 0, "parallel": 2, "order": list(PRIORITY), "roles": {}}
 
 
@@ -30,7 +33,7 @@ def limits(data, *, settings=False):
     keys = {*DIMENSIONS, "parallel"} | (set(DEFAULTS) if settings else set())
     if not isinstance(data, dict) or data.keys() - keys:
         raise Refused("invalid_limits")
-    for key in (*DIMENSIONS, "parallel", "chat_reserve"):
+    for key in (*DIMENSIONS, "parallel", "chat_reserve", "runs"):
         if key in data and (type(data[key]) is not int or not 0 <= data[key] <= 10**12):
             raise Refused("invalid_limits")
     if not 1 <= data.get("parallel", 1) <= 4:
@@ -152,7 +155,7 @@ def available(conn, owner, job, policy, budget, conn_spec, *, background):
     # outstanding/uncertain reservations retained until billing is reconciled.
     row = conn.execute(
         """WITH ledger AS (
-             SELECT j.id=%s AS same_job, s.status='running' AS active,
+             SELECT j.id=%s AS same_job, s.status='running' AS active, r.client=ANY(%s) AS signin,
                     (b.attempt_id IS NULL OR b.recorded_at > now()-interval '24 hours') AS in_window,
                     coalesce(b.cost,r.cost) AS cost, coalesce(b.tokens,r.tokens) AS tokens,
                     coalesce(b.calls,r.calls) AS calls
@@ -162,13 +165,20 @@ def available(conn, owner, job, policy, budget, conn_spec, *, background):
              WHERE j.owner=%s AND (j.id=%s OR b.attempt_id IS NULL OR b.recorded_at > now()-interval '24 hours'))
            SELECT count(*) FILTER (WHERE active), count(*) FILTER (WHERE active AND same_job),
                   coalesce(sum(cost) FILTER (WHERE in_window),0), coalesce(sum(tokens) FILTER (WHERE in_window),0),
-                  coalesce(sum(calls) FILTER (WHERE in_window),0), coalesce(sum(cost) FILTER (WHERE same_job),0),
-                  coalesce(sum(tokens) FILTER (WHERE same_job),0), coalesce(sum(calls) FILTER (WHERE same_job),0)
-           FROM ledger""", (job, owner, job)).fetchone()
+                  coalesce(sum(calls) FILTER (WHERE in_window AND NOT signin),0),
+                  coalesce(sum(cost) FILTER (WHERE same_job),0),
+                  coalesce(sum(tokens) FILTER (WHERE same_job),0), coalesce(sum(calls) FILTER (WHERE same_job),0),
+                  coalesce(sum(calls) FILTER (WHERE in_window AND signin),0)
+           FROM ledger""", (job, list(SIGNIN), owner, job)).fetchone()
     if row[0] >= min(policy["parallel"], MODES[policy["mode"]][0]) or row[1] >= budget.get("parallel", 4):
         return "busy"
+    signin = conn_spec.client in SIGNIN
+    if signin and admit(policy["runs"] - row[8], 0, conn_spec.calls, False) != "ready":
+        return "waiting_budget"
     for i, key in enumerate(DIMENSIONS):
         upper = getattr(conn_spec, key)
+        if signin and key == "calls":
+            upper = 0   # counted against "runs" above
         reserve = policy["chat_reserve"] if background and key == "tokens" and upper != 0 else 0
         if admit(policy[key] - row[2+i], reserve, upper, False) != "ready":
             return "waiting_budget"

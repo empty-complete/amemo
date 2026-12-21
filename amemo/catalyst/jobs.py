@@ -357,7 +357,9 @@ def claim(conn, registry, owner, job, live):
             resources.record(conn, attempt, "reserved", candidate, (reservation.cost, reservation.tokens, reservation.calls))
             change(conn, job, "running")
             revision, = conn.execute("SELECT revision FROM catalyst_settings WHERE owner=%s", (owner,)).fetchone()
-            return dict(row=row, session_id=session_id, policy_revision=revision, context_limit=resources.CONTEXT_BYTES[policy["mode"]], spec=spec, definition=definition, connection=candidate, attempt=attempt, cached=cached,
+            flag = conn.execute("SELECT independent_review FROM maintenance_state WHERE id=1").fetchone()
+            strict = bool(flag and flag[0])
+            return dict(row=row, strict=strict, session_id=session_id, policy_revision=revision, context_limit=resources.CONTEXT_BYTES[policy["mode"]], spec=spec, definition=definition, connection=candidate, attempt=attempt, cached=cached,
                         parents=parents, retried=n != 0, evidence=[complete[k]["evidence"] for k in spec["independent_of"]])
         if not running and len(complete) == len(row["plan"]):
             change(conn, job, "partial" if any(r["partial"] for r in complete.values()) else "completed")
@@ -410,11 +412,18 @@ def execute(connect, registry, ticket, live):
                 resources.record(conn, attempt, "settled", candidate, (0, 0, 0),
                                  observed.model if observed.source == "observed" else None)
                 return ticket["cached"]["text"]
-        if candidate.client not in adapters.PROVIDERS or candidate.calls != 1 or not candidate.tokens or candidate.id == "system":
+        signin = candidate.client in adapters.SIGNIN
+        if signin:
+            # The owner's own Claude Code or Codex: no key leaves the database, the client keeps its own login.
+            if candidate.calls != 1 or candidate.id != "signin":
+                raise Refused("adapter_unavailable")
+        elif (candidate.client not in adapters.PROVIDERS or candidate.calls != 1 or not candidate.tokens
+              or candidate.id == "system"):
             raise Refused("adapter_unavailable")
         with connect() as conn, conn.transaction():
             fenced(conn, registry, ticket, live)
-            keys = accounts.for_attempt(conn, provider=adapters.PROVIDERS[candidate.client], account=candidate.id)
+            keys = {} if signin else accounts.for_attempt(conn, provider=adapters.PROVIDERS[candidate.client],
+                                                           account=candidate.id)
             if not conn.execute("UPDATE catalyst_step SET dispatched=true,uncertain=true WHERE attempt_id=%s AND NOT dispatched "
                                 "RETURNING 1", (attempt,)).fetchone():
                 raise Refused("already_dispatched", 409)
@@ -422,7 +431,8 @@ def execute(connect, registry, ticket, live):
                                                            ticket["parents"], attempt)
         with connect() as conn, conn.transaction():
             # The charge belongs to this attempt even when cancellation won the race.
-            resources.record(conn, attempt, "settled", candidate, (None, measured_tokens, 1),
+            # A subscription run has no per-token price: it settles at 0 and counts as one run.
+            resources.record(conn, attempt, "settled", candidate, (0 if signin else None, measured_tokens, 1),
                              observed.model if observed.source == "observed" else None)
             # Keep the authenticated response against its original scope. A crash
             # during the handler can replay it without another model submission.
@@ -454,10 +464,19 @@ def execute(connect, registry, ticket, live):
         if candidate.client != "local" and (not isinstance(evidence, attest.ModelEvidence)
                                              or evidence.requested != candidate.model or evidence.client != candidate.client):
             raise Refused("model_unattested")
+        # A second model is required only when the owner asked for independent review (Settings → Catalyst).
+        # Otherwise a reviewer on the same model still runs separately and its result says so.
+        independent = True
         for prior in ticket["evidence"]:
-            if not prior or not evidence or not attest.independent(attest.ModelEvidence(**prior), evidence).ok:
+            if not prior or not evidence:
                 raise Refused("independence_unverified")
+            if not attest.independent(attest.ModelEvidence(**prior), evidence).ok:
+                if ticket.get("strict", True) or not attest.separate(attest.ModelEvidence(**prior), evidence).ok:
+                    raise Refused("independence_unverified")
+                independent = False
         result = {"value": out.value, "partial": out.partial, "evidence": asdict(evidence) if evidence else None}
+        if not independent:
+            result["independent"] = False
         with connect() as conn, conn.transaction():
             fenced(conn, registry, ticket, live)
             if candidate.client == "local":

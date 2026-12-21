@@ -4344,6 +4344,8 @@ export interface components {
             cost: number;
             tokens: number;
             calls: number;
+            /** @description Runs of the owner's own Claude Code or Codex per rolling 24 hours. A subscription has no per-token price. */
+            runs: number;
             parallel: number;
             /** @enum {string} */
             mode: "economy" | "balanced" | "quality";
@@ -4359,6 +4361,8 @@ export interface components {
             cost?: number;
             tokens?: number;
             calls?: number;
+            /** @description Runs of the owner's own Claude Code or Codex per rolling 24 hours. A subscription has no per-token price. */
+            runs?: number;
             parallel?: number;
             /** @enum {string} */
             mode?: "economy" | "balanced" | "quality";

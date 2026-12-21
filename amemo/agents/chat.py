@@ -398,7 +398,7 @@ def _search(conn, query, owner, provider):
             if visible.get(h["ref"]) == h["revision"]][:6]
 
 
-def _client_env(env, client, model=""):
+def client_env(env, client, model=""):
     # Keep the installed client's sign-in and OS runtime. Vault DSNs, service tokens and other providers' keys
     # are not part of this child's environment.
     names = {"PATH", "HOME", "USER", "LOGNAME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "SYSTEMROOT", "WINDIR",
@@ -420,11 +420,19 @@ def _client_env(env, client, model=""):
     return {k: v for k, v in env.items() if k.upper() in names}
 
 
-def _codex_command(cwd, model, answer, effort=None):
+_client_env = client_env
+
+
+def codex_command(cwd, model, answer, effort=None, *, base=None):
+    """One shell-free, tool-free Codex turn read from stdin; the answer is written to `answer`. base — the model's
+    base instructions (the keeper's by default; a Catalyst role passes its own)."""
     cmd = ["codex", "exec", "--json", "--ephemeral", "--ignore-user-config", "--ignore-rules", "--skip-git-repo-check",
            "--sandbox", "read-only", "--model", model, "--output-last-message", str(answer)]
-    return cmd + executors.codex_tool_limits(cwd, model, instructions(lang.current()), effort) + [
-        "-c", "mcp_servers={}", "--", "-"]
+    base = instructions(lang.current()) if base is None else base
+    return cmd + executors.codex_tool_limits(cwd, model, base, effort) + ["-c", "mcp_servers={}", "--", "-"]
+
+
+_codex_command = codex_command
 
 
 def completion(client, model, prompt, env, effort=None):

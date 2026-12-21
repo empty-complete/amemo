@@ -1,0 +1,173 @@
+"""Team jobs run on any one connection: the owner's Claude Code or Codex, a Claude API key or an OpenAI API key.
+
+Nothing here calls a provider: the transport and the client process are fakes.
+"""
+import json
+from pathlib import Path
+
+import pytest
+
+from amemo import crystals, records
+from amemo.agents import accounts
+from amemo.catalyst import adapters, recovery, resources, tariffs
+from amemo.catalyst.dispatch import Connection, Refused
+from amemo.maintenance import executors
+from amemo.maintenance.attest import ModelEvidence
+from amemo.maintenance.executors import Result
+
+URL = "/api/v1/catalyst/dialogue"
+CLAUDE_RESULT = json.loads((Path(__file__).parent / "fixtures/linking/claude_print_result.json").read_text())
+
+
+def finding(claim, cites):
+    return {"claim": claim, "kind": "comparison", "status": "needs_context", "alternative": "Different dates",
+            "limitations": "Two excerpts", "action": "compare_revisions", "evidence": cites}
+
+
+def atom(pg, title, text):
+    return records.commit(pg, [records.Item("atom", {"kind": "note", "label": {"en": title},
+                          "summary_plain": {"en": title}, "body": {"en": text}, "basis": "assumed"})],
+                          agent="person:ann").revisions[0]
+
+
+@pytest.fixture
+def compare(serve, pg):
+    client = serve()
+    client.get("/api/v1/session", headers={"Sec-Fetch-Site": "same-origin"})
+    first, second = atom(pg, "Morning", "same same"), atom(pg, "Evening", "other text")
+    ids = [str(first.record_id), str(second.record_id)]
+    a, b = client.post(URL + "/context", json={"atoms": ids, "language": "en"}).json()["sources"]
+    context = {"scope": {"atoms": ids, "crystals": [str(crystals.main_id(pg))]},
+               "message": "Compare the two positions.", "sources": [a, b]}
+    calls = []
+
+    def transport(choice, keys, instruction, inputs, parents, attempt):
+        calls.append((choice.client, choice.model, keys))
+        role = "reviewer" if parents else "dialectician"
+        text = json.dumps({"findings": [finding("Analysis", [a, b])]})
+        observed = choice.client in ("claude-api", "claude-code")
+        return text, ModelEvidence(choice.client, choice.model, choice.model if observed else None,
+                                   "observed" if observed else "unknown", role + str(attempt), str(attempt),
+                                   (choice.model,) if observed else ()), None
+
+    client.app.state.catalyst_registry.complete = transport
+    body = {"thread": None, "client_key": "connections", "intent": "compare", "context": context}
+    return client, body, calls
+
+
+def run(client, rounds=2):
+    state = client.app.state
+    for _ in range(rounds):
+        recovery.tick(state.pool.connection, state.catalyst_registry, state.catalyst_owner, lambda: True)
+
+
+def signin(monkeypatch):
+    """The keeper's Claude Code is installed and signed in (the default keeper model)."""
+    monkeypatch.setattr(executors, "available", lambda client, env=None: None if client == "claude-code"
+                        else "executor_missing")
+
+
+def test_without_any_connection_the_refusal_says_what_to_connect(compare, monkeypatch):
+    client, body, _ = compare
+    monkeypatch.setattr(executors, "available", lambda client, env=None: "executor_missing")
+    denied = client.post(URL, json=body)
+    assert denied.status_code == 409 and denied.json()["code"] == "connection_required"
+
+
+def test_claude_api_key_alone_runs_a_question_with_context(compare, pg, monkeypatch):
+    client, body, calls = compare
+    monkeypatch.setattr(executors, "available", lambda client, env=None: "executor_missing")
+    accounts.add(pg, "claude", "Work key", "fake-claude-key")
+    client.put("/api/v1/catalyst/settings", json={"cost": 1000, "tokens": 100000, "calls": 4}).raise_for_status()
+    assert [c.model for c in tariffs.candidates(pg)] == list(tariffs.CLAUDE)
+    job = client.post(URL, json=body)
+    assert job.status_code == 200, job.text
+    run(client)
+    assert [(c, m) for c, m, _ in calls] == [("claude-api", "claude-sonnet-5-5"), ("claude-api", "claude-opus-5-5")]
+    assert all(keys == {"ANTHROPIC_API_KEY": "fake-claude-key"} for _, _, keys in calls)
+    assert pg.execute("SELECT state FROM catalyst_job").fetchone()[0] in ("completed", "partial")
+
+
+def test_own_claude_code_runs_without_any_key_and_counts_runs(compare, pg, monkeypatch):
+    client, body, calls = compare
+    signin(monkeypatch)
+    choice, = tariffs.candidates(pg)
+    assert (choice.id, choice.client, choice.model, choice.cost, choice.tokens, choice.calls) == (
+        "signin", "claude-code", "claude-opus-5-5", 0, 0, 1)
+    # money limits stay at 0: a subscription needs none of them
+    job = client.post(URL, json=body)
+    assert job.status_code == 200, job.text
+    run(client)
+    assert calls == [("claude-code", "claude-opus-5-5", {}), ("claude-code", "claude-opus-5-5", {})]
+    state, = pg.execute("SELECT state FROM catalyst_job").fetchone()
+    assert state in ("completed", "partial")
+    reviewer, = pg.execute("SELECT result FROM catalyst_step WHERE step='reviewer'").fetchone()
+    assert reviewer["independent"] is False
+    usage = {u["role"]: u for u in client.get("/api/v1/catalyst/settings").json()["usage"]}
+    assert usage["reviewer"]["cost"] == 0 and usage["reviewer"]["calls"] == 1
+
+
+def test_independent_review_on_needs_a_second_model(compare, pg, monkeypatch):
+    client, body, calls = compare
+    signin(monkeypatch)
+    pg.execute("UPDATE maintenance_state SET independent_review=true WHERE id=1")
+    client.post(URL, json=body).raise_for_status()
+    run(client)
+    reason, = pg.execute("SELECT reason FROM catalyst_step WHERE step='reviewer'").fetchone()
+    assert reason == "independence_unverified"
+
+
+def test_subscription_runs_are_limited_by_count(compare, pg, monkeypatch):
+    client, body, calls = compare
+    signin(monkeypatch)
+    client.put("/api/v1/catalyst/settings", json={"runs": 1}).raise_for_status()
+    client.post(URL, json=body).raise_for_status()
+    run(client)
+    assert len(calls) == 1
+    assert pg.execute("SELECT state FROM catalyst_job").fetchone()[0] == "waiting_budget"
+    assert resources.DEFAULTS["runs"] > 0
+
+
+def test_claude_code_turn_uses_the_documented_headless_command(monkeypatch):
+    seen = {}
+
+    def spawn(argv, *, env, timeout, cwd, input_text):
+        seen.update(argv=argv, env=env, timeout=timeout, prompt=input_text)
+        return Result("done", None, stdout=json.dumps({**CLAUDE_RESULT, "result": '{"findings": []}'}))
+
+    spec = Connection("signin", "claude-code", "claude-opus-5-5", "low", 0, 0, 1)
+    env = {"PATH": "/usr/bin", "HOME": "/home/x", "ANTHROPIC_API_KEY": "service-key", "OPENAI_API_KEY": "k",
+           "AMEMO_DSN": "postgres://secret"}
+    text, evidence, tokens = adapters.signin_response(spec, "Role rules.", {"message": "m"}, {}, "a1",
+                                                      env=env, spawn=spawn)
+    assert text == '{"findings": []}' and tokens is None
+    assert evidence.source == "observed" and evidence.model == "claude-opus-5-5"
+    argv = seen["argv"]
+    assert argv[:2] == ["claude", "-p"] and "--tools=" in argv and "--no-session-persistence" in argv
+    assert argv[argv.index("--model") + 1] == "claude-opus-5-5" and argv[argv.index("--effort") + 1] == "low"
+    assert seen["prompt"].startswith("Role rules.\n\n") and '"message": "m"' in seen["prompt"]
+    assert not {"ANTHROPIC_API_KEY", "OPENAI_API_KEY", "AMEMO_DSN"} & set(seen["env"])
+    assert seen["timeout"] <= 75
+
+
+def test_codex_turn_reads_its_answer_file_and_never_gets_a_key(monkeypatch):
+    seen = {}
+
+    def spawn(argv, *, env, timeout, cwd, input_text):
+        seen.update(argv=argv, env=env, prompt=input_text)
+        Path(argv[argv.index("--output-last-message") + 1]).write_text('{"findings": []}', encoding="utf-8")
+        return Result("done", None, stdout='{"type":"turn.completed"}\n')
+
+    spec = Connection("signin", "codex", "gpt-5.5-codex", None, 0, 0, 1)
+    text, evidence, _ = adapters.signin_response(spec, "Role rules.", {}, {}, "a2",
+                                                 env={"PATH": "/usr/bin", "OPENAI_API_KEY": "k"}, spawn=spawn)
+    assert text == '{"findings": []}' and evidence.source == "unknown" and evidence.requested == "gpt-5.5-codex"
+    assert seen["argv"][:3] == ["codex", "exec", "--json"] and "read-only" in seen["argv"]
+    assert "OPENAI_API_KEY" not in seen["env"] and seen["prompt"] == '{"inputs": {}, "dependencies": {}}'
+
+
+def test_failed_client_turn_is_a_provider_refusal():
+    spec = Connection("signin", "claude-code", "claude-opus-5-5", None, 0, 0, 1)
+    with pytest.raises(Refused, match="provider_refused"):
+        adapters.signin_response(spec, "r", {}, {}, "a3", env={"PATH": "/usr/bin"},
+                                 spawn=lambda *a, **k: Result("failed", "auth_required"))

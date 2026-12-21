@@ -137,6 +137,7 @@ export function chatHandlers() {
     cost: 0,
     tokens: 0,
     calls: 0,
+    runs: 40,
     chat_reserve: 0,
     mode: "balanced",
     currency: "USD",
@@ -220,7 +221,7 @@ export function chatHandlers() {
     }),
     http.post("/api/v1/catalyst/dialogue", async ({ request }) => {
       const b = (await request.json()) as components["schemas"]["DialogueStart"];
-      if (b.intent !== "open") return problem(409, "api_account_required");
+      if (b.intent !== "open") return problem(409, "connection_required");
       const id = crypto.randomUUID(),
         thread = b.thread ?? crypto.randomUUID(),
         now = new Date().toISOString();

@@ -114,6 +114,7 @@
     "resource_cost": "API budget per 24 hours (USD cents)",
     "resource_tokens": "Tokens per 24 hours",
     "resource_calls": "Model calls per 24 hours",
+    "resource_runs": "Runs of your Claude Code or Codex per 24 hours",
     "resource_parallel": "Parallel steps",
     "resource_chat_reserve": "Tokens reserved for chat",
     "schedule_app": "While the desktop app is running",

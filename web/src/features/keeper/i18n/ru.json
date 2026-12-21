@@ -114,6 +114,7 @@
     "resource_cost": "Бюджет API за сутки (центы США)",
     "resource_tokens": "Токены за сутки",
     "resource_calls": "Вызовы модели за сутки",
+    "resource_runs": "Запусков вашего Claude Code или Codex за сутки",
     "resource_parallel": "Параллельные шаги",
     "resource_chat_reserve": "Резерв токенов для чата",
     "schedule_app": "Пока работает приложение",
