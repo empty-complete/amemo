@@ -2727,7 +2727,8 @@
         "decided": "Write what was decided.",
         "about": "Name what it concerns.",
         "was_failed": "The record in «Was» did not load. Remove it and choose again.",
-        "was_readonly": "You cannot write to the crystal of this record. Choose another record."
+        "was_readonly": "You cannot write to the crystal of this record. Choose another record.",
+        "here_readonly": "You cannot write to the chosen crystal. Choose another crystal in the switcher, or a record for «Was»."
       },
       "rejected": "The deviation is not written. Correct the marked fields.",
       "kind_note": "A deviation has its own form."
