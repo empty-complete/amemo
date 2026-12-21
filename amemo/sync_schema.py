@@ -11,6 +11,7 @@ SYNCED, DERIVED, LOCAL, SERVER = "synced", "derived", "local", "server"
 
 TABLES: dict[str, tuple[str, str | None]] = {
     "ontology_snapshot": (SYNCED, "state.ontology"), "ontology_code": (DERIVED, None),
+    "ontology_reference": (DERIVED, None),
     "crystal_ontology": (SYNCED, "state.ontology"), "revision_ontology": (SYNCED, "revision.ontology"),
     "ontology_history": (LOCAL, None), "ontology_preview": (LOCAL, None),
     "atom": (SYNCED, "record"), "atom_revision": (SYNCED, "revision"), "source": (SYNCED, "revision.sources"),
@@ -82,7 +83,7 @@ COLUMNS: dict[str, dict[str, str]] = {
     "ontology_snapshot": {"digest": SYNCED, "artifact": SYNCED, "templates": DERIVED},
     "crystal_ontology": {k: SYNCED for k in ("crystal", "snapshot", "generation", "lock")},
     "revision_ontology": {"revision": SYNCED, "snapshot": SYNCED},
-    "atom": {"kind_definition": DERIVED, "kind_reference": DERIVED, "id": SYNCED, "kind": DERIVED, "status": SYNCED, "created_at": SYNCED, "status_changed_at": SYNCED,
+    "atom": {"library_kind": DERIVED, "kind_definition": DERIVED, "kind_reference": DERIVED, "id": SYNCED, "kind": DERIVED, "status": SYNCED, "created_at": SYNCED, "status_changed_at": SYNCED,
              "folder": SYNCED, "crystal": SYNCED, "key": DERIVED, "kind_scheme": DERIVED},
     "atom_revision": {c: SYNCED for c in ("id", "atom_id", "n", "schema_version", "payload", "content_hash",
                                           "changeset_id", "valid_from", "valid_to", "recorded_at", "review_state",
@@ -93,7 +94,7 @@ COLUMNS: dict[str, dict[str, str]] = {
                                            "restored_from")} | {"run_id": LOCAL},
     "revision_verbatim": {"revision_id": SYNCED, "target": SYNCED, "strings": SYNCED},
     "link": {c: SYNCED for c in ("id", "rel", "src_atom", "dst_atom", "note", "qualifiers", "confidence",
-                                 "changeset_id", "agent", "created_at", "retired_at", "retired_by", "rel_scheme")} | {"rel_definition": DERIVED, "rel_reference": DERIVED},
+                                 "changeset_id", "agent", "created_at", "retired_at", "retired_by", "rel_scheme")} | {"library_rel": DERIVED, "rel_definition": DERIVED, "rel_reference": DERIVED},
     "status_log": {c: SYNCED for c in ("id", "target", "record_id", "status", "agent", "reason", "changed_at")},
     "folder_log": {c: SYNCED for c in ("id", "target", "record_id", "folder_from", "folder_to", "agent",
                                        "changed_at")},
