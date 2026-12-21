@@ -6,8 +6,8 @@ import { renderWithApp } from "../../test/render";
 import { DocumentSettings } from "./DocumentSettings";
 
 const view = (over: Record<string, unknown> = {}) => ({
-  docs: { path: null, exists: false, locked: false },
-  search: { semantic: "used", reason: null, on: true, locked: false },
+  docs: { path: null as string | null, exists: false, locked: false },
+  search: { semantic: "used", reason: null as string | null, on: true, locked: false },
   ocr: {
     mode: "auto",
     languages: ["rus", "eng"],

@@ -15,10 +15,10 @@ from threading import Lock
 
 from psycopg.types.json import Jsonb
 
-from .. import access, api, duplicates, ids, lang, private, visibility
+from .. import api, duplicates, ids, lang, private, visibility
 from ..catalyst import memory_policy
 from ..catalyst import scope as catalyst_scope
-from ..maintenance import attest, executors, runner, runs
+from ..maintenance import access, attest, executors, runner, runs
 from . import accounts, grouping, memory, providers
 
 SLOTS = ("linker", "reviewer")

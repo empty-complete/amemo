@@ -48,7 +48,12 @@ const REC_ID = "0193a000-0000-7000-8000-0000000000cc"; // образец: у с�
 /** Проверка (часть E): очередь, пункт, решение (409 — уже решено), статистика, «База» и бэкапы. */
 const documentSettings = {
   docs: { path: null as string | null, exists: false, locked: false },
-  search: { semantic: "used" as "used" | "unavailable", reason: null as string | null, on: true, locked: false },
+  search: {
+    semantic: "used" as "used" | "unavailable",
+    reason: null as string | null,
+    on: true,
+    locked: false,
+  },
   ocr: {
     mode: "auto" as "auto" | "tesseract" | "none",
     languages: ["rus", "eng"],
@@ -232,7 +237,8 @@ export const handlersE = [
       ocr?: "auto" | "tesseract" | "none";
       ocr_languages?: string[];
     };
-    if ("docs" in body) documentSettings.docs = { path: body.docs ?? null, exists: !!body.docs, locked: false };
+    if ("docs" in body)
+      documentSettings.docs = { path: body.docs ?? null, exists: !!body.docs, locked: false };
     if (body.semantic !== undefined)
       documentSettings.search = {
         ...documentSettings.search,
@@ -242,7 +248,11 @@ export const handlersE = [
       };
     if (body.ocr) documentSettings.ocr = { ...documentSettings.ocr, mode: body.ocr };
     if (body.ocr_languages)
-      documentSettings.ocr = { ...documentSettings.ocr, languages: body.ocr_languages, working: body.ocr_languages };
+      documentSettings.ocr = {
+        ...documentSettings.ocr,
+        languages: body.ocr_languages,
+        working: body.ocr_languages,
+      };
     if (documentSettings.ocr.mode === "none") documentSettings.ocr.working = [];
     return HttpResponse.json(documentSettings);
   }),
