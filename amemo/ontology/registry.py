@@ -1,7 +1,5 @@
 """Database-backed verified definitions. No active pointer is inferred from a lock on disk."""
 
-from datetime import datetime, timezone
-
 from psycopg.types.json import Jsonb
 
 from .. import packs
@@ -49,12 +47,12 @@ def store(conn, pin, raw, *, origins=None):
         for c in doc["concepts"]:
             origin = (origins or {}).get((c["scheme"], c["code"]))
             internal = "@snapshot/" + digest(encode(c))
-            conn.execute(
-                "INSERT INTO concept VALUES (%s,%s,%s,'@snapshot',%s) ON CONFLICT DO NOTHING",
-                (c["scheme"], internal, Jsonb({**c, "code": internal}), datetime.now(timezone.utc)),
-            )
             definitions.append((c, internal, origin or "ontology"))
         with conn.cursor() as cur:
+            cur.executemany(
+                "INSERT INTO ontology_reference(scheme,internal) VALUES (%s,%s) ON CONFLICT DO NOTHING",
+                [(c["scheme"], internal) for c, internal, _ in definitions if c["scheme"] in ("kind", "rel")],
+            )
             cur.executemany(
                 "INSERT INTO ontology_code VALUES (%s,%s,%s,%s,%s,%s)",
                 [(checksum, c["scheme"], c["code"], internal, Jsonb(c), origin) for c, internal, origin in definitions],
