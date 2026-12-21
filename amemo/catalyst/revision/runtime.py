@@ -78,7 +78,7 @@ def page_plan(conn, registry, row):
                 }
                 review = plan[prefix + "reviewer"]
                 if conn.execute(
-                    "SELECT FROM catalyst_step WHERE job=%s AND step=%s AND status='completed' "
+                    "SELECT 1 FROM catalyst_step WHERE job=%s AND step=%s AND status='completed' "
                     "AND result->>'partial'='true'",
                     (row["id"], review["key"]),
                 ).fetchone():
@@ -86,7 +86,7 @@ def page_plan(conn, registry, row):
                     plan[retry] = {**review, "key": retry, "after": [*review["after"], review["key"]]}
                 return plan
             if conn.execute(
-                "SELECT FROM catalyst_step WHERE job=%s AND split_part(step,'/',1)=%s AND status='running'",
+                "SELECT 1 FROM catalyst_step WHERE job=%s AND split_part(step,'/',1)=%s AND status='running'",
                 (row["id"], str(atom)),
             ).fetchone():
                 return None
@@ -118,7 +118,7 @@ def skip_page(conn, ticket, reason):
 def finish(conn, row):
     rid = row["context"]["report"]
     partial = conn.execute(
-        "SELECT FROM catalyst_revision_unit WHERE report=%s AND outcome IN ('uncertain','skipped') LIMIT 1",
+        "SELECT 1 FROM catalyst_revision_unit WHERE report=%s AND outcome IN ('uncertain','skipped') LIMIT 1",
         (rid,),
     ).fetchone()
     conn.execute("UPDATE catalyst_report SET finished_at=clock_timestamp() WHERE id=%s", (rid,))
