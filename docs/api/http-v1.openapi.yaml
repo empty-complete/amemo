@@ -35,6 +35,7 @@ tags:
   - { name: enrichment, description: "Owner kind override and verified machine enrichment (amemo/service/http_enrichment.py)" }
 
   - { name: speech }
+  - { name: settings, description: "Installation settings of this device written to amemo.toml: the documents folder, semantic search, scan recognition" }
   - { name: connections, description: "Programs on this computer and their connection to amemo (amemo/service/http_connections.py); personal service, owner only" }
   - { name: team, description: "Team server: invitations, members, devices, access log (amemo/service/http_team.py); only after amemo team init" }
   - { name: cloud, description: "Access from cloud chats (amemo/service/http_cloud.py): OAuth for the MCP service of the person's local amemo" }
@@ -629,6 +630,34 @@ paths:
             schema: { type: object, minProperties: 1, additionalProperties: false, properties: { model: { type: string }, language: { type: string, enum: [auto, ru, en] } } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/SpeechSettings" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+  /settings/documents:
+    get:
+      tags: [settings]
+      operationId: getDocumentSettings
+      summary: "Where documents are read from, semantic search and scan recognition (OCR), as they act now and whether the environment sets them (locked). Reads only. Off on a team server"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DocumentSettings" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    put:
+      tags: [settings]
+      operationId: setDocumentSettings
+      summary: "Write the given settings to amemo.toml, the same keys the setup wizard and the commands write: docs (a folder or null), semantic (false writes backend = none), ocr (auto removes the key) and ocr_languages (a missing language is downloaded like `amemo ocr install`). The documents folder and semantic search act at once. 409 env_override — an environment variable overrides that setting; 409 not_a_folder; 502 download_failed. Only the person of the app; off on a team server"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              additionalProperties: false
+              properties:
+                docs: { type: [string, "null"] }
+                semantic: { type: boolean }
+                ocr: { type: string, enum: [auto, tesseract, none] }
+                ocr_languages: { type: array, minItems: 1, uniqueItems: true, items: { type: string, enum: [rus, eng] } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DocumentSettings" } } } }
         default: { $ref: "#/components/responses/Problem" }
   /speech/models:
     post:
@@ -5558,6 +5587,36 @@ components:
         ok: { type: boolean }
         reason: { type: string, enum: [ok, service_down, not_configured, old_version, failed] }
         detail: { type: [string, "null"] }
+    DocumentSettings:
+      type: object
+      required: [docs, search, ocr, config]
+      properties:
+        docs:
+          type: object
+          required: [path, exists, locked]
+          properties:
+            path: { type: [string, "null"], description: "The documents folder; null — not set (sources with a path stay unresolved)" }
+            exists: { type: boolean }
+            locked: { type: boolean, description: "AMEMO_DOCS sets it" }
+        search:
+          type: object
+          required: [semantic, reason, "on", locked]
+          properties:
+            semantic: { type: string, enum: [used, unavailable] }
+            reason: { type: [string, "null"] }
+            "on": { type: boolean, description: "The switch: false — backend = none" }
+            locked: { type: boolean, description: "AMEMO_BACKEND sets it" }
+        ocr:
+          type: object
+          required: [mode, languages, choices, installed, working, locked]
+          properties:
+            mode: { type: string, enum: [auto, tesseract, none] }
+            languages: { type: array, items: { type: string } }
+            choices: { type: array, items: { type: string } }
+            installed: { type: array, items: { type: string } }
+            working: { type: array, items: { type: string }, description: "Languages scans are recognised in now; empty — scans are not recognised" }
+            locked: { type: boolean, description: "AMEMO_OCR or AMEMO_OCR_LANGUAGES sets it" }
+        config: { type: string, description: "The settings file written" }
     SpeechSettings:
       type: object
       required: [model, language, runtime, models, downloading, failure]
@@ -5661,7 +5720,7 @@ components:
         local: { type: boolean, description: "the person of the local service (no tokens): a migration may read a folder on this machine by path" }
         person: { oneOf: [{ $ref: "#/components/schemas/PersonRef" }, { type: "null" }] }
         role: { oneOf: [{ $ref: "#/components/schemas/TeamRole" }, { type: "null" }], description: "Team server: the role of the signed-in member; null elsewhere" }
-        "off": { type: array, items: { type: string }, description: "Team server: features the role table refuses this member (access.FEATURES: catalyst, maintenance, drafts, speech, link_review, link_withdraw, split, molecules, kind_override, enrichment, write, upload, review, folders_move, folders_edit, crystals_edit, crystals_move, kinds_edit, bundles_import, migrations, updates, backups, team_admin, team_log, remotes, sync, publish); the interface leaves them out. Empty elsewhere" }
+        "off": { type: array, items: { type: string }, description: "Team server: features the role table refuses this member (access.FEATURES: catalyst, maintenance, drafts, speech, link_review, link_withdraw, split, molecules, kind_override, enrichment, write, upload, review, folders_move, folders_edit, crystals_edit, crystals_move, kinds_edit, bundles_import, migrations, updates, backups, team_admin, team_log, remotes, sync, publish, documents); the interface leaves them out. Empty elsewhere" }
 
     TeamRole:
       type: string

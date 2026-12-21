@@ -215,6 +215,8 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("DELETE", f"{V}/crystals/{{id}}/team/tokens/{{tid}}"): LOC, ("GET", f"{V}/crystals/{{id}}/team/log"): LOC,
     # выключено: подтверждение привязки проекта — дело человека своего устройства, в его приложении
     ("GET", f"{V}/projects"): DEV, ("POST", f"{V}/projects/decide"): DEV,
+    # выключено: папка документов, смысловой поиск и распознавание сканов — настройки установки своего устройства
+    ("GET", f"{V}/settings/documents"): DEV, ("PUT", f"{V}/settings/documents"): DEV,
     # доступ из облачных чатов (http_cloud): только у личной службы
     **{key: CLD for key in (
         ("GET", "/.well-known/oauth-protected-resource"), ("GET", "/.well-known/oauth-protected-resource/mcp"),
@@ -243,7 +245,7 @@ FEATURES: dict[str, tuple[str, str]] = {
     "migrations": ("POST", f"{V}/migrations"), "updates": ("GET", f"{V}/updates"), "backups": ("GET", f"{V}/backups"),
     "team_admin": ("GET", f"{V}/team/members"), "team_log": ("GET", f"{V}/team/log"),
     "remotes": ("POST", f"{V}/remotes"), "sync": ("POST", f"{V}/crystals/{{id}}/sync"),
-    "publish": ("POST", f"{V}/crystals/{{id}}/publish"),
+    "publish": ("POST", f"{V}/crystals/{{id}}/publish"), "documents": ("GET", f"{V}/settings/documents"),
 }
 
 

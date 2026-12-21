@@ -653,6 +653,28 @@ async def scan_duplicates(request: Request) -> JSONResponse:
     return JSONResponse(await _call(request, lambda conn: api.duplicates_scan(conn, agent=request.state.agent)))
 
 
+# --- документы, поиск и распознавание сканов (G25, amemo/doc_settings.py) ---
+
+async def document_settings(request: Request) -> JSONResponse:
+    """GET — что действует; PUT — записать в amemo.toml (только человек своего приложения). Папка документов и
+    выключатель смыслового поиска действуют сразу, распознавание — со следующего скана."""
+    from .. import doc_settings
+
+    state = request.app.state
+    if request.method == "PUT":
+        session.person_only(request, "changing the documents, search and recognition settings")
+        body = await _body(request)
+        try:
+            state.settings = await run_in_threadpool(doc_settings.change, state.settings, body)
+        except doc_settings.DocSettingsError as e:
+            raise problems.Problem(e.status, e.code, str(e)) from None
+        if "semantic" in body:
+            state.provider_chosen = False         # выбрать provider заново: смысловой канал включили или выключили
+    return JSONResponse(await _call(request, lambda conn: doc_settings.view(conn, state.settings,
+                                                                           provider=provider(request))),
+                        headers={"Cache-Control": "no-store"})
+
+
 def merge_preview(request: Request) -> JSONResponse:
     with connection(request) as conn:
         return JSONResponse(api.merge_preview(conn, _q(request, "survivor"), _q(request, "retired")))
@@ -1361,6 +1383,7 @@ ROUTES = [
     Route(f"{API}/duplicates/clear", clear_duplicates, methods=["GET"]),
     Route(f"{API}/duplicates/clear/merge", merge_clear_duplicates, methods=["POST"]),
     Route(f"{API}/duplicates/scan", scan_duplicates, methods=["POST"]),
+    Route(f"{API}/settings/documents", document_settings, methods=["GET", "PUT"]),
     Route(f"{API}/merges/preview", merge_preview, methods=["GET"]),
     Route(f"{API}/merges", merge_records, methods=["POST"]),
     Route(f"{API}/merges/{{id}}/undo", undo_merge, methods=["POST"]),

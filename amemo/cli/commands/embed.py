@@ -45,8 +45,10 @@ def register(sub, options) -> None:
 # --- окружение ---
 
 def backend() -> str:
-    """AMEMO_BACKEND, как его читает embed.get_provider (окружение процесса)."""
-    return os.environ.get("AMEMO_BACKEND", "fastembed").strip().lower()
+    """AMEMO_BACKEND, как его читает embed.get_provider: окружение процесса, затем backend в amemo.toml."""
+    from ... import embed
+
+    return os.environ.get("AMEMO_BACKEND", "").strip().lower() or embed._configured_backend()
 
 
 def installed() -> bool:

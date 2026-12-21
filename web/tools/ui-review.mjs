@@ -3230,6 +3230,48 @@ const scenes = {
     await page.keyboard.press("Escape");
   },
 
+  // 53. «Документы и поиск» в настройках (G25): папка документов, смысловой поиск, распознавание сканов. У службы
+  // образца папка и поиск заданы окружением (AMEMO_DOCS, AMEMO_BACKEND=none) — первый снимок так и подписан; второй —
+  // те же строки, когда окружение их не задаёт (ответ подменён)
+  async "53-documents-settings"(page) {
+    const section = async () => {
+      await open(page, "/ui/");
+      await openSettings(page);
+      await page
+        .locator(".setview__sec")
+        .filter({ hasText: t("docset.title") })
+        .first()
+        .click();
+      await page.getByRole("textbox", { name: t("docset.docs") }).waitFor();
+      await page.waitForTimeout(400);
+    };
+    await section();
+    await shot(page, "53-documents-settings-env");
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/settings/documents"),
+      (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            docs: { path: "C:\\Users\\anna\\Documents\\Метеостанция", exists: true, locked: false },
+            search: { semantic: "used", reason: null, on: true, locked: false },
+            ocr: {
+              mode: "auto",
+              languages: ["rus", "eng"],
+              choices: ["rus", "eng"],
+              installed: ["eng", "rus"],
+              working: ["rus", "eng"],
+              locked: false,
+            },
+            config: "C:\\Users\\anna\\.config\\amemo\\amemo.toml",
+          }),
+        }),
+    );
+    await section();
+    await shot(page, "53-documents-settings");
+  },
+
   // 41–43. эффекты: сцена диктовки, волна сохранения, Каталист думает — при «Эффекты: все» и «выключены»
   // (диктовка — ещё и при «спокойных»).
   // amemo.effects.still=1 держит каждый эффект одним неподвижным кадром, чтобы снимок не зависел от времени.

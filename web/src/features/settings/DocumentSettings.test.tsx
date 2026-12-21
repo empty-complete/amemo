@@ -1,0 +1,72 @@
+import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { HttpResponse, http } from "msw";
+import { server } from "../../mocks/node";
+import { renderWithApp } from "../../test/render";
+import { DocumentSettings } from "./DocumentSettings";
+
+const view = (over: Record<string, unknown> = {}) => ({
+  docs: { path: null, exists: false, locked: false },
+  search: { semantic: "used", reason: null, on: true, locked: false },
+  ocr: {
+    mode: "auto",
+    languages: ["rus", "eng"],
+    choices: ["rus", "eng"],
+    installed: ["eng", "rus"],
+    working: ["rus", "eng"],
+    locked: false,
+  },
+  config: "/home/anna/.config/amemo/amemo.toml",
+  ...over,
+});
+
+function serve(start = view()) {
+  const sent: unknown[] = [];
+  let now = start;
+  server.use(
+    http.get("*/api/v1/settings/documents", () => HttpResponse.json(now)),
+    http.put("*/api/v1/settings/documents", async ({ request }) => {
+      const body = (await request.json()) as Record<string, unknown>;
+      sent.push(body);
+      if ("semantic" in body)
+        now = {
+          ...now,
+          search: { semantic: "unavailable", reason: "backend_disabled", on: !!body.semantic, locked: false },
+        };
+      if ("docs" in body) now = { ...now, docs: { path: body.docs as string, exists: true, locked: false } };
+      return HttpResponse.json(now);
+    }),
+  );
+  return sent;
+}
+
+test("documents folder, semantic search and scan recognition: what acts now, and changes are sent", async () => {
+  const sent = serve();
+  const user = userEvent.setup();
+  await renderWithApp(<DocumentSettings />);
+  const folder = await screen.findByRole("textbox", { name: "Папка документов" });
+  expect(folder).toHaveAttribute("placeholder", "Не задана");
+  expect(screen.getByText("Работает")).toBeInTheDocument();
+  expect(screen.getByText("Распознаёт: Русский, English")).toBeInTheDocument();
+  await user.type(folder, "/home/anna/Документы{Enter}");
+  await waitFor(() => expect(sent).toEqual([{ docs: "/home/anna/Документы" }]));
+  await user.click(screen.getByRole("switch", { name: "Смысловой поиск" }));
+  expect(await screen.findByText("Выключен: поиск только по словам")).toBeInTheDocument();
+  await user.click(screen.getByRole("checkbox", { name: "English" }));
+  await waitFor(() => expect(sent.at(-1)).toEqual({ ocr_languages: ["rus"] }));
+  await user.selectOptions(screen.getByRole("combobox", { name: "Распознавание сканов" }), "none");
+  await waitFor(() => expect(sent.at(-1)).toEqual({ ocr: "none" }));
+});
+
+test("settings the service environment sets are shown and cannot be changed here", async () => {
+  serve(
+    view({
+      docs: { path: "/srv/docs", exists: true, locked: true },
+      search: { semantic: "unavailable", reason: "backend_disabled", on: false, locked: true },
+    }),
+  );
+  await renderWithApp(<DocumentSettings />);
+  expect(await screen.findByRole("textbox", { name: "Папка документов" })).toBeDisabled();
+  expect(screen.getByRole("switch", { name: "Смысловой поиск" })).toBeDisabled();
+  expect(screen.getAllByText("Задано в окружении службы")).toHaveLength(2);
+});

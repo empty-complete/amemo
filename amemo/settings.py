@@ -3,7 +3,7 @@
 Порядок источников: явный аргумент → окружение (AMEMO_…) → amemo.toml ($AMEMO_CONFIG, затем ~/.config/amemo/amemo.toml).
 Ключи amemo.toml — имена полей Settings (dsn, data, docs, state, backups, host, port, agent, model_agent, ui_origins,
 allowed_hosts, tokens, query_log, state_quota, ocr, ocr_data, ocr_languages, lang, auto_update, pg_bin, pg_data,
-public_url, trusted_proxies);
+public_url, trusted_proxies, cloud_port, backend);
 неизвестный ключ — ошибка, а не тихий пропуск опечатки. Относительный путь в amemo.toml считается
 от папки файла, в окружении и аргументе — от текущей папки; «~» раскрывается везде.
 
@@ -80,8 +80,9 @@ ENV = {
     "lang": "AMEMO_LANG", "auto_update": "AMEMO_AUTO_UPDATE",
     "pg_bin": "AMEMO_PG_BIN", "pg_data": "AMEMO_PG_DATA",
     "public_url": "AMEMO_PUBLIC_URL", "trusted_proxies": "AMEMO_TRUSTED_PROXIES",
-    "cloud_port": "AMEMO_CLOUD_PORT",
+    "cloud_port": "AMEMO_CLOUD_PORT", "backend": "AMEMO_BACKEND",
 }
+BACKENDS = ("fastembed", "none")        # backend: смысловой поиск; none — выключен (embed.get_provider)
 BOOLEAN = {"true": True, "1": True, "yes": True, "on": True, "false": False, "0": False, "no": False, "off": False}
 
 
@@ -118,6 +119,11 @@ class Settings:
     # облачный порт (доступ из облачных чатов, amemo/oauth.py): только 127.0.0.1, туда смотрит туннель; всё, что
     # пришло на него, — облачный запрос (session.Guard). None — не слушается (AMEMO_CLOUD_PORT=off)
     cloud_port: int | None = None
+    # смысловой поиск (embed.get_provider): fastembed — включён, none — выключен; None — не задано (включён). Значение
+    # не проверяется здесь: неизвестное называет embed.get_provider, как и раньше у AMEMO_BACKEND
+    backend: str | None = None
+    config_file: Path | None = None     # amemo.toml, который читается и пишется (config_path), даже если его ещё нет
+    fixed: frozenset = frozenset()      # поля, заданные аргументом или окружением: файл их не меняет
 
 
 @dataclass(frozen=True)
@@ -189,6 +195,9 @@ def load(env: Mapping[str, str] | None = None, **explicit) -> Settings:
         public_url=_public_url(raw.get("public_url")),
         trusted_proxies=_proxies(raw.get("trusted_proxies")),
         cloud_port=_cloud_port(raw.get("cloud_port"), _port(raw.get("port"))),
+        backend=text("backend"),
+        config_file=config or config_path(env),
+        fixed=frozenset(n for n, (_, where, base) in raw.items() if base is None),
     )
 
 
@@ -294,6 +303,93 @@ def _expand(value: str, home: Path) -> Path:
     if value == "~" or value.startswith(("~/", "~" + os.sep)):
         return Path(str(home) + value[1:])
     return Path(value)
+
+
+def config_path(env: Mapping[str, str] | None = None) -> Path:
+    """amemo.toml, который читает load: $AMEMO_CONFIG или ~/.config/amemo/amemo.toml (HOME окружения)."""
+    env = os.environ if env is None else env
+    home = portable.home(env)
+    explicit = env.get("AMEMO_CONFIG", "").strip()
+    return _expand(explicit, home) if explicit else home / ".config" / "amemo" / "amemo.toml"
+
+
+_FILE_CACHE: dict[Path, tuple[float, dict]] = {}
+
+
+def file_value(key: str, env: Mapping[str, str] | None = None):
+    """Значение ключа key из amemo.toml (без окружения и проверок) — для мест без Settings в руках
+    (embed.get_provider); файл перечитывается, только когда изменился. Нет файла или он не читается — None."""
+    path = config_path(env)
+    try:
+        mtime = path.stat().st_mtime
+    except OSError:
+        return None
+    cached = _FILE_CACHE.get(path)
+    if cached is None or cached[0] != mtime:
+        try:
+            cached = (mtime, tomllib.loads(path.read_text(encoding="utf-8")))
+        except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+            return None
+        _FILE_CACHE[path] = cached
+    return cached[1].get(key)
+
+
+def write_config(path: Path, values: dict) -> None:
+    """Задать (значение) или убрать (None) ключи верхнего уровня amemo.toml, не трогая остального: строки этих
+    ключей заменяются, чужие ключи и комментарии остаются; запись — временный файл рядом и переименование.
+    Файл-симлинк правится в своей цели. Правка задела бы чужое или файл не читается — SettingsError."""
+    import json
+    import secrets
+
+    unknown = set(values) - set(ENV)
+    if unknown:
+        raise SettingsError(f"unknown settings {sorted(unknown)}")
+    target = Path(os.path.realpath(path)) if path.is_symlink() else path
+    if not target.exists() and all(v is None for v in values.values()):
+        return                                     # убирать нечего: файла настроек нет
+    text = target.read_text(encoding="utf-8") if target.exists() else ""
+    try:
+        before = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as e:
+        raise SettingsError(f"{target}: not readable as TOML ({e}) — fix the file by hand") from None
+    key = re.compile(r"\s*(" + "|".join(re.escape(k) for k in values) + r")\s*=")
+    lines, skip = [], False
+    for line in text.splitlines():
+        if skip:                                   # продолжение многострочного списка, например ocr_languages = [
+            skip = "]" not in line
+            continue
+        if key.match(line):
+            skip = line.count("[") > line.count("]")
+            continue
+        lines.append(line)
+    while lines and not lines[-1].strip():
+        lines.pop()
+    if not lines:
+        lines.append("# amemo settings")
+    for name, value in values.items():
+        if value is not None:
+            lines.append(f"{name} = {json.dumps(value, ensure_ascii=False)}")
+    result = "\n".join(lines) + "\n"
+    after = tomllib.loads(result)
+    expected = {k: v for k, v in before.items() if k not in values}
+    expected.update({k: v for k, v in values.items() if v is not None})
+    if after != expected:                         # правка строк задела чужое — не пишем
+        raise SettingsError(f"{target}: {', '.join(values)} could not be edited without touching the rest — write "
+                            f"them by hand: {', '.join(f'{k} = {json.dumps(v, ensure_ascii=False)}' for k, v in values.items() if v is not None)}")
+    target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    mode = (target.stat().st_mode & 0o777) if target.exists() else 0o600   # в amemo.toml бывает пароль DSN
+    tmp = target.with_name(f".{target.name}.{secrets.token_hex(6)}.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | portable.O_BINARY, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+            f.write(result)
+            f.flush()
+            os.fsync(f.fileno())
+        os.chmod(tmp, mode)
+        os.replace(tmp, target)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 def _config(env: Mapping[str, str], home: Path) -> tuple[Path | None, dict]:

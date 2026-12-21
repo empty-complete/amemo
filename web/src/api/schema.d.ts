@@ -562,6 +562,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/settings/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Where documents are read from, semantic search and scan recognition (OCR), as they act now and whether the environment sets them (locked). Reads only. Off on a team server */
+        get: operations["getDocumentSettings"];
+        /** Write the given settings to amemo.toml, the same keys the setup wizard and the commands write: docs (a folder or null), semantic (false writes backend = none), ocr (auto removes the key) and ocr_languages (a missing language is downloaded like `amemo ocr install`). The documents folder and semantic search act at once. 409 env_override — an environment variable overrides that setting; 409 not_a_folder; 502 download_failed. Only the person of the app; off on a team server */
+        put: operations["setDocumentSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/speech/models": {
         parameters: {
             query?: never;
@@ -4815,6 +4833,37 @@ export interface components {
             reason: "ok" | "service_down" | "not_configured" | "old_version" | "failed";
             detail: string | null;
         };
+        DocumentSettings: {
+            docs: {
+                /** @description The documents folder; null — not set (sources with a path stay unresolved) */
+                path: string | null;
+                exists: boolean;
+                /** @description AMEMO_DOCS sets it */
+                locked: boolean;
+            };
+            search: {
+                /** @enum {string} */
+                semantic: "used" | "unavailable";
+                reason: string | null;
+                /** @description The switch: false — backend = none */
+                on: boolean;
+                /** @description AMEMO_BACKEND sets it */
+                locked: boolean;
+            };
+            ocr: {
+                /** @enum {string} */
+                mode: "auto" | "tesseract" | "none";
+                languages: string[];
+                choices: string[];
+                installed: string[];
+                /** @description Languages scans are recognised in now; empty — scans are not recognised */
+                working: string[];
+                /** @description AMEMO_OCR or AMEMO_OCR_LANGUAGES sets it */
+                locked: boolean;
+            };
+            /** @description The settings file written */
+            config: string;
+        };
         SpeechSettings: {
             model: string | null;
             /** @enum {string} */
@@ -4923,7 +4972,7 @@ export interface components {
             person?: components["schemas"]["PersonRef"] | null;
             /** @description Team server: the role of the signed-in member; null elsewhere */
             role?: components["schemas"]["TeamRole"] | null;
-            /** @description Team server: features the role table refuses this member (access.FEATURES: catalyst, maintenance, drafts, speech, link_review, link_withdraw, split, molecules, kind_override, enrichment, write, upload, review, folders_move, folders_edit, crystals_edit, crystals_move, kinds_edit, bundles_import, migrations, updates, backups, team_admin, team_log, remotes, sync, publish); the interface leaves them out. Empty elsewhere */
+            /** @description Team server: features the role table refuses this member (access.FEATURES: catalyst, maintenance, drafts, speech, link_review, link_withdraw, split, molecules, kind_override, enrichment, write, upload, review, folders_move, folders_edit, crystals_edit, crystals_move, kinds_edit, bundles_import, migrations, updates, backups, team_admin, team_log, remotes, sync, publish, documents); the interface leaves them out. Empty elsewhere */
             off?: string[];
         };
         /** @enum {string} */
@@ -8214,6 +8263,58 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SpeechSettings"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getDocumentSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentSettings"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    setDocumentSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    docs?: string | null;
+                    semantic?: boolean;
+                    /** @enum {string} */
+                    ocr?: "auto" | "tesseract" | "none";
+                    ocr_languages?: ("rus" | "eng")[];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentSettings"];
                 };
             };
             default: components["responses"]["Problem"];

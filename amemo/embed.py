@@ -136,9 +136,18 @@ class FastembedProvider(EmbeddingProvider):
             raise EmbeddingError(f"fastembed: the model {self.name} cannot be created: {type(e).__name__}: {e}") from e
 
 
+def _configured_backend() -> str:
+    """backend из amemo.toml: только none что-то меняет, иное и отсутствие — fastembed (по умолчанию)."""
+    from . import settings
+
+    value = settings.file_value("backend")
+    return "none" if isinstance(value, str) and value.strip().lower() == "none" else "fastembed"
+
+
 def get_provider(explicit: EmbeddingProvider | None = None) -> EmbeddingProvider | None:
-    """Выбрать provider по AMEMO_BACKEND; none имеет приоритет даже над явным аргументом."""
-    backend = os.environ.get("AMEMO_BACKEND", "fastembed").strip().lower()
+    """Выбрать provider по AMEMO_BACKEND, затем по backend в amemo.toml (выключатель «Смысловой поиск» в настройках
+    приложения, doc_settings); none имеет приоритет даже над явным аргументом."""
+    backend = os.environ.get("AMEMO_BACKEND", "").strip().lower() or _configured_backend()
     if backend == "none":
         return None
     if explicit is not None:

@@ -46,6 +46,20 @@ const batches: Record<string, string[]> = {};
 const REC_ID = "0193a000-0000-7000-8000-0000000000cc"; // образец: у совета один id
 
 /** Проверка (часть E): очередь, пункт, решение (409 — уже решено), статистика, «База» и бэкапы. */
+const documentSettings = {
+  docs: { path: null as string | null, exists: false, locked: false },
+  search: { semantic: "used" as "used" | "unavailable", reason: null as string | null, on: true, locked: false },
+  ocr: {
+    mode: "auto" as "auto" | "tesseract" | "none",
+    languages: ["rus", "eng"],
+    choices: ["rus", "eng"],
+    installed: ["eng", "rus"],
+    working: ["rus", "eng"],
+    locked: false,
+  },
+  config: "/home/anna/.config/amemo/amemo.toml",
+};
+
 export const handlersE = [
   http.get("/api/v1/review/items", ({ request }) => {
     const u = new URL(request.url);
@@ -209,6 +223,29 @@ export const handlersE = [
   }),
   // явные пары дубликатов (спецификация дубликатов): в образце очереди их нет
   http.get("/api/v1/duplicates/clear", () => HttpResponse.json({ items: [] })),
+  // «Документы и поиск» (G25): папка не задана, поиск включён, распознавание само по найденным языкам
+  http.get("/api/v1/settings/documents", () => HttpResponse.json(documentSettings)),
+  http.put("/api/v1/settings/documents", async ({ request }) => {
+    const body = (await request.json()) as {
+      docs?: string | null;
+      semantic?: boolean;
+      ocr?: "auto" | "tesseract" | "none";
+      ocr_languages?: string[];
+    };
+    if ("docs" in body) documentSettings.docs = { path: body.docs ?? null, exists: !!body.docs, locked: false };
+    if (body.semantic !== undefined)
+      documentSettings.search = {
+        ...documentSettings.search,
+        on: body.semantic,
+        semantic: body.semantic ? "used" : "unavailable",
+        reason: body.semantic ? null : "backend_disabled",
+      };
+    if (body.ocr) documentSettings.ocr = { ...documentSettings.ocr, mode: body.ocr };
+    if (body.ocr_languages)
+      documentSettings.ocr = { ...documentSettings.ocr, languages: body.ocr_languages, working: body.ocr_languages };
+    if (documentSettings.ocr.mode === "none") documentSettings.ocr.working = [];
+    return HttpResponse.json(documentSettings);
+  }),
   http.post("/api/v1/duplicates/scan", () =>
     HttpResponse.json({ pairs: 0, merged: [], queued: [], clear: 0, skipped: 0, stopped: false }),
   ),

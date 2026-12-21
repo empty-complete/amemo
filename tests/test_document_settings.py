@@ -1,0 +1,118 @@
+"""G25: папка документов, смысловой поиск и распознавание сканов из настроек приложения (amemo/doc_settings.py,
+GET/PUT /settings/documents). По умолчанию ничего не пишется; запись — те же ключи amemo.toml, что у мастера и
+команд; окружение сильнее файла."""
+import tomllib
+
+import pytest
+
+from amemo import embed, settings
+
+V1 = "/api/v1"
+SAME = {"Sec-Fetch-Site": "same-origin"}
+PATH = f"{V1}/settings/documents"
+
+
+@pytest.fixture
+def home(tmp_path, monkeypatch):
+    """HOME службы и процесса — одна папка: embed.get_provider читает amemo.toml по окружению процесса."""
+    folder = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(folder))
+    tessdata = folder / ".local" / "share" / "amemo" / "tessdata"
+    tessdata.mkdir(parents=True)
+    for lang in ("rus", "eng"):
+        (tessdata / f"{lang}.traineddata").write_bytes(b"x")
+    return folder
+
+
+def person(serve, env=None):
+    client = serve(env)
+    assert client.get(f"{V1}/session", headers=SAME).json()["agent"] == "person:ann"
+    return client
+
+
+def saved(home) -> dict:
+    path = home / ".config" / "amemo" / "amemo.toml"
+    return tomllib.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+
+
+def test_defaults_show_what_acts_and_write_nothing(serve, kb, home):
+    seen = person(serve).get(PATH)
+    assert seen.status_code == 200, seen.text
+    body = seen.json()
+    assert body["docs"] == {"path": None, "exists": False, "locked": False}
+    assert body["search"]["on"] is True and body["search"]["locked"] is False
+    assert body["ocr"]["mode"] == "auto" and body["ocr"]["languages"] == ["rus", "eng"]
+    assert body["ocr"]["installed"] == ["eng", "rus"] and body["ocr"]["locked"] is False
+    assert body["config"] == str(home / ".config" / "amemo" / "amemo.toml")
+    assert saved(home) == {}
+
+
+def test_the_person_sets_the_folder_switches_search_off_and_on_and_chooses_recognition(serve, kb, home, tmp_path):
+    papers = tmp_path / "papers"
+    papers.mkdir()
+    client = person(serve)
+    done = client.put(PATH, json={"docs": str(papers), "semantic": False, "ocr": "none"})
+    assert done.status_code == 200, done.text
+    body = done.json()
+    assert body["docs"] == {"path": str(papers), "exists": True, "locked": False}
+    assert body["search"]["on"] is False and body["search"]["semantic"] == "unavailable"
+    assert body["search"]["reason"] == "backend_disabled" and embed.get_provider() is None
+    assert body["ocr"]["mode"] == "none" and body["ocr"]["working"] == []
+    assert saved(home) == {"docs": str(papers), "backend": "none", "ocr": "none"}
+    again = client.put(PATH, json={"semantic": True, "ocr": "auto", "ocr_languages": ["eng"]}).json()
+    assert again["search"]["on"] is True and again["ocr"]["mode"] == "auto" and again["ocr"]["languages"] == ["eng"]
+    assert saved(home) == {"docs": str(papers), "ocr_languages": ["eng"]}
+    assert settings.load({"HOME": str(home)}).docs == papers            # служба после перезапуска — та же папка
+    cleared = client.put(PATH, json={"docs": None}).json()
+    assert cleared["docs"]["path"] is None and "docs" not in saved(home)
+
+
+@pytest.mark.parametrize("body,code", [
+    ({"docs": "relative/folder"}, "not_a_folder"),
+    ({"ocr": "cloud"}, "bad_request"),
+    ({"ocr_languages": ["deu"]}, "bad_request"),
+    ({"semantic": "off"}, "bad_request"),
+    ({}, "bad_request"),
+    ({"other": 1}, "bad_request"),
+])
+def test_a_wrong_value_writes_nothing(serve, kb, home, body, code):
+    refused = person(serve).put(PATH, json=body)
+    assert refused.status_code in (400, 409, 422) and refused.json()["code"] == code, refused.text
+    assert saved(home) == {}
+
+
+def test_the_environment_wins_and_says_so(serve, kb, home, tmp_path):
+    papers = tmp_path / "papers"
+    papers.mkdir()
+    client = person(serve, {"AMEMO_DOCS": str(papers), "AMEMO_OCR": "none"})
+    body = client.get(PATH).json()
+    assert body["docs"] == {"path": str(papers), "exists": True, "locked": True} and body["ocr"]["locked"] is True
+    for change in ({"docs": None}, {"ocr": "auto"}, {"ocr_languages": ["rus"]}):
+        refused = client.put(PATH, json=change)
+        assert refused.status_code == 409 and refused.json()["code"] == "env_override"
+    assert saved(home) == {}
+
+
+def test_only_the_person_of_the_app_changes_them(serve, kb, home):
+    client = person(serve)
+    refused = client.put(PATH, json={"semantic": False}, headers={"X-Amemo-Agent": "model:claude"})
+    assert refused.status_code == 403 and refused.json()["code"] == "person_required"
+    assert saved(home) == {}
+
+
+def test_a_missing_language_is_downloaded_before_it_is_written(kb, home, tmp_path):
+    from amemo import doc_settings
+
+    config = settings.load({"HOME": str(home)})
+    (home / ".local" / "share" / "amemo" / "tessdata" / "eng.traineddata").unlink()
+    got = []
+    changed = doc_settings.change(config, {"ocr_languages": ["eng", "rus"]},
+                                  download=lambda lang, folder: got.append((lang, folder)))
+    assert got == [("eng", config.ocr_data)] and changed.ocr_languages == ("eng", "rus")
+
+    def broken(lang, folder):
+        raise OSError("no network")
+
+    with pytest.raises(doc_settings.DocSettingsError) as failed:
+        doc_settings.change(changed, {"ocr_languages": ["eng"]}, download=broken)
+    assert failed.value.code == "download_failed" and saved(home) == {"ocr_languages": ["eng", "rus"]}

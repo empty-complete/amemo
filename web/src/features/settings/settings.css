@@ -347,3 +347,16 @@
 .setpage .kindspage {
   max-width: none;
 }
+
+/* «Документы и поиск»: режим распознавания и языки — одной строкой, с переносом на узком экране */
+.docset__ocr {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-xs);
+}
+.docset__lang {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2xs);
+}
