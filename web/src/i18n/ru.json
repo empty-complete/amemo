@@ -2016,6 +2016,8 @@
     "crystal_diverged": "«{{name}}»: расхождения {{count}}",
     "crystal_partial": "«{{name}}»: получен не полностью",
     "crystal_offline": "«{{name}}»: нет связи с сервером",
+    "crystal_offline_unsent": "«{{name}}»: нет связи с сервером, не отправлено {{count}}",
+    "crystal_partial_unsent": "«{{name}}»: получен не полностью, не отправлено {{count}}",
     "crystal_revoked": "«{{name}}»: доступ отозван",
     "crystal_stopped": "«{{name}}»: обмен остановлен",
     "polling": "Расход лимитов в строке состояния",

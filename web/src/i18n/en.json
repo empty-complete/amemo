@@ -2016,6 +2016,8 @@
     "crystal_diverged": "“{{name}}”: {{count}} diverged",
     "crystal_partial": "“{{name}}”: received in part",
     "crystal_offline": "“{{name}}”: no connection to the server",
+    "crystal_offline_unsent": "“{{name}}”: no connection to the server, {{count}} not sent",
+    "crystal_partial_unsent": "“{{name}}”: received in part, {{count}} not sent",
     "crystal_revoked": "“{{name}}”: access revoked",
     "crystal_stopped": "“{{name}}”: exchange stopped",
     "polling": "Limit usage in the status bar",

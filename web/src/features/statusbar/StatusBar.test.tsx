@@ -223,6 +223,8 @@ test.each([
   [{ state: "in_sync", diverged: 2 }, "“Meteo”: 2 diverged", true],
   [{ state: "partial" }, "“Meteo”: received in part", true],
   [{ state: "offline" }, "“Meteo”: no connection to the server", true],
+  [{ state: "offline", unsent: 3 }, "“Meteo”: no connection to the server, 3 not sent", true],
+  [{ state: "partial", unsent: 2 }, "“Meteo”: received in part, 2 not sent", true],
   [{ state: "revoked" }, "“Meteo”: access revoked", true],
   [{ state: "history_changed" }, "“Meteo”: exchange stopped", true],
 ])("a team crystal %o reads «%s»", async (r, words, attention) => {
