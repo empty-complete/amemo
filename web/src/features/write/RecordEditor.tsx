@@ -31,7 +31,7 @@ import { type Draft, type FieldIssues, issuesToFields, type Template, toProposal
 import { SameNameHint } from "./SameNameHint";
 import { SourcePicker } from "./SourcePicker";
 import { SourcesEditor } from "./SourcesEditor";
-import { poolSpelling } from "./tagPool";
+import { poolSpelling, typedFirst } from "./tagPool";
 import { bodyTags } from "./tokens";
 import { useSubmit } from "./useSubmit";
 import "./write.css";
@@ -276,7 +276,7 @@ export function RecordEditor(p: RecordEditorProps) {
         const lists = s
           ? [await qc.fetchQuery(q.tags(s))]
           : await Promise.all([qc.fetchQuery(q.tags("", "recent")), qc.fetchQuery(q.tags(""))]);
-        return [...new Set(lists.flat().map((x) => x.tag))];
+        return typedFirst([...new Set(lists.flat().map((x) => x.tag))], s);
       },
       onPick: (hit, via) => pickRef.current(hit, via),
     };

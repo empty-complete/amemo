@@ -52,3 +52,10 @@ export async function poolSpelling(qc: QueryClient, tags: readonly string[]) {
   const spelled = await Promise.all(tags.map(async (tag) => (await knownTag(qc, tag)) ?? tag));
   return [...new Set(spelled)];
 }
+
+/** The tags with the one equal to the typed text (case aside) first: Enter after a tag typed in full keeps it and
+ * does not replace it with a longer, more frequent one. */
+export function typedFirst(tags: readonly string[], typed: string): string[] {
+  const same = tags.find((x) => typed && x.toLocaleLowerCase() === typed.toLocaleLowerCase());
+  return same === undefined ? [...tags] : [same, ...tags.filter((x) => x !== same)];
+}

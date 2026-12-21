@@ -4,6 +4,7 @@ import { useState } from "react";
 import { renderWithApp } from "../../test/render";
 import { TagFilter } from "../records/RecordFilters";
 import { resetQueue, UNDO_MS } from "./submitQueue";
+import { typedFirst } from "./tagPool";
 import { useSubmit } from "./useSubmit";
 
 afterEach(() => {
@@ -56,4 +57,10 @@ test("a tag written a moment ago is first in the filter list, even with the list
   await user.click(field);
   const after = await screen.findByRole("listbox");
   expect((await within(after).findAllByRole("option"))[0]).toHaveTextContent("#свежий");
+});
+
+test("the tag equal to what is typed, case aside, comes first in the body's # list", () => {
+  expect(typedFirst(["обход-2", "Обход", "обходчик"], "обход")).toEqual(["Обход", "обход-2", "обходчик"]);
+  expect(typedFirst(["обход-2", "обходчик"], "обход")).toEqual(["обход-2", "обходчик"]);
+  expect(typedFirst(["a", "b"], "")).toEqual(["a", "b"]);
 });
