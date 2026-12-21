@@ -1,6 +1,6 @@
 -- Private reports outlive their dialogue threads. No FK from a manifest to mutable knowledge.
 CREATE TABLE catalyst_report (
-    id uuid PRIMARY KEY CHECK (substr(id::text,15,1)='7'),
+    id uuid PRIMARY KEY CHECK (id::text ~ '^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab]'),
     owner text NOT NULL,
     job uuid UNIQUE REFERENCES catalyst_job,
     selection jsonb NOT NULL,

@@ -1,6 +1,6 @@
 -- Owner decisions never leave this vault. A proposal is not an execution.
 CREATE TABLE catalyst_research_offer (
-    id uuid PRIMARY KEY CHECK (substring(id::text,15,1)='7'),
+    id uuid PRIMARY KEY CHECK (id::text ~ '^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab]'),
     owner text NOT NULL, login text NOT NULL, fingerprint text NOT NULL, spec jsonb NOT NULL,
     status text NOT NULL DEFAULT 'offered' CHECK (status IN ('offered','skipped','starting','started')),
     expires_at timestamptz NOT NULL DEFAULT now() + interval '15 minutes',
@@ -20,7 +20,7 @@ CREATE TABLE document_preference (
     FOREIGN KEY(object_id,version) REFERENCES object_version(object_id,n)
 );
 CREATE TABLE document_attachment (
-    id uuid PRIMARY KEY CHECK (substring(id::text,15,1)='7'),
+    id uuid PRIMARY KEY CHECK (id::text ~ '^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab]'),
     owner text NOT NULL, target uuid NOT NULL REFERENCES object(id), digest text NOT NULL,
     expected_version integer, receipt_version integer, receipt_action text CHECK(receipt_action IN ('unchanged','append')),
     bytes bytea NOT NULL CHECK(octet_length(bytes)<=16777216),

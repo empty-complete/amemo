@@ -134,7 +134,7 @@ def test_without_a_token_only_health_ui_and_join(server_):
         rule = access.HTTP[(method, path)]
         if rule.role == access.NONE:
             continue
-        url = path.replace("{path:path}", "a").replace("{turn_id:uuid}", str(uuid.uuid4()))
+        url = re.sub(r"{\w+:uuid}", lambda _: str(uuid.uuid4()), path.replace("{path:path}", "a"))
         url = url.replace("{", "").replace("}", "")
         response = client.request(method, url, headers=ORIGIN)
         if response.status_code == 415:               # загрузка и диктовка: тип тела проверяется раньше входа
@@ -231,7 +231,7 @@ def test_former_any_person_operations_are_for_administrators_only(server_, world
         response = client.request(method, url, json=body, headers=auth(world, "admin", **ORIGIN))
         assert allowed(response), (method, url, response.text)
     for method, path in ((m, p) for (m, p), r in access.HTTP.items() if r.role == access.OFF):
-        url = path.replace("{path:path}", "a").replace("{turn_id:uuid}", str(uuid.uuid4()))
+        url = re.sub(r"{\w+:uuid}", lambda _: str(uuid.uuid4()), path.replace("{path:path}", "a"))
         url = url.replace("{", "").replace("}", "")
         response = client.request(method, url, headers=auth(world, "admin", **ORIGIN))
         if path == f"{V1}/speech/transcribe" and response.status_code == 415:
