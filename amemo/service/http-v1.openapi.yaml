@@ -4140,7 +4140,7 @@ components:
           items:
             type: object
             additionalProperties: false
-            required: [role, attempts, completed, failed, refused, cost, accepted_fraction]
+            required: [role, attempts, completed, failed, refused, cost, cost_ceiling, tokens, calls, accepted_fraction]
             properties:
               role: { type: string }
               attempts: { type: integer, minimum: 0 }
@@ -4151,6 +4151,12 @@ components:
                 type: [integer, "null"]
                 minimum: 0
                 description: Settled US cents, or null if a charge is unknown.
+              cost_ceiling:
+                type: [integer, "null"]
+                minimum: 0
+                description: Settled amounts plus the reservation for each unknown charge, in US cents.
+              tokens: { type: [integer, "null"], minimum: 0 }
+              calls: { type: [integer, "null"], minimum: 0 }
               accepted_fraction:
                 type: [number, "null"]
                 minimum: 0

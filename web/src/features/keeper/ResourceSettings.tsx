@@ -112,9 +112,18 @@ export function ResourceSettings({ scope }: { scope: unknown[] }) {
                 <Row
                   key={row.role}
                   label={t(`search.writerRole.${row.role}`, { defaultValue: row.role })}
-                  hint={t("keeper.resource_counts", row)}
+                  hint={[
+                    t("keeper.resource_counts", row),
+                    row.calls != null && row.tokens != null ? t("keeper.resource_measured", row) : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
                 >
-                  {row.cost == null ? t("keeper.resource_unsettled") : `$${(row.cost / 100).toFixed(2)}`}
+                  {row.cost != null
+                    ? `$${(row.cost / 100).toFixed(2)}`
+                    : row.cost_ceiling != null
+                      ? t("keeper.resource_ceiling", { amount: (row.cost_ceiling / 100).toFixed(2) })
+                      : t("keeper.resource_unsettled")}
                   {row.accepted_fraction != null &&
                     t("keeper.resource_accepted", { percent: Math.round(row.accepted_fraction * 100) })}
                 </Row>

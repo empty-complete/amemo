@@ -103,6 +103,8 @@
     "resource_meaning": "Only jobs started under the current access policy are shown. A result counts as accepted if you saved at least one finding unchanged.",
     "resource_counts": "{{completed}} completed · {{failed}} failed · {{refused}} blocked",
     "resource_unsettled": "Cost unknown",
+    "resource_measured": "{{calls}} calls · {{tokens}} tokens",
+    "resource_ceiling": "Up to ${{amount}}",
     "resource_accepted": " · {{percent}}% accepted",
     "resource_economy": "Economy",
     "resource_balanced": "Balanced",
