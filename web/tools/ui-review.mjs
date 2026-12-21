@@ -184,7 +184,7 @@ const probe = (page) =>
   });
 
 /** Снимок с замерами: NN-<сцена>-<тема>-<размер>.png */
-/** Открыть «Настройки → Катализ» и дождаться провайдеров. */
+/** Открыть «Настройки → Каталист» и дождаться провайдеров. */
 async function openKeeper(page) {
   await open(page, "/ui/");
   await openSettings(page);
@@ -198,7 +198,7 @@ async function openKeeper(page) {
   await page.waitForTimeout(600);
 }
 
-/** Подмена провайдеров, моделей и выбора Катализа (в CI клиентов нет): по контракту AgentProviders,
+/** Подмена провайдеров, моделей и выбора Каталиста (в CI клиентов нет): по контракту AgentProviders,
  * ProviderModels и ChatAgents. failPut — PUT /chat/agents отвечает «агент не вошёл»; linker — выбранная модель. */
 async function keeperMocks(page, { failPut = false, linker = null } = {}) {
   // расход лимита у входа в систему (строка учётной записи): как ответил бы Claude Code
@@ -1922,7 +1922,7 @@ const scenes = {
     await page.waitForTimeout(600);
     await shot(page, "16-scope-search-agents", { select: await box(pick()) });
   },
-  // 17. Катализ по образцу Orca: «Агент и модель» (провайдер, модель с версией, усилие), «Проверка», провайдеры
+  // 17. Каталист по образцу Orca: «Агент и модель» (провайдер, модель с версией, усилие), «Проверка», провайдеры
   // с аккаунтами строками, поля ключа только после «Добавить аккаунт», память и фоновая работа. В CI клиентов нет,
   // поэтому список провайдеров и моделей подменяется (форма — по контракту AgentProviders/ProviderModels)
   async "17-keeper-accounts"(page) {
@@ -2585,7 +2585,7 @@ const scenes = {
     await page.waitForTimeout(400);
     await shot(page, "47-team-member-devices");
   },
-  // 48. страница самого сервера команды: вход по токену, Катализа и диктовки нет, в настройках — «Команда»
+  // 48. страница самого сервера команды: вход по токену, Каталиста и диктовки нет, в настройках — «Команда»
   async "48-team-server"(page) {
     await fakeTeam(page, { states: [] });
     await page.route(

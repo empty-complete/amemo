@@ -54,7 +54,7 @@ for (const locale of ["en", "ru"] as const) {
       }
       await expect(write).toBeInViewport({ ratio: 1 });
       await expect(search).toBeInViewport({ ratio: 1 });
-      await expect(bar.getByRole("button", { name: locale === "en" ? "Catalyst" : "Катализ" })).toHaveCount(
+      await expect(bar.getByRole("button", { name: locale === "en" ? "Catalyst" : "Каталист" })).toHaveCount(
         0,
       );
       expect(

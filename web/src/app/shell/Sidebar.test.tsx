@@ -51,11 +51,11 @@ function KeeperHarness({ onChat }: { onChat: () => void }) {
   );
 }
 
-test("«Катализ» — кнопка колонки с состоянием панели", async () => {
+test("«Каталист» — кнопка колонки с состоянием панели", async () => {
   const user = userEvent.setup();
   const onChat = vi.fn();
   await renderWithApp(<KeeperHarness onChat={onChat} />);
-  const keeper = column().getByRole("button", { name: "Катализ" });
+  const keeper = column().getByRole("button", { name: "Каталист" });
   expect(keeper).toHaveAttribute("aria-expanded", "false");
   expect(keeper).not.toHaveAttribute("aria-controls");
   await user.click(keeper);
@@ -87,7 +87,7 @@ test("свёрнутая колонка сохраняет имена пункт
   );
   for (const name of ["Запись", "Карта памяти", "Библиотека"])
     expect(column().getByRole("link", { name })).toHaveAttribute("data-tip", name);
-  expect(column().getByRole("button", { name: "Катализ" })).toHaveAttribute("data-tip", "Катализ");
+  expect(column().getByRole("button", { name: "Каталист" })).toHaveAttribute("data-tip", "Каталист");
   expect(localStorage.getItem("amemo.sidebar.rail")).toBe("1");
   first.unmount();
   await renderWithApp(<Sidebar chatOpen={false} onChat={noop} />, "/records");

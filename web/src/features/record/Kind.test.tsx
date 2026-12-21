@@ -211,7 +211,7 @@ test("a proposed title waits under the record's title; the owner takes one varia
     }),
   );
   await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
-  const box = await screen.findByRole("region", { name: "Катализ предлагает заголовок" });
+  const box = await screen.findByRole("region", { name: "Каталист предлагает заголовок" });
   expect(within(box).getByText("Регулярность важнее объёма")).toBeInTheDocument();
   // the pending title is not repeated among the kind suggestions
   const kind = await section();
@@ -221,7 +221,7 @@ test("a proposed title waits under the record's title; the owner takes one varia
   );
   expect(sent).toEqual([{ choice: 1 }]);
   await waitFor(() =>
-    expect(screen.queryByRole("region", { name: "Катализ предлагает заголовок" })).toBeNull(),
+    expect(screen.queryByRole("region", { name: "Каталист предлагает заголовок" })).toBeNull(),
   );
   expect(await within(kind).findByText("Заголовок: Привычка держится на малом шаге")).toBeInTheDocument();
 });
@@ -237,10 +237,10 @@ test("the owner keeps the title as it is", async () => {
     }),
   );
   await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
-  const box = await screen.findByRole("region", { name: "Катализ предлагает заголовок" });
+  const box = await screen.findByRole("region", { name: "Каталист предлагает заголовок" });
   await userEvent.click(within(box).getByRole("button", { name: "Оставить как есть" }));
   await waitFor(() =>
-    expect(screen.queryByRole("region", { name: "Катализ предлагает заголовок" })).toBeNull(),
+    expect(screen.queryByRole("region", { name: "Каталист предлагает заголовок" })).toBeNull(),
   );
   expect(rejected).toBe(1);
   expect(await within(await section()).findByText(/вы оставили как есть/)).toBeInTheDocument();

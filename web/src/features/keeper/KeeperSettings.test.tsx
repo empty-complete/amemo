@@ -270,12 +270,12 @@ test("фоновая работа, пауза и опечатки — перек
   expect(screen.queryByText(/Cowork|облачн/)).toBeNull();
 });
 
-test("в настройках один раздел «Катализ», раздела «Фоновое связывание» нет", async () => {
+test("в настройках один раздел «Каталист», раздела «Фоновое связывание» нет", async () => {
   serve();
   await renderWithApp(<SettingsView initial="keeper" />);
-  expect(await screen.findByRole("heading", { name: "Катализ", level: 2 })).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { name: "Каталист", level: 2 })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Фоновое связывание" })).toBeNull();
-  expect(screen.getAllByRole("button", { name: "Катализ" })).toHaveLength(1);
+  expect(screen.getAllByRole("button", { name: "Каталист" })).toHaveLength(1);
 });
 
 test("опрос чаще во время прохода, подпись причины — по основе кода", () => {
