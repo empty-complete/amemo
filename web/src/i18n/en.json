@@ -336,6 +336,7 @@
     "profile": "Profile",
     "displayName": "Name",
     "namePlaceholder": "Your name",
+    "name_info": "This name signs your records, and the records models made for you, in every crystal of this service.",
     "title": "Settings",
     "theme": "Theme",
     "effects": "Effects",

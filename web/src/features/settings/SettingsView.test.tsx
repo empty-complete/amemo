@@ -21,6 +21,33 @@ test("Profile holds what General had: name, language, updates and who is signed 
   expect(await within(profile).findByText("Вы вошли как")).toBeInTheDocument();
 });
 
+test("the name is the service's: saved on Enter, it signs records and is not kept in the browser", async () => {
+  const user = userEvent.setup();
+  await renderWithApp(<SettingsView />);
+  const profile = screen.getByRole("region", { name: "Профиль" });
+  const field = within(profile).getByRole("textbox", { name: "Имя" });
+  await vi.waitFor(() => expect(field).toHaveValue("anna"));
+  await user.clear(field);
+  await user.type(field, "  Анна Петрова {Enter}");
+  await vi.waitFor(() => expect(db.person.name).toBe("Анна Петрова"));
+  expect(field).toHaveValue("Анна Петрова");
+  // «Вы вошли как» shows the name records are signed with
+  expect(await within(profile).findByText("Анна Петрова", { selector: "dd" })).toBeInTheDocument();
+  expect(Object.keys(localStorage).some((k) => k.startsWith("amemo.profile.name"))).toBe(false);
+});
+
+test("a name typed before is sent to the service once, over the default name", async () => {
+  localStorage.setItem(
+    `amemo.profile.name:${JSON.stringify(["0193b000-0000-7000-8000-000000000001", "person:anna"])}`,
+    "Аня",
+  );
+  await renderWithApp(<SettingsView />);
+  await vi.waitFor(() => expect(db.person.name).toBe("Аня"));
+  await vi.waitFor(() =>
+    expect(Object.keys(localStorage).some((k) => k.startsWith("amemo.profile.name"))).toBe(false),
+  );
+});
+
 test("an old link to General opens Profile", async () => {
   await renderWithApp(<SettingsView initial="general" />);
   expect(screen.getByRole("region", { name: "Профиль" })).toBeInTheDocument();

@@ -23,6 +23,10 @@
 .settings__row .fld {
   width: 100%;
 }
+.settings__name {
+  display: grid;
+  gap: var(--s-3xs);
+}
 .settings__about {
   display: grid;
   grid-template-columns: max-content 1fr;

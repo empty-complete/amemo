@@ -77,6 +77,8 @@ function fresh() {
       remote?: Record<string, unknown> | null;
     }[],
     placement: {} as Record<string, string>,
+    /** The person of this service (GET /identity): the display name signs their records. */
+    person: { uid: "0193b000-0000-7000-8000-0000000000a0", name: "anna", agent: "person:anna" },
   };
 }
 

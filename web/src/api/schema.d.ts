@@ -681,6 +681,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/identity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The person of this service (amemo identity): the permanent id, the display name that signs their records, and the local agent; the row is made on the first call. Only the person signed in to the app (the session cookie, no X-Amemo-Agent) — otherwise 403 person_required. Off on a team server */
+        get: operations["getIdentity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** The display name of the person of this service (amemo identity --name): every record they made, and every record a model made for them, is signed with it. 1 to 200 printable characters; spaces at the ends are dropped (else 400). Only the person signed in to the app — otherwise 403 person_required. Off on a team server */
+        patch: operations["renameIdentity"];
+        trace?: never;
+    };
     "/search": {
         parameters: {
             query?: never;
@@ -5002,6 +5020,13 @@ export interface components {
             uid: string;
             name: string | null;
         };
+        /** @description The person of this service (amemo.identity): the permanent id shared by every crystal of this person, the display name and the local agent */
+        Identity: {
+            /** Format: uuid */
+            uid: string;
+            name: string;
+            agent: string;
+        };
         /** @description A local crystal of this base (amemo.crystals); the main crystal has the id of the base */
         Crystal: {
             /** Format: uuid */
@@ -8354,6 +8379,57 @@ export interface operations {
                 };
             };
             401: components["responses"]["Problem"];
+        };
+    };
+    getIdentity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Identity"];
+                };
+            };
+            403: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    renameIdentity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Identity"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
         };
     };
     search: {

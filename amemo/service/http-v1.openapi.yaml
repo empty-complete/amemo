@@ -725,6 +725,34 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Session" } } } }
         "401": { $ref: "#/components/responses/Problem" }
 
+  /identity:
+    get:
+      tags: [session]
+      operationId: getIdentity
+      summary: "The person of this service (amemo identity): the permanent id, the display name that signs their records, and the local agent; the row is made on the first call. Only the person signed in to the app (the session cookie, no X-Amemo-Agent) — otherwise 403 person_required. Off on a team server"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Identity" } } } }
+        "403": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+    patch:
+      tags: [session]
+      operationId: renameIdentity
+      summary: "The display name of the person of this service (amemo identity --name): every record they made, and every record a model made for them, is signed with it. 1 to 200 printable characters; spaces at the ends are dropped (else 400). Only the person signed in to the app — otherwise 403 person_required. Off on a team server"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 200 }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Identity" } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
   /search:
     get:
       tags: [read]
@@ -5711,6 +5739,15 @@ components:
       properties:
         uid: { type: string, format: uuid }
         name: { type: [string, "null"] }
+
+    Identity:
+      type: object
+      description: "The person of this service (amemo.identity): the permanent id shared by every crystal of this person, the display name and the local agent"
+      required: [uid, name, agent]
+      properties:
+        uid: { type: string, format: uuid }
+        name: { type: string }
+        agent: { type: string }
 
     Crystal:
       type: object

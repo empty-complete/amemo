@@ -197,6 +197,37 @@ def get_session(request: Request) -> JSONResponse:
                          "local": _local_owner(request)})
 
 
+# --- человек этой базы (amemo.identity; спецификация 2026-12-13-amemo-person-identity-design) ---
+
+def get_identity(request: Request) -> JSONResponse:
+    """Человек службы: uid, имя для показа и агент (строки ещё нет — она создаётся, как у amemo identity). Только
+    человек в своей сессии приложения; на сервере команды выключено (access.HTTP)."""
+    session.person_only(request, "showing the identity of the crystal")
+    owner = request.app.state.settings.agent
+    return JSONResponse(_identity(request, lambda conn, identity: identity.show(conn, owner)))
+
+
+async def rename_identity(request: Request) -> JSONResponse:
+    """Имя для показа человека службы — то, которым подписаны его записи (person.name). Только человек в приложении:
+    модель, сменившая имя, переписала бы авторство владельца."""
+    session.person_only(request, "renaming the person of the crystal")
+    body = await _body(request)
+    owner = request.app.state.settings.agent
+    return JSONResponse(await run_in_threadpool(
+        _identity, request, lambda conn, identity: identity.rename(conn, owner, body.get("name"))))
+
+
+def _identity(request: Request, operation) -> dict:
+    """operation(conn, amemo.identity) с переводом отказа: identity_taken — 409, прочее — 400."""
+    from .. import identity
+
+    with connection(request) as conn:
+        try:
+            return operation(conn, identity)
+        except identity.IdentityError as e:
+            raise problems.Problem(409 if e.code == "identity_taken" else 400, e.code, str(e)) from None
+
+
 def _journal(request: Request, result: dict, query: str, started: float) -> None:
     """Строка журнала запросов о явном поиске (amemo/journal.py): текст после private.strip, без находок."""
     state = request.app.state
@@ -1293,6 +1324,8 @@ def get_openapi(request: Request) -> JSONResponse:
 
 ROUTES = [
     Route(f"{API}/session", get_session, methods=["GET"]),
+    Route(f"{API}/identity", get_identity, methods=["GET"]),
+    Route(f"{API}/identity", rename_identity, methods=["PATCH"]),
     Route(f"{API}/search", search, methods=["GET"]),
     Route(f"{API}/thought-suggestions", thought_suggestions, methods=["POST"]),
     Route(f"{API}/similar", similar, methods=["GET"]),

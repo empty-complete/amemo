@@ -55,20 +55,63 @@ const KeeperSettings = lazy(() =>
 type Folder = components["schemas"]["Folder"];
 const flat = (fs: Folder[]): string[] => fs.flatMap((f) => [f.path, ...flat(f.children)]);
 
+/** «Имя»: the name that signs the person's records (PATCH /identity). Saved on Enter and on leaving the field. */
 function DisplayName() {
   const { t } = useTranslation();
   const profile = useProfileName();
+  const [text, setText] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const shown = text ?? profile.value;
+  const save = async () => {
+    if (text === null) return;
+    const next = text.trim();
+    if (!next || next === profile.value) {
+      setText(null);
+      setError("");
+      return;
+    }
+    try {
+      await profile.setName(next);
+      setText(null);
+      setError("");
+    } catch (e) {
+      setError(errorText(e, t("region.offline")));
+    }
+  };
   return (
-    <input
-      className="fld"
-      aria-label={t("settings.displayName")}
-      maxLength={64}
-      autoComplete="given-name"
-      placeholder={t("settings.namePlaceholder")}
-      disabled={!profile.ready}
-      value={profile.value}
-      onChange={(e) => profile.setName(e.target.value)}
-    />
+    <span className="settings__name">
+      <input
+        className="fld"
+        aria-label={t("settings.displayName")}
+        maxLength={200}
+        autoComplete="name"
+        placeholder={t("settings.namePlaceholder")}
+        disabled={!profile.ready || !profile.editable || profile.saving}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? "settings-name-error" : undefined}
+        value={shown}
+        onChange={(e) => {
+          setError("");
+          setText(e.target.value);
+        }}
+        onBlur={() => void save()}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            void save();
+          }
+          if (e.key === "Escape") {
+            setText(null);
+            setError("");
+          }
+        }}
+      />
+      {error && (
+        <small id="settings-name-error" className="fielderr" role="alert">
+          {error}
+        </small>
+      )}
+    </span>
   );
 }
 
@@ -210,7 +253,7 @@ function About() {
       {session.data && (
         <dl className="settings__about">
           <dt>{t("settings.who")}</dt>
-          <dd>{agentName(session.data.agent, i18n.language)}</dd>
+          <dd>{agentName(session.data.agent, i18n.language, session.data.person)}</dd>
           <dt>{t("settings.service")}</dt>
           <dd>{session.data.base_name || t("settings.base_unnamed")}</dd>
           <dt>{t("settings.version")}</dt>
@@ -360,6 +403,8 @@ type Item = {
   id: string;
   label: string;
   hint?: string;
+  /** an explanation behind «i» next to the label */
+  info?: ReactNode;
   wide?: boolean;
   /** a wide item with its label as a subheading */
   titled?: boolean;
@@ -406,7 +451,12 @@ function useSections(onMine: () => void): Section[] {
       icon: "user",
       title: t("settings.profile"),
       items: [
-        { id: "display-name", label: t("settings.displayName"), render: () => <DisplayName /> },
+        {
+          id: "display-name",
+          label: t("settings.displayName"),
+          info: t("settings.name_info"),
+          render: () => <DisplayName />,
+        },
         { id: "language", label: t("settings.language"), render: () => <Language /> },
         { id: "updates", label: t("updates.title"), wide: true, render: () => <UpdatesSection /> },
         { id: "about", label: t("settings.s_about"), wide: true, render: () => <About /> },
@@ -673,7 +723,7 @@ export function SettingsView({ initial = "profile", titleId }: { initial?: strin
                     {it.render()}
                   </div>
                 ) : (
-                  <Row key={it.id} label={it.label}>
+                  <Row key={it.id} label={it.label} info={it.info}>
                     {it.render()}
                   </Row>
                 ),

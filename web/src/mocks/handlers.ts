@@ -88,7 +88,20 @@ function folders(url: URL) {
 
 /** Обработчики контракта v1 на образцах (метеостанция МС-1). Особые запросы: «ошибка» — 503, «без смысла» — смысловой канал выключен. */
 export const handlers = [
-  http.get("/api/v1/session", () => HttpResponse.json(session)),
+  http.get("/api/v1/session", () =>
+    HttpResponse.json({ ...session, person: { uid: db.person.uid, name: db.person.name } }),
+  ),
+  // the person of this service: their name signs their records (amemo identity)
+  http.get("/api/v1/identity", () => HttpResponse.json(db.person)),
+  http.patch("/api/v1/identity", async ({ request }) => {
+    const { name } = (await request.json()) as { name?: string };
+    const text = typeof name === "string" ? name.trim() : "";
+    if (!text || text.length > 200)
+      return problem(400, "bad_request", "the name: 1 to 200 printable characters are required");
+    db.person.name = text;
+    db.save();
+    return HttpResponse.json(db.person);
+  }),
   // доступ из облачных чатов: выключен, как по умолчанию
   http.get("/api/v1/cloud-access", () =>
     HttpResponse.json({

@@ -3197,6 +3197,33 @@ const scenes = {
     await openKinds(page, null);
     await shot(page, "69-kinds-personal");
   },
+  // 70. «Имя» в профиле пишет имя человека в службу (PATCH /identity): им подписана история его записи; в конце
+  // сцены имя возвращается прежним, чтобы другие сцены видели образец как есть
+  async "70-profile-name"(page) {
+    await open(page, "/ui/");
+    await openSettings(page);
+    const field = page
+      .locator(".setwin")
+      .getByRole("textbox", { name: t("settings.displayName"), exact: true });
+    await field.waitFor();
+    const before = await field.inputValue();
+    await field.fill("Анна Белова");
+    await field.press("Enter");
+    await page.locator(".setwin .settings__about").getByText("Анна Белова").waitFor();
+    await shot(page, "70-profile-name");
+    const { items } = await (await page.request.get(`${base}/api/v1/records?author=mine&limit=1`)).json();
+    if (items?.[0]) {
+      await open(page, `/ui/atom/${encodeURIComponent(items[0].ref)}`, 2000);
+      const line = page.locator(".hist").getByText("Анна Белова").first();
+      await line.waitFor();
+      await line.scrollIntoViewIfNeeded();
+      await shot(page, "70-profile-name-history", { line: await box(line) });
+      await openSettings(page);
+    }
+    await field.fill(before);
+    await field.press("Enter");
+    await page.locator(".setwin .settings__about").getByText(before).waitFor();
+  },
   // 41. сцена диктовки с постоянной громкостью: тишина, тихий голос, громкий — тяга к ядру видна на одном кадре
   ...Object.fromEntries(
     Object.keys(VOICE).map((name) => [
