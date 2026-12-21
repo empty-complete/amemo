@@ -597,7 +597,8 @@ async def sync(app) -> None:
     async with lock:
         if not await _hold_port(app, helper):
             return
-        failure = helper.forget_failure()
+        # замок помощника держит start() (хэш, копия, запуск — секунды на Windows): ждать его не на цикле (R21)
+        failure = await anyio.to_thread.run_sync(helper.forget_failure)
         if failure is not None:
             if not cloud.enabled:
                 return

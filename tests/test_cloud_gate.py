@@ -408,6 +408,25 @@ def test_a_helper_failure_while_the_click_is_saved_is_not_lost(svc, tmp_path, mo
     assert len(fake.runs()) == 1
 
 
+def test_the_helper_lock_never_holds_up_the_service(svc, tmp_path):
+    import threading
+
+    import anyio
+    _helper(svc, tmp_path, [{"state": "starting"}])
+    helper = svc.app.state.gate
+    helper._lock.acquire()                      # start() holds it while it hashes, copies and launches
+    threading.Timer(1.0, helper._lock.release).start()
+
+    async def probe():
+        async with anyio.create_task_group() as tasks:
+            tasks.start_soon(http_cloud.sync, svc.app)
+            begun = anyio.current_time()
+            await anyio.sleep(0.05)             # the event loop answers other requests meanwhile
+            return anyio.current_time() - begun
+
+    assert svc.portal.call(probe) < 0.5
+
+
 def test_an_unfinished_sign_in_ends_after_a_time_limit(svc, tmp_path, monkeypatch):
     monkeypatch.setattr(http_cloud, "PENDING_LIMIT", 0.5)
     fake = _helper(svc, tmp_path, [{"state": "starting"}, {"state": "needs_sign_in", "url": SIGN_IN}])
