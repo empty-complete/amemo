@@ -361,7 +361,10 @@ async def _embeddings(app: Starlette) -> None:
     await anyio.sleep(KEEP_START)
     while True:
         delay = await anyio.to_thread.run_sync(_keep_embeddings, app, abandon_on_cancel=True)
-        await anyio.sleep(delay)
+        # «Смысловой поиск» включили в настройках — следующий проход сразу, а не через KEEP_IDLE (M8)
+        app.state.embed_wake = anyio.Event()
+        with anyio.move_on_after(delay):
+            await app.state.embed_wake.wait()
 
 
 def _keep_embeddings(app) -> float:

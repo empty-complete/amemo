@@ -677,6 +677,9 @@ async def document_settings(request: Request) -> JSONResponse:
             raise problems.Problem(e.status, e.code, str(e)) from None
         if "semantic" in body:
             state.provider_chosen = False         # выбрать provider заново: смысловой канал включили или выключили
+            wake = getattr(state, "embed_wake", None)
+            if body["semantic"] and wake is not None:
+                wake.set()                        # досчитать вектора записей, сделанных без поиска, сразу (M8)
     return JSONResponse(await _call(request, lambda conn: doc_settings.view(
                             conn, state.settings, provider=provider(request), kept=getattr(state, "embed_kept", None))),
                         headers={"Cache-Control": "no-store"})

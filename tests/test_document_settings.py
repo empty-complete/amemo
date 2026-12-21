@@ -205,3 +205,14 @@ def test_the_search_row_says_what_is_really_going_on(monkeypatch, tmp_path, back
     assert (got["state"], got["why"]) == expected
     if expected[0] == "loading":
         assert got["missing"] == 12
+
+
+def test_switching_search_on_wakes_the_vector_loop(serve, kb, home):
+    """M8: включённый поиск не ждёт KEEP_IDLE (10 минут) до досчёта векторов записей, сделанных без него."""
+    import threading
+
+    client = person(serve)
+    client.put(PATH, json={"semantic": False})
+    client.app.state.embed_wake = threading.Event()        # тот же set(), что у anyio.Event цикла службы
+    client.put(PATH, json={"semantic": True})
+    assert client.app.state.embed_wake.is_set()
