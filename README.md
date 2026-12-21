@@ -870,6 +870,15 @@ key is a separate account added with **Add**: it is stored in the crystal, shown
 left out of backups. Notes Catalyst writes itself are its memory; they appear under the **Catalyst** author scope,
 and **Catalyst may write its own notes** turns writing them off.
 
+Catalyst team jobs run on any one connection: your Claude Code or Codex chosen for Catalyst (a subscription; jobs
+are counted, not priced), a Claude API key or an OpenAI API key. Type `/` in the Catalyst chat to see the commands:
+
+- `/deep_revision` checks the selected records or crystal for contradictions and gaps.
+- `/research` looks for sources on the web and proposes new records.
+- `/literature_review` writes a review of the literature on a topic, with sources.
+- `/team` sets up your Catalyst team: roles, models and style.
+- `/ontology` previews a schema for one `&crystal` (`core`, `research` or `project`).
+
 A pass
 that is skipped, interrupted or does not read every changed note keeps its checkpoint, and the next pass reads the
 whole interval again. Installing or removing the schedule is idempotent and never changes the on/off and pause switches.
