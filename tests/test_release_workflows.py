@@ -70,6 +70,7 @@ def test_a_release_publishes_amemo_last():
     for name, files, after in order:
         job = jobs[name]
         assert after in job["needs"], (name, job["needs"])
+        assert "plugin-channel" in job["needs"], name      # a tag off the plugin channel publishes nothing
         assert job["environment"]["name"] == "pypi"
         assert job["permissions"] == {"contents": "read", "id-token": "write"}
         uploads = [step for step in job["steps"] if str(step.get("uses", "")).startswith("pypa/gh-action-pypi-publish")]

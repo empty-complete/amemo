@@ -145,7 +145,7 @@ jobs:
 
   publish-web:
     if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: [build, publish-gate]
+    needs: [build, plugin-channel, publish-gate]
     runs-on: ubuntu-latest
     environment:
       name: pypi
@@ -166,7 +166,7 @@ jobs:
 
   publish:
     if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: [build, publish-web]
+    needs: [build, plugin-channel, publish-web]
     runs-on: ubuntu-latest
     environment:
       name: pypi                       # Trusted Publishing на PyPI доверяет release.yml в этом окружении; только метки v*
