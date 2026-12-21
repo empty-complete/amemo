@@ -221,10 +221,14 @@ def test_changed_edge_and_new_candidate_reopen_prior_topics_while_unrelated_is_r
     audit.start(first)
     baseline = audit.finish(first)
     assert baseline["state"] == "completed"
+    # the baseline's reviewer ran on the same model: a report made of its reused pages says so too
+    pg.execute("UPDATE catalyst_step SET result = result || '{\"independent\": false}'::jsonb "
+               "WHERE role='reviewer' AND status='completed'")
     count = len(audit.calls)
     unchanged = audit.preview()
     audit.start(unchanged)
     reused = audit.finish(unchanged)
+    assert reused["independent"] is False
     assert len(audit.calls) == count and reused["coverage"]["model"] == 0
     assert reused["findings"] == baseline["findings"] and reused["coverage"]["reused"] == first["atoms"]
 

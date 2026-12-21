@@ -101,9 +101,7 @@ def projection(conn, owner, report, *, detail=True):
                 continue
         if proposal:
             proposal = {**proposal, "step": proposal["step"].rsplit("/", 1)[-1]}
-        # A reviewer on the same model still runs separately, and the report says so instead of an independent review.
-        independent = not conn.execute("SELECT 1 FROM catalyst_step WHERE job=%s AND status='completed' "
-                                       "AND result->>'independent'='false' LIMIT 1", (job,)).fetchone()
+        independent = _independent(conn, report, job)
         # why the revision stopped before its last page (a limit, a time-out, a refusal): the latest failed step
         stopped = conn.execute("SELECT reason FROM catalyst_step WHERE job=%s AND status='failed' AND reason IS NOT NULL "
                                "ORDER BY attempt_id DESC LIMIT 1", (job,)).fetchone()
@@ -130,6 +128,23 @@ def history(conn, owner):
             if exc.status != 404:
                 raise
     return {"reports": items}
+
+
+def _independent(conn, report, job):
+    """False when a reviewer of this report, or of the baseline whose pages it reused, ran on the same model as the
+    steps it checked (a separate run, not an independent review)."""
+    seen = set()
+    while report and report not in seen:
+        seen.add(report)
+        if conn.execute("SELECT 1 FROM catalyst_step WHERE job=%s AND status='completed' "
+                        "AND result->>'independent'='false' LIMIT 1", (job,)).fetchone():
+            return False
+        if not conn.execute("SELECT 1 FROM catalyst_revision_unit WHERE report=%s AND outcome='reused' LIMIT 1",
+                            (report,)).fetchone():
+            return True
+        report, job = conn.execute("SELECT b.id, b.job FROM catalyst_report r JOIN catalyst_report b "
+                                   "ON b.id=r.baseline WHERE r.id=%s", (report,)).fetchone() or (None, None)
+    return True
 
 
 def read(conn, owner, report, against=None):
