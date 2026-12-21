@@ -201,6 +201,14 @@ async function runMenu(key: string, e: BodyEditorApi) {
   }
 }
 
+/** The body of a stored record in all its language slots; a new record has none. */
+function storedBodies(base: Record<string, unknown> | undefined): string[] {
+  const b = base?.body;
+  if (typeof b === "string") return [b];
+  if (b && typeof b === "object") return Object.values(b).filter((x): x is string => typeof x === "string");
+  return [];
+}
+
 /** Правка записи (разд. 5.4) — тот же экран, что чтение: заголовок, вид, свойства, тело, источники. */
 export function RecordEditor(p: RecordEditorProps) {
   const { t, i18n } = useTranslation();
@@ -212,9 +220,17 @@ export function RecordEditor(p: RecordEditorProps) {
   // of the previous render in the same keystroke, after the field has put its value into the draft
   const latest = useRef(d);
   latest.current = d;
-  // #tags the body had when the editor opened: only tags written during this edit join the field at save, so a
-  // record saved untouched stays as it was and a tag removed from the field does not come back from old text
-  const [openedTags] = useState(() => new Set(bodyTags(p.initial.body).map((x) => x.toLowerCase())));
+  // #tags of the stored body (every language slot): only tags new to it join the field at save, so a record saved
+  // untouched stays as it was and a tag removed from the field does not come back from old text. The baseline is the
+  // stored record, not p.initial: a draft restored from localStorage already holds the #tags typed before
+  const [openedTags] = useState(
+    () =>
+      new Set(
+        storedBodies(p.recordId ? p.base : undefined)
+          .flatMap(bodyTags)
+          .map((x) => x.toLowerCase()),
+      ),
+  );
   const [labels, setLabels] = useState<Record<string, string>>(p.labels ?? {});
   const [source, setSource] = useState(false);
   const [sourceText, setSourceText] = useState("");

@@ -265,6 +265,8 @@ async function codeEditor(sent: { proposals: { payload: { tags?: string[] } }[] 
   await renderWithApp(
     <RecordEditor
       initial={{ ...emptyDraft("note"), label: "Заметка", body: CODE_BODY, values: { tags: ["старый"] } }}
+      recordId={N1}
+      base={{ kind: "note", label: "Заметка", body: CODE_BODY, tags: ["старый"] }}
       draftKey="code-body"
       onQueued={vi.fn()}
       onCancel={vi.fn()}
@@ -304,6 +306,58 @@ test("only #tags new to the body join, outside code, links and colours; a remove
   await act(() => vi.advanceTimersByTimeAsync(UNDO_MS + 50));
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]?.proposals[0]?.payload.tags).toEqual(["новый", "area/sub"]);
+});
+
+test("a #tag in a restored draft that the stored body lacks joins the tags; a new record takes every body tag", async () => {
+  const sent: { proposals: { payload: { tags?: string[] } }[] }[] = [];
+  server.use(
+    http.post("/api/v1/submit", async ({ request }) => {
+      sent.push((await request.clone().json()) as (typeof sent)[number]);
+    }),
+  );
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  // the draft restored from localStorage already has #новый in the body, the stored record does not
+  const { unmount } = await renderWithApp(
+    <RecordEditor
+      initial={{
+        ...emptyDraft("note"),
+        label: "Заметка",
+        body: "Итог #старый #новый",
+        values: { tags: ["старый"] },
+      }}
+      recordId={N1}
+      base={{
+        kind: "note",
+        label: "Заметка",
+        body: { ru: "Итог #старый", en: "Sum #old" },
+        tags: ["старый"],
+      }}
+      draftKey="restored-edit"
+      onQueued={vi.fn()}
+      onCancel={vi.fn()}
+    />,
+  );
+  await screen.findByRole("textbox", { name: "Текст записи" });
+  await user.click(screen.getByRole("button", { name: "Записать" }));
+  await act(() => vi.advanceTimersByTimeAsync(UNDO_MS + 50));
+  await waitFor(() => expect(sent).toHaveLength(1));
+  expect(sent[0]?.proposals[0]?.payload.tags).toEqual(["старый", "новый"]);
+  unmount();
+  // a new note restored from its draft: nothing is stored yet, so every #tag of the body is new
+  await renderWithApp(
+    <RecordEditor
+      initial={{ ...emptyDraft("note"), label: "Новая", body: "Текст #квартал" }}
+      draftKey="restored-new"
+      onQueued={vi.fn()}
+      onCancel={vi.fn()}
+    />,
+  );
+  await screen.findByRole("textbox", { name: "Текст записи" });
+  await user.click(screen.getByRole("button", { name: "Записать" }));
+  await act(() => vi.advanceTimersByTimeAsync(UNDO_MS + 50));
+  await waitFor(() => expect(sent).toHaveLength(2));
+  expect(sent[1]?.proposals[0]?.payload.tags).toEqual(["квартал"]);
 });
 
 test("a new tag in the field and in the body with another case is saved once", async () => {
