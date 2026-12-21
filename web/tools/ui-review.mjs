@@ -3211,13 +3211,13 @@ const scenes = {
     await field.press("Enter");
     await page.locator(".setwin .settings__about").getByText("Анна Белова").waitFor();
     await shot(page, "70-profile-name");
+    // a record of the person: «Записал» and the line under it show the new name
     const { items } = await (await page.request.get(`${base}/api/v1/records?author=mine&limit=1`)).json();
     if (items?.[0]) {
       await open(page, `/ui/atom/${encodeURIComponent(items[0].ref)}`, 2000);
-      const line = page.locator(".hist").getByText("Анна Белова").first();
+      const line = page.locator(".props").getByText("Анна Белова").first();
       await line.waitFor();
-      await line.scrollIntoViewIfNeeded();
-      await shot(page, "70-profile-name-history", { line: await box(line) });
+      await shot(page, "70-profile-name-record", { line: await box(line) });
       await openSettings(page);
     }
     await field.fill(before);

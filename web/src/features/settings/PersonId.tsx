@@ -49,10 +49,11 @@ export function PersonId() {
     },
     onError: () => setSure(false),
   });
-  if (!own || !me.data) return null;
+  if (!own) return null;
+  const mine = me.data?.uid ?? "";
   const uid = text.trim();
   const valid = UUID.test(uid);
-  const same = valid && uid.toLowerCase() === me.data.uid.toLowerCase();
+  const same = valid && uid.toLowerCase() === mine.toLowerCase();
   const failure = adopt.error
     ? adopt.error instanceof ApiError && adopt.error.code === "identity_taken"
       ? t("settings.adopt_taken")
@@ -64,21 +65,25 @@ export function PersonId() {
         : "";
   return (
     <>
-      <div className="settings__row">
-        <span className="settings__label">
-          {t("settings.id")}
-          <InfoTip>{t("settings.id_info")}</InfoTip>
+      <div className="settings__row settings__row--flush">
+        <span>
+          <span className="settings__label">
+            {t("settings.id")}
+            <InfoTip>{t("settings.id_info")}</InfoTip>
+          </span>
         </span>
         <span className="settings__ctl settings__id">
-          <code title={me.data.uid}>{me.data.uid}</code>
+          <code title={mine}>{mine}</code>
           <IconButton
             icon="copy"
             label={t("settings.id_copy")}
-            onPress={() => void copy.copy(me.data.uid, t("settings.id_copied"))}
+            isDisabled={!mine}
+            onPress={() => void copy.copy(mine, t("settings.id_copied"))}
           />
           <IconButton
             icon="device"
             label={t("settings.adopt")}
+            isDisabled={!mine}
             aria-expanded={open}
             onPress={() => {
               setOpen(!open);

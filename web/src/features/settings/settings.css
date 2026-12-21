@@ -23,7 +23,10 @@
 .settings__row .fld {
   width: 100%;
 }
-.settings__id {
+.settings__row--flush {
+  padding: 0;
+}
+.settings__row > .settings__id {
   display: flex;
   align-items: center;
   gap: var(--s-3xs);

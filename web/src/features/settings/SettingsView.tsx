@@ -460,7 +460,10 @@ function useSections(onMine: () => void): Section[] {
           info: t("settings.name_info"),
           render: () => <DisplayName />,
         },
-        { id: "person-id", label: t("settings.id"), bare: true, render: () => <PersonId /> },
+        // one wide row with the adopt form under it; only the person of their own service has it
+        ...(session.data?.agent.startsWith("person:") && !session.data.role
+          ? [{ id: "person-id", label: t("settings.id"), wide: true, render: () => <PersonId /> }]
+          : []),
         { id: "language", label: t("settings.language"), render: () => <Language /> },
         { id: "updates", label: t("updates.title"), wide: true, render: () => <UpdatesSection /> },
         { id: "about", label: t("settings.s_about"), wide: true, render: () => <About /> },
