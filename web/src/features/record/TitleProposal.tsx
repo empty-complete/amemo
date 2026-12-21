@@ -25,6 +25,7 @@ export function TitleProposal({ recordRef }: { recordRef: string }) {
   const list = useQuery(proposalsQuery(recordRef, owner));
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [edit, setEdit] = useState<{ proposal: string; index: number; title: string } | null>(null);
   const p = (list.data ?? []).find((x) => x.state === "pending" && isTitleProposal(x));
   if (!owner || !p) return null;
   const body = p.body as unknown as TitleBody;
@@ -54,7 +55,10 @@ export function TitleProposal({ recordRef }: { recordRef: string }) {
       data(
         await api.POST("/enrichment/proposals/{id}/accept", {
           params: { path: { id: p.id } },
-          body: { choice },
+          body: {
+            choice,
+            ...(edit?.proposal === p.id && edit.index === choice ? { title: edit.title } : {}),
+          },
         }),
       ),
     );
@@ -69,7 +73,26 @@ export function TitleProposal({ recordRef }: { recordRef: string }) {
       <ul aria-labelledby="title-proposal-h">
         {body.variants.map((title, i) => (
           <li key={title}>
-            <span>{title}</span>{" "}
+            {edit?.proposal === p.id && edit.index === i ? (
+              <input
+                aria-label={t("titleProposal.edit")}
+                maxLength={80}
+                value={edit.title}
+                onChange={(e) => setEdit({ ...edit, title: e.target.value })}
+              />
+            ) : (
+              <>
+                <span>{title}</span>{" "}
+                <button
+                  className="linkbtn"
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setEdit({ proposal: p.id, index: i, title })}
+                >
+                  {t("titleProposal.edit")}
+                </button>
+              </>
+            )}{" "}
             <Button
               size="sm"
               variant="secondary"

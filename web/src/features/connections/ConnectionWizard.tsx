@@ -11,6 +11,8 @@ import { Icon } from "../../ui/icons";
 import { ProviderMark } from "../../ui/ProviderMark";
 import { useCopy } from "../../ui/useCopy";
 import { detailKey } from "../cloud/api";
+import { ProfileConsent } from "../keeper/ProfileConsent";
+import { TeamEntry } from "../keeper/TeamEntry";
 import {
   type ConnectionResult,
   cloudStep,
@@ -248,6 +250,9 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
                   ? t("connections.wizard.done")
                   : t("connections.wizard.done_none")}
               </p>
+              <p>{t("memory.intro")}</p>
+              <ProfileConsent />
+              <TeamEntry scope={["onboarding"]} initial="git" />
               {connected.length > 0 && (
                 <ul className="connwiz__marks">
                   {connected.map((r) => (

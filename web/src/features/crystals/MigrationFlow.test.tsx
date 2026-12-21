@@ -5,7 +5,7 @@ import session from "../../mocks/fixtures/session.json";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import { CrystalsSection } from "../settings/CrystalsSection";
-import { migrationView } from "./MigrationFlow";
+import { migrationView } from "./migrationView";
 
 const asLocalOwner = () =>
   server.use(http.get("*/api/v1/session", () => HttpResponse.json({ ...session, local: true })));

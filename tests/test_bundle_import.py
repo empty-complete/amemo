@@ -11,9 +11,12 @@ from pathlib import Path
 import pytest
 from psycopg.pq import TransactionStatus
 
+from ontology_support import activate_library
+
 from amemo import authorship, bundle, canon, check, crystals, db, folders, identity, lookup, objects, packs, records, review
 from amemo.check import Proposal, level2
 from amemo.ocfl_store import ObjectStore, StoreError
+from amemo.ontology import registry
 from check_support import atom, entity, source_md, value
 from v1_support import same_database
 
@@ -149,18 +152,25 @@ def test_pack_missing_refuses_model_and_person_installs_bundled_packs(pg, pg2, m
     _seed(pg, store, docs)
     _export(pg, store, tmp_path / "b", with_files=False, with_packs=True)
     _prepare(pg2, monkeypatch, env=str(PACKS / "quantities"))        # без ontology
+    main = crystals.main_id(pg2)
+    original = registry.state(pg2, main)
+    target = crystals.create(pg2, "Sensor archive", agent=OTHER)["id"]
+    confirmed = activate_library(pg2, crystal=target, source=pg)
     with pytest.raises(bundle.BundleError, match="ontology 1.0.0") as e:
-        bundle.import_(pg2, store2, tmp_path / "b", agent="model:reader", dry_run=True)
+        bundle.import_(pg2, store2, tmp_path / "b", agent="model:reader", dry_run=True, crystal=target)
     assert e.value.code == "bundle_pack_missing"
     assert "AMEMO_PACKS" in str(e.value) and "bundle b" in str(e.value) and "packs/ontology" in str(e.value)
     assert str(tmp_path) not in str(e.value)                 # полного пути на диске в сообщении нет
     assert _count(pg2, "atom") == 0 and _count(pg2, "object") == 0
-    got = bundle.import_(pg2, store2, tmp_path / "b", agent=OTHER)
+    got = bundle.import_(pg2, store2, tmp_path / "b", agent=OTHER, crystal=target)
     assert got.warnings[0] == "packs of kinds from the bundle are installed: ontology 1.0.0"
     assert (packs.installed_root() / "ontology" / "pack.yaml").is_file()
     assert _count(pg2, "atom") == 3                                  # объект @s — тоже атом
+    assert pg2.execute("SELECT count(*) FROM atom WHERE crystal=%s", (target,)).fetchone() == (3,)
     db.prepare(pg2)
     assert ("ontology", "1.0.0") in pg2.execute("SELECT name, version FROM pack").fetchall()
+    assert registry.state(pg2, main) == original and registry.concept(pg2, main, "kind", "sensor") is None
+    assert registry.state(pg2, target) == confirmed
 
 
 def test_pack_without_copy_in_bundle_still_refuses(pg, pg2, monkeypatch, store, store2, docs, tmp_path):
@@ -962,6 +972,7 @@ def _own_kind_record(conn, store, docs) -> str:
     from amemo import mine
 
     mine.put(conn, "weighing", _kind(), agent=PERSON)
+    activate_library(conn)
     r = check.submit(conn, store, docs, [Proposal("atom", atom("@w", kind="weighing", tags=["shared"], basis="author",
                                                                 sources=None,
                                                                 content={"values": [value("mass", 2, "kg")]}))],
@@ -977,6 +988,7 @@ def _mine_kinds(conn) -> list[str]:
 def test_own_kind_travels_with_packs(pg, pg2, monkeypatch, store, store2, docs, tmp_path):
     _prepare(pg, monkeypatch); _prepare(pg2, monkeypatch)
     rid = _own_kind_record(pg, store, docs)
+    activate_library(pg2, source=pg)
     _export(pg, store, tmp_path / "b", with_packs=True)
     plan = bundle.import_(pg2, store2, tmp_path / "b", agent=OTHER, dry_run=True)
     assert plan.kinds == ["weighing"] and plan.counts["kinds"] == 1 and plan.complete, plan.report

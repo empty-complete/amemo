@@ -149,6 +149,22 @@ def test_grouping_is_owner_confirmed_with_exact_saved_members_and_an_idempotent_
     assert client.post(url, json=body).status_code == 403
 
 
+@pytest.mark.parametrize("already_applied", [False, True])
+def test_grouping_checks_original_grants_before_creation_or_replay(pg, proposed_group, client, already_applied):
+    from amemo.catalyst import scope
+
+    turn, url, body = proposed_group
+    if already_applied:
+        assert client.post(url, json=body).status_code == 200
+    login, = pg.execute("SELECT login FROM agent_chat_turn WHERE client_key=%s", (turn["id"],)).fetchone()
+    with scope.operation(pg, "person:ann", selection=scope.Selection(crystals=frozenset()), service=True):
+        with pytest.raises(chat.ChatError) as failure:
+            chat.apply_grouping(pg, login=login, owner="person:ann", slot="linker", profile=PROFILE,
+                                turn_id=turn["id"], proposal_id=body["proposal_id"], env=os.environ)
+        assert failure.value.code == "stale_grouping"
+    assert pg.execute("SELECT count(*) FROM molecule").fetchone()[0] == int(already_applied)
+
+
 @pytest.mark.parametrize("change", ["edit", "private", "deprecate", "unlink"])
 def test_grouping_refuses_stale_private_or_disconnected_members(client, pg, proposed_group, change):
     from test_derived import current
@@ -193,10 +209,10 @@ def test_private_conversation_separate_by_login_and_connection(client, pg):
     thread = ask(pg, login="token_a", text="Ann")["thread"]
     assert chat.threads(pg, "token_b", "linker") == {"threads": []}
     with pytest.raises(chat.ChatError, match="does not exist"):
-        chat.history(pg, "token_b", "linker", PROFILE, os.environ, thread=thread)
+        chat.history(pg, "token_b", "linker", PROFILE, os.environ, thread=thread, owner="person:ann")
     chat.configure(pg, "linker", "codex:gpt-5.4", os.environ)
     # the chat stays the owner's after a model change; the next answer comes from the new model
-    assert len(chat.history(pg, "token_a", "linker", "codex:gpt-5.4", os.environ, thread=thread)["turns"]) == 1
+    assert len(chat.history(pg, "token_a", "linker", "codex:gpt-5.4", os.environ, thread=thread, owner="person:ann")["turns"]) == 1
 
 
 def test_one_connected_codex_also_reviews_in_a_separate_run(client, pg):
@@ -222,20 +238,21 @@ def test_shared_service_restricts_chat_and_executor_selection_to_owner(serve, tm
         assert shared.put(V1 + "/maintenance", json={"linker": PROFILE}).status_code == 403
 
 
-def test_on_save_choice_is_persisted_even_if_schedule_is_unavailable(client, tmp_path, monkeypatch):
+def test_on_save_choice_is_persisted_even_if_legacy_timer_removal_fails(client, tmp_path, monkeypatch):
     from amemo.maintenance import runs, schedule
 
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
     monkeypatch.setenv("AMEMO_STATE", str(tmp_path / "state"))
-    def missing_scheduler(*_a, **_kw):
+    def missing_scheduler(report, *args, **kwargs):
+        assert report.remove
         raise schedule.ScheduleError("test scheduler unavailable")
-    client.app.state.schedule_runner = missing_scheduler
+    monkeypatch.setattr(schedule, "apply", missing_scheduler)
     start(client)
     state = client.put(AGENTS, json={"slot": "linker", "profile": PROFILE, "process_new": True})
     assert state.status_code == 200 and state.json()["enabled"]
     with client.app.state.pool.connection() as conn:
-        assert runs.state(conn)["schedule_error"]
+        assert runs.state(conn)["schedule_error"] == "test scheduler unavailable"
         runs.set_flags(conn, paused=True)
     state = client.put(AGENTS, json={"slot": "reviewer", "profile": "claude-code:claude-opus-5-5"})
     assert state.json()["enabled"] and state.json()["paused"]
@@ -257,7 +274,7 @@ def test_keeper_reads_real_counts_and_recent_excerpts_and_preserves_snapshots(cl
         payload = json.loads(prompt.split("\n", 1)[1])
         stages.append(chat.connections(pg, env, login="test", activity=progress)["activity"]["state"])
         if "statistics" in payload:
-            assert payload["statistics"]["atoms"] == 2
+            assert payload["statistics"]["atoms"] == 1
             return "Counted."
         if "search_results" in payload:
             assert [s["label"] for s in payload["search_results"]] == ["Workshop"]
@@ -266,13 +283,13 @@ def test_keeper_reads_real_counts_and_recent_excerpts_and_preserves_snapshots(cl
 
     args = dict(login="test", owner="person:ann", slot="linker", profile=PROFILE, activity=progress, complete=complete)
     totals = chat.respond(pg, key=uuid.uuid4(), question="How many atoms?", **args)
-    assert totals["statistics"] == {"atoms": 2, "objects": 0, "links": 0, "review_open": 0, "pending_proposals": 0,
+    assert totals["statistics"] == {"atoms": 1, "objects": 0, "links": 0, "review_open": 0, "pending_proposals": 0,
                                    "review_reasons": {}, "review_oldest_days": None}
     org = chat.respond(pg, key=uuid.uuid4(), question="Help me organize", task="organize", thread=totals["thread"],
                        **args)
     assert org["statistics"] is None and org["sources"][0]["revision"] == 1
     assert stages == ["working", "statistics", "organizing"]
-    assert chat.history(pg, "test", "linker", PROFILE, os.environ, thread=totals["thread"])["turns"] == [totals, org]
+    assert chat.history(pg, "test", "linker", PROFILE, os.environ, thread=totals["thread"], owner="person:ann")["turns"] == [totals, org]
     with pytest.raises(chat.ChatError, match="message key"):
         chat.respond(pg, key=org["id"], question=org["question"], task="statistics", **args)
 
@@ -358,3 +375,30 @@ def test_a_chosen_model_that_cannot_run_answers_why_with_what_the_client_said(cl
     body = r.json()
     assert body["code"] == "agent_missing" and "PATH" in body["detail"]
     assert body["exit_code"] is None and "claude" in body["client_output"]
+
+
+def test_chat_rechecks_policy_before_history_replay_and_statistics(client, pg):
+    from amemo import crystals
+
+    start(client)
+    records.commit(pg, [Item("atom", {"kind": "note", "label": {"en": "violet widget"},
+                                     "body": {"en": "violet widget"}})], agent="person:ann")
+    msg = {"client_key": str(uuid.uuid4()), "message": "Where did I write about widget?", "profile": PROFILE}
+    first = client.post(SLOT, json=msg)
+    assert first.status_code == 200 and first.json()["sources"]
+    policy_path = V1 + "/catalyst/policy"
+    version = client.get(policy_path).json()["version"]
+    main = str(crystals.main_id(pg))
+    priority = {"version": version, "crystal": main, "mode": "service", "priority": "high"}
+    edit = client.put(policy_path, json=priority)
+    assert edit.status_code == 200 and edit.json()["version"] == version + 1
+    assert client.put(policy_path, json=priority).status_code == 409
+    params = {"profile": PROFILE, "thread": first.json()["thread"]}
+    assert client.get(SLOT, params=params).json()["turns"] == [first.json()]
+    assert client.post(SLOT, json=msg).json() == first.json()
+    saved = client.put(policy_path, json={"version": edit.json()["version"], "crystal": main, "mode": "deny", "priority": "auto"})
+    assert saved.status_code == 200
+    history = client.get(SLOT, params={"profile": PROFILE, "thread": first.json()["thread"]})
+    assert history.json()["turns"] == []
+    assert client.post(SLOT, json=msg).status_code == 409
+    assert client.get(V1 + "/chat/starters").json()["starters"][0] == "start"

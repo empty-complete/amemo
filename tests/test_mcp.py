@@ -22,7 +22,7 @@ from mcp.client.streamable_http import streamable_http_client
 from amemo import folders, service, settings
 from amemo.service import mcp
 from test_service_core import tokens_file
-from test_service_write import fact, queued, written
+from test_service_write import fact, queued, ref_of, written
 
 pytest_plugins = ["test_service_write", "test_cli"]     # фикстуры kb, env, run, base
 
@@ -143,7 +143,7 @@ def test_query_log_strips_private_and_turns_off(env, base, tmp_path):
     assert "скрытое" not in path.read_text() and "private" not in path.read_text()
 
 
-def test_helpful_only_for_own_session(env, base, kb):
+def test_helpful_only_for_own_session(env, base, kb, store, docs):
     async def main():
         async with connect(env) as mine, connect(env, agent="model:other") as other:
             _, found = await call(mine, "amemo_search", query="кронштейн")
@@ -153,10 +153,16 @@ def test_helpful_only_for_own_session(env, base, kb):
             err, body = await call(other, "amemo_helpful", retrieval_id=rid, refs=[atom])
             assert err and body["code"] == "forbidden" and body["status"] == 403
             assert "not from this session" in body["detail"]
+            # A rolled-back first write must not leave the second client with a dangling activity ID.
+            err, result = await call(other, "amemo_search", query="кронштейн")
+            assert not err and result["retrieval_id"]
             err, body = await call(mine, "amemo_helpful", retrieval_id=rid, refs=[atom])
             assert not err and body == {"retrieval_id": rid, "marked": [atom]}
             err, body = await call(mine, "amemo_helpful", retrieval_id=rid, refs=["atm:019a0000-0000-7000-8000-0000"
                                                                                    "00000000"])
+            assert err and body["code"] == "not_found"
+            different = ref_of(written(kb, store, docs, fact(label="Другой вывод об анкерном креплении")))
+            err, body = await call(mine, "amemo_helpful", retrieval_id=rid, refs=[different])
             assert err and "is not in this result" in body["detail"]
             err, body = await call(mine, "amemo_helpful", retrieval_id="не-uuid", refs=[atom])
             assert err and body["code"] == "bad_request"
@@ -209,6 +215,10 @@ def test_submit_as_model_with_private_and_secret_warnings(env, kb):
             assert done["records"][0]["ref"].startswith("atm:")
             return done
     done = anyio.run(main)
+    inbox = kb.execute("SELECT crystal FROM catalyst_destination WHERE purpose='agent_inbox' AND owner=%s",
+                       (settings.load(env).agent,)).fetchone()[0]
+    assert done["crystal"] == str(inbox)
+    assert kb.execute("SELECT crystal FROM atom WHERE id=%s", (done["records"][0]["record_id"],)).fetchone() == (inbox,)
     agent, activity = kb.execute("SELECT agent, activity FROM changeset WHERE id = %s",
                                  (done["changeset_id"],)).fetchone()
     assert agent == AGENT and activity is not None
@@ -300,10 +310,13 @@ def test_object_status_and_mark(env, base, kb):
                                      note="всё <private>лишнее</private>")
             assert not err and marked["status"] == "parsed" and marked["agent"] == AGENT
             assert marked["note"].strip() == "всё" and "лишнее" not in marked["note"]
+            err, status = await call(client, "amemo_object_status", path=marked["object"])
+            assert not err and status["status"] == "parsed" and "note" not in status
             err, status = await call(client, "amemo_object_status", path="заметка.md")
             assert not err and status["object"] is None and status["status"] is None
             err, marked = await call(client, "amemo_mark_object", path="заметка.md", status="skipped")
-            assert not err and marked["status"] == "skipped" and marked["object"].startswith("obj:")
+            assert err and marked["code"] == "not_found"
+            assert kb.execute("SELECT 1 FROM object_path WHERE path='заметка.md'").fetchone() is None
             err, body = await call(client, "amemo_mark_object", path="заметка.md", status="done")
             assert err and body["code"] == "bad_request"
             err, body = await call(client, "amemo_mark_object", path="нет/такого.md", status="parsed")
@@ -339,7 +352,10 @@ def test_task_from_http_claimed_and_done_through_mcp(http, env, kb, store, docs)
             assert not err and foreign["tasks"] == []
             err, body = await call(other, "amemo_task_release", task=task_id)
             assert err and body["code"] == "task_claimed"
-            result = {"refs": ["atm:019a0000-0000-7000-8000-000000000001"], "note": "один атом"}
+            err, refused = await call(agent, "amemo_task_done", task=task_id,
+                                      result={"refs": ["atm:019a0000-0000-7000-8000-000000000001"]})
+            assert err and refused["code"] == "not_found"
+            result = {"refs": [ref_of(written(kb, store, docs, fact()))], "note": "один атом"}
             err, closed = await call(agent, "amemo_task_done", task=task_id, result=result)
             assert not err and closed["task"]["state"] == "done" and closed["task"]["result"] == result
             err, body = await call(agent, "amemo_task_done", task=task_id)
@@ -510,6 +526,8 @@ def test_http_mcp_sessions_with_sdk_client(dsn, kb, store, docs, tmp_path):
                     atom = found["items"][0]["ref"]
                     err, body = await call(two, "amemo_helpful", retrieval_id=found["retrieval_id"], refs=[atom])
                     assert err and body["code"] == "forbidden" and "not from this session" in body["detail"]
+                    err, retry = await call(two, "amemo_search", query="кронштейн")
+                    assert not err and retry["retrieval_id"]
                     err, body = await call(one, "amemo_helpful", retrieval_id=found["retrieval_id"], refs=[atom])
                     assert not err, body
                 async with Client(streamable_http_client("http://127.0.0.1:8767/mcp", http_client=h1)) as modern, \

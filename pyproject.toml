@@ -76,7 +76,7 @@ include = ["amemo*"]
 amemo = ["schema/*.yaml", "schema/*.json", "sql/*.sql", "packs/core/pack.yaml", "packs/core/vocab/*.yaml", "packs/core/templates/*.yaml",
         "packs/team/pack.yaml", "packs/team/vocab/*.yaml", "packs/team/templates/*.yaml",
         "service/*.yaml", "service/*.html", "service/gate.sha256.json", "agents/glossary.json", "packs/core/skills/*/SKILL.md", "agents/plugin/commands/*.md", "agents/plugin/agents/*.md",
-        "agents/models-fallback.json"]
+        "agents/models-fallback.json", "catalyst/roles/*.md", "catalyst/team/factory.json"]
 
 [tool.ruff]
 line-length = 120

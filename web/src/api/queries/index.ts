@@ -13,12 +13,12 @@ export interface RecordFilter {
   about?: string;
   /** Only records of this crystal (GET /crystals); absent — every crystal. */
   crystal?: string;
-  /** Whose records by original author; library — all but Catalyst's own notes (the library tree). */
+  /** Whose records by current writer; library — all but Catalyst's own notes (the library tree). */
   author?: TreeAuthor;
 }
 
 /** The author filter of the library tree and its lists (AuthorScope of the API). */
-export type TreeAuthor = Scope | "library";
+export type TreeAuthor = Scope | "library" | "memory";
 
 /** Параметры /records для папки и фильтра; пустые не передаются. */
 export function recordQuery(folder: string | null, f: RecordFilter) {
@@ -181,10 +181,15 @@ export const q = {
           }),
         ),
     }),
-  vocab: (scheme: string) =>
+  vocab: (scheme: string, crystal?: string | null) =>
     queryOptions({
-      queryKey: ["vocab", scheme],
-      queryFn: async () => data(await api.GET("/vocab/{scheme}", { params: { path: { scheme } } })),
+      queryKey: ["vocab", scheme, ...(crystal ? [crystal] : [])],
+      queryFn: async () =>
+        data(
+          await api.GET("/vocab/{scheme}", {
+            params: { path: { scheme }, query: { crystal: crystal ?? undefined } },
+          }),
+        ),
       staleTime: Infinity,
     }),
   record: (ref: string) =>
@@ -261,10 +266,13 @@ export const q = {
         ),
       staleTime: Infinity,
     }),
-  templates: (target?: "atom" | "entity") =>
+  templates: (target?: "atom" | "entity", crystal?: string | null, view?: "library") =>
     queryOptions({
-      queryKey: ["templates", target ?? "all"],
-      queryFn: async () => data(await api.GET("/templates", { params: { query: { target } } })),
+      queryKey: ["templates", target ?? "all", ...(crystal ? [crystal] : []), ...(view ? [view] : [])],
+      queryFn: async () =>
+        data(
+          await api.GET("/templates", { params: { query: { target, crystal: crystal ?? undefined, view } } }),
+        ),
       staleTime: 5 * 60_000,
     }),
   /** Подсказки при наборе: часть названия без учёта регистра (/suggest), пустой текст — последние записи.
@@ -375,6 +383,7 @@ export const q = {
     depth?: number;
     project?: string;
     limit?: number | "all";
+    author?: Scope;
     tag?: string[];
     kind?: string;
     folder?: string;
@@ -389,6 +398,7 @@ export const q = {
               query: {
                 ref: p.ref,
                 depth: p.depth,
+                author: p.author,
                 project: p.project,
                 limit: p.limit,
                 ...(p.tag?.length ? { tag: p.tag } : {}),

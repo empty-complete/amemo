@@ -1,0 +1,125 @@
+"""Two independent findings for the report-library browser test. Only model I/O is simulated."""
+
+import json
+import os
+from contextlib import contextmanager
+from unittest.mock import patch
+
+from amemo import crystals, db, records
+from amemo.agents import accounts
+from amemo.catalyst import dispatch, jobs, resources, tariffs
+from amemo.catalyst.revision import snapshot
+from amemo.ids import uuid7
+from amemo.maintenance.attest import ModelEvidence
+
+
+def models(_conn):
+    return tuple(
+        dispatch.Connection("fixture", "codex-api", model, cost=1, tokens=1000, calls=1)
+        for model in tariffs.RATES
+    )
+
+
+def response(choice, keys, instruction, inputs, parents, attempt):
+    src = inputs["sources"][0]
+    value = {
+        "claim": src["quote"],
+        "kind": "attribution",
+        "status": "needs_context",
+        "alternative": "Earlier edition",
+        "limitations": "One fragment",
+        "action": "verify",
+        "evidence": [src],
+    }
+    return (
+        json.dumps({"findings": [value]}),
+        ModelEvidence(
+            choice.client, choice.model, choice.model, "observed", str(attempt), str(attempt), (choice.model,)
+        ),
+        60,
+    )
+
+
+def seed(conn, connect):
+    principal = "person:e2e"
+    (base,) = conn.execute("SELECT value FROM meta WHERE key='base_id'").fetchone()
+    owner = base + "/" + principal
+    registry = dispatch.default_registry()
+    registry.complete = response
+    prior = resources.settings(conn, owner)
+    ids, labels, reports = [], [], []
+    try:
+        resources.configure(
+            conn,
+            owner,
+            registry,
+            {"mode": "balanced", "roles": {}, "cost": 10000, "tokens": 100000, "calls": 100},
+        )
+        for title in ("Наблюдение ряби", "Оптика минералов"):
+            label = title + " " + str(uuid7())
+            cid = str(crystals.create(conn, label, agent=principal)["id"])
+            ids.append(cid)
+            labels.append(label)
+            records.commit(
+                conn,
+                [
+                    records.Item(
+                        "atom",
+                        {"kind": "note", "label": {"ru": label}, "body": {"ru": label}, "basis": "author"},
+                    )
+                ],
+                agent=principal,
+                crystal=cid,
+            )
+        for mode in ("full", "incremental"):
+            offer = snapshot.preview(
+                conn,
+                registry,
+                owner,
+                {"mode": mode, "sources": [], "language": "ru", "scope": {"crystals": ids, "atoms": None}},
+            )
+            rid = offer["report"]
+            context = {
+                "report": rid,
+                "message": "/deep_revision",
+                "scope": offer["scope"],
+                "sources": [],
+                "confirm": True,
+            }
+            job = jobs.create(
+                conn,
+                registry,
+                owner,
+                {
+                    "client_key": rid,
+                    "thread": "browser-fixture",
+                    "intent": "deep_revision",
+                    "context": context,
+                    "limits": {},
+                },
+            )["id"]
+            for _ in range(offer["max_calls"] + 2):
+                ticket = jobs.claim(conn, registry, owner, job, lambda: True)
+                if not ticket:
+                    break
+                jobs.execute(connect, registry, ticket, lambda: True)
+            assert jobs.inspect(conn, registry, owner, job)["state"] == "completed"
+            reports.append(rid)
+        return dict(crystals=ids, labels=labels, reports=reports)
+    finally:
+        resources.configure(conn, owner, registry, prior)
+
+
+if __name__ == "__main__":
+
+    @contextmanager
+    def connect():
+        with db.connect(os.environ["AMEMO_DSN"]) as conn:
+            yield conn
+
+    with (
+        connect() as conn,
+        patch.object(tariffs, "candidates", models),
+        patch.object(accounts, "for_attempt", return_value={}),
+    ):
+        print(json.dumps(seed(conn, connect)))

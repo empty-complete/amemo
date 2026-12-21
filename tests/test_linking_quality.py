@@ -7,6 +7,7 @@ import yaml
 from amemo import db, link_review, records
 from amemo.maintenance.quality import from_db, score
 from amemo.records import Item
+from maintenance_support import run_id
 
 
 FIXTURE = yaml.safe_load((Path(__file__).parent / "fixtures/linking/semantic_pairs.yaml").read_text(encoding="utf-8"))
@@ -66,7 +67,7 @@ def test_stored_linker_proposals_map_back_to_fixture_keys(pg):
     for src, dst, src_quote, dst_quote in [(atoms["o_bookmark"], atoms["q_bookmark"], "нашёл нужный абзац",
                                             "найти абзац"), (stray, atoms["q_bookmark"], "верхней полке", "найти абзац")]:
         src_text = texts["o_bookmark"] if src is atoms["o_bookmark"] else stray_text
-        link_review.propose(pg, principal=Run(uuid.uuid4()), rel="answers", src=end(src, src_text, src_quote),
+        link_review.propose(pg, principal=Run(run_id(pg, "linker")), rel="answers", src=end(src, src_text, src_quote),
                             dst=end(dst, texts["q_bookmark"], dst_quote), reason="a fixture link for quality", rules_version="linking/1")
     edges = from_db(pg, FIXTURE)
     assert edges == [("o_bookmark", "q_bookmark", "answers"), (stray["ref"], "q_bookmark", "answers")]

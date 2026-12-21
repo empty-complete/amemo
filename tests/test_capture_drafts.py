@@ -182,13 +182,15 @@ def test_deliver_into_the_crystal_chosen_in_the_editor(kb, store, docs, tmp_path
     assert report["delivered"] == [ID2] and crystal_of_notes(kb) == {work}
 
 
-def test_deliver_into_a_merged_crystal_lands_in_the_main_one(kb, store, docs, tmp_path):
+def test_deliver_into_a_merged_crystal_keeps_the_addressed_draft(kb, store, docs, tmp_path):
     work = crystals.create(kb, "Работа", agent=OWNER)["id"]
     main = str(crystals.main_id(kb))
     drafts.save(tmp_path, {**draft(ID1), "crystal": work}, vault=VAULT)
     crystals.merge(kb, work, main, agent=OWNER)
     report = drafts.deliver(kb, store, docs, tmp_path, agent=OWNER, vault=VAULT)
-    assert report["delivered"] == [ID1] and crystal_of_notes(kb) == {main}
+    assert not report["delivered"] and ID1 in report["failed"] and not crystal_of_notes(kb)
+    held, = drafts.load_all(tmp_path)
+    assert (held["state"], held["crystal"]) == ("rejected", work)
     with pytest.raises(ValueError):
         drafts.save(tmp_path, {**draft(ID2), "crystal": "work"}, vault=VAULT)
 

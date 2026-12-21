@@ -110,6 +110,13 @@
   .body[data-chat]:has(.main :is(.home, .capture-home)) {
     grid-template-columns: var(--sidebar-w) minmax(0, 1fr) min(var(--keeper-w, 400px), 50vw);
   }
+  .body[data-chat="center"],
+  .body[data-chat="center"]:has(.main :is(.home, .capture-home)) {
+    grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
+  }
+  .body[data-chat="center"] > .main {
+    display: none;
+  }
   .bar__menu,
   .sidebar .sidebar__sections {
     display: none;
@@ -254,4 +261,29 @@
 }
 .sidebar .syncmark svg {
   color: inherit;
+}
+
+/* счётчик «Нового» в колонке: в полосе значков — точка у значка */
+.sidebar__news-n {
+  min-width: 1.25rem;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-foreground);
+  text-align: center;
+  line-height: 1.25rem;
+}
+.sidebar .sidebar__news-n {
+  color: var(--accent-foreground);
+}
+.sidebar[data-rail] .sidebar__news-n {
+  position: absolute;
+  top: 2px;
+  right: 6px;
+  min-width: 8px;
+  height: 8px;
+  padding: 0;
+  overflow: hidden;
+  font-size: 0;
+  line-height: 0;
 }

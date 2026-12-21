@@ -235,6 +235,10 @@ enums:
         annotations: {label_ru: "вид не разрешён", label_en: "kind not allowed", definition_ru: "Вид записи не входит в список разрешённых видов кристалла (задаёт администратор)."}
       personal_kind:
         annotations: {label_ru: "личный вид", label_en: "personal kind", definition_ru: "Запись личного вида (по умолчанию — о человеке) модель не пишет в командный кристалл."}
+      cross_crystal:
+        annotations: {label_ru: "другой кристалл", label_en: "cross crystal", definition_ru: "Отклонение и запись, которую оно заменяет, — в разных кристаллах: замена не подействовала бы."}
+      already_replaced:
+        annotations: {label_ru: "уже заменена", label_en: "already replaced", definition_ru: "Отклонение называет «было» запись, которая уже выведена из оборота."}
       source_unresolved:
         annotations: {label_ru: "источник не разобран", label_en: "source unresolved", definition_ru: "Путь источника не разобрался."}
       version_missing:
@@ -500,6 +504,12 @@ classes:
         inlined_as_list: true
       quote:
         description: Дословная цитата в пределах одной страницы — её сверяет с файлом проверка уровня 2. Для PDF обязательна.
+      prefix:
+        description: Verbatim context immediately before the quote.
+      suffix:
+        description: Verbatim context immediately after the quote.
+      identifier:
+        description: Original DOI, HTTPS reference or bibliographic key.
       edition:
         description: "Редакция документа — атом вида edition (ent: — прежний адрес того же атома)."
         pattern: '^((atm|ent):([0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|[a-z0-9][a-z0-9_.]*)|@[a-z0-9_]+)$'

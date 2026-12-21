@@ -15,6 +15,7 @@ const COMMANDS: &[&str] = &[
     "app_status",
     "drafts_list",
     "drafts_save",
+    "open_document",
 ];
 
 fn main() {

@@ -7,6 +7,7 @@ import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { CrystalLabel } from "../../ui/CrystalLabel";
+import { creditName } from "../../ui/format";
 import { Highlight } from "../../ui/Highlight";
 import { RegionState } from "../../ui/RegionState";
 import { StatusText } from "../../ui/StatusText";
@@ -42,13 +43,13 @@ const AUTHOR_LABEL: Record<string, string> = {
   unknown: "search.authorUnknown",
 };
 
-function AuthorText({ author }: { author?: string }) {
+function AuthorText({ author, credit }: Pick<Hit, "author" | "credit">) {
   const { t } = useTranslation();
   const key = AUTHOR_LABEL[author ?? "unknown"] ?? "search.authorUnknown";
-  return <span className="search-author">{t(key)}</span>;
+  return <span className="search-author">{credit ? creditName(credit, t) : t(key)}</span>;
 }
 
-/** Mine before a query: the newest records whose original author is the owner. */
+/** Mine before a query: the newest records whose current text was written by the owner. */
 function RecentMine() {
   const { t } = useTranslation();
   const { id: crystal, labels } = useCrystal();
@@ -74,7 +75,7 @@ function RecentMine() {
                 <span className="main">
                   <span className="ttl">{r.label}</span>
                   <span className="search-meta">
-                    <AuthorText author={r.author} />
+                    <AuthorText author={r.author} credit={r.credit} />
                     {labels && r.crystal && <CrystalLabel name={r.crystal.name} />}
                   </span>
                 </span>
@@ -218,11 +219,11 @@ export function SearchResults({ params }: { params: SearchParams }) {
           {part && <span className="search-part">{t("search.part")}</span>}
           {labels && h.crystal ? (
             <span className="search-meta">
-              <AuthorText author={h.author} />
+              <AuthorText author={h.author} credit={h.credit} />
               <CrystalLabel name={h.crystal.name} />
             </span>
           ) : (
-            <AuthorText author={h.author} />
+            <AuthorText author={h.author} credit={h.credit} />
           )}
           <RowSyncMark recordRef={h.ref} />
           {(h.status === "deprecated" || h.status === "superseded" || h.status === "rejected") && (

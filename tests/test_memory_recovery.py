@@ -24,7 +24,7 @@ def test_failed_upgrade_restores_pending_split_and_delivers_device_draft_once(pg
         edit(conn, parent, TEXT + " Cafe\u0301")
         neighbor = note(conn, "neighbor", "Наблюдения за покрытием")
         link(conn, "see_also", parent, neighbor)
-        proposal_id = split(conn, linker(), parent)["id"]
+        proposal_id = split(conn, linker(conn), parent)["id"]
         proposal = enrichment.proposal(conn, proposal_id)
         assert proposal["state"] == "pending" and len(proposal["body"]["parts"]) == 2
         history, links = api.history(conn, parent), api.links(conn, parent)

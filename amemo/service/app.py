@@ -39,6 +39,7 @@ from starlette.responses import PlainTextResponse
 from starlette.routing import Route
 
 from .. import api, db, drafts, embed, identity, lang, speech, team, updates
+from ..catalyst import dispatch as catalyst_dispatch, recovery as catalyst_recovery
 from ..migrate import runs as migrate_runs
 from ..ocfl_store import ObjectStore
 from ..settings import Settings, SettingsError, load_tokens
@@ -58,7 +59,7 @@ log = logging.getLogger("amemo.service")
 
 def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None = None,
                updater: updates.Updater | None = None, update_loop: bool = True,
-               embed_loop: bool = True) -> Starlette:
+               embed_loop: bool = True, catalyst_registry=None) -> Starlette:
     """Служба HTTP по настройкам; provider — эмбеддинги для смыслового канала (None — по AMEMO_BACKEND); updater —
     обновления (None — по виду установки этого процесса), update_loop — фоновая проверка и перезапуск (тесты
     выключают её, чтобы звать шаги сами); embed_loop — фоновое досчитывание векторов (embed.keep)."""
@@ -76,12 +77,13 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
         pool = ConnectionPool(settings.dsn, kwargs={"autocommit": True}, min_size=POOL_MIN, max_size=POOL_MAX,
                               open=False, timeout=POOL_TIMEOUT, check=ConnectionPool.check_connection,
                               name="amemo")
-        app.state.base_id = await anyio.to_thread.run_sync(_open, pool)
+        app.state.base_id = await anyio.to_thread.run_sync(_open, pool, settings.agent)
         try:
             await anyio.to_thread.run_sync(_access_mode, app, pool)
         except BaseException:
             await anyio.to_thread.run_sync(pool.close)
             raise
+        app.state.catalyst_owner = f"{app.state.base_id}/{settings.agent}"
         app.state.pool = pool
         await anyio.to_thread.run_sync(_cloud, app)
         if app.state.cloud is not None:        # помощник публичного адреса: запускает только нажатие человека
@@ -95,6 +97,7 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
         updater.idle = lambda: activity.quiet_for(updates.IDLE) and updates.pool_idle(pool)
         updater.free = lambda: activity.inflight == 0 and updates.pool_idle(pool)
         updater.before_install = lambda: _snapshot_ui(app, updater)
+        catalyst_recovery.start_session()
         capture_work = CaptureWork(app)
         app.state.capture_work = capture_work
         try:
@@ -113,6 +116,10 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
                     tasks.start_soon(_embeddings, app)
                 if not app.state.team:      # сервер команды не подключает кристаллы: обмен — у участника
                     tasks.start_soon(_sync_loop, app)
+                    if app.state.tokens is None:
+                        tasks.start_soon(catalyst_recovery.watch_external, app)
+                        for _ in range(4):
+                            tasks.start_soon(catalyst_recovery.work, app)
                 if app.state.cloud is not None:
                     tasks.start_soon(_cloud_sweeper, app)
                     listener = app.state.cloud_listener
@@ -129,15 +136,21 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
         finally:
             if app.state.gate is not None:
                 await anyio.to_thread.run_sync(app.state.gate.stop)
+            if not app.state.team and app.state.tokens is None:
+                await anyio.to_thread.run_sync(catalyst_recovery.close_session, app)
             if capture_work.thread.is_alive():
                 await anyio.to_thread.run_sync(capture_work.close)
             await anyio.to_thread.run_sync(app.state.migrations.close)
             await anyio.to_thread.run_sync(pool.close)
 
+    from . import http_documents, http_research
+    from . import http_catalyst_team
+    from . import http_catalyst_jobs, http_catalyst_memory, http_catalyst_policy, http_dialogue, http_ontology, http_revision
     from . import http_chat, http_cloud, http_connections, http_derived, http_enrichment, http_speech, http_sync, http_team, http_v1, maintenance_http, ui  # маршруты зовут connection() отсюда: импорт — после того, как модуль готов
 
     app = Starlette(
-        routes=[Route("/health", health, methods=["GET"]), *http_v1.ROUTES, *http_chat.ROUTES, *http_derived.ROUTES, *http_enrichment.ROUTES, *http_speech.ROUTES, *http_connections.ROUTES, *maintenance_http.ROUTES, *http_team.ROUTES, *http_sync.ROUTES, *http_cloud.ROUTES,
+        routes=[Route("/health", health, methods=["GET"]), *http_v1.ROUTES, *http_catalyst_policy.ROUTES, *http_catalyst_memory.ROUTES, *http_chat.ROUTES, *http_catalyst_jobs.ROUTES, *http_dialogue.ROUTES, *http_ontology.ROUTES, *http_derived.ROUTES, *http_enrichment.ROUTES, *http_speech.ROUTES, *http_connections.ROUTES, *maintenance_http.ROUTES, *http_team.ROUTES, *http_sync.ROUTES, *http_cloud.ROUTES,
+                *http_documents.ROUTES, *http_research.ROUTES, *http_catalyst_team.ROUTES, *http_revision.ROUTES,
                 Route(session.MCP, endpoint, methods=["GET", "POST", "DELETE"]), *ui.ROUTES],
         middleware=[Middleware(timing.Middleware),
                     Middleware(updates.Track, activity=activity),
@@ -151,6 +164,7 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
     app.state.provider_lock = threading.Lock()
     app.state.provider_chosen = provider is not None
     app.state.store = ObjectStore(settings.data)      # только чтение копий: корень создаёт первая запись файла
+    app.state.catalyst_registry = catalyst_registry or catalyst_dispatch.default_registry(store=app.state.store)
     app.state.base_id = None
     app.state.ui_root = None                          # lifespan запоминает корень сборки /ui (_preload)
     app.state.mcp = endpoint                          # /mcp: его runtime (задачи клиентов без сессии)
@@ -254,12 +268,12 @@ class TeamProbe:
             return False
 
 
-def _open(pool: ConnectionPool) -> str | None:
+def _open(pool: ConnectionPool, owner: str) -> str | None:
     """Открыть пул и подготовить базу; base_id — для журнала запросов (база не меняет его, пока служба жива)."""
     pool.open(wait=True, timeout=OPEN_TIMEOUT)
     try:
         with pool.connection() as conn:
-            db.prepare(conn)
+            db.prepare(conn, owner=owner)
             row = conn.execute("SELECT value FROM meta WHERE key = 'base_id'").fetchone()
     except BaseException:
         pool.close()
@@ -439,6 +453,10 @@ def connection(request: Request):
             conn = stack.enter_context(request.app.state.pool.connection())
         stack.enter_context(lang.using(language))
         stack.enter_context(identity.using(owner(request)))
+        principal = getattr(request.state, "run_principal", None)
+        if principal is not None:
+            from ..catalyst.scope import run_operation
+            stack.enter_context(run_operation(conn, request.app.state.settings.agent, principal.run_id))
         yield conn
 
 

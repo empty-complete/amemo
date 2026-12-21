@@ -11,6 +11,8 @@ from datetime import date
 
 import pytest
 
+from ontology_support import activate_library
+
 from amemo import db, lang, model_v1, records
 from amemo.check import Proposal, level1
 from amemo.check.report import Issue, Report
@@ -447,6 +449,8 @@ def test_inactive_template_rule_does_not_fire(pg, monkeypatch, tmp_path):
     assert run(pg, atom("@a"))[1] == [("template", "warning", "@a: codes")]
     monkeypatch.setenv("AMEMO_PACKS", str(CHECK_PACK))
     db.load_vocab(pg)
+    assert run(pg, atom("@a"))[1] == [("template", "warning", "@a: codes")]
+    activate_library(pg)
     assert run(pg, atom("@a"))[1] == []
 
 

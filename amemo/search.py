@@ -22,7 +22,7 @@ from typing import Literal
 import psycopg
 from psycopg.types.json import Jsonb
 
-from . import authorship, lang as lang_, names, sources
+from . import authorship, lang as lang_, names, sources, visibility
 
 SEARCH_TEXT_VERSION = 1
 UNICODE_CASE_PROJECTION = 3          # с этой версии FTS приводит текст к нижнему регистру до разбора
@@ -141,11 +141,11 @@ def shown_text(payload: dict, target: Target, lang: str | None = None) -> str:
     return " ".join(fragment for parts in (a, b, c, d) for fragment in _fragments(parts))
 
 
-def _name_keys(conn: psycopg.Connection, payload: dict) -> set[str]:
+def _name_keys(conn: psycopg.Connection, payload: dict, crystal=None) -> set[str]:
     """Ключи record_name (M4 рецензии): только у видов, которые называют вещь; слова имени — только у людей."""
     from . import vocab
     kind = payload.get("kind") or payload.get("entity_class")
-    naming = vocab.naming(conn, kind) if isinstance(kind, str) else "none"
+    naming = vocab.naming(conn, kind, crystal=crystal) if isinstance(kind, str) else "none"
     if naming == "none":
         return set()
     return {k for k in names.keys(payload) if naming == "person" or k.startswith("n:")}
@@ -166,6 +166,11 @@ def refresh_record(conn: psycopg.Connection, target: Target, record_id) -> None:
         row = conn.execute(
             "SELECT id, payload, content_hash, recorded_at FROM atom_current WHERE atom_id = %s",
             (record_id,)).fetchone()
+        # Personal memory has its own partition-aware retrieval. Rebuilding the generic search index must
+        # never resurrect entries removed on consent withdrawal. Older schema versions have no registry.
+        if (row and conn.execute("SELECT to_regclass('catalyst_memory_item')").fetchone()[0]
+                and conn.execute("SELECT 1 FROM catalyst_memory_item WHERE atom=%s", (record_id,)).fetchone()):
+            row = None
         names_ = _has_record_name(conn)
         if names_:
             conn.execute("DELETE FROM record_name WHERE record_id = %s", (record_id,))
@@ -202,7 +207,8 @@ def refresh_record(conn: psycopg.Connection, target: Target, record_id) -> None:
                             [(target, record_id, code) for code in text.codes])
             if names_:
                 cur.executemany("INSERT INTO record_name (record_id, key) VALUES (%s, %s) ON CONFLICT DO NOTHING",
-                                [(record_id, key) for key in sorted(_name_keys(conn, payload))])
+                                [(record_id, key) for key in sorted(_name_keys(conn, payload, conn.execute(
+                                    "SELECT crystal FROM atom WHERE id=%s", (record_id,)).fetchone()[0]))])
 
 
 def projection_version(conn: psycopg.Connection) -> int:
@@ -242,7 +248,7 @@ _CHANNEL_LIMIT = 50
 _REF_PREFIX = {"atom": "atm"}
 _TARGETS = ("atom", "entity")                       # entity — устаревшее имя атома вида семьи object (до 0.3.0)
 # виды семьи object — бывшие классы сущностей: ими отвечает устаревший target=entity
-_OBJECT_KINDS = "(SELECT code FROM concept WHERE scheme = 'kind' AND data->>'family' = 'object')"
+from .vocab import OBJECT_CODES_FOR_RECORD
 _DEFAULT_STATUSES = ("draft", "needs_review", "auto_verified", "verified")
 _STATUSES = _DEFAULT_STATUSES + ("rejected", "deprecated", "superseded")
 
@@ -280,7 +286,7 @@ def _kind_conditions(table: str, kinds, classes, conditions: list[str], params: 
         conditions.append("rec.kind = ANY(%(kinds)s)")
         params["kinds"] = list(merged)
     if target == "entity":
-        conditions.append(f"rec.kind IN {_OBJECT_KINDS}")
+        conditions.append(f"rec.kind IN {OBJECT_CODES_FOR_RECORD}")
 
 
 SCOPE_DEPTH = 3                    # уровней part_of вниз от объекта: здание → система → изделие → деталь
@@ -291,11 +297,11 @@ def object_scope(conn: psycopg.Connection, entity_id) -> list:
     о нём самом и о том, из чего он состоит; объект — любой атом. Приём omnigraph — обход графа внутри поиска.
     Записи, объединённые с ним (merged_into), — тоже он: тела ревизий о них не переписываются."""
     rows = conn.execute(
-        "WITH RECURSIVE scope(id, depth) AS (SELECT %(root)s::uuid, 0 UNION "
+        f"WITH RECURSIVE scope(id, depth) AS (SELECT %(root)s::uuid, 0 WHERE {visibility.record_sql('%(root)s::uuid')} UNION "
         "SELECT m.src_atom, 0 FROM link m WHERE m.rel = 'merged_into' AND m.dst_atom = %(root)s "
-        "AND m.retired_at IS NULL UNION "
+        f"AND m.retired_at IS NULL AND {visibility.edge_sql('m.src_atom', 'm.dst_atom')} UNION "
         "SELECT l.src_atom, s.depth + 1 FROM link l JOIN scope s ON l.dst_atom = s.id "
-        "WHERE l.rel = 'part_of' AND l.retired_at IS NULL AND s.depth < %(depth)s) "
+        f"WHERE l.rel = 'part_of' AND l.retired_at IS NULL AND {visibility.record_sql('l.src_atom')} AND s.depth < %(depth)s) "
         "SELECT DISTINCT id FROM scope", {"root": entity_id, "depth": SCOPE_DEPTH}).fetchall()
     return [row[0] for row in rows]
 
@@ -367,7 +373,7 @@ def _lexical_channel(conn: psycopg.Connection, query: str, channel: str, *, targ
             conditions.append("d.record_id <> %(exclude_record_id)s")
         _kind_conditions(table, kinds, classes, conditions, params, target)
         _scope_conditions(table, scope, conditions, params)
-        authorship.scope_condition(table, "d.record_id", author, owner, conditions, params)
+        authorship.scope_condition(conn, table, "d.record_id", author, owner, conditions, params)
         _crystal_condition(crystal, conditions, params)
         if channel == "code_exact":
             source_rank = "NULL::float"
@@ -544,7 +550,7 @@ def _vector(conn: psycopg.Connection, vector, model_id, *, target=None, kind=Non
             conditions.append("d.record_id <> %(exclude_record_id)s")
         _kind_conditions(table, kinds, classes, conditions, params, target)
         _scope_conditions(table, scope, conditions, params)
-        authorship.scope_condition(table, "d.record_id", author, owner, conditions, params)
+        authorship.scope_condition(conn, table, "d.record_id", author, owner, conditions, params)
         _crystal_condition(crystal, conditions, params)
         selects.append(
             f"SELECT d.target, d.record_id, d.revision_id, e.vec <=> %(query_vector)s AS source_rank "
@@ -644,7 +650,7 @@ def _enrich(conn: psycopg.Connection, candidates: list[dict], *, include_record=
             f"SELECT d.target, d.record_id, d.document, r.n, r.review_state, rec.status, r.payload "
             f"FROM search_document d JOIN {target} rec ON rec.id = d.record_id "
             f"JOIN {target}_current r ON r.id = d.revision_id "
-            f"WHERE d.target = %(target)s AND d.record_id = ANY(%(ids)s::uuid[])",
+            f"WHERE d.target = %(target)s AND d.record_id = ANY(%(ids)s::uuid[]) AND {visibility.sql('rec')}",
             {"target": target, "ids": record_ids}).fetchall()
         rows.update({(row[0], str(row[1])): row for row in result})
 
@@ -655,10 +661,12 @@ def _enrich(conn: psycopg.Connection, candidates: list[dict], *, include_record=
         target, record_id = candidate["target"], candidate["record_id"]
         row = rows.get((target, record_id))
         if row is None:
+            if visibility.current() is not None:
+                continue
             raise ValueError(f"the search projection of {candidate['ref']} is not found")
         card = {"ref": candidate["ref"], "revision": row[3], "label": row[6].get("label"),
                 "snippet": _snippet(shown_text(row[6], target, lang)), "status": row[5], "review_state": row[4]}
         if include_record:
             card["record"] = lookup.get(conn, target, record_id)
         cards.append(card)
-    return cards
+    return visibility.clean(conn, cards)

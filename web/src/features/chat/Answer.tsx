@@ -9,6 +9,7 @@ import { pickText } from "../../ui/lang";
 import { RecordCard } from "../../ui/RecordCard";
 import { langOf, terms } from "./glossary";
 import { renderAnswer, type Source } from "./render";
+import "./i18n/load";
 
 export function refTarget(ref: string) {
   return ref.startsWith("obj:")

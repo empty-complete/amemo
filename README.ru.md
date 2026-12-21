@@ -833,9 +833,8 @@ WantedBy=timers.target
 Каждый запуск получает короткоживущий пропуск только в окружении; он не попадает в настройки, журналы и бэкапы.
 
 ```bash
-amemo maintain enable                      # включить (тот же переключатель в настройках); pause / resume / disable
+amemo maintain enable                      # автоматические проходы, пока приложение открыто или свёрнуто в трей
 amemo maintain configure --reviewer claude-code:claude-sonnet-5-5   # только точные ID моделей, не псевдонимы
-amemo maintain schedule install            # один ежедневный таймер systemd или задача планировщика "amemo-maintain"
 amemo maintain now                         # один проход сейчас
 amemo maintain status                      # последний проход, исполнители, почему публикация выключена, ожидающие
 ```
@@ -847,7 +846,7 @@ amemo maintain status                      # последний проход, и
 
 Для автоматической публикации нужны две разные модели с подтверждёнными идентификаторами. Для каждой роли
 подойдут **Codex (OpenAI API)** или **Claude Code**. Для Codex API задайте `OPENAI_API_KEY` в окружении службы
-или планировщика amemo и выберите точную версию, например `codex-api:gpt-5.4-2026-03-05`. Оплата идёт через
+amemo и выберите точную версию, например `codex-api:gpt-5.4-2026-03-05`. Оплата идёт через
 этот аккаунт API. amemo сверяет модель в каждом завершённом HTTPS-ответе. Обычный Codex использует вход через
 CLI, а OpenCode — своего поставщика. Вывод этих клиентов не подтверждает модель, и предложения остаются
 в ожидании. [Подключение поставщика в Codex](https://github.com/openai/codex/tree/rust-v0.174.0/codex-rs/responses-api-proxy)

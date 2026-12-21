@@ -1,0 +1,481 @@
+"""Drive the same HTTP preview, confirmation, durable worker and report paths as the desktop."""
+
+import hashlib
+import json
+from datetime import date
+
+import pytest
+
+from amemo import crystals, records
+from amemo.agents import accounts
+from amemo.catalyst import recovery, tariffs
+from amemo.catalyst.revision import findings, reports
+from amemo.maintenance.attest import ModelEvidence
+from merge_support import link
+
+API = "/api/v1/catalyst"
+PREVIEW, DIALOGUE, REPORTS = API + "/revision/preview", API + "/dialogue", API + "/reports"
+
+
+def note(pg, title, *, body=None, tags=(), crystal=None, old=None, private=False):
+    payload = {
+        "kind": "note",
+        "label": {"en": title},
+        "body": {"en": body or title},
+        "summary_plain": {"en": title},
+        "tags": list(tags),
+        "basis": "assumed",
+    }
+    if private:
+        payload["scope"] = {"visibility": "private"}
+    return (
+        records.commit(
+            pg, [records.Item("atom", payload, record_id=old)], crystal=crystal, agent="person:ann"
+        )
+        .revisions[0]
+        .record_id
+    )
+
+
+class Audit:
+    def __init__(self, client, pg):
+        self.client, self.pg, self.calls = client, pg, []
+        self.crystal = str(crystals.main_id(pg))
+        self.state = client.app.state
+        self.answer = self.finding
+        self.state.catalyst_registry.complete = self.complete
+
+    def finding(self, inputs):
+        cite = inputs["sources"][0]
+        return [
+            {
+                "kind": "attribution",
+                "claim": cite["quote"],
+                "alternative": "Another source may exist",
+                "status": "needs_context",
+                "limitations": "Selected excerpts",
+                "action": "verify",
+                "evidence": [cite],
+            }
+        ]
+
+    def complete(self, choice, keys, instruction, inputs, parents, attempt):
+        assert len({s["atom"] for s in inputs["sources"]}) <= 4
+        self.calls.append((inputs, choice.model, parents))
+        return (
+            json.dumps({"findings": self.answer(inputs)}),
+            ModelEvidence(
+                choice.client,
+                choice.model,
+                choice.model,
+                "observed",
+                str(attempt),
+                str(attempt),
+                (choice.model,),
+            ),
+            60,
+        )
+
+    def preview(self, atoms=None, *, mode="incremental", sources=None, crystals=None):
+        selection = {
+            "crystals": crystals or [self.crystal],
+            "atoms": None if atoms is None else list(map(str, atoms)),
+        }
+        r = self.client.post(
+            PREVIEW, json={"scope": selection, "language": "en", "sources": sources or [], "mode": mode}
+        )
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    def start(self, offer):
+        context = dict(
+            message="/deep_revision", sources=[], scope=offer["scope"], report=offer["report"], confirm=True
+        )
+        request = dict(thread=None, intent="deep_revision", client_key=offer["report"], context=context)
+        reply = self.client.post(DIALOGUE, json=request)
+        assert reply.status_code == 200, reply.text
+        assert self.client.post(DIALOGUE, json=request).json() == reply.json()
+        return reply.json()
+
+    def tick(self):
+        return recovery.tick(
+            self.state.pool.connection, self.state.catalyst_registry, self.state.catalyst_owner, lambda: True
+        )
+
+    def finish(self, offer):
+        for _ in range(offer["max_calls"] + 3):
+            if not self.tick():
+                break
+        r = self.client.get(REPORTS + "/" + offer["report"])
+        assert r.status_code == 200, r.text
+        return r.json()
+
+
+@pytest.fixture
+def audit(serve, pg, monkeypatch):
+    client = serve()
+    assert client.post(PREVIEW, json={}).status_code == 403
+    client.get("/api/v1/session", headers={"Sec-Fetch-Site": "same-origin"})
+    accounts.add(pg, "openai", "Revision account", "fixture-key")
+    monkeypatch.setattr(tariffs, "VALID_THROUGH", date.max)
+    client.put(API + "/settings", json={"cost": 100000, "calls": 1000, "tokens": 10000000}).raise_for_status()
+    return Audit(client, pg)
+
+
+def knowledge_state(pg):
+    tables = (
+        "atom",
+        "atom_revision",
+        "link",
+        "status_log",
+        "distinct_pair",
+        "record_merge",
+        "review_item",
+        "verification",
+        "retrieval",
+        "retrieval_item",
+        "atom_use",
+        "maintenance_state",
+        "maintenance_run",
+        "catalyst_memory",
+        "catalyst_memory_item",
+        "link_proposal",
+        "changeset",
+    )
+    return {
+        t: pg.execute(
+            f"SELECT coalesce(jsonb_agg(to_jsonb(r) ORDER BY to_jsonb(r)),'[]') FROM {t} r"
+        ).fetchone()
+        for t in tables
+    }
+
+
+def test_http_readonly_snapshot_resumes_exact_fragment_after_crash(audit, pg):
+    a = note(pg, "Position", body="Hidden preamble. Only this. Hidden afterword.")
+    other = note(pg, "Should stay outside", crystal=crystals.create(pg, "Other", agent="person:ann")["id"])
+    (s,) = audit.client.post(DIALOGUE + "/context", json={"atoms": [str(a)], "language": "en"}).json()[
+        "sources"
+    ]
+    pos = s["quote"].index("Only this.")
+    s.update(start=pos, end=pos + 10, quote="Only this.")
+    before_preview = knowledge_state(pg)
+    offer = audit.preview([a, other], sources=[s])
+    assert offer["atoms"] == 1
+    receipt = audit.start(offer)
+    assert knowledge_state(pg) == before_preview
+    later = note(pg, "Added after preview")
+    before = knowledge_state(pg)
+    for _ in range(2):
+        assert audit.tick()
+    assert len(audit.calls) == 2
+    # A new worker claims the same durable job and never repeats a settled invocation.
+    from amemo.catalyst.dispatch import default_registry
+
+    audit.state.catalyst_registry = default_registry()
+    audit.state.catalyst_registry.complete = audit.complete
+    result = audit.finish(offer)
+    assert result["state"] == "completed" and len(audit.calls) == 6
+    assert result["coverage"] == dict(
+        atoms=1, structural=1, model=1, reused=0, skipped=0, pending=0, uncertain=0, completed_checks=6
+    )
+    for inputs, _, _ in audit.calls:
+        assert inputs["sources"] == [s]
+        assert "Hidden" not in json.dumps(inputs) and str(later) not in json.dumps(inputs)
+    assert knowledge_state(pg) == before
+    assert pg.execute(
+        "SELECT cursor_atom FROM catalyst_report WHERE job=%s", (receipt["id"],)
+    ).fetchone() == (a,)
+    assert audit.client.delete("/api/v1/chat/threads/linker/" + receipt["thread"]).status_code == 200
+    assert audit.client.get(REPORTS + "/" + offer["report"]).json()["findings"] == result["findings"]
+    assert audit.client.delete(REPORTS + "/" + offer["report"]).json() == {"deleted": True}
+    assert audit.client.get(REPORTS + "/" + offer["report"]).status_code == 404
+    assert pg.execute(
+        "SELECT count(*) FROM catalyst_report_dependency WHERE report=%s", (offer["report"],)
+    ).fetchone() == (0,)
+
+
+def test_empty_explicit_scope_and_unconfirmed_request_never_expand(audit, pg):
+    a = note(pg, "Visible")
+    for selected in ({"crystals": [audit.crystal], "atoms": []}, {"crystals": [], "atoms": None}):
+        body = {"scope": selected, "language": "en", "sources": [], "mode": "full"}
+        assert audit.client.post(PREVIEW, json=body).json()["code"] == "empty_selection"
+    full = audit.client.post(
+        PREVIEW, json={"scope": None, "language": "en", "sources": [], "mode": "full"}
+    ).json()
+    assert full["atoms"] >= 1 and full["scope"]["atoms"] is None
+    offer = audit.preview([a])
+    ctx = dict(
+        report=offer["report"], sources=[], scope=offer["scope"], message="/deep_revision", confirm=False
+    )
+    assert (
+        audit.client.post(
+            DIALOGUE, json=dict(thread=None, client_key="reject", intent="deep_revision", context=ctx)
+        ).status_code
+        == 400
+    )
+    assert not audit.calls and pg.execute("SELECT count(*) FROM catalyst_job").fetchone() == (0,)
+
+
+def test_changed_edge_and_new_candidate_reopen_prior_topics_while_unrelated_is_reused(audit, pg):
+    a, b = note(pg, "Early thesis", tags=["copper"]), note(pg, "Later thesis", tags=["copper"])
+    isolated = note(pg, "Unrelated")
+    first = audit.preview()
+    audit.start(first)
+    baseline = audit.finish(first)
+    assert baseline["state"] == "completed"
+    count = len(audit.calls)
+    unchanged = audit.preview()
+    audit.start(unchanged)
+    reused = audit.finish(unchanged)
+    assert len(audit.calls) == count and reused["coverage"]["model"] == 0
+    assert reused["findings"] == baseline["findings"] and reused["coverage"]["reused"] == first["atoms"]
+
+    c = note(pg, "Counterexample", tags=["copper"])
+    link(pg, "see_also", a, b)
+    changed = audit.preview()
+    audit.start(changed)
+    result = audit.finish(changed)
+    assert {s["anchor"] for s, _, _ in audit.calls[count:]} == set(map(str, (a, b, c)))
+    assert result["coverage"]["reused"] >= 1 and str(isolated) not in {
+        s["anchor"] for s, _, _ in audit.calls[count:]
+    }
+    full = audit.client.post(PREVIEW, json={"prior": changed["report"], "mode": "full"}).json()
+    audit.start(full)
+    repeated = audit.finish(full)
+    assert repeated["coverage"]["reused"] == 0 and repeated["findings"] == result["findings"]
+    compared = audit.client.get(REPORTS + "/" + full["report"], params={"against": first["report"]}).json()[
+        "comparison"
+    ]
+    assert {c["change"] for c in compared} >= {"new", "persistent"}
+
+
+def test_revoked_pages_disappear_from_both_sides_and_job_respects_budget(audit, pg):
+    a = note(pg, "Confidential hypothesis")
+    offer = audit.preview([a])
+    receipt = audit.start(offer)
+    audit.client.put(API + "/settings", json={"calls": 0}).raise_for_status()
+    assert not audit.tick()
+    current = audit.client.get(REPORTS + "/" + offer["report"]).json()
+    assert current["state"] == "waiting_budget" and current["coverage"]["model"] == 0
+    assert not audit.calls
+    audit.client.put(API + "/settings", json={"calls": 1000}).raise_for_status()
+    result = audit.finish(offer)
+    assert result["state"] == "completed"
+    denied = audit.client.put(
+        API + "/policy", json={"version": 0, "crystal": audit.crystal, "mode": "deny", "priority": "auto"}
+    )
+    assert denied.status_code == 200
+    assert audit.client.get(REPORTS).json() == {"reports": []}
+    assert (
+        audit.client.get(REPORTS + "/" + offer["report"], params={"against": offer["report"]}).status_code
+        == 404
+    )
+    assert audit.client.get(DIALOGUE + "/threads/" + receipt["thread"]).json()["items"] == []
+
+
+def test_private_replacement_after_snapshot_and_incomplete_page_do_not_count_as_resolution(audit, pg):
+    a, b = note(pg, "First"), note(pg, "Second")
+    offer = audit.preview()
+    audit.start(offer)
+    for _ in range(6):
+        assert audit.tick()
+    assert audit.tick()  # One specialist on the next page, without the independent review.
+    job = audit.client.get(REPORTS + "/" + offer["report"]).json()["job"]
+    r = audit.client.post(
+        API + "/jobs/" + job["id"] + "/actions",
+        json=dict(action="cancel", action_key="stop", expected_version=job["version"]),
+    )
+    assert r.json()["state"] == "partial"
+    partial = audit.client.get(REPORTS + "/" + offer["report"]).json()
+    assert partial["coverage"]["completed_checks"] == 6 and partial["coverage"]["pending"] >= 1
+    nxt = audit.preview()
+    audit.start(nxt)
+    note(pg, "Second", old=b, private=True)
+    count = len(audit.calls)
+    result = audit.finish(nxt)
+    assert result["coverage"]["atoms"] == nxt["atoms"] - 1 and result["coverage"]["reused"] == 0
+    # The privacy trigger revokes the entire job epoch. No new call may
+    # consume the old consent, even for an unrelated page that stayed visible.
+    assert pg.execute("SELECT state FROM catalyst_job WHERE id=%s", (result["job"]["id"],)).fetchone() == (
+        "paused",
+    )
+    assert len(audit.calls) == count
+    fresh = audit.preview()
+    assert fresh["atoms"] == nxt["atoms"] - 1
+    audit.start(fresh)
+    assert audit.finish(fresh)["state"] == "completed"
+    assert all(str(b) not in json.dumps(s) for s, _, _ in audit.calls[count:])
+    assert any(s["anchor"] == str(a) for s, _, _ in audit.calls[count:])
+    assert reports.compare({"claim": "Old"}, None, False) == "unverified"
+
+
+def test_reviewer_distinguishes_chronology_and_disagreement_and_counts_one_original_per_work():
+    def doc(id_, edition):
+        return {
+            "object": "work",
+            "id": id_,
+            "edition": edition,
+            "role": "primary",
+            "verdict": "ok",
+            "page": 5,
+            "quote_hash": hashlib.sha256(b"claim").hexdigest(),
+        }
+
+    inputs = {
+        "anchor": "a",
+        "observations": [
+            {"atom": "a", "documents": [doc("first", 1)]},
+            {"atom": "b", "documents": [doc("second", 2)]},
+        ],
+    }
+    cites = [{"atom": "a", "quote": "claim"}, {"atom": "b", "quote": "claim"}]
+    chron, clash = list(
+        findings.reviewed(
+            [{"kind": "refinement", "evidence": cites}, {"kind": "contradiction", "evidence": cites}], inputs
+        )
+    )
+    assert chron[0] != clash[0] and chron[1]["primary_count"] == clash[1]["primary_count"] == 1
+    assert {d["edition"] for d in chron[1]["documents"]} == {1, 2}
+    assert (
+        next(
+            findings.reviewed(
+                [{"kind": "attribution", "evidence": [{"atom": "a", "quote": "other"}]}], inputs
+            )
+        )[1]["primary_count"]
+        == 0
+    )
+
+
+def test_research_handoff_rechecks_owner_sources_and_freshness(audit, pg):
+    from amemo.catalyst.dispatch import Refused
+
+    a = note(pg, "One finding")
+    offer = audit.preview([a])
+    audit.start(offer)
+    result = audit.finish(offer)
+    topic = result["findings"][0]["topic"]
+    args = (audit.state.catalyst_owner, offer["report"], topic)
+    handoff = reports.selected_finding(pg, *args)
+    assert handoff["finding"]["evidence"] == result["findings"][0]["evidence"]
+    assert handoff["fingerprint"] == reports.selected_finding(pg, *args)["fingerprint"]
+    with pytest.raises(Refused):
+        reports.selected_finding(pg, "other/person:ann", offer["report"], topic)
+    before = pg.execute("SELECT count(*) FROM catalyst_job").fetchone()
+    preview = audit.client.post(API + "/research/offers", json={
+        "finding": {"report": offer["report"], "topic": topic},
+        "topic": "One finding", "words": "", "action": "develop", "cost": 100,
+    })
+    assert preview.status_code == 200, preview.text
+    consent = preview.json()
+    assert consent["sources"] == handoff["finding"]["evidence"]
+    assert consent["cost"] == 100 and consent["status"] == "offered"
+    assert pg.execute("SELECT count(*) FROM catalyst_job").fetchone() == before
+    note(pg, "Revised", old=a)
+    with pytest.raises(Refused):
+        reports.selected_finding(pg, *args)
+    rejected = audit.client.post(API + "/research/decisions", json={
+        "id": consent["id"], "fingerprint": consent["fingerprint"], "decision": "once",
+        "client_key": "do-not-release-stale-evidence",
+    })
+    assert rejected.status_code == 404 and rejected.json()["code"] == "finding_unavailable"
+    assert pg.execute("SELECT count(*) FROM catalyst_job").fetchone() == before
+
+
+def test_replacing_shared_document_and_activating_schema_invalidates_verified_units(
+    audit, pg, tmp_path, store
+):
+    from amemo import objects
+    from amemo.catalyst.dispatch import Refused
+
+    file = tmp_path / "source.txt"
+    file.write_text("First edition.")
+    first = objects.ingest(pg, store, tmp_path, file.name, agent="person:ann")
+    a = records.commit(
+        pg,
+        [
+            records.Item(
+                "atom",
+                {
+                    "kind": "note",
+                    "label": {"en": "Document"},
+                    "summary_plain": {"en": "First edition."},
+                    "body": {"en": "First edition."},
+                    "sources": [
+                        {
+                            "object": first.ref,
+                            "digest": first.digest,
+                            "object_version": 1,
+                            "role": "primary",
+                            "quote": "First edition.",
+                        }
+                    ],
+                },
+            )
+        ],
+        agent="person:ann",
+    ).revisions[0]
+    pg.execute(
+        "UPDATE source SET verdict='ok',page=1,checked_at=clock_timestamp() WHERE atom_revision_id=%s",
+        (a.revision_id,),
+    )
+    initial = audit.preview([a.record_id])
+    audit.start(initial)
+    result = audit.finish(initial)
+    (finding,) = result["findings"]
+    assert finding["primary_count"] == 1 and finding["documents"][0]["edition"] == 1
+    count = len(audit.calls)
+    file.write_text("Revised edition.")
+    second = objects.ingest(pg, store, tmp_path, file.name, agent="person:ann")
+    assert second.object_id == first.object_id and second.n == 2
+    with pytest.raises(Refused):
+        reports.selected_finding(pg, audit.state.catalyst_owner, initial["report"], finding["topic"])
+    revised = audit.preview([a.record_id])
+    audit.start(revised)
+    assert audit.finish(revised)["coverage"]["reused"] == 0 and len(audit.calls) == count + 6
+    offer = audit.client.post(
+        DIALOGUE + "/preview",
+        json={"command": "ontology", "crystal": audit.crystal, "request": {"builtin": "research"}},
+    ).json()["preview"]
+    audit.client.post(
+        "/api/v1/crystals/" + audit.crystal + "/ontology/apply", json={"preview": offer["preview"]}
+    ).raise_for_status()
+    new_schema = audit.preview([a.record_id])
+    audit.start(new_schema)
+    assert audit.finish(new_schema)["coverage"]["reused"] == 0 and len(audit.calls) == count + 12
+
+
+def test_independent_reviewer_reopens_unverified_evidence_once_and_reports_partial(audit, pg):
+    a = note(pg, "Early thesis", body="Originally all observations fit the rule.")
+    b = note(pg, "Refinement", body="The later edition explicitly limits the rule to dry samples.")
+
+    def analyse(inputs):
+        return [
+            {
+                "kind": "refinement",
+                "claim": "A later limit is not a contradiction.",
+                "status": "refined",
+                "alternative": "The observations concern distinct samples.",
+                "limitations": "Only two excerpts.",
+                "action": "compare_revisions",
+                "evidence": inputs["sources"],
+            },
+            {
+                "kind": "contradiction",
+                "claim": "The readings might conflict.",
+                "status": "unresolved",
+                "alternative": "The dates may differ.",
+                "limitations": "The second source is missing.",
+                "action": "seek_source",
+                "evidence": inputs["sources"][:1],
+            },
+        ]
+
+    audit.answer = analyse
+    offer = audit.preview([a, b])
+    audit.start(offer)
+    result = audit.finish(offer)
+    assert result["state"] == "partial" and result["coverage"]["uncertain"] == 2
+    assert len(audit.calls) == 14
+    refined = next(f for f in result["findings"] if f["kind"] == "refinement")
+    assert len(refined["evidence"]) == 2 and refined["status"] == "refined"
+    assert all(f["unverified"] for f in result["findings"] if f["kind"] == "contradiction")

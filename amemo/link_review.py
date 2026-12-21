@@ -22,13 +22,14 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from functools import wraps
 from typing import Callable, Iterable, Protocol
 
 import psycopg
 from psycopg.rows import dict_row
 
-from . import lang, private, records, verbatim
-from .maintenance import attest, runs
+from . import lang, private, records, verbatim, visibility
+from .maintenance import access, attest, runs
 from .ids import uuid7
 
 SEMANTIC_RELS = ("answers", "refines", "example_of", "depends_on", "contradicts", "see_also")
@@ -115,15 +116,28 @@ def _principal(value, role: str | None = None) -> _Run:
     return run
 
 
+def bound(role, validate=_principal):
+    """Apply the original delegation even for a direct store call with a trusted principal."""
+    def decorate(fn):
+        @wraps(fn)
+        def checked(conn, *args, principal, **kwargs):
+            run = validate(principal, role)
+            with runs.run_operation(conn, run.run_id):
+                return fn(conn, *args, principal=run, **kwargs)
+        return checked
+    return decorate
+
+
 def _open_run(conn, run: _Run) -> None:
-    if conn.execute("SELECT 1 FROM link_run WHERE run_id = %s", (run.run_id,)).fetchone() is not None:
+    if not conn.execute("SELECT 1 FROM maintenance_run r WHERE id=%s AND role=%s AND state='running' "
+                        "AND NOT EXISTS (SELECT 1 FROM link_run l WHERE l.run_id=r.id)",
+                        (run.run_id, run.role)).fetchone():
         raise Denied("run_closed", "this run has completed; it can no longer write")
 
 
 def can_read(conn, principal, atom_id) -> bool:
-    """Access hook for both ends of a pair. There is no per-atom ACL yet (whole vault per entry point), so any
-    existing atom is readable; replace this body when per-atom access lands."""
-    return conn.execute("SELECT 1 FROM atom WHERE id = %s", (atom_id,)).fetchone() is not None
+    """Access to an endpoint in this operation."""
+    return conn.execute(f"SELECT 1 FROM atom a WHERE a.id = %s AND {visibility.sql('a')}", (atom_id,)).fetchone() is not None
 
 
 # --- text and ends -------------------------------------------------------------------------------------------
@@ -148,9 +162,20 @@ def _atom_id(ref) -> uuid.UUID:
         raise Invalid("end_not_atom", f"{ref!r}: not an atom id") from None
 
 
+def visible_proposal(alias="p") -> str:
+    ends = f"ARRAY[{alias}.src_atom, {alias}.dst_atom]"
+    pins = " AND ".join(access.revision_sql(f"(SELECT ar.id FROM atom_revision ar WHERE "
+                                           f"ar.atom_id={alias}.{side}_atom AND ar.n={alias}.{side}_revision)")
+                        for side in ("src", "dst"))
+    return (f"({visibility.edge_sql(alias + '.src_atom', alias + '.dst_atom')} AND "
+            f"{pins} AND {runs.delegated_sql(alias + '.proposer_run_id', ends)} AND "
+            f"{access.references_sql(alias + '.reason')} AND {access.references_sql(alias + '.src_quote')} AND "
+            f"{access.references_sql(alias + '.dst_quote')})")
+
+
 def _current(conn, atom: uuid.UUID) -> tuple[int, str, dict] | None:
     return conn.execute("SELECT c.n, a.status, c.payload FROM atom a JOIN atom_current c ON c.atom_id = a.id "
-                        "WHERE a.id = %s", (atom,)).fetchone()
+                        f"WHERE a.id = %s AND {visibility.sql('a')} AND {access.references_sql('c.payload')}", (atom,)).fetchone()
 
 
 def _find_quote(text: str, quote: str, label: str, rev: int) -> tuple[int, int]:
@@ -176,7 +201,9 @@ def _end(conn, value, label: str) -> _End:
     if not isinstance(rev, int) or isinstance(rev, bool) or not isinstance(quote, str):
         raise Invalid("end_invalid", f"{label}: revision is an integer and quote is text")
     row = conn.execute("SELECT payload, id FROM atom_revision WHERE atom_id = %s AND n = %s "
-                       "AND review_state <> 'declined'", (atom, rev)).fetchone()
+                       f"AND review_state <> 'declined' AND {visibility.record_sql('atom_revision.atom_id')} "
+                       f"AND {access.references_sql('payload')} "
+                       f"AND {visibility.revision_sql('atom_revision')}", (atom, rev)).fetchone()
     if row is None:
         raise NotFound("revision_missing", f"{label}: atm:{atom} has no revision {rev}")
     if by_text:
@@ -255,9 +282,11 @@ def _insert_proposal(conn, *, rel, concept, src: _End, dst: _End, reason, rules_
          dst.start, dst.end, reason, rules_version, origin, parent, run.run_id, run.model, run.model_source)).fetchone()
     if row is not None:
         return row[0], True
-    existing = conn.execute("SELECT id FROM link_proposal WHERE rel = %s AND src_atom = %s AND src_revision = %s "
-                            "AND dst_atom = %s AND dst_revision = %s",
+    existing = conn.execute("SELECT id FROM link_proposal p WHERE rel = %s AND src_atom = %s AND src_revision = %s "
+                            f"AND dst_atom = %s AND dst_revision = %s AND {visible_proposal()}",
                             (rel, src.atom, src.revision, dst.atom, dst.revision)).fetchone()
+    if existing is None:
+        raise Conflict("proposal_unavailable", "proposal unavailable")
     return existing[0], False
 
 
@@ -276,6 +305,7 @@ def _check_pair(conn, run: _Run, rel: str, concept: dict, src: _End, dst: _End) 
         raise Conflict("vetoed", "the owner withdrew this relation between these atoms")
 
 
+@bound("linker")
 def propose(conn, *, principal, rel: str, src: dict, dst: dict, reason: str, rules_version: str,
             dry_run: bool = False) -> dict:
     """A linker's typed proposal pinned to two exact current revisions. Idempotent: the same decision again returns
@@ -287,10 +317,12 @@ def propose(conn, *, principal, rel: str, src: dict, dst: dict, reason: str, rul
     смещения обоих концов."""
     from .agents import note_rules
 
-    run = _principal(principal, "linker")
+    run = principal
     concept = _concept(conn, rel)
     warnings: list[dict] = []
     reason = _strip_text(reason, "reason", warnings)
+    if not access.permits_value(conn, [reason, rules_version]):
+        raise NotFound("reference_missing", "a proposal input is unavailable")
     if note_rules.placeholder(reason):
         raise Invalid("reason_placeholder", note_rules.PLACEHOLDER)
     if dry_run:
@@ -322,8 +354,8 @@ def _dry_run(conn, run: _Run, rel: str, concept: dict, src: dict, dst: dict, war
         state = "exists"
     else:
         x, y = _order(concept, a, b)
-        found = conn.execute("SELECT id FROM link_proposal WHERE rel = %s AND src_atom = %s AND src_revision = %s "
-                             "AND dst_atom = %s AND dst_revision = %s",
+        found = conn.execute("SELECT id FROM link_proposal p WHERE rel = %s AND src_atom = %s AND src_revision = %s "
+                             f"AND dst_atom = %s AND dst_revision = %s AND {visible_proposal()}",
                              (rel, x.atom, x.revision, y.atom, y.revision)).fetchone()
         state = "duplicate" if found else "would_create"
     return {"proposal_id": None, "state": state, "link_id": None, "dry_run": True, "src": side(a), "dst": side(b),
@@ -335,12 +367,13 @@ def withdraw_placeholders(conn) -> int:
     pending_reason placeholder_reason, поставленные вердикты — void. Зовёт бегун в начале обхода. Число снятых."""
     from .agents import note_rules
 
-    rows = conn.execute("SELECT id, reason FROM link_proposal WHERE state = 'pending'").fetchall()
+    rows = conn.execute(f"SELECT id, reason FROM link_proposal p WHERE state = 'pending' AND {visible_proposal()}").fetchall()
     ids = [r[0] for r in rows if note_rules.placeholder(r[1])]
     if ids:
         with conn.transaction():
-            conn.execute("UPDATE link_proposal SET state = 'withdrawn', pending_reason = 'placeholder_reason', "
-                         "claimed_by = NULL, claimed_until = NULL, decided_at = now() WHERE id = ANY(%s)", (ids,))
+            ids = [row[0] for row in conn.execute("UPDATE link_proposal p SET state = 'withdrawn', pending_reason = 'placeholder_reason', "
+                         "claimed_by=NULL, claimed_until=NULL, decided_at=now() WHERE id=ANY(%s) AND state='pending' "
+                          f"AND {visible_proposal()} RETURNING id", (ids,))]
             _void_staged(conn, ids, "placeholder_reason")
     return len(ids)
 
@@ -367,7 +400,7 @@ def review_classes(conn, link_ids: Iterable | None = None) -> dict[uuid.UUID, st
            "AND p.link_created), "
            "NOT EXISTS (SELECT 1 FROM link_review r WHERE r.link_id = l.id AND r.outcome = 'applied' "
            "AND r.independent = false) "
-           "FROM link l WHERE l.retired_at IS NULL")
+           f"FROM link l WHERE l.retired_at IS NULL AND {visibility.edge_sql('l.src_atom', 'l.dst_atom')}")
     params: tuple = ()
     if link_ids is not None:
         sql += " AND l.id = ANY(%s::uuid[])"
@@ -435,12 +468,13 @@ def _seal(conn, run: _Run, evidence) -> None:
             raise Conflict("evidence_conflict", "this run was already sealed with other evidence")
 
 
-def _ready(conn) -> list[uuid.UUID]:
+def _ready(conn, run):
     """Staged verdicts whose reviewer run and proposer run are both sealed."""
-    return [r[0] for r in conn.execute(
-        "SELECT r.id FROM link_review r JOIN link_proposal p ON p.id = r.proposal_id "
+    return conn.execute(
+        "SELECT r.id, p.proposer_run_id, r.reviewer_run_id FROM link_review r JOIN link_proposal p ON p.id = r.proposal_id "
         "JOIN link_run rr ON rr.run_id = r.reviewer_run_id JOIN link_run pr ON pr.run_id = p.proposer_run_id "
-        "WHERE r.outcome = 'staged' ORDER BY r.id")]
+        f"WHERE r.outcome = 'staged' AND %s IN (p.proposer_run_id, r.reviewer_run_id) "
+        f"AND {visible_proposal()} ORDER BY r.id", (run,)).fetchall()
 
 
 def complete_run(conn, evidence, *, read_run: Callable = runner_evidence) -> dict:
@@ -452,12 +486,11 @@ def complete_run(conn, evidence, *, read_run: Callable = runner_evidence) -> dic
     attest.independent on read_run(conn, run_id) for both runs, re-read inside that transaction."""
     run = _principal(evidence)
     records._require_autocommit(conn)
-    with conn.transaction():
+    with runs.run_operation(conn, run.run_id):
         _seal(conn, run, evidence)
     counts = {"published": 0, "rejected": 0, "deferred": 0, "countered": 0, "void": {}}
-    for review_id in _ready(conn):
-        with conn.transaction():
-            result = _apply(conn, review_id, read_run)
+    for row in _ready(conn, run.run_id):
+        result = runs.apply_review(conn, row, _apply, read_run)
         if result is None:
             continue
         if result.startswith("void:"):
@@ -476,13 +509,19 @@ def _sealed(conn, run_id) -> dict:
 def _apply(conn, review_id, read_run: Callable) -> str | None:
     """Apply or void one staged verdict; returns the counter key, void:<reason>, or None if already done."""
     with conn.cursor(row_factory=dict_row) as cur:
-        review = cur.execute("SELECT * FROM link_review WHERE id = %s", (review_id,)).fetchone()
-        ends = cur.execute("SELECT src_atom, dst_atom FROM link_proposal WHERE id = %s",
-                           (review["proposal_id"],)).fetchone()
+        ends = cur.execute("SELECT p.id, p.src_atom, p.dst_atom FROM link_proposal p "
+                           "JOIN link_review r ON r.proposal_id=p.id "
+                           f"WHERE r.id=%s AND {visible_proposal()}", (review_id,)).fetchone()
+        if ends is None:
+            return None
         _lock_atoms(conn, ends["src_atom"], ends["dst_atom"])     # atoms before rows, as withdraw() does
-        p = cur.execute("SELECT * FROM link_proposal WHERE id = %s FOR UPDATE", (review["proposal_id"],)).fetchone()
-        review = cur.execute("SELECT * FROM link_review WHERE id = %s FOR UPDATE", (review_id,)).fetchone()
-    if review["outcome"] != "staged":
+        p = cur.execute(f"SELECT * FROM link_proposal p WHERE id = %s AND {visible_proposal()} FOR UPDATE",
+                        (ends["id"],)).fetchone()
+        if p is None:
+            return None
+        review = cur.execute(f"SELECT * FROM link_review r WHERE id=%s AND {access.references_sql('r.reason')} "
+                             f"AND {access.references_sql('r.counter')} FOR UPDATE", (review_id,)).fetchone()
+    if review is None or review["outcome"] != "staged":
         return None                                       # a concurrent call applied it
     reviewer = _sealed(conn, review["reviewer_run_id"])
     trusted_p, trusted_r = read_run(conn, p["proposer_run_id"]), read_run(conn, review["reviewer_run_id"])
@@ -522,7 +561,10 @@ def _apply(conn, review_id, read_run: Callable) -> str | None:
         return _finish(conn, review_id, p["id"], state="rejected", key="rejected")
     if review["verdict"] == "counter":
         return _counter(conn, review_id, review["counter"], p, principal, void)
-    link_id, created = _publish(conn, p)
+    published = _publish(conn, p)
+    if published is None:
+        return void("external_link", pending="external_link")
+    link_id, created = published
     conn.execute("UPDATE link_proposal SET state = 'published', link_id = %s, link_created = %s WHERE id = %s",
                  (link_id, created, p["id"]))
     conn.execute("UPDATE link_review SET link_id = %s WHERE id = %s", (link_id, review_id))
@@ -567,17 +609,21 @@ def _retire(conn, link_id, *, agent: str, reason: str) -> None:
     cs = records.new_changeset(conn, agent=agent, reason=reason, at=at)
     conn.execute("UPDATE link SET retired_at = %s, retired_by = %s WHERE id = %s AND retired_at IS NULL",
                  (at, cs, link_id))
-    conn.execute("UPDATE link_proposal SET state = 'stale', pending_reason = 'replaced' "
-                 "WHERE link_id = %s AND state = 'published'", (link_id,))
+    conn.execute("UPDATE link_proposal p SET state = 'stale', pending_reason = 'replaced' "
+                 f"WHERE link_id = %s AND state = 'published' AND {visible_proposal()}", (link_id,))
 
 
-def _publish(conn, p: dict) -> tuple[uuid.UUID, bool]:
+def _publish(conn, p: dict) -> tuple[uuid.UUID, bool] | None:
     """Make exactly one active link for the proposal: keep a manual one, retire any machine one, insert ours."""
     symmetric = p["rel"] in ("contradicts", "see_also")
     existing = _active_link(conn, p["rel"], p["src_atom"], p["dst_atom"], symmetric)
     if existing is not None:
         if _manual(existing[1]):
             return existing[0], False
+        owned = conn.execute(f"SELECT 1 FROM link_proposal p WHERE link_id=%s AND link_created "
+                             f"AND state='published' AND {visible_proposal()} FOR UPDATE", (existing[0],)).fetchone()
+        if existing[1] != PUBLISHER or not owned:
+            return None
         _retire(conn, existing[0], agent=PUBLISHER, reason=f"replaced by reviewed proposal {p['id']}")
     at = _now()
     cs = records.new_changeset(conn, agent=PUBLISHER, reason=f"reviewed proposal {p['id']}", at=at)
@@ -600,6 +646,8 @@ def _counter(conn, review_id, body: dict, p: dict, principal: _Run, void) -> str
     try:
         concept = _concept(conn, body["rel"])
         src, dst = _end(conn, body["src"], "counter.src"), _end(conn, body["dst"], "counter.dst")
+        if {src.atom, dst.atom} != {p["src_atom"], p["dst_atom"]}:
+            return void("counter_pair")
         _check_pair(conn, principal, body["rel"], concept, src, dst)
     except Conflict as e:
         return void(e.code, state="stale" if e.code == "stale_revision" else "pending",
@@ -649,8 +697,10 @@ EXISTS (SELECT 1 FROM atom a JOIN atom_current c ON c.atom_id = a.id
 def _void_staged(conn, pids: list, reason: str) -> None:
     """Close the staged verdicts of proposals that just closed, with the reason that closed them."""
     if pids:
-        conn.execute("UPDATE link_review SET outcome = 'void', void_reason = %s, finalized_at = now() "
-                     "WHERE outcome = 'staged' AND proposal_id = ANY(%s::uuid[])", (reason, [str(i) for i in pids]))
+        conn.execute("UPDATE link_review r SET outcome='void', void_reason=%s, finalized_at=now() "
+                     "FROM link_proposal p WHERE r.proposal_id=p.id AND r.outcome='staged' AND p.id=ANY(%s::uuid[]) "
+                     f"AND {visible_proposal()} AND {runs.delegated_sql('r.reviewer_run_id', 'ARRAY[p.src_atom,p.dst_atom]')}",
+                     (reason, [str(i) for i in pids]))
 
 
 def reconcile(conn, *, atoms: Iterable | None = None) -> dict:
@@ -663,12 +713,12 @@ def reconcile(conn, *, atoms: Iterable | None = None) -> dict:
     transaction); None — the full background sweep over every open proposal."""
     records._require_autocommit(conn)
     params: dict = {"inactive": list(INACTIVE)}
-    scope = ""
+    scope = f" AND {visible_proposal()}"
     if atoms is not None:
         params["atoms"] = [str(a) for a in atoms]
         if not params["atoms"]:
             return {"stale": 0, "hidden": 0}
-        scope = " AND (p.src_atom = ANY(%(atoms)s::uuid[]) OR p.dst_atom = ANY(%(atoms)s::uuid[]))"
+        scope += " AND (p.src_atom = ANY(%(atoms)s::uuid[]) OR p.dst_atom = ANY(%(atoms)s::uuid[]))"
     hidden = 0
     with conn.transaction():
         rows = conn.execute(
@@ -676,7 +726,9 @@ def reconcile(conn, *, atoms: Iterable | None = None) -> dict:
             f"('pending', 'published'){scope} AND {_OUTDATED} ORDER BY p.id FOR UPDATE OF p", params).fetchall()
         for pid, link_id, created, state in rows:
             if state == "published" and created and conn.execute(
-                    "SELECT 1 FROM link WHERE id = %s AND retired_at IS NULL", (link_id,)).fetchone():
+                    "SELECT 1 FROM link l JOIN link_proposal p ON p.link_id=l.id AND p.rel=l.rel AND p.src_atom=l.src_atom "
+                    "AND p.dst_atom=l.dst_atom WHERE p.id=%s AND l.id=%s AND l.agent=%s AND l.retired_at IS NULL "
+                    "FOR UPDATE OF l", (pid, link_id, PUBLISHER)).fetchone():
                 _retire(conn, link_id, agent=PUBLISHER, reason=f"pinned revision changed: proposal {pid}")
                 hidden += 1
             # the claim columns stay: a reviewer that held it is told stale_revision, not claim_not_held
@@ -692,7 +744,7 @@ def mark_waiting(conn, *, reason: str) -> int:
         raise Invalid("reason_invalid", f"reason is one of {', '.join(WAITING_REASONS)}")
     return conn.execute(
         "UPDATE link_proposal p SET pending_reason = %s WHERE state = 'pending' "
-        "AND (claimed_until IS NULL OR claimed_until < now()) "
+        f"AND {visible_proposal()} AND (claimed_until IS NULL OR claimed_until < now()) "
         "AND NOT EXISTS (SELECT 1 FROM link_review r WHERE r.proposal_id = p.id AND r.outcome = 'staged')",
         (reason,)).rowcount
 
@@ -711,6 +763,8 @@ def _veto_ends(conn, rel: str, src, dst) -> tuple[uuid.UUID, uuid.UUID, bool]:
     if a == b:
         raise Invalid("same_atom", "a record cannot point to itself")
     symmetric = bool(concept.get("symmetric"))
+    if not can_read(conn, None, a) or not can_read(conn, None, b):
+        raise NotFound("revision_missing", "no such atom")
     return (min(a, b), max(a, b), symmetric) if symmetric else (a, b, symmetric)
 
 
@@ -761,9 +815,12 @@ def restore(conn, *, owner, rel: str, src: str, dst: str) -> bool:
 
 def _view(conn, p: dict) -> dict:
     with conn.cursor(row_factory=dict_row) as cur:
-        reviews = cur.execute("SELECT verdict, reason, outcome, void_reason, reviewer_model, reviewer_model_source, "
-                              "counter_id, link_id, created_at, finalized_at FROM link_review WHERE proposal_id = %s "
-                              "ORDER BY id", (p["id"],)).fetchall()
+        reviews = cur.execute("SELECT r.verdict, r.reason, r.outcome, r.void_reason, r.reviewer_model, "
+                              "r.reviewer_model_source, r.counter_id, r.link_id, r.created_at, r.finalized_at "
+                              "FROM link_review r JOIN link_proposal p ON p.id=r.proposal_id WHERE p.id=%s "
+                              f"AND {runs.delegated_sql('r.reviewer_run_id', 'ARRAY[p.src_atom,p.dst_atom]')} "
+                              f"AND {access.references_sql('r.reason')} AND {access.references_sql('r.counter')} "
+                              "ORDER BY r.id", (p["id"],)).fetchall()
     side = lambda s: {"ref": f"atm:{p[f'{s}_atom']}", "revision": p[f"{s}_revision"], "quote": p[f"{s}_quote"],  # noqa: E731
                       "start": p[f"{s}_start"], "end": p[f"{s}_end"]}
     ids = lambda v: str(v) if v is not None else None  # noqa: E731
@@ -787,7 +844,7 @@ def proposal_view(conn, proposal_id, *, readable: Callable[[uuid.UUID], bool]) -
     except ValueError:
         return None
     with conn.cursor(row_factory=dict_row) as cur:
-        p = cur.execute("SELECT * FROM link_proposal WHERE id = %s", (pid,)).fetchone()
+        p = cur.execute(f"SELECT * FROM link_proposal p WHERE id = %s AND {visible_proposal()}", (pid,)).fetchone()
     if p is None or not (readable(p["src_atom"]) and readable(p["dst_atom"])):
         return None
     return _view(conn, p)
@@ -799,6 +856,7 @@ def history(conn, ref: str, *, readable: Callable[[uuid.UUID], bool], limit: int
     if not readable(atom):
         return []
     with conn.cursor(row_factory=dict_row) as cur:
-        rows = cur.execute("SELECT * FROM link_proposal WHERE %s IN (src_atom, dst_atom) ORDER BY id DESC LIMIT %s",
+        rows = cur.execute(f"SELECT * FROM link_proposal p WHERE %s IN (src_atom, dst_atom) AND {visible_proposal()} "
+                           "ORDER BY id DESC LIMIT %s",
                            (atom, limit)).fetchall()
     return [_view(conn, p) for p in rows if readable(p["src_atom"]) and readable(p["dst_atom"])]

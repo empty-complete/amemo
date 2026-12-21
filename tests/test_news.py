@@ -5,7 +5,7 @@ import uuid
 
 import pytest
 
-from amemo import api, db, news, review, team
+from amemo import api, db, news, review, sync, team
 
 pytest_plugins = ["test_team_service", "sync_support"]
 
@@ -129,6 +129,29 @@ def test_a_superseded_record_and_a_closed_question_are_news(two):
     seen = refs(server_news(two, a))
     assert ("superseded", original) in seen and ("question_closed", question) in seen
     assert any(event == "created" and kind_ref != original for event, kind_ref in seen)
+    # вторая строка (экран «Новое»): что заменено, чем заменено, каким решением закрыт вопрос
+    events = {(e["event"], e["kind"]): e for e in server_news(two, a)["events"]}
+    made_deviation = events[("created", "deviation")]
+    assert made_deviation["related"] == {"ref": original, "label": "Анкер М10"}
+    assert events[("superseded", "decision")]["related"] == {"ref": made_deviation["ref"],
+                                                              "label": "М10 заменили на М12"}
+    closed = events[("question_closed", "question")]["related"]
+    assert closed["label"] == "Кронштейн — на М12"
+    assert events[("created", "decision")]["related"] is None
+
+
+def test_without_a_connection_the_news_is_the_last_exchange(two):
+    a, b = two["a"], two["b"]
+    theirs = made(b.write(record("decision", "Кровля — мембрана ПВХ")))
+    b.exchange(), a.exchange()
+    a.transport.cut = True
+    answer = api.crystal_news(a.conn, a.crystal, owner=a.agent, agent=a.agent)
+    assert answer["offline"] is True and answer["fetched_at"]
+    assert ("created", theirs) in refs(answer) and answer["unread"] >= 1
+    # кэша нет — прежняя ошибка
+    a.conn.execute("UPDATE remote SET news = NULL")
+    with pytest.raises(sync.SyncError):
+        api.crystal_news(a.conn, a.crystal, owner=a.agent, agent=a.agent)
 
 
 def test_a_reader_sees_the_news_and_never_another_crystal(two, world):
@@ -155,6 +178,12 @@ def test_news_of_a_personal_crystal_on_this_device(kb, store, docs):
     api.submit(kb, store, docs, agent=me, proposals=[{"target": "atom", "payload": record("decision", "Моё")}])
     found = api.crystal_news(kb, main, owner=me, agent=me)
     assert refs(found) == [("created", made(other))]
+    # «прочитано» закрыло бы и заметку, которой «важное» не показало: unread_all считает все виды
+    api.submit(kb, store, docs, agent="person:boris",
+               proposals=[{"target": "atom", "payload": record("note", "Импорт: заметка Бориса")}])
+    found = api.crystal_news(kb, main, owner=me, agent=me)
+    assert (found["unread"], found["unread_all"]) == (1, 2)
+    assert api.crystal_news(kb, main, owner=me, agent=me, everything=True)["unread_all"] == 2
     assert api.crystal_news(kb, main, owner=me, agent=me)["unread"] == 1          # не двигает
     with pytest.raises(api.Forbidden):
         api.crystal_read(kb, main, owner=me, agent="model:claude-code")
@@ -185,3 +214,71 @@ def test_a_revoked_member_keeps_no_news_cache(two):
     assert a.conn.execute("SELECT sync_state, news FROM remote").fetchone() == ("revoked", None)
     listed = {c["id"]: c for c in api.crystal_list(a.conn)["crystals"]}
     assert listed[str(a.crystal)]["unread"] is None
+
+
+def test_news_reads_the_events_once(kb, store, docs, monkeypatch):
+    # «важное» и unread_all — из одного прохода: счётчик GET /crystals зовёт events для каждого кристалла
+    main = kb.execute("SELECT amemo_main_crystal()").fetchone()[0]
+    api.submit(kb, store, docs, agent="person:boris",
+               proposals=[{"target": "atom", "payload": record("decision", "Решение Бориса")}])
+    api.submit(kb, store, docs, agent="person:boris",
+               proposals=[{"target": "atom", "payload": record("note", "Заметка Бориса", "@n")}])
+    calls = []
+    real = news._queries
+    monkeypatch.setattr(news, "_queries", lambda *a: calls.append(a) or real(*a))
+    found = api.crystal_news(kb, main, owner="person:ann", agent="person:ann")
+    assert len(calls) == 1
+    assert (found["unread"], found["unread_all"]) == (1, 2)
+
+
+class Rows:
+    """Соединение, которое считает строки, пришедшие из базы."""
+
+    def __init__(self, conn):
+        self.conn = conn
+        self.rows = 0
+
+    def execute(self, *args, **kwargs):
+        cursor, outer = self.conn.execute(*args, **kwargs), self
+
+        class Counted:
+            def fetchall(self):
+                found = cursor.fetchall()
+                outer.rows += len(found)
+                return found
+
+            def fetchone(self):
+                found = cursor.fetchone()
+                outer.rows += found is not None
+                return found
+
+            def __getattr__(self, name):
+                return getattr(cursor, name)
+
+        return Counted()
+
+    def __getattr__(self, name):
+        return getattr(self.conn, name)
+
+
+def test_the_counter_does_not_read_own_records_and_notes(kb, store, docs):
+    # счётчик GET /crystals: свои записи и заметки отбрасывает и считает SQL, в Python приходит одно число
+    main = kb.execute("SELECT amemo_main_crystal()").fetchone()[0]
+    me = "person:ann"
+    api.submit(kb, store, docs, agent=me, proposals=[
+        {"target": "atom", "payload": record("note", f"Моя заметка {i}", f"@m{i}")} for i in range(30)])
+    api.submit(kb, store, docs, agent=me, proposals=[{"target": "atom", "payload": record("decision", "Моё решение")}])
+    api.submit(kb, store, docs, agent="person:boris", proposals=[
+        {"target": "atom", "payload": record("note", f"Заметка Бориса {i}", f"@b{i}")} for i in range(30)])
+    api.submit(kb, store, docs, agent="person:boris",
+               proposals=[{"target": "atom", "payload": record("decision", "Решение Бориса")}])
+    reader = api._reader(kb, me)
+    assert reader is not None
+    spy = Rows(kb)
+    assert news.count(spy, main, person=reader) == 1
+    assert spy.rows < 10
+    # и «Новое» приносит не больше limit строк событий, а числа — те же
+    spy = Rows(kb)
+    found = news.events(spy, main, person=reader, limit=1)
+    assert (found["unread"], found["unread_all"], len(found["events"])) == (1, 31, 1)
+    assert spy.rows < 15

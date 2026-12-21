@@ -10,7 +10,12 @@ from __future__ import annotations
 SYNCED, DERIVED, LOCAL, SERVER = "synced", "derived", "local", "server"
 
 TABLES: dict[str, tuple[str, str | None]] = {
+    "ontology_snapshot": (SYNCED, "state.ontology"), "ontology_code": (DERIVED, None),
+    "ontology_reference": (DERIVED, None),
+    "crystal_ontology": (SYNCED, "state.ontology"), "revision_ontology": (SYNCED, "revision.ontology"),
+    "ontology_history": (LOCAL, None), "ontology_preview": (LOCAL, None),
     "atom": (SYNCED, "record"), "atom_revision": (SYNCED, "revision"), "source": (SYNCED, "revision.sources"),
+    "catalyst_credit": (SYNCED, "revision.credit"),
     "revision_verbatim": (SYNCED, "revision.verbatim"), "link": (SYNCED, "link"),
     "status_log": (SYNCED, "record.status_log"), "folder_log": (SYNCED, "record.folder_log"),
     "folder": (SYNCED, "folder"), "changeset": (SYNCED, "changeset"), "person": (SYNCED, "person"),
@@ -36,6 +41,19 @@ TABLES: dict[str, tuple[str, str | None]] = {
     "maintenance_state": (LOCAL, None), "maintenance_run": (LOCAL, None), "run_credential": (LOCAL, None),
     "keeper_account": (LOCAL, None), "agent_chat_turn": (LOCAL, None), "agent_chat_thread": (LOCAL, None),
     "activity": (LOCAL, None),
+    "catalyst_team": (LOCAL, None), "catalyst_team_commit": (LOCAL, None),
+    "catalyst_role_state": (LOCAL, None), "catalyst_team_preview": (LOCAL, None),
+    "catalyst_policy": (LOCAL, None), "catalyst_policy_epoch": (LOCAL, None),
+    "catalyst_run_scope": (LOCAL, None),
+    "catalyst_app_lease": (LOCAL, None),
+    "catalyst_report": (LOCAL, None), "catalyst_snapshot_item": (LOCAL, None),
+    "catalyst_revision_topic": (LOCAL, None), "catalyst_revision_unit": (LOCAL, None), "catalyst_report_dependency": (LOCAL, None),
+    "catalyst_finding": (LOCAL, None),
+    "catalyst_research_offer": (LOCAL, None), "catalyst_browser_policy": (LOCAL, None),
+    "catalyst_research_grant": (LOCAL, None), "document_preference": (LOCAL, None), "document_attachment": (LOCAL, None),
+    "catalyst_turn_job": (LOCAL, None), "catalyst_text_proposal": (LOCAL, None),
+    "catalyst_job": (LOCAL, None), "catalyst_request": (LOCAL, None), "catalyst_step": (LOCAL, None),
+    "catalyst_decision": (LOCAL, None), "catalyst_usage": (LOCAL, None), "catalyst_settings": (LOCAL, None),
     # доступ из облачных чатов (0044): вход OAuth своей службы — только это устройство
     "cloud_access": (LOCAL, None), "oauth_client": (LOCAL, None), "oauth_grant": (LOCAL, None),
     "oauth_request": (LOCAL, None), "oauth_token": (LOCAL, None),
@@ -44,6 +62,9 @@ TABLES: dict[str, tuple[str, str | None]] = {
     "sync_parked": (LOCAL, None), "sync_fetch": (LOCAL, None),
     # Каталист разбирает очередь (0043): его вердикты, групповые решения, служебная память, найденные заметки
     "catalyst_verdict": (LOCAL, None), "review_batch": (LOCAL, None), "review_batch_item": (LOCAL, None),
+    "catalyst_destination": (LOCAL, None), "catalyst_consent": (LOCAL, None),
+    "catalyst_memory_item": (LOCAL, None), "catalyst_dependency": (LOCAL, None),
+    "catalyst_exclusion": (LOCAL, None), "catalyst_suppressed": (LOCAL, None),
     "catalyst_memory": (LOCAL, None), "catalyst_note_flag": (LOCAL, None),
     # дубликаты: решения «это разные» и объединения для отмены — там, где запись меняется (своя база или сервер
     # команды); сами изменения объединения (ревизия, статус, связи, пакет) синхронизируются как обычно
@@ -59,16 +80,21 @@ TABLES: dict[str, tuple[str, str | None]] = {
 }
 
 COLUMNS: dict[str, dict[str, str]] = {
-    "atom": {"id": SYNCED, "kind": DERIVED, "status": SYNCED, "created_at": SYNCED, "status_changed_at": SYNCED,
+    "ontology_snapshot": {"digest": SYNCED, "artifact": SYNCED, "templates": DERIVED},
+    "crystal_ontology": {k: SYNCED for k in ("crystal", "snapshot", "generation", "lock")},
+    "revision_ontology": {"revision": SYNCED, "snapshot": SYNCED},
+    "atom": {"library_kind": DERIVED, "kind_definition": DERIVED, "kind_reference": DERIVED, "id": SYNCED, "kind": DERIVED, "status": SYNCED, "created_at": SYNCED, "status_changed_at": SYNCED,
              "folder": SYNCED, "crystal": SYNCED, "key": DERIVED, "kind_scheme": DERIVED},
     "atom_revision": {c: SYNCED for c in ("id", "atom_id", "n", "schema_version", "payload", "content_hash",
                                           "changeset_id", "valid_from", "valid_to", "recorded_at", "review_state",
                                           "reviewed_by", "reviewed_at")},
     "source": {c: SYNCED for c in ("id", "atom_revision_id", "position", "object_id", "object_version", "selectors",
                                    "quote", "edition_id", "role", "verdict", "page", "anchor", "checked_at")},
+    "catalyst_credit": {c: SYNCED for c in ("revision", "writer", "person", "role", "observed_model", "effort",
+                                           "restored_from")} | {"run_id": LOCAL},
     "revision_verbatim": {"revision_id": SYNCED, "target": SYNCED, "strings": SYNCED},
     "link": {c: SYNCED for c in ("id", "rel", "src_atom", "dst_atom", "note", "qualifiers", "confidence",
-                                 "changeset_id", "agent", "created_at", "retired_at", "retired_by", "rel_scheme")},
+                                 "changeset_id", "agent", "created_at", "retired_at", "retired_by", "rel_scheme")} | {"library_rel": DERIVED, "rel_definition": DERIVED, "rel_reference": DERIVED},
     "status_log": {c: SYNCED for c in ("id", "target", "record_id", "status", "agent", "reason", "changed_at")},
     "folder_log": {c: SYNCED for c in ("id", "target", "record_id", "folder_from", "folder_to", "agent",
                                        "changed_at")},
@@ -87,5 +113,5 @@ COLUMNS: dict[str, dict[str, str]] = {
                                    "retrieved_at", "created_at")},
     "object_version": {c: SYNCED for c in ("object_id", "kind", "n", "digest", "size", "recorded_at")},
     "crystal_kinds": {"crystal": SYNCED, "allowed": SYNCED, "personal": SYNCED, "changed_at": SYNCED,
-                      "changed_by": LOCAL, "upgraded_at": LOCAL},
+                      "changed_by": LOCAL, "upgraded_at": LOCAL, "server_version": LOCAL},
 }

@@ -9,6 +9,7 @@ import { SourcePanel } from "../source/SourcePanel";
 type Source = components["schemas"]["RecordView"]["sources"][number];
 
 export type SideData = {
+  revision?: string;
   sources: Source[];
   basis?: string | null;
   active: number;
@@ -21,7 +22,15 @@ export const SideContext = createContext<SideData | null>(null);
 export function SourceWidget() {
   const c = useContext(SideContext);
   if (!c) return null;
-  return <SourcePanel sources={c.sources} basis={c.basis} active={c.active} onActive={c.onActive} />;
+  return (
+    <SourcePanel
+      revision={c.revision}
+      sources={c.sources}
+      basis={c.basis}
+      active={c.active}
+      onActive={c.onActive}
+    />
+  );
 }
 
 /** Окрестность записи на карте — плагин ядра, выключается в настройках. */

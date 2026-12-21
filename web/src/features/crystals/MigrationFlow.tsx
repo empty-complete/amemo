@@ -5,7 +5,7 @@
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Radio, RadioGroup } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { ApiError, errorText } from "../../api/errors";
@@ -28,6 +28,7 @@ import { useCopy } from "../../ui/useCopy";
 import { settingsWindow } from "../settings/store";
 import { rememberCrystal, useCrystal } from "./choice";
 import "./migration.css";
+import "./i18n/load";
 import { readRun, type SavedRun, writeRun } from "./savedRun";
 
 /** What was chosen: the app, the source as the service takes it and how to show it (kind is absent in a run saved
@@ -43,25 +44,6 @@ type Step =
 /** The run on this device, so the section finds it again after the window was closed. */
 export const savedRun = () => readRun<Picked>();
 const saveRun = (run: SavedRun<Picked> | null) => writeRun(run);
-
-// whether the section shows the migration instead of the list (the import and export block steps aside)
-const subs = new Set<() => void>();
-let open = savedRun() !== null;
-export const migrationView = {
-  set(next: boolean) {
-    open = next;
-    for (const f of subs) f();
-  },
-};
-export const useMigrationOpen = () =>
-  useSyncExternalStore(
-    (f) => {
-      subs.add(f);
-      return () => subs.delete(f);
-    },
-    () => open,
-    () => false,
-  );
 
 const UNSUPPORTED = [
   "dataview",

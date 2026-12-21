@@ -47,7 +47,7 @@ async function installed(port, env, check) {
     const browser = await chromium.connectOverCDP(cdp);
     const ctx = browser.contexts()[0];
     page = ctx.pages()[0] ?? (await ctx.waitForEvent("page", { timeout: 30_000 }));
-    return await check(page);
+    return await check(page, child);
   } catch (error) {
     if (!page) await diagnose(port);
     if (page && !page.isClosed()) {
@@ -123,7 +123,11 @@ async function get(page, path) {
   return response.json();
 }
 
-const keyboard = await installed(19171, {}, async (page) => {
+async function deviceFiles() {
+  return (await readdir(join(state, "drafts"))).filter((name) => /^[a-f0-9]{32}\.json$/.test(name));
+}
+
+const keyboard = await installed(19171, {}, async (page, child) => {
   await ready(page);
   const before = await get(page, "/base");
   await page.keyboard.press("Control+k");
@@ -151,20 +155,56 @@ const keyboard = await installed(19171, {}, async (page) => {
   await page.keyboard.insertText(last);
   await expect(field).toHaveValue(`${first}\n${last}`);
   await page.screenshot({ path: join(report, "keyboard.png") });
-  const submitting = page.waitForResponse(
-    (r) => r.url() === `${api}/submit` && r.request().method() === "POST",
-  );
-  await page.keyboard.press("Control+Enter");
-  const submitted = await submitting;
+  // Closing the sheet confirms the submission. Its generation-specific device
+  // cleanup runs separately and must finish before the window is hidden.
+  const [submitted, removed] = await Promise.all([
+    page.waitForResponse((r) => r.url() === `${api}/submit` && r.request().method() === "POST"),
+    page.waitForResponse((r) => r.url().startsWith(`${api}/drafts/`) && r.request().method() === "DELETE"),
+    page.keyboard.press("Control+Enter"),
+  ]);
   assert.equal(submitted.status(), 200);
+  assert.equal(removed.status(), 204);
+  assert.ok(new URL(removed.url()).searchParams.get("updated"));
+  assert.deepEqual(await deviceFiles(), [], "online capture left a pending device draft");
   const [{ ref }] = (await submitted.json()).records;
   await expect(sheet).toHaveCount(0);
   const record = await get(page, `/records/${ref}`);
   assert.ok(Object.values(record.payload.body).includes(`${first}\n${last}`));
   assert.match(record.agent, /^person:/);
   assert.equal((await get(page, "/base")).counts.atoms, before.counts.atoms + 1);
+  // WM_CLOSE follows the user's close-to-tray path. Submit after the window
+  // is hidden, so an already completed foreground step cannot satisfy this check.
+  const closeToTray = `
+Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices;
+public static class TrayCheck {
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+}'
+$window = (Get-Process -Id ${child.pid}).MainWindowHandle
+if ($window -eq 0) { throw "missing main window" }
+if (![TrayCheck]::PostMessage($window,16,0,0)) { throw "could not close window" }
+for ($i=0; $i -lt 100 -and [TrayCheck]::IsWindowVisible($window); $i++) { Start-Sleep -Milliseconds 100 }
+if ([TrayCheck]::IsWindowVisible($window)) { throw "window did not hide" }`;
+  execFileSync("powershell", ["-NoProfile", "-Command", closeToTray], { timeout: 20_000 });
+  const queued = await page.request.post(`${api}/catalyst/jobs`, {
+    data: {
+      client_key: runId,
+      intent: "usage",
+      thread: "tray",
+      context: { scope: { atoms: [], crystals: [] } },
+      limits: {},
+    },
+  });
+  assert.equal(queued.status(), 202);
+  const { id } = await queued.json();
+  await expect.poll(async () => (await get(page, `/catalyst/jobs/${id}`)).state).toBe("completed");
+  assert.deepEqual(await deviceFiles(), [], "a pending device draft appeared in the tray");
   return { ref, vault: before.base_id, initialAtoms: before.counts.atoms };
 });
+
+await expect
+  .poll(async () => (await fetch("http://127.0.0.1:8767/health").catch(() => null))?.ok ?? false)
+  .toBe(false);
 
 // A copy lets us restore PostgreSQL while the failed window is open. The installed settings stay intact.
 const actualConfig =
@@ -190,7 +230,7 @@ const saved = await installed(19172, outage, async (page) => {
   await expect(panel.getByRole("button", { name: offlineTitle })).toBeVisible();
   await page.screenshot({ path: join(report, "offline-draft.png") });
   const dir = join(state, "drafts");
-  const files = (await readdir(dir)).filter((name) => /^[a-f0-9]{32}\.json$/.test(name));
+  const files = await deviceFiles();
   assert.equal(files.length, 1);
   const file = join(dir, files[0]);
   const draft = JSON.parse(await readFile(file, "utf8"));

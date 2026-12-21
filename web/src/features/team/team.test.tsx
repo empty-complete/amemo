@@ -131,6 +131,18 @@ test("exchange now from the menu; offline says why", async () => {
   expect(await screen.findByText("Обмен завершён.")).toBeInTheDocument();
 });
 
+test("the kinds button stays in the personal and the connected crystal rows", async () => {
+  connectTeam({});
+  await renderWithApp(<CrystalsSection />);
+  const row = await teamRow();
+  expect(within(row).getByRole("button", { name: "Виды записей" })).toBeInTheDocument();
+  const own = [...document.querySelectorAll<HTMLElement>("li.cryrow__item")].filter(
+    (li) => !li.querySelector("[data-team-crystal]") && !li.matches("[data-team-crystal]"),
+  );
+  expect(own.length).toBeGreaterThan(0);
+  for (const li of own) expect(within(li).getByRole("button", { name: "Виды записей" })).toBeInTheDocument();
+});
+
 // --- connect ---
 
 test("connect: a pasted link fills both fields, the server names the crystal and role, then the first exchange", async () => {

@@ -157,3 +157,13 @@ def test_recent_runs_never_expose_credentials(kb):
     rows = runs.recent(kb, limit=10)
     assert rows[0]["id"] == run
     assert not any("hash" in r or "secret" in r for r in rows)
+
+
+@pytest.mark.parametrize("first", ["from amemo.check import Proposal", "from amemo.catalyst import scope"])
+def test_check_and_scope_import_independently_on_cold_start(first):
+    import subprocess
+    import sys
+
+    subprocess.run([sys.executable, "-c", first + "\nfrom amemo.check import Proposal\n"
+                    "from amemo.maintenance.runs import start\nfrom amemo.catalyst.scope import run_operation"],
+                   check=True)

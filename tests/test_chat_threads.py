@@ -33,6 +33,23 @@ def ask(conn, question, *, thread=None, login="ann", reply=None, seen=None):
                         question=question, env=os.environ, complete=complete, thread=thread)
 
 
+def _http_login(http):
+    agent = http.get(V1 + "/session").json()["agent"]
+    return hashlib.sha256(f"agent:{agent}".encode()).hexdigest()
+
+
+def test_legacy_exchange_is_readable_but_never_enters_a_new_prompt(connected, pg):
+    login = _http_login(connected)
+    turn = ask(pg, "legacy exchange", login=login)
+    pg.execute("UPDATE agent_chat_turn SET policy_crystals=NULL WHERE client_key=%s", (turn["id"],))
+    response = connected.get(SLOT, params={"profile": PROFILE, "thread": turn["thread"]})
+    assert response.status_code == 200
+    assert response.json()["turns"] == [turn]
+    seen = []
+    ask(pg, "continue", thread=turn["thread"], login=login, seen=seen)
+    assert seen == [[]]
+
+
 def test_followup_block_is_stripped_and_bounded():
     text, questions = chat.split_followups(
         "Нашёл две записи [1].\n\n<followups>\n- Что ещё о датчиках?\n2. Как их связать?\nКак их связать?\n"
@@ -105,19 +122,17 @@ def test_a_chat_sees_only_its_own_turns_and_keeps_the_followups(connected, pg):
     assert [t["id"] for t in listed] == [other["thread"], first["thread"]]
     title = listed[1]["title"]
     assert title.startswith("Где мои заметки о насосах") and title.endswith("…") and len(title) == chat.TITLE_LIMIT
-    opened = chat.history(pg, "ann", "linker", PROFILE, os.environ, thread=first["thread"])
+    opened = chat.history(pg, "ann", "linker", PROFILE, os.environ, owner="person:ann", thread=first["thread"])
     assert [t["id"] for t in opened["turns"]] == [first["id"], second["id"]]
-    assert chat.history(pg, "ann", "linker", PROFILE, os.environ) == {"thread": None, "turns": []}
+    assert chat.history(pg, "ann", "linker", PROFILE, os.environ, owner="person:ann") == {"thread": None, "turns": []}
     with pytest.raises(chat.ChatError, match="does not exist"):
-        chat.history(pg, "bob", "linker", PROFILE, os.environ, thread=first["thread"])
+        chat.history(pg, "bob", "linker", PROFILE, os.environ, owner="person:ann", thread=first["thread"])
     with pytest.raises(chat.ChatError, match="does not exist"):
         ask(pg, "Чужой чат", thread=first["thread"], login="bob")
 
 
 def test_rename_and_delete_over_http(connected, pg):
-    agent = connected.get(V1 + "/session").json()["agent"]
-    login = hashlib.sha256(f"agent:{agent}".encode()).hexdigest()       # как http_chat._login в локальной службе
-    turn = ask(pg, "Привет", login=login)
+    turn = ask(pg, "Привет", login=_http_login(connected))
     url = f"{THREADS}/{turn['thread']}"
     assert connected.patch(url, json={"title": "  Насосы  "}).json()["title"] == "Насосы"
     assert connected.patch(url, json={"title": " "}).status_code == 400
@@ -168,3 +183,20 @@ def test_migration_makes_the_old_conversation_the_first_chat(pg, migrations_befo
     ann = pg.execute("SELECT t.question, t.followups FROM agent_chat_turn t JOIN agent_chat_thread th "
                      "ON th.id = t.thread WHERE th.login = 'ann' ORDER BY t.id").fetchall()
     assert ann == [("Где\n мой   камертон?", None), ("Второй", None)]
+
+
+def test_scoped_jobs_share_the_thread_without_entering_legacy_history(connected, pg):
+    login = _http_login(connected)
+    previous = ask(pg, "Before the scoped analysis", login=login)
+    rev = records.commit(pg, [Item("atom", {"kind": "note", "label": {"en": "Scope"},
+                         "body": {"en": "A private working hypothesis"}, "basis": "author"})],
+                         agent="person:ann").revisions[0]
+    endpoint = V1 + "/catalyst/dialogue"
+    sources = connected.post(endpoint + "/context", json={"atoms": [str(rev.record_id)], "language": "en"}).json()["sources"]
+    request = {"client_key": "existing-thread", "intent": "open", "thread": previous["thread"],
+               "context": {"message": "/open", "sources": sources, "scope": {
+                   "atoms": [sources[0]["atom"]], "crystals": [sources[0]["crystal"]]}}}
+    issued = connected.post(endpoint, json=request)
+    assert issued.status_code == 200 and issued.json()["thread"] == previous["thread"]
+    assert connected.get(SLOT, params={"profile": PROFILE, "thread": previous["thread"]}).json()["turns"] == [previous]
+    assert [i["message"] for i in connected.get(endpoint + "/threads/" + previous["thread"]).json()["items"]] == ["/open"]

@@ -1,5 +1,5 @@
 // The library tree by crystal and author (spec 2026-12-15-amemo-catalyst-review-design, section 6).
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { rememberCrystal } from "../../features/crystals/choice";
 import { db, MAIN_CRYSTAL } from "../../mocks/db";
@@ -99,11 +99,28 @@ test("choosing a crystal in the tree is the crystal choice of the screens", asyn
   expect(MAIN_CRYSTAL).not.toBe(WORK);
 });
 
+test("creating a root folder reveals its main crystal without opening unrelated branches", async () => {
+  threeCrystals();
+  const user = userEvent.setup();
+  await renderWithApp(<Library />);
+  await link(/^Основной \d+$/);
+  const tree = nav().querySelector(".ftree");
+  if (!tree) throw new Error("Missing folder tree");
+  fireEvent.contextMenu(tree);
+  await user.click(await screen.findByRole("menuitem", { name: "Новая папка" }));
+  await user.type(screen.getByRole("textbox", { name: "Имя новой папки" }), "Обходы{Enter}");
+  expect(await link(/^Обходы 0$/)).toBeVisible();
+  expect(within(nav()).getByRole("button", { name: "Раскрыть «Работа»" })).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
+});
+
 test("Catalyst's notes are one node under the tree, not among the owner's records", async () => {
   keeperNote();
   await renderWithApp(<Library />);
   const node = await link(/^Каталист 1$/);
-  expect(node).toHaveAttribute("href", expect.stringContaining("author=keeper"));
+  expect(node).toHaveAttribute("href", expect.stringContaining("author=memory"));
   // the records without a folder stand in the root; Catalyst's note is not one of them
   await within(nav()).findByRole("link", {
     name: db.records.find((r) => !r.folder && r.agent !== "model:keeper")?.label,

@@ -98,6 +98,12 @@
   background: var(--press);
   color: var(--press-ink);
 }
+/* On phones, give recording status and Cancel the room normally used by the save controls. */
+@media (max-width: 30rem) {
+  .thought-composer .quick__foot:has(.dictation__cancel) > :is(.crystal-target, .thought-submit) {
+    display: none;
+  }
+}
 .capture-receipt {
   position: relative;
   display: flex;

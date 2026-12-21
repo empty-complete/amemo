@@ -1,0 +1,140 @@
+import pytest
+
+from amemo import db
+from amemo.catalyst import dispatch, jobs, recovery, resources
+from test_catalyst_jobs import BODY
+from test_catalyst_resources import registry
+
+
+def test_restart_is_not_approval():
+    assert recovery.resume("waiting_user", True, True, False) == "waiting_user"
+    assert recovery.resume("interrupted", True, False, False) == "paused"
+    assert recovery.resume("interrupted", True, True, True) == "waiting_user"
+    assert recovery.resume("interrupted", True, True, False) == "queued"
+
+
+@pytest.mark.parametrize(("paid", "sent"), [(False, False), (True, False), (True, True)])
+def test_restart_fences_out_prior_worker_and_uncertain_submission(pg, paid, sent):
+    db.prepare(pg)
+    choice = dispatch.Connection("account", "codex-api", "gpt-5.4", cost=1, tokens=1, calls=1) if paid else dispatch.Connection(cost=0, tokens=0, calls=0)
+    reg = registry(choice)
+    resources.configure(pg, "base/person:ann", reg, {"cost": 2, "tokens": 1, "calls": 1})
+    job = jobs.create(pg, reg, "base/person:ann", {**BODY, "intent": "measure"})["id"]
+    old = jobs.claim(pg, reg, "base/person:ann", job, lambda: True)
+    assert jobs.claim(pg, reg, "base/person:ann", job, lambda: True) is None
+    pg.execute("UPDATE catalyst_step SET lease_until=now(),uncertain=%s,dispatched=%s WHERE attempt_id=%s",
+               (sent, sent, old["attempt"]))
+    recovery.expired(pg, reg, "base/person:ann", lambda: True)
+    assert jobs.inspect(pg, reg, "base/person:ann", job)["state"] == ("waiting_user" if sent else "queued")
+    with pg.transaction(), pytest.raises(jobs.Refused, match="attempt_expired"):
+        jobs.fenced(pg, reg, old, lambda: True)
+    assert bool(jobs.claim(pg, reg, "base/person:ann", job, lambda: True)) is (not sent)
+
+
+def test_broken_windows_registration_with_managed_cache_is_kept(tmp_path, monkeypatch):
+    from subprocess import CompletedProcess
+    from amemo.maintenance import schedule
+
+    env = {"LOCALAPPDATA": str(tmp_path)}
+    plan = schedule.plan(env, amemo=["amemo"], windows=True)
+    file = plan.changes[0].path
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(plan.changes[0].after, encoding="utf-16")
+    remove = schedule.plan(env, amemo=["amemo"], windows=True, remove=True)
+    monkeypatch.setattr(schedule, "registration_absent", lambda *args: False)
+    recorded = schedule.task_xml(["foreign.exe"]).encode("utf-16")
+    monkeypatch.setattr(schedule.subprocess, "run", lambda *a, **k: CompletedProcess([], 0, stdout=recorded))
+    with pytest.raises(schedule.ScheduleError):
+        schedule.verify_retirement(remove, env)
+    assert file.exists()
+
+
+def test_replays_verified_response_without_second_paid_request(pg, dsn):
+    from amemo.agents import accounts
+    from amemo.maintenance.attest import ModelEvidence
+
+    db.prepare(pg)
+    owner = "base/person:ann"
+    account = accounts.add(pg, "openai", "stub", "fixture-key")
+    choice = dispatch.Connection(account, "codex-api", "gpt-5.4", cost=2, tokens=800, calls=1)
+    reg = dispatch.default_registry()
+    sent = []
+    invocations = []
+
+    class ProcessStopped(BaseException):
+        pass
+
+    def transport(choice, keys, instruction, inputs, parents, attempt):
+        sent.append(attempt)
+        return "saved reply", ModelEvidence(choice.client, choice.model, choice.model, "observed", "digest",
+                                            str(attempt), (choice.model,)), 54
+
+    def handle(envelope):
+        value = envelope.generate()
+        invocations.append(value)
+        if len(invocations) == 1:
+            raise ProcessStopped()
+        return dispatch.Outcome({"text": value})
+
+    reg.complete = transport
+    reg.register_step("analyze", dispatch.StepType("analyst", "Read.", frozenset(), handle, (choice,)))
+    reg.register_intent("analyze", lambda s: [dispatch.Step("single", "analyze")])
+    resources.configure(pg, owner, reg, {"cost": 2, "calls": 1, "tokens": 800})
+    job = jobs.create(pg, reg, owner, {**BODY, "intent": "analyze"})["id"]
+    connect = lambda: db.connect(dsn)
+    with pytest.raises(ProcessStopped):
+        recovery.tick(connect, reg, owner, lambda: True)
+    pg.execute("UPDATE catalyst_step SET lease_until=now() WHERE job=%s", (job,))
+    assert recovery.tick(connect, reg, owner, lambda: True)
+    assert len(sent) == 1 and invocations == ["saved reply", "saved reply"]
+    history = jobs.inspect(pg, reg, owner, job)
+    assert history["state"] == "completed" and history["steps"][1]["result"] == {"text": "saved reply"}
+    assert pg.execute("SELECT sum(calls),sum(tokens) FROM catalyst_usage WHERE billing_event='settled'").fetchone() == (1, 54)
+
+
+def test_desktop_pipe_publishes_a_bounded_lease_for_child_processes(pg, dsn, monkeypatch):
+    from time import monotonic
+    from types import SimpleNamespace
+
+    db.prepare(pg)
+    owner = "base/person:ann"
+    app = SimpleNamespace(state=SimpleNamespace(
+        catalyst_owner=owner, pool=SimpleNamespace(connection=lambda: db.connect(dsn), closed=False)))
+    monkeypatch.setattr(recovery, "_external", (recovery.SESSION, 0))
+    monkeypatch.setattr(recovery, "_deadline", monotonic() + 6)
+    recovery.observe(app)
+    assert recovery.live()
+    flags = ["desktop_session", recovery.SESSION]
+    with monkeypatch.context() as child:
+        child.setattr(recovery, "SESSION", "independent-worker")
+        child.setattr(recovery, "_deadline", 0)
+        assert recovery.credential_live(pg, flags)
+    assert pg.execute("SELECT expires_at <= clock_timestamp()+interval '6 seconds' FROM catalyst_app_lease "
+                      "WHERE owner=%s", (owner,)).fetchone() == (True,)
+    recovery.close_session(app)
+    assert not recovery.live() and not recovery.credential_live(pg, flags)
+
+
+def test_existing_service_cannot_reuse_a_revoked_desktop_lease(pg, dsn, monkeypatch):
+    from time import monotonic
+    from amemo.ids import uuid7
+
+    db.prepare(pg)
+    owner = "base/person:ann"
+    first, second = str(uuid7()), str(uuid7())
+    assert recovery.renew(pg, owner, first)
+    assert not recovery.renew(pg, owner, second)
+    monkeypatch.setattr(recovery, "_external", (first, monotonic() + 8))
+    assert recovery.live() and recovery.credential_live(pg, ["desktop_session", first])
+    reg = dispatch.default_registry()
+    job = jobs.create(pg, reg, owner, BODY)["id"]
+    ticket = jobs.claim(pg, reg, owner, job, recovery.live)
+    assert ticket["session_id"] == first
+    recovery.release(pg, owner, first)
+    assert not recovery.credential_live(pg, ["desktop_session", first])
+    assert jobs.claim(pg, reg, owner, job, recovery.live) is None
+    with pg.transaction(), pytest.raises(jobs.Refused, match="attempt_expired"):
+        jobs.fenced(pg, reg, ticket, recovery.live)
+    assert recovery.renew(pg, owner, second)
+    recovery.release(pg, owner, first)
+    assert recovery.valid(pg, second) and not recovery.valid(pg, first)

@@ -27,11 +27,12 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from . import authorship, folders, lang as lang_, search
+from . import authorship, folders, lang as lang_, search, visibility
+from .catalyst import credits
 from .objects import object_uuid
 from .records import PREFIX, RecordError, RecordNotFound, Target, as_target, as_uuid, parse_ref, resolve
 
-_OBJECT_KINDS = "(SELECT code FROM concept WHERE scheme = 'kind' AND data->>'family' = 'object')"
+from .vocab import OBJECT_CODES_FOR_RECORD
 
 # порядок ревизий «на момент»: 0 — действующая (none или принятая к этому моменту), 1 — ещё ждёт решения
 _AS_OF_ORDER = """CASE WHEN r.review_state = 'none'
@@ -112,12 +113,12 @@ def get(conn: psycopg.Connection, target: Target, record_id: uuid.UUID | str, *,
            f"{review} AS review_state, r.recorded_at, r.changeset_id, {status} AS status, rec.folder, rec.created_at, "
            f"rec.kind, "
            f"cs.agent, cs.activity FROM {source} r JOIN {t} rec ON rec.id = r.{t}_id "
-           f"JOIN changeset cs ON cs.id = r.changeset_id WHERE r.{t}_id = %(id)s {where} {order} LIMIT 1")
+           f"JOIN changeset cs ON cs.id = r.changeset_id WHERE r.{t}_id = %(id)s {where} AND {visibility.sql('rec')} AND {visibility.revision_sql('r')} {order} LIMIT 1")
     with conn.cursor(row_factory=dict_row) as cur:
         row = cur.execute(sql, {"id": record_id, "at": at}).fetchone()
     if row is None or row["status"] is None:
         return None
-    return _record(row, target)
+    return visibility.clean(conn, _record(row, target))
 
 
 def history(conn: psycopg.Connection, target: Target, record_id: uuid.UUID | str) -> list[dict]:
@@ -130,10 +131,12 @@ def history(conn: psycopg.Connection, target: Target, record_id: uuid.UUID | str
     if record_id is None:
         return []
     with conn.cursor(row_factory=dict_row) as cur:
-        return cur.execute(f"SELECT r.id, r.n, r.schema_version, r.content_hash, r.payload, r.review_state, "
+        rows = cur.execute(f"SELECT r.id, r.n, r.schema_version, r.content_hash, r.payload, r.review_state, "
                            f"r.recorded_at, r.changeset_id, cs.agent FROM {target}_revision r "
-                           f"JOIN changeset cs ON cs.id = r.changeset_id WHERE r.{target}_id = %s ORDER BY r.n",
+                           f"JOIN changeset cs ON cs.id = r.changeset_id WHERE r.{target}_id = %s "
+                           f"AND {visibility.record_sql(f'r.{target}_id')} AND {visibility.revision_sql('r')} ORDER BY r.n",
                            (record_id,)).fetchall()
+    return visibility.clean(conn, rows)
 
 
 def by_key(conn: psycopg.Connection, target: Target, key: str, crystal=None) -> str | None:
@@ -141,7 +144,7 @@ def by_key(conn: psycopg.Connection, target: Target, key: str, crystal=None) -> 
     затем основной кристалл, затем наименьший id — как records.resolve."""
     target = as_target(target)
     from .records import _team_last
-    row = conn.execute(f"SELECT id FROM {target} WHERE key = %s ORDER BY crystal = %s IS TRUE DESC, "
+    row = conn.execute(f"SELECT id FROM {target} WHERE key = %s AND {visibility.sql(target)} ORDER BY crystal = %s IS TRUE DESC, "
                        f"crystal = amemo_main_crystal() IS TRUE DESC, {_team_last(conn)}, id LIMIT 1",
                        (key, crystal)).fetchone()
     return f"{PREFIX[target]}:{row[0]}" if row else None
@@ -158,7 +161,7 @@ def _shown(t: Target) -> str:
 
     Условие на одну ревизию, а не подзапрос на запись: страница идёт по индексу {t}_revision_recorded
     (миграция 0009) и проверяет только ревизии, дошедшие до неё; для подсчёта соединение выбирает PostgreSQL."""
-    return (f"NOT EXISTS (SELECT 1 FROM {t}_revision y WHERE y.{t}_id = r.{t}_id AND "
+    return (f"{visibility.revision_sql('r')} AND NOT EXISTS (SELECT 1 FROM {t}_revision y WHERE y.{t}_id = r.{t}_id AND "
             "(y.review_state <> 'declined', y.review_state <> 'pending', y.n) > "
             "(r.review_state <> 'declined', r.review_state <> 'pending', r.n))")
 
@@ -210,7 +213,7 @@ def _record_filters(t: Target, path: str | None, kinds, statuses, nested: bool =
                     objects_only: bool = False, crystal: bool = False) -> list[str]:
     """Условия фильтра на строку записи rec (папка, вид, статус, кристалл) — им не нужна ревизия; objects_only —
     только виды семьи object (устаревший target entity)."""
-    where = []
+    where = [visibility.sql("rec")] if visibility.current() is not None else []
     if crystal:
         where.append("rec.crystal = %(crystal)s")
     if path == folders.NO_FOLDER:
@@ -222,7 +225,7 @@ def _record_filters(t: Target, path: str | None, kinds, statuses, nested: bool =
     if kinds:
         where.append("rec.kind = ANY(%(kinds)s::text[])")
     if objects_only:
-        where.append(f"rec.kind IN {_OBJECT_KINDS}")
+        where.append(f"rec.kind IN {OBJECT_CODES_FOR_RECORD}")
     if statuses:
         where.append("rec.status = ANY(%(statuses)s::text[])")
     return where
@@ -299,10 +302,10 @@ def list_records(conn: psycopg.Connection, *, folder: str | None = None, kinds: 
                  statuses: Iterable[str] | None = None, tag: str | Iterable[str] | None = None,
                  about: str | None = None, nested: bool = True, target: Target | None = None,
                  limit: int = 50, cursor: str | None = None, lang: str | None = None, author: str | None = None,
-                 owner: str | None = None, crystal: uuid.UUID | None = None) -> dict:
+                 owner: str | None = None, crystal: uuid.UUID | None = None, with_credit: bool = False) -> dict:
     """Сводки записей для списка (панель папок, «Все записи»): новые сверху, страницами по курсору.
 
-    author — all / mine / agents / keeper / ai relative to owner (amemo.authorship): original author of the record, in the query
+    author — all / mine / agents / keeper / ai relative to owner (amemo.authorship): writer of the current text, in the query
     itself, so the page and total count only the records of that scope. crystal — id кристалла (amemo.crystals):
     только его записи, тоже в самом запросе; None — все кристаллы.
 
@@ -374,7 +377,7 @@ def list_records(conn: psycopg.Connection, *, folder: str | None = None, kinds: 
         params |= {"about": about_id, "object": source_id}
         revision_where = {"atom": _revision_filters("atom", tag, about_id, source_id)}
         for t, where in revision_where.items():
-            authorship.scope_condition(t, f"r.{t}_id", author, owner, where, params)
+            authorship.scope_condition(conn, t, f"r.{t}_id", author, owner, where, params)
         targets = ["atom"]
         pages = [_list_page(t, [*_record_filters(t, path, kinds, statuses, nested, objects_only, crystal is not None),
                                 *revision_where[t]], after, lang) for t in targets]
@@ -386,9 +389,14 @@ def list_records(conn: psycopg.Connection, *, folder: str | None = None, kinds: 
                                prepare=False).fetchall()
         total = conn.execute(_list_total(targets, path, kinds, statuses, revision_where, nested, objects_only,
                                          crystal is not None), params, prepare=False).fetchone()[0]
+        page = rows[:limit]
+        items = [_summary(r) for r in page]
+        if with_credit:
+            signatures = credits.current(conn, [item["ref"] for item in items])
+            for item in items:
+                item["credit"] = signatures[item["ref"]]
     more = len(rows) > limit
-    page = rows[:limit]
-    return {"items": [_summary(r) for r in page],
+    return {"items": visibility.clean(conn, items),
             "next_cursor": _cursor(page[-1]["recorded_at"], page[-1]["id"]) if more else None, "total": total}
 
 
@@ -409,7 +417,7 @@ def summary(conn: psycopg.Connection, ref: str, *, lang: str | None = None) -> d
                           {"id": record_id, "take": 1}).fetchone()
     if row is None:                      # запись без ревизий не бывает (records.commit) — разве что удалена сейчас
         raise RecordNotFound(f"{ref}: no such record")
-    return _summary(row)
+    return visibility.clean(conn, _summary(row))
 
 
 def labels(conn: psycopg.Connection, refs: Iterable[str], *, lang: str | None = None) -> dict[str, dict]:
@@ -436,7 +444,7 @@ def labels(conn: psycopg.Connection, refs: Iterable[str], *, lang: str | None = 
     params = {"atom_ids": [record_id for _, record_id in by_id], "atom_keys": [key for _, key in by_key]}
     sql = (f"SELECT 'atom', rec.id, rec.key, rec.kind, rec.status, {label} "
            f"FROM atom rec JOIN atom_revision r ON r.atom_id = rec.id AND {_shown('atom')} "
-           "WHERE rec.id = ANY(%(atom_ids)s::uuid[]) OR rec.key = ANY(%(atom_keys)s::text[])")
+           f"WHERE {visibility.sql('rec')} AND (rec.id = ANY(%(atom_ids)s::uuid[]) OR rec.key = ANY(%(atom_keys)s::text[]))")
     out: dict[str, dict] = {}
     rows = conn.execute(sql, params).fetchall()
     merged = _merged_targets(conn, [row[1] for row in rows if row[4] == "superseded"], label)
@@ -456,7 +464,7 @@ def _merged_targets(conn, ids: list, label_sql: str) -> dict:
     rows = conn.execute(
         f"SELECT m.src_atom, rec.id, {label_sql} FROM link m JOIN atom rec ON rec.id = m.dst_atom "
         f"JOIN atom_revision r ON r.atom_id = rec.id AND {_shown('atom')} "
-        "WHERE m.rel = 'merged_into' AND m.retired_at IS NULL AND m.src_atom = ANY(%s::uuid[])", (ids,)).fetchall()
+        f"WHERE {visibility.sql('rec')} AND m.rel = 'merged_into' AND m.retired_at IS NULL AND m.src_atom = ANY(%s::uuid[])", (ids,)).fetchall()
     return {src: {"ref": f"atm:{dst}", "label": text} for src, dst, text in rows}
 
 
@@ -464,13 +472,13 @@ def merged_family(conn: psycopg.Connection, record_id) -> list[uuid.UUID]:
     """Запись и записи, объединённые с ней (действующие merged_into на неё): «о чём A» — это и «о чём B»."""
     rid = as_uuid(record_id)
     return [rid] + [r[0] for r in conn.execute(
-        "SELECT src_atom FROM link WHERE rel = 'merged_into' AND dst_atom = %s AND retired_at IS NULL ORDER BY src_atom",
+        f"SELECT src_atom FROM link WHERE {visibility.edge_sql('link.src_atom', 'link.dst_atom')} AND rel = 'merged_into' AND dst_atom = %s AND retired_at IS NULL ORDER BY src_atom",
         (rid,))]
 
 
 def editions_in_force(conn: psycopg.Connection, edition_of: uuid.UUID | str, on: date) -> list[uuid.UUID]:
     """Редакции документа, действующие на дату. Редакции без даты начала не учитываются."""
-    rows = conn.execute("SELECT atom_id FROM edition WHERE edition_of = %s AND valid @> %s::date ORDER BY atom_id",
+    rows = conn.execute(f"SELECT atom_id FROM edition WHERE {visibility.edge_sql('edition.atom_id', 'edition.edition_of')} AND edition_of = %s AND valid @> %s::date ORDER BY atom_id",
                         (_uuid(edition_of), on)).fetchall()
     return [r[0] for r in rows]
 
@@ -484,7 +492,8 @@ def links(conn: psycopg.Connection, node: uuid.UUID | str, *, at: datetime | Non
             else "l.retired_at IS NULL")
     sql = ("SELECT l.id, l.rel, l.src_atom AS src, l.dst_atom AS dst, l.note, l.qualifiers, l.confidence, "
            "l.changeset_id, l.agent, l.created_at "
-           f"FROM link l WHERE (l.src_atom = %(id)s OR l.dst_atom = %(id)s) AND {when} ORDER BY l.id")
+           f"FROM link l WHERE (l.src_atom = %(id)s OR l.dst_atom = %(id)s) AND {when} "
+           f"AND {visibility.edge_sql('l.src_atom', 'l.dst_atom')} ORDER BY l.id")
     with conn.cursor(row_factory=dict_row) as cur:
         rows = cur.execute(sql, {"id": _uuid(node), "at": at}).fetchall()
     return [{"id": str(r["id"]), "rel": r["rel"], "src": f"atm:{r['src']}",
@@ -514,13 +523,20 @@ def revisions_sources(conn: psycopg.Connection, target: Target,
     with conn.cursor(row_factory=dict_row) as cur:
         rows = cur.execute(
             f"SELECT {target}_revision_id AS revision_id, id, position, object_id, object_version, selectors, quote, "
-            f"edition_id, role, verdict, page, anchor, checked_at FROM source "
-            f"WHERE {target}_revision_id = ANY(%s) ORDER BY {target}_revision_id, position",
+            f"edition_id, role, verdict, page, anchor, checked_at, "
+            f"(SELECT r.payload->'sources'->source.position FROM atom_revision r WHERE r.id=source.atom_revision_id) "
+            f"AS citation FROM source "
+            f"WHERE {target}_revision_id = ANY(%s) AND EXISTS (SELECT 1 FROM atom_revision ar "
+            f"WHERE ar.id=source.atom_revision_id AND {visibility.record_sql('ar.atom_id')} "
+            f"AND {visibility.revision_sql('ar')}) "
+            f"AND (edition_id IS NULL OR {visibility.record_sql('source.edition_id')}) ORDER BY {target}_revision_id, position",
             (list(out),)).fetchall()
     for r in rows:
         item = {"id": str(r["id"]), "position": r["position"], "object": f"obj:{r['object_id']}",
                 "object_version": r["object_version"]}
         item |= {k: r[k] for k in ("selectors", "quote", "role", "verdict", "page", "anchor") if r[k] is not None}
+        citation = r["citation"] or {}
+        item.update({k: citation[k] for k in ("prefix", "suffix", "identifier") if k in citation})
         if r["edition_id"] is not None:
             item["edition"] = f"atm:{r['edition_id']}"
         if r["checked_at"] is not None:
@@ -534,13 +550,16 @@ def get_object(conn: psycopg.Connection, object_id: uuid.UUID | str) -> dict | N
     oid = str(object_uuid(object_id))
     with conn.cursor(row_factory=dict_row) as cur:
         row = cur.execute("SELECT id, kind, original_name, media_type, format_puid, url, retrieved_at FROM object "
-                          "WHERE id = %s", (oid,)).fetchone()
+                          f"WHERE id = %s AND {visibility.object_sql('object.id')}", (oid,)).fetchone()
         if row is None:
             return None
-        paths = [r["path"] for r in cur.execute("SELECT path FROM object_path WHERE object_id = %s ORDER BY path",
-                                                 (oid,))]
-        versions = cur.execute("SELECT n, digest, size, recorded_at FROM object_version WHERE object_id = %s "
-                               "ORDER BY n", (oid,)).fetchall()
+        # Path aliases and free-form status notes are device metadata, with no revision or crystal provenance.
+        paths = []
+        if visibility.current() is None:
+            paths = [r["path"] for r in cur.execute("SELECT path FROM object_path WHERE object_id=%s ORDER BY path",
+                                                    (oid,))]
+        versions = cur.execute("SELECT n, digest, size, recorded_at FROM object_version v WHERE object_id = %s "
+                               f"AND {visibility.object_sql('v.object_id', 'v.n')} ORDER BY n", (oid,)).fetchall()
     out = {"id": str(row["id"]), "kind": row["kind"]}
     out |= {k: row[k] for k in ("original_name", "media_type", "format_puid", "url") if row[k] is not None}
     if row["retrieved_at"] is not None:
@@ -555,12 +574,21 @@ def get_object(conn: psycopg.Connection, object_id: uuid.UUID | str) -> dict | N
 def object_by_path(conn: psycopg.Connection, path: str) -> str | None:
     """Путь в папке документов → ссылка obj:<UUID> или None; путь — как у objects.ingest («\\» — это «/»)."""
     key = posixpath.normpath(path.strip().replace("\\", "/"))
-    row = conn.execute("SELECT object_id FROM object_path WHERE path = normalize(%s, NFC)", (key,)).fetchone()
+    # Ingest writes the original path and the document with the same timestamp.
+    # Later aliases on this device are not part of a delegated citation.
+    origin = ""
+    if visibility.current() is not None:
+        origin = (" AND EXISTS (SELECT 1 FROM object o WHERE o.id=p.object_id AND o.created_at=p.added_at "
+                  "AND o.original_name=regexp_replace(p.path, '^.*/', ''))")
+    row = conn.execute("SELECT p.object_id FROM object_path p WHERE p.path = normalize(%s, NFC) AND "
+                       + visibility.object_sql("p.object_id") + origin, (key,)).fetchone()
     return f"obj:{row[0]}" if row else None
 
 
 def object_status(conn: psycopg.Connection, object_id: uuid.UUID | str) -> dict | None:
     """Последняя отметка, что из объекта атомизировано: status, note, agent, changed_at; None — отметок нет."""
+    if visibility.current() is not None:
+        return None
     with conn.cursor(row_factory=dict_row) as cur:
         row = cur.execute("SELECT status, note, agent, changed_at FROM object_status WHERE object_id = %s "
                           "ORDER BY changed_at DESC, id DESC LIMIT 1", (str(object_uuid(object_id)),)).fetchone()
@@ -585,7 +613,7 @@ def _citations(conn: psycopg.Connection, object_id: str) -> list[dict]:
                 f"SELECT r.{target}_id AS record_id, s.object_version, s.selectors, s.quote, s.verdict "
                 f"FROM source s JOIN {target}_revision r ON r.id = s.{target}_revision_id "
                 f"WHERE s.object_id = %s AND r.review_state <> 'declined' AND {_shown(target)} "
-                f"ORDER BY r.{target}_id, s.object_version, s.position", (object_id,), prepare=False)
+                f"AND {visibility.record_sql('r.atom_id')} ORDER BY r.{target}_id, s.object_version, s.position", (object_id,), prepare=False)
             for r in rows:
                 item = {"record": f"{PREFIX[target]}:{r['record_id']}", "version": r["object_version"],
                         "selectors": r["selectors"] or []}
@@ -674,14 +702,15 @@ def object_search(conn: psycopg.Connection, q: str | None = None, *, limit: int 
         raise RecordError(f"q {q!r}: a string is required")
     text = unicodedata.normalize("NFC", (q or "").strip().replace("\\", "/")) or None
     after = _object_after(cursor)
-    where = []
+    where = [visibility.object_sql("o.id")]
     if text is not None:
         # strpos, а не LIKE: «%» и «_» в запросе — обычные знаки
         query = lang_.unicode_lower("%(q)s")
-        where.append(f"(strpos({lang_.unicode_lower('o.original_name')}, {query}) > 0 "
-                     f"OR strpos({lang_.unicode_lower('o.url')}, {query}) > 0 "
-                     "OR EXISTS (SELECT 1 FROM object_path p WHERE p.object_id = o.id "
-                     f"AND strpos({lang_.unicode_lower('p.path')}, {query}) > 0))")
+        matches = [f"strpos({lang_.unicode_lower(column)}, {query}) > 0" for column in ("o.original_name", "o.url")]
+        if visibility.current() is None:
+            matches.append("EXISTS (SELECT 1 FROM object_path p WHERE p.object_id=o.id "
+                           f"AND strpos({lang_.unicode_lower('p.path')}, {query}) > 0)")
+        where.append("(" + " OR ".join(matches) + ")")
     if after is not None:
         where.append("o.id < %(after)s")
     media, exts = [], ""

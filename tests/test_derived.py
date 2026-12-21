@@ -4,7 +4,7 @@ import threading
 
 import pytest
 
-from amemo import db, derived, link_review, records
+from amemo import crystals, db, derived, link_review, records
 from amemo.records import Item
 
 OWNER = "person:owner"
@@ -62,6 +62,20 @@ def parent(kb):
 
 
 # --- split ----------------------------------------------------------------------------------------------------
+
+def test_split_keeps_all_parts_in_the_locked_parent_crystal(kb):
+    home = crystals.create(kb, "Research", agent=OWNER)["id"]
+    source = records.commit(kb, [Item("atom", {
+        "kind": "note", "label": {"ru": "Исследование"}, "summary_plain": {"ru": TEXT}, "body": {"ru": TEXT},
+    })], agent=OWNER, crystal=crystals.as_id(home)).revisions[0]
+    parent = f"atm:{source.record_id}"
+    split = derived.split_apply(kb, parent, two_parts(kb, parent), agent=OWNER, revision=1)
+    ids = [uid(child["ref"]) for child in split["children"]]
+    assert len(ids) == 2
+    assert kb.execute("SELECT crystal::text FROM atom WHERE id=ANY(%s::uuid[])", (ids,)).fetchall() == [
+        (str(home),), (str(home),)
+    ]
+
 
 def test_split_keeps_the_original_and_pins_each_child_to_its_span(kb, parent):
     before = current(kb, parent)

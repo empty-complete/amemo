@@ -12,12 +12,14 @@ export function Composer({
   value,
   onChange,
   onSend,
+  onCaret,
   canSend,
   ref,
 }: {
   value: string;
   onChange: (text: string) => void;
   onSend: () => void;
+  onCaret?: (offset: number) => void;
   /** можно ли отправить сейчас: агент доступен и не отвечает */
   canSend: boolean;
   ref?: Ref<ComposerHandle>;
@@ -50,7 +52,11 @@ export function Composer({
         placeholder={t("chat.question")}
         value={value}
         maxLength={4000}
-        onChange={(e) => onChange(e.target.value)}
+        onChange={(e) => {
+          onChange(e.target.value);
+          onCaret?.(e.target.selectionStart);
+        }}
+        onSelect={(e) => onCaret?.(e.currentTarget.selectionStart)}
         onKeyDown={(e) => {
           if (
             e.key === "Enter" &&

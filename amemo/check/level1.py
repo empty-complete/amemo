@@ -92,6 +92,8 @@ class Prepared:
     status: str | None             # статус существующей записи при чтении (не под блокировкой)
     rules: Rules | None
     ok: bool                       # тело разобралось — дальше идти можно
+    crystal: uuid.UUID | None = None
+    restore_revision: int | None = None
     base_revision: int | None = None   # правка начата от этой ревизии (check.Proposal.base_revision)
     # «это другая вещь» (check.Proposal.distinct_from): [{ref, reason}] — уровень 4 не считает эти записи дубликатами,
     # запись пачки сохраняет пары в distinct_pair (спецификация дубликатов)
@@ -105,6 +107,8 @@ class Batch:
     links: list[dict]
     refs: dict[str, tuple[str, str | None]]      # @имя → (target, код)
     templates: tuple[str, ...]                   # все применённые code@version
+
+    generations: dict = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -136,42 +140,73 @@ class _Link:
 
 
 def check(conn, proposals: Sequence, links: Sequence[dict], report: Report, *, agent: str | None = None,
-          redirects: bool = False) -> Batch:
+          redirects: bool = False, crystal=None) -> Batch:
     """Уровень 1 над пачкой: замечания — в report, разобранная пачка — уровням 2–4. В базу ничего не пишет.
 
     proposals — check.Proposal (target, payload, record_id), links — тела связей LinkPayload. agent — кто пишет
     (model:…, person:…): от него зависят правила basis author и confidence; без agent они не применяются."""
-    run = _Level1(conn, report, agent)
+    run = _Level1(conn, report, agent, crystal)
     run.redirects = redirects             # подборка переносит объединения как есть (M5 рецензии)
     for i, proposal in enumerate(proposals):
         run.prepare(i, proposal)
     for item in run.items:
         if item.ok:
+            run.select(item.crystal)
             run.check_item(item)
     planned = [run.check_link(i, payload) for i, payload in enumerate(links)]
     run.link_rules([link for link in planned if link is not None])
     refs = {name: (run.items[i].target, run.items[i].code) for name, i in run.names.items()}
-    return Batch(items=run.items, links=list(links), refs=refs, templates=tuple(run.applied))
+    return Batch(items=run.items, links=list(links), refs=refs, templates=tuple(run.applied), generations=run.generations)
 
 
 class _Level1:
-    def __init__(self, conn, report: Report, agent: str | None = None):
+    def __init__(self, conn, report: Report, agent: str | None = None, crystal=None):
+        from ..ontology import registry
         self.conn, self.report, self.agent = conn, report, agent
-        self.vocab: dict[str, dict[str, dict]] = {"kind": {}, "rel": {}, "selector_type": {}}
-        for scheme, code, data in conn.execute("SELECT scheme, code, data FROM concept WHERE scheme = ANY(%s)",
-                                               (list(self.vocab),)).fetchall():
-            self.vocab[scheme][code] = data
-        self.active = templates.active(conn)
-        self.families = {code: data.get("family") for code, data in self.vocab["kind"].items()}
+        self.scoped = registry.available(conn)
+        self.home = crystal
+        if self.scoped and crystal is None:
+            self.home = conn.execute("SELECT amemo_main_crystal()").fetchone()[0]
+        self.contexts = {}
+        self.generations = {}
+        self.node_homes = {}
         self.items: list[Prepared] = []
         self.names: dict[str, int] = {}                     # @имя → номер записи пачки
         self.ids: dict[tuple[str, uuid.UUID], int] = {}     # (вид, id) правки → номер записи пачки
-        self.found: dict[str, _Node | None] = {}            # ссылка на запись базы → её конец, на время пачки
+        self.found: dict[tuple, _Node | None] = {}            # ссылка на запись базы → её конец, на время пачки
         self.unresolved: set[str] = set()                   # места, где ссылка уже дала ref_unknown
         self.merged: dict[tuple[str, str], Rules] = {}
         self.applied: dict[str, None] = {}                  # code@version шаблонов записей и связей пачки по порядку
         # поля тела, через которые выражается вид связи: вид → поле (about, derived_from)
-        self.via = {rel: data["via_field"] for rel, data in self.vocab["rel"].items() if data.get("via_field")}
+        self.select(self.home)
+
+    def select(self, crystal):
+        from ..ontology import registry
+        home = crystal or self.home
+        self.selected = home
+        if home not in self.contexts:
+            if self.scoped:
+                state, bodies, rows = registry.definitions(self.conn, home)
+                active = templates.normalize(bodies)
+                self.generations[home] = state["generation"]
+            else:
+                active = templates.active(self.conn)
+                rows = self.conn.execute("SELECT scheme,code,data,origin FROM concept").fetchall()
+            vocab = {s: {} for s in ("kind", "selector_type", "rel", "property")}
+            for s, c, data, _ in rows:
+                if s in vocab:
+                    vocab[s][c] = data
+            families = {c: d.get("family") for c, d in vocab["kind"].items()}
+            via = {r: d["via_field"] for r, d in vocab["rel"].items() if d.get("via_field")}
+            self.contexts[home] = active, vocab, families, via, {}
+        self.active, self.vocab, self.families, self.via, self.merged = self.contexts[home]
+
+    def home_of(self, node):
+        if node is None:
+            return self.home
+        if node.identity[0] == "item":
+            return self.items[node.identity[1]].crystal
+        return self.node_homes.get(node.identity, self.home)
 
     def add(self, severity: str, code: str, where: str, message: str, **details) -> None:
         self.report.add(LEVEL, severity, code, where, message, **details)
@@ -214,9 +249,12 @@ class _Level1:
                 self.names[ref] = i
         code = payload.get(CODE_FIELD[target]) if isinstance(payload, dict) else None
         item.code = code if isinstance(code, str) else None
+        item.crystal = self.home
         if proposal.record_id is not None:
             self.existing(i, item, proposal.record_id)
+            item.restore_revision = getattr(proposal, "restore_revision", None)
             item.base_revision = getattr(proposal, "base_revision", None)
+        self.select(item.crystal)
         self.distinct(item, getattr(proposal, "distinct_from", None))
         item.ok = self.parse(MODELS[target], payload, label)
         if item.ok:
@@ -259,12 +297,13 @@ class _Level1:
         from .. import visibility
         # облачный вызов: запись вне выдачи — «нет такой записи», как несуществующая (повтор ревью NEW-1)
         seen = visibility.sql(t) if t == "atom" else "TRUE"
-        row = self.conn.execute(f"SELECT status FROM {t} WHERE id = %s AND {seen}", (item.record_id,)).fetchone()
+        home_column = "crystal" if self.scoped else "NULL::uuid"
+        row = self.conn.execute(f"SELECT status,{home_column} FROM {t} WHERE id = %s AND {seen}", (item.record_id,)).fetchone()
         if row is None:
             ref = f"{PREFIX[t]}:{item.record_id}"
             self.add("violation", "ref_unknown", f"{item.label}: record_id", f"{ref}: no such record", ref=ref)
             return
-        item.status = row[0]
+        item.status, item.crystal = row
         first = self.ids.get((t, item.record_id))
         if first is not None:                  # две ревизии одной записи в пачке: какая из них текущая — неясно
             self.schema(f"{item.label}: record_id", ["record_id"],
@@ -304,16 +343,33 @@ class _Level1:
         if ref.startswith("@"):
             i = self.names.get(ref)
             return None if i is None else _Node(self.items[i].target, self.items[i].code, ("item", i))
-        if ref not in self.found:
-            self.found[ref] = self._lookup(ref)
-        return self.found[ref]
+        key = (self.selected, ref)
+        if key not in self.found:
+            self.found[key] = self._lookup(ref)
+        return self.found[key]
 
     def _lookup(self, ref: str) -> _Node | None:
         prefix, _, rest = ref.partition(":")
         if TARGET.get(prefix) is None:
             return None
-        by = "id" if UUID7.fullmatch(rest) else "key"
-        row = self.conn.execute(f"SELECT id, kind FROM atom WHERE {by} = %s", (rest,)).fetchone()
+        by_uuid = bool(UUID7.fullmatch(rest))
+        by = "id" if by_uuid else "key"
+        if by == "key" and self.scoped:
+            from .. import records
+            try:
+                _, resolved = records.resolve(self.conn, ref, self.selected)
+            except RecordError:
+                return None
+            by, rest = "id", resolved
+        from .. import visibility
+        home_column = "crystal" if self.scoped else "NULL::uuid"
+        # A cloud edit can carry over an existing hidden UUID. Never resolve a
+        # hidden label or use this exception to select the record being edited.
+        seen = visibility.sql("atom", preserving=by_uuid)
+        row = self.conn.execute(f"SELECT id,kind,{home_column} FROM atom WHERE {by}=%s AND {seen} "
+                                "ORDER BY id LIMIT 1", (rest,)).fetchone()
+        if row:
+            self.node_homes[("db", "atom", row[0])] = row[2]
         return None if row is None else self._db_node("atom", row[0], row[1])
 
     def _db_node(self, target: str, record_id: uuid.UUID, code: str | None) -> _Node:
@@ -489,11 +545,19 @@ class _Level1:
 
     def check_link(self, i: int, payload) -> _Link | None:
         """Тело связи, вид, концы и пара их видов; связь, годная для правил шаблонов, — _Link."""
+        self.select(self.home)
         label = f"links[{i}]"
         if not self.parse(model_v1.LinkPayload, payload, label):
             return None
         rel = payload["rel"]
+        src = self.resolve(payload["src"], f"{label}: src")
+        dst = self.resolve(payload["dst"], f"{label}: dst")
+        self.select(self.home_of(dst))
+        target_concept = self.vocab['rel'].get(rel)
+        self.select(self.home_of(src))
         concept = self.vocab["rel"].get(rel)
+        if src and dst and target_concept != concept:
+            self.add('violation', 'link_pair', label, 'The endpoint ontologies disagree on the relation.', rel=rel)
         if concept is None:
             self.add("violation", "unknown_code", f"{label}: rel",
                      f"link type {rel!r}: the loaded packs have no such code", scheme="rel", value=rel)
@@ -506,8 +570,6 @@ class _Level1:
             self.add("violation", "link_not_allowed", f"{label}: rel",
                      f"The link {rel} is written only by merging two records, not by a batch.", rel=rel)
             concept = None
-        src = self.resolve(payload["src"], f"{label}: src")
-        dst = self.resolve(payload["dst"], f"{label}: dst")
         self.field_rules(label, "link", payload, self.rules("link", rel))
         self.hard_rules(label, "link", payload)
         if concept is None or src is None or dst is None:
@@ -535,6 +597,7 @@ class _Level1:
     def node_rules(self, node: _Node) -> Rules | None:
         if node.identity[0] == "item":
             return self.items[node.identity[1]].rules
+        self.select(self.home_of(node))
         return self.rules(node.target, node.code, applied=False)      # шаблон записи базы, не записи пачки
 
     def link_rules(self, links: list[_Link]) -> None:
@@ -545,6 +608,7 @@ class _Level1:
 
     def _via_fields(self, item: Prepared) -> list[tuple[str, str, list]]:
         """Поля тела, через которые выражается вид связи: (вид связи, поле, ссылки)."""
+        self.select(item.crystal)
         return [(rel, name, item.payload[name]) for rel, name in self.via.items() if item.payload.get(name)]
 
     def _outgoing(self, links: list[_Link]) -> dict[int, list[tuple[str, _Node]]]:
@@ -579,6 +643,7 @@ class _Level1:
         for i, item in enumerate(self.items):
             if not item.ok or not item.rules.required_links:
                 continue
+            self.select(item.crystal)
             mine = outgoing.get(i, [])
             if item.status is not None:
                 mine = mine + self.stored_links(item.target, item.record_id)
@@ -603,10 +668,36 @@ class _Level1:
             "SELECT l.rel, l.dst_atom, a.kind FROM link l JOIN atom a ON a.id = l.dst_atom "
             "WHERE l.retired_at IS NULL AND l.src_atom = %(id)s "
             "UNION ALL SELECT l.rel, l.src_atom, a.kind FROM link l JOIN atom a ON a.id = l.src_atom "
-            "JOIN concept c ON c.scheme = 'rel' AND c.code = l.rel "
-            "WHERE l.retired_at IS NULL AND l.dst_atom = %(id)s AND (c.data->>'symmetric')::boolean",
-            {"id": record_id}).fetchall()
+            "WHERE l.retired_at IS NULL AND l.dst_atom = %(id)s AND l.rel=ANY(%(symmetric)s)",
+            {"id": record_id, "symmetric": [code for code, rel in self.vocab["rel"].items() if rel.get("symmetric")]}).fetchall()
         return [(rel, self._db_node("atom", atom_id, kind)) for rel, atom_id, kind in rows]
+
+
+def require_completion_links(conn, record_id):
+    """Check a persisted draft after all links of its confirmation batch are visible."""
+    from ..ontology import registry
+    if not registry.available(conn):
+        return
+    row = conn.execute("SELECT a.crystal,a.kind,r.payload FROM atom a JOIN atom_current r ON r.atom_id=a.id "
+                       "WHERE a.id=%s", (record_id,)).fetchone()
+    if not row:
+        return
+    home, kind, body = row
+    run = _Level1(conn, Report(), None, home)
+    required = [req for req in run.rules("atom", kind).required_links
+                if req.get("severity", "violation") == "violation"]
+    if not required:
+        return
+    ends = run.stored_links("atom", record_id)
+    for rel, path in run.via.items():
+        for ref in body.get(path) or []:
+            node = run.node(ref)
+            if node:
+                ends.append((rel, node))
+    for req in required:
+        if not any(_satisfies(rel, node, req) for rel, node in ends):
+            raise RecordError(f"atm:{record_id}: required link {req['rel']} is missing")
+
 
 
 def _path(loc) -> str:

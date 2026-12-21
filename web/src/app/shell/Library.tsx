@@ -492,7 +492,15 @@ function FolderItem({
   );
 }
 
-function NewFolder({ parent, onClose }: { parent: string | null; onClose: () => void }) {
+function NewFolder({
+  parent,
+  onClose,
+  reveal,
+}: {
+  parent: string | null;
+  onClose: () => void;
+  reveal?: string;
+}) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   return (
@@ -503,6 +511,7 @@ function NewFolder({ parent, onClose }: { parent: string | null; onClose: () => 
       onDone={async (name) => {
         try {
           await folderApi.create(parent ? `${parent}/${name}` : name);
+          if (reveal) setFolderOpen(`crystal:${reveal}`, true);
           qc.invalidateQueries({ queryKey: ["folders"] });
           onClose();
           return null;
@@ -601,7 +610,7 @@ export function Library() {
   const tree = useQuery(q.folders());
   const [authorChoice, setAuthorChoice] = useLibraryAuthor();
   const author = apiAuthor(authorChoice);
-  const { crystals, id: chosen } = useCrystal();
+  const { crystals, id: chosen, main } = useCrystal();
   const several = crystals.length > 1;
   const shown = useQuery(q.folders({ author }));
   // Catalyst's own notes: a node of their own under the tree, in the chosen crystal
@@ -741,7 +750,7 @@ export function Library() {
             ))}
             {edit?.mode === "child" && edit.path === null && (
               <li>
-                <NewFolder parent={null} onClose={() => setEdit(null)} />
+                <NewFolder parent={null} reveal={main?.id} onClose={() => setEdit(null)} />
               </li>
             )}
           </ul>
@@ -773,7 +782,7 @@ export function Library() {
           <Link
             className="library__keeper"
             to="/records"
-            search={{ author: "keeper", ...(several && chosen ? { crystal: chosen } : {}) } as never}
+            search={{ author: "memory", ...(several && chosen ? { crystal: chosen } : {}) } as never}
             title={t("records.count", { count: keeper })}
           >
             <Icon name="chat" />

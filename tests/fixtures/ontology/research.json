@@ -1,0 +1,64 @@
+{
+  "format": "amemo.ontology/1",
+  "id": "research",
+  "version": "1.0.0",
+  "core": "2.1.0",
+  "concepts": [
+    {
+      "scheme": "kind",
+      "code": "trial",
+      "family": "work",
+      "label": {
+        "en": "Trial",
+        "ru": "Опыт"
+      }
+    },
+    {
+      "scheme": "kind",
+      "code": "hypothesis",
+      "family": "work",
+      "label": {
+        "en": "Hypothesis",
+        "ru": "Гипотеза"
+      }
+    },
+    {
+      "scheme": "rel",
+      "code": "examines",
+      "label": {
+        "en": "examines"
+      },
+      "pairs": [
+        "atom>atom"
+      ]
+    }
+  ],
+  "templates": [
+    {
+      "code": "trial",
+      "version": "1.0.0",
+      "target": "atom",
+      "applies_to": "trial",
+      "fields": [
+        {
+          "path": "tags",
+          "required": true
+        }
+      ],
+      "links": {
+        "allowed": [
+          "examines"
+        ],
+        "required": [
+          {
+            "rel": "examines",
+            "to_kinds": [
+              "hypothesis"
+            ],
+            "severity": "warning"
+          }
+        ]
+      }
+    }
+  ]
+}

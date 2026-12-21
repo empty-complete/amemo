@@ -11,11 +11,16 @@ import { enqueue, type Pending } from "./submitQueue";
 /** Записать пакет с окном отмены; по успеху — перечитать всё, что могло измениться, и заменить временный атом. */
 export function useSubmit() {
   const qc = useQueryClient();
-  // new records go to the chosen crystal; with «Все кристаллы» — to the main one (no crystal in the batch)
-  const { id: crystal } = useCrystal();
+  const { writeId: crystal } = useCrystal();
   return useCallback(
     (
-      body: { proposals: Proposal[]; links?: LinkProposal[]; reason?: string },
+      body: {
+        proposals: Proposal[];
+        links?: LinkProposal[];
+        reason?: string;
+        /** Кристалл пачки, когда он задан записью (отклонение — в кристалле «было»), а не переключателем. */
+        crystal?: string;
+      },
       meta: {
         label: string;
         what: string;
@@ -29,13 +34,18 @@ export function useSubmit() {
       },
     ) => {
       let id = "";
+      const target = body.crystal ?? crystal ?? undefined;
       id = enqueue(
         {
           label: meta.label,
           what: meta.what,
           kind: meta.kind,
           about: meta.about,
-          body: { ...body, links: body.links ?? [], ...(crystal ? { crystal } : {}) },
+          body: {
+            ...body,
+            links: body.links ?? [],
+            ...(target ? { crystal: target } : {}),
+          },
           onDone: async (r) => {
             mapBus.retract(id);
             // новые записи — в папку из настроек («куда класть новые записи»), как в Obsidian; правки не трогаем
@@ -59,6 +69,8 @@ export function useSubmit() {
               "search",
               "crystals",
               "thought-suggestions",
+              "replacement-chain",
+              "crystal-kinds",
             ])
               qc.invalidateQueries({ queryKey: [k] });
             meta.onDone?.(r);

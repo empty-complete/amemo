@@ -13,11 +13,11 @@ the authenticated agent of revision 1 (the owner's session — owner; a model cl
 X-Amemo-Agent, a client name, the reason text or provenance.origin_agent never make a model's write the person's.
 Until such a channel exists, a model's verbatim copy of a dictation is classed agent, not owner.
 
-Classes are relative to the owner (settings.agent): owner, keeper (KEEPER_AGENT — the vault keeper's own notes),
+Author filters classify the current revision writer. Classes are relative to the owner (settings.agent): owner, keeper (KEEPER_AGENT — the vault keeper's own notes),
 agent (any other model:…), person (another human) and unknown.
 Scopes: all — every visible record; mine — class owner; agents — class agent (models and agents except the keeper);
 keeper — class keeper; ai — agents and keeper together (the older All / Mine / AI switch, kept for compatibility);
-library — every visible record except the keeper's own notes (the library tree gives those a node of their own).
+library excludes registered memory, and memory selects the owner's active memory entries.
 A scope is a condition inside each search channel and list query, so it applies before ranking, the limit and
 counting."""
 from __future__ import annotations
@@ -25,7 +25,7 @@ from __future__ import annotations
 import psycopg
 
 CLASSES = ("owner", "agent", "keeper", "person", "unknown")
-SCOPES = ("all", "library", "mine", "agents", "keeper", "ai")
+SCOPES = ("all", "library", "memory", "mine", "agents", "keeper", "ai")
 # The vault keeper's identity: the author of the notes it writes itself (its memory, agents.memory). One place.
 KEEPER_AGENT = "model:keeper"
 ORIGIN_FIELDS = ("origin_base", "origin_revision_hash", "origin_agent")
@@ -97,14 +97,14 @@ def _table(table: str) -> str:
     return table
 
 
-def _legacy_import(table: str) -> str:
+def _legacy_import(table: str, *, cs="o_cs", revision="o_r1") -> str:
     """Condition «the revision-1 changeset is an import before the amem.import/1 mark» (origin_sql, point 2)."""
-    return ("o_cs.id IN (SELECT l_a.changeset_id FROM atom_revision l_a "
+    return (f"{cs}.id IN (SELECT l_a.changeset_id FROM atom_revision l_a "
             "WHERE l_a.n = 1 AND l_a.payload->'provenance' ? 'origin_base') "
-            "OR o_cs.id IN (SELECT l_q.changeset_id FROM review_item l_q WHERE l_q.reason = 'imported' "
+            f"OR {cs}.id IN (SELECT l_q.changeset_id FROM review_item l_q WHERE l_q.reason = 'imported' "
             "AND l_q.changeset_id IS NOT NULL AND l_q.details ? 'origin_base') "
-            f"OR EXISTS (SELECT 1 FROM import_history l_h WHERE l_h.record_id = o_r1.{table}_id "
-            "AND l_h.changeset_id = o_cs.id)")
+            f"OR EXISTS (SELECT 1 FROM import_history l_h WHERE l_h.record_id = {revision}.{table}_id "
+            f"AND l_h.changeset_id = {cs}.id)")
 
 
 def _revision_one(table: str, record: str) -> str:
@@ -114,16 +114,15 @@ def _revision_one(table: str, record: str) -> str:
             f"WHERE o_r1.{table}_id = {record} AND o_r1.n = 1")
 
 
-def classify(origin: str | None, owner: str | None) -> str:
-    """Class of an original author relative to the owner. A missing author is unknown, never guessed."""
+def classify(origin: str | None, owner: str | None, *, role: str | None = None) -> str:
+    """Class of a writer relative to the owner. A missing author is unknown, never guessed."""
     if not isinstance(origin, str) or not origin:
         return "unknown"
     if owner is not None and origin == owner:
         return "owner"
-    if origin == KEEPER_AGENT:
-        return "keeper"
     if origin.startswith("model:"):
-        return "agent"
+        is_keeper = role == "catalyst" if role is not None else origin == KEEPER_AGENT
+        return "keeper" if is_keeper else "agent"
     if origin.startswith("person:"):
         return "person"
     return "unknown"
@@ -138,31 +137,48 @@ def check_scope(value) -> str:
     return value
 
 
-def scope_condition(table: str, record: str, scope: str | None, owner: str | None,
+def memory_sql(record: str, *, owner, active: bool, params: dict) -> str:
+    """Only registered entries belong to memory, regardless of who wrote their current text."""
+    if active:
+        params["memory_owner"] = owner
+        return (f"EXISTS (SELECT 1 FROM catalyst_memory_item cm WHERE cm.atom = {record} "
+                "AND cm.owner = %(memory_owner)s AND NOT cm.forgotten)")
+    return f"EXISTS (SELECT 1 FROM catalyst_memory_item cm WHERE cm.atom = {record})"
+
+
+def scope_condition(conn, table: str, record: str, scope: str | None, owner: str | None,
                     conditions: list[str], params: dict) -> None:
     """Add the scope condition for the record expression record of table; all and None add nothing."""
     scope = check_scope(scope)
     if scope == "all":
         return
-    origin = origin_sql(table, record)
+    from .catalyst import credits
+    if scope in ("library", "memory"):
+        membership = memory_sql(record, owner=owner, active=scope == "memory", params=params)
+        conditions.append(membership if scope == "memory" else f"NOT ({membership})")
+        return
+    writer = credits.writer_sql(record)
     if scope == "mine":
         if not owner:
             conditions.append("false")
             return
         params["author_owner"] = owner
-        conditions.append(f"{origin} = %(author_owner)s")
-    elif scope == "keeper":
+        conditions.append(f"{writer} = %(author_owner)s")
+    elif scope in ("agents", "keeper"):
         params["author_keeper"] = KEEPER_AGENT
-        conditions.append(f"{origin} = %(author_keeper)s")
-    elif scope == "library":
-        params["author_keeper"] = KEEPER_AGENT
-        conditions.append(f"{origin} IS DISTINCT FROM %(author_keeper)s")
-    elif scope == "agents":
-        params["author_model"], params["author_keeper"] = "model:%", KEEPER_AGENT
-        conditions.append(f"coalesce({origin} LIKE %(author_model)s AND {origin} <> %(author_keeper)s, false)")
+        # A specialist can write through the keeper account. Only unsigned legacy roles use the account name.
+        keeper = (f"coalesce((SELECT cw.role = 'catalyst' FROM atom_current cr "
+                  f"JOIN catalyst_credit cw ON cw.revision = cr.id WHERE cr.atom_id = {record} "
+                  "AND left(cw.writer, 6) = 'model:'), "
+                  f"{writer} = %(author_keeper)s)")
+        if scope == "keeper":
+            conditions.append(keeper)
+        else:
+            params["author_model"] = "model:%"
+            conditions.append(f"({writer} LIKE %(author_model)s AND NOT {keeper})")
     else:
         params["author_model"] = "model:%"
-        conditions.append(f"{origin} LIKE %(author_model)s")
+        conditions.append(f"{writer} LIKE %(author_model)s")
 
 
 def origins(conn: psycopg.Connection, refs) -> dict[str, str | None]:
@@ -202,5 +218,10 @@ def _wanted(refs) -> dict[str, list[str]]:
 def classes(conn: psycopg.Connection, refs, owner: str | None) -> dict[str, str]:
     """Author classes of records by reference; a missing record — unknown."""
     refs = list(refs)
-    found = origins(conn, refs)
-    return {ref: classify(found.get(ref), owner) for ref in refs}
+    from .catalyst import credits
+    found = credits.current(conn, refs)
+    return {ref: classify_credit(found.get(ref, {}), owner) for ref in refs}
+
+
+def classify_credit(credit: dict, owner: str | None) -> str:
+    return classify(credit.get("writer"), owner, role=credit.get("role"))

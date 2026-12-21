@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
+import { crystalParam } from "../features/crystals/choice";
 import { NewRecord } from "../features/write/NewRecord";
 
 declare module "@tanstack/history" {
@@ -10,15 +11,27 @@ declare module "@tanstack/history" {
 
 export const Route = createFileRoute("/new")({
   validateSearch: z.object({
+    crystal: crystalParam,
     about: z.string().optional().catch(undefined),
     kind: z.string().optional().catch(undefined),
     related: z.string().optional().catch(undefined),
     issue: z.string().optional().catch(undefined),
     // папка новой записи из меню дерева: путь или «-» — корень; без него — из настроек
     folder: z.string().optional().catch(undefined),
+    // отклонение: что было (запись, с которой начали)
+    was: z.string().optional().catch(undefined),
   }),
   component: function NewRoute() {
     const s = Route.useSearch();
-    return <NewRecord about={s.about} kind={s.kind} related={s.related} issue={s.issue} folder={s.folder} />;
+    return (
+      <NewRecord
+        about={s.about}
+        kind={s.kind}
+        related={s.related}
+        issue={s.issue}
+        folder={s.folder}
+        was={s.was}
+      />
+    );
   },
 });

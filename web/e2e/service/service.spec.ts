@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
+import { activateSampleLibrary, openCrystalBranch, openSampleCrystal } from "./sample-crystal";
 
 // e2e против настоящей службы на образце tools/seed_sample.py (метеостанция МС-1). Ссылки на записи — через
 // поиск службы: идентификаторы у каждого запуска свои. Тесты идут по порядку и меняют базу.
@@ -200,6 +201,9 @@ test("папки: создать, перенести запись из меню,
   await page.goto(`./records?folder=${encodeURIComponent("Обходы")}`);
   await expect(page.getByRole("link", { name: /Проверить растяжки мачты/ })).toBeVisible();
 
+  // A folder containing the capture appears under the capture's own crystal.
+  const stored = await page.request.get(`/api/v1/records/${ref}`);
+  await openCrystalBranch(page, (await stored.json()).crystal.id);
   await nav.getByRole("link", { name: "Обходы 1", exact: true }).click({ button: "right" });
   await page.getByRole("menuitem", { name: "Переименовать" }).click();
   await page.getByRole("textbox").filter({ hasText: "" }).last().fill("Обходы площадки");
@@ -213,6 +217,7 @@ test("папки: создать, перенести запись из меню,
     headers: { origin: new URL(page.url()).origin },
   });
   await page.reload();
+  await openSampleCrystal(page);
   await nav.getByRole("link", { name: "Обходы площадки 0", exact: true }).click({ button: "right" });
   await page.getByRole("menuitem", { name: "Удалить" }).click();
   await expect(nav.getByRole("link", { name: /^Обходы площадки \d+$/ })).toHaveCount(0);
@@ -255,6 +260,7 @@ test("«Мои виды» на службе: свой вид, запись по 
   await dlg.getByRole("button", { name: "Сохранить вид" }).click();
   await expect(dlg.getByText("Вид «Обход площадки» сохранён")).toBeVisible();
   await page.keyboard.press("Escape");
+  const home = await activateSampleLibrary(page);
 
   await page.goto("./kinds");
   await page
@@ -264,7 +270,7 @@ test("«Мои виды» на службе: свой вид, запись по 
   await expect(page.locator("main .page-head .count")).toHaveText("0 записей");
 
   // форма вида — от службы: запись уходит с полем свойства и проходит проверку
-  await page.goto("./new?kind=obkhod_ploshchadki");
+  await page.goto(`./new?kind=obkhod_ploshchadki&crystal=${home}`);
   await page.getByRole("textbox", { name: "Заголовок" }).fill("Обход 10 ноября");
   await page.getByRole("textbox", { name: "Что нашли" }).fill("растяжка ослабла");
   await page.getByRole("main").getByRole("button", { name: "Записать" }).click();

@@ -3,7 +3,7 @@
 // The main crystal can be renamed and cannot be merged away. A taken name is said under the row being edited.
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type KeyboardEvent, Suspense, useRef, useState } from "react";
+import { type KeyboardEvent, lazy, Suspense, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError, errorText } from "../../api/errors";
 import { q } from "../../api/queries";
@@ -12,13 +12,21 @@ import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
 import { type Crystal, sortCrystals } from "../crystals/choice";
-import { MigrationFlow, migrationView, useMigrationOpen } from "../crystals/MigrationFlow";
+import { migrationView, useMigrationOpen } from "../crystals/migrationView";
 import { ConnectDialog } from "../team/lazy";
 import { RemoteRow } from "../team/RemoteRow";
 import { UnfinishedRow } from "../team/Unfinished";
+import { KindsButton } from "../team-work/KindsButton";
 import { MergeDialog } from "./MergeDialog";
 import { ProjectsBlock } from "./ProjectsBlock";
 import "../crystals/crystals.css";
+
+const MigrationFlow = lazy(() =>
+  import("../crystals/MigrationFlow").then((m) => ({ default: m.MigrationFlow })),
+);
+const OntologyWizard = lazy(() =>
+  import("../crystals/OntologyWizard").then((m) => ({ default: m.OntologyWizard })),
+);
 
 const MAX_NAME = 80;
 type Edit = { id: string; name: string };
@@ -26,7 +34,12 @@ const NEW = "new";
 
 export function CrystalsSection() {
   const migrating = useMigrationOpen();
-  if (migrating) return <MigrationFlow onExit={() => migrationView.set(false)} />;
+  if (migrating)
+    return (
+      <Suspense fallback={<RegionState state="loading" />}>
+        <MigrationFlow onExit={() => migrationView.set(false)} />
+      </Suspense>
+    );
   return <CrystalList />;
 }
 
@@ -40,6 +53,7 @@ function CrystalList() {
   const off = new Set(session.data?.off ?? []);
   const person = !!session.data?.agent.startsWith("person:") && session.data?.can_write !== false;
   const editable = person && !off.has("crystals_edit");
+  const [ontologyId, setOntologyId] = useState<string | null>(null);
   const [connecting, setConnecting] = useState(false);
   const crystals = sortCrystals(list.data?.crystals ?? [], i18n.language);
   const [edit, setEdit] = useState<Edit | null>(null);
@@ -161,8 +175,12 @@ function CrystalList() {
                 </span>
                 <span className="cryrow__acts">
                   <span className="cryrow__count">{t("crystals.atoms", { count: c.atoms })}</span>
+                  <KindsButton crystal={c} person={editable} />
                   {editable && (
                     <>
+                      <Button size="sm" variant="ghost" onPress={() => setOntologyId(c.id)}>
+                        {t("ontology.title")}
+                      </Button>
                       <IconButton
                         icon="pencil"
                         label={t("crystals.rename")}
@@ -186,6 +204,11 @@ function CrystalList() {
                   )}
                 </span>
               </div>
+              {ontologyId === c.id && (
+                <Suspense fallback={null}>
+                  <OntologyWizard id={c.id} close={() => setOntologyId(null)} />
+                </Suspense>
+              )}
             </li>
           ),
         )}

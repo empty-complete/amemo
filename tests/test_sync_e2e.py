@@ -390,3 +390,41 @@ def test_a_file_with_a_wrong_hash_is_not_stored(two):
     assert attempts == (1,)
     assert sync.fetch_files(b.conn, sync.get(b.conn, "team"), b.transport, b.store) == 0     # пауза: не качает
     assert b.conn.execute("SELECT attempts FROM sync_fetch WHERE digest = %s", (digest,)).fetchone() == (1,)
+
+
+def test_incomplete_ontology_blocks_page_before_cursor(two):
+    a, b = two["a"], two["b"]
+    a.write(doc("Проверяемая схема"))
+    a.exchange()
+    remote = sync.get(b.conn, "team")
+    batch = b.transport.request("GET", f"{V1}/sync/changes",
+                                params={"after": remote.cursor, "mark": str(remote.cursor_mark)}).json()
+    revision = next(d for d in batch["documents"] if d["type"] == "revision")
+    revision["ontology"] = "0" * 64
+    before = snapshot(b.conn)
+    with pytest.raises(sync.SyncError) as exc:
+        sync.apply_batch(b.conn, remote, batch)
+    assert exc.value.code == "ontology_changed"
+    assert sync.get(b.conn, "team").cursor == remote.cursor
+    assert snapshot(b.conn) == before
+
+
+def test_server_ontology_change_preserves_offline_record(two):
+    from amemo.ontology import changes, registry
+
+    a, server = two["a"], two["server"]
+    a.transport.cut = True
+    offline = rid(a.write(doc("Оставить до согласования")))
+    previous = registry.state(a.conn, a.crystal)
+    p = changes.preview(server, a.crystal, {"builtin": "research"}, owner="person:admin")
+    assert p["preview"], p
+    changes.apply(server, a.crystal, p["preview"], owner="person:admin")
+    a.transport.cut = False
+    before = sync.get(a.conn, "team").cursor
+    with pytest.raises(sync.SyncError) as exc:
+        a.exchange()
+    assert exc.value.code == "ontology_changed"
+    assert sync.get(a.conn, "team").cursor == before
+    assert registry.state(a.conn, a.crystal) == previous
+    assert revisions(a.conn, offline)
+    assert not revisions(server, offline)

@@ -267,6 +267,8 @@ def merge(conn: psycopg.Connection, crystal_id, into, *, agent: str) -> dict:
             raise CrystalError("the main crystal cannot be merged into another", code="main")
         for one in sorted((source, target)):
             require_active(conn, one, lock="FOR UPDATE")
+        if conn.execute("SELECT 1 FROM catalyst_destination WHERE crystal=%s", (source,)).fetchone():
+            raise CrystalError("reassign the system destination before merging this crystal", code="destination")
         atoms = [row[0] for row in conn.execute("SELECT id FROM atom WHERE crystal = %s ORDER BY id", (source,))]
         last = records._lock_many(conn, [("atom", record_id) for record_id in atoms])
         at = max(_now(), last) if last else _now()

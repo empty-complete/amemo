@@ -41,9 +41,9 @@ class _Context:
     families: dict[str, str]
 
 
-def rules_for_kind(conn: psycopg.Connection, kind: str) -> templates.Rules:
+def rules_for_kind(conn: psycopg.Connection, kind: str, *, crystal=None) -> templates.Rules:
     """Сведённые правила (и профиль parameters) вида атома по активным шаблонам."""
-    return templates.rules_for(templates.active(conn), "atom", kind, families=vocab.families(conn))
+    return templates.rules_for(templates.active(conn, crystal), "atom", kind, families=vocab.families(conn, crystal=crystal))
 
 
 def _atoms_about(conn, entity_id: uuid.UUID) -> dict[str, list[dict]]:
@@ -219,10 +219,17 @@ def card(conn: psycopg.Connection, ref: str, *, ancestors: bool = True) -> dict:
     черновик модели с другим значением даёт conflict и с проверенным значением человека — выбор делает только
     rank preferred (или отклонение лишнего атома)."""
     root = records.resolve(conn, ref)[1]
-    ctx = _Context(active=templates.active(conn), prop_units=dict(conn.execute(
-        "SELECT code, data->>'unit' FROM concept WHERE scheme = 'property'").fetchall()),
-        families=vocab.families(conn))
-    out = _one(conn, ctx, root)
+    contexts = {}
+
+    def card_for(atom):
+        home, = conn.execute("SELECT crystal FROM atom WHERE id=%s", (atom,)).fetchone()
+        if home not in contexts:
+            contexts[home] = _Context(templates.active(conn, home),
+                                      {c: d.get("unit") for c, d, _ in vocab.rows(conn, "property", home)},
+                                      {c: d.get("family") for c, d, _ in vocab.rows(conn, "kind", home)})
+        return _one(conn, contexts[home], atom)
+
+    out = card_for(root)
     if ancestors:
         seen, queue = {root}, _parents(conn, root)
         while queue:
@@ -230,7 +237,7 @@ def card(conn: psycopg.Connection, ref: str, *, ancestors: bool = True) -> dict:
             if parent in seen:
                 continue
             seen.add(parent)
-            out["ancestors"].append(_one(conn, ctx, parent))
+            out["ancestors"].append(card_for(parent))
             queue.extend(_parents(conn, parent))
     return out
 

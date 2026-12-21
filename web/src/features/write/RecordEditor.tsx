@@ -23,6 +23,7 @@ import { MOD } from "../../ui/platform";
 import { RegionState } from "../../ui/RegionState";
 import { documentToRecord, recordToDocument } from "../record/doc";
 import { crossRef, PublishOffer } from "../team/PublishOffer";
+import { useAllowedKinds } from "../team-work/allowed";
 import type { BodyEditorApi, Hit, Suggest } from "./BodyEditor";
 import { dropDraft, saveDraft } from "./drafts";
 import { PropertyEditor } from "./fields";
@@ -49,6 +50,10 @@ const refsOf = (value: unknown): string[] =>
 
 export interface RecordEditorProps {
   initial: Draft;
+  onBodySelection?: (text: string, from: number, to: number) => void;
+  crystal?: string | null;
+  /** Новая запись сменила вид: true — вид открыт своей формой (отклонение), черновик не меняется. */
+  onKind?: (code: string, draft: Draft) => boolean;
   labels?: Record<string, string>;
   recordId?: string | null;
   base?: Record<string, unknown>;
@@ -200,7 +205,7 @@ export function RecordEditor(p: RecordEditorProps) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
   const qc = useQueryClient();
-  const templates = useQuery(q.templates("atom"));
+  const templates = useQuery(q.templates("atom", p.crystal));
   const [d, setD] = useState<Draft>(p.initial);
   const [labels, setLabels] = useState<Record<string, string>>(p.labels ?? {});
   const [source, setSource] = useState(false);
@@ -214,6 +219,8 @@ export function RecordEditor(p: RecordEditorProps) {
   const dirty = useRef(false);
   const editor = useRef<BodyEditorApi>(null);
   const submit = useSubmit();
+  // a new record: only the kinds the crystal accepts (team crystals)
+  const allowed = useAllowedKinds();
   const tpl = templates.data?.find((x) => x.code === d.kind);
 
   const change = useCallback(
@@ -432,9 +439,12 @@ export function RecordEditor(p: RecordEditorProps) {
       <div className="editor__kind">
         <span className="muted">{t("record.p_kind")}</span>
         <KindPicker
+          crystal={p.crystal}
           value={d.kind}
           onConfigure={p.onConfigure}
+          kinds={p.recordId ? undefined : allowed}
           onChange={(nt: Template) => {
+            if (!p.recordId && p.onKind?.(nt.code, d)) return;
             // общие ключи формы переезжают в новый вид, остальное остаётся в черновике
             const keep = Object.fromEntries(
               Object.entries(d.values).filter(([k]) => nt.form.some((f) => f.key === k)),
@@ -488,6 +498,7 @@ export function RecordEditor(p: RecordEditorProps) {
                 <BodyEditor
                   ref={editor}
                   value={d.body}
+                  onSelection={p.onBodySelection}
                   onChange={(v) => change({ ...d, body: v })}
                   label={t("edit.body")}
                   placeholder={tpl?.body === "required" ? t("edit.body_required") : t("edit.body_ph")}

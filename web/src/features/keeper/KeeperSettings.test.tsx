@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
+import type { components } from "../../api/schema";
 import session from "../../mocks/fixtures/session.json";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
@@ -77,7 +78,7 @@ test("список моделей: имя и точная версия в одн
     }),
   );
   expect(await screen.findByRole("button", { name: /Модель/ })).toHaveTextContent("claude-fable-5-2");
-  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(within(screen.getByRole("region", { name: "Агент и модель" })).queryByRole("textbox")).toBeNull();
 });
 
 test("усилие: только уровни модели, по умолчанию клиента отмечено, выбор уходит вместе с моделью", async () => {
@@ -270,12 +271,12 @@ test("фоновая работа, пауза и опечатки — перек
   expect(screen.queryByText(/Cowork|облачн/)).toBeNull();
 });
 
-test("в настройках один раздел «Катализ», раздела «Фоновое связывание» нет", async () => {
+test("в настройках один раздел «Каталист», раздела «Фоновое связывание» нет", async () => {
   serve();
   await renderWithApp(<SettingsView initial="keeper" />);
-  expect(await screen.findByRole("heading", { name: "Катализ", level: 2 })).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { name: "Каталист", level: 2 })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Фоновое связывание" })).toBeNull();
-  expect(screen.getAllByRole("button", { name: "Катализ" })).toHaveLength(1);
+  expect(screen.getAllByRole("button", { name: "Каталист" })).toHaveLength(1);
 });
 
 test("опрос чаще во время прохода, подпись причины — по основе кода", () => {
@@ -375,4 +376,73 @@ test("«Каталист проверяет записи» выключено, �
   await user.click(screen.getByText("Служебная память: 1"));
   expect(screen.getByText("Цитату давать текстом, без смещений.")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Удалить урок" })).toBeInTheDocument();
+});
+
+test("после обрыва платного вызова можно остановить задачу без повторной отправки", async () => {
+  const user = userEvent.setup();
+  serve();
+  const job: components["schemas"]["CatalystJob"] = {
+    id: "0193b000-0000-7000-8000-000000000022",
+    version: 3,
+    state: "waiting_user",
+    proposal: null,
+    steps: [
+      {
+        step: "analysis",
+        attempt_id: "0193b000-0000-7000-8000-000000000023",
+        reason: "unconfirmed_dispatch",
+        attempt: 1,
+        role: "analyst",
+        state: "interrupted",
+        result: null,
+        connection: { id: "fixture", client: "codex-api", model: "fixture-model", effort: null },
+        observed_model: null,
+        usage: { calls: null, tokens: null, cost: null },
+      },
+    ],
+  };
+  const actions: unknown[] = [];
+  server.use(
+    http.get("/api/v1/catalyst/jobs", () => HttpResponse.json({ jobs: actions.length ? [] : [job] })),
+    http.post(`/api/v1/catalyst/jobs/${job.id}/actions`, async ({ request }) => {
+      actions.push(await request.json());
+      return HttpResponse.json({ id: job.id, version: 4, state: "cancelled" });
+    }),
+  );
+  await renderWithApp(<KeeperSettings />);
+  const warning = await screen.findByText(/fixture-model.+Каталист не отправит запрос повторно/);
+  if (!warning.parentElement) throw new Error("Missing decision controls");
+  const controls = within(warning.parentElement);
+  expect(controls.getAllByRole("button")).toHaveLength(1);
+  await user.click(controls.getByRole("button", { name: "Остановить" }));
+  await waitFor(() => expect(warning).not.toBeInTheDocument());
+  expect(actions).toEqual([{ action: "cancel", expected_version: 3, action_key: expect.any(String) }]);
+});
+
+test("после сохранения запрет загружается заново с сервера", async () => {
+  const user = userEvent.setup();
+  serve();
+  const crystal = "0193b000-0000-7000-8000-000000000001";
+  let epoch = 0;
+  let mode = "service";
+  const policy = () => ({
+    epoch,
+    version: epoch,
+    crystals: [{ crystal, name: "Личный", mode, effective: mode, server: "service", priority: "auto" }],
+  });
+  server.use(
+    http.get("/api/v1/catalyst/policy", () => HttpResponse.json(policy())),
+    http.put("/api/v1/catalyst/policy", async ({ request }) => {
+      expect(await request.json()).toEqual({ version: 0, crystal, mode: "deny", priority: "auto" });
+      mode = "deny";
+      epoch++;
+      return HttpResponse.json(policy());
+    }),
+  );
+  const first = await renderWithApp(<KeeperSettings />);
+  await user.selectOptions(await screen.findByRole("combobox", { name: "Доступ" }), "deny");
+  await waitFor(() => expect(epoch).toBe(1));
+  first.unmount();
+  await renderWithApp(<KeeperSettings />);
+  expect(await screen.findByRole("combobox", { name: "Доступ" })).toHaveValue("deny");
 });

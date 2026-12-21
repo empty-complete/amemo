@@ -34,6 +34,7 @@ const view = (c: (typeof db.crystals)[number]) => ({
   id: c.id,
   name: c.name,
   main: c.main,
+  ...(c.purpose ? { purpose: c.purpose } : {}),
   atoms: db.records.filter((r) => r.target === "atom" && crystalIdOf(r.ref) === c.id).length,
   created_at: c.created_at,
   ...(c.remote !== undefined ? { remote: c.remote } : {}),

@@ -401,3 +401,18 @@ def test_judge(sp):
     assert judge(sp, "", None, "табл. 1.1").verdict == "by_locator"
     assert judge(sp, "", None, "").verdict == "unresolved"
     assert judge(DocText.of([NOTE_MD]), "", None, "заметка") == Verdict("ok", 1)
+
+
+def test_external_identifier_without_a_documents_folder(pg, store):
+    from amemo import db
+    from amemo.check import level2
+    from amemo.check.report import Report
+
+    db.prepare(pg)
+    raw = {"identifier": "doi:10.1234/Original", "quote": "An unverified quotation."}
+    check = level2._Level2(pg, store, None, Report(), "person:ann")
+    pinned = check.resolve(raw, "sources[0]")
+    assert pinned["identifier"] == raw["identifier"] and pinned["object_version"] == 1
+    row = pg.execute("SELECT url FROM object WHERE id=%s", (pinned["object"][4:],)).fetchone()
+    assert row == ("https://doi.org/10.1234/Original",)
+    assert check.judge(0, pinned, check.version(pinned), "sources[0]", True).verdict == "external"

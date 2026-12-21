@@ -4,6 +4,546 @@
  */
 
 export interface paths {
+    "/catalyst/revision/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** previewRevision */
+        post: operations["previewRevision"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalyst/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** listRevisionReports */
+        get: operations["listRevisionReports"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalyst/reports/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** readRevisionReport */
+        get: operations["readRevisionReport"];
+        put?: never;
+        post?: never;
+        /** deleteRevisionReport */
+        delete: operations["deleteRevisionReport"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalyst/research/offers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview the bounded research request */
+        post: operations["prepareResearch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalyst/research/decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Decide on an exact research offer */
+        post: operations["decideResearch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalyst/research/browser": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read local site rules */
+        get: operations["getResearchBrowser"];
+        /** Update site rules at the expected generation */
+        put: operations["setResearchBrowser"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List visible documents */
+        get: operations["documentList"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read one visible document */
+        get: operations["getDocument"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{id}/graph": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Return the exact induced graph, including isolated atoms */
+        get: operations["documentGraph"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{id}/atoms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read current distinct visible citing atoms */
+        get: operations["documentAtoms"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{id}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Append an edition after checking all dependencies */
+        post: operations["replaceDocument"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{id}/attachments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stage selected bytes for this document */
+        post: operations["stageDocumentAttachment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{id}/preference": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview or confirm a document preference */
+        post: operations["documentPreference"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{id}/open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Prepare one safe file for the desktop viewer */
+        post: operations["documentOpen"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{id}/revisions/{revision}/candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Find unique verbatim quotations in the current edition */
+        get: operations["documentCandidates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalyst/dialogue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Launch a registered dialogue intent in a personal thread */
+        post: operations["startDialogue"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalyst/dialogue/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview a command for one explicitly selected crystal */
+        post: operations["previewDialogueCommand"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalyst/dialogue/context": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Resolve a bounded set of atoms and its exact internal edges */
+        post: operations["previewDialogueContext"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalyst/dialogue/mentions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Page through references visible to the current owner */
+        get: operations["findDialogueReferences"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalyst/dialogue/badge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Count accessible unseen results and outstanding resource decisions */
+        get: operations["countDialogueResults"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalyst/dialogue/threads/{thread}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the currently authorized jobs in a thread */
+        get: operations["getDialogueHistory"];
+        put?: never;
+        /** Read a thread and mark returned final results as seen */
+        post: operations["readDialogueHistory"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalyst/dialogue/{job}/proposal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview a write based on reviewed evidence */
+        post: operations["previewDialogueChange"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalyst/dialogue/{job}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Apply the exact write displayed in a live proposal */
+        post: operations["confirmDialogueChange"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalyst/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Pending model choices and interrupted requests visible to the current owner
+         * @description An interrupted step with reason unconfirmed_dispatch may already have incurred a charge. A waiting job without a proposal can be stopped, never confirmed for resubmission.
+         */
+        get: operations["getCatalystDecisions"];
+        put?: never;
+        /** Queue a bounded job for the signed-in owner */
+        post: operations["createCatalystJob"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalyst/jobs/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** Read a job in its current scope */
+        get: operations["getCatalystJob"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalyst/jobs/{id}/actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Apply an owner decision once */
+        post: operations["actOnCatalystJob"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalyst/team": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List owner-local team settings and installed specialists */
+        get: operations["getCatalystTeam"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalyst/team/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Review the exact files and local changes */
+        post: operations["previewCatalystTeam"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalyst/team/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirm a versioned settings preview */
+        post: operations["applyCatalystTeam"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalyst/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read local job limits and assignments */
+        get: operations["getCatalystSettings"];
+        /** Change local job limits and assignments */
+        put: operations["setCatalystSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalyst/policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the local owner's crystal permissions for Catalyst */
+        get: operations["getCatalystPolicy"];
+        /** Change one crystal permission at the expected settings version */
+        put: operations["setCatalystPolicy"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/speech": {
         parameters: {
             query?: never;
@@ -199,7 +739,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Дерево папок (scope.folder) со счётчиками. crystal — дерево одного кристалла: папки с его записями, а папки без записей ни одного кристалла — у основного; author — счётчики по исходному автору (набор папок от автора не зависит) */
+        /** Дерево папок (scope.folder) со счётчиками. crystal — дерево одного кристалла: папки с его записями, а папки без записей ни одного кристалла — у основного; author — счётчики по автору текущей ревизии (набор папок от автора не зависит) */
         get: operations["getFolders"];
         put?: never;
         /** folders.create: пустая папка в реестре вместе с родителями; уже есть — 409 folder_exists, неверный путь — 422 folder_invalid; структуру папок меняет только человек (person:), модель — 403 forbidden */
@@ -329,6 +869,23 @@ export interface paths {
         };
         /** lookup.links с подписями другого конца */
         get: operations["getRecordLinks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/records/{ref}/replacements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The chain of replacements of a record in one answer: by live supersedes links, what it replaced (before, earliest first) and what replaced it (after), at most 6 steps each way */
+        get: operations["getRecordReplacements"];
         put?: never;
         post?: never;
         delete?: never;
@@ -560,6 +1117,103 @@ export interface paths {
         put?: never;
         /** crystals.merge: every record of this crystal moves into into, this crystal is closed (retired_at, merged_into), one transaction; the main crystal — 409 crystal_main, a merged one — 409 crystal_retired, into itself — 422 crystal_invalid; only a person */
         post: operations["mergeCrystal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/crystals/{id}/ontology": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** Read the active ontology and its branch history */
+        get: operations["getCrystalOntology"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/crystals/{id}/ontology/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview a verified change to this crystal’s ontology */
+        post: operations["previewCrystalOntology"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/crystals/{id}/ontology/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Apply a confirmed ontology preview */
+        post: operations["applyCrystalOntology"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/crystals/{id}/ontology/original/{base}/{revision}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                base: string;
+                revision: string;
+            };
+            cookie?: never;
+        };
+        /** Read an imported original revision and its verified historical ontology offline */
+        get: operations["getOriginalCrystalRevision"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/crystals/{id}/ontology/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** Export the active lock and schema as a clean template */
+        get: operations["exportCrystalOntology"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -822,7 +1476,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Шаблоны видов с формой для UI (из FieldRule, parameters и блока ui шаблона) */
+        /** Активные формы кристалла или библиотека доступных заготовок */
         get: operations["listTemplates"];
         put?: never;
         post?: never;
@@ -842,7 +1496,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Свой вид в пакете «Мои виды»: новая версия шаблона, те же проверки, что у пакета из файла */
+        /** Сохранить заготовку в библиотеке. Для применения к кристаллу нужны preview и подтверждение */
         put: operations["putMyTemplate"];
         post?: never;
         /** Удалить свой вид; 409, если есть записи этого вида */
@@ -1687,7 +2341,7 @@ export interface paths {
         get: operations["getMaintenance"];
         /**
          * Turn maintenance on or off, pause or resume it, choose executors; only a person (person:) with write access
-         * @description enabled true also installs the vault's daily OS schedule (idempotent); false removes it. A failed registration keeps enabled and reports schedule.error; sending enabled true again retries. Paused stays paused when enabled again and never touches the schedule. An executor is "client:exact-model" (client claude-code, codex, codex-api or opencode) or null to clear the setting. The owner chooses the agents, checking by another model and the wording-edit permission. Clearing a role restores its legacy default until an owner explicitly configures agent connections; thereafter that role stays disconnected. An alias is 400 model_unpinned, another client 400 executor_unsupported.
+         * @description Automatic passes require the live desktop app. Changing enabled removes an older managed OS schedule. Cleanup failures appear in schedule.error; repeating the change retries. Paused stays paused when enabled again and never touches the schedule. An executor is "client:exact-model" (client claude-code, codex, codex-api or opencode) or null to clear the setting. The owner chooses the agents, checking by another model and the wording-edit permission. Clearing a role restores its legacy default until an owner explicitly configures agent connections; thereafter that role stays disconnected. An alias is 400 model_unpinned, another client 400 executor_unsupported.
          */
         put: operations["putMaintenance"];
         post?: never;
@@ -1711,6 +2365,59 @@ export interface paths {
          * @description 202 with the status; the outcome appears in last_run. 409 maintenance_running while a pass holds the lease. A paused vault answers with last_run.result paused and nothing runs.
          */
         post: operations["runMaintenance"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalyst/consent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the signed-in owner's profile choice */
+        get: operations["catalystConsent"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalyst/memory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Current owner consent, available memory and legacy candidates for explicit inclusion */
+        get: operations["catalystMemory"];
+        /** Change the signed-in owner's profile consent at the displayed epoch */
+        put: operations["catalystProfileConsent"];
+        /** Save the owner's own words as an agreement without enabling profiling */
+        post: operations["rememberOwnerStatement"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalyst/memory/{atom}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirm inclusion of a legacy note, correct, delete or forget a displayed memory */
+        post: operations["changeCatalystMemory"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2244,7 +2951,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** enrichment.title_accept: the owner accepts one variant of a title the keeper proposed (op clarify, field label) — a new revision with only the title changed (and the summary when it repeated the old title), written as the owner's edit. 409 stale_revision when the record changed since, proposal_closed once decided; 400 not_title for other proposals. Owner only */
+        /** enrichment.title_accept: the owner accepts one variant of a title the keeper proposed (op clarify, field label) — a new revision with only the title changed (and the summary when it repeated the old title), credited to the proposing agent for an exact match or to the owner for a revised title. 409 stale_revision when the record changed since, proposal_closed once decided; 400 not_title for other proposals. Owner only */
         post: operations["acceptEnrichmentTitle"];
         delete?: never;
         options?: never;
@@ -2278,7 +2985,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** enrichment.define_rollback: the owner rolls back an applied kind definition — the previous definition returns as a new template version, or a kind the batch created is removed when no record uses it (409 in_use, stale_version, already_rolled_back, incompatible). Owner only */
+        /** enrichment.define_rollback: the owner rolls back a previously applied kind definition or alias. The previous definition returns as a new template version, or an unused new kind or alias is removed (409 in_use, stale_version, already_rolled_back, incompatible). Owner only */
         post: operations["rollbackEnrichmentDefinition"];
         delete?: never;
         options?: never;
@@ -2995,6 +3702,691 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        TeamDefinition: {
+            id: string;
+            name: string;
+            purpose: string;
+            instruction: string;
+            input: string;
+            output: string;
+            example_input: string;
+            example_output: string;
+            tools: string[];
+            sources: string[];
+            model: string;
+            effort: string;
+        };
+        CatalystTeamRole: {
+            id: string;
+            name: string;
+            purpose: string;
+            instruction: string;
+            input: string;
+            output: string;
+            example_input: string;
+            example_output: string;
+            tools: string[];
+            sources: string[];
+            model: string;
+            effort: string;
+            alias: string | null;
+            archived: boolean;
+            connection_id: string | null;
+            pinned: boolean;
+            temporary: boolean;
+            running: boolean;
+            available: boolean;
+            builtin: boolean;
+            archive_suggested: boolean;
+            read_selected: boolean;
+        };
+        TeamStyle: {
+            id: string;
+            builtin: boolean;
+            initiative: string;
+            tone: string;
+            detail: string;
+            focus: string;
+        };
+        TeamState: {
+            generation: number;
+            head: string | null;
+            roles: components["schemas"]["CatalystTeamRole"][];
+            styles: components["schemas"]["TeamStyle"][];
+            style: string;
+            /** @enum {string} */
+            language: "system" | "en" | "ru";
+            choices: components["schemas"]["CatalystConnection"][];
+            history: {
+                commit: string;
+                summary: string;
+            }[];
+        };
+        TeamLocalChange: {
+            alias?: string | null;
+            pinned?: boolean;
+            archived?: boolean;
+            read_selected?: boolean;
+            connection_id?: string | null;
+        };
+        TeamChange: {
+            /** @enum {string} */
+            action: "role" | "temporary";
+            generation: number;
+            data: {
+                role: components["schemas"]["TeamDefinition"];
+                edit?: boolean;
+                local?: components["schemas"]["TeamLocalChange"];
+            };
+        } | {
+            /** @enum {string} */
+            action: "local";
+            generation: number;
+            data: {
+                id: string;
+                patch: components["schemas"]["TeamLocalChange"];
+            };
+        } | {
+            /** @enum {string} */
+            action: "style";
+            generation: number;
+            data: {
+                base: string;
+                id?: string;
+                copy?: boolean;
+                patch: {
+                    initiative?: string;
+                    tone?: string;
+                    focus?: string;
+                    detail?: string;
+                };
+            };
+        } | {
+            /** @enum {string} */
+            action: "select";
+            generation: number;
+            data: {
+                style: string;
+                /** @enum {string} */
+                language: "system" | "en" | "ru";
+            };
+        } | {
+            /** @enum {string} */
+            action: "restore";
+            generation: number;
+            data: {
+                commit: string;
+            };
+        } | {
+            /** @enum {string} */
+            action: "reset";
+            generation: number;
+            data: Record<string, never>;
+        } | {
+            /** @enum {string} */
+            action: "import";
+            generation: number;
+            data: {
+                url: string;
+            };
+        } | {
+            /** @enum {string} */
+            action: "publish";
+            generation: number;
+            data: {
+                url: string;
+                /** @enum {string} */
+                visibility: "private" | "public";
+            };
+        } | {
+            /** @enum {string} */
+            action: "package";
+            generation: number;
+            data: {
+                pin: {
+                    url: string;
+                    commit: string;
+                    path: string;
+                    sha256: string;
+                };
+            };
+        };
+        TeamPreview: {
+            id: string;
+            fingerprint: string;
+            generation: number;
+            summary: string;
+            before: {
+                [key: string]: string;
+            };
+            files: {
+                [key: string]: string;
+            };
+            matches: string[];
+            local: {
+                [key: string]: {
+                    alias?: string | null;
+                    pinned?: boolean;
+                    read_selected?: boolean;
+                    archived?: boolean;
+                    connection_id?: string | null;
+                };
+            };
+            control: {
+                [key: string]: unknown;
+            } | null;
+            remote: {
+                [key: string]: unknown;
+            } | null;
+            temporary: components["schemas"]["TeamDefinition"] | null;
+        };
+        TeamConfirmation: {
+            id: string;
+            fingerprint: string;
+            /** @constant */
+            confirm: true;
+        };
+        RevisionSelection: {
+            atoms: string[] | null;
+            crystals: string[];
+        };
+        RevisionPreviewRequest: {
+            scope: {
+                atoms: string[] | null;
+                crystals: string[];
+            } | null;
+            sources: components["schemas"]["DialogueSource"][];
+            /** @enum {string} */
+            mode: "incremental" | "full";
+            /** @enum {string} */
+            language: "en" | "ru";
+        };
+        RevisionOffer: {
+            /** Format: uuid */
+            report: string;
+            scope: {
+                atoms: string[] | null;
+                crystals: string[];
+            };
+            atoms: number;
+            /** @enum {string} */
+            mode: "incremental" | "full";
+            max_calls: number;
+            max_cost: number;
+            crystal_names: string[];
+        };
+        RevisionFinding: {
+            topic: string;
+            kind: string;
+            claim: string;
+            status: string;
+            alternative: string;
+            limitations: string;
+            action: string;
+            evidence: components["schemas"]["DialogueSource"][];
+            unverified: boolean;
+            primary_count: number;
+            edges: {
+                /** Format: uuid */
+                src: string;
+                /** Format: uuid */
+                dst: string;
+                rel: string;
+            }[];
+            documents: {
+                /** Format: uuid */
+                id: string;
+                /** Format: uuid */
+                object: string;
+                edition: number;
+                page: number | null;
+            }[];
+        };
+        RevisionReportSummary: {
+            /** Format: uuid */
+            id: string;
+            created: string;
+            finished: string | null;
+            /** @enum {string} */
+            mode: "incremental" | "full";
+            state: string;
+            coverage: {
+                atoms: number;
+                structural: number;
+                model: number;
+                reused: number;
+                skipped: number;
+                pending: number;
+                uncertain: number;
+                completed_checks: number;
+            };
+            skip_reasons: {
+                [key: string]: number;
+            };
+        };
+        RevisionReport: {
+            /** Format: uuid */
+            id: string;
+            created: string;
+            finished: string | null;
+            /** @enum {string} */
+            mode: "incremental" | "full";
+            state: string;
+            coverage: {
+                atoms: number;
+                structural: number;
+                model: number;
+                reused: number;
+                skipped: number;
+                pending: number;
+                uncertain: number;
+                completed_checks: number;
+            };
+            method: string;
+            findings: components["schemas"]["RevisionFinding"][];
+            job: components["schemas"]["CatalystJob"];
+            comparison?: {
+                topic: string;
+                finding: components["schemas"]["RevisionFinding"];
+                /** @enum {string} */
+                change: "resolved" | "persistent" | "new" | "changed" | "unverified";
+            }[];
+            skip_reasons: {
+                [key: string]: number;
+            };
+        };
+        ResearchRequest: {
+            thread?: string | null;
+            context?: components["schemas"]["DialogueContext"];
+            finding?: {
+                /** Format: uuid */
+                job: string;
+                index: number;
+            } | {
+                /** Format: uuid */
+                report: string;
+                topic: string;
+            };
+            topic: string;
+            words: string;
+            cost: number;
+            /** @enum {string} */
+            action: "develop" | "literature_review";
+            url?: string;
+            dynamic?: boolean;
+        };
+        ResearchOffer: {
+            /** Format: uuid */
+            id: string;
+            fingerprint: string;
+            status: string;
+            topic: string;
+            words: string;
+            url: string;
+            dynamic: boolean;
+            cost: number;
+            action: string;
+            sources: components["schemas"]["DialogueSource"][];
+            documents: {
+                /** Format: uuid */
+                object: string;
+                version: number;
+            }[];
+        };
+        ResearchDecision: {
+            /** Format: uuid */
+            id: string;
+            fingerprint: string;
+            /** @enum {string} */
+            decision: "once" | "skip" | "permit_day" | "revoke" | "auto";
+            client_key: string;
+        };
+        ResearchDecisionResult: {
+            /** Format: uuid */
+            id?: string;
+            /** Format: uuid */
+            thread?: string;
+            state?: string;
+            version?: number;
+            status?: string;
+        };
+        BrowserPolicy: {
+            enabled: boolean;
+            allowed: string[];
+            denied: string[];
+            generation: number;
+        };
+        DocumentEntry: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "file" | "web" | "message";
+            name: string;
+            url: string | null;
+            version: number;
+            size: number | null;
+            count: number;
+            manage: boolean;
+            archived: boolean;
+        };
+        DocumentList: {
+            items: components["schemas"]["DocumentEntry"][];
+            next: number | null;
+        };
+        DocumentGraph: {
+            items: {
+                id: string;
+                label: string;
+            }[];
+            edges: {
+                src: string;
+                dst: string;
+                rel: string;
+            }[];
+        };
+        DocumentAtoms: {
+            items: {
+                /** Format: uuid */
+                id: string;
+                label: string;
+            }[];
+            next: number | null;
+        };
+        DocumentAttachment: {
+            /** Format: uuid */
+            attachment: string;
+            digest: string;
+            size: number;
+        };
+        DocumentReplacement: {
+            expected_version: number;
+            /** Format: uuid */
+            attachment: string;
+        };
+        DocumentVersion: {
+            version: number;
+            /** Format: uuid */
+            object: string;
+            /** @enum {string} */
+            action: "append" | "unchanged";
+        };
+        DocumentPreference: {
+            /** @enum {string} */
+            action: "remote" | "archive";
+            url?: string;
+            expected_version: number;
+            fingerprint?: string;
+        };
+        DocumentConsequences: {
+            fingerprint: string;
+            allowed: boolean;
+            url: string | null;
+            version: number;
+            revisions: number;
+            bytes_freed: number;
+        };
+        DocumentCandidates: {
+            version: number;
+            items: ({
+                page: number;
+                start: number;
+                end: number;
+            } | null)[];
+        };
+        DialogueSource: {
+            /** Format: uuid */
+            atom: string;
+            /** Format: uuid */
+            crystal: string;
+            number: number;
+            /** Format: uuid */
+            revision?: string;
+            /** @enum {string} */
+            field: "body" | "label" | "summary_plain";
+            /** @enum {string} */
+            language: "en" | "ru";
+            start: number;
+            end: number;
+            quote: string;
+        };
+        DialogueContext: {
+            /** @enum {string} */
+            ui_language?: "en" | "ru";
+            edges?: {
+                src: string;
+                dst: string;
+                rel: string;
+            }[];
+            message: string;
+            scope: components["schemas"]["RevisionSelection"];
+            /** Format: uuid */
+            report?: string;
+            confirm?: boolean;
+            sources: components["schemas"]["DialogueSource"][];
+            drafts?: string[];
+            documents?: {
+                /** Format: uuid */
+                object: string;
+                version: number;
+            }[];
+            mentions?: {
+                kind: string;
+                id: string;
+            }[];
+        };
+        DialoguePreview: {
+            nodes: {
+                /** Format: uuid */
+                atom: string;
+                /** Format: uuid */
+                revision: string;
+                number: number;
+                degree: number;
+            }[];
+            sources: components["schemas"]["DialogueSource"][];
+            edges: {
+                src: string;
+                dst: string;
+                rel: string;
+            }[];
+        };
+        DialogueStart: {
+            thread: string | null;
+            client_key: string;
+            /** @description Server-registered dialogue intent */
+            intent: string;
+            context: components["schemas"]["DialogueContext"];
+        };
+        DialogueHistory: {
+            items: {
+                message: string;
+                job: components["schemas"]["CatalystJob"];
+                stale_atoms?: string[];
+            }[];
+        };
+        DialogueOffer: {
+            kind?: string;
+            citations?: {
+                [key: string]: unknown;
+            }[];
+            author?: {
+                role: string;
+                model?: string | null;
+            };
+            /** @description Source atom references recorded in derived_from */
+            dependencies: string[];
+            /** Format: uuid */
+            id: string;
+            fingerprint: string;
+            before: string;
+            after: string;
+            /** Format: uuid */
+            destination: string;
+        };
+        CatalystReceipt: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            state: "queued" | "running" | "completed" | "waiting_user" | "waiting_budget" | "paused" | "interrupted" | "partial" | "failed" | "cancelled";
+            version: number;
+        };
+        CatalystConnection: {
+            id: string;
+            client: string;
+            model: string | null;
+            effort: string | null;
+        };
+        CatalystProposal: {
+            /** Format: uuid */
+            id: string;
+            step: string;
+            expires: number;
+            connection: {
+                id: string;
+                client: string;
+                model: string | null;
+                effort: string | null;
+                cost: number | null;
+                tokens: number | null;
+                calls: number | null;
+            };
+            approved?: boolean;
+        };
+        CatalystJob: {
+            /** Format: uuid */
+            report?: string;
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            state: "queued" | "running" | "completed" | "waiting_user" | "waiting_budget" | "paused" | "interrupted" | "partial" | "failed" | "cancelled";
+            version: number;
+            steps: {
+                step: string;
+                role: string;
+                /** Format: uuid */
+                attempt_id: string;
+                attempt: number;
+                /** @enum {string} */
+                state: "running" | "completed" | "interrupted" | "failed";
+                reason: string | null;
+                connection: components["schemas"]["CatalystConnection"];
+                /** @description Specialist label at admission */
+                label?: string;
+                observed_model: string | null;
+                usage: {
+                    cost: number | null;
+                    tokens: number | null;
+                    calls: number | null;
+                };
+                result: {
+                    [key: string]: unknown;
+                } | null;
+            }[];
+            proposal: components["schemas"]["CatalystProposal"] | null;
+        };
+        CatalystLimits: {
+            cost?: number;
+            tokens?: number;
+            calls?: number;
+            parallel?: number;
+        };
+        CatalystCreate: {
+            client_key: string;
+            intent: string;
+            thread: string;
+            context: {
+                scope: {
+                    crystals: string[];
+                    atoms: string[] | null;
+                };
+            } & {
+                [key: string]: unknown;
+            };
+            limits: components["schemas"]["CatalystLimits"];
+        };
+        CatalystAction: {
+            action_key: string;
+            expected_version: number;
+            /** @enum {string} */
+            action: "pause" | "resume" | "cancel" | "confirm" | "wait";
+            /** Format: uuid */
+            proposal_id?: string;
+        };
+        CatalystSettings: {
+            /** @description Usage by role for jobs created in the last 24 hours within the current policy. */
+            usage: {
+                role: string;
+                attempts: number;
+                completed: number;
+                failed: number;
+                refused: number;
+                /** @description Settled US cents, or null if a charge is unknown. */
+                cost: number | null;
+                /** @description Settled amounts plus the reservation for each unknown charge, in US cents. */
+                cost_ceiling: number | null;
+                tokens: number | null;
+                calls: number | null;
+                /** @description Fraction of completed attempts with findings saved verbatim at least once. Null if none had findings. */
+                accepted_fraction: number | null;
+            }[];
+            choices: {
+                [key: string]: components["schemas"]["CatalystConnection"][];
+            };
+            cost: number;
+            tokens: number;
+            calls: number;
+            parallel: number;
+            /** @enum {string} */
+            mode: "economy" | "balanced" | "quality";
+            /** @enum {string} */
+            currency: "USD";
+            chat_reserve: number;
+            order: string[];
+            roles: {
+                [key: string]: components["schemas"]["CatalystConnection"];
+            };
+        };
+        CatalystSettingsUpdate: {
+            cost?: number;
+            tokens?: number;
+            calls?: number;
+            parallel?: number;
+            /** @enum {string} */
+            mode?: "economy" | "balanced" | "quality";
+            /** @enum {string} */
+            currency?: "USD";
+            chat_reserve?: number;
+            order?: string[];
+            roles?: {
+                [key: string]: components["schemas"]["CatalystConnection"];
+            };
+        };
+        /** @enum {string} */
+        CatalystPolicyMode: "deny" | "read" | "service";
+        /** @enum {string} */
+        CatalystPriority: "auto" | "low" | "normal" | "high";
+        CatalystPolicyChange: {
+            version: number;
+            /** Format: uuid */
+            crystal: string;
+            mode: components["schemas"]["CatalystPolicyMode"];
+            priority: components["schemas"]["CatalystPriority"];
+        };
+        CatalystPolicy: {
+            /** @description Delegated access epoch */
+            epoch: number;
+            /** @description Settings version for optimistic updates */
+            version: number;
+            crystals: {
+                /** Format: uuid */
+                crystal: string;
+                name: string;
+                mode: components["schemas"]["CatalystPolicyMode"];
+                priority: components["schemas"]["CatalystPriority"];
+                server: components["schemas"]["CatalystPolicyMode"];
+                effective: components["schemas"]["CatalystPolicyMode"];
+            }[];
+        };
         CloudAccess: {
             enabled: boolean;
             /** @enum {string} */
@@ -3084,6 +4476,28 @@ export interface components {
                 code: string;
             }[];
         };
+        CatalystConsent: {
+            profile: boolean;
+            epoch: number;
+        };
+        CatalystMemoryNote: {
+            ref: string;
+            revision: number;
+            label: string;
+            note: string;
+        };
+        CatalystMemoryState: components["schemas"]["CatalystConsent"] & {
+            legacy: components["schemas"]["CatalystMemoryNote"][];
+            items: (components["schemas"]["CatalystMemoryNote"] & {
+                /** @enum {string} */
+                purpose: "profile" | "agreement" | "observation";
+                partition: string;
+                sources: {
+                    ref: string;
+                    revision: number;
+                }[];
+            })[];
+        };
         CatalystLesson: {
             /** Format: uuid */
             id: string;
@@ -3104,7 +4518,107 @@ export interface components {
             /** Format: date-time */
             found_at: string;
         };
+        OriginalCrystalRevision: {
+            /** Format: uuid */
+            record: string;
+            /** Format: uuid */
+            base: string;
+            /** Format: uuid */
+            revision: string;
+            n: number;
+            content_hash: string;
+            payload: {
+                [key: string]: unknown;
+            };
+            /** Format: date-time */
+            recorded_at: string;
+            agent: string | null;
+            person: string | null;
+            credit: {
+                [key: string]: unknown;
+            } | null;
+            digest: string | null;
+            definitions: {
+                [key: string]: unknown;
+            } | null;
+        };
+        OntologyState: {
+            generation: number;
+            digest: string;
+            lock: {
+                [key: string]: unknown;
+            };
+            materialized?: boolean;
+            history?: {
+                generation: number;
+                digest: string;
+                version: string;
+            }[];
+        };
+        OntologyPackage: {
+            /** @constant */
+            format: "amemo.schema-exchange/1";
+            digest: string;
+            generation: number;
+            lock: {
+                [key: string]: unknown;
+            };
+            artifacts: {
+                [key: string]: string;
+            };
+        };
+        OntologyProposal: {
+            /** @enum {string} */
+            builtin?: "core" | "research" | "project";
+            /** @constant */
+            library?: true;
+            /** @description Original crystal.lock text */
+            lock?: string;
+            /** @description Original UTF-8 artifact text */
+            artifact?: string;
+            /** @description Digest on this crystal branch */
+            rollback?: string;
+            /** @description Common ancestor digest for a three-way merge */
+            ancestor?: string;
+            /** @description Explicit mapping from removed kinds to new kinds */
+            renames?: {
+                [key: string]: string;
+            };
+            /** @description Explicitly selected main-crystal folder to move after approval */
+            folder?: string;
+        } & (unknown | unknown | unknown | unknown);
+        OntologyPreview: {
+            /** Format: uuid */
+            preview: string | null;
+            digest: string;
+            generation: number;
+            source: {
+                [key: string]: unknown;
+            };
+            diff: {
+                added: string[];
+                removed: string[];
+                changed: string[];
+            };
+            conflicts: string[];
+            records: number;
+            links: number;
+            move: number;
+            revisions?: string[];
+            transforms?: {
+                /** Format: uuid */
+                record: string;
+                /** Format: uuid */
+                revision: string | null;
+                from: string;
+                to: string;
+            }[];
+            definitions: {
+                [key: string]: unknown;
+            };
+        };
         SyncState: {
+            ontology?: components["schemas"]["OntologyPackage"];
             /** @constant */
             format: "amem.sync/1";
             /** Format: uuid */
@@ -3124,14 +4638,17 @@ export interface components {
                 changed_at: string | null;
             };
         };
-        /** @description A document of amem.sync/1; fields by type are listed in docs/superpowers/plans/2026-12-14-amemo-crystal-sync.md, section (a) */
+        /** @description Revision documents carry an optional server-issued credit. Client push units cannot assign credit. A document of amem.sync/1; fields by type are listed in docs/superpowers/plans/2026-12-14-amemo-crystal-sync.md, section (a) */
         SyncDocument: {
             /** @enum {string} */
             type: "person" | "changeset" | "object" | "folder" | "record" | "revision" | "link" | "review";
+            credit?: components["schemas"]["RevisionCredit"];
+            ontology?: string | null;
         } & {
             [key: string]: unknown;
         };
         SyncChanges: {
+            ontology?: components["schemas"]["OntologyPackage"];
             /** @constant */
             format: "amem.sync/1";
             /** Format: uuid */
@@ -3146,6 +4663,10 @@ export interface components {
             documents: components["schemas"]["SyncDocument"][];
         };
         SyncPush: {
+            ontology?: {
+                digest: string;
+                generation: number;
+            };
             /** @constant */
             format: "amem.sync/1";
             /** Format: uuid */
@@ -3324,6 +4845,8 @@ export interface components {
              * @description Новая запись — без record_id или null; правка существующей — её UUID
              */
             record_id?: string | null;
+            /** @description Exact copy of this revision of the same record. Requires a person and base_revision. The service verifies the body and copies the original credit. */
+            restore_revision?: number;
             /** @description Правка: номер ревизии (revision из GET /records/{ref}), от которой она начата. Текущая ревизия к записи уже другая — пакет отклоняется с revision_stale; при сохранении человеком создаётся следующая ревизия даже для неизменённого текста. Повтор с тем же client_key возвращает результат первой записи. Без base_revision правка ложится поверх любой текущей */
             base_revision?: number | null;
         };
@@ -3489,6 +5012,11 @@ export interface components {
             id: string;
             name: string;
             main: boolean;
+            /**
+             * @description Stable personal destination for this owner
+             * @enum {string}
+             */
+            purpose?: "inbox" | "agent_inbox" | "catalyst";
             /** @description Records in the crystal */
             atoms: number;
             /** Format: date-time */
@@ -3653,6 +5181,10 @@ export interface components {
                 allowed: string[];
                 personal: string[];
             };
+            /** @description Records of the crystal by kind (every status but rejected); only with ?counts=true */
+            counts?: {
+                [key: string]: number;
+            };
         };
         ProjectList: {
             projects: {
@@ -3675,10 +5207,25 @@ export interface components {
             topic: string | null;
             /** @description Events after the mark (all of them, not only those listed) */
             unread: number;
+            /** @description Events after the mark of every kind, whatever all says: POST /crystals/{id}/read marks all of them. A screen marks read only when it has shown that many */
+            unread_all?: number;
             events: components["schemas"]["NewsEvent"][];
             /** @description Pass it to POST /crystals/{id}/read to mark exactly this answer as read */
             cursor: string;
             mark: string | null;
+            /** @description A connected team crystal without a connection: the events of the last exchange (at most five, the default events), not the server's answer */
+            offline?: boolean;
+            /**
+             * Format: date-time
+             * @description With offline — when the events were received
+             */
+            fetched_at?: string | null;
+        };
+        ReplacementStep: components["schemas"]["RefLabel"] & {
+            /** @description Who wrote the supersedes link */
+            agent: string;
+            /** Format: date-time */
+            at: string;
         };
         NewsEvent: {
             /** @enum {string} */
@@ -3694,6 +5241,11 @@ export interface components {
             };
             /** Format: date-time */
             at: string;
+            /** @description The second line of the event: for a new deviation — the record it replaces; for a superseded record — the deviation that replaced it; for a closed question — the decision. null — none */
+            related?: null | {
+                ref: string;
+                label: string | null;
+            };
         };
         CrystalList: {
             crystals: components["schemas"]["Crystal"][];
@@ -3791,8 +5343,18 @@ export interface components {
             /** @description Records merged into this one */
             merged: components["schemas"]["MergeView"][];
         };
+        RevisionCredit: {
+            /** @description Authenticated text writer. Null for unknown authorship. */
+            writer: string | null;
+            person?: components["schemas"]["PersonRef"] | null;
+            role?: string | null;
+            observed_model?: string | null;
+            effort?: string | null;
+            /** Format: uuid */
+            restored_from?: string | null;
+        };
         /**
-         * @description Original author of the record (creator of revision 1, kept across edits, export and import) relative to the person of the base: owner — that person; agent — a model or agent other than the vault keeper; keeper — the vault keeper (model:keeper, its own notes); person — another human; unknown — origin not recorded (migrated or imported without an author)
+         * @description Writer of the current text revision relative to the person of the base: owner — that person; agent — a model or agent other than the vault keeper; keeper — the vault keeper (model:keeper, its own notes); person — another human; unknown — origin not recorded (migrated or imported without an author)
          * @enum {string}
          */
         AuthorClass: "owner" | "agent" | "keeper" | "person" | "unknown";
@@ -3806,6 +5368,7 @@ export interface components {
             kind?: string;
             entity_class?: string;
             about?: components["schemas"]["RefLabel"][];
+            credit?: components["schemas"]["RevisionCredit"];
             author?: components["schemas"]["AuthorClass"];
             crystal?: components["schemas"]["CrystalRef"];
             /** @description Search only: this hit is a part of an applied split whose original is also a hit of this result (atm: ref). Set after scope and permissions; a parent outside the result is never named */
@@ -3847,9 +5410,10 @@ export interface components {
             tags?: string[];
             /** Format: date-time */
             recorded_at: string;
-            /** @description Author of the shown revision */
+            /** @description Actor who recorded the revision */
             agent: string;
             person?: components["schemas"]["PersonRef"] | null;
+            credit?: components["schemas"]["RevisionCredit"];
             author?: components["schemas"]["AuthorClass"];
             crystal?: components["schemas"]["CrystalRef"];
         };
@@ -3884,6 +5448,9 @@ export interface components {
         SourceView: {
             object: string;
             object_name?: string;
+            prefix?: string;
+            suffix?: string;
+            identifier?: string;
             /** @enum {string} */
             object_kind?: "file" | "web" | "message";
             media_type?: string;
@@ -3918,6 +5485,9 @@ export interface components {
             /** @enum {string} */
             target: "atom" | "entity";
             revision: number;
+            /** Format: uuid */
+            revision_id?: string;
+            credit?: components["schemas"]["RevisionCredit"];
             /** @description тело amem.atom/1 или сущности как есть */
             payload: Record<string, never>;
             status: components["schemas"]["Status"];
@@ -4061,6 +5631,8 @@ export interface components {
             review_class?: "manual" | "accepted" | "reviewed" | "unknown";
         };
         ChangeEvent: {
+            /** @description Text credit on revision events. The agent field identifies the operation actor. */
+            credit?: components["schemas"]["RevisionCredit"];
             /** @enum {string} */
             type: "revision" | "review" | "status" | "folder" | "link_created" | "link_retired";
             id: string;
@@ -4220,6 +5792,7 @@ export interface components {
             pending: boolean;
             /** @description Число всех текущих связей узла в базе, в том числе к узлам вне фильтра статусов и вне выдачи; может быть больше числа видимых линий */
             degree: number;
+            credit?: components["schemas"]["RevisionCredit"];
             author?: components["schemas"]["AuthorClass"];
             crystal?: components["schemas"]["CrystalRef"];
         };
@@ -4240,7 +5813,7 @@ export interface components {
             /** @constant */
             rules: "graph-roles/1";
             /** @enum {string} */
-            scope: "all" | "library" | "mine" | "agents" | "keeper" | "ai";
+            scope: "all" | "library" | "memory" | "mine" | "agents" | "keeper" | "ai";
             /** @description sha256 of the scope's atoms and pairs: the same data — the same snapshot */
             snapshot: string;
             /** @description Semantic link types that make pairs */
@@ -4293,7 +5866,7 @@ export interface components {
             /** @constant */
             rules: "graph-roles/1";
             /** @enum {string} */
-            scope: "all" | "library" | "mine" | "agents" | "keeper" | "ai";
+            scope: "all" | "library" | "memory" | "mine" | "agents" | "keeper" | "ai";
             snapshot: string;
             ref: string;
             parts_after_removal: number;
@@ -4438,7 +6011,7 @@ export interface components {
             } | null;
             item: components["schemas"]["ReviewItem"];
             record: components["schemas"]["RecordView"];
-            /** @description для edit и imported — текущая ревизия записи (revision, payload, review_state, recorded_at, agent); null — текущей нет */
+            /** @description для edit и imported — текущая ревизия записи (revision, payload, review_state, recorded_at, agent, credit); null — текущей нет */
             current?: Record<string, never> | null;
             /** @description для edit и imported — ревизия пункта (те же поля и changes — отличия от текущей, пути RFC 6901) */
             proposed?: Record<string, never> | null;
@@ -5005,7 +6578,7 @@ export interface components {
             /** @default false */
             allow_clarity: boolean;
             /**
-             * @description «Катализ может записывать своё»; on by default
+             * @description «Каталист может записывать своё»; on by default
              * @default true
              */
             keeper_writes: boolean;
@@ -5532,16 +7105,16 @@ export interface components {
         Ref: string;
         /** @description Only records of this crystal (GET /crystals); without it — every crystal. Applied before ranking, the limit and counting; on the graph an edge to an atom of another crystal is not shown. Not a UUID — 400, unknown id — 404 crystal_not_found */
         Crystal: string;
-        /** @description Whose records by original author: all — every visible record, including other people and unknown origin; library — every visible record except the vault keeper's own notes (the library tree gives them a node of their own); mine — the person of the base; agents — written by a model or agent other than the vault keeper; keeper — the vault keeper's own notes (its memory); ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
-        AuthorScope: "all" | "library" | "mine" | "agents" | "keeper" | "ai";
+        /** @description Whose records by current revision writer: all — every visible record, including other people and unknown origin; library — every visible record except the vault keeper's own notes (the library tree gives them a node of their own); mine — the person of the base; agents — written by a model or agent other than the vault keeper; keeper — text written by Catalyst; memory — the memory node; ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
+        AuthorScope: "all" | "library" | "memory" | "mine" | "agents" | "keeper" | "ai";
         ObjectId: string;
         VersionN: number;
         ItemId: string;
         /** @description Путь папки целиком в encodeURIComponent: «/» внутри пути — %2F */
         FolderPath: string;
         Kind: string[];
-        /** @description all — every visible atom; mine — the original author is the owner of this base; agents — a model or agent other than the vault keeper; keeper — the vault keeper; ai — agents and keeper together. Applied before counting */
-        RoleScope: "all" | "library" | "mine" | "agents" | "keeper" | "ai";
+        /** @description all — every visible atom; mine — the current writer is the owner of this base; agents — a model or agent other than the vault keeper; keeper — the vault keeper; ai — agents and keeper together. Applied before counting */
+        RoleScope: "all" | "library" | "memory" | "mine" | "agents" | "keeper" | "ai";
         StatusFilter: components["schemas"]["Status"][];
         /**
          * @deprecated
@@ -5583,6 +7156,971 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    previewRevision: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RevisionPreviewRequest"] | {
+                    /** Format: uuid */
+                    prior: string;
+                    /** @enum {string} */
+                    mode: "incremental" | "full";
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RevisionOffer"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listRevisionReports: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        reports: components["schemas"]["RevisionReportSummary"][];
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    readRevisionReport: {
+        parameters: {
+            query?: {
+                against?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RevisionReport"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteRevisionReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        deleted: boolean;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    prepareResearch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResearchRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResearchOffer"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    decideResearch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResearchDecision"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResearchDecisionResult"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getResearchBrowser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrowserPolicy"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    setResearchBrowser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BrowserPolicy"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrowserPolicy"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    documentList: {
+        parameters: {
+            query?: {
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentEntry"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    documentGraph: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentGraph"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    documentAtoms: {
+        parameters: {
+            query?: {
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentAtoms"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    replaceDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DocumentReplacement"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentVersion"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    stageDocumentAttachment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentAttachment"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    documentPreference: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DocumentPreference"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentConsequences"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    documentOpen: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    version: number;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        ticket: string;
+                        extension: string;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    documentCandidates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                revision: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentCandidates"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    startDialogue: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DialogueStart"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        thread: string;
+                        /** Format: uuid */
+                        id: string;
+                        state: string;
+                        version: number;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    previewDialogueCommand: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    command: string;
+                    /** Format: uuid */
+                    crystal: string;
+                    request: {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+        responses: {
+            /** @description Read-only preview of an explicitly requested command */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        preview: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    previewDialogueContext: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    atoms: string[];
+                    language: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DialoguePreview"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    findDialogueReferences: {
+        parameters: {
+            query?: {
+                kind?: string;
+                q?: string;
+                offset?: number;
+                object_kind?: string;
+                crystal?: string;
+                tag?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            id: string;
+                            label: string;
+                        }[];
+                        next: number | null;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    countDialogueResults: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        count: number;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getDialogueHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                thread: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DialogueHistory"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    readDialogueHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                thread: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DialogueHistory"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    previewDialogueChange: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    mode: "edit" | "create";
+                    finding: number;
+                    source?: number;
+                    text?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DialogueOffer"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    confirmDialogueChange: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    id: string;
+                    fingerprint: string;
+                    confirm: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        atom: string;
+                        /** Format: uuid */
+                        revision: string;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getCatalystDecisions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        jobs: components["schemas"]["CatalystJob"][];
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    createCatalystJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CatalystCreate"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalystReceipt"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getCatalystJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalystJob"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    actOnCatalystJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CatalystAction"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalystReceipt"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getCatalystTeam: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamState"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    previewCatalystTeam: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamChange"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamPreview"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    applyCatalystTeam: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamConfirmation"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamState"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getCatalystSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalystSettings"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    setCatalystSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CatalystSettingsUpdate"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalystSettings"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getCatalystPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalystPolicy"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    setCatalystPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CatalystPolicyChange"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalystPolicy"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     getSpeechSettings: {
         parameters: {
             query?: never;
@@ -5841,7 +8379,7 @@ export interface operations {
                 limit?: number;
                 /** @description В пределах записи: atm:<UUID или ключ> (ent: — тот же адрес) — записи о ней и о её частях (part_of, до трёх уровней вниз). Нет такой записи — 404 */
                 about?: string;
-                /** @description Whose records by original author: all — every visible record, including other people and unknown origin; library — every visible record except the vault keeper's own notes (the library tree gives them a node of their own); mine — the person of the base; agents — written by a model or agent other than the vault keeper; keeper — the vault keeper's own notes (its memory); ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
+                /** @description Whose records by current revision writer: all — every visible record, including other people and unknown origin; library — every visible record except the vault keeper's own notes (the library tree gives them a node of their own); mine — the person of the base; agents — written by a model or agent other than the vault keeper; keeper — text written by Catalyst; memory — the memory node; ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
                 author?: components["parameters"]["AuthorScope"];
                 /** @description Only records of this crystal (GET /crystals); without it — every crystal. Applied before ranking, the limit and counting; on the graph an edge to an atom of another crystal is not shown. Not a UUID — 400, unknown id — 404 crystal_not_found */
                 crystal?: components["parameters"]["Crystal"];
@@ -5909,7 +8447,7 @@ export interface operations {
                 ref?: string;
                 q?: string;
                 limit?: number;
-                /** @description Whose records by original author: all — every visible record, including other people and unknown origin; library — every visible record except the vault keeper's own notes (the library tree gives them a node of their own); mine — the person of the base; agents — written by a model or agent other than the vault keeper; keeper — the vault keeper's own notes (its memory); ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
+                /** @description Whose records by current revision writer: all — every visible record, including other people and unknown origin; library — every visible record except the vault keeper's own notes (the library tree gives them a node of their own); mine — the person of the base; agents — written by a model or agent other than the vault keeper; keeper — text written by Catalyst; memory — the memory node; ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
                 author?: components["parameters"]["AuthorScope"];
                 /** @description Only records of this crystal (GET /crystals); without it — every crystal. Applied before ranking, the limit and counting; on the graph an edge to an atom of another crystal is not shown. Not a UUID — 400, unknown id — 404 crystal_not_found */
                 crystal?: components["parameters"]["Crystal"];
@@ -5937,7 +8475,7 @@ export interface operations {
             query?: {
                 /** @description Only records of this crystal (GET /crystals); without it — every crystal. Applied before ranking, the limit and counting; on the graph an edge to an atom of another crystal is not shown. Not a UUID — 400, unknown id — 404 crystal_not_found */
                 crystal?: components["parameters"]["Crystal"];
-                /** @description Whose records by original author: all — every visible record, including other people and unknown origin; library — every visible record except the vault keeper's own notes (the library tree gives them a node of their own); mine — the person of the base; agents — written by a model or agent other than the vault keeper; keeper — the vault keeper's own notes (its memory); ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
+                /** @description Whose records by current revision writer: all — every visible record, including other people and unknown origin; library — every visible record except the vault keeper's own notes (the library tree gives them a node of their own); mine — the person of the base; agents — written by a model or agent other than the vault keeper; keeper — text written by Catalyst; memory — the memory node; ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
                 author?: components["parameters"]["AuthorScope"];
             };
             header?: never;
@@ -6093,7 +8631,7 @@ export interface operations {
                     about?: string | null;
                     /**
                      * Format: uuid
-                     * @description Crystal chosen in the editor (GET /crystals): a delivery from the device writes the note there; gone by then — the main crystal; without it — the main crystal
+                     * @description Crystal chosen in the editor (GET /crystals): a delivery from the device writes the note there; gone by then — the draft stays on the device; without it — the personal inbox
                      */
                     crystal?: string | null;
                 };
@@ -6173,7 +8711,7 @@ export interface operations {
                 about?: string;
                 limit?: number;
                 cursor?: string;
-                /** @description Whose records by original author: all — every visible record, including other people and unknown origin; library — every visible record except the vault keeper's own notes (the library tree gives them a node of their own); mine — the person of the base; agents — written by a model or agent other than the vault keeper; keeper — the vault keeper's own notes (its memory); ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
+                /** @description Whose records by current revision writer: all — every visible record, including other people and unknown origin; library — every visible record except the vault keeper's own notes (the library tree gives them a node of their own); mine — the person of the base; agents — written by a model or agent other than the vault keeper; keeper — text written by Catalyst; memory — the memory node; ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
                 author?: components["parameters"]["AuthorScope"];
                 /** @description Only records of this crystal (GET /crystals); without it — every crystal. Applied before ranking, the limit and counting; on the graph an edge to an atom of another crystal is not shown. Not a UUID — 400, unknown id — 404 crystal_not_found */
                 crystal?: components["parameters"]["Crystal"];
@@ -6264,6 +8802,33 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LinkView"][];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getRecordReplacements: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: components["parameters"]["Ref"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ref: string;
+                        before: components["schemas"]["ReplacementStep"][];
+                        after: components["schemas"]["ReplacementStep"][];
+                    };
                 };
             };
             default: components["responses"]["Problem"];
@@ -6731,9 +9296,140 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    getCrystalKinds: {
+    getCrystalOntology: {
         parameters: {
             query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OntologyState"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    previewCrystalOntology: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OntologyProposal"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OntologyPreview"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    applyCrystalOntology: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    preview: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OntologyState"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getOriginalCrystalRevision: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                base: string;
+                revision: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OriginalCrystalRevision"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    exportCrystalOntology: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zip": string;
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getCrystalKinds: {
+        parameters: {
+            query?: {
+                /** @description Add counts: records of the crystal by kind (it counts the whole crystal) */
+                counts?: boolean;
+            };
             header?: never;
             path: {
                 id: string;
@@ -6770,6 +9466,11 @@ export interface operations {
                 "application/json": {
                     allowed: string[];
                     personal?: string[];
+                    /**
+                     * Format: date-time
+                     * @description The changed_at of the list this change starts from (GET answer; null — the default list). Another version now — 409 kinds_changed, so two administrators do not overwrite each other. Without it the list is written as is
+                     */
+                    changed_at?: string | null;
                 };
             };
         };
@@ -6785,6 +9486,7 @@ export interface operations {
             };
             400: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };
@@ -6815,6 +9517,7 @@ export interface operations {
             };
             400: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };
@@ -7040,6 +9743,8 @@ export interface operations {
                 /** @description Только обзор: записи со всеми этими тегами и связанные с ними объекты */
                 tag?: string[];
                 kind?: components["parameters"]["Kind"];
+                /** @description Whose records by current revision writer: all — every visible record, including other people and unknown origin; library — every visible record except the vault keeper's own notes (the library tree gives them a node of their own); mine — the person of the base; agents — written by a model or agent other than the vault keeper; keeper — text written by Catalyst; memory — the memory node; ai — agents and keeper together (kept for compatibility). Applied before ranking, the limit and counting */
+                author?: components["parameters"]["AuthorScope"];
                 /** @description Только обзор: папка с вложенными; «-» — без папки */
                 folder?: string;
                 /** @description Only records of this crystal (GET /crystals); without it — every crystal. Applied before ranking, the limit and counting; on the graph an edge to an atom of another crystal is not shown. Not a UUID — 400, unknown id — 404 crystal_not_found */
@@ -7066,7 +9771,7 @@ export interface operations {
     getGraphRoles: {
         parameters: {
             query?: {
-                /** @description all — every visible atom; mine — the original author is the owner of this base; agents — a model or agent other than the vault keeper; keeper — the vault keeper; ai — agents and keeper together. Applied before counting */
+                /** @description all — every visible atom; mine — the current writer is the owner of this base; agents — a model or agent other than the vault keeper; keeper — the vault keeper; ai — agents and keeper together. Applied before counting */
                 scope?: components["parameters"]["RoleScope"];
                 status?: components["parameters"]["StatusFilter"];
             };
@@ -7095,7 +9800,7 @@ export interface operations {
                 ref: string;
                 /** @description snapshot of the summary; another current snapshot — 409 snapshot_stale */
                 snapshot?: string;
-                /** @description all — every visible atom; mine — the original author is the owner of this base; agents — a model or agent other than the vault keeper; keeper — the vault keeper; ai — agents and keeper together. Applied before counting */
+                /** @description all — every visible atom; mine — the current writer is the owner of this base; agents — a model or agent other than the vault keeper; keeper — the vault keeper; ai — agents and keeper together. Applied before counting */
                 scope?: components["parameters"]["RoleScope"];
                 status?: components["parameters"]["StatusFilter"];
             };
@@ -7220,6 +9925,9 @@ export interface operations {
     listTemplates: {
         parameters: {
             query?: {
+                /** @description Библиотека установленных заготовок для редактирования в настройках */
+                view?: "library";
+                crystal?: string;
                 /**
                  * @deprecated
                  * @description Устарело (до 0.3.0): ответ с заголовками Deprecation и Sunset. entity — виды семьи object
@@ -8206,7 +10914,7 @@ export interface operations {
                     client_key?: string;
                     /**
                      * Format: uuid
-                     * @description Crystal of the new records of the batch (GET /crystals); without it — the main crystal. An edited record stays in its crystal. No such crystal — 404 crystal_not_found, a merged one — 409 crystal_retired
+                     * @description Crystal of the new records of the batch (GET /crystals); without it — the personal inbox for the owner, the agent inbox for external clients, or the main crystal on a team server. An edited record stays in its crystal. No such crystal — 404 crystal_not_found, a merged one — 409 crystal_retired
                      */
                     crystal?: string | null;
                 };
@@ -8229,7 +10937,9 @@ export interface operations {
     };
     getVocab: {
         parameters: {
-            query?: never;
+            query?: {
+                crystal?: string;
+            };
             header?: never;
             path: {
                 scheme: string;
@@ -8939,7 +11649,7 @@ export interface operations {
                     allow_clarity?: boolean;
                     /** @description «Проверять другой моделью». Off: the keeper reviews its own proposals in a separate run. On: publication needs two different observed models. Owner only. */
                     independent_review?: boolean;
-                    /** @description «Катализ может записывать своё»: the keeper saves short notes of its own (conclusions, agreements, observations) as atoms authored by the keeper. On initially. Owner only. */
+                    /** @description «Каталист может записывать своё»: the keeper saves short notes of its own (conclusions, agreements, observations) as atoms authored by the keeper. On initially. Owner only. */
                     keeper_writes?: boolean;
                     /** @description «Каталист проверяет записи». On initially. Owner only. */
                     catalyst_verifies?: boolean;
@@ -8985,6 +11695,139 @@ export interface operations {
             };
             403: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    catalystConsent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalystConsent"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    catalystMemory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalystMemoryState"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    catalystProfileConsent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CatalystConsent"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalystConsent"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    rememberOwnerStatement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    text: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The saved agreement */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ref: string;
+                        revision: number;
+                        label: string;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    changeCatalystMemory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                atom: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    action: "include" | "correct" | "delete" | "forget";
+                    revision: number;
+                    /** @description Required only for a correction */
+                    text?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        updated: boolean;
+                    };
+                };
+            };
             default: components["responses"]["Problem"];
         };
     };
@@ -9149,6 +11992,11 @@ export interface operations {
             content: {
                 "application/json": {
                     selection: components["schemas"]["Selection"];
+                    /**
+                     * Format: uuid
+                     * @description Owner-only full copy, with history, files, lock and verified ontology versions. Requires an empty selection.
+                     */
+                    crystal?: string;
                     /** @default false */
                     with_files?: boolean;
                     /**
@@ -9904,6 +12752,8 @@ export interface operations {
                 "application/json": {
                     /** @description index of the accepted variant */
                     choice: number;
+                    /** @description Owner-edited wording */
+                    title?: string;
                     reason?: string;
                 };
             };

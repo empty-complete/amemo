@@ -280,16 +280,23 @@ def load_vocab(conn: psycopg.Connection) -> None:
         # используемые записями удалить нельзя — внешний ключ, ошибка называет пакет и код
         keep = {(c.scheme, c.code) for p in loaded for c in p.concepts}
         names = {p.name for p in loaded}
-        gone = conn.execute("SELECT scheme, code, origin FROM concept WHERE origin NOT IN ('schema', 'agent', 'mine') "
+        gone = conn.execute("SELECT scheme, code, origin FROM concept WHERE origin NOT IN ('schema', 'agent', 'mine', '@snapshot') "
                             "ORDER BY scheme, code").fetchall()
         for scheme, code, origin in gone:
             if origin in names and (scheme, code) in keep:
                 continue
+            if scheme in ("kind", "rel") and conn.execute("SELECT to_regclass('ontology_code')").fetchone()[0]:
+                table, column = ("atom", "kind_definition") if scheme == "kind" else ("link", "rel_definition")
+                if conn.execute(f"SELECT 1 FROM {table} r JOIN ontology_code c ON c.internal=r.{column} "
+                                "WHERE c.scheme=%s AND c.code=%s AND c.origin=%s LIMIT 1", (scheme, code, origin)).fetchone():
+                    raise MigrationError(f"pack {origin}: {scheme}.{code} — a code that records use has disappeared; "
+                                         "return it to the vocabulary")
             try:
                 conn.execute("DELETE FROM concept WHERE scheme = %s AND code = %s", (scheme, code))
             except psycopg.errors.ForeignKeyViolation as e:
                 raise MigrationError(f"pack {origin}: {scheme}.{code} — a code that records use has disappeared; "
                                      f"return it to the vocabulary ({e.diag.constraint_name})") from e
+
 
 
 def seed_ids(conn: psycopg.Connection) -> None:
@@ -310,7 +317,7 @@ def seed_ids(conn: psycopg.Connection) -> None:
         ids.seed(row[0])
 
 
-def prepare(conn: psycopg.Connection) -> list[str]:
+def prepare(conn: psycopg.Connection, *, owner: str | None = None) -> list[str]:
     applied = migrate(conn)
     load_vocab(conn)
     # идентичность базы — один раз и навсегда: дамп и экспорт несут её с собой (задел под хаб).
@@ -321,7 +328,12 @@ def prepare(conn: psycopg.Connection) -> list[str]:
                             "RETURNING key", (Jsonb(str(ids.uuid7())),)).fetchone()
         if born is not None:
             folders.seed_defaults(conn)
+        from .ontology import registry
+        registry.prepare(conn)
         crystals.ensure_main(conn)             # 0032: основной кристалл новой базы — id = base_id
+    if owner and conn.execute("SELECT to_regclass('catalyst_destination')").fetchone()[0]:
+        from .catalyst import destinations
+        destinations.ensure(conn, owner)
     search.ensure_projection(conn)
     seed_ids(conn)
     identity.upgrade(conn)                     # 0031: люди, которые уже писали, и человек их пакетов

@@ -212,7 +212,7 @@ test("по-английски", async () => {
   expect(screen.getByText("accepted")).toBeInTheDocument();
 });
 
-test("связь, которую Катализ проверил той же моделью, так и названа", async () => {
+test("связь, которую Каталист проверил той же моделью, так и названа", async () => {
   const user = userEvent.setup();
   serve({ owner: false, reviewClass: "reviewed" });
   await renderWithApp(<LinksWidget recordRef={A} />);
@@ -221,7 +221,7 @@ test("связь, которую Катализ проверил той же м�
   );
   expect(
     await screen.findByText(
-      "Установлена: Катализ проверил оба текста отдельным запуском. Другой моделью не проверялась.",
+      "Установлена: Каталист проверил оба текста отдельным запуском. Другой моделью не проверялась.",
     ),
   ).toBeInTheDocument();
 });

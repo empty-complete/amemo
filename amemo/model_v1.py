@@ -200,6 +200,8 @@ class CheckCode(str, Enum):
     base_revision_required = "base_revision_required"
     kind_not_allowed = "kind_not_allowed"
     personal_kind = "personal_kind"
+    cross_crystal = "cross_crystal"
+    already_replaced = "already_replaced"
     source_unresolved = "source_unresolved"
     version_missing = "version_missing"
     digest_mismatch = "digest_mismatch"
@@ -425,6 +427,9 @@ class Source(ConfiguredBaseModel):
     digest: Optional[str] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Source', 'Attachment', 'ObjectVersion']} })
     selectors: Optional[list[Selector]] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Source']} })
     quote: Optional[str] = Field(default=None, description="""Дословная цитата в пределах одной страницы — её сверяет с файлом проверка уровня 2. Для PDF обязательна.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Source']} })
+    prefix: Optional[str] = Field(default=None, description="""Verbatim context immediately before the quote.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Source']} })
+    suffix: Optional[str] = Field(default=None, description="""Verbatim context immediately after the quote.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Source']} })
+    identifier: Optional[str] = Field(default=None, description="""Original DOI, HTTPS reference or bibliographic key.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Source']} })
     edition: Optional[str] = Field(default=None, description="""Редакция документа — атом вида edition (ent: — прежний адрес того же атома).""", json_schema_extra = { "linkml_meta": {'domain_of': ['Source']} })
     role: Optional[SourceRole] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Source']} })
 
