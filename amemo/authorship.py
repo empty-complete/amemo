@@ -53,6 +53,37 @@ def tag_report(source: str, target: str) -> dict:
     return {"format": TAG_REPORT, "from": source, "to": target}
 
 
+def _text_revision(record: str, n: str, column: str) -> str:
+    return (f"(SELECT {column} FROM atom_revision t_r JOIN changeset t_cs ON t_cs.id = t_r.changeset_id "
+            f"WHERE t_r.atom_id = {record} AND t_r.n <= {n} "
+            f"AND (t_r.n = {n} OR t_r.review_state IN ('none', 'accepted')) "
+            f"AND coalesce(t_cs.check_report->>'format', '') <> '{TAG_REPORT}' ORDER BY t_r.n DESC LIMIT 1)")
+
+
+def text_revision_sql(record: str, n: str) -> str:
+    """SQL expression: the id of the revision that holds the text of the record — its current revision (number n),
+    or, when a tag rename wrote that one (TAG_REPORT), the newest acting revision under it that a rename did not
+    write; NULL when there is none. record and n are SQL expressions from code, never from a request. The caller
+    passes the number of the current revision itself: a condition on a column does not reach inside the view
+    atom_current (see profile.py)."""
+    return _text_revision(record, n, "t_r.id")
+
+
+def text_agent_sql(record: str, n: str) -> str:
+    """SQL expression: the agent of the changeset that wrote the text revision (text_revision_sql), or NULL."""
+    return _text_revision(record, n, "t_cs.agent")
+
+
+def text_head(conn: psycopg.Connection, record_id) -> tuple | None:
+    """(revision id, number, agent) of the text revision of one record, or None (no current revision)."""
+    current = conn.execute("SELECT n FROM atom_current WHERE atom_id = %s", (record_id,)).fetchone()
+    if current is None:
+        return None
+    return conn.execute(
+        "SELECT r.id, r.n, cs.agent FROM atom_revision r JOIN changeset cs ON cs.id = r.changeset_id "
+        f"WHERE r.id = {text_revision_sql('%(id)s', '%(n)s')}", {"id": record_id, "n": current[0]}).fetchone()
+
+
 def origin_sql(table: str, record: str) -> str:
     """SQL expression: the original author (agent id) of the record whose id is the SQL expression record, or NULL
     when it is unknown. table — atom (entity is the deprecated name of the same table). Only revision 1 and its own changeset
