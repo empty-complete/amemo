@@ -363,8 +363,7 @@
     "key_collapse": "Collapse all folders",
     "core": {
       "map.home": "Memory Map",
-      "map.record": "Neighbourhood on a record",
-      "map.entity": "Map on the object page"
+      "map.record": "Neighbourhood on a record"
     },
     "s_storage": "Crystals",
     "s_bundles": "Import and export"
