@@ -48,7 +48,7 @@ export function CrystalPolicy({ scope }: { scope: unknown[] }) {
             }
           >
             <select
-              aria-label={t("crystalPolicy.mode")}
+              aria-label={`${name} · ${t("crystalPolicy.mode")}`}
               value={mode}
               disabled={off}
               onChange={(e) =>
@@ -67,7 +67,7 @@ export function CrystalPolicy({ scope }: { scope: unknown[] }) {
               ))}
             </select>
             <select
-              aria-label={t("crystalPolicy.priority")}
+              aria-label={`${name} · ${t("crystalPolicy.priority")}`}
               title={t("crystalPolicy.priority")}
               value={priority}
               disabled={off}
