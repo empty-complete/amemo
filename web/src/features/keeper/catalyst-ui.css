@@ -1,0 +1,164 @@
+/* Экраны Каталиста (исследование, команда, ревизия, память, браузер, онтология, доступ к кристаллам):
+   одна раскладка для простых элементов — кнопки идут в ряд, всё прочее занимает строку,
+   поля выглядят как .fld, числа ревизии — таблица «подпись — значение». */
+.cat-ui,
+.cat-ui :is(section, fieldset, form, article, li, div:not(dl > div)) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-xs);
+  min-width: 0;
+}
+.cat-ui {
+  font-size: var(--t-label);
+  line-height: 1.5;
+}
+.cat-ui :is(section, fieldset, form, article, li, div:not(dl > div)) > :not(button, label, select),
+.cat-ui > :not(button, label, select) {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+.cat-ui :is(fieldset, form, article) {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.cat-ui.cat-card {
+  padding: var(--s-sm) var(--s-md);
+  border: 1px solid var(--separator);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.cat-ui :is(p, h4, ul, dl, pre) {
+  margin: 0;
+}
+.cat-ui :is(h4, legend, strong) {
+  font-weight: 600;
+}
+.cat-ui legend {
+  float: left;
+  width: 100%;
+  padding: 0;
+}
+.cat-ui ul {
+  display: grid;
+  gap: var(--s-2xs);
+  padding: 0;
+  list-style: none;
+}
+.cat-ui label {
+  display: grid;
+  flex: 1 1 14rem;
+  gap: var(--s-3xs);
+  min-width: 0;
+  color: var(--muted);
+}
+.cat-ui label:has(> input:is([type="checkbox"], [type="radio"])) {
+  display: flex;
+  flex: 1 1 100%;
+  align-items: center;
+  gap: var(--s-xs);
+  color: var(--foreground);
+}
+.cat-ui :is(input:not([type="checkbox"], [type="radio"]), select, textarea) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: 30px;
+  padding: 0 var(--s-xs);
+  border: 1px solid var(--separator);
+  border-radius: 6px;
+  background: var(--field-background);
+  color: var(--field-foreground);
+  font: inherit;
+}
+.cat-ui textarea {
+  height: auto;
+  min-height: 4.5rem;
+  padding: var(--s-xs);
+  resize: vertical;
+}
+.cat-ui > select,
+.cat-ui :is(fieldset, form, div) > select {
+  flex: 1 1 10rem;
+  width: auto;
+}
+.cat-ui :is(input, select, textarea):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 0;
+  border-color: transparent;
+}
+.cat-ui button:not([class]) {
+  padding: var(--s-3xs) var(--s-sm);
+  border: 1px solid var(--separator);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--foreground);
+  font: inherit;
+  cursor: pointer;
+}
+.cat-ui button:not([class]):hover:not(:disabled) {
+  background: var(--surface-secondary);
+}
+.cat-ui button:not([class])[aria-pressed="true"] {
+  background: var(--surface-secondary);
+  font-weight: 600;
+}
+.cat-ui button:not([class]):disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.cat-ui button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+.cat-ui dl {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--s-3xs) var(--s-md);
+}
+.cat-ui dl > div {
+  display: contents;
+}
+.cat-ui dt {
+  color: var(--muted);
+}
+.cat-ui dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.cat-ui details > summary {
+  cursor: pointer;
+}
+.cat-ui details[open] > summary {
+  margin-bottom: var(--s-xs);
+}
+.cat-ui pre {
+  max-height: 18rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: var(--t-meta);
+}
+.cat-ui table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.cat-ui :is(th, td) {
+  padding: var(--s-3xs) var(--s-xs) var(--s-3xs) 0;
+  border-bottom: 1px solid var(--separator);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.cat-ui [role="alert"] {
+  color: var(--danger, currentColor);
+}
+.cat-ui h3 {
+  margin: 0;
+  font-size: var(--t-label);
+  font-weight: 600;
+}
+.cat-ui code {
+  overflow-wrap: anywhere;
+}

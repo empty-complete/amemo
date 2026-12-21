@@ -5,6 +5,7 @@ import { errorText } from "../../api/errors";
 import { ontology, type Preview, type Proposal } from "../../api/queries/ontology";
 import { OntologyImpact } from "./OntologyImpact";
 import "../chat/dialogue-i18n/CatalystTexts";
+import "../keeper/catalyst-ui.css";
 
 type Choice = "core" | "research" | "project" | "library" | "import" | "rollback";
 
@@ -83,7 +84,7 @@ export function OntologyWizard({ id, close }: { id: string; close: () => void })
   }
 
   return (
-    <section aria-label={t("ontology.title")}>
+    <section className="cat-ui cat-card" aria-label={t("ontology.title")}>
       <h3>{t("ontology.title")}</h3>
       {state.data && (
         <p>

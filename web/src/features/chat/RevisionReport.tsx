@@ -7,6 +7,7 @@ import { errorText } from "../../api/errors";
 import type { components } from "../../api/schema";
 import { ResourceDecision } from "./ResourceDecision";
 import type { RevisionOffer } from "./revision";
+import "../keeper/catalyst-ui.css";
 
 type Finding = components["schemas"]["RevisionFinding"];
 
@@ -176,7 +177,7 @@ export function RevisionReport({
     );
   if (report.error)
     return (
-      <div>
+      <div className="cat-ui">
         <p role="alert">{errorText(report.error, t("chat.offline"))}</p>
         {against && (
           <button type="button" onClick={() => setAgainst("")}>
@@ -190,7 +191,7 @@ export function RevisionReport({
   const active = ["queued", "running", "paused", "waiting_user", "waiting_budget"].includes(r.job.state);
   const error = action.error ?? remove.error ?? repeat.error ?? start.error;
   return (
-    <article>
+    <article className="cat-ui cat-card">
       <h4>
         {t("dialogue.revision_title")} · {new Date(r.created).toLocaleString()}
       </h4>
@@ -318,7 +319,7 @@ export function RevisionLibrary({
     <details onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>{t("dialogue.revision_history")}</summary>
       {open && !library.error && (
-        <>
+        <div className="cat-ui">
           <ul>
             {library.data?.reports.map((r) => (
               <li key={r.id}>
@@ -338,7 +339,7 @@ export function RevisionLibrary({
               onDeleted={() => setId("")}
             />
           )}
-        </>
+        </div>
       )}
       {library.error && <p role="alert">{errorText(library.error, t("chat.offline"))}</p>}
     </details>

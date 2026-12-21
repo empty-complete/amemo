@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
 import type { components } from "../../api/schema";
+import "./catalyst-ui.css";
 
 type Change = components["schemas"]["CatalystPolicyChange"];
 const modes = ["deny", "read", "service"] as const;
@@ -26,7 +27,7 @@ export function CrystalPolicy({ scope }: { scope: unknown[] }) {
   });
   const policy = query.data;
   return (
-    <section className="kcard" aria-labelledby="crystal-policy">
+    <section className="kcard cat-ui" aria-labelledby="crystal-policy">
       <h3 id="crystal-policy" className="settings__sub">
         {t("crystalPolicy.title")}
       </h3>
