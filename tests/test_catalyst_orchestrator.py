@@ -1,6 +1,6 @@
 """Dialogue goes through the same HTTP, queue, scope and write paths as the desktop."""
 import json
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
@@ -198,6 +198,9 @@ def test_change_of_billing_account_stops_dispatch(dialogue_run, pg):
 
 def test_old_price_table_is_a_warning_not_a_refusal(dialogue_run, monkeypatch):
     client, state, body, calls, _ = dialogue_run
+    # no test depends on today's date: the table's own review date is checked with explicit days
+    assert not tariffs.stale(tariffs.REVIEW_BY) and tariffs.stale(tariffs.REVIEW_BY + timedelta(days=1))
+    monkeypatch.setattr(tariffs, "REVIEW_BY", date.max)
     assert client.get("/api/v1/catalyst/settings").json()["tariff"]["stale"] is False
     monkeypatch.setattr(tariffs, "REVIEW_BY", date.min)
     settings = client.get("/api/v1/catalyst/settings").json()
