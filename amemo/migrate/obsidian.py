@@ -29,7 +29,9 @@ from . import Attachment, Link, MigrationError, Note, Source, digest, posix_pare
 
 KIND = "obsidian"
 UNSUPPORTED_FILES = {".canvas": "canvas", ".base": "base"}
-_FENCE = re.compile(r"^[ \t]{0,3}(`{3,}|~{3,})[ \t]*([\w-]*)[^\n]*\n.*?(?:^[ \t]{0,3}\1[ \t]*$|\Z)", re.M | re.S)
+# a ``` line with another ` on it is inline code, not a fence; a closing fence may be longer than the opening one
+_FENCE = re.compile(r"^[ \t]{0,3}(`{3,}(?=[^`\n]*$)|~{3,})[ \t]*([\w-]*)[^\n]*\n.*?(?:^[ \t]{0,3}\1[`~]*[ \t]*$|\Z)",
+                    re.M | re.S)
 _INLINE_CODE = re.compile(r"(`+)(?!`).+?(?<!`)\1", re.S)
 _WIKI = re.compile(r"(!?)\[\[([^\[\]\n]+?)\]\]")
 _MD_EMBED = re.compile(r"!\[[^\]\n]*\]\(\s*(<[^>\n]+>|[^)\s]+)(?:\s+\"[^\"\n]*\")?\s*\)")
@@ -252,8 +254,8 @@ def read(root: Path, *, name: str | None = None) -> Source:
         links, attached, dangling = _links(rel, body, index, source.unsupported)
         used.update(attached)
         source.dangling += [(rel, text) for text in dangling]
-        tags = list(dict.fromkeys(notes_md._tags(meta.get("tags")) + notes_md._tags(meta.get("tag"))
-                                  + notes_md._tags(inline_tags(body))))
+        tags = notes_md.merge(notes_md._tags(meta.get("tags")) + notes_md._tags(meta.get("tag")),
+                              notes_md._tags(notes_md.body_tags(body)))
         source.notes.append(Note(
             path=rel, title=note["title"], body=body, tags=tags, aliases=item["aliases"], links=links,
             attachments=attached, created=_date(meta.get("created", meta.get("date"))),

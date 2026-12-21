@@ -725,7 +725,6 @@
     "scope": "Фильтры карты памяти",
     "folder": "Папка",
     "folder_any": "Любая папка",
-    "tag_any": "Любой тег",
     "filtered": "По фильтрам",
     "atoms_one": "{{count}} атом",
     "atoms_few": "{{count}} атома",
