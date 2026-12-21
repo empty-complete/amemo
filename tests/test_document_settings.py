@@ -116,3 +116,15 @@ def test_a_missing_language_is_downloaded_before_it_is_written(kb, home, tmp_pat
     with pytest.raises(doc_settings.DocSettingsError) as failed:
         doc_settings.change(changed, {"ocr_languages": ["eng"]}, download=broken)
     assert failed.value.code == "download_failed" and saved(home) == {"ocr_languages": ["eng", "rus"]}
+
+
+def test_mcp_and_migrations_use_the_new_folder_at_once(serve, kb, home, tmp_path):
+    """C10: /mcp (amemo_submit, amemo_mark_object, заметки Каталиста) и фоновые переносы читают папку документов
+    из настроек службы сейчас, а не ту, что была при запуске."""
+    papers = tmp_path / "papers"
+    papers.mkdir()
+    client = person(serve)
+    assert client.put(PATH, json={"docs": str(papers)}).status_code == 200
+    state = client.app.state
+    assert state.mcp.runtime.settings.docs == papers
+    assert state.migrations.docs == papers

@@ -88,7 +88,7 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
         await anyio.to_thread.run_sync(_cloud, app)
         # фоновые переносы (amemo.migrate.runs): соединение пула на весь перенос, остановка — до закрытия пула
         app.state.migrations = migrate_runs.Runs(settings.state, connect=pool.connection, store=app.state.store,
-                                                 docs=settings.docs)
+                                                 docs=lambda: app.state.settings.docs)
         updater.before_restart = pool.close
         updater.idle = lambda: activity.quiet_for(updates.IDLE) and updates.pool_idle(pool)
         updater.free = lambda: activity.inflight == 0 and updates.pool_idle(pool)
