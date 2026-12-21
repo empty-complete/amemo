@@ -60,6 +60,7 @@ export function CloudSection() {
   // keyboard: the pressed «Открыть доступ» is replaced by the switch row; focus goes to the switch and then to the
   // next action («Войти», «Разрешить») when it appears, as long as the person has not moved it elsewhere (R8)
   const box = useRef<HTMLDivElement>(null);
+  const link = useOpenLink();
   const follow = useRef(false);
   const toggle = useMutation({
     mutationFn: (v: boolean) => (v ? startCloud() : stopCloud()),
@@ -118,8 +119,12 @@ export function CloudSection() {
       )}
       {/* one live region for every state change, kept mounted, so each step is announced (R8) */}
       <div className="cloud-set__live" role="status">
-        {s.enabled && <Progress s={s} />}
+        {s.enabled && <Progress s={s} link={link} />}
       </div>
+      {/* the fallback link has its own live region, outside the status one, so it is announced once (recheck F3) */}
+      {s.enabled && (s.state === "needs_sign_in" || s.state === "needs_approval") && (
+        <LinkFallback url={link.opened === s.action_url ? s.action_url : null} />
+      )}
       {s.enabled && s.state === "on" && (
         <>
           {s.connector_url && <Connector url={s.connector_url} />}
@@ -170,27 +175,19 @@ function OpenAccess({
 }
 
 /** Включено, адрес ещё не готов: что происходит и одно действие человека (вход, разрешение) в браузере. */
-function Progress({ s }: { s: CloudAccess }) {
+function Progress({ s, link }: { s: CloudAccess; link: ReturnType<typeof useOpenLink> }) {
   const { t } = useTranslation();
-  const link = useOpenLink();
   if (s.state === "on") return <StateLine s={s} />;
   if (s.state === "needs_sign_in" || s.state === "needs_approval") {
     const sign = s.state === "needs_sign_in";
     return (
-      <>
-        <div className="cloud-set__row cloud-set__step">
-          <span>{t(sign ? "cloud.sign_in_hint" : "cloud.approve_hint")}</span>
-          <Button
-            size="sm"
-            isDisabled={!s.action_url}
-            onPress={() => s.action_url && link.open(s.action_url)}
-          >
-            <Icon name="external" />
-            {t(sign ? "cloud.sign_in" : "cloud.approve")}
-          </Button>
-        </div>
-        <LinkFallback url={link.opened === s.action_url ? s.action_url : null} />
-      </>
+      <div className="cloud-set__row cloud-set__step">
+        <span>{t(sign ? "cloud.sign_in_hint" : "cloud.approve_hint")}</span>
+        <Button size="sm" isDisabled={!s.action_url} onPress={() => s.action_url && link.open(s.action_url)}>
+          <Icon name="external" />
+          {t(sign ? "cloud.sign_in" : "cloud.approve")}
+        </Button>
+      </div>
     );
   }
   if (s.state === "starting")

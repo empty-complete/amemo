@@ -246,6 +246,8 @@ test("клавиатура и чтение с экрана: фокус идёт 
   // the fallback link is announced by a region that was there before the press
   const fallback = container.querySelector(".cloud-set__fallback");
   expect(fallback).toHaveAttribute("aria-live", "polite");
+  // and it is not nested in the status region, which would announce it twice
+  expect(live?.contains(fallback)).toBe(false);
   await user.keyboard("{Enter}");
   expect(await screen.findByText("https://login.tailscale.com/a/x")).toBeInTheDocument();
   expect(container.querySelector(".cloud-set__fallback")).toBe(fallback);
