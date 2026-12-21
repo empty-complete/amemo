@@ -3,6 +3,7 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
+import { useEffect, useState } from "react";
 import type { components } from "../../api/schema";
 import { i18n } from "../../app/i18n";
 import { AgentChat } from "../../features/chat/AgentChat";
@@ -186,6 +187,40 @@ describe("строка состояния говорит то же, что кр�
     );
     expect(document.querySelector(".sbar__catalyst .cr")).toHaveAttribute("data-state", "attention");
   });
+});
+
+describe("один опрос заданий", () => {
+  test("три живых кристалла опрашивают GET /catalyst/jobs одним таймером", async () => {
+    let calls = 0;
+    server.use(
+      http.get("*/api/v1/catalyst/jobs", () => {
+        calls += 1;
+        return HttpResponse.json({ jobs: [], active: 1 });
+      }),
+    );
+    // как в приложении: строка состояния сразу, шапка панели и большой кристалл позже
+    function Later({ after, size }: { after: number; size: number }) {
+      const [shown, setShown] = useState(false);
+      useEffect(() => {
+        const timer = setTimeout(() => setShown(true), after);
+        return () => clearTimeout(timer);
+      }, [after]);
+      return shown ? <CatalystCrystal size={size} /> : null;
+    }
+    await renderWithApp(
+      <>
+        <CatalystCrystal size={16} />
+        <Later after={600} size={32} />
+        <Later after={1200} size={128} />
+      </>,
+    );
+    await waitFor(() => expect(document.querySelectorAll(".cr")).toHaveLength(3), { timeout: 3_000 });
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const first = calls;
+    // задание идёт: опрос раз в 2 с — два запроса за 4 с, сколько бы кристаллов ни было
+    await new Promise((resolve) => setTimeout(resolve, 4_100));
+    expect(calls - first).toBeLessThanOrEqual(2);
+  }, 15_000);
 });
 
 describe("сигналы", () => {

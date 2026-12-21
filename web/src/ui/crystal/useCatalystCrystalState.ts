@@ -3,11 +3,11 @@
 // новые запросы команды), задания Каталиста (`GET /catalyst/jobs`: идущие — «думает», ждущие решения — «нужен
 // человек»), сигналы диктовки с громкостью и предложений, ждущих подтверждения. Порядок важности — в `crystalState`.
 // Само время тоже вход: «готово» гаснет через 1,2 с, долгий покой переходит в сон.
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { api, data } from "../../api/client";
 import { ApiError } from "../../api/errors";
 import { keeperOf, useConnections } from "../../features/chat/api";
+import { CRYSTAL_JOBS, useCrystalJobs } from "./jobs";
 import { crystalSignals, useCrystalSignals } from "./signals";
 import { type CrystalInput, type CrystalState, crystalState, nextChangeIn } from "./state";
 
@@ -44,23 +44,15 @@ export function useCatalystCrystalState(): { state: CrystalState; level: number 
   const error = query.error ?? session.error;
   const [sending, setSending] = useState(false);
 
-  const jobsKey = ["crystal-jobs", ...scope];
   // задания Каталиста (команда, обход по запросу): идут — «думает» и без открытого чата, ждут решения — «нужен человек»
-  const jobs = useQuery({
-    queryKey: jobsKey,
-    queryFn: async () => data(await api.GET("/catalyst/jobs")),
-    enabled: owner && !!keeperOf(query.data),
-    retry: false,
-    refetchInterval: (q) => ((q.state.data?.active ?? 0) > 0 ? 2_000 : 10_000),
-  });
-  const active = jobs.data?.active ?? 0;
-  const waiting = jobs.data?.jobs.length ?? 0;
-  // задание закончилось — одна вспышка «готово»
+  const { leader, active, waiting } = useCrystalJobs(scope, owner);
+  const jobsKey = [CRYSTAL_JOBS, ...scope];
+  // задание закончилось — одна вспышка «готово» (решает ведущий кристалл, за всех)
   const wasActive = useRef(active);
   useEffect(() => {
-    if (wasActive.current > 0 && active === 0 && waiting === 0) crystalSignals.done();
+    if (leader && wasActive.current > 0 && active === 0 && waiting === 0) crystalSignals.done();
     wasActive.current = active;
-  }, [active, waiting]);
+  }, [leader, active, waiting]);
 
   // запрос Каталисту: идёт — «думает», закончился удачно — одна вспышка «готово»; запрос в новый диалог только
   // ставит задание, поэтому после него не вспышка, а свежий список заданий
