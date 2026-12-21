@@ -1439,7 +1439,12 @@ const scenes = {
       ],
       [
         "11-own-address-saved",
-        { ...off, address: "https://amemo.example.org", connector_url: null, own_address: true },
+        {
+          ...off,
+          address: "https://amemo.example.org",
+          connector_url: "https://amemo.example.org/mcp",
+          own_address: true,
+        },
       ],
     ];
     const state = await connectionMocks(page, { cloud: off });
