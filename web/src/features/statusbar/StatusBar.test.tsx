@@ -400,6 +400,42 @@ test("cloud access on but not ready: the same icon with a visible tone; a dead a
   );
 }, 10_000);
 
+test("cloud access on: the icon keeps following the service, so a lost address turns it to the danger tone", async () => {
+  const on = {
+    enabled: true,
+    state: "on",
+    address: "https://amemo.tail0.ts.net",
+    connector_url: "https://amemo.tail0.ts.net/mcp",
+    action_url: null,
+    detail: null,
+    grants: 0,
+    window_until: null,
+    one_button: true,
+    own_address: false,
+  };
+  let body: Record<string, unknown> = on;
+  server.use(
+    http.get("/api/v1/session", () => HttpResponse.json({ ...session, local: true })),
+    http.get("/api/v1/cloud-access", () => HttpResponse.json(body)),
+  );
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    const { bar: footer } = await bar();
+    const icon = await within(footer).findByRole("button", { name: /cloud chats/i });
+    expect(icon).not.toHaveAttribute("data-tone");
+    body = { ...on, state: "error", detail: "the public address stopped working: amemo is trying again" };
+    await vi.advanceTimersByTimeAsync(31_000);
+    await waitFor(() =>
+      expect(within(footer).getByRole("button", { name: /cloud chats/i })).toHaveAttribute(
+        "data-tone",
+        "danger",
+      ),
+    );
+  } finally {
+    vi.useRealTimers();
+  }
+}, 10_000);
+
 test("cloud access off: no cloud icon", async () => {
   await bar();
   await new Promise((r) => setTimeout(r, 50));

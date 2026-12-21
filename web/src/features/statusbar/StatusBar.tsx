@@ -361,8 +361,9 @@ function Cloud() {
     ...cloudAccess,
     enabled: local,
     staleTime: 60_000,
+    // not ready yet — often; on — calmly, so a lost address turns the icon to the danger tone (recheck N2)
     refetchInterval: (query) =>
-      query.state.data?.enabled && query.state.data.state !== "on" ? 5_000 : false,
+      !query.state.data?.enabled ? false : query.state.data.state !== "on" ? 5_000 : 30_000,
   }).data;
   if (!s?.enabled) return null;
   const ok = s.state === "on";

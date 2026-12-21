@@ -156,3 +156,49 @@ test("незнакомая причина помощника не попадае
   expect(alert).toHaveTextContent("Tailscale не выдал публичный адрес. Попробуйте ещё раз.");
   expect(alert).not.toHaveTextContent(/tailnet|HTTPS/);
 });
+
+test("включено: раздел перечитывает доступ — пропавший адрес и новый выданный доступ видны без перезахода", async () => {
+  const on = {
+    ...off,
+    enabled: true,
+    state: "on",
+    address: "https://amemo.tail0.ts.net",
+    connector_url: "https://amemo.tail0.ts.net/mcp",
+  };
+  let body: Record<string, unknown> = on;
+  let grants: unknown[] = [];
+  server.use(
+    http.get("/api/v1/cloud-access", () => HttpResponse.json(body)),
+    http.get("/api/v1/cloud-access/grants", () => HttpResponse.json({ grants })),
+  );
+  await renderWithApp(<CloudSection />);
+  expect(await screen.findByText("Адрес отвечает. Чаты могут подключаться.")).toBeInTheDocument();
+  // the code was typed on the chat's page: a grant appears
+  const now = new Date().toISOString();
+  grants = [
+    {
+      id: "01900000-0000-7000-8000-0000000000dd",
+      client_name: "ChatGPT",
+      redirect_host: "chatgpt.com",
+      known: true,
+      name_unverified: false,
+      agent: "model:cloud-chatgpt.com-00dd",
+      write: false,
+      crystals: [],
+      created_at: now,
+      last_used_at: now,
+    },
+  ];
+  body = { ...on, grants: 1 };
+  expect(await screen.findByText("chatgpt.com", {}, { timeout: 6000 })).toBeInTheDocument();
+  // the address is lost: the section says so
+  body = {
+    ...on,
+    grants: 1,
+    state: "error",
+    detail: "the public address stopped working: amemo is trying again",
+  };
+  expect(
+    await screen.findByText("Адрес перестал работать. amemo пробует вернуть его сам.", {}, { timeout: 6000 }),
+  ).toBeInTheDocument();
+}, 15_000);

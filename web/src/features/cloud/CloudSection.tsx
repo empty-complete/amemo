@@ -3,7 +3,7 @@
 // «Подключения» (feat/connections): там строка «Облачные чаты» берёт состояние из того же GET /cloud-access.
 import { Button } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
@@ -40,12 +40,22 @@ export function CloudSection() {
   const person = !!session.data?.agent.startsWith("person:") && session.data?.can_write !== false;
   const status = useQuery({
     ...cloudAccess,
-    refetchInterval: (query) => (busy(query.state.data) ? POLL : false),
+    // while access is on the section keeps rereading it: a lost address or a new grant shows without reopening
+    // (recheck N2)
+    refetchInterval: (query) => (query.state.data?.enabled ? POLL : false),
   });
   useRowsFollowCloud(status.data);
   const on = !!status.data?.enabled;
   const signIns = useQuery({ ...cloudSignIns, enabled: !!status.data, refetchInterval: on ? POLL : false });
   const grants = useQuery({ ...cloudGrants, enabled: !!status.data });
+  // a chat's code was typed on its page: the grant count changed, the list is read again
+  const granted = status.data?.grants;
+  const seen = useRef(granted);
+  useEffect(() => {
+    if (seen.current !== undefined && granted !== seen.current)
+      void client.invalidateQueries({ queryKey: cloudGrants.queryKey });
+    seen.current = granted;
+  }, [granted, client]);
   const put = (s: CloudAccess) => client.setQueryData(cloudAccess.queryKey, s);
   const toggle = useMutation({
     mutationFn: (v: boolean) => (v ? startCloud() : stopCloud()),
@@ -104,10 +114,6 @@ export function CloudSection() {
     </div>
   );
 }
-
-/** Помощник адреса ещё работает: состояние меняется само, раздел его опрашивает. */
-const busy = (s: CloudAccess | null | undefined) =>
-  !!s?.enabled && (s.state === "starting" || s.state === "needs_sign_in" || s.state === "needs_approval");
 
 /** Выключено: одна кнопка и одна фраза правды о том, кто даёт адрес. */
 function OpenAccess({
