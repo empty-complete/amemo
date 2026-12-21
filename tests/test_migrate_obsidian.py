@@ -95,6 +95,15 @@ def test_inline_tags(text, tags):
     assert obsidian.inline_tags(text) == tags
 
 
+def test_tags_keep_their_case_and_twins_join(tmp_path):
+    """Теги шапки и текста — как написаны (без перевода в строчные); тег, который отличается только регистром,
+    второй раз не добавляется."""
+    root = tmp_path / "Хранилище"
+    root.mkdir()
+    (root / "Заметка.md").write_text("---\ntags: [Работа]\n---\nТекст #работа и #Наука, #наука.", encoding="utf-8")
+    assert notes(obsidian.read(root))["Заметка.md"].tags == ["Работа", "Наука"]
+
+
 def test_symbolic_links_are_not_followed(vault, tmp_path):
     outside = tmp_path / "чужое"
     outside.mkdir()

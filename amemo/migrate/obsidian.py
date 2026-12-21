@@ -252,8 +252,8 @@ def read(root: Path, *, name: str | None = None) -> Source:
         links, attached, dangling = _links(rel, body, index, source.unsupported)
         used.update(attached)
         source.dangling += [(rel, text) for text in dangling]
-        tags = list(dict.fromkeys(notes_md._tags(meta.get("tags")) + notes_md._tags(meta.get("tag"))
-                                  + notes_md._tags(inline_tags(body))))
+        tags = notes_md.merge(notes_md._tags(meta.get("tags")) + notes_md._tags(meta.get("tag")),
+                              notes_md._tags(inline_tags(body)))
         source.notes.append(Note(
             path=rel, title=note["title"], body=body, tags=tags, aliases=item["aliases"], links=links,
             attachments=attached, created=_date(meta.get("created", meta.get("date"))),

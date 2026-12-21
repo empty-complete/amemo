@@ -33,7 +33,7 @@ from pathlib import PurePosixPath
 
 import psycopg
 
-from .. import bundle, check, crystals, folders, notes_md, objects
+from .. import bundle, check, crystals, drafts, folders, notes_md, objects
 from ..check import Proposal, level1
 from ..check.report import Report
 from . import Note, Source
@@ -228,6 +228,9 @@ def write(conn: psycopg.Connection, store, docs, source: Source, *, crystal, age
             counts["same"] += 1
             tick("notes")
             continue
+        if body.get("tags"):
+            # каждый тег — в написании, которое уже есть в пуле, как при записи из редактора
+            body["tags"] = drafts.spelling(conn, body["tags"])
         folder, warning = place(note)
         if warning:
             warnings.append(warning)
