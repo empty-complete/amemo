@@ -322,6 +322,43 @@ def test_the_click_does_not_start_the_helper_without_the_cloud_port(svc, tmp_pat
     assert fake.runs() == []
 
 
+def test_a_file_error_while_preparing_the_helper_is_a_refusal_not_a_crash(tmp_path):
+    fake = Fake(tmp_path, [{"state": "starting"}])
+    state = tmp_path / "gate"
+    state.mkdir()
+    (state / "bin").write_text("not a folder")            # the copy cannot be written (disk, rights, antivirus)
+    helper = Gate(state_dir=state, binary=fake.script, digest=gate_.sha256(fake.script))
+    with pytest.raises(gate_.GateError) as refused:
+        helper.start(8768, 8767)
+    assert refused.value.retry is True and str(refused.value).startswith(gate_.PREPARE)
+    assert fake.runs() == []
+
+
+def test_a_file_error_at_restart_never_stops_the_service_and_access_comes_back(svc, tmp_path, monkeypatch):
+    monkeypatch.setattr(http_cloud, "BACKOFF", (0.0,))
+    fake = _helper(svc, tmp_path, [{"state": "starting"}, {"state": "ready", "address": ADDRESS}])
+    svc.human()
+    svc.post(f"{API}/start")
+    _until(svc, lambda b: b["state"] == "on")
+    _restart(svc)
+    _wait(fake.stopped)
+    blocker = tmp_path / "state" / "gate" / "bin"
+    for item in blocker.iterdir():
+        item.unlink()
+    blocker.rmdir()
+    blocker.write_text("not a folder")
+    svc.portal.call(http_cloud.resume, svc.app)            # returns: the lifespan goes on
+    body = svc.get(API).json()
+    assert body["enabled"] is True and body["state"] == "error", body
+    assert body["detail"].startswith(gate_.PREPARE)
+    with svc.app.state.pool.connection() as conn:
+        assert oauth.state(conn).enabled is True
+    blocker.unlink()                                       # the cause passes: the address comes back by itself
+    _until(svc, lambda b: b["state"] == "on")
+    assert len(fake.runs()) == 2
+    svc.post(f"{API}/stop")
+
+
 def test_restart_switches_off_access_left_on_without_an_address(svc, tmp_path):
     svc.app.state.gate = Gate(state_dir=tmp_path / "state" / "gate")
     with svc.app.state.pool.connection() as conn:

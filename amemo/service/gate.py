@@ -37,8 +37,17 @@ DAMAGED = "the public address helper is damaged: reinstall amemo"
 STOPPED = "the public address helper stopped"
 
 
+PREPARE = "the public address helper could not be prepared"
+
+
 class GateError(RuntimeError):
-    """Помощник нельзя запустить: нет файла под эту платформу или он не совпал с закреплённой суммой."""
+    """Помощник нельзя запустить: нет файла под эту платформу или он не совпал с закреплённой суммой. retry —
+    причина может пройти сама (ошибка файловой системы, запуск процесса): служба пробует снова, а не выключает
+    доступ."""
+
+    def __init__(self, reason: str, *, retry: bool = False):
+        super().__init__(reason)
+        self.retry = retry
 
 
 def platform_key(system: str | None = None, machine: str | None = None) -> str | None:
@@ -161,10 +170,13 @@ class Gate:
         with self._lock:
             if self.running:
                 return
-            binary = self.verified()
-            node = self.state_dir / "node"
-            node.mkdir(parents=True, exist_ok=True)
-            os.chmod(node, 0o700)
+            try:
+                binary = self.verified()
+                node = self.state_dir / "node"
+                node.mkdir(parents=True, exist_ok=True)
+                os.chmod(node, 0o700)
+            except OSError as e:               # диск, права, антивирус, старый .exe ещё занят: не роняет службу
+                raise GateError(f"{PREPARE}: {e.strerror or type(e).__name__}", retry=True) from None
             env = {**os.environ, "TS_NO_LOGS_NO_SUPPORT": "true"}
             for key in ("TS_AUTHKEY", "TS_AUTH_KEY", "TS_CLIENT_SECRET", "TS_CLIENT_ID", "TS_ID_TOKEN",
                         "TS_AUDIENCE", "TS_CONTROL_URL", "TSNET_FORCE_LOGIN"):
@@ -179,7 +191,7 @@ class Gate:
                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                         env=env, creationflags=flags, start_new_session=not windows)
             except OSError as e:
-                raise GateError(f"the public address helper did not start: {e.strerror or e}") from None
+                raise GateError(f"the public address helper did not start: {e.strerror or e}", retry=True) from None
             self._proc = proc
             self.status = Status(state="starting")
         threading.Thread(target=self._read, args=(proc,), name="amemo-gate", daemon=True).start()

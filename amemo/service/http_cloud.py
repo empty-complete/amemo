@@ -369,6 +369,8 @@ def status_body(request: Request, cloud: oauth.Cloud, grants: int) -> dict:
                                           "free it and restart amemo")
     elif running:
         body.update(state=helper.status.state, action_url=helper.status.url)
+    elif not own and getattr(app.state, "gate_problem", None) and helper is not None and not helper.running:
+        body.update(state="error", detail=app.state.gate_problem)
     elif address is None:
         body.update(state="error", detail="no public address yet")
     elif cloud.check_ok:
@@ -437,6 +439,7 @@ async def start(request: Request) -> JSONResponse:
         return await _refuse(request, str(e))
     app.state.gate_wanted = True
     app.state.gate_since = None
+    app.state.gate_attempts, app.state.gate_retry_at, app.state.gate_problem = 0, 0.0, None
     await _status(request, lambda conn: oauth.configure(conn, enabled=True))
     await sync(app)
     return await _status(request)
@@ -455,6 +458,7 @@ async def stop(request: Request) -> JSONResponse:
     session.person_only(request, "closing amemo to cloud chats")
     request.app.state.cloud_failure = None
     request.app.state.gate_wanted = False
+    request.app.state.gate_problem = None
     helper = getattr(request.app.state, "gate", None)
     if helper is not None:
         await anyio.to_thread.run_sync(helper.stop)
@@ -479,6 +483,7 @@ async def set_address(request: Request) -> JSONResponse:
         except oauth.CloudError as e:
             raise problems.Problem(400, "bad_address", str(e)) from None
     request.app.state.gate_wanted = False
+    request.app.state.gate_problem = None
     helper = getattr(request.app.state, "gate", None)
     if helper is not None:
         await anyio.to_thread.run_sync(helper.stop)
@@ -496,6 +501,34 @@ CHECK_WINDOW = 600.0    # с: новое имя *.ts.net появляется в
 CHECK_EVERY = 10.0      # с между проверками адреса снаружи, пока он не ответил
 WATCH_EVERY = 2.0       # с между шагами наблюдения за помощником
 PORT_RETRY = 30.0       # с между попытками снова занять облачный порт, пока его держит другая программа
+BACKOFF = (5.0, 15.0, 60.0, 300.0)   # с до новой попытки запустить помощник после сбоя, который может пройти сам
+
+
+def _retry_later(app, reason: str) -> None:
+    """Запуск помощника не вышел, но может выйти потом: доступ остаётся включённым, состояние называет причину,
+    sync() пробует снова через BACKOFF."""
+    attempts = app.state.gate_attempts
+    app.state.gate_attempts = attempts + 1
+    app.state.gate_retry_at = anyio.current_time() + BACKOFF[min(attempts, len(BACKOFF) - 1)]
+    app.state.gate_problem = reason
+    log.warning("public address helper: %s; trying again later", reason)
+
+
+async def _launch(app, helper) -> None:
+    """Запустить нужный помощник (нажатие уже было): окончательный отказ — откат, временный — попытка позже."""
+    settings = app.state.settings
+    try:
+        await anyio.to_thread.run_sync(lambda: helper.start(settings.cloud_port, settings.port))
+    except gate.GateError as e:
+        if e.retry:
+            _retry_later(app, str(e))
+        else:
+            await _rollback(app, str(e))
+        return
+    except Exception as e:                                  # noqa: BLE001 — старт службы не падает из-за помощника
+        _retry_later(app, f"{gate.PREPARE}: {type(e).__name__}")
+        return
+    app.state.gate_problem = None
 
 
 def _port_ours(app) -> bool:
@@ -548,11 +581,8 @@ async def sync(app) -> None:
             return
         cloud = app.state.cloud
         if cloud.enabled and app.state.gate_wanted and helper.status.state == "idle" and not helper.running:
-            settings = app.state.settings
-            try:
-                await anyio.to_thread.run_sync(lambda: helper.start(settings.cloud_port, settings.port))
-            except gate.GateError as e:
-                await _rollback(app, str(e))
+            if anyio.current_time() >= app.state.gate_retry_at:
+                await _launch(app, helper)
             return
         if not cloud.enabled or helper.status.state != "ready":
             return
@@ -582,6 +612,7 @@ async def sync(app) -> None:
 async def _rollback(app, reason: str) -> None:
     log.warning("cloud access is switched off: %s", reason)
     app.state.gate_wanted = False
+    app.state.gate_problem = None
     helper = getattr(app.state, "gate", None)
     if helper is not None:
         await anyio.to_thread.run_sync(helper.stop)
@@ -618,11 +649,8 @@ async def resume(app) -> None:
         return
     else:
         app.state.gate_wanted = True
-        try:
-            await anyio.to_thread.run_sync(lambda: helper.start(settings.cloud_port, settings.port))
-            return
-        except gate.GateError as e:
-            reason = str(e)
+        await _launch(app, helper)          # ни одна ошибка помощника не останавливает старт службы (ревью R16, R29)
+        return
     await _rollback(app, reason)
 
 
