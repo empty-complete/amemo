@@ -1014,6 +1014,7 @@ paths:
     get:
       tags: [read]
       operationId: getCrystalOntology
+      summary: Read the active ontology and its branch history
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/OntologyState" } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -1023,6 +1024,7 @@ paths:
     post:
       tags: [write]
       operationId: previewCrystalOntology
+      summary: Preview a verified change to this crystal’s ontology
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: "#/components/schemas/OntologyProposal" } } }
@@ -1035,6 +1037,7 @@ paths:
     post:
       tags: [write]
       operationId: applyCrystalOntology
+      summary: Apply a confirmed ontology preview
       requestBody:
         required: true
         content: { application/json: { schema: { type: object, required: [preview], properties: { preview: { type: string, format: uuid } } } } }
@@ -1060,6 +1063,7 @@ paths:
     get:
       tags: [read]
       operationId: exportCrystalOntology
+      summary: Export the active lock and schema as a clean template
       responses:
         "200": { description: OK, content: { application/zip: { schema: { type: string, format: binary } } } }
         default: { $ref: "#/components/responses/Problem" }

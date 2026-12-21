@@ -807,6 +807,7 @@ export interface paths {
             };
             cookie?: never;
         };
+        /** Read the active ontology and its branch history */
         get: operations["getCrystalOntology"];
         put?: never;
         post?: never;
@@ -827,6 +828,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** Preview a verified change to this crystal’s ontology */
         post: operations["previewCrystalOntology"];
         delete?: never;
         options?: never;
@@ -845,6 +847,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** Apply a confirmed ontology preview */
         post: operations["applyCrystalOntology"];
         delete?: never;
         options?: never;
@@ -882,6 +885,7 @@ export interface paths {
             };
             cookie?: never;
         };
+        /** Export the active lock and schema as a clean template */
         get: operations["exportCrystalOntology"];
         put?: never;
         post?: never;

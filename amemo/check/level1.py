@@ -669,6 +669,33 @@ class _Level1:
         return [(rel, self._db_node("atom", atom_id, kind)) for rel, atom_id, kind in rows]
 
 
+def require_completion_links(conn, record_id):
+    """Check a persisted draft after all links of its confirmation batch are visible."""
+    from ..ontology import registry
+    if not registry.available(conn):
+        return
+    row = conn.execute("SELECT a.crystal,a.kind,r.payload FROM atom a JOIN atom_current r ON r.atom_id=a.id "
+                       "WHERE a.id=%s", (record_id,)).fetchone()
+    if not row:
+        return
+    home, kind, body = row
+    run = _Level1(conn, Report(), None, home)
+    required = [req for req in run.rules("atom", kind).required_links
+                if req.get("severity", "violation") == "violation"]
+    if not required:
+        return
+    ends = run.stored_links("atom", record_id)
+    for rel, path in run.via.items():
+        for ref in body.get(path) or []:
+            node = run.node(ref)
+            if node:
+                ends.append((rel, node))
+    for req in required:
+        if not any(_satisfies(rel, node, req) for rel, node in ends):
+            raise RecordError(f"atm:{record_id}: required link {req['rel']} is missing")
+
+
+
 def _path(loc) -> str:
     """loc ошибки Pydantic → путь поля: ("content", "values", 0, "unit") → content.values[0].unit."""
     out = ""
