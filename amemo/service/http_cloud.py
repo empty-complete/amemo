@@ -607,8 +607,9 @@ async def _hold_port(app, helper) -> bool:
 
 
 async def sync(app) -> None:
-    """Шаг помощника: отказ — выключить доступ с причиной; адрес готов — записать его и проверить снаружи
-    (GET <адрес>/oauth/instance через публичное имя); не ответил за CHECK_WINDOW — откат."""
+    """Шаг помощника: отказ до первого адреса — выключить доступ с причиной; адрес готов — записать его и проверить
+    снаружи (GET <адрес>/oauth/instance через публичное имя). «on» — когда проверка прошла (итог хранится с
+    адресом) или кончилось окно CHECK_WINDOW (тогда с заметкой); по проверке отката нет никогда."""
     helper, cloud = getattr(app.state, "gate", None), getattr(app.state, "cloud", None)
     if helper is None or cloud is None or getattr(app.state, "closing", False):
         return                                   # служба останавливается: выход помощника — не отказ (ревью R39)
