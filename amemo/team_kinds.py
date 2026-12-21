@@ -40,6 +40,15 @@ class KindsError(ValueError):
     code = "bad_request"
 
 
+class KindsChanged(ValueError):
+    """Список изменили после того, как его прочитал тот, кто меняет (другой администратор): 409 kinds_changed."""
+
+    code = "kinds_changed"
+
+
+UNSET = object()      # store без версии: прежние вызовы (CLI, MCP) пишут список, не сверяя его
+
+
 @dataclass(frozen=True)
 class Rules:
     allowed: tuple[str, ...] | None          # None — по виду не ограничено
@@ -86,17 +95,26 @@ def effective(conn: psycopg.Connection, crystal: uuid.UUID | None) -> Rules | No
     return None
 
 
-def view(conn: psycopg.Connection, crystal: uuid.UUID) -> dict:
-    """KindsList: разрешённые и личные виды кристалла и задан ли список (иначе — умолчание или без ограничений)."""
+def view(conn: psycopg.Connection, crystal: uuid.UUID, *, counts: bool = False) -> dict:
+    """KindsList: разрешённые и личные виды кристалла и задан ли список (иначе — умолчание или без ограничений).
+    counts — число записей по видам (окно «Виды записей»): count по всему кристаллу, только когда его просят."""
     rules = effective(conn, crystal)
-    row = conn.execute("SELECT changed_at, upgraded_at FROM crystal_kinds WHERE crystal = %s", (crystal,)).fetchone()
+    row = conn.execute("SELECT changed_at, upgraded_at, server_version FROM crystal_kinds WHERE crystal = %s",
+                       (crystal,)).fetchone()
+    # версия, с которой сверяется правка: у копии подключённого кристалла — выданная сервером, как есть
+    copy = _has_table(conn, "remote") and conn.execute("SELECT 1 FROM remote WHERE crystal = %s",
+                                                       (crystal,)).fetchone() is not None
+    version = (row[2] if row else None) if copy else (row[0].isoformat() if row else None)
     allowed = rules.allowed if rules else None
     return {"crystal": str(crystal), "restricted": allowed is not None, "stored": bool(rules and rules.stored),
             "allowed": list(allowed) if allowed is not None else None,
             "personal": list(rules.personal) if rules else [], "team": bool(rules and rules.team),
-            "changed_at": row[0].isoformat() if row else None,
+            "changed_at": version,
             "upgraded_at": row[1].isoformat() if row and row[1] else None,
-            "defaults": {"allowed": list(DEFAULT_ALLOWED), "personal": list(DEFAULT_PERSONAL)}}
+            "defaults": {"allowed": list(DEFAULT_ALLOWED), "personal": list(DEFAULT_PERSONAL)},
+            **({"counts": dict(conn.execute("SELECT kind, count(*) FROM atom WHERE crystal = %s "
+                                            "AND status <> 'rejected' GROUP BY kind", (crystal,)).fetchall())}
+               if counts else {})}
 
 
 def _codes(conn: psycopg.Connection, value, what: str, *, empty: bool) -> list[str]:
@@ -116,8 +134,30 @@ def _codes(conn: psycopg.Connection, value, what: str, *, empty: bool) -> list[s
     return codes
 
 
-def store(conn: psycopg.Connection, crystal: uuid.UUID, allowed, personal=None, *, agent: str | None) -> dict:
-    """Задать список кристалла (права — у вызывающего). personal всегда содержит DEFAULT_PERSONAL."""
+def _same_version(seen, current: datetime | None) -> bool:
+    """Версия, которую видел меняющий (строка changed_at ответа; null — списка нет), та же, что сейчас: сравниваются
+    моменты, а не строки — одна и та же метка в другом часовом поясе записывается иначе."""
+    if not seen:
+        return current is None
+    try:
+        moment = datetime.fromisoformat(str(seen))
+    except ValueError:
+        return False
+    return current is not None and moment.tzinfo is not None and moment == current
+
+
+def store(conn: psycopg.Connection, crystal: uuid.UUID, allowed, personal=None, *, agent: str | None,
+          changed_at=UNSET) -> dict:
+    """Задать список кристалла (права — у вызывающего). personal всегда содержит DEFAULT_PERSONAL. changed_at —
+    версия, которую видел меняющий (changed_at ответа GET; null — список по умолчанию): другая — KindsChanged, и
+    два администратора не перезаписывают друг друга."""
+    if changed_at is not UNSET:
+        row = conn.execute("SELECT changed_at FROM crystal_kinds WHERE crystal = %s FOR UPDATE",
+                           (crystal,)).fetchone()
+        current = row[0] if row and row[0] else None
+        if not _same_version(changed_at, current):
+            raise KindsChanged("the kinds of this crystal changed after you read them; read them again "
+                               "(GET /crystals/{id}/kinds) and repeat the change")
     allowed = _codes(conn, allowed, "allowed", empty=False)
     personal = list(dict.fromkeys([*DEFAULT_PERSONAL, *_codes(conn, personal or [], "personal", empty=True)]))
     conn.execute("INSERT INTO crystal_kinds (crystal, allowed, personal, changed_at, changed_by) "
@@ -148,10 +188,21 @@ def from_state(conn: psycopg.Connection, crystal: uuid.UUID, kinds) -> None:
     if not all(isinstance(v, str) and 0 < len(v) <= 64 for v in [*allowed, *personal]):
         return
     allowed, personal = allowed[:KINDS_MAX], list(dict.fromkeys([*DEFAULT_PERSONAL, *personal[:KINDS_MAX]]))
-    conn.execute("INSERT INTO crystal_kinds (crystal, allowed, personal, changed_at) VALUES (%s, %s, %s, now()) "
+    # версия списка — та же, что на сервере: правка с устройства сверяется с ней (store, changed_at)
+    try:
+        at = datetime.fromisoformat(str(kinds.get("changed_at"))) if kinds.get("changed_at") else None
+    except ValueError:
+        at = None
+    # server_version — changed_at сервера как есть (null — у сервера списка нет): с ним сверяется правка с устройства
+    version = kinds.get("changed_at") if isinstance(kinds.get("changed_at"), str) else None
+    conn.execute("INSERT INTO crystal_kinds (crystal, allowed, personal, changed_at, server_version) "
+                 "VALUES (%s, %s, %s, coalesce(%s, now()), %s) "
                  "ON CONFLICT (crystal) DO UPDATE SET allowed = EXCLUDED.allowed, personal = EXCLUDED.personal, "
-                 "changed_at = EXCLUDED.changed_at WHERE crystal_kinds.allowed IS DISTINCT FROM EXCLUDED.allowed "
-                 "OR crystal_kinds.personal IS DISTINCT FROM EXCLUDED.personal", (crystal, allowed, personal))
+                 "changed_at = EXCLUDED.changed_at, server_version = EXCLUDED.server_version "
+                 "WHERE crystal_kinds.allowed IS DISTINCT FROM EXCLUDED.allowed "
+                 "OR crystal_kinds.personal IS DISTINCT FROM EXCLUDED.personal "
+                 "OR crystal_kinds.server_version IS DISTINCT FROM EXCLUDED.server_version",
+                 (crystal, allowed, personal, at, version))
 
 
 def refusals(conn: psycopg.Connection, kinds: list[tuple[str, str, uuid.UUID | None]], *, crystal: uuid.UUID | None,
@@ -184,10 +235,59 @@ def refusals(conn: psycopg.Connection, kinds: list[tuple[str, str, uuid.UUID | N
 
 
 def check(conn: psycopg.Connection, batch, report, *, crystal: uuid.UUID | None, agent: str) -> None:
-    """Уровень 1 автопроверки: замечания kind_not_allowed и personal_kind в отчёт пакета (check.submit)."""
+    """Уровень 1 автопроверки: замечания kind_not_allowed и personal_kind в отчёт пакета (check.submit) и «было»
+    отклонения (supersede_refusals)."""
     items = [(item.label, item.code, item.record_id) for item in batch.items if item.target == "atom"]
     for code, where, message, details in refusals(conn, items, crystal=crystal, agent=agent):
         report.add(1, "violation", code, where, message, **details)
+    for code, where, message, details in supersede_refusals(conn, batch, crystal=crystal):
+        report.add(1, "violation", code, where, message, **details)
+
+
+def _end(conn, batch, ref, crystal: uuid.UUID | None) -> tuple[str | None, uuid.UUID | None, str | None] | None:
+    """Конец связи пачки: (вид, кристалл, статус). Запись пачки — в кристалле пачки (без него — в основном), статус
+    новой записи — None; запись базы — её кристалл и статус. Не разобрать — None (откажет уровень 1)."""
+    if not isinstance(ref, str):
+        return None
+    for item in batch.items:
+        if item.label == ref and item.target == "atom":
+            if item.record_id is None:
+                return item.code, crystal, None
+            ref = f"atm:{item.record_id}"
+            break
+    if not ref.startswith("atm:"):
+        return None
+    try:
+        atom = uuid.UUID(ref[4:])
+    except ValueError:
+        return None
+    row = conn.execute("SELECT kind, crystal, status FROM atom WHERE id = %s", (atom,)).fetchone()
+    return (row[0], row[1], row[2]) if row else None
+
+
+def supersede_refusals(conn: psycopg.Connection, batch, *, crystal: uuid.UUID | None) -> list[tuple]:
+    """«Было» отклонения (связь supersedes из записи вида deviation): та же запись кристалла, что и отклонение, и ещё
+    в обороте. Иначе отклонение записалось бы, но ничего не заменило (supersede берёт цели только своего кристалла и
+    пропускает выведенные) — человек считал бы запись заменённой. cross_crystal и already_replaced — нарушения."""
+    if crystal is None:
+        crystal = conn.execute("SELECT amemo_main_crystal()").fetchone()[0]
+    out = []
+    for i, link in enumerate(batch.links):
+        if not isinstance(link, dict) or link.get("rel") != "supersedes":
+            continue
+        src, dst = _end(conn, batch, link.get("src"), crystal), _end(conn, batch, link.get("dst"), crystal)
+        if src is None or dst is None or src[0] != DEVIATION:
+            continue
+        where = f"links[{i}]"
+        if dst[1] != src[1]:
+            out.append(("cross_crystal", where,
+                        "A deviation and the record it replaces must be in the same crystal: write the deviation "
+                        "into the crystal of that record", {"dst": link.get("dst")}))
+        elif dst[2] in RETIRED:
+            out.append(("already_replaced", where,
+                        f"The record {link.get('dst')} is already {dst[2]}: write the deviation for the record that "
+                        "replaced it", {"dst": link.get("dst"), "status": dst[2]}))
+    return out
 
 
 # --- отклонение ---

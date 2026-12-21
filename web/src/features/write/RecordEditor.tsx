@@ -22,6 +22,7 @@ import { MOD } from "../../ui/platform";
 import { RegionState } from "../../ui/RegionState";
 import { documentToRecord, recordToDocument } from "../record/doc";
 import { crossRef, PublishOffer } from "../team/PublishOffer";
+import { useAllowedKinds } from "../team-work/allowed";
 import type { BodyEditorApi, Hit, Suggest } from "./BodyEditor";
 import { dropDraft, saveDraft } from "./drafts";
 import { PropertyEditor } from "./fields";
@@ -50,6 +51,8 @@ const refsOf = (value: unknown): string[] =>
 
 export interface RecordEditorProps {
   initial: Draft;
+  /** Новая запись сменила вид: true — вид открыт своей формой (отклонение), черновик не меняется. */
+  onKind?: (code: string, draft: Draft) => boolean;
   labels?: Record<string, string>;
   recordId?: string | null;
   base?: Record<string, unknown>;
@@ -215,6 +218,8 @@ export function RecordEditor(p: RecordEditorProps) {
   const dirty = useRef(false);
   const editor = useRef<BodyEditorApi>(null);
   const submit = useSubmit();
+  // a new record: only the kinds the crystal accepts (team crystals)
+  const allowed = useAllowedKinds();
   const tpl = templates.data?.find((x) => x.code === d.kind);
 
   const change = useCallback(
@@ -444,7 +449,9 @@ export function RecordEditor(p: RecordEditorProps) {
         <KindPicker
           value={d.kind}
           onConfigure={p.onConfigure}
+          kinds={p.recordId ? undefined : allowed}
           onChange={(nt: Template) => {
+            if (!p.recordId && p.onKind?.(nt.code, d)) return;
             // общие ключи формы переезжают в новый вид, остальное остаётся в черновике
             const keep = Object.fromEntries(
               Object.entries(d.values).filter(([k]) => nt.form.some((f) => f.key === k)),

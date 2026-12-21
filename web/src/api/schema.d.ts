@@ -337,6 +337,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/records/{ref}/replacements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The chain of replacements of a record in one answer: by live supersedes links, what it replaced (before, earliest first) and what replaced it (after), at most 6 steps each way */
+        get: operations["getRecordReplacements"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/link-proposals": {
         parameters: {
             query?: never;
@@ -3013,6 +3030,8 @@ export interface components {
              * @description The «Connect a chat» window is open until then; null — closed
              */
             window_until: string | null;
+            /** @description The cloud port on 127.0.0.1 that the tunnel must lead to (AMEMO_CLOUD_PORT); null — not listened */
+            cloud_port?: number | null;
         };
         CloudSignIn: {
             id: string;
@@ -3647,6 +3666,10 @@ export interface components {
                 allowed: string[];
                 personal: string[];
             };
+            /** @description Records of the crystal by kind (every status but rejected); only with ?counts=true */
+            counts?: {
+                [key: string]: number;
+            };
         };
         ProjectList: {
             projects: {
@@ -3669,10 +3692,25 @@ export interface components {
             topic: string | null;
             /** @description Events after the mark (all of them, not only those listed) */
             unread: number;
+            /** @description Events after the mark of every kind, whatever all says: POST /crystals/{id}/read marks all of them. A screen marks read only when it has shown that many */
+            unread_all?: number;
             events: components["schemas"]["NewsEvent"][];
             /** @description Pass it to POST /crystals/{id}/read to mark exactly this answer as read */
             cursor: string;
             mark: string | null;
+            /** @description A connected team crystal without a connection: the events of the last exchange (at most five, the default events), not the server's answer */
+            offline?: boolean;
+            /**
+             * Format: date-time
+             * @description With offline — when the events were received
+             */
+            fetched_at?: string | null;
+        };
+        ReplacementStep: components["schemas"]["RefLabel"] & {
+            /** @description Who wrote the supersedes link */
+            agent: string;
+            /** Format: date-time */
+            at: string;
         };
         NewsEvent: {
             /** @enum {string} */
@@ -3688,6 +3726,11 @@ export interface components {
             };
             /** Format: date-time */
             at: string;
+            /** @description The second line of the event: for a new deviation — the record it replaces; for a superseded record — the deviation that replaced it; for a closed question — the decision. null — none */
+            related?: null | {
+                ref: string;
+                label: string | null;
+            };
         };
         CrystalList: {
             crystals: components["schemas"]["Crystal"][];
@@ -6263,6 +6306,33 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    getRecordReplacements: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: components["parameters"]["Ref"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ref: string;
+                        before: components["schemas"]["ReplacementStep"][];
+                        after: components["schemas"]["ReplacementStep"][];
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     listLinkProposals: {
         parameters: {
             query?: {
@@ -6727,7 +6797,10 @@ export interface operations {
     };
     getCrystalKinds: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Add counts: records of the crystal by kind (it counts the whole crystal) */
+                counts?: boolean;
+            };
             header?: never;
             path: {
                 id: string;
@@ -6764,6 +6837,11 @@ export interface operations {
                 "application/json": {
                     allowed: string[];
                     personal?: string[];
+                    /**
+                     * Format: date-time
+                     * @description The changed_at of the list this change starts from (GET answer; null — the default list). Another version now — 409 kinds_changed, so two administrators do not overwrite each other. Without it the list is written as is
+                     */
+                    changed_at?: string | null;
                 };
             };
         };
@@ -6779,6 +6857,7 @@ export interface operations {
             };
             400: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };
@@ -6809,6 +6888,7 @@ export interface operations {
             };
             400: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };
