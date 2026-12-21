@@ -95,11 +95,12 @@ def test_the_last_pass_keeps_the_linker_proposals_after_the_verify_stage(kb):
         chunk = runs.start(kb, role="verifier", client="claude-code", requested="claude-opus-5-5", interval_end=None,
                            flags=["semantic:1", "other:0", "stage:3"])
         runs.finish(kb, chunk, state="failed", reason="timeout")
-        kb.execute("UPDATE maintenance_run SET started_at = l.finished_at + make_interval(mins => %s), "
-                   "finished_at = l.finished_at + make_interval(mins => %s, secs => 30) "
+        # each chunk may take up to 20 minutes: the pass ends more than 45 minutes after the linker
+        kb.execute("UPDATE maintenance_run SET started_at = l.finished_at + make_interval(mins => 20 * %s - 20), "
+                   "finished_at = l.finished_at + make_interval(mins => 20 * %s) "
                    "FROM maintenance_run l WHERE l.id = %s AND maintenance_run.id = %s", (n, n, run, chunk))
     kb.execute("UPDATE maintenance_state SET last_result = 'done', last_reasons = '[]', "
-               "last_run_at = (SELECT finished_at FROM maintenance_run WHERE id = %s) + interval '5 minutes' "
+               "last_run_at = (SELECT finished_at FROM maintenance_run WHERE id = %s) + interval '61 minutes' "
                "WHERE id = 1", (run,))
     out = progress.progress(kb)
     assert out["running"] is False and out["last"]["proposed"]["links"] == 1
