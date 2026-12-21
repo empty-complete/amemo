@@ -4003,6 +4003,8 @@ export interface components {
             method: string;
             /** @description False when a reviewer ran on the same model as the steps it checked (a separate run, not an independent review) */
             independent?: boolean;
+            /** @description Why a partial or failed revision stopped (the reason code of its latest failed step) */
+            stopped?: string | null;
             findings: components["schemas"]["RevisionFinding"][];
             job: components["schemas"]["CatalystJob"];
             comparison?: {

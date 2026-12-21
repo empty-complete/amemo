@@ -213,6 +213,7 @@ export function RevisionReport({
           {t("dialogue." + reason)} · {count}
         </p>
       ))}
+      {r.stopped && <p>{t(`dialogue.codes.${r.stopped}`, { defaultValue: t("dialogue.states.failed") })}</p>}
       {r.coverage.pending > 0 && (
         <p>{t("dialogue.revision_pending_reason", { state: t("dialogue.states." + r.job.state) })}</p>
       )}

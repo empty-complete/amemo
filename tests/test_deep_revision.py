@@ -482,3 +482,8 @@ def test_independent_reviewer_reopens_unverified_evidence_once_and_reports_parti
                "WHERE role='reviewer' AND status='completed'")
     same = audit.client.get(REPORTS + "/" + offer["report"]).json()
     assert same["independent"] is False
+    assert same["stopped"] is None or same["state"] == "partial"
+    pg.execute("UPDATE catalyst_step SET status='failed', reason='provider_limit' "
+               "WHERE attempt_id=(SELECT attempt_id FROM catalyst_step WHERE role='reviewer' ORDER BY attempt_id DESC LIMIT 1)")
+    stopped = audit.client.get(REPORTS + "/" + offer["report"]).json()
+    assert stopped["state"] == "partial" and stopped["stopped"] == "provider_limit"

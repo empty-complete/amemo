@@ -9,7 +9,10 @@ import "./dialogue-i18n/CatalystTexts";
 
 const ID = "0193b7c2-0000-7000-8000-0000000000a1";
 
-function report(independent: boolean): components["schemas"]["RevisionReport"] {
+function report(
+  independent: boolean,
+  stopped: string | null = null,
+): components["schemas"]["RevisionReport"] {
   return {
     id: ID,
     created: "2026-12-21T10:00:00Z",
@@ -17,6 +20,7 @@ function report(independent: boolean): components["schemas"]["RevisionReport"] {
     mode: "full",
     state: "completed",
     independent,
+    stopped,
     method: "m",
     skip_reasons: {},
     coverage: {
@@ -55,12 +59,12 @@ function report(independent: boolean): components["schemas"]["RevisionReport"] {
   } as components["schemas"]["RevisionReport"];
 }
 
-async function show(independent: boolean) {
+async function show(independent: boolean, stopped: string | null = null) {
   server.use(
     http.get("/api/v1/session", () => HttpResponse.json({ ...session, owner: true })),
-    http.get(`*/api/v1/catalyst/reports/${ID}`, () => HttpResponse.json(report(independent))),
+    http.get(`*/api/v1/catalyst/reports/${ID}`, () => HttpResponse.json(report(independent, stopped))),
   );
-  return renderWithApp(<RevisionReport id={ID} owner={`owner-${independent}`} />);
+  return renderWithApp(<RevisionReport id={ID} owner={`owner-${independent}-${stopped}`} />);
 }
 
 test("находка: вид и состояние словами, без кодов", async () => {
@@ -72,4 +76,9 @@ test("находка: вид и состояние словами, без код
 test("рецензент на той же модели: отчёт не называет проверку независимой", async () => {
   await show(false);
   expect(await screen.findByText(/Рецензент на той же модели/)).toBeInTheDocument();
+});
+
+test("ревизия остановилась: отчёт говорит почему", async () => {
+  await show(true, "provider_limit");
+  expect(await screen.findByText(/Claude Code или Codex исчерпал лимит подписки/)).toBeInTheDocument();
 });

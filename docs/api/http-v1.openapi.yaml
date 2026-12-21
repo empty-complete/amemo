@@ -4637,6 +4637,11 @@ components:
         independent:
           type: boolean
           description: False when a reviewer ran on the same model as the steps it checked (a separate run, not an independent review)
+        stopped:
+          type:
+          - string
+          - 'null'
+          description: Why a partial or failed revision stopped (the reason code of its latest failed step)
         findings:
           type: array
           items:

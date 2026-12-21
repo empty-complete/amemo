@@ -104,9 +104,13 @@ def projection(conn, owner, report, *, detail=True):
         # A reviewer on the same model still runs separately, and the report says so instead of an independent review.
         independent = not conn.execute("SELECT 1 FROM catalyst_step WHERE job=%s AND status='completed' "
                                        "AND result->>'independent'='false' LIMIT 1", (job,)).fetchone()
+        # why the revision stopped before its last page (a limit, a time-out, a refusal): the latest failed step
+        stopped = conn.execute("SELECT reason FROM catalyst_step WHERE job=%s AND status='failed' AND reason IS NOT NULL "
+                               "ORDER BY attempt_id DESC LIMIT 1", (job,)).fetchone()
         return {
             **summary,
             "independent": independent,
+            "stopped": stopped[0] if stopped and state in ("partial", "failed") else None,
             "method": method,
             "findings": values,
             "scope_key": key,
