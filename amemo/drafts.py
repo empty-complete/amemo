@@ -294,18 +294,22 @@ def remove(state: Path | str, id_: str, file: str | None = None) -> None:
     _sync_dir(path.parent)
 
 
-# #tag as the quick editor reads it (web/src/features/write/tokens.ts): after a space or at the start, letters, digits,
-# _ and -, with at least one letter (#5 is a number, not a tag). [[…]] labels are links, not tags.
-_TAG = re.compile(r"(?:^|(?<=\s))#(?=[\d_-]*[^\W\d_])([\w-]+)")
+# #tag as the quick editor reads it (web/src/features/write/tokens.ts, hashtagsOf): in the NFC text, after a space
+# (JavaScript's \s, not Python's) or at the start, letters, digits, _ and -, with at least one letter (#5 and #½ are
+# numbers, not tags). [[…]] labels are links, not tags, and a # right after one does not stand after a space.
+# web/src/features/write/hashtagSamples.json holds the cases both readers are tested on.
+_JS_SPACE = "\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"
+_TAG = re.compile(rf"(?:^|(?<=[{_JS_SPACE}]))#([\w-]+)")        # \w in str patterns: \p{L}, \p{N} and _
 _BRACKETS = re.compile(r"\[\[[^\[\]\n]*\]\]")
 
 
 def hashtags(text: str) -> list[str]:
     """The #tags of a thought in order, once each regardless of case (the first spelling wins), as the editor saves."""
     out: list[str] = []
-    for m in _TAG.finditer(_BRACKETS.sub(lambda b: " " * len(b.group()), text)):
+    text = _BRACKETS.sub(lambda b: "\0" * len(b.group()), unicodedata.normalize("NFC", text))
+    for m in _TAG.finditer(text):
         tag = m.group(1)
-        if not any(t.casefold() == tag.casefold() for t in out):
+        if any(ch.isalpha() for ch in tag) and not any(t.lower() == tag.lower() for t in out):
             out.append(tag)
     return out
 

@@ -1,5 +1,8 @@
 """The tag pool (filters of the map and the records list): every tag a person writes is reachable — the newest first
 with order=recent, any tag by its beginning, and #tags of a thought delivered from a draft file land in its tags."""
+import json
+from pathlib import Path
+
 import pytest
 
 from amemo import api, db, drafts
@@ -47,3 +50,14 @@ def test_a_delivered_draft_counts_its_tags(kb, store, docs, tmp_path):
     report = drafts.deliver(kb, store, docs, tmp_path, agent=OWNER, vault=VAULT)
     assert report["delivered"] == [ID1]
     assert api.tag_counts(kb, q="офл") == [{"tag": "офлайн", "count": 1}]
+
+
+SAMPLES = json.loads((Path(__file__).resolve().parents[1] / "web/src/features/write/hashtagSamples.json")
+                     .read_text(encoding="utf-8"))["samples"]
+
+
+@pytest.mark.parametrize("sample", SAMPLES, ids=[repr(s["text"])[:40] for s in SAMPLES])
+def test_hashtags_read_what_the_editor_reads(sample):
+    """The service and the editor (tokens.ts hashtagsOf, hashtags.test.ts) read the same tags from one list of
+    texts: decomposed letters, [[…]]#x, #½, JavaScript's whitespace and case twins included."""
+    assert drafts.hashtags(sample["text"]) == sample["tags"]

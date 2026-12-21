@@ -103,6 +103,16 @@ export function parseTokens(text: string): Token[] {
   return out;
 }
 
+/** The #tags of a text in order, once each regardless of case (the first spelling wins), read from its NFC form so
+ * a decomposed letter does not cut a tag. The service reads drafts the same way (amemo/drafts.py, hashtags);
+ * hashtagSamples.json holds the cases both are tested on. */
+export function hashtagsOf(text: string): string[] {
+  const out: string[] = [];
+  for (const t of parseTokens(text.normalize("NFC")))
+    if (t.trigger === "tag" && !out.some((x) => x.toLowerCase() === t.value.toLowerCase())) out.push(t.value);
+  return out;
+}
+
 /** The token being typed before the caret, unless any of it is private. */
 export function typingAt(text: string, caret: number): Typing | null {
   const head = text.slice(0, caret);
