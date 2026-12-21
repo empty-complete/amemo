@@ -2,9 +2,11 @@
 of the personal crystals (spec 2026-12-21-amemo-tag-management-design).
 
 A tag is the exact NFC string in payload.tags of a record's current revision; there is no tag table. Two spellings
-are two tags. «The same name» ignores case and Unicode form: fold(). A new name must be what the editor reads as
-#tag (letters, digits, _ and -, at least one letter, at most NAME_MAX characters); an existing tag may break that
-rule (tags imported from Obsidian hold / and spaces) and still be a merge target.
+are two tags. A #tag in a text is the same tag when it differs only in case and Unicode form (fold()); a new name
+that the pool already has in another case is a merge into the pool's spelling (drafts.known). A new name must be what
+the editor reads as #tag (letters, digits, _ and -, at least one letter, at most NAME_MAX characters); an existing tag
+may break that rule (tags imported from Obsidian hold / and spaces) and still be a merge target. The tags are the pool
+Settings lists (api.tag_counts, all=true): tags of live records.
 
 rewrite() changes one record body: the tag in tags, #tag in the texts (outside code, [[…]], Markdown links and
 addresses) and a title built mechanically from the text. It never touches codes, aliases or anything else.
@@ -155,14 +157,17 @@ def rewrite(payload: dict, source: str, target: str) -> dict:
 # --- rename across records ---
 
 def _counts(conn) -> dict[str, int]:
-    """Every tag of a current revision and how many records carry it."""
-    return dict(conn.execute(
-        "SELECT t, count(DISTINCT c.atom_id) FROM atom_current c, "
-        "jsonb_array_elements_text(coalesce(c.payload->'tags', '[]')) t GROUP BY t").fetchall())
+    """The tag pool as Settings lists it (api.tag_counts, all=true): every tag of a live record and how many records
+    carry it."""
+    from . import api            # api imports this module
+    return {t["tag"]: t["count"] for t in api.tag_counts(conn, all=True)}
 
 
 def _decide(conn, source: str, to, merge: bool) -> tuple[str, bool]:
-    """(target, merged) for renaming source to the typed name to; TagError not_found, invalid or exists."""
+    """(target, merged) for renaming source to the typed name to; TagError not_found, invalid or exists. The target
+    is the spelling the pool has for to among the other tags (drafts.known, as the editor spells a typed tag): the
+    same tag, else the most used one that differs only in case."""
+    from . import drafts         # drafts imports api, which imports this module
     to = clean(to)
     if not to:
         raise TagError("the new tag name is empty", code="invalid")
@@ -171,16 +176,15 @@ def _decide(conn, source: str, to, merge: bool) -> tuple[str, bool]:
         raise TagError(f"no record carries the tag #{source}", code="not_found")
     if to == source:
         return source, False
-    twins = {t: n for t, n in counts.items() if t != source and fold(t) == fold(to)}
-    if not twins:
+    target = drafts.known(sorted((t for t in counts if t != source), key=lambda t: (-counts[t], t)), to)
+    if target is None:
         if not valid(to):
             raise TagError(f"#{to}: letters, digits, _ and - only, with at least one letter, at most {NAME_MAX} "
                            "characters", code="invalid")
         return to, False
-    target = to if to in twins else min(twins, key=lambda t: (-twins[t], t))
     if not merge or to != target:
         raise TagError(f"the tag #{target} already exists: confirm the merge into it",
-                       code="exists", target={"tag": target, "count": twins[target]})
+                       code="exists", target={"tag": target, "count": counts[target]})
     return target, True
 
 

@@ -367,7 +367,8 @@ def get_vocab(request: Request) -> JSONResponse:
 def get_tags(request: Request) -> JSONResponse:
     with connection(request) as conn:
         return JSONResponse(api.tag_counts(conn, q=_q(request, "q"), limit=_q(request, "limit"),
-                                           order=_q(request, "order"), crystal=_q(request, "crystal")))
+                                           order=_q(request, "order"), crystal=_q(request, "crystal"),
+                                           all=_q(request, "all")))
 
 
 async def rename_tag(request: Request) -> JSONResponse:

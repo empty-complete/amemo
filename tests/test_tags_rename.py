@@ -112,6 +112,14 @@ def test_target_is_the_exact_tag_or_the_most_used_twin(kb):
     assert counts["Научка"] == 3 and counts["НАУЧКА"] == 5
 
 
+def test_the_tag_itself_is_never_its_own_target(kb):
+    many(kb, 3, "наука")
+    many(kb, 1, "НАУКА")
+    with pytest.raises(tags.TagError) as e:
+        tags.rename(kb, "наука", "Наука", agent=PERSON)
+    assert e.value.code == "exists" and e.value.target == {"tag": "НАУКА", "count": 1}
+
+
 def test_existing_target_may_break_the_name_rule(kb):
     many(kb, 1, "a")
     many(kb, 1, "b")

@@ -1960,7 +1960,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Теги на текущих ревизиях живых атомов (без rejected, deprecated, superseded) с числом атомов; crystal — только его записи; сначала частые (order=recent — сначала теги последних записей); q — начало тега без учёта регистра */
+        /** Теги на текущих ревизиях живых атомов (без rejected, deprecated, superseded) с числом атомов; crystal — только его записи; сначала частые (order=recent — сначала теги последних записей); q — начало тега без учёта регистра; all=true — все теги по имени, q, limit и order с ним не передаются (400); число — записей, а не упоминаний */
         get: operations["getTags"];
         put?: never;
         post?: never;
@@ -11028,6 +11028,7 @@ export interface operations {
                 limit?: number;
                 order?: "frequent" | "recent";
                 crystal?: string;
+                all?: boolean;
             };
             header?: never;
             path?: never;
