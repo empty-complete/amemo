@@ -72,8 +72,11 @@ export function offlineError(cause: unknown): ApiError {
 export function problemText(err: ApiError): string {
   // подробность Каталиста — тот же код словами («api account required»): заголовка по коду достаточно, но только
   // когда у кода есть свой текст; иначе заголовок общий по статусу («Уже решено») и без подробности вводит в заблуждение
+  // текст кода — целое предложение («…в «Настройки → Каталист».»): он и есть ответ, английская подробность после
+  // него («.: the owner turned off…») только мешает — и в английском интерфейсе показывается он, а не подробность
   const words = err.code && err.detail === err.code.replaceAll("_", " ");
-  if (!err.detail || (words && i18n.exists(`error.code.${err.code}`))) return err.title;
+  const own = !!err.code && i18n.exists(`error.code.${err.code}`);
+  if (!err.detail || (own && (words || /[.!?]$/.test(err.title)))) return err.title;
   if (i18n.language !== "ru" || russian(err.detail)) return err.detail;
   return `${err.title}: ${err.detail}`;
 }

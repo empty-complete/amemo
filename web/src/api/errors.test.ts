@@ -73,6 +73,13 @@ test("заголовок — по коду на языке интерфейса;
   expect(problemText(russian)).toBe("нет записи с ключом wind_old");
   const bare = await problem({ status: 409, code: "folder_exists" }, 409);
   expect(problemText(bare)).toBe("Папка уже есть");
+  // у кода свой текст целым предложением: он один, без «.:» и английской подробности
+  const sentence = await problem(
+    { status: 409, code: "bundle_ontology_mismatch", detail: "target ontology changed during import" },
+    409,
+  );
+  expect(problemText(sentence)).toBe(sentence.title);
+  expect(problemText(sentence)).not.toMatch(/\.:|target ontology/);
   // код без своего текста: общий заголовок по статусу не заменяет подробность
   const untexted = await problem(
     { status: 409, code: "brand_new_refusal", detail: "brand new refusal" },
