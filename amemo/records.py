@@ -313,7 +313,9 @@ def resolve(conn: psycopg.Connection, ref: str, crystal: uuid.UUID | None = None
 
     seen = visibility.sql("atom")             # облачный вызов: запись вне выдачи — как будто её нет
     if record_id is not None:
-        row = conn.execute(f"SELECT id FROM atom WHERE id = %s AND {seen}", (record_id,)).fetchone()
+        # по UUID — и записи, которые облачная правка возвращает в своё поле (visibility.keep); по ключу — нет
+        row = conn.execute(f"SELECT id FROM atom WHERE id = %s AND {visibility.sql('atom', kept=True)}",
+                           (record_id,)).fetchone()
     else:
         row = conn.execute(f"SELECT id FROM atom WHERE key = %s AND {seen} ORDER BY crystal = %s IS TRUE DESC, "
                            f"crystal = amemo_main_crystal() IS TRUE DESC, {_team_last(conn)}, id LIMIT 1",
