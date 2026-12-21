@@ -112,7 +112,7 @@ def wheels(out: Path) -> None:
     out.mkdir(parents=True, exist_ok=True)
     for (goos, goarch), platform in TARGETS.items():
         env = {**os.environ, "AMEMO_GATE_BINARY": str(path_of(goos, goarch)), "AMEMO_GATE_TAG": f"py3-none-{platform}",
-               "AMEMO_GATE_NOTICES": str(NOTICES)}
+               "AMEMO_GATE_NOTICES": str(NOTICES), "AMEMO_GATE_TARGET": f"{goos}-{goarch}"}
         subprocess.run([sys.executable, "-m", "build", "--wheel", "-o", str(out), str(GATE / "python")], env=env,
                        check=True)
 
@@ -123,7 +123,7 @@ def installed() -> int:
     import amemo_gate
 
     path = amemo_gate.binary()
-    key = {"linux": "linux", "darwin": "darwin", "win32": "windows"}[sys.platform] + "-" + \
+    key = amemo_gate.target() or {"linux": "linux", "darwin": "darwin", "win32": "windows"}[sys.platform] + "-" + \
         {"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64"}[platform.machine().lower()]
     pinned = json.loads(PINNED.read_text(encoding="utf-8"))[key]
     if path is None or not os.access(path, os.X_OK) or sha256(path) != pinned:

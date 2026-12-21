@@ -20,6 +20,7 @@ import platform
 import shutil
 import subprocess
 import sys
+import sysconfig
 import threading
 from dataclasses import dataclass, field
 from importlib import resources
@@ -41,8 +42,12 @@ class GateError(RuntimeError):
 
 
 def platform_key(system: str | None = None, machine: str | None = None) -> str | None:
-    """linux-amd64, darwin-arm64, windows-amd64 …; None — платформа без помощника."""
+    """linux-amd64, darwin-arm64, windows-amd64 …; None — платформа без помощника. На Windows — архитектура самого
+    Python, а не машины: x64-Python на Windows для ARM ставит колесо win_amd64, а platform.machine() там говорит
+    ARM64 (ревью R14, R27)."""
     system = (system or sys.platform).lower()
+    if machine is None and system == "win32":
+        machine = {"win-amd64": "amd64", "win-arm64": "arm64"}.get(sysconfig.get_platform(), "")
     machine = (machine or platform.machine()).lower()
     goos = {"linux": "linux", "darwin": "darwin", "win32": "windows"}.get(system)
     goarch = {"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64"}.get(machine)
@@ -54,6 +59,17 @@ def pinned_digest(key: str | None = None) -> str | None:
     key = key or platform_key()
     data = json.loads((resources.files("amemo.service") / "gate.sha256.json").read_text(encoding="utf-8"))
     return data.get(key) if key else None
+
+
+def shipped_target() -> str | None:
+    """Платформа, под которую собран файл в установленном колесе amemo-gate (windows-amd64 …): его сумму и надо
+    сверять. None — колесо без отметки или его нет."""
+    try:
+        import amemo_gate
+    except ImportError:
+        return None
+    target = getattr(amemo_gate, "target", None)
+    return target() if callable(target) else None
 
 
 def shipped_binary() -> Path | None:
@@ -94,7 +110,8 @@ class Gate:
 
     @classmethod
     def default(cls, state_dir: Path) -> Gate:
-        return cls(state_dir=state_dir, binary=shipped_binary(), digest=pinned_digest())
+        return cls(state_dir=state_dir, binary=shipped_binary(),
+                   digest=pinned_digest(shipped_target() or platform_key()))
 
     @property
     def shipped(self) -> bool:

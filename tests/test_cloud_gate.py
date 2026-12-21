@@ -388,6 +388,18 @@ def test_every_platform_has_a_pinned_checksum():
     assert gate_.platform_key("linux", "armv7l") is None
 
 
+def test_windows_on_arm_with_an_x64_python_checks_the_binary_it_runs(tmp_path, monkeypatch):
+    # an x64 Python under emulation: platform.machine() names the host (ARM64), the wheel holds the amd64 binary
+    monkeypatch.setattr(gate_.platform, "machine", lambda: "ARM64")
+    monkeypatch.setattr(gate_.sysconfig, "get_platform", lambda: "win-amd64")
+    assert gate_.platform_key("win32") == "windows-amd64"
+    # the wheel says what it holds, and that wins over the machine
+    monkeypatch.setattr(gate_, "shipped_binary", lambda: None)
+    monkeypatch.setattr(gate_, "shipped_target", lambda: "windows-amd64")
+    assert Gate.default(tmp_path).digest == gate_.pinned_digest("windows-amd64")
+    assert gate_.pinned_digest("windows-amd64") != gate_.pinned_digest("windows-arm64")
+
+
 def test_cloud_chat_rows_follow_the_real_access():
     def rows():
         return [{"id": "chatgpt", "state": "unavailable", "reason": "needs_cloud", "way": None, "last_seen": None},

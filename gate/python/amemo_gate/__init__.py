@@ -13,3 +13,13 @@ def binary() -> Path | None:
         if (folder / name).is_file():
             return folder / name
     return None
+
+
+def target() -> str | None:
+    """The platform this wheel's binary is built for (linux-amd64, windows-arm64, …): amemo checks the checksum pinned
+    for it, not for the machine (an x64 Python on Windows for ARM runs the amd64 binary). None without a binary."""
+    try:
+        text = (resources.files("amemo_gate") / "bin" / "TARGET").read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    return text or None
