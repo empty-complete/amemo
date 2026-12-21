@@ -136,7 +136,8 @@ export function Properties({ view, kindLabel }: { view: View; kindLabel: string 
           ))}
         </Row>
       )}
-      {(p.valid_from || p.valid_to) && (
+      {/* a decision shows «Действует с» as its own part (team-work/RecordParts) */}
+      {(p.valid_from || p.valid_to) && !(p.kind === "decision" && !p.valid_to) && (
         <Row icon="calendar" name={t("record.p_when")}>
           {[p.valid_from && formatDate(p.valid_from, lang), p.valid_to && formatDate(p.valid_to, lang)]
             .filter(Boolean)

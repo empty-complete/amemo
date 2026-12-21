@@ -284,6 +284,30 @@ test("части решения и отклонения — Markdown: списо
   expect(part).not.toHaveTextContent("- анкер");
 });
 
+test("страница решения: «Решение» и «Действует с» подписанными частями; без них — ничего", async () => {
+  server.use(http.get("/api/v1/records/:ref/links", () => HttpResponse.json([])));
+  const v = view({
+    payload: {
+      kind: "decision",
+      label: { ru: "Анкер М12" },
+      body: { ru: "Ставим анкер М12 с шагом 600 мм." },
+      valid_from: "2026-12-01",
+    },
+  });
+  const { unmount } = await renderWithApp(<RecordParts view={v} />, "/");
+  expect(
+    await within(await screen.findByRole("region", { name: "Решение" })).findByText(
+      "Ставим анкер М12 с шагом 600 мм.",
+    ),
+  ).toBeVisible();
+  const since = screen.getByRole("region", { name: "Действует с" });
+  expect(within(since).getByText(/2026|декабр/)).toHaveAttribute("datetime", "2026-12-01");
+  unmount();
+  const empty = view({ payload: { kind: "decision", label: { ru: "Пустое решение" } } });
+  const { container } = await renderWithApp(<RecordParts view={empty} />, "/");
+  expect(container.querySelector(".tw-parts")).toBeNull();
+});
+
 test("выделение в решении об отклонении не выдаётся за цитату из описания сбоя", async () => {
   server.use(http.get("/api/v1/records/:ref/links", () => HttpResponse.json([])));
   const v = view({

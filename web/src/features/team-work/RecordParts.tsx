@@ -1,5 +1,5 @@
 // Части записей командного набора на странице записи (спецификация 2026-12-14-amemo-team-screens-design, раздел 2):
-// отклонение — «Было», «Не прошло», «Решили», «К чему относится» подписанными частями; решение — «Решение»; вопрос —
+// отклонение — «Было», «Не прошло», «Решили», «К чему относится» подписанными частями; решение — «Решение» и «Действует с»; вопрос —
 // «Открыт» или «Закрыт решением»; заменённая запись — полоса «Заменена отклонением» и цепочка замен.
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -16,7 +16,13 @@ import { recordPath } from "../records/RecordList";
 import "./parts.css";
 
 type View = components["schemas"]["RecordView"];
-type Payload = { kind?: string; body?: LangString; description?: LangString; label?: LangString };
+type Payload = {
+  kind?: string;
+  body?: LangString;
+  description?: LangString;
+  label?: LangString;
+  valid_from?: string;
+};
 
 /** Вид записи, у которого страница показывает свои части вместо сплошного текста. */
 export const PARTED = new Set(["deviation", "decision"]);
@@ -110,12 +116,21 @@ export function RecordParts({
   }
   if (p.kind === "decision") {
     const body = pickText(p.body, lang);
-    if (!body) return null;
+    if (!body && !p.valid_from) return null;
     return (
       <div className="tw-parts">
-        <Part name={t("teamwork.parts.decision")}>
-          <PartText text={body} target={target} onSelection={onSelection} />
-        </Part>
+        {body && (
+          <Part name={t("teamwork.parts.decision")}>
+            <PartText text={body} target={target} onSelection={onSelection} />
+          </Part>
+        )}
+        {p.valid_from && (
+          <Part name={t("teamwork.parts.valid_from")}>
+            <p className="tw-part__text">
+              <time dateTime={p.valid_from}>{formatDate(p.valid_from, lang)}</time>
+            </p>
+          </Part>
+        )}
       </div>
     );
   }
