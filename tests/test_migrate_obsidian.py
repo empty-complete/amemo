@@ -90,6 +90,8 @@ def test_markdown_links_to_notes_are_links(vault):
     ("адрес https://example.org/#якорь и a#b", []),
     ("`#код` и\n```\n#блок\n```\n~~~\n#тильды\n~~~", []),
     ("[[#Раздел]] и [ссылка](#якорь) и #2024 и #2024-й", ["2024-й"]),
+    ("```inline``` код в начале строки\n#после", ["после"]),          # не открывает блок кода
+    ("```\n#блок\n````\n#после", ["после"]),                          # закрывающая строка длиннее
 ])
 def test_inline_tags(text, tags):
     assert obsidian.inline_tags(text) == tags

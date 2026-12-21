@@ -113,7 +113,8 @@ export function hashtagsOf(text: string): string[] {
   return out;
 }
 
-const FENCE = /^[ \t]{0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^[ \t]{0,3}\1[ \t]*$|(?![\s\S]))/gm;
+// a ``` line with another ` on it is inline code, not a fence; a closing fence may be longer than the opening one
+const FENCE = /^[ \t]{0,3}(`{3,}(?=[^`\n]*$)|~{3,})[^\n]*\n[\s\S]*?(?:^[ \t]{0,3}\1[`~]*[ \t]*$|(?![\s\S]))/gm;
 const INLINE_CODE = /(`+)(?!`)[\s\S]+?(?<!`)\1/g;
 const WIKI = /!?\[\[[^[\]\n]+?\]\]/g;
 const MD_LINK = /\[[^\]\n]*\]\([^)\n]*\)/g;
