@@ -143,6 +143,19 @@ test("the kinds button stays in the personal and the connected crystal rows", as
   for (const li of own) expect(within(li).getByRole("button", { name: "Виды записей" })).toBeInTheDocument();
 });
 
+test("a connected crystal opens on its server, with synchronisation on or off", async () => {
+  for (const sync of [true, false]) {
+    connectTeam(sync ? {} : { sync: false, state: null });
+    const { unmount } = await renderWithApp(<CrystalsSection />);
+    const row = await teamRow();
+    expect(within(row).getByRole("link", { name: "Открыть на сервере" })).toHaveAttribute(
+      "href",
+      "https://team.example.org/ui/",
+    );
+    unmount();
+  }
+});
+
 // --- connect ---
 
 test("connect: a pasted link fills both fields, the server names the crystal and role, then the first exchange", async () => {

@@ -2190,6 +2190,7 @@
     "reconnect": "Connect again",
     "disconnect": "Disconnect",
     "team_open": "Team",
+    "open_server": "Open on the server",
     "synced": "The exchange is done.",
     "record": {
       "unsent": "Not sent",
