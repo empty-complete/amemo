@@ -32,6 +32,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -156,12 +157,7 @@ func run(ctx context.Context, dir string, port int, hostname string) error {
 	if ctx.Err() != nil {
 		return nil
 	}
-	target := &url.URL{Scheme: "http", Host: net.JoinHostPort("127.0.0.1", strconv.Itoa(port))}
-	proxy := &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) {
-		r.SetURL(target)
-		r.Out.Host = r.In.Host // amemo checks that the request names its public address
-		r.SetXForwarded()
-	}}
+	proxy := newProxy(port)
 	server := &http.Server{Handler: proxy, ReadHeaderTimeout: 15 * time.Second}
 	serving, stopServing := context.WithCancel(ctx)
 	defer stopServing()
@@ -193,6 +189,28 @@ func run(ctx context.Context, dir string, port int, hostname string) error {
 		return &lostError{fmt.Errorf("the public address stopped: %w", err)}
 	}
 	return nil
+}
+
+// clientHeaders name the client's address; a client on the internet must not choose them. amemo keys its limit of
+// failed sign-ins by the client's address, so only the proxy's own X-Forwarded-For may reach it.
+var clientHeaders = []string{"X-Real-Ip", "Cf-Connecting-Ip", "True-Client-Ip", "X-Client-Ip", "Fastly-Client-Ip"}
+
+// newProxy forwards to 127.0.0.1:<port> only: the target is fixed here, whatever the request says.
+func newProxy(port int) *httputil.ReverseProxy {
+	target := &url.URL{Scheme: "http", Host: net.JoinHostPort("127.0.0.1", strconv.Itoa(port))}
+	return &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) {
+		r.SetURL(target)
+		r.Out.Host = r.In.Host // amemo checks that the request names its public address
+		for _, name := range clientHeaders {
+			r.Out.Header.Del(name)
+		}
+		for name := range r.Out.Header {
+			if strings.HasPrefix(http.CanonicalHeaderKey(name), "Tailscale-") {
+				r.Out.Header.Del(name)
+			}
+		}
+		r.SetXForwarded()
+	}}
 }
 
 // lostError: the address worked and is gone now. amemo shows that and starts the helper again later.
