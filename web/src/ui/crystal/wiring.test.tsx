@@ -9,6 +9,7 @@ import { i18n } from "../../app/i18n";
 import { AgentChat } from "../../features/chat/AgentChat";
 import { draftKey, updateDraft } from "../../features/chat/context";
 import { DialogueComposer } from "../../features/chat/DialogueComposer";
+import { ResourceDecision } from "../../features/chat/ResourceDecision";
 import { StatusBar } from "../../features/statusbar/StatusBar";
 import session from "../../mocks/fixtures/session.json";
 import { chatHandlers } from "../../mocks/handlers-chat";
@@ -221,6 +222,36 @@ describe("один опрос заданий", () => {
     await new Promise((resolve) => setTimeout(resolve, 4_100));
     expect(calls - first).toBeLessThanOrEqual(2);
   }, 15_000);
+});
+
+describe("решение по заданию", () => {
+  test("отмена ждущего задания сразу снимает «нужен человек», не дожидаясь опроса", async () => {
+    const job: components["schemas"]["CatalystJob"] = {
+      id: "0193b000-0000-7000-8000-000000000022",
+      version: 3,
+      state: "waiting_user",
+      proposal: null,
+      steps: [],
+    };
+    let decided = false;
+    server.use(
+      http.get("*/api/v1/catalyst/jobs", () => HttpResponse.json({ jobs: decided ? [] : [job], active: 0 })),
+      http.post(`*/api/v1/catalyst/jobs/${job.id}/actions`, () => {
+        decided = true;
+        return HttpResponse.json({ id: job.id, version: 4, state: "cancelled" });
+      }),
+    );
+    await renderWithApp(
+      <>
+        <CatalystCrystal size={32} />
+        <ResourceDecision job={job} refresh={() => {}} />
+      </>,
+    );
+    await waitFor(() => expect(crystal()).toHaveAttribute("data-state", "attention"));
+    await userEvent.click(screen.getByRole("button", { name: "Stop" }));
+    // опрос — раз в 10 с; ждём заметно меньше
+    await waitFor(() => expect(crystal()).toHaveAttribute("data-state", "idle"), { timeout: 2_000 });
+  });
 });
 
 describe("сигналы", () => {
