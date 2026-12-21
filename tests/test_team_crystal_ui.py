@@ -168,6 +168,58 @@ def test_a_personal_copy_of_a_cloud_record_goes_into_the_main_crystal_and_names_
     assert all(r["ref"] != made["ref"] for r in local.get(f"{V1}/crystals/{a.crystal}/sync/records").json()["records"])
 
 
+def _cloud_record(a, body, agent="model:claude"):
+    """Запись облачного кристалла мимо проверки: так её мог записать сервер команды (модель участника, импорт)."""
+    from amemo import records
+
+    return f"atm:{records.commit(a.conn, [records.Item('atom', body)], agent=agent, crystal=a.crystal).revisions[0].record_id}"
+
+
+def _copied(a, ref):
+    return a.conn.execute("SELECT a.kind, c.payload FROM atom a JOIN atom_current c ON c.atom_id = a.id "
+                          "WHERE a.id = %s", (ref[4:],)).fetchone()
+
+
+def test_a_model_record_with_confidence_and_an_imported_record_are_copied(local, two):
+    """C6, C9: confidence модели и поля происхождения импорта у новой записи человека проверка отклоняет — копия их
+    не несёт, «выведено из» и так называет оригинал."""
+    a = two["a"]
+    origin = _cloud_record(a, {**doc("Прогиб ригеля"), "confidence": 0.7, "provenance": {
+        "origin_base": "0193b7c2-0000-7000-8000-0000000000aa", "origin_revision_hash": "sha256:" + "0" * 64,
+        "origin_agent": "person:bella"}})
+    made = local.post(f"{V1}/records/{origin}/personal-copy", json={}, headers=PERSON)
+    assert made.status_code == 200, made.text
+    kind, payload = _copied(a, made.json()["ref"])
+    assert kind == "document" and "confidence" not in payload and "provenance" not in payload
+    assert payload["derived_from"] == [origin]
+
+
+def test_a_deviation_is_copied_as_a_note_with_its_text(local, two):
+    """C7: «было» отклонения — запись облачного кристалла, а связь между кристаллами отклонению нельзя; копия —
+    заметка с тем же текстом и «выведено из» на отклонение, и ответ об этом говорит."""
+    a = two["a"]
+    target = a.write(doc("Регламент обхода"))["records"][0]["ref"]
+    origin = _cloud_record(a, {"kind": "deviation", "label": {"ru": "Обход раз в неделю"},
+                               "body": {"ru": "Раз в день не успевали."}, "description": {"ru": "Раз в неделю."},
+                               "about": [target]}, agent="person:alex")
+    made = local.post(f"{V1}/records/{origin}/personal-copy", json={}, headers=PERSON)
+    assert made.status_code == 200, made.text
+    assert made.json()["kind"] == "note" and made.json()["kind_changed"] is True
+    kind, payload = _copied(a, made.json()["ref"])
+    assert kind == "note" and payload["body"] == {"ru": "Раз в день не успевали."}
+    assert payload["derived_from"] == [origin]
+
+
+def test_a_kind_the_personal_crystal_lacks_is_refused_in_one_sentence(two):
+    """M4: вида нет в онтологии личного кристалла — отказ copy_kind_missing одной фразой."""
+    from amemo import api, crystals
+
+    a = two["a"]
+    with pytest.raises(api.Conflict) as refused:
+        api._copy_body(a.conn, {"kind": "no_such_kind", "label": {"ru": "x"}}, crystals.main_id(a.conn))
+    assert refused.value.code == "copy_kind_missing" and "no_such_kind" in str(refused.value)
+
+
 def test_the_team_section_goes_to_the_server_with_this_device_token(local, two):
     a = two["a"]
     tokens = contract.check(local.get(f"{V1}/crystals/{a.crystal}/team/tokens", headers=PERSON),

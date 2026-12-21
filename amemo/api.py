@@ -1834,7 +1834,41 @@ def crystal_publish(conn: psycopg.Connection, crystal_id, *, agent: str, refs, w
     return sync.publish(conn, remote.name, [_ref(r, "refs") for r in refs], with_links=with_links, agent=agent)
 
 
-COPY_DROPS = ("key",)          # ключ уникален в кристалле: у копии свой (спецификация синхронизации, «Ключ записи»)
+# ключ уникален в кристалле: у копии свой (спецификация синхронизации, «Ключ записи»); confidence заполняет только
+# модель — у записи человека её нет (C6)
+COPY_DROPS = ("key", "confidence")
+COPY_FALLBACK_KIND = "note"     # вид копии, когда вид оригинала требует связи, которой у копии быть не может (C7)
+
+
+def _copy_body(conn: psycopg.Connection, payload: dict, target: uuid.UUID) -> tuple[dict, str | None]:
+    """Тело личной копии и вид, на который пришлось заменить вид оригинала (или None). Убирается то, что проверка
+    у новой записи человека отклоняет: ключ, confidence модели (C6), поля происхождения импорта (C9; «выведено из»
+    и так называет оригинал). Вида нет в онтологии личного кристалла — Conflict copy_kind_missing одной фразой (M4).
+    Вид требует связи, которую копия не несёт (отклонение: «было» — запись облачного кристалла, а связь между
+    кристаллами отклонению нельзя) — копия становится заметкой (C7)."""
+    from .check.level1 import Report, _Level1
+
+    body = {k: v for k, v in payload.items() if k not in COPY_DROPS}
+    provenance = body.get("provenance")
+    if isinstance(provenance, dict):
+        kept = {k: v for k, v in provenance.items() if k not in authorship.ORIGIN_FIELDS}
+        if kept:
+            body["provenance"] = kept
+        else:
+            body.pop("provenance")
+    kind = body.get("kind")
+    run = _Level1(conn, Report(), None, target)
+    if kind not in run.vocab["kind"]:
+        name = crystals.get(conn, target)["name"]
+        raise Conflict(f"the crystal «{name}» has no kind {kind!r}: add this kind there to copy the record",
+                       code="copy_kind_missing")
+    needs = [req for req in run.rules("atom", kind).required_links
+             if (req.get("severity") or "violation") == "violation"
+             and not (req["rel"] in run.via and body.get(run.via[req["rel"]]))]
+    if any(req["rel"] != "derived_from" for req in needs):     # «выведено из» копия несёт всегда
+        body["kind"] = COPY_FALLBACK_KIND
+        return body, COPY_FALLBACK_KIND
+    return body, None
 
 
 def personal_copy(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, ref, *, agent: str,
@@ -1859,17 +1893,19 @@ def personal_copy(conn: psycopg.Connection, store: ObjectStore, docs: Path | Non
         raise Conflict("a personal copy goes into a personal crystal, not a cloud one", code="cloud_target")
     crystals.require_active(conn, target)
     source = f"atm:{origin}"
-    payload = {k: v for k, v in home[1].items() if k not in COPY_DROPS}
+    payload, fallback = _copy_body(conn, home[1], target)
     found = conn.execute("SELECT a.id FROM atom a JOIN atom_current c ON c.atom_id = a.id WHERE a.crystal = %s "
                          "AND a.status IN ('draft','needs_review','auto_verified','verified') "
                          "AND c.payload->'derived_from' ? %s AND c.payload->'label' = %s ORDER BY a.id LIMIT 1",
                          (target, source, Jsonb(payload.get("label")))).fetchone()
     if found:
-        return {"ref": f"atm:{found[0]}", "origin": source, "crystal": str(target), "created": False}
+        return {"ref": f"atm:{found[0]}", "origin": source, "crystal": str(target), "created": False,
+                "kind": payload["kind"], "kind_changed": fallback is not None}
     payload["derived_from"] = [source] + [r for r in payload.get("derived_from") or [] if r != source]
     done = submit(conn, store, docs, agent=agent, proposals=[{"target": "atom", "payload": payload}],
                   crystal=str(target), reason=f"personal copy of {source}")
-    return {"ref": done["records"][0]["ref"], "origin": source, "crystal": str(target), "created": True}
+    return {"ref": done["records"][0]["ref"], "origin": source, "crystal": str(target), "created": True,
+            "kind": payload["kind"], "kind_changed": fallback is not None}
 
 
 def crystal_kinds(conn: psycopg.Connection, crystal_id, *, counts=False) -> dict:
