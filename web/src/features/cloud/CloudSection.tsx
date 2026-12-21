@@ -183,8 +183,8 @@ function Reason({ detail }: { detail: string }) {
     <p className="cloud-set__state" role="alert">
       <Icon name="warn" />
       <span>
+        {/* only translated words on screen: the engine's own text stays in the service log (R9) */}
         {t(`cloud.detail.${key}`)}
-        {key === "unknown" && <small className="muted"> {detail}</small>}
       </span>
     </p>
   );

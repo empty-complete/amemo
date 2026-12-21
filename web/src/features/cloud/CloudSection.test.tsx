@@ -130,5 +130,22 @@ test("причины службы переводятся по ключу; нез
   expect(detailKey("the public address stopped working: amemo is trying again")).toBe("lost");
   expect(detailKey("the cloud port is off (AMEMO_CLOUD_PORT=off)")).toBe("port_off");
   expect(detailKey("the cloud port 8768 is busy: free it and restart amemo")).toBe("port_busy");
-  expect(detailKey("cannot start: boom")).toBe("unknown");
+  expect(detailKey("cannot start: boom")).toBe("stopped");
+  expect(detailKey("the cloud port must differ from the service port")).toBe("port_same");
+  expect(detailKey("port 8767 is the amemo service itself: only the cloud port may be public")).toBe(
+    "port_same",
+  );
+  expect(detailKey("the tailnet gave no https name: turn on HTTPS for the tailnet")).toBe("no_public");
+  expect(detailKey("the public address is not available: Funnel not available; x")).toBe("no_public");
+  expect(detailKey("cannot ask the tailnet about public addresses: eof")).toBe("no_public");
+  expect(detailKey("the address got no certificate: timeout")).toBe("no_public");
+  expect(detailKey("something new")).toBe("unknown");
+});
+
+test("незнакомая причина помощника не попадает на экран как есть", async () => {
+  status({ detail: "the tailnet gave no https name: turn on HTTPS for the tailnet" });
+  await renderWithApp(<CloudSection />);
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("Tailscale не выдал публичный адрес. Попробуйте ещё раз.");
+  expect(alert).not.toHaveTextContent(/tailnet|HTTPS/);
 });
