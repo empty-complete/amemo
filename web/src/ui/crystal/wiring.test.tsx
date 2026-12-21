@@ -175,6 +175,28 @@ describe("где стоит большой кристалл", () => {
     expect(document.querySelector(".chat-hero")).toBeNull();
   });
 
+  test("идёт обход: большой кристалл уступает сцене обхода, но держит место", async () => {
+    const running: components["schemas"]["MaintenanceProgress"] = {
+      running: true,
+      run: null,
+      phase: null,
+      total: 10,
+      seen: 3,
+      recent: [],
+      events: [],
+      proposed: null,
+      last: null,
+    };
+    server.use(http.get("/api/v1/maintenance/progress", () => HttpResponse.json(running)));
+    await renderWithApp(<AgentChat />);
+    await waitFor(() => expect(document.querySelector(".chat-start .chat-hero__room")).not.toBeNull());
+    expect(document.querySelector(".chat-hero .cr")).toBeNull();
+    // один большой кристалл — у сцены обхода
+    expect(
+      document.querySelectorAll(".cr[style*='--cr-size: 128px'], .cr[style*='--cr-size: 96px']"),
+    ).toHaveLength(1);
+  });
+
   test("Каталист не подключён: кристалл спит рядом с кнопкой подключения", async () => {
     server.use(
       http.get("/api/v1/chat/agents", () =>

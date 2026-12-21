@@ -1,9 +1,11 @@
 // Два места панели, которые заполняет ветка анимации: знак Каталиста и индикатор ожидания. Меняйте только этот файл.
 import { useIsMutating, useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
 import { CatalystCrystal } from "../../ui/crystal/CatalystCrystal";
+import { useCrystalMotion } from "../../ui/crystal/effects";
+import { DONE_MS } from "../../ui/crystal/state";
 import { type AvatarState, CatalystAvatar as Face } from "../../ui/motion/CatalystAvatar";
 import { ThinkingMark, type ThinkingWhat } from "../../ui/motion/ThinkingMark";
 import { useConnections } from "./api";
@@ -52,14 +54,31 @@ export function WaitingIndicator({ stage }: { stage?: string | null }) {
 }
 
 /** Большой кристалл Каталиста: пустой чат и «не подключён» (спецификация кристалла, «Где стоит»). Следит за
- * Каталистом сам; не подключён — спит. Полный кристалл на экране один: пока идёт обход, его место у сцены обхода. */
+ * Каталистом сам; не подключён — спит. Полный кристалл на экране один: пока сцена обхода показывает свой кристалл
+ * (обход и его «готово» после), этот уступает, но держит место — чат не прыгает. При «Эффекты: выключены» у сцены
+ * обхода кристалла нет, и этот остаётся. */
 export function CatalystHero() {
   const { owner } = useConnections();
+  const motion = useCrystalMotion();
   const pass = useQuery({ ...q.maintenanceProgress(), enabled: owner });
-  if (pass.data?.running) return null;
+  const running = !!pass.data?.running;
+  const [endedAt, setEndedAt] = useState<number | null>(null);
+  const was = useRef(running);
+  useEffect(() => {
+    if (was.current && !running) setEndedAt(Date.now());
+    was.current = running;
+  }, [running]);
+  const [, setNow] = useState(0);
+  useEffect(() => {
+    if (endedAt == null) return;
+    const timer = window.setTimeout(() => setNow(Date.now()), DONE_MS + 20);
+    return () => clearTimeout(timer);
+  }, [endedAt]);
+  const passShows = running || (endedAt != null && Date.now() - endedAt < DONE_MS);
+  const aside = passShows && motion !== "off";
   return (
-    <div className="chat-hero">
-      <CatalystCrystal size={128} />
+    <div className="chat-hero" data-aside={aside || undefined}>
+      {aside ? <span className="chat-hero__room" aria-hidden="true" /> : <CatalystCrystal size={128} />}
     </div>
   );
 }

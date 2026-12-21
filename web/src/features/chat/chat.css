@@ -309,6 +309,12 @@ a.chat-ref:focus-visible {
   justify-self: stretch;
   padding-block: var(--s-sm);
 }
+/* the pass scene shows its own crystal: this one keeps its room, so the chat does not jump */
+.chat-hero__room {
+  display: block;
+  width: 128px;
+  height: 128px;
+}
 .chat-greeting {
   margin: 0;
   line-height: 1.5;
