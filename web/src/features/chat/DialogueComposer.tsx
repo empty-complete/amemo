@@ -1,11 +1,12 @@
 import "./dialogue-i18n/load";
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { type Ref, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type Ref, Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
 import type { components } from "../../api/schema";
 import { langOf } from "../../ui/lang";
+import { TeamBuilder } from "../keeper/TeamEntry";
 import { Composer, type ComposerHandle } from "./Composer";
 import { ContextChips } from "./ContextChips";
 import {
@@ -54,6 +55,7 @@ export function DialogueComposer({
   }, [owner, key, pending]);
   const entries = state.entries ?? live;
   const qc = useQueryClient();
+  const [teamCommand, setTeamCommand] = useState<string | null>(null);
   const [caret, setCaret] = useState(0);
   const token = mentionAt(state.text.slice(0, caret));
   const filterId = (type: string) =>
@@ -97,6 +99,11 @@ export function DialogueComposer({
   const send = useMutation({
     mutationFn: async () => {
       const text = state.text.trim();
+      if (/^\/team(?:\s|$)/.test(text)) {
+        setTeamCommand(text.slice(5).trim());
+        updateDraft(key, { text: "" });
+        return;
+      }
       if (/^\/ontology(?:\s|$)/.test(text)) {
         const crystals = entries.filter((e) => e.kind === "mention" && e.type === "crystal");
         const crystal = crystals[0];
@@ -122,7 +129,7 @@ export function DialogueComposer({
         );
         return;
       }
-      const context = contextPayload(text, entries);
+      const context = { ...contextPayload(text, entries), ui_language: langOf(i18n.language) };
       const command = /^\/([a-z][a-z0-9_]*)(?:\s|$)/.exec(text)?.[1];
       const role = entries.find(
         (e) =>
@@ -161,6 +168,7 @@ export function DialogueComposer({
   useEffect(() => {
     if (lastKey.current === key) return;
     lastKey.current = key;
+    setTeamCommand(null);
     setPreview(null);
     setCaret(0);
     resetPick();
@@ -168,7 +176,15 @@ export function DialogueComposer({
   }, [key, resetPick, resetSend]);
   const scoped = state.scoped || entries.length > 0 || /^\/[a-z][a-z0-9_]*(?:\s|$)/.test(state.text);
   const err = send.error ?? pick.error;
-  if (contextOnly && !state.scoped && !entries.length && !state.text && !pending && !preview)
+  if (
+    contextOnly &&
+    !state.scoped &&
+    !entries.length &&
+    !state.text &&
+    !pending &&
+    !preview &&
+    teamCommand === null
+  )
     return (
       <button type="button" className="chat-textbtn" onClick={() => updateDraft(key, { scoped: true })}>
         {t("dialogue.start")}
@@ -199,6 +215,14 @@ export function DialogueComposer({
         </div>
       )}
       {err && <p role="alert">{errorText(err, t("chat.offline"))}</p>}
+      {teamCommand !== null && (
+        <Suspense fallback={null}>
+          <TeamBuilder key={key + teamCommand} scope={[owner]} initial={teamCommand} />
+          <button type="button" onClick={() => setTeamCommand(null)}>
+            {t("teamBuilder.close")}
+          </button>
+        </Suspense>
+      )}
       {preview != null && <pre>{JSON.stringify(preview, null, 2)}</pre>}
       <Composer
         ref={composerRef}
@@ -212,7 +236,11 @@ export function DialogueComposer({
             updateDraft(key, { text: "", entries: null });
           }
         }}
-        canSend={scoped ? entries.length > 0 && !send.isPending && !pick.isPending : legacyReady}
+        canSend={
+          scoped
+            ? (entries.length > 0 || /^\/team(?:\s|$)/.test(state.text)) && !send.isPending && !pick.isPending
+            : legacyReady
+        }
       />
     </>
   );

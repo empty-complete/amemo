@@ -1,0 +1,175 @@
+import pytest
+
+from amemo import db
+from amemo.catalyst import dispatch
+from amemo.catalyst.team import changes, history, packages, portable, registry
+from amemo.catalyst.team.portable import export_settings
+from amemo.ontology.lock import digest, encode
+
+
+def test_only_portable_settings_are_accepted():
+    assert export_settings({"format": "amemo.team/1", "style": "scholar"})["style"] == "scholar"
+    for field in ("token", "grants", "profile", "crystal_id"):
+        with pytest.raises(ValueError):
+            export_settings({"format": "amemo.team/1", field: "private"})
+
+
+class Remote:
+    def __init__(self, config=None):
+        self.config = config
+        self.writes = []
+        self.offline = False
+        self.head = "a" * 40
+        self.files = portable.documents(config) if config else {}
+
+    def request(self, method, path, body=None, *, missing=False):
+        if self.offline:
+            raise dispatch.Refused("remote_unavailable", 503)
+        if method != "GET":
+            self.writes.append((method, path, body))
+            if path == "/user/repos":
+                self.files = {"README.md": "New repository"}
+                return {"full_name": "sample/team", "private": body["private"], "default_branch": "main"}
+            return {"sha": "c" * 40}
+        if path == "/user":
+            return {"login": "sample"}
+        if path == "/repos/sample/team":
+            return {"full_name": "sample/team", "private": True, "default_branch": "main"} if self.files else None
+        if "/git/ref/" in path:
+            return {"object": {"sha": self.head}}
+        if "/git/commits/" in path:
+            return {"sha": self.head, "tree": {"sha": "b" * 40}, "parents": []}
+        if "/git/trees/" in path:
+            return {
+                "sha": "b" * 40,
+                "tree": [
+                    dict(path=p, sha=f"{i:040x}", type="blob", mode="100644", size=len(s.encode()))
+                    for i, (p, s) in enumerate(self.files.items(), 1)
+                ],
+            }
+        import base64
+
+        raw = list(self.files.values())[int(path.rsplit("/", 1)[1], 16) - 1].encode()
+        return dict(sha=path.rsplit("/", 1)[1], encoding="base64", content=base64.b64encode(raw).decode())
+
+
+def run(conn, reg, owner, repo, action, data, remote):
+    gen = changes.row(conn, owner)[0]
+    p = changes.preview(conn, owner, reg, repo, dict(action=action, generation=gen, data=data), lambda: remote)
+    return p, {"id": p["id"], "fingerprint": p["fingerprint"], "confirm": True}
+
+
+def test_two_profiles_import_reset_restore_and_public_export(pg, tmp_path):
+    db.prepare(pg)
+    reg = dispatch.default_registry()
+    role = {**registry.factory()["analyst"], "id": "observer"}
+    owner = "old/person:ann"
+    repo = history.repository(tmp_path, owner)
+    remote = Remote()
+
+    def change(action, data):
+        _, approval = run(pg, reg, owner, repo, action, data, remote)
+        return changes.apply(pg, owner, reg, repo, approval, lambda: remote)
+
+    original = change("role", {"role": role, "local": {"alias": "A local name"}})
+    selected = change("select", {"style": "scholar", "language": "en"})
+    reset = change("reset", {})
+    assert reset["style"] == "companion" and next(r for r in reset["roles"] if r["id"] == "observer")["archived"]
+    restored = change("restore", {"commit": selected["head"]})
+    assert restored["style"] == "scholar" and len(restored["history"]) == 4
+    assert history.git(repo, "rev-parse", restored["head"] + "^") == reset["head"]
+    assert history.git(repo, "ls-tree", "--name-only", original["head"]).splitlines() == [
+        "catalyst.json",
+        "catalyst.lock",
+    ]
+    doc = history.read(repo, restored["head"])
+    remote = Remote(doc)
+    owner = "new/person:ann"
+    repo = history.repository(tmp_path, owner)
+    restored = change("import", {"url": "https://github.com/sample/team"})
+    imported = next(r for r in restored["roles"] if r["id"] == "observer")
+    assert not imported["available"] and imported["connection_id"] is None and imported["alias"] is None
+    remote = Remote()
+    # Unrelated objects and old files in the local repository never enter a public snapshot.
+    secret = history.git(repo, "hash-object", "-w", "--stdin", data=b"previous personal material")
+    bad_tree = history.git(repo, "mktree", data=f"100644 blob {secret}\tprivate.txt\n".encode())
+    bad_commit = history.git(repo, "commit-tree", bad_tree, "-m", "Old private history")
+    history.git(repo, "update-ref", "refs/heads/old", bad_commit)
+    args = {"url": "https://github.com/sample/team", "visibility": "public"}
+    preview, approval = run(pg, reg, owner, repo, "publish", args, remote)
+    assert set(preview["files"]) == {"catalyst.json", "catalyst.lock"} and remote.writes == []
+    with pytest.raises(dispatch.Refused, match="confirmation_required"):
+        changes.apply(pg, owner, reg, repo, {**approval, "confirm": False}, lambda: remote)
+    remote.offline = True
+    with pytest.raises(dispatch.Refused, match="remote_unavailable"):
+        changes.apply(pg, owner, reg, repo, approval, lambda: remote)
+    assert changes.row(pg, owner)[1] == restored["head"] and not remote.writes
+    remote.offline = False
+    changes.apply(pg, owner, reg, repo, approval, lambda: remote)
+    written = str(remote.writes)
+    assert "previous personal material" not in written and bad_commit not in written and "private.txt" not in written
+    assert remote.writes[-1][2]["force"] is False
+    assert remote.writes[0][2]["private"] is False
+
+
+def test_package_digest_file_mode_and_portable_value_checks():
+    role = {**registry.factory()["analyst"], "id": "observer"}
+    remote = Remote()
+    remote.files = {"role.json": encode(role).decode()}
+    pin = dict(url="https://github.com/sample/team", commit=remote.head, path="role.json", sha256=digest(encode(role)))
+    assert packages.package(remote, pin)[0] == role
+    with pytest.raises(dispatch.Refused, match="package_digest_mismatch"):
+        packages.package(remote, {**pin, "sha256": "0" * 64})
+    for mode in ("100755", "120000", "160000"):
+        with pytest.raises(dispatch.Refused):
+            packages.blob(remote, "/repos/sample/team", {"type": "blob", "mode": mode, "size": 4})
+    for bad in ({"grants": ["read"]}, {"name": "Token: example-secret-value"}, {"instruction": "read /home/me/notes"}):
+        with pytest.raises(dispatch.Refused):
+            portable.documents(portable.defaults() | {"roles": {"observer": role | bad}})
+    old = portable.load_documents({"catalyst.json": '{"format":"amemo.team/1","style":"scholar"}'})
+    assert old["style"] == "scholar" and not old["roles"]
+
+
+def test_conflicting_private_ref_requires_another_preview(pg, tmp_path):
+    db.prepare(pg)
+    owner = "test/person:ann"
+    runtime = dispatch.default_registry()
+    repo = history.repository(tmp_path, owner)
+    remote = Remote(portable.defaults())
+    preview, approval = run(
+        pg, runtime, owner, repo, "publish", {"url": "https://github.com/sample/team", "visibility": "private"}, remote
+    )
+    assert preview["remote"]["previous"]["head"] == remote.head
+    remote.head = "d" * 40
+    with pytest.raises(dispatch.Refused, match="remote_changed"):
+        changes.apply(pg, owner, runtime, repo, approval, lambda: remote)
+    assert not remote.writes and changes.row(pg, owner)[0] == 0
+
+
+def test_git_failure_keeps_last_settings_and_pinned_bytes_round_trip(pg, tmp_path, monkeypatch):
+    db.prepare(pg)
+    owner = "test/person:ann"
+    runtime = dispatch.default_registry()
+    repo = history.repository(tmp_path, owner)
+    remote = Remote()
+    role = registry.factory()["analyst"] | {"id": "external"}
+    remote.files = {"role.json": encode(role).decode() + "\n"}
+    pin = dict(
+        url="https://github.com/sample/team",
+        commit=remote.head,
+        path="role.json",
+        sha256=digest(remote.files["role.json"].encode()),
+    )
+    _, approval = run(pg, runtime, owner, repo, "package", {"pin": pin}, remote)
+    installed = changes.apply(pg, owner, runtime, repo, approval, lambda: remote)
+    prior = history.read(repo, installed["head"])
+    assert prior["lock"] == {"external": pin} and prior["package_files"]["external"] == remote.files["role.json"]
+    _, change = run(pg, runtime, owner, repo, "select", {"style": "scholar", "language": "system"}, remote)
+
+    def unavailable(*args):
+        raise dispatch.Refused("settings_history_unavailable", 409)
+
+    monkeypatch.setattr(history, "save", unavailable)
+    with pytest.raises(dispatch.Refused, match="settings_history_unavailable"):
+        changes.apply(pg, owner, runtime, repo, change, lambda: remote)
+    assert changes.row(pg, owner) == (installed["generation"], installed["head"], prior)

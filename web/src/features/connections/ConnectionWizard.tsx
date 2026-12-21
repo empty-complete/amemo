@@ -11,6 +11,7 @@ import { Icon } from "../../ui/icons";
 import { ProviderMark } from "../../ui/ProviderMark";
 import { useCopy } from "../../ui/useCopy";
 import { ProfileConsent } from "../keeper/ProfileConsent";
+import { TeamEntry } from "../keeper/TeamEntry";
 import {
   type ConnectionResult,
   markOf,
@@ -223,6 +224,7 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
               </p>
               <p>{t("memory.intro")}</p>
               <ProfileConsent />
+              <TeamEntry scope={["onboarding"]} initial="git" />
               {connected.length > 0 && (
                 <ul className="connwiz__marks">
                   {connected.map((r) => (

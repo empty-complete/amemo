@@ -572,11 +572,19 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
             store=None, docs=None, followups=None, partition=None, basis=()):
     followups = [] if followups is None else followups
 
+    from ..catalyst.team import styles
+    configured = conn.execute("SELECT config FROM catalyst_team WHERE owner=(SELECT value #>> '{}' FROM meta WHERE key='base_id')"
+                              " || '/' || %s", (owner,)).fetchone()
+    config = configured[0] if configured else {}
+    language = config.get("language", "system")
+    language = (lang.current() or "en") if language == "system" else language
+    system = instructions(language) + " " + styles.prompt({**config, "language": language})
+
     def ask(instruction):
         # следующие вопросы — из того же ответа модели, что и текст (блок <followups>), без отдельного вызова
         check_profile()
         level = {"effort": agent["effort"]} if agent.get("effort") else {}
-        reply = complete(agent["client"], agent["model"], instructions(lang.current()) + " " + instruction + "\n" +
+        reply = complete(agent["client"], agent["model"], system + " " + instruction + "\n" +
                          json.dumps(payload, ensure_ascii=False), env, **level)
         text, found = split_followups(reply)
         followups[:] = found

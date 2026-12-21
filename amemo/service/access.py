@@ -146,6 +146,8 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("POST", f"{V}/catalyst/dialogue/threads/{{thread:uuid}}"): CAT,
     ("POST", f"{V}/catalyst/dialogue/{{job:uuid}}/proposal"): CAT,
     ("POST", f"{V}/catalyst/dialogue/{{job:uuid}}/confirm"): CAT,
+    ("GET", f"{V}/catalyst/team"): CAT, ("POST", f"{V}/catalyst/team/preview"): CAT,
+    ("POST", f"{V}/catalyst/team/apply"): CAT,
     ("GET", f"{V}/catalyst/jobs"): CAT, ("POST", f"{V}/catalyst/jobs"): CAT,
     ("GET", f"{V}/catalyst/jobs/{{id:uuid}}"): CAT, ("POST", f"{V}/catalyst/jobs/{{id:uuid}}/actions"): CAT,
     ("GET", f"{V}/catalyst/settings"): CAT, ("PUT", f"{V}/catalyst/settings"): CAT,

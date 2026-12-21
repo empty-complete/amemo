@@ -72,6 +72,8 @@ def identity(connection):
 def choices(registry, conn=None):
     out = {}
     for name, step in registry.steps.items():
+        if name == "team_specialist":
+            continue  # owner-local bindings are managed in the team builder
         role = out.setdefault(step.role, [])
         if name in registry.dynamic_connections:
             try:

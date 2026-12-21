@@ -14,15 +14,16 @@ from .http_chat import _login, _owner
 from .http_v1 import _body, _call
 
 
-def mentions(conn, registry, args):
+def mentions(conn, registry, args, owner=None):
     kind, term = args.get("kind"), args.get("q", "").casefold()
     cursor = args.get("offset", "0")
     if len(term) > 160 or not cursor.isdecimal() or len(cursor) > 8:
         raise Refused("invalid_query")
     offset = int(cursor)
     if kind == "role":
-        aliases = registry.dialogue_roles
-        rows = [(k, aliases[k] if term and term not in k else k) for k in sorted(aliases)
+        from ..catalyst.team.registry import aliases as team_aliases
+        aliases = team_aliases(conn, owner, registry) if owner else registry.dialogue_roles
+        rows = [(k, aliases[k] if (term and term not in k) or aliases[k] != registry.dialogue_roles.get(k) else k) for k in sorted(aliases)
                 if term in k or term in aliases[k].casefold()]
         rows = rows[offset:offset+26]
     elif kind == "crystal":
@@ -83,7 +84,7 @@ async def endpoint(request):
                     raise Refused("invalid_preview") from exc
         if path.endswith("/mentions"):
             with scope.operation(conn, principal):
-                return mentions(conn, state.catalyst_registry, request.query_params)
+                return mentions(conn, state.catalyst_registry, request.query_params, state.catalyst_owner)
         if path.endswith("/context"):
             if set(body) != {"atoms", "language"}:
                 raise Refused("invalid_context")

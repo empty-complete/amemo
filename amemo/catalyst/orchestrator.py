@@ -86,15 +86,15 @@ def pinned_rules(conn, crystal):
     return {"digest": state["digest"], "generation": state["generation"]}
 
 
-def resolve(conn, owner, context):
+def resolve(conn, owner, context, *, allow_empty=False):
     if not {"scope", "message", "sources"} <= set(context) or set(context) - {
-            "scope", "message", "sources", "drafts", "documents", "mentions", "edges"}:
+            "scope", "message", "sources", "drafts", "documents", "mentions", "edges", "ui_language"}:
         raise Refused("invalid_context")
     message, sources = context["message"], context["sources"]
     if (not isinstance(message, str) or not 1 <= len(message.strip()) <= 4000 or private.marked(message)
             or not isinstance(sources, list) or len(sources) > 64):
         raise Refused("invalid_context")
-    draft_only = context["scope"] == {"atoms": [], "crystals": []} and context.get("drafts") and not sources
+    draft_only = context["scope"] == {"atoms": [], "crystals": []} and (allow_empty or context.get("drafts")) and not sources
     atoms = [] if draft_only else atom_ids(context["scope"]["atoms"])
     rows = projection(conn, atoms, "en") if atoms else {}
     resolved = []
@@ -138,7 +138,8 @@ def resolve(conn, owner, context):
         if m["kind"] in ("atom", "object"):
             known = m["id"] in rows
         elif m["kind"] == "role":
-            known = m["id"] in ROLES
+            known = m["id"] in ROLES or conn.execute("SELECT 1 FROM catalyst_role_state WHERE owner=%s AND role_id=%s",
+                                                     (owner, m["id"])).fetchone()
         elif m["kind"] == "crystal":
             known = m["id"] in context["scope"]["crystals"]
         elif m["kind"] == "tag":
@@ -188,7 +189,10 @@ def register(registry, *, connections=tariffs.candidates):
 
 
 def definition(registry, kind, snap):
-    step = registry.steps[kind]
+    from .team import runtime
+    step = runtime.definition(registry.steps[kind], kind, snap)
+    if kind == "team_specialist":
+        return step
     if kind not in registry.dynamic_connections:
         return step
     candidates = tuple(Connection(**item) for item in snap["revision"]["connections"])

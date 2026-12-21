@@ -277,6 +277,52 @@ paths:
                 $ref: '#/components/schemas/CatalystReceipt'
         default:
           $ref: '#/components/responses/Problem'
+  /catalyst/team:
+    get:
+      tags: [maintenance]
+      operationId: getCatalystTeam
+      summary: List owner-local team settings and installed specialists
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TeamState' }
+        default: { $ref: '#/components/responses/Problem' }
+  /catalyst/team/preview:
+    post:
+      tags: [maintenance]
+      operationId: previewCatalystTeam
+      summary: Review the exact files and local changes
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TeamChange' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TeamPreview' }
+        default: { $ref: '#/components/responses/Problem' }
+  /catalyst/team/apply:
+    post:
+      tags: [maintenance]
+      operationId: applyCatalystTeam
+      summary: Confirm a versioned settings preview
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TeamConfirmation' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TeamState' }
+        default: { $ref: '#/components/responses/Problem' }
   /catalyst/settings:
     get:
       tags:
@@ -3788,6 +3834,172 @@ components:
           schema: { $ref: "#/components/schemas/Problem" }
 
   schemas:
+    TeamDefinition:
+      type: object
+      additionalProperties: false
+      required: ["id","name","purpose","instruction","input","output","example_input","example_output","tools","sources","model","effort"]
+      properties:
+        id: {"type":"string"}
+        name: {"type":"string"}
+        purpose: {"type":"string"}
+        instruction: {"type":"string"}
+        input: {"type":"string"}
+        output: {"type":"string"}
+        example_input: {"type":"string"}
+        example_output: {"type":"string"}
+        tools: {"type":"array","items":{"type":"string"}}
+        sources: {"type":"array","items":{"type":"string"}}
+        model: {"type":"string"}
+        effort: {"type":"string"}
+    CatalystTeamRole:
+      type: object
+      additionalProperties: false
+      required: ["id","name","purpose","instruction","input","output","example_input","example_output","tools","sources","model","effort","alias","archived","connection_id","pinned","temporary","running","available","builtin","archive_suggested","read_selected"]
+      properties:
+        id: {"type":"string"}
+        name: {"type":"string"}
+        purpose: {"type":"string"}
+        instruction: {"type":"string"}
+        input: {"type":"string"}
+        output: {"type":"string"}
+        example_input: {"type":"string"}
+        example_output: {"type":"string"}
+        tools: {"type":"array","items":{"type":"string"}}
+        sources: {"type":"array","items":{"type":"string"}}
+        model: {"type":"string"}
+        effort: {"type":"string"}
+        alias: {"type":["string","null"]}
+        archived: {"type":"boolean"}
+        connection_id: {"type":["string","null"]}
+        pinned: {"type":"boolean"}
+        temporary: {"type":"boolean"}
+        running: {"type":"boolean"}
+        available: {"type":"boolean"}
+        builtin: {"type":"boolean"}
+        archive_suggested: {"type":"boolean"}
+        read_selected: {"type":"boolean"}
+    TeamStyle:
+      type: object
+      additionalProperties: false
+      required: ["id","builtin","initiative","tone","detail","focus"]
+      properties:
+        id: {"type":"string"}
+        builtin: {"type":"boolean"}
+        initiative: {"type":"string"}
+        tone: {"type":"string"}
+        detail: {"type":"string"}
+        focus: {"type":"string"}
+    TeamState:
+      type: object
+      additionalProperties: false
+      required: ["generation","head","roles","styles","style","language","choices","history"]
+      properties:
+        generation: {"type":"integer"}
+        head: {"type":["string","null"]}
+        roles: {"type":"array","items":{"$ref":"#/components/schemas/CatalystTeamRole"}}
+        styles: {"type":"array","items":{"$ref":"#/components/schemas/TeamStyle"}}
+        style: {"type":"string"}
+        language: {"type":"string","enum":["system","en","ru"]}
+        choices: {"type":"array","items":{"$ref":"#/components/schemas/CatalystConnection"}}
+        history: {"type":"array","items":{"type":"object","additionalProperties":false,"required":["commit","summary"],"properties":{"commit":{"type":"string"},"summary":{"type":"string"}}}}
+    TeamLocalChange:
+      type: object
+      additionalProperties: false
+      properties:
+        alias: {type: [string, "null"]}
+        pinned: {type: boolean}
+        archived: {type: boolean}
+        read_selected: {type: boolean}
+        connection_id: {type: [string, "null"]}
+    TeamChange:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [action, generation, data]
+          properties:
+            action: {"type":"string","enum":["role","temporary"]}
+            generation: {type: integer, minimum: 0}
+            data: {"type":"object","additionalProperties":false,"required":["role"],"properties":{"role":{"$ref":"#/components/schemas/TeamDefinition"},"edit":{"type":"boolean"},"local":{"$ref":"#/components/schemas/TeamLocalChange"}}}
+        - type: object
+          additionalProperties: false
+          required: [action, generation, data]
+          properties:
+            action: {"type":"string","enum":["local"]}
+            generation: {type: integer, minimum: 0}
+            data: {"type":"object","additionalProperties":false,"required":["id","patch"],"properties":{"id":{"type":"string"},"patch":{"$ref":"#/components/schemas/TeamLocalChange"}}}
+        - type: object
+          additionalProperties: false
+          required: [action, generation, data]
+          properties:
+            action: {"type":"string","enum":["style"]}
+            generation: {type: integer, minimum: 0}
+            data: {"type":"object","additionalProperties":false,"required":["base","patch"],"properties":{"base":{"type":"string"},"id":{"type":"string"},"copy":{"type":"boolean"},"patch":{"type":"object","additionalProperties":false,"properties":{"initiative":{"type":"string"},"tone":{"type":"string"},"focus":{"type":"string"},"detail":{"type":"string"}}}}}
+        - type: object
+          additionalProperties: false
+          required: [action, generation, data]
+          properties:
+            action: {"type":"string","enum":["select"]}
+            generation: {type: integer, minimum: 0}
+            data: {"type":"object","additionalProperties":false,"required":["style","language"],"properties":{"style":{"type":"string"},"language":{"type":"string","enum":["system","en","ru"]}}}
+        - type: object
+          additionalProperties: false
+          required: [action, generation, data]
+          properties:
+            action: {"type":"string","enum":["restore"]}
+            generation: {type: integer, minimum: 0}
+            data: {"type":"object","additionalProperties":false,"required":["commit"],"properties":{"commit":{"type":"string"}}}
+        - type: object
+          additionalProperties: false
+          required: [action, generation, data]
+          properties:
+            action: {"type":"string","enum":["reset"]}
+            generation: {type: integer, minimum: 0}
+            data: {"type":"object","additionalProperties":false,"properties":{}}
+        - type: object
+          additionalProperties: false
+          required: [action, generation, data]
+          properties:
+            action: {"type":"string","enum":["import"]}
+            generation: {type: integer, minimum: 0}
+            data: {"type":"object","additionalProperties":false,"required":["url"],"properties":{"url":{"type":"string"}}}
+        - type: object
+          additionalProperties: false
+          required: [action, generation, data]
+          properties:
+            action: {"type":"string","enum":["publish"]}
+            generation: {type: integer, minimum: 0}
+            data: {"type":"object","additionalProperties":false,"required":["url","visibility"],"properties":{"url":{"type":"string"},"visibility":{"type":"string","enum":["private","public"]}}}
+        - type: object
+          additionalProperties: false
+          required: [action, generation, data]
+          properties:
+            action: {"type":"string","enum":["package"]}
+            generation: {type: integer, minimum: 0}
+            data: {"type":"object","additionalProperties":false,"required":["pin"],"properties":{"pin":{"type":"object","additionalProperties":false,"required":["url","commit","path","sha256"],"properties":{"url":{"type":"string"},"commit":{"type":"string"},"path":{"type":"string"},"sha256":{"type":"string"}}}}}
+    TeamPreview:
+      type: object
+      additionalProperties: false
+      required: ["id","fingerprint","generation","summary","before","files","matches","local","control","remote","temporary"]
+      properties:
+        id: {"type":"string"}
+        fingerprint: {"type":"string"}
+        generation: {"type":"integer"}
+        summary: {"type":"string"}
+        before: {"type":"object","additionalProperties":{"type":"string"}}
+        files: {"type":"object","additionalProperties":{"type":"string"}}
+        matches: {"type":"array","items":{"type":"string"}}
+        local: {"type":"object","additionalProperties":{"type":"object","additionalProperties":false,"properties":{"alias":{"type":["string","null"]},"pinned":{"type":"boolean"},"read_selected":{"type":"boolean"},"archived":{"type":"boolean"},"connection_id":{"type":["string","null"]}}}}
+        control: {"type":["object","null"],"additionalProperties":true}
+        remote: {"type":["object","null"],"additionalProperties":true}
+        temporary: {"oneOf":[{"$ref":"#/components/schemas/TeamDefinition"},{"type":"null"}]}
+    TeamConfirmation:
+      type: object
+      additionalProperties: false
+      required: ["id","fingerprint","confirm"]
+      properties:
+        id: {"type":"string"}
+        fingerprint: {"type":"string"}
+        confirm: {"type":"boolean","const":true}
     DialogueSource:
       type: object
       additionalProperties: false
@@ -3807,6 +4019,7 @@ components:
       additionalProperties: false
       required: ["message", "scope", "sources"]
       properties:
+        ui_language: {type: string, enum: [en, ru]}
         edges: {type: array, items: {type: object, required: [src, dst, rel], properties: {src: {type: string}, dst: {type: string}, rel: {type: string}}}}
         message: {"type": "string"}
         scope: {"type": "object", "additionalProperties": false, "required": ["atoms", "crystals"], "properties": {"atoms": {"type": "array", "items": {"type": "string", "format": "uuid"}}, "crystals": {"type": "array", "items": {"type": "string", "format": "uuid"}}}}
@@ -4025,6 +4238,7 @@ components:
                 - failed
               reason: { type: [string, "null"] }
               connection: { $ref: "#/components/schemas/CatalystConnection" }
+              label: { type: string, description: "Specialist label at admission" }
               observed_model: { type: [string, "null"] }
               usage:
                 type: object

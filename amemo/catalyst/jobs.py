@@ -15,6 +15,7 @@ from ..agents import accounts
 from ..ids import uuid7
 from ..maintenance import attest
 from . import adapters, orchestrator, resources
+from .team import runtime as team_runtime
 from .dispatch import Envelope, Outcome, Refused, permitted
 
 MAX_STEPS, MAX_EDGES, MAX_ATTEMPTS = 64, 128, 3
@@ -80,6 +81,8 @@ def _row(conn, owner, job, lock=False):
 
 def verify(conn, registry, row):
     snap = registry.snapshot(conn, row["owner"], row["context"], row["intent"], row["snapshot"]["epoch"])
+    if "team" in row["snapshot"]:
+        snap["team"] = row["snapshot"]["team"]
     if snap != row["snapshot"]:
         raise Refused("scope_changed", 403)
     return snap
@@ -126,7 +129,9 @@ def create(conn, registry, owner, body):
             verify(conn, registry, row)
             return prior[2]
         snap = registry.snapshot(conn, owner, context, intent)
+        team_runtime.pin(conn, registry, owner, context, intent, snap)
         plan = build(registry, intent, snap, policy)
+        team_runtime.check_roles(conn, owner, plan, snap)
         work = digest([thread, intent, context, snap, plan, policy, budget])
         row = conn.execute("SELECT id FROM catalyst_job WHERE owner=%s AND work_key=%s "
                            "AND state IN ('queued','running','waiting_user','waiting_budget','paused') LIMIT 1",
@@ -140,6 +145,7 @@ def create(conn, registry, owner, body):
             conn.execute("INSERT INTO catalyst_job(id,owner,thread,intent,context,snapshot,limits,plan,work_key) "
                          "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)",
                          (job, owner, thread, intent, Jsonb(context), Jsonb(snap), Jsonb(budget), Jsonb(plan), work))
+            team_runtime.used(conn, owner, job, plan)
         result = receipt(_row(conn, owner, job))
         conn.execute("INSERT INTO catalyst_request(owner,client_key,fingerprint,job,receipt) VALUES (%s,%s,%s,%s,%s)",
                      (owner, client, fp, job, Jsonb(result)))
@@ -160,6 +166,7 @@ def inspect(conn, registry, owner, job):
             WHERE s.job=%s ORDER BY s.step,s.attempt""", (job,)).fetchall()
         return {**receipt(row), "steps": [
             {"step": name, "attempt_id": str(attempt_id), "attempt": n, "role": role, "state": state, "result": value, "reason": reason,
+             "label": row["snapshot"].get("team", {}).get("labels", {}).get(role, role),
              "connection": {"id": account, "client": client, "model": model, "effort": effort},
              "observed_model": observed, "usage": {"cost": cost, "tokens": tokens, "calls": calls}}
             for name, attempt_id, n, role, state, value, account, client, model, observed, effort, cost, tokens, calls, reason in steps],
@@ -235,7 +242,7 @@ def _pick(conn, row, name, definition, policy):
         options = options[:1]
     for i, candidate in enumerate(options):
         state = resources.available(conn, row["owner"], row["id"], policy, row["limits"], candidate,
-                                   background=row["intent"] not in ("chat", "compare", "open"))
+                                   background=row["intent"] not in ("chat", "compare", "open", "specialist"))
         if state == "busy":
             return None, "busy", None
         if state == "ready":
@@ -265,6 +272,7 @@ def claim(conn, registry, owner, job, live):
             return None
         try:
             snap = verify(conn, registry, row)
+            team_runtime.check_roles(conn, owner, row["plan"], snap, job=row["id"])
             current = build(registry, row["intent"], snap, policy)
             if digest(current) != digest(row["plan"]):
                 raise Refused("plan_changed")
@@ -341,7 +349,9 @@ def fenced(conn, registry, ticket, live):
     if (not live() or ticket["session_id"] != recovery.holder() or not recovery.valid(conn, ticket["session_id"])
             or row["state"] != "running" or not active or row["deadline"] <= datetime.now(timezone.utc)):
         raise Refused("attempt_expired", 409)
-    return verify(conn, registry, row)
+    snap = verify(conn, registry, row)
+    team_runtime.check_roles(conn, row["owner"], row["plan"], snap, job=row["id"])
+    return snap
 
 
 def execute(connect, registry, ticket, live):
@@ -351,7 +361,8 @@ def execute(connect, registry, ticket, live):
     def call(name, args):
         with connect() as conn, conn.transaction():
             snapshot = fenced(conn, registry, ticket, live)
-            if name not in permitted(snapshot["tools"], registry.role_tools(definition.role), definition.tools):
+            role_tools = snapshot.get("team", {}).get("tools", registry.role_tools(definition.role))
+            if name not in permitted(snapshot["tools"], role_tools, definition.tools):
                 raise Refused("forbidden", 403)
             with registry.boundary(conn, row["owner"], row["context"], snapshot["epoch"]):
                 return registry.operations[name](conn, row["owner"], snapshot, args)
@@ -393,6 +404,8 @@ def execute(connect, registry, ticket, live):
     try:
         with connect() as conn, conn.transaction():
             snapshot = fenced(conn, registry, ticket, live)
+        if "role" in snapshot.get("team", {}):
+            snapshot = {**snapshot, "inputs": team_runtime.filter_inputs(snapshot["team"]["role"], snapshot["inputs"])}
         prompt = definition.instruction
         if ticket["retried"]:
             prompt = RESUME + "\n" + prompt
