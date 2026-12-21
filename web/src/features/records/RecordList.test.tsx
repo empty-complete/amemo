@@ -122,6 +122,22 @@ test("Enter on a tag typed in full adds it, not a longer and more frequent one",
   expect(screen.getByText(c.label)).toBeInTheDocument();
 });
 
+test("Enter before the list answers still finds the stored spelling: «Зима» typed fast filters by #зима", async () => {
+  const user = userEvent.setup();
+  // twenty newer and more frequent tags keep «зима» out of the list shown for an empty field
+  db.records.forEach((r, i) => {
+    r.tags = i < 20 ? [`tag${String(i).padStart(2, "0")}`] : [];
+  });
+  const last = db.records.at(-1);
+  if (!last) throw new Error("нет образцов");
+  last.tags = ["зима"];
+  await renderWithApp(<FilterHarness />);
+  await screen.findByText(new RegExp(`^${db.records.length} запис`));
+  await user.type(screen.getByRole("combobox", { name: "Теги" }), "Зима{Enter}");
+  expect(await screen.findByText("1 запись")).toBeInTheDocument();
+  expect(screen.getByText(last.label)).toBeInTheDocument();
+});
+
 function FilterHarness() {
   const [f, setF] = useState<RecordFilter>({});
   return <RecordList folder={null} title="Все записи" filter={f} onFilter={setF} />;

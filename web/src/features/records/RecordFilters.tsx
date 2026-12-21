@@ -1,5 +1,5 @@
 // Строка фильтров над списком записей: теги (все сразу), вид, статус, объект. Значения — в адресе страницы.
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type KeyboardEvent, type ReactNode, useState } from "react";
 import { ComboBox, Input, ListBox, ListBoxItem, Popover } from "react-aria-components";
 import { useTranslation } from "react-i18next";
@@ -8,7 +8,7 @@ import type { components } from "../../api/schema";
 import { Icon } from "../../ui/icons";
 import { pickText } from "../../ui/lang";
 import { useDebounced, useSuggest } from "../write/Suggest";
-import { knownSpelling, useTagPool } from "../write/tagPool";
+import { knownSpelling, knownTag, useTagPool } from "../write/tagPool";
 import { kindChoice, kindCode } from "./kindChoice";
 import "../palette/palette.css";
 
@@ -29,6 +29,7 @@ export const hasFilter = (f: RecordFilter) =>
 /** Tags, all at once: typed with or without #, picked from the pool. A tag keeps its spelling: the filter is exact. */
 export function TagFilter({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
   const { t } = useTranslation();
+  const qc = useQueryClient();
   const [text, setText] = useState("");
   const [focused, setFocused] = useState(false);
   const typed = text.trim().replace(/^#/, "");
@@ -38,9 +39,12 @@ export function TagFilter({ value, onChange }: { value: string[]; onChange: (v: 
     if (tag && !value.includes(tag)) onChange([...value, tag]);
     setText("");
   };
-  const add = (raw: string) => {
+  // typed text takes the pool's spelling, asked from the service if the list has not answered yet (the filter is
+  // exact: «Зима» typed fast must still find «зима»)
+  const add = async (raw: string) => {
     const tag = raw.trim().replace(/^#/, "");
-    choose(knownSpelling(pool, tag) ?? tag);
+    setText("");
+    if (tag) choose((await knownTag(qc, tag)) ?? tag);
   };
   const options = pool
     .filter((x) => !value.includes(x.tag))

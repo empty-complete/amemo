@@ -24,19 +24,25 @@ export const knownSpelling = (pool: readonly { tag: string }[], tag: string) =>
   pool.find((x) => x.tag === tag)?.tag ??
   pool.find((x) => x.tag.toLocaleLowerCase() === tag.toLocaleLowerCase())?.tag;
 
-/** At save: the spelling each typed tag already has in the whole pool (knownSpelling over every tag that starts with
- * it, most frequent first), once each. The service does the same for a delivered draft (amemo/drafts.py, spelling). */
+/** The spelling a typed tag already has in the whole pool (knownSpelling over every tag that starts with it, most
+ * frequent first), asked from the service when the field's own list has not answered yet; undefined — a new tag. */
+export async function knownTag(qc: QueryClient, tag: string) {
+  const pool = await qc
+    .fetchQuery({
+      queryKey: ["tags", tag, "spelling"],
+      queryFn: async () => data(await api.GET("/tags", { params: { query: { q: tag, limit: 200 } } })),
+      staleTime: 30_000,
+    })
+    .catch(() => []);
+  return knownSpelling(pool, tag);
+}
+
+/** At save: each typed tag in the spelling the pool has (knownTag), once each. The service does the same for a
+ * delivered draft (amemo/drafts.py, spelling). */
 export async function poolSpelling(qc: QueryClient, tags: readonly string[]) {
   const out: string[] = [];
   for (const tag of tags) {
-    const pool = await qc
-      .fetchQuery({
-        queryKey: ["tags", tag, "spelling"],
-        queryFn: async () => data(await api.GET("/tags", { params: { query: { q: tag, limit: 200 } } })),
-        staleTime: 30_000,
-      })
-      .catch(() => []);
-    const v = knownSpelling(pool, tag) ?? tag;
+    const v = (await knownTag(qc, tag)) ?? tag;
     if (!out.includes(v)) out.push(v);
   }
   return out;
