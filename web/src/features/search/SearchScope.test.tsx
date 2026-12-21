@@ -16,7 +16,7 @@ const hit = (i: number, author: string) => ({
   author,
 });
 
-test("one author dropdown «Все / Мои / Агентов / Катализа»; changing it keeps the query", async () => {
+test("one author dropdown «Все / Мои / Агентов / Каталиста»; changing it keeps the query", async () => {
   const { router } = await renderWithApp(
     <SearchResults params={p("погрешность")} />,
     "/search?q=погрешность",
@@ -27,7 +27,7 @@ test("one author dropdown «Все / Мои / Агентов / Катализа�
     within(scope)
       .getAllByRole("option")
       .map((o) => o.textContent),
-  ).toEqual(["Все", "Мои", "Агентов", "Катализа"]);
+  ).toEqual(["Все", "Мои", "Агентов", "Каталиста"]);
   expect(scope).toHaveValue("");
   await userEvent.selectOptions(scope, "keeper");
   await waitFor(() =>
@@ -50,7 +50,7 @@ test("the scope goes to the service, and each row names its author", async () =>
   expect(rows.map((r) => r.querySelector(".search-author")?.textContent)).toEqual([
     "Моя",
     "Агент",
-    "Катализ",
+    "Каталист",
     "Другой человек",
     "Автор неизвестен",
   ]);

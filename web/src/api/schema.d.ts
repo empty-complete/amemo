@@ -5771,7 +5771,7 @@ export interface components {
             /** @default false */
             allow_clarity: boolean;
             /**
-             * @description «Катализ может записывать своё»; on by default
+             * @description «Каталист может записывать своё»; on by default
              * @default true
              */
             keeper_writes: boolean;
@@ -10303,7 +10303,7 @@ export interface operations {
                     allow_clarity?: boolean;
                     /** @description «Проверять другой моделью». Off: the keeper reviews its own proposals in a separate run. On: publication needs two different observed models. Owner only. */
                     independent_review?: boolean;
-                    /** @description «Катализ может записывать своё»: the keeper saves short notes of its own (conclusions, agreements, observations) as atoms authored by the keeper. On initially. Owner only. */
+                    /** @description «Каталист может записывать своё»: the keeper saves short notes of its own (conclusions, agreements, observations) as atoms authored by the keeper. On initially. Owner only. */
                     keeper_writes?: boolean;
                     /** @description «Каталист проверяет записи». On initially. Owner only. */
                     catalyst_verifies?: boolean;
