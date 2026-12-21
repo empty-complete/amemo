@@ -208,6 +208,10 @@ export function RecordEditor(p: RecordEditorProps) {
   const qc = useQueryClient();
   const templates = useQuery(q.templates("atom", p.crystal));
   const [d, setD] = useState<Draft>(p.initial);
+  // the draft as of the last change, also before React renders it: Ctrl+Enter in a field reaches the window listener
+  // of the previous render in the same keystroke, after the field has put its value into the draft
+  const latest = useRef(d);
+  latest.current = d;
   const [labels, setLabels] = useState<Record<string, string>>(p.labels ?? {});
   const [source, setSource] = useState(false);
   const [sourceText, setSourceText] = useState("");
@@ -227,6 +231,7 @@ export function RecordEditor(p: RecordEditorProps) {
   const change = useCallback(
     (next: Draft, l?: Record<string, string>) => {
       dirty.current = true;
+      latest.current = next;
       setD(next);
       if (l) setLabels(l);
       saveDraft(p.draftKey, next);
@@ -245,6 +250,7 @@ export function RecordEditor(p: RecordEditorProps) {
         const cur = (prev.values[aboutKey] as string[] | undefined) ?? [];
         if (cur.includes(hit.ref)) return prev;
         const next = { ...prev, values: { ...prev.values, [aboutKey]: [...cur, hit.ref] } };
+        latest.current = next;
         saveDraft(p.draftKey, next);
         return next;
       });
@@ -343,17 +349,28 @@ export function RecordEditor(p: RecordEditorProps) {
   const saving = useRef(false);
   const save = async () => {
     // из исходника записывается сразу, а не только переводится обратно в правку (раньше нужно было два нажатия)
-    let draft: Draft | null = source ? fromSource() : d;
+    let draft: Draft | null = source ? fromSource() : latest.current;
     if (!draft || saving.current) return;
     saving.current = true;
-    // #tags written in the body join the tags, each in the spelling the pool has, as in the capture field
-    const typedTags = [...((draft.values.tags as string[] | undefined) ?? []), ...hashtagsOf(draft.body)];
-    const [known, tags] = await Promise.all([
-      resolveWiki(draft.body, labels),
-      typedTags.length ? poolSpelling(qc, typedTags) : undefined,
-    ]).finally(() => {
+    // #tags written in the body join the tags, each in the spelling the pool has, as in the capture field; text typed
+    // while the pool answers is not lost: the lookups run again on the newer draft (answers are cached by then)
+    let known: Record<string, string> = labels;
+    let tags: string[] | undefined;
+    try {
+      for (let round = 0; round < 5; round++) {
+        const now: Draft = draft;
+        const typedTags = [...((now.values.tags as string[] | undefined) ?? []), ...hashtagsOf(now.body)];
+        [known, tags] = await Promise.all([
+          resolveWiki(now.body, labels),
+          typedTags.length ? poolSpelling(qc, typedTags) : undefined,
+        ]);
+        draft = now;
+        if (latest.current === now || round === 4) break;
+        draft = latest.current;
+      }
+    } finally {
       saving.current = false;
-    });
+    }
     if (tags) draft = { ...draft, values: { ...draft.values, tags } };
     const resolve = (label: string) =>
       Object.entries(known).find(([, l]) => l.trim().toLowerCase() === label.trim().toLowerCase())?.[0];

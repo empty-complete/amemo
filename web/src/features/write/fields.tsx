@@ -22,7 +22,7 @@ import { langOf, pickText, typedString, useText } from "../../ui/lang";
 import { KindPicker } from "./KindPicker";
 import type { Draft, FieldValue, FormField, Quantity, Template } from "./proposal";
 import { useDebounced, useSuggest } from "./Suggest";
-import { knownSpelling, knownTag } from "./tagPool";
+import { knownSpelling } from "./tagPool";
 import "../record/record.css";
 import "./write.css";
 
@@ -339,7 +339,6 @@ function TagsField({
   value: string[];
   onChange: (v: string[]) => void;
 }) {
-  const qc = useQueryClient();
   const { t } = useTranslation();
   const { lang } = useText();
   const [text, setText] = useState("");
@@ -350,12 +349,11 @@ function TagsField({
     if (tag && !value.includes(tag)) onChange([...value, tag]);
     setText("");
   };
-  // a typed tag already in the pool keeps its spelling, asked from the service if the list has not answered yet:
-  // typing «работа» never makes a second tag beside #Работа
-  const add = async (raw: string) => {
+  // the typed tag goes into the draft at once (Ctrl+Enter may save in the same keystroke), in the list's spelling when
+  // the list has answered; save() then gives every tag the spelling the pool has (poolSpelling)
+  const add = (raw: string) => {
     const typed = raw.trim().replace(/^#/, "");
-    setText("");
-    if (typed) choose((await knownTag(qc, typed)) ?? typed.toLowerCase());
+    choose(knownSpelling(known.data ?? [], typed) ?? typed.toLowerCase());
   };
   const options = (known.data ?? [])
     .filter((x) => !value.includes(x.tag) && x.tag.toLocaleLowerCase() !== query)
