@@ -82,7 +82,7 @@
     "browser_isolation_unavailable": "Dynamic pages need an isolated browser, which is not available on this computer.",
     "browser_timeout": "The page took too long to load.",
     "browser_unavailable": "The browser is not available.",
-    "bundle_ontology_mismatch": "The bundle was made for another crystal schema. Apply the same ontology first or import into a new crystal.",
+    "bundle_ontology_mismatch": "The bundle was made for another crystal schema. First apply the bundle's ontology in Settings → Crystals → Crystal ontology.",
     "busy": "Other steps are running. This one waits for a free slot.",
     "catalyst_off": "New Catalyst jobs are switched off. Turn them on in Settings → Catalyst.",
     "clarify_scope": "Say which records or crystal to look at.",
