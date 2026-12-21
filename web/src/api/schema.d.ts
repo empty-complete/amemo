@@ -3221,7 +3221,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** A personal copy of a record of a cloud crystal: a new record in a personal crystal (crystal; the main one by default) with the same text and «derived from» the original; its key is not copied. A repeat returns the copy already made (created false). The copy leaves out what a person's new record cannot carry: the key, a model's confidence and the origin fields of a bundle import. 409 copy_kind_missing — the personal crystal has no such kind; 409 not_cloud — the record is personal already; 409 cloud_target — the target is a cloud crystal. Only a person. Off on a team server */
+        /** A personal copy of a record of a cloud crystal: a new record in a personal crystal (crystal; the main one by default) with the same text and «derived from» the original; its key is not copied. A repeat returns the copy already made (created false). The copy leaves out what a person's new record cannot carry: the key, a model's confidence and the origin fields of a bundle import. A verified original gives a verified copy; any other live original gives a copy that waits for review (needs_review and an audit item). 409 copy_not_live — the original is rejected, deprecated or superseded; 409 copy_kind_missing — the personal crystal has no such kind; 409 not_cloud — the record is personal already; 409 cloud_target — the target is a cloud crystal. Only a person. Off on a team server */
         post: operations["personalCopy"];
         delete?: never;
         options?: never;
@@ -13392,6 +13392,8 @@ export interface operations {
                         kind: string;
                         /** @description The original's kind needs a link a copy cannot carry (a deviation's «было» in the cloud crystal), so the copy is a note */
                         kind_changed: boolean;
+                        /** @description verified when the original is verified; otherwise needs_review with an audit item in the review queue */
+                        status: string;
                     };
                 };
             };

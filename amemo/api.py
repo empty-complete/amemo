@@ -1881,10 +1881,13 @@ def personal_copy(conn: psycopg.Connection, store: ObjectStore, docs: Path | Non
 
     _person_crystals(agent, "makes a personal copy")
     _, origin = records.resolve(conn, _ref(ref, "ref"))
-    home = conn.execute("SELECT a.crystal, c.payload FROM atom a JOIN atom_current c ON c.atom_id = a.id "
+    home = conn.execute("SELECT a.crystal, c.payload, a.status FROM atom a JOIN atom_current c ON c.atom_id = a.id "
                         "WHERE a.id = %s", (origin,)).fetchone()
     if home is None:
         raise Missing(f"no record atm:{origin}")
+    if home[2] not in duplicates.LIVE:
+        # отклонённую, устаревшую или заменённую запись не копируют: копия вернула бы её текст в поиск (C8)
+        raise Conflict(f"atm:{origin} is {home[2]}: only a live record is copied", code="copy_not_live")
     if sync.by_crystal(conn, home[0]) is None:
         raise Conflict("only a record of a cloud crystal is copied: this one is already personal",
                        code="not_cloud")
@@ -1894,18 +1897,27 @@ def personal_copy(conn: psycopg.Connection, store: ObjectStore, docs: Path | Non
     crystals.require_active(conn, target)
     source = f"atm:{origin}"
     payload, fallback = _copy_body(conn, home[1], target)
-    found = conn.execute("SELECT a.id FROM atom a JOIN atom_current c ON c.atom_id = a.id WHERE a.crystal = %s "
+    found = conn.execute("SELECT a.id, a.status FROM atom a JOIN atom_current c ON c.atom_id = a.id WHERE a.crystal = %s "
                          "AND a.status IN ('draft','needs_review','auto_verified','verified') "
                          "AND c.payload->'derived_from' ? %s AND c.payload->'label' = %s ORDER BY a.id LIMIT 1",
                          (target, source, Jsonb(payload.get("label")))).fetchone()
     if found:
         return {"ref": f"atm:{found[0]}", "origin": source, "crystal": str(target), "created": False,
-                "kind": payload["kind"], "kind_changed": fallback is not None}
+                "kind": payload["kind"], "kind_changed": fallback is not None, "status": found[1]}
     payload["derived_from"] = [source] + [r for r in payload.get("derived_from") or [] if r != source]
     done = submit(conn, store, docs, agent=agent, proposals=[{"target": "atom", "payload": payload}],
                   crystal=str(target), reason=f"personal copy of {source}")
-    return {"ref": done["records"][0]["ref"], "origin": source, "crystal": str(target), "created": True,
-            "kind": payload["kind"], "kind_changed": fallback is not None}
+    made = done["records"][0]["ref"]
+    if home[2] != "verified":
+        # копия не повышает статус: непроверенная запись облака становится записью на проверке, с пунктом очереди
+        # (C8); проверенная остаётся проверенной. Автор оригинала виден по «выведено из»
+        records.set_status(conn, "atom", uuid.UUID(made[4:]), "needs_review", agent=agent,
+                           reason=f"a personal copy of {source}, which is {home[2]} in the cloud crystal")
+        review.enqueue(conn, made, "audit", agent=agent,
+                       note=f"A personal copy of {source}: the original is {home[2]}, not verified")
+    return {"ref": made, "origin": source, "crystal": str(target), "created": True,
+            "kind": payload["kind"], "kind_changed": fallback is not None,
+            "status": "verified" if home[2] == "verified" else "needs_review"}
 
 
 def crystal_kinds(conn: psycopg.Connection, crystal_id, *, counts=False) -> dict:

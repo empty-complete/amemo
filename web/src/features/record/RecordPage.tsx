@@ -187,7 +187,9 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   const [publishing, setPublishing] = useState(false);
   const canPublish = person && !team.remote && publishTargets(crystals as never).length > 0;
   // «Сделать личную копию» (G16): запись облачного кристалла, человек приложения; копия — в основном кристалле
-  const canCopy = !!session.data?.can_write && !!session.data?.agent.startsWith("person:") && !!team.remote;
+  // только действующая запись: отклонённую, устаревшую или заменённую не копируют (C8)
+  const canCopy =
+    !!session.data?.can_write && !!session.data?.agent.startsWith("person:") && !!team.remote && live;
   const personalCopy = async () => {
     try {
       const made = data(

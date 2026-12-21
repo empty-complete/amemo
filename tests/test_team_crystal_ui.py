@@ -210,6 +210,35 @@ def test_a_deviation_is_copied_as_a_note_with_its_text(local, two):
     assert payload["derived_from"] == [origin]
 
 
+@pytest.mark.parametrize("status", ["draft", "needs_review", "auto_verified"])
+def test_a_copy_of_an_unverified_record_waits_for_review(local, two, status):
+    """C8: копия не повышает статус — непроверенная запись облака даёт копию на проверке, с пунктом очереди."""
+    a = two["a"]
+    origin = _cloud_record(a, doc("Черновик модели"))
+    a.conn.execute("UPDATE atom SET status = %s WHERE id = %s", (status, origin[4:]))
+    made = local.post(f"{V1}/records/{origin}/personal-copy", json={}, headers=PERSON).json()
+    assert made["status"] == "needs_review"
+    assert a.conn.execute("SELECT status FROM atom WHERE id = %s", (made["ref"][4:],)).fetchone()[0] == "needs_review"
+    assert a.conn.execute("SELECT reason FROM review_item WHERE record_id = %s AND state = 'queued'",
+                          (made["ref"][4:],)).fetchone()[0] == "audit"
+
+
+@pytest.mark.parametrize("status", ["rejected", "deprecated", "superseded"])
+def test_a_rejected_or_replaced_record_is_not_copied(local, two, status):
+    """C8: отклонённую, устаревшую или заменённую запись не копируют — копия вернула бы её текст в поиск."""
+    a = two["a"]
+    origin = a.write(doc("Старый регламент"))["records"][0]["ref"]
+    a.conn.execute("UPDATE atom SET status = %s WHERE id = %s", (status, origin[4:]))
+    refused = local.post(f"{V1}/records/{origin}/personal-copy", json={}, headers=PERSON)
+    assert refused.status_code == 409 and refused.json()["code"] == "copy_not_live"
+
+
+def test_a_verified_record_gives_a_verified_copy(local, two):
+    a = two["a"]
+    origin = a.write(doc("Проверенный регламент"))["records"][0]["ref"]
+    assert local.post(f"{V1}/records/{origin}/personal-copy", json={}, headers=PERSON).json()["status"] == "verified"
+
+
 def test_a_kind_the_personal_crystal_lacks_is_refused_in_one_sentence(two):
     """M4: вида нет в онтологии личного кристалла — отказ copy_kind_missing одной фразой."""
     from amemo import api, crystals
