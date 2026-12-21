@@ -235,6 +235,22 @@ test("мастер не открывается, когда шагов нет, и
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
+test("без помощника и без своего адреса мастер сам не открывается и отмечается как увиденный", async () => {
+  server.use(http.get("/api/v1/session", () => HttpResponse.json({ ...session, local: true })));
+  resetConnections({ wizard_due: true, programs: [] });
+  let marked = false;
+  server.use(
+    http.get("/api/v1/cloud-access", () => HttpResponse.json({ ...cloudOff, one_button: false })),
+    http.post("/api/v1/connections/wizard", () => {
+      marked = true;
+      return HttpResponse.json({ wizard_due: false });
+    }),
+  );
+  await renderWithApp(<WithSession />);
+  await waitFor(() => expect(marked).toBe(true));
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
 test("своё описание amemo заменяется только по «Исправить» строки после показа обоих текстов", async () => {
   const user = userEvent.setup();
   const bodies: unknown[] = [];
