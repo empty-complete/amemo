@@ -166,6 +166,10 @@ def test_one_upload_gives_one_spelling_per_tag(pg, monkeypatch, store, docs, tmp
     assert tags == [("1", ["Работа"]), ("2", ["Работа"])]
 
 
+def test_header_tags_differing_only_in_case_are_one_tag():
+    assert notes_md.parse("---\ntags: [Работа, работа, Наука]\n---\nТекст", "x")["tags"] == ["Работа", "Наука"]
+
+
 def test_object_is_an_ordinary_note_in_its_folder(pg, store, tmp_path):
     db.prepare(pg)
     made = records.commit(pg, [Item("atom", {"kind": "project", "label": {"ru": "Альфа"}})], agent=PERSON)

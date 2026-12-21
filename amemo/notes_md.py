@@ -250,13 +250,14 @@ def _notes(root: Path):
 
 
 def _tags(value) -> list[str]:
-    """Теги шапки как написаны (регистр не меняется: «Работа» остаётся «Работа»), без # и повторов."""
+    """Теги шапки как написаны (регистр не меняется: «Работа» остаётся «Работа»), без # и повторов; повтор, который
+    отличается только регистром, — тот же тег (первое написание остаётся)."""
     items = value if isinstance(value, list) else re.split(r"[,\s]+", value) if isinstance(value, str) else []
-    out = []
+    out: list[str] = []
     for t in items:
         t = str(t).strip().lstrip("#").strip()
-        if t and ":" not in t.split()[0] and t not in out:
-            out.append(t)
+        if t and ":" not in t.split()[0]:
+            out = merge(out, [t])
     return out
 
 
