@@ -2,7 +2,8 @@ name: gate
 # The public address helper for cloud chats (gate/, amemo-gate): reproducible cross-builds for Linux, macOS and
 # Windows on amd64 and arm64, compared with the checksums pinned in amemo/service/gate.sha256.json (amemo refuses any
 # other binary), a smoke run, and one platform wheel per binary. release.yml, runtime.yml and install-agent.yml call
-# it for the wheels (artifact gate-wheels).
+# it for the wheels (artifact gate-wheels; a caller inside the release run names its own, since one run may upload a
+# name only once).
 on:
   pull_request:
     paths: ["gate/**", "tools/gate.py", "amemo/service/gate.sha256.json", ".github/workflows/gate.yml"]
@@ -11,12 +12,17 @@ on:
     paths: ["gate/**", "tools/gate.py", "amemo/service/gate.sha256.json", ".github/workflows/gate.yml"]
   workflow_dispatch:
   workflow_call:
+    inputs:
+      artifact:
+        description: name of the uploaded wheels artifact (unique in the calling run)
+        type: string
+        default: gate-wheels
 
 # A newer push to a pull request cancels the run it replaces; runs on main, tags, schedules and manual runs each
 # get a group of their own and are never cancelled. The workflow name keeps a called run (workflow_call) apart from
 # the same workflow run directly for the same pull request.
 concurrency:
-  group: gate-${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  group: gate-${{ github.workflow }}-${{ inputs.artifact || 'gate-wheels' }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -93,7 +99,7 @@ jobs:
           "$RUNNER_TEMP/v/bin/python" tools/gate.py installed
       - uses: actions/upload-artifact@v4
         with:
-          name: gate-wheels
+          name: ${{ inputs.artifact || 'gate-wheels' }}
           path: dist-gate/*.whl
           if-no-files-found: error
           retention-days: 30

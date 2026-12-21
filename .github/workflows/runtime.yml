@@ -21,9 +21,12 @@ permissions:
   contents: read
 
 jobs:
-  # amemo-gate win_amd64 for amemo[web] in the runtime (gate.yml)
+  # amemo-gate win_amd64 for amemo[web] in the runtime (gate.yml). Its own artifact name: in a release run release.yml
+  # has already uploaded gate-wheels, and a second upload of that name fails the run after PyPI (review R26)
   gate:
     uses: ./.github/workflows/gate.yml
+    with:
+      artifact: gate-wheels-runtime
 
   wheels:
     runs-on: ubuntu-latest
@@ -72,7 +75,7 @@ jobs:
           path: dist
       - uses: actions/download-artifact@v4
         with:
-          name: gate-wheels
+          name: gate-wheels-runtime
           path: dist
       - name: PostgreSQL 18 (EDB zip binaries) and pgvector sources
         run: |

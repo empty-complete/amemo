@@ -1,0 +1,60 @@
+"""The call tree of a release tag run (release.yml → its reusable workflows → theirs) is one workflow run: an
+artifact name may be uploaded only once in it (actions/upload-artifact v4 refuses a second upload of the same name,
+and a release that fails after PyPI is half published). Review of PR 208, R26."""
+import re
+from collections import Counter
+from pathlib import Path
+
+import yaml
+
+WORKFLOWS = Path(__file__).resolve().parents[1] / ".github" / "workflows"
+
+
+def _load(name: str) -> dict:
+    return yaml.safe_load((WORKFLOWS / name).read_text(encoding="utf-8"))
+
+
+def _inputs_of(workflow: dict, given: dict) -> dict:
+    on = workflow.get(True) or workflow.get("on") or {}
+    call = (on.get("workflow_call") or {}) if isinstance(on, dict) else {}
+    defaults = {k: (v or {}).get("default") for k, v in (call.get("inputs") or {}).items()}
+    return {**defaults, **given}
+
+
+def _resolve(text: str, inputs: dict) -> str:
+    def value(match):
+        expr = match.group(1).strip()
+        m = re.fullmatch(r"inputs\.([\w-]+)(?:\s*\|\|\s*'([^']*)')?", expr)
+        assert m, f"cannot resolve ${{{{ {expr} }}}}"
+        return inputs.get(m.group(1)) or m.group(2) or ""
+    return re.sub(r"\$\{\{(.*?)\}\}", value, text)
+
+
+def _uploads(name: str, given: dict | None = None) -> list[str]:
+    workflow = _load(name)
+    inputs = _inputs_of(workflow, given or {})
+    names = []
+    for job in workflow["jobs"].values():
+        uses = job.get("uses", "")
+        if uses.startswith("./.github/workflows/"):
+            names += _uploads(uses.rsplit("/", 1)[1], {k: _resolve(str(v), inputs)
+                                                       for k, v in (job.get("with") or {}).items()})
+            continue
+        for step in job.get("steps", []):
+            if str(step.get("uses", "")).startswith("actions/upload-artifact"):
+                names.append(_resolve(step["with"]["name"], inputs))
+    return names
+
+
+def test_a_release_run_uploads_every_artifact_name_once():
+    names = _uploads("release.yml")
+    assert "gate-wheels" in names
+    assert [n for n, count in Counter(names).items() if count > 1] == []
+
+
+def test_every_job_that_downloads_gate_wheels_gets_the_ones_of_its_own_run():
+    names = _uploads("runtime.yml")
+    runtime = _load("runtime.yml")
+    downloads = [_resolve(step["with"]["name"], {}) for job in runtime["jobs"].values()
+                 for step in job.get("steps", []) if str(step.get("uses", "")).startswith("actions/download-artifact")]
+    assert set(downloads) <= set(names), (downloads, names)
