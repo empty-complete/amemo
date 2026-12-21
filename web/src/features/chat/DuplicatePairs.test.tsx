@@ -20,7 +20,11 @@ test("пара из ответа Каталиста: обе записи, при
   );
   const user = userEvent.setup();
   await renderWithApp(
-    <DuplicatePairs pairs={[{ a: side(A), b: side(B), rule: "same_name", item: ITEM, clear: true }]} />,
+    <DuplicatePairs
+      pairs={[
+        { a: side(A), b: side(B), rule: "same_name", item: ITEM, clear: true, state: "open", claim: null },
+      ]}
+    />,
   );
   expect(await screen.findByRole("list", { name: "Пары дубликатов" })).toBeInTheDocument();
   expect(screen.getAllByRole("link", { name: "Пальчиковский В.В." })).toHaveLength(2);
@@ -35,10 +39,46 @@ test("пара из ответа Каталиста: обе записи, при
 test("пара, ещё не предложенная в очереди, — без ссылки на пункт; «Объединить» открывает окно объединения", async () => {
   const user = userEvent.setup();
   await renderWithApp(
-    <DuplicatePairs pairs={[{ a: side(A), b: side(B), rule: "initials", item: null, clear: false }]} />,
+    <DuplicatePairs
+      pairs={[
+        { a: side(A), b: side(B), rule: "initials", item: null, clear: false, state: "open", claim: null },
+      ]}
+    />,
   );
   expect(await screen.findByText(/Одна фамилия/)).toBeInTheDocument();
   expect(screen.queryByRole("link", { name: "Сравнить" })).toBeNull();
   await user.click(screen.getByRole("button", { name: "Объединить" }));
   expect(await screen.findByRole("dialog")).toBeInTheDocument();
+});
+
+test("a decided pair shows its outcome from the server, with no actions, and a model's reason is shown", async () => {
+  await renderWithApp(
+    <DuplicatePairs
+      pairs={[
+        { a: side(A), b: side(B), rule: "same_name", item: null, clear: false, state: "merged", claim: null },
+        {
+          a: side(B),
+          b: side(A),
+          rule: "same_name",
+          item: null,
+          clear: false,
+          state: "different",
+          claim: null,
+        },
+        {
+          a: side(A),
+          b: side(B),
+          rule: "initials",
+          item: null,
+          clear: false,
+          state: "open",
+          claim: { agent: "model:claude", reason: "Отец и сын." },
+        },
+      ]}
+    />,
+  );
+  expect(await screen.findByText("Записи объединены.")).toBeInTheDocument();
+  expect(screen.getByText("Запомнено: это разные записи.")).toBeInTheDocument();
+  expect(screen.getByText("Модель считает, что это разные: Отец и сын.")).toBeInTheDocument();
+  expect(screen.getAllByRole("button", { name: "Объединить" })).toHaveLength(1);
 });

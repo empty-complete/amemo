@@ -21,7 +21,9 @@ function PairCard({ pair }: { pair: Pair }) {
   const qc = useQueryClient();
   const vocab = useQuery(q.vocab("kind"));
   const [merging, setMerging] = useState(false);
+  // исход приходит с сервера (pair.state) и переживает перезагрузку; done — только до перечитывания истории
   const [done, setDone] = useState<string | null>(null);
+  const outcome = done ?? (pair.state === "open" ? null : t(`dup.state.${pair.state}`));
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const different = async () => {
@@ -52,10 +54,13 @@ function PairCard({ pair }: { pair: Pair }) {
       <span className="muted">
         {kindLabel(vocab.data, pair.a.kind, i18n.language)} · {t(`dup.rule.${pair.rule}`)}
       </span>
-      {done ? (
+      {pair.claim && pair.state === "open" && (
+        <span className="muted">{t("dup.claim", { reason: pair.claim.reason })}</span>
+      )}
+      {outcome ? (
         <p className="clearpairs__head" role="status">
           <Icon name="check" />
-          <span>{done}</span>
+          <span>{outcome}</span>
         </p>
       ) : (
         <span className="clearpairs__acts">

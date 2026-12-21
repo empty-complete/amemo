@@ -528,12 +528,29 @@ def _hidden(conn, owner, ids) -> set[str]:
 
 
 def visible_pairs(conn, owner, pairs):
-    """Пары сохранённого ответа, которые читающий видит сейчас. Записи пар не закрепляются в memory_context обмена:
-    объединение или правка одной пары не прячет ни ответ, ни другие пары, ни следующие обмены (C1)."""
+    """Пары сохранённого ответа, которые читающий видит сейчас, с их исходом сейчас (pair_state). Записи пар не
+    закрепляются в memory_context обмена: объединение или правка одной пары не прячет ни ответ, ни другие пары, ни
+    следующие обмены (C1)."""
     if not pairs:
         return pairs
     hidden = _hidden(conn, owner, {p[side]["ref"][4:] for p in pairs for side in ("a", "b")})
-    return [p for p in pairs if p["a"]["ref"][4:] not in hidden and p["b"]["ref"][4:] not in hidden]
+    return [{**p, **pair_state(conn, p["a"]["ref"][4:], p["b"]["ref"][4:])} for p in pairs
+            if p["a"]["ref"][4:] not in hidden and p["b"]["ref"][4:] not in hidden]
+
+
+def pair_state(conn, a, b) -> dict:
+    """Исход пары сейчас — с сервера, а не из памяти карточки (C4, C21): merged — записи объединены (и не отменено),
+    different — человек решил «это разные», retired — одна из записей больше не действующая, open — решать.
+    claim — утверждение модели «это разные» с её причиной: карточка его показывает (M1)."""
+    merged = conn.execute("SELECT 1 FROM record_merge WHERE undone_at IS NULL AND ((survivor = %s AND retired = %s) "
+                          "OR (survivor = %s AND retired = %s))", (a, b, b, a)).fetchone()
+    mark = duplicates.distinct_mark(conn, a, b)
+    live = conn.execute("SELECT count(*) FROM atom WHERE id = ANY(%s::uuid[]) AND status = ANY(%s)",
+                        ([a, b], list(duplicates.LIVE))).fetchone()[0]
+    state = ("merged" if merged else "different" if mark and mark["by_person"] else "retired" if live < 2
+             else "open")
+    claim = {"agent": mark["agent"], "reason": mark["reason"]} if mark and not mark["by_person"] else None
+    return {"state": state, "claim": claim}
 
 
 def _duplicate_pairs(conn, owner):
@@ -550,7 +567,10 @@ def _duplicate_pairs(conn, owner):
               "clear": bool(r[4])} for r in rows if r[1]]
     if len(found) < DUPLICATES_SHOWN:
         found += [{"item": None, "a": str(p["older"]), "b": str(p["newer"]), "rule": p["rule"], "clear": False}
-                  for p in duplicates.pairs(conn, limit=DUPLICATES_SHOWN - len(found))]
+                  for p in duplicates.pairs(conn, limit=DUPLICATES_SHOWN - len(found))
+                  # утверждение модели «это разные» человеку предлагают один раз, как обход (M1)
+                  if not (duplicates.distinct_mark(conn, p["older"], p["newer"])
+                          and duplicates.proposed_before(conn, p["older"], p["newer"]))]
     ids_ = sorted({x for p in found for x in (p["a"], p["b"])})
     sides = {}
     if ids_:

@@ -2141,7 +2141,13 @@
     "scan_found_other": "New pairs: {{count}}",
     "scan_merged": "merged: {{count}}",
     "scan_more": "more left — search again",
-    "chat_pairs": "Duplicate pairs"
+    "chat_pairs": "Duplicate pairs",
+    "state": {
+      "merged": "The records are merged.",
+      "different": "Remembered: these are different records.",
+      "retired": "One of the records is gone: nothing to decide."
+    },
+    "claim": "A model says these are different: {{reason}}"
   },
   "team": {
     "connect": "Connect a crystal",

@@ -6541,7 +6541,7 @@ export interface components {
              * @description The chat of this exchange
              */
             thread: string;
-            /** @description Duplicate pairs shown with the answer, as they were when it was given: open «duplicate» review items first (item), then pairs not yet proposed (item null), found by the same signs 1-3 as the review queue. a is the older record (it stays by default) */
+            /** @description Duplicate pairs shown with the answer: open «duplicate» review items first (item), then pairs not yet proposed (item null), found by the same signs 1-3 as the review queue. a is the older record (it stays by default). A pair whose record the reader can no longer see is left out; the others keep their place with their current state */
             duplicates?: {
                 a: components["schemas"]["ChatDuplicateSide"];
                 b: components["schemas"]["ChatDuplicateSide"];
@@ -6550,6 +6550,16 @@ export interface components {
                 /** Format: uuid */
                 item: string | null;
                 clear: boolean;
+                /**
+                 * @description The outcome now, read from the server when the history is read: merged, a person said they are different, or one record is no longer live; only an open pair offers actions
+                 * @enum {string}
+                 */
+                state: "open" | "merged" | "different" | "retired";
+                /** @description A model's recorded statement that the two are different, with its reason */
+                claim: {
+                    agent: string;
+                    reason: string;
+                } | null;
             }[] | null;
             /** @description Questions the owner may ask next, from the same model turn; empty when the model gave none */
             followups: string[];

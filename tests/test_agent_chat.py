@@ -493,6 +493,7 @@ def test_merging_one_pair_keeps_the_answer_the_other_pair_and_the_later_turns(cl
     assert [t["id"] for t in turns] == [found["id"], later["id"]]
     assert turns[0]["answer"] == "Found 2 pairs."
     assert {p["a"]["ref"] for p in turns[0]["duplicates"]} == {f"atm:{a}", f"atm:{c}"}
+    assert {p["a"]["ref"]: p["state"] for p in turns[0]["duplicates"]} == {f"atm:{a}": "merged", f"atm:{c}": "open"}
 
 
 def test_a_forgotten_record_drops_only_its_own_pair(client, pg):
@@ -506,3 +507,25 @@ def test_a_forgotten_record_drops_only_its_own_pair(client, pg):
     assert [p["a"]["ref"] for p in found["duplicates"]] == [f"atm:{a}"]
     turns = chat.history(pg, "test", "linker", PROFILE, os.environ, thread=before["thread"], owner="person:ann")["turns"]
     assert [[p["a"]["ref"] for p in t["duplicates"]] for t in turns] == [[f"atm:{a}"], [f"atm:{a}"]]
+
+
+def test_a_decided_pair_keeps_its_outcome_from_the_server_and_is_not_offered_again(client, pg):
+    """C4, C21: «это разные» человека — исход пары с сервера, после перечитывания истории тоже; новый поиск пару
+    не предлагает. M1: утверждение модели «это разные» идёт с парой вместе с её причиной."""
+    from amemo import duplicates
+
+    start(client)
+    a, b, c, d = _two_pairs(pg)
+    args = dict(login="test", owner="person:ann", slot="linker", profile=PROFILE, complete=_pairs_reply)
+    found = chat.respond(pg, key=uuid.uuid4(), question="Найди дубликаты", **args)
+    assert [p["state"] for p in found["duplicates"]] == ["open", "open"]
+    duplicates.mark_distinct(pg, c, d, agent="person:ann", reason="Отец и сын.")
+    turns = chat.history(pg, "test", "linker", PROFILE, os.environ, thread=found["thread"], owner="person:ann")["turns"]
+    assert {p["a"]["ref"]: p["state"] for p in turns[0]["duplicates"]} == {f"atm:{a}": "open", f"atm:{c}": "different"}
+    again = chat.respond(pg, key=uuid.uuid4(), question="Найди дубликаты", thread=found["thread"], **args)
+    assert [p["a"]["ref"] for p in again["duplicates"]] == [f"atm:{a}"]
+    duplicates.mark_distinct(pg, a, b, agent="model:claude", reason="Разные отчества в источниках.")
+    [claimed] = chat.history(pg, "test", "linker", PROFILE, os.environ, thread=found["thread"],
+                             owner="person:ann")["turns"][-1]["duplicates"]
+    assert claimed["state"] == "open" and claimed["claim"] == {"agent": "model:claude",
+                                                               "reason": "Разные отчества в источниках."}
