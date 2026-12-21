@@ -103,6 +103,8 @@
     "resource_meaning": "Учтены задания, начатые при текущих правах доступа. Результат считается принятым, если вы сохранили хотя бы один вывод без изменений.",
     "resource_counts": "Завершено {{completed}} · Ошибок {{failed}} · Отказов {{refused}}",
     "resource_unsettled": "Стоимость неизвестна",
+    "resource_measured": "Вызовов {{calls}} · Токенов {{tokens}}",
+    "resource_ceiling": "До ${{amount}}",
     "resource_accepted": " · Принято {{percent}}%",
     "resource_economy": "Экономный",
     "resource_balanced": "Сбалансированный",

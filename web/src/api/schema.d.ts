@@ -3552,6 +3552,10 @@ export interface components {
                 refused: number;
                 /** @description Settled US cents, or null if a charge is unknown. */
                 cost: number | null;
+                /** @description Settled amounts plus the reservation for each unknown charge, in US cents. */
+                cost_ceiling: number | null;
+                tokens: number | null;
+                calls: number | null;
                 /** @description Fraction of completed attempts with findings saved verbatim at least once. Null if none had findings. */
                 accepted_fraction: number | null;
             }[];

@@ -99,6 +99,7 @@ def test_http_review_replays_without_new_payment_and_preserves_credit(dialogue_r
     assert client.get(URL + "/badge").json()["count"] == 0
     assert pg.execute("SELECT count(*) FROM agent_chat_turn").fetchone()[0] == 0
     stats = client.get("/api/v1/catalyst/settings").json()["usage"]
+    assert all(s["calls"] == 1 and s["tokens"] == 60 and s["cost"] is None and s["cost_ceiling"] > 0 for s in stats)
     assert [(s["role"], s["completed"], s["accepted_fraction"]) for s in stats] == [
         ("dialectician", 1, 0), ("reviewer", 1, 0),
     ]
