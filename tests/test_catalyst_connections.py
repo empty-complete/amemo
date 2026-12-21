@@ -121,6 +121,38 @@ def test_own_claude_code_runs_without_any_key_and_counts_runs(compare, pg, monke
     assert usage["reviewer"]["cost"] == 0 and usage["reviewer"]["calls"] == 1
 
 
+def test_a_refused_sign_in_turn_settles_and_falls_through_to_the_next_connection(compare, pg, monkeypatch):
+    """Claude Code without a login (or at its limit, or timed out) answers with a refusal: the outcome is known, so
+    the step fails at cost 0 with provider_refused, the job moves on to the OpenAI key, and the run leaves the
+    24-hour window instead of keeping the job waiting for the owner."""
+    client, body, calls = compare
+    signin(monkeypatch)
+    accounts.add(pg, "openai", "Work key", "fake-openai-key")
+    client.put("/api/v1/catalyst/settings", json={"cost": 1000, "tokens": 100000, "calls": 10}).raise_for_status()
+    registry = client.app.state.catalyst_registry
+    answer = registry.complete
+
+    def transport(choice, keys, instruction, inputs, parents, attempt):
+        if choice.client == "claude-code":
+            calls.append((choice.client, choice.model, keys))
+            raise Refused("provider_refused")
+        return answer(choice, keys, instruction, inputs, parents, attempt)
+
+    registry.complete = transport
+    client.post(URL, json=body).raise_for_status()
+    run(client, rounds=6)
+    assert calls[0][0] == "claude-code" and "codex-api" in {c for c, _, _ in calls}
+    refused = pg.execute("SELECT s.status, s.reason, b.cost, b.calls FROM catalyst_step s "
+                         "JOIN catalyst_usage r ON r.attempt_id=s.attempt_id AND r.billing_event='reserved' "
+                         "JOIN catalyst_usage b ON b.attempt_id=s.attempt_id AND b.billing_event='settled' "
+                         "WHERE s.step='dialectician' AND r.client='claude-code'").fetchall()
+    assert refused == [("failed", "provider_refused", 0, 1)]
+    done, = pg.execute("SELECT r.client FROM catalyst_step s JOIN catalyst_usage r ON r.attempt_id=s.attempt_id "
+                       "AND r.billing_event='reserved' WHERE s.step='dialectician' AND s.status='completed'").fetchone()
+    assert done == "codex-api"
+    assert pg.execute("SELECT state FROM catalyst_job").fetchone()[0] != "waiting_user"
+
+
 def test_independent_review_on_needs_a_second_model(compare, pg, monkeypatch):
     client, body, calls = compare
     signin(monkeypatch)

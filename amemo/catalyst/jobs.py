@@ -253,8 +253,22 @@ def action(conn, registry, owner, job, body):
         return out
 
 
+def _refused(conn, job, step):
+    """Connections whose sign-in turn for this step already came back refused (no login, limit, timeout)."""
+    return {tuple(r) for r in conn.execute(
+        "SELECT r.connection_id,r.client,r.requested_model,r.effort FROM catalyst_step s "
+        "JOIN catalyst_usage r ON r.attempt_id=s.attempt_id AND r.billing_event='reserved' "
+        "WHERE s.job=%s AND s.step=%s AND s.status='failed' AND s.reason='provider_refused'", (job, step))}
+
+
+def _untried(conn, job, step, options):
+    refused = _refused(conn, job, step)
+    return [c for c in options if (c.id, c.client, c.model, c.effort) not in refused]
+
+
 def _pick(conn, row, name, definition, policy):
-    options = resources.ordered(definition, policy)
+    # A refused sign-in turn falls through to the next connection instead of being tried again.
+    options = _untried(conn, row["id"], name, resources.ordered(definition, policy))
     if not options:
         return None, "waiting_user", None
     proposal = row["proposal"]
@@ -429,8 +443,16 @@ def execute(connect, registry, ticket, live):
             if not conn.execute("UPDATE catalyst_step SET dispatched=true,uncertain=true WHERE attempt_id=%s AND NOT dispatched "
                                 "RETURNING 1", (attempt,)).fetchone():
                 raise Refused("already_dispatched", 409)
-        text, observed, measured_tokens = registry.complete(candidate, keys, prompt, snapshot["inputs"],
-                                                           ticket["parents"], attempt)
+        try:
+            text, observed, measured_tokens = registry.complete(candidate, keys, prompt, snapshot["inputs"],
+                                                               ticket["parents"], attempt)
+        except Refused as exc:
+            if signin:
+                # The owner's own client answered with a refusal (no login, a limit, a timeout): the outcome is
+                # known and costs nothing, so the step fails plainly and the run leaves the 24-hour window.
+                with connect() as conn, conn.transaction():
+                    resources.record(conn, attempt, "settled", candidate, (0, None, getattr(exc, "runs", 1)))
+            raise
         with connect() as conn, conn.transaction():
             # The charge belongs to this attempt even when cancellation won the race.
             # A subscription run has no per-token price: it settles at 0 and counts as one run.
@@ -512,6 +534,11 @@ def execute(connect, registry, ticket, live):
                 updated = conn.execute("UPDATE catalyst_step SET status=%s,reason=%s WHERE attempt_id=%s AND status='running' "
                                        "AND lease_until > clock_timestamp() RETURNING 1",
                                        ("interrupted" if uncertain else "failed", reason, attempt)).fetchone()
+                if updated and not uncertain and reason == "provider_refused" and candidate.client in adapters.SIGNIN:
+                    step, = conn.execute("SELECT step FROM catalyst_step WHERE attempt_id=%s", (attempt,)).fetchone()
+                    if _untried(conn, row["id"], step, resources.ordered(definition, resources.settings(conn, row["owner"]))):
+                        change(conn, row["id"], "running")
+                        return
                 if updated:
                     conn.execute("UPDATE catalyst_step SET status='interrupted' WHERE job=%s AND status='running'",
                                  (row["id"],))

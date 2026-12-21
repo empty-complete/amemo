@@ -51,7 +51,10 @@ def signin_response(spec, instruction, inputs, parents, attempt, *, env=None, sp
         result = (spawn or executors.spawn)(command, env=chat.client_env(base, spec.client, spec.model),
                                             timeout=SIGNIN_TIMEOUT, cwd=cwd, input_text=prompt)
         if result.state != "done":
-            raise Refused("provider_refused")
+            # A known outcome: no answer came back. "skipped" means nothing started (no run is counted).
+            refused = Refused("provider_refused")
+            refused.runs = 0 if result.state == "skipped" else 1
+            raise refused
         try:
             if spec.client == "codex":
                 with answer.open(encoding="utf-8") as file:
