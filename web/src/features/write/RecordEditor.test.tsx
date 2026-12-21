@@ -305,3 +305,18 @@ test("only #tags new to the body join, outside code, links and colours; a remove
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]?.proposals[0]?.payload.tags).toEqual(["новый", "area/sub"]);
 });
+
+test("a new tag in the field and in the body with another case is saved once", async () => {
+  const sent: { proposals: { payload: { tags?: string[] } }[] }[] = [];
+  const user = await codeEditor(sent);
+  const textbox = await screen.findByRole("textbox", { name: "Текст записи" });
+  const view = EditorView.findFromDOM(textbox);
+  if (!view) throw new Error("Missing CodeMirror editor");
+  await user.type(screen.getByRole("combobox", { name: "Теги" }), "квартал{Enter}");
+  const end = view.state.doc.length;
+  act(() => view.dispatch({ changes: { from: end, insert: "\nИтог #Квартал" }, userEvent: "input.type" }));
+  await user.click(screen.getByRole("button", { name: "Записать" }));
+  await act(() => vi.advanceTimersByTimeAsync(UNDO_MS + 50));
+  await waitFor(() => expect(sent).toHaveLength(1));
+  expect(sent[0]?.proposals[0]?.payload.tags).toEqual(["старый", "квартал"]);
+});

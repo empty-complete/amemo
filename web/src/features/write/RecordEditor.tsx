@@ -362,8 +362,13 @@ export function RecordEditor(p: RecordEditorProps) {
     try {
       for (let round = 0; round < 5; round++) {
         const now: Draft = draft;
-        const added = bodyTags(now.body).filter((x) => !openedTags.has(x.toLowerCase()));
-        const typedTags = [...((now.values.tags as string[] | undefined) ?? []), ...added];
+        const field = (now.values.tags as string[] | undefined) ?? [];
+        // a body tag the field already has, case aside, is not added a second time
+        const inField = new Set(field.map((x) => x.toLowerCase()));
+        const added = bodyTags(now.body).filter(
+          (x) => !openedTags.has(x.toLowerCase()) && !inField.has(x.toLowerCase()),
+        );
+        const typedTags = [...field, ...added];
         [known, tags] = await Promise.all([
           resolveWiki(now.body, labels),
           typedTags.length ? poolSpelling(qc, typedTags) : undefined,
