@@ -148,7 +148,7 @@ export function MemoryMap(props: MemoryMapProps) {
       ),
     onSuccess: (result) => {
       launchContext(owner, [
-        ...result.sources.map((source) => ({ kind: "source" as const, source })),
+        ...result.sources.map((source) => ({ kind: "source" as const, wholeAtom: true, source })),
         { kind: "graph", edges: result.edges },
       ]);
       setFull(false);

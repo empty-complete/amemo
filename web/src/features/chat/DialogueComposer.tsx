@@ -27,6 +27,7 @@ import {
   writeDraft,
 } from "./context";
 import { findMentions, mentionAt } from "./mentions";
+import { type RevisionOffer, revisionCommand, revisionRequest } from "./revision";
 
 export function DialogueComposer({
   owner,
@@ -83,7 +84,9 @@ export function DialogueComposer({
             body: { atoms: [item.id], language: langOf(i18n.language) },
           }),
         );
-        patch.push(...preview.sources.map((source) => ({ kind: "source" as const, source })));
+        patch.push(
+          ...preview.sources.map((source) => ({ kind: "source" as const, wholeAtom: true, source })),
+        );
       }
       const prefix =
         state.text.slice(0, token.start) + token.prefix + item.label + (token.prefix === "[[" ? "]] " : " ");
@@ -97,12 +100,39 @@ export function DialogueComposer({
     },
   });
   const request = useRef<{ fp: string; id: string } | null>(null);
+  const [revisionMode, setRevisionMode] = useState<"incremental" | "full">("incremental");
+  const [offer, setOffer] = useState<{ key: string; value: RevisionOffer } | null>(null);
+  const revision = revisionCommand(state.text);
+  const revisionKey = JSON.stringify([key, state.text, entries, revisionMode, i18n.language]);
+  const activeOffer = offer?.key === revisionKey ? offer.value : null;
   const send = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (confirmed: boolean) => {
       const text = state.text.trim();
       if (/^\/team(?:\s|$)/.test(text)) {
         setTeamCommand(text.slice(5).trim());
         updateDraft(key, { text: "" });
+        return;
+      }
+      if (revision && !confirmed) {
+        let selection:
+          | components["schemas"]["RevisionPreviewRequest"]
+          | { prior: string; mode: "full" }
+          | null;
+        if (text.startsWith("/")) {
+          selection = revisionRequest(text, entries, revisionMode, langOf(i18n.language));
+        } else {
+          const history = thread
+            ? data(await api.GET("/catalyst/dialogue/threads/{thread}", { params: { path: { thread } } }))
+            : null;
+          const prior = history?.items
+            .slice()
+            .reverse()
+            .find((item) => item.job.report)?.job.report;
+          selection = prior ? { prior, mode: "full" } : null;
+        }
+        if (!selection || (state.explicitEmpty && !entries.length)) throw Error(t("dialogue.revision_scope"));
+        const value = data(await api.POST("/catalyst/revision/preview", { body: selection }));
+        setOffer({ key: revisionKey, value });
         return;
       }
       if (/^\/ontology(?:\s|$)/.test(text)) {
@@ -128,7 +158,17 @@ export function DialogueComposer({
         );
         return { key, text, entries, impact: preview as Preview, label: crystal.label };
       }
-      const context = { ...contextPayload(text, entries), ui_language: langOf(i18n.language) };
+      if (confirmed && (!revision || !activeOffer)) throw Error(t("dialogue.revision_scope"));
+      const context =
+        revision && activeOffer
+          ? {
+              message: "/deep_revision",
+              scope: activeOffer.scope,
+              sources: [],
+              report: activeOffer.report,
+              confirm: true,
+            }
+          : { ...contextPayload(text, entries), ui_language: langOf(i18n.language) };
       const command = /^\/([a-z][a-z0-9_]*)(?:\s|$)/.exec(text)?.[1];
       const role = entries.find(
         (e) =>
@@ -136,7 +176,9 @@ export function DialogueComposer({
           e.type === "role" &&
           !["catalyst", "dialectician", "reviewer"].includes(e.id),
       );
-      const intent = command ?? (role?.kind === "mention" ? role.id : "compare");
+      const intent = revision
+        ? "deep_revision"
+        : (command ?? (role?.kind === "mention" ? role.id : "compare"));
       const fp = JSON.stringify([thread, intent, context]);
       if (request.current?.fp !== fp) request.current = { fp, id: crypto.randomUUID() };
       const result = data(
@@ -144,10 +186,12 @@ export function DialogueComposer({
           body: { intent, thread, context, client_key: request.current.id },
         }),
       );
+      setOffer(null);
       const remaining = entries.filter((e) => e.pinned);
       if (draft(key).text === state.text)
         updateDraft(key, {
           text: "",
+          explicitEmpty: false,
           scoped: !!remaining.length,
           entries: remaining.length ? remaining : null,
         });
@@ -172,7 +216,8 @@ export function DialogueComposer({
     resetPick();
     resetSend();
   }, [key, resetPick, resetSend]);
-  const scoped = state.scoped || entries.length > 0 || /^\/[a-z][a-z0-9_]*(?:\s|$)/.test(state.text);
+  const scoped =
+    revision || state.scoped || entries.length > 0 || /^\/[a-z][a-z0-9_]*(?:\s|$)/.test(state.text);
   const preview =
     send.data &&
     send.data.key === key &&
@@ -200,7 +245,7 @@ export function DialogueComposer({
       <ContextChips
         visible={state.scoped || !!entries.length}
         entries={entries}
-        change={(next) => updateDraft(key, { scoped: true, entries: next })}
+        change={(next) => updateDraft(key, { scoped: true, explicitEmpty: !next.length, entries: next })}
         refresh={() => updateDraft(key, { scoped: true, entries: mergePinned(entries, live) })}
       />
       {token && (
@@ -237,13 +282,45 @@ export function DialogueComposer({
           </button>
         </Suspense>
       )}
+      {revision && (
+        <fieldset>
+          <legend>{t("dialogue.revision_title")}</legend>
+          <label>
+            <input
+              type="checkbox"
+              checked={revisionMode === "full" || !state.text.trim().startsWith("/")}
+              onChange={(e) => setRevisionMode(e.target.checked ? "full" : "incremental")}
+            />
+            {t("dialogue.revision_full")}
+          </label>
+          {activeOffer && (
+            <div>
+              <p>{activeOffer.crystal_names.join(", ")}</p>
+              <p>
+                {t("dialogue.revision_estimate", {
+                  atoms: activeOffer.atoms,
+                  crystals: activeOffer.scope.crystals.length,
+                  calls: activeOffer.max_calls,
+                  cost: activeOffer.max_cost,
+                })}
+              </p>
+              <button type="button" disabled={send.isPending} onClick={() => send.mutate(true)}>
+                {t("dialogue.revision_start")}
+              </button>
+              <button type="button" disabled={send.isPending} onClick={() => setOffer(null)}>
+                {t("chat.cancel")}
+              </button>
+            </div>
+          )}
+        </fieldset>
+      )}
       <Composer
         ref={composerRef}
         value={state.text}
         onChange={(value) => writeDraft(owner, key, value)}
         onCaret={setCaret}
         onSend={() => {
-          if (scoped) send.mutate();
+          if (scoped) send.mutate(false);
           else if (onLegacy) {
             onLegacy(state.text);
             updateDraft(key, { text: "", entries: null });
@@ -251,7 +328,9 @@ export function DialogueComposer({
         }}
         canSend={
           scoped
-            ? (entries.length > 0 || /^\/team(?:\s|$)/.test(state.text)) && !send.isPending && !pick.isPending
+            ? (revision || entries.length > 0 || /^\/team(?:\s|$)/.test(state.text)) &&
+              !send.isPending &&
+              !pick.isPending
             : legacyReady
         }
       />

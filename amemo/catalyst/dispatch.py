@@ -200,6 +200,8 @@ def default_registry():
     from . import orchestrator
     from ..ontology.changes import preview_for_ontologist
     orchestrator.register(registry)
+    from .revision import passes
+    passes.register(registry)
     registry.register_preview("ontology", preview_for_ontologist)
     from .team import runtime as team_runtime
     team_runtime.register(registry)
