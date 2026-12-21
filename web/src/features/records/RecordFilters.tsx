@@ -54,10 +54,11 @@ export function TagFilter({ value, onChange }: { value: string[]; onChange: (v: 
   const sug = useSuggest(focused && query === typed ? options : [], (o) => choose(o.id), {
     tabPicks: typed.length > 0,
   });
-  // a tag typed in full (case aside) is the one Enter adds, even when a longer or more frequent one is highlighted
+  // a tag typed in full (case aside) is the one Enter adds, even when a longer or more frequent one is highlighted,
+  // unless the arrows chose another one
   const whole = typed && query === typed ? knownSpelling(pool, typed) : undefined;
   const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Enter" && whole) {
+    if (e.key === "Enter" && whole && !sug.moved) {
       e.preventDefault();
       choose(whole);
       return;

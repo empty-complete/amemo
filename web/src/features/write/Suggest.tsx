@@ -69,6 +69,8 @@ export function useSuggest(options: Option[], onPick: (o: Option) => void, opts?
   }, [open, at, id]);
   return {
     open,
+    /** true — the arrows moved the highlight since the last input: Enter picks it, not the text typed in full. */
+    moved: open && moved,
     /** Новый ввод снова открывает закрытый по Esc список. */
     reopen: () => {
       setClosed(false);

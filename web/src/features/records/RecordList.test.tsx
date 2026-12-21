@@ -122,6 +122,22 @@ test("Enter on a tag typed in full adds it, not a longer and more frequent one",
   expect(screen.getByText(c.label)).toBeInTheDocument();
 });
 
+test("Enter after the arrows adds the highlighted tag, not the one typed in full", async () => {
+  const user = userEvent.setup();
+  const [a, b, c] = db.records;
+  if (!a || !b || !c) throw new Error("нет образцов");
+  a.tags = ["workshop"];
+  b.tags = ["workshop"];
+  c.tags = ["work"];
+  await renderWithApp(<FilterHarness />);
+  await screen.findByText(new RegExp(`^${db.records.length} запис`));
+  await user.type(screen.getByRole("combobox", { name: "Теги" }), "work");
+  await screen.findByRole("option", { name: /^#workshop/ });
+  await user.keyboard("{ArrowDown}{ArrowUp}{Enter}");
+  expect(await screen.findByText("2 записи")).toBeInTheDocument();
+  expect(screen.getByText("#workshop")).toBeInTheDocument();
+});
+
 test("Enter before the list answers still finds the stored spelling: «Зима» typed fast filters by #зима", async () => {
   const user = userEvent.setup();
   // twenty newer and more frequent tags keep «зима» out of the list shown for an empty field
