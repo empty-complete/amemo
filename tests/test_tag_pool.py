@@ -65,6 +65,29 @@ def test_the_editor_payload_and_the_delivered_draft_are_one_batch(kb, store, doc
     assert again["replayed"] is True and again["records"][0]["ref"] == first["records"][0]["ref"]
 
 
+def test_an_old_tag_written_again_comes_first_among_the_recent(kb, store, docs):
+    api.submit(kb, store, docs, agent=OWNER, proposals=note("Первая мысль", ["альфа"]))
+    api.submit(kb, store, docs, agent=OWNER, proposals=note("Вторая мысль", ["бета"]))
+    api.submit(kb, store, docs, agent=OWNER, proposals=note("Третья мысль", ["альфа"]))
+    assert [t["tag"] for t in api.tag_counts(kb, order="recent")] == ["альфа", "бета"]
+
+
+def test_a_replay_with_the_pool_spelling_is_one_batch(kb, store, docs):
+    """#офлайн typed beside the existing #Офлайн: the editor sends Офлайн (poolSpelling), the delivered draft with
+    conn takes the same spelling, so the re-send is a replay."""
+    api.submit(kb, store, docs, agent=OWNER, proposals=note("Старая мысль", ["Офлайн"]))
+    text = "Записал #офлайн"
+    title = titles.title_of(text)
+    editor = [{"target": "atom", "payload": {"ref": "@n0", "kind": "note", "basis": "author", "label": {"ru": title},
+                                             "summary_plain": {"ru": title}, "body": {"ru": text},
+                                             "tags": ["Офлайн"]}}]
+    first = api.submit(kb, store, docs, agent=OWNER, proposals=editor, client_key=drafts.key(ID1, text))
+    draft = drafts.proposal({"id": ID1, "text": text, "slot": "ru", "about": None}, kb)
+    assert draft[0]["payload"]["tags"] == ["Офлайн"]
+    again = api.submit(kb, store, docs, agent=OWNER, client_key=drafts.key(ID1, text), proposals=draft)
+    assert again["replayed"] is True and again["records"][0]["ref"] == first["records"][0]["ref"]
+
+
 def test_hashtags_of_a_draft_reach_the_tags():
     text = "Мысль про #Работа и #работа, не #5, не a#b, [[Запись #x]] и #план-2027\n#конец"
     assert drafts.hashtags(text) == ["Работа", "план-2027", "конец"]
