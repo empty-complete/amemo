@@ -7,8 +7,9 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
-import { markDistinct, refreshAfterMerge } from "../../api/queries/duplicates";
+import { createdAt, markDistinct, refreshAfterMerge } from "../../api/queries/duplicates";
 import type { components } from "../../api/schema";
+import { formatDate } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { MergeDialog } from "../record/MergeDialog";
 import { kindLabel } from "../records/RecordList";
@@ -39,16 +40,24 @@ function PairCard({ pair }: { pair: Pair }) {
       setBusy(false);
     }
   };
-  const side = (s: Pair["a"]) => (
-    <Link to="/atom/$ref" params={{ ref: s.ref }} className="navlink">
-      {s.label}
-    </Link>
-  );
+  // имя — обычная ссылка, которая переносится; рядом — когда запись создана: так две записи с одним именем
+  // различаются на взгляд (M11, M12)
+  const side = (s: Pair["a"]) => {
+    const at = createdAt(s.ref);
+    return (
+      <span className="chatdup__side">
+        <Link to="/atom/$ref" params={{ ref: s.ref }} className="chatdup__name">
+          {s.label}
+        </Link>
+        {at && <span className="muted"> · {formatDate(at, i18n.language, true)}</span>}
+      </span>
+    );
+  };
+  const names = `${pair.a.label} · ${pair.b.label}`;
   return (
     <li className="clearpairs__pair chatdup">
       <div className="chatdup__names">
         {side(pair.a)}
-        <span className="muted">·</span>
         {side(pair.b)}
       </div>
       <span className="muted">
@@ -63,7 +72,7 @@ function PairCard({ pair }: { pair: Pair }) {
           <span>{outcome}</span>
         </p>
       ) : (
-        <span className="clearpairs__acts">
+        <span className="clearpairs__acts chatdup__acts" role="group" aria-label={names}>
           <Button size="sm" className="pillbtn" isDisabled={busy} onPress={() => setMerging(true)}>
             <Icon name="merge" />
             {t("dup.merge")}

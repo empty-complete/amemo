@@ -82,3 +82,16 @@ test("a decided pair shows its outcome from the server, with no actions, and a m
   expect(screen.getByText("Модель считает, что это разные: Отец и сын.")).toBeInTheDocument();
   expect(screen.getAllByRole("button", { name: "Объединить" })).toHaveLength(1);
 });
+
+test("a card names its pair for its actions and tells the two records apart by their creation time", async () => {
+  await renderWithApp(
+    <DuplicatePairs
+      pairs={[{ a: side(A), b: side(B), rule: "same_name", item: ITEM, clear: false, state: "open", claim: null }]}
+    />,
+  );
+  const group = await screen.findByRole("group", { name: "Пальчиковский В.В. · Пальчиковский В.В." });
+  expect(group).toHaveClass("chatdup__acts");
+  for (const link of screen.getAllByRole("link", { name: "Пальчиковский В.В." }))
+    expect(link).not.toHaveClass("navlink");
+  expect(screen.getAllByText(/· \d/).length).toBe(2);
+});

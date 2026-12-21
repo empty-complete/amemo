@@ -3208,6 +3208,10 @@ const scenes = {
     };
     const side = (ref, label) => ({ ref, revision: 1, label, kind: "person" });
     const [p1, p2] = await refs("Пальчиковский");
+    const queue = await (
+      await api.request.get(`${base}/api/v1/review/items?reason=duplicate&state=queued`)
+    ).json();
+    const queued = queue.find((i) => (i.label ?? "").startsWith("Пальчиковский"));
     const [l1, l2] = await refs("Лебедев");
     const thread = "0193b7c2-5e1a-7d40-9f2e-000000000051";
     const turn = {
@@ -3221,12 +3225,15 @@ const scenes = {
       sources: [],
       followups: [],
       duplicates: [
+        // пара из очереди проверки — с «Сравнить», третьим действием (C22: ряд действий переносится)
         {
           a: side(p1, "Пальчиковский В.В."),
           b: side(p2, "Пальчиковский В.В."),
           rule: "same_name",
-          item: null,
+          item: queued?.id ?? null,
           clear: true,
+          state: "open",
+          claim: null,
         },
         {
           a: side(l1, "Лебедев К.Н."),
@@ -3234,6 +3241,30 @@ const scenes = {
           rule: "same_name",
           item: null,
           clear: false,
+          state: "different",
+          claim: null,
+        },
+        // длинное название документа переносится внутри панели (C22)
+        {
+          a: {
+            ...side(
+              l1,
+              "СП 20.13330.2016 Нагрузки и воздействия. Актуализированная редакция СНиП 2.01.07-85*",
+            ),
+            kind: "document",
+          },
+          b: {
+            ...side(
+              l2,
+              "СП 20.13330.2016 Нагрузки и воздействия. Актуализированная редакция СНиП 2.01.07-85*",
+            ),
+            kind: "document",
+          },
+          rule: "same_name",
+          item: null,
+          clear: false,
+          state: "open",
+          claim: { agent: "model:claude", reason: "Разные редакции: 2016 и 2011 годов." },
         },
       ],
     };
