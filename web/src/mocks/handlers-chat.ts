@@ -138,6 +138,7 @@ export function chatHandlers() {
     tokens: 0,
     calls: 0,
     runs: 40,
+    enabled: true,
     chat_reserve: 0,
     mode: "balanced",
     currency: "USD",

@@ -4,7 +4,7 @@ import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
 import type { components } from "../../api/schema";
 import { ResourceDecision } from "../chat/ResourceDecision";
-import { Row } from "../settings/Row";
+import { Row, Switch } from "../settings/Row";
 
 type Update = components["schemas"]["CatalystSettingsUpdate"];
 const numbers = ["runs", "cost", "tokens", "calls", "chat_reserve", "parallel"] as const;
@@ -57,6 +57,14 @@ export function ResourceSettings({ scope }: { scope: unknown[] }) {
       )}
       {current && (
         <>
+          <Row label={t("keeper.resource_enabled")} info={t("keeper.resource_enabled_info")}>
+            <Switch
+              label={t("keeper.resource_enabled")}
+              checked={current.enabled}
+              disabled={save.isPending}
+              onChange={(enabled) => save.mutate({ enabled })}
+            />
+          </Row>
           {current.tariff.stale && (
             <p className="muted" role="status">
               {t("keeper.resource_tariff_stale", { checked: current.tariff.checked })}

@@ -125,6 +125,8 @@ def create(conn, registry, owner, body):
         policy = resources.settings(conn, owner, lock=True)
         prior = conn.execute("SELECT job,fingerprint,receipt FROM catalyst_request WHERE owner=%s AND client_key=%s",
                              (owner, client)).fetchone()
+        if not prior and not policy["enabled"]:
+            raise Refused("catalyst_off", 409)
         if prior:
             if prior[1] != fp:
                 raise Refused("key_conflict", 409)

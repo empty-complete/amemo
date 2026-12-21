@@ -15,8 +15,9 @@ PRIORITY = ("claude-code", "codex", "opencode", "claude-api", "codex-api")
 SIGNIN = ("claude-code", "codex")
 # cost, tokens and calls bound API keys (money). A subscription has no per-token price: its runs are counted
 # separately ("runs", per rolling 24 hours), each run bounded in time by the adapter.
+# enabled — the rollback switch (plans 02–04): off stops new jobs; running ones finish or are cancelled.
 DEFAULTS = {"mode": "balanced", "currency": "USD", "cost": 0, "tokens": 0, "calls": 0, "runs": 40,
-            "chat_reserve": 0, "parallel": 2, "order": list(PRIORITY), "roles": {}}
+            "chat_reserve": 0, "parallel": 2, "order": list(PRIORITY), "roles": {}, "enabled": True}
 
 
 def admit(remaining, reserve, upper_bound, needs_consent):
@@ -37,6 +38,8 @@ def limits(data, *, settings=False):
         if key in data and (type(data[key]) is not int or not 0 <= data[key] <= 10**12):
             raise Refused("invalid_limits")
     if not 1 <= data.get("parallel", 1) <= 4:
+        raise Refused("invalid_limits")
+    if "enabled" in data and type(data["enabled"]) is not bool:
         raise Refused("invalid_limits")
     return data
 

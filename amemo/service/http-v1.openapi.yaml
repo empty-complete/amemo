@@ -4992,6 +4992,7 @@ components:
       - tokens
       - calls
       - runs
+      - enabled
       - parallel
       - mode
       - currency
@@ -5061,6 +5062,9 @@ components:
           minimum: 0
           maximum: 1000000000000
           description: Runs of the owner's own Claude Code or Codex per rolling 24 hours. A subscription has no per-token price.
+        enabled:
+          type: boolean
+          description: Off stops new Catalyst jobs. Running jobs finish or can be cancelled.
         parallel:
           type: integer
           minimum: 1
@@ -5108,6 +5112,9 @@ components:
           minimum: 0
           maximum: 1000000000000
           description: Runs of the owner's own Claude Code or Codex per rolling 24 hours. A subscription has no per-token price.
+        enabled:
+          type: boolean
+          description: Off stops new Catalyst jobs. Running jobs finish or can be cancelled.
         parallel:
           type: integer
           minimum: 1
