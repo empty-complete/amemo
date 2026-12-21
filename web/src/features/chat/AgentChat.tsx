@@ -25,7 +25,7 @@ import {
   useThreads,
 } from "./api";
 import type { ComposerHandle } from "./Composer";
-import { draft, draftKey, ownerKey, updateDraft } from "./context";
+import { bindNewThread, draft, draftKey, ownerKey, updateDraft } from "./context";
 import { DialogueComposer } from "./DialogueComposer";
 import { DialogueHistory } from "./DialogueHistory";
 import { GroupingProposal } from "./GroupingProposal";
@@ -197,7 +197,10 @@ function Conversation({
       }));
       void qc.invalidateQueries({ queryKey: threadsKey });
       setLast(null);
-      if (!ask.thread) onThread(turn.thread);
+      if (!ask.thread) {
+        bindNewThread(owner, turn.thread);
+        onThread(turn.thread);
+      }
     },
   });
   // ошибка одного чата не видна в другом
@@ -315,7 +318,6 @@ function Conversation({
       <CatalystPass line={false} />
       <PassStatus />
       <DialogueComposer
-        key={thread ?? "new"}
         owner={owner}
         composerRef={composer}
         thread={thread}
@@ -360,10 +362,11 @@ export function AgentChat({
   const threads = useThreads("linker", scope, owner);
   const list = threads.query.data?.threads ?? [];
   const saved = selectedThreads.get(ownerId);
+  const unsent = draft(draftKey(ownerId, null));
   const open =
     choice?.owner === ownerId
       ? choice.id
-      : saved === null || list.some((t) => t.id === saved)
+      : (saved === null && (!!unsent.text || !!unsent.entries?.length)) || list.some((t) => t.id === saved)
         ? saved
         : undefined;
   const current = open === undefined ? (list[0]?.id ?? null) : open;

@@ -64,6 +64,13 @@ export function updateDraft(key: string, patch: Partial<Draft>) {
   drafts.set(key, { ...draft(key), ...patch });
   emit();
 }
+/** The first response assigns the thread ID while the owner can still be typing. */
+export function bindNewThread(owner: string, thread: string) {
+  const key = draftKey(owner, null);
+  drafts.set(draftKey(owner, thread), draft(key));
+  drafts.delete(key);
+  emit();
+}
 export function showContext(owner: string, entries: readonly Entry[]) {
   candidates.set(owner, entries);
   emit();
