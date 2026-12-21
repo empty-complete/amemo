@@ -16,7 +16,7 @@ import base64
 import json
 from datetime import datetime, timedelta
 
-from .. import api, visibility
+from .. import api, authorship, visibility
 
 SAFETY = timedelta(minutes=2)
 LIMIT_MAX = 200
@@ -64,14 +64,18 @@ def changed(conn, principal, *, cursor: str | None = None, limit: int = 50) -> d
                                "start again without a cursor", code="cursor_stale")
         else:
             position = _decode(cursor)
+        # the time of a record is the time of its text revision: a tag rename (authorship.TAG_REPORT) changes a
+        # label, and the linker does not read the record again for it
+        t = "greatest(h.recorded_at, coalesce(h.reviewed_at, h.recorded_at))"
         rows = conn.execute(
-            "SELECT c.atom_id, c.n, a.kind, greatest(c.recorded_at, coalesce(c.reviewed_at, c.recorded_at)) AS t "
+            f"SELECT c.atom_id, c.n, a.kind, {t} AS t "
             "FROM atom_current c JOIN atom a ON a.id = c.atom_id "
+            f"JOIN atom_revision h ON h.id = coalesce({authorship.text_revision_sql('c.atom_id', 'c.n')}, c.id) "
             f"WHERE {visibility.sql('a')} AND a.status <> ALL(%s) "
-            "  AND greatest(c.recorded_at, coalesce(c.reviewed_at, c.recorded_at)) <= %s "
-            "  AND (%s::timestamptz IS NULL OR greatest(c.recorded_at, coalesce(c.reviewed_at, c.recorded_at)) > %s) "
+            f"  AND {t} <= %s "
+            f"  AND (%s::timestamptz IS NULL OR {t} > %s) "
             "  AND (%s::timestamptz IS NULL "
-            "       OR (greatest(c.recorded_at, coalesce(c.reviewed_at, c.recorded_at)), c.atom_id) > (%s, %s::uuid)) "
+            f"       OR ({t}, c.atom_id) > (%s, %s::uuid)) "
             "ORDER BY t, c.atom_id LIMIT %s",
             (list(INACTIVE), until, since, since, position and position[0], position and position[0],
              position and position[1], limit + 1)).fetchall()

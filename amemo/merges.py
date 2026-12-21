@@ -472,7 +472,8 @@ def merge(conn: psycopg.Connection, survivor, retired, *, agent: str, text: dict
             raise MergeError("both records need a current revision", code="merge_missing")
         reason = (f"Catalyst merged an obvious duplicate: atm:{b} into atm:{a}" if auto
                   else f"merge atm:{b} into atm:{a}")
-        author_b = conn.execute("SELECT c.agent FROM atom_current r JOIN changeset c ON c.id = r.changeset_id "
+        author_b = conn.execute(f"SELECT coalesce({authorship.text_agent_sql('r.atom_id', 'r.n')}, c.agent) "
+                                "FROM atom_current r JOIN changeset c ON c.id = r.changeset_id "
                                 "WHERE r.atom_id = %s", (b,)).fetchone()[0]
         if author_b != agent:                 # текст второй записи — её автора, а не того, кто объединил
             reason += f"; the text taken from atm:{b} was written by {author_b}"

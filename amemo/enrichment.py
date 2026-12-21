@@ -39,7 +39,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from .catalyst import credits
-from . import derived, link_review, private, records, verbatim, visibility
+from . import authorship, derived, link_review, private, records, verbatim, visibility
 from .maintenance import access, runs
 from .ids import uuid7
 
@@ -463,7 +463,9 @@ def _is_title(body) -> bool:
 
 
 def _human_head(conn, atom_id) -> None:
-    author = conn.execute("SELECT cs.agent FROM atom_current c JOIN changeset cs ON cs.id = c.changeset_id "
+    # a tag rename (authorship.TAG_REPORT) does not make the person the author of a model's text
+    author = conn.execute(f"SELECT coalesce({authorship.text_agent_sql('c.atom_id', 'c.n')}, cs.agent) "
+                          "FROM atom_current c JOIN changeset cs ON cs.id = c.changeset_id "
                           "WHERE c.atom_id = %s", (atom_id,)).fetchone()[0]
     if not author.startswith("person:"):
         raise Conflict("not_human_revision", "only a human revision is eligible for a wording edit")

@@ -146,3 +146,67 @@ def test_record_merge_is_undone_after_a_rename(kb):
     assert merges.undoable(kb, done["id"]) == (True, None)
     merges.undo(kb, done["id"], agent=PERSON)
     assert status(kb, b) != "superseded"
+
+
+# --- Каталист, карточка и дубликаты не замечают переименования ---
+
+def test_wording_edit_is_still_refused_for_a_model_note(kb):
+    from amemo import enrichment
+    [rev] = records.commit(kb, [records.Item("atom", plain("заметка модели"))], agent=AUTHOR).revisions
+    renamed(kb)
+    with pytest.raises(enrichment.Conflict) as e:
+        enrichment._human_head(kb, rev.record_id)
+    assert e.value.code == "not_human_revision"
+
+
+def test_rename_is_not_a_person_touch_for_duplicates(kb):
+    from amemo import duplicates
+    [rev] = records.commit(kb, [records.Item("atom", plain("заметка модели"))], agent=AUTHOR).revisions
+    renamed(kb)
+    assert duplicates._touched_by_person(kb, rev.record_id) is False
+
+
+def test_merge_reason_still_names_the_author_of_the_text(kb):
+    from amemo import merges
+    person = {"kind": "person", "label": {"ru": "Пальчиковский В.В."}}
+    a = records.commit(kb, [records.Item("atom", {**person, "key": "palchikovsky_vv"})],
+                       agent=AUTHOR).revisions[0].record_id
+    b = records.commit(kb, [records.Item("atom", {**person, "key": "palchikovsky", "tags": ["yfxer"]})],
+                       agent=AUTHOR).revisions[0].record_id
+    renamed(kb)
+    done = merges.merge(kb, a, b, agent=PERSON)
+    reason = kb.execute("SELECT reason FROM changeset WHERE id = %s", (done["changeset_id"],)).fetchone()[0]
+    assert reason.endswith(f"the text taken from atm:{b} was written by {AUTHOR}")
+
+
+def test_rename_does_not_wake_the_linker(kb):
+    from amemo.maintenance import runs
+    from amemo.service.capture_work import next_capture
+    records.commit(kb, [records.Item("atom", plain("заметка человека"))], agent=PERSON)
+    runs.set_flags(kb, enabled=True)
+    last = next_capture(kb)
+    assert last is not None
+    kb.execute("UPDATE maintenance_state SET checkpoint = %s WHERE id = 1", (last,))
+    assert next_capture(kb) is None
+    renamed(kb)
+    assert next_capture(kb) is None
+
+
+def test_scan_window_skips_a_renamed_record(kb, monkeypatch):
+    from datetime import timedelta
+
+    from amemo.maintenance import runs, scan
+    monkeypatch.setattr(scan, "SAFETY", timedelta(0))
+    only = records.commit(kb, [records.Item("atom", plain("только тег"))], agent=PERSON).revisions[0].record_id
+    edited = records.commit(kb, [records.Item("atom", plain("и текст"))], agent=PERSON).revisions[0].record_id
+    start = kb.execute("SELECT clock_timestamp()").fetchone()[0]
+    kb.execute("UPDATE maintenance_state SET checkpoint = %s WHERE id = 1", (start,))
+    records.commit(kb, [records.Item("atom", plain("и текст, правка"), edited)], agent=PERSON)
+    renamed(kb)
+    run = runs.start(kb, role="linker", client="claude-code", requested="claude-opus-5-5",
+                     interval_start=runs.state(kb)["checkpoint"],
+                     interval_end=kb.execute("SELECT clock_timestamp()").fetchone()[0])
+    principal = runs.principal(kb, runs.issue_credential(kb, run))
+    items = scan.changed(kb, principal, limit=50)["items"]
+    assert [(i["ref"], i["revision"]) for i in items] == [(f"atm:{edited}", 3)]
+    assert f"atm:{only}" not in [i["ref"] for i in items]
