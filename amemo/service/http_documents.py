@@ -55,6 +55,8 @@ async def endpoint(request):
     raw = None
     body = {}
     if path.endswith("/attachments"):
+        if request.headers.get("content-type", "").partition(";")[0].strip().lower() != "application/octet-stream":
+            raise problems.Problem(415, "unsupported_media_type", "A document attachment requires application/octet-stream")
         raw = bytearray()
         async for chunk in request.stream():
             if len(raw) + len(chunk) > documents.MAX_UPLOAD:
