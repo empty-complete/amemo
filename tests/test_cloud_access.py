@@ -935,13 +935,14 @@ def test_graph_needs_every_crystal_and_search_filters_before_the_limit(svc, kb):
     for n in range(3):
         _note(kb, f"walrus ember {n}", scope={"visibility": "private"})
     visible = _note(kb, "walrus ember open")
-    from psycopg.types.json import Jsonb
+    from ontology_support import activate_library
 
-    from amemo import records
+    from amemo import mine, records
     from amemo.records import Item
 
-    kb.execute("INSERT INTO concept (scheme, code, data, origin, updated_at) VALUES ('kind', 'teamonly', %s, "
-               "'agent', now())", (Jsonb({"label": {"en": "Team only"}}),))
+    mine.put(kb, "teamonly", {"target": "atom", "family": "work", "label": {"en": "Team only"},
+                             "form": [], "body": "wanted", "widgets": []}, agent="person:ann")
+    activate_library(kb, crystal=team)
     records.commit(kb, [Item("atom", {"kind": "teamonly", "label": {"en": "team kind user"}})], agent="person:ann",
                    crystal=team)
     main_only = _sign_in(svc)
@@ -952,10 +953,13 @@ def test_graph_needs_every_crystal_and_search_filters_before_the_limit(svc, kb):
     assert [item["ref"] for item in page["structuredContent"]["items"]] == [visible]
     kinds = _tool(svc, token, sid, "amemo_vocab", {"scheme": "kind"})["structuredContent"]["entries"]
     assert "teamonly" not in {entry["code"] for entry in kinds}
+    assert _tool(svc, token, sid, "amemo_vocab", {"scheme": "kind", "crystal": team}).get("isError")
     every = _sign_in(svc, crystals=[str(r[0]) for r in kb.execute("SELECT id FROM crystal WHERE retired_at IS NULL")])
     token = every["access_token"]
     sid = _open_mcp(svc, token)
     assert not _tool(svc, token, sid, "amemo_graph_roles", {}).get("isError")
+    kinds = _tool(svc, token, sid, "amemo_vocab", {"scheme": "kind", "crystal": team})["structuredContent"]["entries"]
+    assert "teamonly" in {entry["code"] for entry in kinds}
 
 
 MARK = "quokka"            # the probe word the chat sends

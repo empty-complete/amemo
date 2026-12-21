@@ -352,7 +352,8 @@ class _Level1:
         prefix, _, rest = ref.partition(":")
         if TARGET.get(prefix) is None:
             return None
-        by = "id" if UUID7.fullmatch(rest) else "key"
+        by_uuid = bool(UUID7.fullmatch(rest))
+        by = "id" if by_uuid else "key"
         if by == "key" and self.scoped:
             from .. import records
             try:
@@ -362,7 +363,10 @@ class _Level1:
             by, rest = "id", resolved
         from .. import visibility
         home_column = "crystal" if self.scoped else "NULL::uuid"
-        row = self.conn.execute(f"SELECT id,kind,{home_column} FROM atom WHERE {by}=%s AND {visibility.sql('atom')} "
+        # A cloud edit can carry over an existing hidden UUID. Never resolve a
+        # hidden label or use this exception to select the record being edited.
+        seen = visibility.sql("atom", preserving=by_uuid)
+        row = self.conn.execute(f"SELECT id,kind,{home_column} FROM atom WHERE {by}=%s AND {seen} "
                                 "ORDER BY id LIMIT 1", (rest,)).fetchone()
         if row:
             self.node_homes[("db", "atom", row[0])] = row[2]
