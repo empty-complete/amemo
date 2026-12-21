@@ -64,7 +64,7 @@ def validate(credit):
     if not isinstance(credit, dict) or "writer" not in credit or set(credit) - {
             "writer", "person", "role", "observed_model", "effort", "restored_from"}:
         raise ValueError("invalid revision credit")
-    for key, pattern in (("writer", r"(person|model):[a-z0-9_.-]+"), ("role", r"[a-z][a-z_-]{0,63}"),
+    for key, pattern in (("writer", r"(person|model):[a-z0-9_.-]+"), ("role", r"[a-z][a-z0-9_-]{0,63}"),
                          ("observed_model", r"[\w.\[\]-]{1,200}"), ("effort", r"[a-z]{2,16}")):
         value = credit.get(key)
         if value is not None and (not isinstance(value, str) or not re.fullmatch(pattern, value)):

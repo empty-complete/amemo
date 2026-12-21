@@ -39,7 +39,9 @@ def _legacy(conn, owner, atom=None):
 def _state(conn, owner):
     items = []
     with operation(conn, owner, granted=visibility.current()):
-        for partition in ("linker", "reviewer"):
+        partitions = conn.execute("SELECT DISTINCT partition FROM catalyst_memory_item WHERE owner=%s ORDER BY partition",
+                                  (owner,)).fetchall()
+        for (partition,) in partitions:
             heads, _ = policy.eligible(conn, owner, partition, management=True)
             for atom, head, n, payload, purpose in conn.execute(
                     "SELECT i.atom,c.id,c.n,c.payload,i.purpose FROM catalyst_memory_item i JOIN atom_current c "

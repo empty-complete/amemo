@@ -159,7 +159,7 @@ class Registry:
         self.capabilities[name] = capability
 
     def role_tools(self, role):
-        return frozenset(name for name, cap in self.capabilities.items() if cap in ROLES[role])
+        return frozenset(name for name, cap in self.capabilities.items() if cap in ROLES.get(role, ()))
 
     def register_step(self, name, definition):
         if (name in self.steps or definition.role not in ROLES or not definition.instruction.strip()
@@ -201,4 +201,6 @@ def default_registry():
     from ..ontology.changes import preview_for_ontologist
     orchestrator.register(registry)
     registry.register_preview("ontology", preview_for_ontologist)
+    from .team import runtime as team_runtime
+    team_runtime.register(registry)
     return registry

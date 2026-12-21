@@ -200,6 +200,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/catalyst/team": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List owner-local team settings and installed specialists */
+        get: operations["getCatalystTeam"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalyst/team/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Review the exact files and local changes */
+        post: operations["previewCatalystTeam"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalyst/team/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirm a versioned settings preview */
+        post: operations["applyCatalystTeam"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/catalyst/settings": {
         parameters: {
             query?: never;
@@ -3377,6 +3428,190 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        TeamDefinition: {
+            id: string;
+            name: string;
+            purpose: string;
+            instruction: string;
+            input: string;
+            output: string;
+            example_input: string;
+            example_output: string;
+            tools: string[];
+            sources: string[];
+            model: string;
+            effort: string;
+        };
+        CatalystTeamRole: {
+            id: string;
+            name: string;
+            purpose: string;
+            instruction: string;
+            input: string;
+            output: string;
+            example_input: string;
+            example_output: string;
+            tools: string[];
+            sources: string[];
+            model: string;
+            effort: string;
+            alias: string | null;
+            archived: boolean;
+            connection_id: string | null;
+            pinned: boolean;
+            temporary: boolean;
+            running: boolean;
+            available: boolean;
+            builtin: boolean;
+            archive_suggested: boolean;
+            read_selected: boolean;
+        };
+        TeamStyle: {
+            id: string;
+            builtin: boolean;
+            initiative: string;
+            tone: string;
+            detail: string;
+            focus: string;
+        };
+        TeamState: {
+            generation: number;
+            head: string | null;
+            roles: components["schemas"]["CatalystTeamRole"][];
+            styles: components["schemas"]["TeamStyle"][];
+            style: string;
+            /** @enum {string} */
+            language: "system" | "en" | "ru";
+            choices: components["schemas"]["CatalystConnection"][];
+            history: {
+                commit: string;
+                summary: string;
+            }[];
+        };
+        TeamLocalChange: {
+            alias?: string | null;
+            pinned?: boolean;
+            archived?: boolean;
+            read_selected?: boolean;
+            connection_id?: string | null;
+        };
+        TeamChange: {
+            /** @enum {string} */
+            action: "role" | "temporary";
+            generation: number;
+            data: {
+                role: components["schemas"]["TeamDefinition"];
+                edit?: boolean;
+                local?: components["schemas"]["TeamLocalChange"];
+            };
+        } | {
+            /** @enum {string} */
+            action: "local";
+            generation: number;
+            data: {
+                id: string;
+                patch: components["schemas"]["TeamLocalChange"];
+            };
+        } | {
+            /** @enum {string} */
+            action: "style";
+            generation: number;
+            data: {
+                base: string;
+                id?: string;
+                copy?: boolean;
+                patch: {
+                    initiative?: string;
+                    tone?: string;
+                    focus?: string;
+                    detail?: string;
+                };
+            };
+        } | {
+            /** @enum {string} */
+            action: "select";
+            generation: number;
+            data: {
+                style: string;
+                /** @enum {string} */
+                language: "system" | "en" | "ru";
+            };
+        } | {
+            /** @enum {string} */
+            action: "restore";
+            generation: number;
+            data: {
+                commit: string;
+            };
+        } | {
+            /** @enum {string} */
+            action: "reset";
+            generation: number;
+            data: Record<string, never>;
+        } | {
+            /** @enum {string} */
+            action: "import";
+            generation: number;
+            data: {
+                url: string;
+            };
+        } | {
+            /** @enum {string} */
+            action: "publish";
+            generation: number;
+            data: {
+                url: string;
+                /** @enum {string} */
+                visibility: "private" | "public";
+            };
+        } | {
+            /** @enum {string} */
+            action: "package";
+            generation: number;
+            data: {
+                pin: {
+                    url: string;
+                    commit: string;
+                    path: string;
+                    sha256: string;
+                };
+            };
+        };
+        TeamPreview: {
+            id: string;
+            fingerprint: string;
+            generation: number;
+            summary: string;
+            before: {
+                [key: string]: string;
+            };
+            files: {
+                [key: string]: string;
+            };
+            matches: string[];
+            local: {
+                [key: string]: {
+                    alias?: string | null;
+                    pinned?: boolean;
+                    read_selected?: boolean;
+                    archived?: boolean;
+                    connection_id?: string | null;
+                };
+            };
+            control: {
+                [key: string]: unknown;
+            } | null;
+            remote: {
+                [key: string]: unknown;
+            } | null;
+            temporary: components["schemas"]["TeamDefinition"] | null;
+        };
+        TeamConfirmation: {
+            id: string;
+            fingerprint: string;
+            /** @constant */
+            confirm: true;
+        };
         DialogueSource: {
             /** Format: uuid */
             atom: string;
@@ -3394,6 +3629,8 @@ export interface components {
             quote: string;
         };
         DialogueContext: {
+            /** @enum {string} */
+            ui_language?: "en" | "ru";
             edges?: {
                 src: string;
                 dst: string;
@@ -3502,6 +3739,8 @@ export interface components {
                 state: "running" | "completed" | "interrupted" | "failed";
                 reason: string | null;
                 connection: components["schemas"]["CatalystConnection"];
+                /** @description Specialist label at admission */
+                label?: string;
                 observed_model: string | null;
                 usage: {
                     cost: number | null;
@@ -6719,6 +6958,77 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CatalystReceipt"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getCatalystTeam: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamState"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    previewCatalystTeam: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamChange"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamPreview"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    applyCatalystTeam: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamConfirmation"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamState"];
                 };
             };
             default: components["responses"]["Problem"];
