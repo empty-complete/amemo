@@ -419,6 +419,19 @@ def test_a_launchd_agent_and_an_enabled_systemd_unit_count_as_autostart(monkeypa
     assert connections._starts_amemo(wants / "amemo.service")
 
 
+def test_a_broken_plist_is_not_autostart_and_does_not_break_the_answer(env, monkeypatch, tmp_path):
+    monkeypatch.setattr(connections.os, "name", "posix")
+    monkeypatch.setattr(connections, "_in_container", lambda: False)
+    agents = tmp_path / "Library" / "LaunchAgents"
+    agents.mkdir(parents=True)
+    (agents / "half.plist").write_text('<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict>'
+                                       "<key>RunAtLoad</key><true/>")                 # truncated while written
+    (agents / "date.plist").write_text("<plist><dict><key>at</key><date>garbage</date></dict></plist>")
+    monkeypatch.setattr(connections, "_autostart_files", lambda home, config: sorted(agents.glob("*.plist")))
+    assert connections.autostart(tmp_path, {}) is False
+    assert connections.summary(env)["autostart"] is False
+
+
 def test_a_disabled_desktop_entry_is_not_autostart_and_xdg_config_home_is_read(monkeypatch, tmp_path):
     monkeypatch.setattr(connections.os, "name", "posix")
     monkeypatch.setattr(connections, "_in_container", lambda: False)

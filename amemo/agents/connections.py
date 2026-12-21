@@ -931,7 +931,7 @@ def _launchd_job(path: Path) -> str | None:
     try:
         with path.open("rb") as f:
             job = plistlib.load(f)
-    except (OSError, ValueError, plistlib.InvalidFileException):
+    except Exception:                          # a half-written or broken plist (ExpatError, AttributeError…)
         return None
     if not isinstance(job, dict) or not (job.get("RunAtLoad") is True or job.get("KeepAlive") not in (None, False, {})):
         return None
@@ -950,6 +950,14 @@ def _starts_amemo(path: Path) -> bool:
             return False
         command = _desktop_entry(text) if path.suffix == ".desktop" else text
     return bool(command and _STARTS_AMEMO.search(command))
+
+
+def _safe_starts(path: Path) -> bool:
+    """_starts_amemo for one file; any error reading it means that file does not start amemo."""
+    try:
+        return _starts_amemo(path)
+    except Exception:
+        return False
 
 
 def _config_home(home: Path, env: Mapping[str, str]) -> Path:
@@ -990,7 +998,7 @@ def autostart(home: Path | None = None, env: Mapping[str, str] | None = None) ->
             return None
         home = home or Path.home()
         config = _config_home(home, os.environ if env is None else env)
-        return any(_starts_amemo(p) for p in _autostart_files(home, config))
+        return any(_safe_starts(p) for p in _autostart_files(home, config))
     import winreg
 
     try:
