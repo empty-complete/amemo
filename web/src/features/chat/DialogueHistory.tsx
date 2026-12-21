@@ -188,7 +188,9 @@ function Result({ job, thread, refresh }: { job: DialogueJob; thread: string; re
         .map((s) => (
           <p key={s.attempt_id}>
             {s.label || s.role} ·{" "}
-            {s.reason === "browser_isolation_unavailable" ? t("research.isolation") : s.reason}
+            {s.reason === "browser_isolation_unavailable"
+              ? t("research.isolation")
+              : t(`error.code.${s.reason}`, { defaultValue: s.reason })}
           </p>
         ))}
       {job.steps

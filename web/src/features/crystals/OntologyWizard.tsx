@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { ontology, type Preview, type Proposal } from "../../api/queries/ontology";
 import { OntologyImpact } from "./OntologyImpact";
+import "../chat/dialogue-i18n/CatalystTexts";
 
 type Choice = "core" | "research" | "project" | "library" | "import" | "rollback";
 

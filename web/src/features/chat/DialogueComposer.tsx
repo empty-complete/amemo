@@ -1,4 +1,4 @@
-import "./dialogue-i18n/load";
+import "./dialogue-i18n/CatalystTexts";
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { type Ref, Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";

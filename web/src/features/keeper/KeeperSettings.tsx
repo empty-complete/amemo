@@ -8,6 +8,7 @@ import { ConnectionRows } from "./ConnectionRows";
 import { CrystalPolicy } from "./CrystalPolicy";
 import { ResourceSettings } from "./ResourceSettings";
 import { TeamEntry } from "./TeamEntry";
+import "../chat/dialogue-i18n/CatalystTexts";
 import "./i18n/load";
 import "./keeper.css";
 
