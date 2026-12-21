@@ -179,3 +179,10 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+/* мастер, адрес готов и окно «Подключить чат» открыто: куда придёт вход чата */
+.connwiz__allow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-xs);
+}

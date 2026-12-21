@@ -14,6 +14,7 @@ import { detailKey } from "../cloud/api";
 import { LinkFallback, useOpenLink } from "../cloud/OpenLink";
 import { ProfileConsent } from "../keeper/ProfileConsent";
 import { TeamEntry } from "../keeper/TeamEntry";
+import { CLOUD_CHATS, settingsWindow } from "../settings/store";
 import {
   type ConnectionResult,
   cloudStep,
@@ -35,7 +36,7 @@ type Step = "connect" | "cloud" | "done";
 type Answer = "accepted" | "skipped";
 
 export function ConnectionWizard({ onClose }: { onClose: () => void }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const list = useConnections();
   const act = useConnectionActions();
   const cloud = useCloudAccess(true);
@@ -78,6 +79,12 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
   const finish = () => {
     act.finishWizard.mutate(answers);
     onClose();
+  };
+  // the chat's sign-in request waits in «Облачные чаты»: close the wizard (access stays open) and go there
+  const toSignIns = () => {
+    act.finishWizard.mutate({ ...answers, cloud: "accepted" });
+    onClose();
+    settingsWindow.open(CLOUD_CHATS);
   };
   const s = cloud.data;
   const left = results.filter((r) => r.ok && r.left);
@@ -181,7 +188,28 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
                   </span>
                 </p>
               )}
-              {s.state === "on" && s.window_until && <p className="muted">{t("cloud.window_hint")}</p>}
+              {/* «Подключить чат»: what it does before the press; after it — until when, and where the chat's
+                  sign-in waits for the person (the list lives in «Облачные чаты», not in this dialog) */}
+              {s.state === "on" && (
+                <p className="muted">
+                  {s.window_until
+                    ? t("cloud.window_open", {
+                        time: new Date(s.window_until).toLocaleTimeString(i18n.language, {
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        }),
+                      })
+                    : t("cloud.window_hint")}
+                </p>
+              )}
+              {s.state === "on" && s.window_until && (
+                <p className="connwiz__allow">
+                  <span>{t("connections.wizard.chat_allow")}</span>
+                  <Button size="sm" variant="outline" onPress={toSignIns}>
+                    {t("connections.wizard.to_sign_ins")}
+                  </Button>
+                </p>
+              )}
               {s.enabled && (s.state === "needs_sign_in" || s.state === "needs_approval") && (
                 <LinkFallback url={link.opened === s.action_url ? s.action_url : null} />
               )}

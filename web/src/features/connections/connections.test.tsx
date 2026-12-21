@@ -7,12 +7,18 @@ import { resetConnections } from "../../mocks/connections";
 import session from "../../mocks/fixtures/session.json";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
+import { settingsWindow, useSettingsWindow } from "../settings/store";
 import { ConnectionsSection } from "./ConnectionsSection";
 import { ConnectionWizard } from "./ConnectionWizard";
 import { type ConnectionRow, mainAction, markOf, toConnect } from "./connections";
 import { ConnectionWizardGate } from "./WizardGate";
 
 afterEach(() => resetConnections());
+
+/** Which settings section is asked to open. */
+function SettingsTarget() {
+  return <output data-testid="settings">{useSettingsWindow() ?? ""}</output>;
+}
 
 /** The shell loads the session elsewhere; the gate only reads it. */
 function WithSession() {
@@ -409,4 +415,39 @@ test("строки облачных чатов следуют за доступ�
   } finally {
     server.events.removeListener("request:start", count);
   }
+});
+
+test("мастер, адрес готов: «Подключить чат» объяснён до нажатия, после — до какого времени и куда придёт вход", async () => {
+  let state: Record<string, unknown> = {
+    ...cloudOff,
+    enabled: true,
+    state: "on",
+    address: "https://amemo.tail0.ts.net",
+    connector_url: "https://amemo.tail0.ts.net/mcp",
+  };
+  server.use(
+    http.get("/api/v1/cloud-access", () => HttpResponse.json(state)),
+    http.post("/api/v1/cloud-access/window", () => {
+      state = { ...state, window_until: new Date(Date.now() + 600_000).toISOString() };
+      return HttpResponse.json(state);
+    }),
+  );
+  let closed = false;
+  const user = userEvent.setup();
+  await renderWithApp(
+    <>
+      <ConnectionWizard onClose={() => (closed = true)} />
+      <SettingsTarget />
+    </>,
+  );
+  await user.click(await screen.findByRole("button", { name: "Пропустить" }));
+  expect(
+    await screen.findByText("Нажмите, затем начните вход в чате. Без этого чат не подключится."),
+  ).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: /Подключить чат/ }));
+  expect(await screen.findByText(/Окно открыто до/)).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Открыть «Облачные чаты»" }));
+  expect(closed).toBe(true);
+  expect(screen.getByTestId("settings")).toHaveTextContent("connections/cloud");
+  settingsWindow.close();
 });

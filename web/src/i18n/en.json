@@ -2310,6 +2310,8 @@
       "close": "Close",
       "done": "Done. These programs use amemo now.",
       "done_none": "Nothing was changed. You can connect programs later in Settings → Connections.",
+      "chat_allow": "When the chat asks to sign in, let it in under «Cloud chats».",
+      "to_sign_ins": "Open «Cloud chats»",
       "done_cloud": "Cloud chats can reach amemo now. You can close this in Settings → Connections.",
       "already": "already connected",
       "will_fix": "settings will be fixed",
