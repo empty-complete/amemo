@@ -90,7 +90,8 @@
     grid-template-columns: minmax(0, 1fr);
     justify-items: end;
   }
-  .settings__row > .settings__ctl:has(input.fld) {
+  .settings__row > .settings__ctl:has(input.fld),
+  .settings__row > .settings__id {
     flex-basis: 100%;
   }
 }
