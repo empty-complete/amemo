@@ -352,6 +352,15 @@ test("строка Claude говорит, что ключ из настроек 
   ).toBeInTheDocument();
 });
 
+test("без поля catalyst_verifies (служба старее) переключатель проверки выключен, как в спецификации", async () => {
+  serve();
+  const older = structuredClone(synthetic.off) as Record<string, unknown>;
+  delete older.catalyst_verifies;
+  server.use(http.get("/api/v1/maintenance", () => HttpResponse.json(older)));
+  await renderWithApp(<KeeperSettings />);
+  expect(await screen.findByRole("switch", { name: "Каталист проверяет записи" })).not.toBeChecked();
+});
+
 test("«Каталист проверяет записи» выключено, пока его не включат; служебная память и заметки не по правилам — владельцу", async () => {
   const user = userEvent.setup();
   const { calls } = serve();

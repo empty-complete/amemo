@@ -2726,7 +2726,7 @@ paths:
                 allow_clarity: { type: boolean, description: "Owner permission for independently reviewed wording edits. Off initially." }
                 independent_review: { type: boolean, description: "«Проверять другой моделью». Off: the keeper reviews its own proposals in a separate run. On: publication needs two different observed models. Owner only." }
                 keeper_writes: { type: boolean, description: "«Каталист может записывать своё»: the keeper saves short notes of its own (conclusions, agreements, observations) as atoms authored by the keeper. On initially. Owner only." }
-                catalyst_verifies: { type: boolean, description: "«Каталист проверяет записи». On initially. Owner only." }
+                catalyst_verifies: { type: boolean, description: "«Каталист проверяет записи». Off initially: the owner turns it on. Owner only." }
                 verify_budget: { type: integer, minimum: 1, maximum: 500, description: "Review items per pass. Owner only." }
                 auto_merge: { type: boolean, description: "«Каталист объединяет явные дубликаты»: two records of one kind with one name, written by models and untouched by a person, are merged by the maintenance pass when the pair is clear (undo on the record page). Off initially: the pass only proposes. Owner only; never on a team server." }
             example: { paused: true }
@@ -7228,7 +7228,7 @@ components:
             platform: { type: [string, "null"], enum: [systemd, windows, null] }
             error: { type: [string, "null"], description: "Why the last registration failed; enabling again retries" }
         runs: { type: array, items: { $ref: "#/components/schemas/MaintenanceRun" } }
-        catalyst_verifies: { type: boolean, default: true, description: "«Каталист проверяет записи»: the pass checks semantic review items against their sources and recommends on the rest; on by default" }
+        catalyst_verifies: { type: boolean, default: false, description: "«Каталист проверяет записи»: the pass checks semantic review items against their sources and recommends on the rest; off by default until the owner turns it on" }
         verification:
           type: object
           description: "The review stage of the pass: open work and how many items the last pass answered"
