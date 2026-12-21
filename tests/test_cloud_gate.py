@@ -452,6 +452,31 @@ def test_the_helper_lock_never_holds_up_the_service(svc, tmp_path):
     assert svc.portal.call(probe) < 0.5
 
 
+def test_a_stop_during_a_slow_start_never_leaves_a_helper_running_with_access_off(svc, tmp_path, monkeypatch):
+    # recheck F2: Escape while «Принять» is pending sends /stop while /start still launches the helper
+    import threading
+    _helper(svc, tmp_path, [{"state": "starting"}])
+    launch = Gate.start
+
+    def slow(self, *a, **kw):                   # on Windows hashing and copying the helper takes seconds
+        time.sleep(0.8)
+        return launch(self, *a, **kw)
+
+    monkeypatch.setattr(Gate, "start", slow)
+    svc.human()
+    click = threading.Thread(target=lambda: svc.post(f"{API}/start"))
+    click.start()
+    time.sleep(0.2)
+    svc.post(f"{API}/stop")
+    click.join()
+    time.sleep(0.3)
+    body = svc.get(API).json()
+    assert body["enabled"] is False, body
+    assert not svc.app.state.gate.running
+    with svc.app.state.pool.connection() as conn:
+        assert oauth.state(conn).enabled is False
+
+
 def test_an_unfinished_sign_in_ends_after_a_time_limit(svc, tmp_path, monkeypatch):
     monkeypatch.setattr(http_cloud, "PENDING_LIMIT", 0.5)
     fake = _helper(svc, tmp_path, [{"state": "starting"}, {"state": "needs_sign_in", "url": SIGN_IN}])

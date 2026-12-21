@@ -426,6 +426,21 @@ async def get_status(request: Request) -> JSONResponse:
     return await _status(request)
 
 
+def _serialised(handler):
+    """Открыть, закрыть и «Свой адрес» — по одному: Escape во время «Принять» шлёт /stop, пока /start ещё
+    запускает помощник; без общего замка служба могла остаться с работающим помощником при выключенном доступе
+    (recheck F2)."""
+    async def run(request: Request) -> JSONResponse:
+        lock = getattr(request.app.state, "access_lock", None)
+        if lock is None:                             # на цикле событий: между проверкой и записью ожидания нет
+            lock = request.app.state.access_lock = anyio.Lock()
+        async with lock:
+            return await handler(request)
+    run.__name__, run.__doc__ = handler.__name__, handler.__doc__
+    return run
+
+
+@_serialised
 async def start(request: Request) -> JSONResponse:
     """«Открыть доступ облачным чатам». Свой адрес человека — включить и проверить его. Иначе — запустить помощник
     публичного адреса; не вышло — доступ остаётся выключенным, причина в detail (не включено без адреса, G4)."""
@@ -476,6 +491,7 @@ async def _refuse(request: Request, reason: str) -> JSONResponse:
     return await _status(request, lambda conn: oauth.configure(conn, enabled=False))
 
 
+@_serialised
 async def stop(request: Request) -> JSONResponse:
     available(request)
     session.person_only(request, "closing amemo to cloud chats")
@@ -490,6 +506,7 @@ async def stop(request: Request) -> JSONResponse:
     return await _status(request, lambda conn: oauth.configure(conn, enabled=False))
 
 
+@_serialised
 async def set_address(request: Request) -> JSONResponse:
     """«Свой адрес»: адрес человека заменяет помощник (тот останавливается). Стёрт при включённом доступе —
     доступ выключается: без адреса включённым он не остаётся (G4)."""
