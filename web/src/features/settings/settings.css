@@ -23,6 +23,10 @@
 .settings__row .fld {
   width: 100%;
 }
+/* длинное значение (путь к папке): поле — бо́льшая часть строки, путь виден целиком (M14) */
+.settings__row--wide {
+  grid-template-columns: minmax(10rem, 1fr) minmax(12rem, 2fr);
+}
 .settings__about {
   display: grid;
   grid-template-columns: max-content 1fr;

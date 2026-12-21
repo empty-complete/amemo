@@ -114,6 +114,7 @@ export function DocumentSettings() {
   return (
     <>
       <Row
+        wide
         label={t("docset.docs")}
         info={t("docset.docs_info")}
         hint={v.docs.locked ? env : v.docs.path && !v.docs.exists ? t("docset.docs_missing") : undefined}
@@ -123,6 +124,7 @@ export function DocumentSettings() {
           aria-label={t("docset.docs")}
           value={path}
           placeholder={t("docset.docs_none")}
+          title={path || undefined}
           spellCheck={false}
           disabled={v.docs.locked || save.isPending}
           onChange={(e) => setPath(e.target.value)}
