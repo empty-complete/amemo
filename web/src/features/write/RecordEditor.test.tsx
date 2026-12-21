@@ -116,7 +116,7 @@ test("a #tag written in the body joins the tags in the pool's spelling; # comple
   const sent: { proposals: { payload: { tags?: string[] } }[] }[] = [];
   server.use(
     http.post("/api/v1/submit", async ({ request }) => {
-      sent.push(await request.clone().json());
+      sent.push((await request.clone().json()) as (typeof sent)[number]);
     }),
   );
   await renderWithApp(<RecordPage recordRef={N1} view="human" />, `/atom/${N1}`);
