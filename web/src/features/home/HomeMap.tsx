@@ -208,7 +208,6 @@ export function HomeMap({
                 : t("map.name")
             : `${t("map.name")} · ${t("crystals.count", { count: crystals.length })}`,
         atoms: t("home.atoms", { count: summary.atoms }),
-        objects: t("home.objects", { count: summary.objects }),
         links: t("map.links", { count: summary.links }),
       })
     : "";

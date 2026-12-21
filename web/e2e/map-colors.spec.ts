@@ -121,7 +121,7 @@ test("3D links and nodes follow the live theme", async ({ page, isMobile }) => {
 test("3D selection highlights incident links and family filters dim nodes", async ({ page }) => {
   await openMap(page);
   await page.getByRole("application").press("ArrowRight");
-  await expect(page.getByRole("region", { name: "Selected atom" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Selected record" })).toBeVisible();
   await expect
     .poll(async () => {
       const { links, ink, muted } = await materials(page);

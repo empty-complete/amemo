@@ -56,7 +56,7 @@ test("выбор атома показывает панель; «Открыть�
   const user = userEvent.setup();
   const { router } = await renderWithApp(<MemoryMap centerRef={E3} height={440} />, `/atom/${E3}`);
   await user.click(await screen.findByRole("button", { name: "Погрешность влажности В-2: ±2 %" }));
-  const card = screen.getByRole("region", { name: "Выбранный атом" });
+  const card = screen.getByRole("region", { name: "Выбранная запись" });
   const writeAction = within(card).getByRole<HTMLAnchorElement>("link", { name: /заметк/i });
   const writeUrl = new URL(writeAction.href);
   expect(writeUrl.searchParams.get("related")).toBe(A3);
@@ -134,7 +134,7 @@ test("клавиши: стрелка выбирает, Enter открывает,
     ).toBeInTheDocument(),
   );
   await user.keyboard("{Escape}");
-  expect(screen.queryByRole("region", { name: "Выбранный атом" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "Выбранная запись" })).not.toBeInTheDocument();
   await user.keyboard("{ArrowRight}{Enter}");
   expect(decodeURIComponent(router.state.location.pathname)).toBe(`/atom/${A3}`);
 });
