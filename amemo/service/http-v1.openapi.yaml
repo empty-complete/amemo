@@ -2122,6 +2122,47 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
+  /duplicates/scan:
+    post:
+      tags: [write]
+      operationId: scanDuplicates
+      summary: "Find duplicates now: the same scan as `amemo duplicates scan` and the Catalyst round. Pairs go to the review queue (clear pairs into the clear group); the Catalyst merges clear pairs itself only when that setting is on, never on a team server. Person only"
+      responses:
+        "200":
+          description: Scanned
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [pairs, merged, queued, clear, skipped, stopped]
+                properties:
+                  pairs: { type: integer, description: "Pairs found by signs 1-3, not yet proposed" }
+                  merged:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, survivor, retired]
+                      properties:
+                        id: { type: string }
+                        survivor: { type: string }
+                        retired: { type: string }
+                  queued:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, record, pair, rule, clear]
+                      properties:
+                        id: { type: string }
+                        record: { type: string }
+                        pair: { type: string }
+                        rule: { type: string }
+                        clear: { type: boolean }
+                  clear: { type: integer, description: "Queued pairs that are clear" }
+                  skipped: { type: integer }
+                  stopped: { type: boolean, description: "The scan stopped at its pair limit; run it again for the rest" }
+        "403": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
   /records/{ref}/merge/undo:
     post:
       tags: [write]

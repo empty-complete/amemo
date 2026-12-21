@@ -1783,6 +1783,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/duplicates/scan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Find duplicates now: the same scan as `amemo duplicates scan` and the Catalyst round. Pairs go to the review queue (clear pairs into the clear group); the Catalyst merges clear pairs itself only when that setting is on, never on a team server. Person only */
+        post: operations["scanDuplicates"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/records/{ref}/merge/undo": {
         parameters: {
             query?: never;
@@ -10581,6 +10598,48 @@ export interface operations {
                             item: string;
                             why: string;
                         }[];
+                    };
+                };
+            };
+            403: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    scanDuplicates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Scanned */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Pairs found by signs 1-3, not yet proposed */
+                        pairs: number;
+                        merged: {
+                            id: string;
+                            survivor: string;
+                            retired: string;
+                        }[];
+                        queued: {
+                            id: string;
+                            record: string;
+                            pair: string;
+                            rule: string;
+                            clear: boolean;
+                        }[];
+                        /** @description Queued pairs that are clear */
+                        clear: number;
+                        skipped: number;
+                        /** @description The scan stopped at its pair limit; run it again for the rest */
+                        stopped: boolean;
                     };
                 };
             };

@@ -515,3 +515,14 @@
 .verifyoffer--chat {
   margin: var(--s-xs) 0 0;
 }
+/* «Найти дубликаты» в строке фильтров очереди: значок и итог одной строкой */
+.dupscan {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-xs);
+  min-width: 0;
+  font-size: var(--t-label);
+}
+.dupscan__text {
+  overflow-wrap: anywhere;
+}

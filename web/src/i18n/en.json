@@ -2132,7 +2132,16 @@
     "clear_sources_one": "{{count}} source",
     "clear_sources_few": "{{count}} sources",
     "clear_sources_many": "{{count}} sources",
-    "clear_sources_other": "{{count}} sources"
+    "clear_sources_other": "{{count}} sources",
+    "scan": "Find duplicates",
+    "scan_busy": "Looking for duplicates…",
+    "scan_none": "No new duplicates",
+    "scan_found_one": "New pair: {{count}}",
+    "scan_found_few": "New pairs: {{count}}",
+    "scan_found_many": "New pairs: {{count}}",
+    "scan_found_other": "New pairs: {{count}}",
+    "scan_merged": "merged: {{count}}",
+    "scan_more": "more left — search again"
   },
   "team": {
     "connect": "Connect a crystal",

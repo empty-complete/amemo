@@ -3088,6 +3088,22 @@ const scenes = {
     await page.locator(".samename").waitFor();
     await shot(page, "48-capture-same-name", { hint: await box(page.locator(".samename")) });
   },
+  // 50. «Найти дубликаты» в строке фильтров очереди: значок, затем итог обхода (пара Лебедева из образца)
+  async "50-duplicate-scan"(page) {
+    await open(page, "/ui/review");
+    const button = page.getByRole("button", { name: t("dup.scan") });
+    await button.waitFor();
+    await button.hover();
+    await page.waitForTimeout(300);
+    await shot(page, "50-duplicate-scan-button", { row: await box(page.locator(".rfilters")) });
+    await button.click();
+    const status = page.locator(".dupscan__text");
+    await status.waitFor();
+    await page.waitForFunction(() => !document.querySelector(".dupscan button[disabled]"));
+    await page.waitForLoadState("networkidle").catch(() => {});
+    await page.waitForTimeout(400);
+    await shot(page, "50-duplicate-scan-result", { text: await status.textContent() });
+  },
 
   // 41–43. эффекты: сцена диктовки, волна сохранения, Каталист думает — при «Эффекты: все» и «выключены»
   // (диктовка — ещё и при «спокойных»).

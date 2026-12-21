@@ -209,6 +209,9 @@ export const handlersE = [
   }),
   // явные пары дубликатов (спецификация дубликатов): в образце очереди их нет
   http.get("/api/v1/duplicates/clear", () => HttpResponse.json({ items: [] })),
+  http.post("/api/v1/duplicates/scan", () =>
+    HttpResponse.json({ pairs: 0, merged: [], queued: [], clear: 0, skipped: 0, stopped: false }),
+  ),
   http.get("/api/v1/review/stats", ({ request }) => {
     const days = Number(new URL(request.url).searchParams.get("days") ?? 7);
     const byReason: Record<string, { queued: number; claimed: number }> = {};

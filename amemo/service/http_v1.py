@@ -647,6 +647,12 @@ async def merge_clear_duplicates(request: Request) -> JSONResponse:
         conn, agent=request.state.agent, items=body.get("items"))))
 
 
+async def scan_duplicates(request: Request) -> JSONResponse:
+    """Найти дубликаты по кнопке в очереди проверки: тот же обход, что `amemo duplicates scan` и Каталист."""
+    _person_of_the_app(request, "starting the duplicate scan")
+    return JSONResponse(await _call(request, lambda conn: api.duplicates_scan(conn, agent=request.state.agent)))
+
+
 def merge_preview(request: Request) -> JSONResponse:
     with connection(request) as conn:
         return JSONResponse(api.merge_preview(conn, _q(request, "survivor"), _q(request, "retired")))
@@ -1354,6 +1360,7 @@ ROUTES = [
     Route(f"{API}/duplicates/distinct/{{id}}/withdraw", withdraw_distinct, methods=["POST"]),
     Route(f"{API}/duplicates/clear", clear_duplicates, methods=["GET"]),
     Route(f"{API}/duplicates/clear/merge", merge_clear_duplicates, methods=["POST"]),
+    Route(f"{API}/duplicates/scan", scan_duplicates, methods=["POST"]),
     Route(f"{API}/merges/preview", merge_preview, methods=["GET"]),
     Route(f"{API}/merges", merge_records, methods=["POST"]),
     Route(f"{API}/merges/{{id}}/undo", undo_merge, methods=["POST"]),

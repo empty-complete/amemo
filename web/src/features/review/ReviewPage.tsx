@@ -10,6 +10,7 @@ import { Icon } from "../../ui/icons";
 import { PillSelect } from "../../ui/PillSelect";
 import { RegionState } from "../../ui/RegionState";
 import { BatchAccept, type BatchDone, BatchUndo } from "./BatchAccept";
+import { DuplicateScan } from "./DuplicateScan";
 import { arrange, type Grouping, nextAfter } from "./groups";
 import { QueueList } from "./QueueList";
 import { RecPanel } from "./Recommendation";
@@ -290,6 +291,7 @@ export function ReviewPage({
         <option value="time">{t("review.by_time")}</option>
         <option value="source">{t("review.by_source")}</option>
       </PillSelect>
+      {state === "open" && who !== "model" && <DuplicateScan />}
     </div>
   );
   return (

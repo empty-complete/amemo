@@ -118,6 +118,7 @@ HTTP: dict[tuple[str, str], Rule] = {
     # как отменить пакет: участник — своё, администратор — любое. Каталист на сервере выключен: сам не объединяет
     ("GET", f"{V}/duplicates/candidates"): R, ("GET", f"{V}/merges/preview"): R, ("GET", f"{V}/duplicates/clear"): R,
     ("POST", f"{V}/duplicates/clear/merge"): _r(MEMBER, person=True),
+    ("POST", f"{V}/duplicates/scan"): _r(MEMBER, person=True),
     ("POST", f"{V}/duplicates/distinct/{{id}}/withdraw"): _r(MEMBER, person=True),
     ("POST", f"{V}/merges"): _r(MEMBER, person=True), ("POST", f"{V}/duplicates/distinct"): _r(MEMBER, person=True),
     ("POST", f"{V}/merges/{{id}}/undo"): _r(MEMBER, person=True, scope="own_merge"),

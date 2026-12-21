@@ -2132,7 +2132,16 @@
     "clear_sources_one": "{{count}} источник",
     "clear_sources_few": "{{count}} источника",
     "clear_sources_many": "{{count}} источников",
-    "clear_sources_other": "{{count}} источников"
+    "clear_sources_other": "{{count}} источников",
+    "scan": "Найти дубликаты",
+    "scan_busy": "Ищу дубликаты…",
+    "scan_none": "Новых дубликатов нет",
+    "scan_found_one": "Новая пара: {{count}}",
+    "scan_found_few": "Новые пары: {{count}}",
+    "scan_found_many": "Новых пар: {{count}}",
+    "scan_found_other": "Новых пар: {{count}}",
+    "scan_merged": "объединено: {{count}}",
+    "scan_more": "есть ещё — найдите снова"
   },
   "team": {
     "connect": "Подключить кристалл",
