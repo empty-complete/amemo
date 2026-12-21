@@ -219,6 +219,7 @@ def write(conn: psycopg.Connection, store, docs, source: Source, *, crystal, age
     rejected: list[dict] = []
     warnings = list(source.warnings)
     todo: list[tuple[Note, Proposal, str | None]] = []
+    spell = drafts.Speller(conn)                # одно написание тега на весь запуск: из пула, иначе первое
     for note in source.notes:
         body = payload(note, source.kind, [stored[p] for p in note.attachments if p in stored])
         found = _amemo_record(conn, note) or existing.get(note.path)
@@ -230,7 +231,7 @@ def write(conn: psycopg.Connection, store, docs, source: Source, *, crystal, age
             continue
         if body.get("tags"):
             # каждый тег — в написании, которое уже есть в пуле, как при записи из редактора
-            body["tags"] = drafts.spelling(conn, body["tags"])
+            body["tags"] = spell(body["tags"])
         folder, warning = place(note)
         if warning:
             warnings.append(warning)

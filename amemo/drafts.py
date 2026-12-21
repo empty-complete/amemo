@@ -327,6 +327,26 @@ def spelling(conn, tags: list[str]) -> list[str]:
     return out
 
 
+class Speller:
+    """One spelling per tag for a whole run (a migration, a notes upload): the notes are spelled before any is written,
+    so the pool alone would give «Работа» to one note and «работа» to the next. The first spelling of a tag in the run
+    wins: the pool's (spelling, asked once per tag), else the first note's."""
+
+    def __init__(self, conn):
+        self.conn = conn
+        self.known: dict[str, str] = {}
+
+    def __call__(self, tags: list[str]) -> list[str]:
+        out: list[str] = []
+        for tag in tags:
+            key = tag.lower()
+            if key not in self.known:
+                self.known[key] = spelling(self.conn, [tag])[0]
+            if self.known[key] not in out:
+                out.append(self.known[key])
+        return out
+
+
 def proposal(draft: dict, conn=None) -> list[dict]:
     """The same note the quick editor submits (web/src/features/write/QuickWrite.tsx): the mechanical title
     (amemo.titles, the rules of title.ts), the whole text verbatim as the body, in the slot captured with the draft,

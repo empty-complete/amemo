@@ -323,20 +323,13 @@ def summary(given: str, body: str, title: str) -> str:
     return given.strip() or first[:240] or title
 
 
-def _spelled(conn, tags: list[str]) -> list[str]:
-    """Каждый тег — в написании, которое уже есть в пуле (drafts.spelling), как при записи из редактора."""
-    from . import drafts
-
-    return drafts.spelling(conn, tags) if tags else []
-
-
 def import_(conn: psycopg.Connection, store, docs, root: Path, *, agent: str, dry_run: bool = True,
             lang: str = "ru", crystal=None) -> dict:
     """Заметки папки root (распакованная загрузка) → записи: с amemo_id существующей записи — её новая ревизия
     (если поменялись название, текст или теги), иначе — новая заметка (вид из шапки kind, иначе note) в папке по
     пути файла. Объекты выгрузок до 0.1.0a14 (шапка class) не трогаются; объект с шапкой kind — обычная запись. dry_run — только план. Ответ — как у bundle.import_:
     counts (new, changed, same, skipped — ключи как у подборки), changeset_id, warnings, queued, collisions, complete."""
-    from . import check, folders
+    from . import check, drafts, folders
     from .check import Proposal
 
     root = Path(root)
@@ -344,6 +337,8 @@ def import_(conn: psycopg.Connection, store, docs, root: Path, *, agent: str, dr
     warnings: list[str] = []
     proposals: list[Proposal] = []
     places: list[str | None] = []
+    # каждый тег — в написании пула, как при записи из редактора, и одно на всю загрузку: заметки пишутся вместе
+    spell = drafts.Speller(conn)
     for f, rel in _notes(root):
         note = parse(f.read_text(encoding="utf-8", errors="replace"), f.stem)
         meta = note["meta"]
@@ -366,7 +361,7 @@ def import_(conn: psycopg.Connection, store, docs, root: Path, *, agent: str, dr
             shown = _text(p.get("body"), lang) or _text(p.get("description"), lang)
             # #теги текста — только те, которых в тексте записи не было: выгрузка обратно без правок — не правка
             had = {t.lower() for t in body_tags(shown or "")}
-            note["tags"] = _spelled(conn, merge(note["tags"], [t for t in body_tags(note["body"])
+            note["tags"] = spell(merge(note["tags"], [t for t in body_tags(note["body"])
                                                                if t.lower() not in had]))
             before = (_text(p.get("label"), lang), shown, p.get("tags") or [])
             if before == (note["title"], note["body"], note["tags"]):
@@ -379,7 +374,7 @@ def import_(conn: psycopg.Connection, store, docs, root: Path, *, agent: str, dr
             proposals.append(Proposal("atom", {k: v for k, v in p.items() if v is not None}, current["record_id"]))
             counts["changed"] += 1
         else:
-            note["tags"] = _spelled(conn, merge(note["tags"], body_tags(note["body"])))
+            note["tags"] = spell(merge(note["tags"], body_tags(note["body"])))
             plain = summary(str(meta.get("summary") or meta.get("description") or ""), note["body"], note["title"])
             payload = {"ref": f"@n{len(proposals)}", "kind": str(meta.get("kind") or "note"),
                        "label": {lang: note["title"]}, "summary_plain": {lang: plain}, "basis": "author"}

@@ -188,3 +188,12 @@ def test_the_writer_takes_the_spelling_the_pool_has(kb, store, docs, tmp_path):
     done = migrate(kb, store, docs, vault, name="Пул")
     assert _tags_by_path(kb, done["crystal"]["id"]) == {"1.md": ["Работа"]}
 
+
+def test_one_run_gives_one_spelling_per_tag(kb, store, docs, tmp_path):
+    """Пул пуст: две заметки одного запуска с «Работа» и «работа» получают одно написание — первое в запуске."""
+    vault = tmp_path / "Случай"
+    vault.mkdir()
+    (vault / "1.md").write_text("---\ntags: [Работа]\n---\nПервая", encoding="utf-8")
+    (vault / "2.md").write_text("Вторая #работа", encoding="utf-8")
+    done = migrate(kb, store, docs, vault, name="Случай")
+    assert _tags_by_path(kb, done["crystal"]["id"]) == {"1.md": ["Работа"], "2.md": ["Работа"]}

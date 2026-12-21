@@ -152,6 +152,20 @@ def test_upload_keeps_tag_spelling_and_reads_new_body_tags(pg, monkeypatch, stor
     assert tags == ["Работа", "Наука"]
 
 
+def test_one_upload_gives_one_spelling_per_tag(pg, monkeypatch, store, docs, tmp_path):
+    """Пул пуст: две новые заметки одной загрузки с «Работа» и «работа» получают одно написание — первое в загрузке."""
+    monkeypatch.setenv("AMEMO_PACKS", os.pathsep.join([str(PACKS / "quantities"), str(PACKS / "ontology")]))
+    db.prepare(pg)
+    root = tmp_path / "up"
+    root.mkdir()
+    (root / "1.md").write_text("---\ntags: [Работа]\n---\nПервая", encoding="utf-8")
+    (root / "2.md").write_text("Вторая #работа", encoding="utf-8")
+    done = notes_md.import_(pg, store, docs, root, agent=PERSON, dry_run=False)
+    assert done["counts"]["new"] == 2
+    tags = pg.execute("SELECT r.payload->'label'->>'ru', r.payload->'tags' FROM atom_current r ORDER BY 1").fetchall()
+    assert tags == [("1", ["Работа"]), ("2", ["Работа"])]
+
+
 def test_object_is_an_ordinary_note_in_its_folder(pg, store, tmp_path):
     db.prepare(pg)
     made = records.commit(pg, [Item("atom", {"kind": "project", "label": {"ru": "Альфа"}})], agent=PERSON)
