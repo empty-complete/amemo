@@ -28,14 +28,16 @@ export async function activateSampleLibrary(page: Page) {
  * captured notes in an inbox can be more recent than every sample record. */
 export async function openSampleCrystal(page: Page) {
   const { main, multiple } = await sample(page);
-  if (multiple) {
-    const row = page.locator("#sidebar .crystal-branch > .folder-row").filter({
-      has: page.locator(`a[href*="${main.id}"]`),
-    });
-    const toggle = row.getByRole("button");
-    await expect(toggle).toBeVisible();
-    if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
-    await expect(toggle).toHaveAttribute("aria-expanded", "true");
-  }
+  if (multiple) await openCrystalBranch(page, main.id);
   return main.id;
+}
+
+export async function openCrystalBranch(page: Page, id: string) {
+  const row = page.locator("#sidebar .crystal-branch > .folder-row").filter({
+    has: page.locator(`a[href*="${id}"]`),
+  });
+  const toggle = row.getByRole("button");
+  await expect(toggle).toBeVisible();
+  if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
 }
