@@ -6,6 +6,7 @@ from amemo import documents, objects, records
 from amemo.catalyst.dispatch import Refused
 
 BASE = "/api/v1/documents"
+BINARY = {"Content-Type": "application/octet-stream"}
 
 
 def test_duplicate_is_a_noop_but_lost_update_is_a_conflict():
@@ -58,8 +59,44 @@ def test_hidden_dependencies_count_and_graph(document, pg):
     assert {a["id"] for a in graph["items"]} == visible and graph["edges"] == []
     assert client.get(path + "/atoms").json() == {"items": graph["items"], "next": None}
     assert str(hidden.record_id) not in str(graph)
-    assert client.post(path + "/attachments", content=b"new bytes").status_code == 403
+    assert client.post(path + "/attachments", content=b"new bytes", headers=BINARY).status_code == 403
     assert client.post(path + "/preference", json={"action": "archive", "expected_version": 1}).status_code == 403
+
+
+def test_attachment_requires_owner_and_binary_body(document, pg):
+    client, v, src = document
+    cite(pg, src, 0)
+    path = f"{BASE}/{v.object_id}"
+    for headers in ({}, {"Content-Type": "application/json"}, {"Content-Type": "text/plain"}):
+        response = client.post(path + "/attachments", content=b'{"path":"edition.txt"}', headers=headers)
+        assert response.status_code == 415
+    assert client.post(path + "/versions", content=b"edition.txt", headers=BINARY).status_code == 415
+    assert client.post(path + "/versions", json={"expected_version": 1, "attachment": "edition.txt"}).status_code == 400
+    client.cookies.clear()
+    for headers in (BINARY, {**BINARY, "Cookie": "amemo_session=invalid"}):
+        response = client.post(path + "/attachments", content=b"new bytes", headers=headers)
+        assert response.status_code == 403 and response.json()["code"] == "person_required"
+    assert pg.execute("SELECT count(*) FROM document_attachment").fetchone() == (0,)
+
+
+def test_staged_bytes_can_only_replace_their_target_before_expiry(document, pg, store, tmp_path):
+    client, v, src = document
+    cite(pg, src, 0)
+    other_path = tmp_path / "other.txt"
+    other_path.write_bytes(b"Another document")
+    other = objects.ingest(pg, store, tmp_path, other_path.name, agent="person:ann")
+    cite(pg, {"object": other.ref, "object_version": 1, "digest": other.digest}, 1)
+    path = f"{BASE}/{v.object_id}"
+    staged = client.post(path + "/attachments", content=b"New edition", headers=BINARY)
+    staged.raise_for_status()
+    token = staged.json()["attachment"]
+    body = {"expected_version": 1, "attachment": token}
+    wrong_target = client.post(f"{BASE}/{other.object_id}/versions", json=body)
+    assert wrong_target.status_code == 404 and wrong_target.json()["code"] == "attachment_unavailable"
+    pg.execute("UPDATE document_attachment SET expires_at=now() WHERE id=%s", (token,))
+    expired = client.post(path + "/versions", json=body)
+    assert expired.status_code == 404 and expired.json()["code"] == "attachment_unavailable"
+    assert client.get(path).json()["version"] == client.get(f"{BASE}/{other.object_id}").json()["version"] == 1
 
 
 def test_two_writers_create_one_edition_and_keep_old_evidence(document, pg, store):
@@ -68,7 +105,7 @@ def test_two_writers_create_one_edition_and_keep_old_evidence(document, pg, stor
     path = BASE + "/" + str(v.object_id)
 
     def stage(raw):
-        res = client.post(path + "/attachments", content=raw)
+        res = client.post(path + "/attachments", content=raw, headers=BINARY)
         assert res.status_code == 200, res.text
         return {"expected_version": 1, "attachment": res.json()["attachment"]}
 
