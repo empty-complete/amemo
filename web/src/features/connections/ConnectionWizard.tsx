@@ -170,7 +170,9 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
                       ? t("connections.wizard.cloud_starting")
                       : !s.enabled && s.detail
                         ? t(`cloud.detail.${detailKey(s.detail)}`)
-                        : t("connections.wizard.cloud")}
+                        : s.own_address
+                          ? t("connections.wizard.cloud_own")
+                          : t("connections.wizard.cloud")}
               </p>
               {s.state === "on" && s.connector_url && (
                 <p className="connwiz__url">

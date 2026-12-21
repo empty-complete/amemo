@@ -151,6 +151,19 @@ test("мастер: без помощника и без своего адрес�
   expect(screen.queryByText(/Tailscale/)).toBeNull();
 });
 
+test("мастер со своим адресом не называет Tailscale", async () => {
+  server.use(
+    http.get("/api/v1/cloud-access", () =>
+      HttpResponse.json({ ...cloudOff, address: "https://amemo.example.org", own_address: true }),
+    ),
+  );
+  const user = userEvent.setup();
+  await renderWithApp(<ConnectionWizard onClose={() => {}} />);
+  await user.click(await screen.findByRole("button", { name: "Пропустить" }));
+  expect(await screen.findByText("Открыть доступ облачным чатам по вашему адресу?")).toBeInTheDocument();
+  expect(screen.queryByText(/Tailscale/)).toBeNull();
+});
+
 test("мастер сам открывается только человеку локального приложения и только когда служба просит", async () => {
   server.use(http.get("/api/v1/session", () => HttpResponse.json({ ...session, local: true })));
   resetConnections({ wizard_due: true });
