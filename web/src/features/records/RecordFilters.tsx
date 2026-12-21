@@ -1,12 +1,13 @@
 // Строка фильтров над списком записей: теги (все сразу), вид, статус, объект. Значения — в адресе страницы.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type KeyboardEvent, type ReactNode, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useRef, useState } from "react";
 import { ComboBox, Input, ListBox, ListBoxItem, Popover } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { q, type RecordFilter } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { Icon } from "../../ui/icons";
 import { pickText } from "../../ui/lang";
+import { useCrystal } from "../crystals/choice";
 import { useDebounced, useSuggest } from "../write/Suggest";
 import { knownSpelling, knownTag, useTagPool } from "../write/tagPool";
 import { kindChoice, kindCode } from "./kindChoice";
@@ -35,16 +36,24 @@ export function TagFilter({ value, onChange }: { value: string[]; onChange: (v: 
   const typed = text.trim().replace(/^#/, "");
   const query = useDebounced(typed);
   const pool = useTagPool(query, focused);
-  const choose = (tag: string) => {
-    if (tag && !value.includes(tag)) onChange([...value, tag]);
-    setText("");
+  const crystal = useCrystal().id ?? undefined;
+  // the tags as of the last change: a lookup that answers late adds to them, not to the value of its own render
+  const current = useRef(value);
+  current.current = value;
+  const choose = (tag: string, clear = true) => {
+    const now = current.current;
+    if (tag && !now.includes(tag)) {
+      current.current = [...now, tag];
+      onChange(current.current);
+    }
+    if (clear) setText("");
   };
   // typed text takes the pool's spelling, asked from the service if the list has not answered yet (the filter is
-  // exact: «Зима» typed fast must still find «зима»)
+  // exact: «Зима» typed fast must still find «зима»); text typed meanwhile stays in the field
   const add = async (raw: string) => {
     const tag = raw.trim().replace(/^#/, "");
     setText("");
-    if (tag) choose((await knownTag(qc, tag)) ?? tag);
+    if (tag) choose((await knownTag(qc, tag, crystal)) ?? tag, false);
   };
   const options = pool
     .filter((x) => !value.includes(x.tag))

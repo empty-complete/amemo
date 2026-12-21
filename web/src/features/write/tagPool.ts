@@ -25,12 +25,18 @@ export const knownSpelling = (pool: readonly { tag: string }[], tag: string) =>
   pool.find((x) => x.tag.toLocaleLowerCase() === tag.toLocaleLowerCase())?.tag;
 
 /** The spelling a typed tag already has in the whole pool (knownSpelling over every tag that starts with it, most
- * frequent first), asked from the service when the field's own list has not answered yet; undefined — a new tag. */
-export async function knownTag(qc: QueryClient, tag: string) {
+ * frequent first), asked from the service when the field's own list has not answered yet; undefined — a new tag.
+ * crystal — only that crystal's pool, as the map and records filters show it. */
+export async function knownTag(qc: QueryClient, tag: string, crystal?: string) {
   const pool = await qc
     .fetchQuery({
-      queryKey: ["tags", tag, "spelling"],
-      queryFn: async () => data(await api.GET("/tags", { params: { query: { q: tag, limit: 200 } } })),
+      queryKey: ["tags", tag, "spelling", crystal ?? null],
+      queryFn: async () =>
+        data(
+          await api.GET("/tags", {
+            params: { query: { q: tag, limit: 200, ...(crystal ? { crystal } : {}) } },
+          }),
+        ),
       staleTime: 30_000,
     })
     .catch(() => []);
