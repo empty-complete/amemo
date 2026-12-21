@@ -3224,6 +3224,35 @@ const scenes = {
     await field.press("Enter");
     await page.locator(".setwin .settings__about").getByText(before).waitFor();
   },
+  // 75. импорт в выбранный кристалл (POST /bundles/import с crystal): заметка Markdown, выбор кристалла, пробный
+  // импорт и итог с именем кристалла
+  async "75-bundle-import-crystal"(page) {
+    const made = await ensureCrystals(page);
+    const target = Object.keys(made)[0];
+    const note = join(mkdtempSync(join(tmpdir(), "amemo-import-")), "Обход мачты.md");
+    writeFileSync(note, "# Обход мачты\n\nРастяжки подтянуты после ветра, крепления целы.\n");
+    await open(page, "/ui/");
+    await openSettings(page);
+    await page
+      .locator(".setview__sec")
+      .filter({ hasText: t("settings.s_storage") })
+      .first()
+      .click();
+    await page.getByRole("tab", { name: t("bundles.tab_import") }).click();
+    const flow = page.locator(".bimport");
+    await flow.locator("input[type=file]").setInputFiles(note);
+    const select = flow.getByRole("combobox", { name: t("bundles.crystal") });
+    await select.waitFor();
+    await select.selectOption({ label: target });
+    await select.scrollIntoViewIfNeeded();
+    await shot(page, "75-bundle-import-crystal", { flow: await box(flow) });
+    await flow.getByRole("button", { name: t("bundles.dry") }).click();
+    await flow.getByRole("button", { name: t("bundles.import") }).click();
+    const done = flow.locator(".bdone");
+    await done.waitFor();
+    await done.scrollIntoViewIfNeeded();
+    await shot(page, "75-bundle-import-done", { done: await box(done) });
+  },
   // 74. снова в существующий кристалл (сцена 36 перенесла образец в «Хранилище»): копия хранилища с одной
   // изменённой, одной удалённой и одной новой заметкой — просмотр «Что изменится», затем итог с пропавшими
   async "74-migration-again"(page) {

@@ -8,6 +8,7 @@ import { api, langHeaders } from "../../api/client";
 import { type ApiError, problemFromResponse } from "../../api/errors";
 import type { components } from "../../api/schema";
 import { Icon } from "../../ui/icons";
+import { type Crystal, sortCrystals, useCrystal } from "../crystals/choice";
 
 type Imported = components["schemas"]["Imported"];
 type Inspect = {
@@ -25,10 +26,21 @@ type Inspect = {
   };
 };
 
-/** Импорт (разд. 5.10): файл → проверка (inspect) → пробный импорт с отчётом → «Влить в кристалл». */
+/** Crystals new records may go to: a connected team crystal is written through its server, not by a bundle. */
+const own = (c: Crystal) => !c.remote;
+
+/** Импорт (разд. 5.10): файл → проверка (inspect) → пробный импорт с отчётом → «Влить в кристалл». Новые записи
+ * ложатся в выбранный кристалл (по умолчанию — кристалл переключателя); запись, которая уже есть, остаётся в своём. */
 export function ImportFlow() {
   const { t, i18n } = useTranslation();
   const qc = useQueryClient();
+  const switcher = useCrystal();
+  const crystals = sortCrystals(switcher.crystals.filter(own), i18n.language);
+  const [picked, setPicked] = useState<string | null>(null);
+  const crystal =
+    (picked && crystals.find((c) => c.id === picked)) ||
+    (switcher.crystal && own(switcher.crystal) ? switcher.crystal : null) ||
+    switcher.main;
   const file = useRef<HTMLInputElement>(null);
   const [ins, setIns] = useState<Inspect | null>(null);
   const [trust, setTrust] = useState<"keep" | "review">("keep");
@@ -74,12 +86,21 @@ export function ImportFlow() {
     setErr(null);
     try {
       const r = await api.POST("/bundles/import", {
-        body: { upload_id: ins.upload_id, trust, dry_run: dryRun },
+        body: { upload_id: ins.upload_id, trust, dry_run: dryRun, crystal: crystal?.id ?? null },
       });
       if (dryRun) setDry(r.data ?? null);
       else {
         setDone(r.data ?? null);
-        for (const k of ["records", "folders", "review-items", "review-stats", "base", "changes", "graph"])
+        for (const k of [
+          "records",
+          "folders",
+          "review-items",
+          "review-stats",
+          "base",
+          "changes",
+          "graph",
+          "crystals",
+        ])
           qc.invalidateQueries({ queryKey: [k] });
       }
     } catch (e) {
@@ -168,6 +189,23 @@ export function ImportFlow() {
               ))}
             </fieldset>
           )}
+          {!done && crystals.length > 1 && (
+            <label className="fl">
+              {t("bundles.crystal")}
+              <select
+                className="fld"
+                value={crystal?.id ?? ""}
+                disabled={busy}
+                onChange={(e) => setPicked(e.target.value)}
+              >
+                {crystals.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           {!dry && !done && (
             <div className="editor__foot">
               <Button className="pillbtn" isDisabled={busy || !rep.ok} onPress={() => run(true)}>
@@ -223,7 +261,10 @@ export function ImportFlow() {
       {done && (
         <section className="bcard bdone" aria-label={t("bundles.step4")}>
           <h2>
-            <Icon name="check" /> {t("bundles.imported", { new: c(done).new ?? 0 })}
+            <Icon name="check" />{" "}
+            {crystal && crystals.length > 1
+              ? t("bundles.imported_into", { new: c(done).new ?? 0, crystal: crystal.name })
+              : t("bundles.imported", { new: c(done).new ?? 0 })}
           </h2>
           <p>{t("bundles.queued", { n: queuedN(done) })}</p>
           <div className="editor__foot">

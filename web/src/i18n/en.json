@@ -1272,6 +1272,8 @@
     "no_collisions": "No collisions",
     "import": "Merge into the crystal",
     "imported": "Merged. New records: {{new}}",
+    "crystal": "Into the crystal",
+    "imported_into": "Merged into “{{crystal}}”. New records: {{new}}",
     "to_review": "Open imported items in review",
     "other_file": "Another file",
     "step1": "1. File",
