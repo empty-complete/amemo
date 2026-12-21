@@ -205,6 +205,22 @@ def from_state(conn: psycopg.Connection, crystal: uuid.UUID, kinds) -> None:
                  (crystal, allowed, personal, at, version))
 
 
+def adopt_version(conn: psycopg.Connection, crystal: uuid.UUID, kinds) -> str | None:
+    """Копия без версии сервера (обновилась до 0045 и ещё не обменивалась): список kinds из GET /sync/state — в её
+    строку (from_state). Версия сервера возвращается, только если копия показывала тот же список: тогда первая
+    правка идёт с ней и не получает ложного 409 kinds_changed. Список другой — None: отказ сервера будет честным,
+    а копия уже показывает новый список."""
+    if not isinstance(kinds, dict) or not isinstance(kinds.get("changed_at"), str):
+        return None
+    allowed, personal = kinds.get("allowed"), kinds.get("personal")
+    row = conn.execute("SELECT allowed, personal FROM crystal_kinds WHERE crystal = %s", (crystal,)).fetchone()
+    same = (row is not None and isinstance(allowed, list) and isinstance(personal, list)
+            and list(row[0] or []) == allowed[:KINDS_MAX]
+            and list(row[1] or []) == list(dict.fromkeys([*DEFAULT_PERSONAL, *personal[:KINDS_MAX]])))
+    from_state(conn, crystal, kinds)
+    return kinds["changed_at"] if same else None
+
+
 def refusals(conn: psycopg.Connection, kinds: list[tuple[str, str, uuid.UUID | None]], *, crystal: uuid.UUID | None,
              agent: str) -> list[tuple[str, str, str, dict]]:
     """Замечания (код, где, текст, подробности) для записей пачки kinds = [(метка, вид, id правимой записи)]."""

@@ -1786,6 +1786,12 @@ def crystal_kinds_set(conn: psycopg.Connection, crystal_id, *, allowed, personal
     remote = sync.by_crystal(conn, crystal) if conn.execute("SELECT to_regclass('sync_known')").fetchone()[0] \
         else None
     if remote is not None:
+        if versioned and not changed_at and team_kinds.view(conn, crystal)["changed_at"] is None:
+            # копия ещё не знает версии сервера (после обновления не было обмена) или у сервера списка нет: версию —
+            # с сервера, если человек видел тот же список (ревью PR 204, P3-a)
+            state = sync.forward(conn, remote, "GET", "/api/v1/sync/state", None, agent=agent)
+            changed_at = team_kinds.adopt_version(conn, crystal, state.get("kinds") if isinstance(state, dict)
+                                                  else None)
         body = {"allowed": allowed, **({"personal": personal} if personal is not None else {}),
                 **({"changed_at": changed_at} if versioned else {})}
         result = sync.forward(conn, remote, "PUT", f"/api/v1/crystals/{crystal}/kinds", body, agent=agent)
