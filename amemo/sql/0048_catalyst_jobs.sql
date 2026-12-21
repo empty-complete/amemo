@@ -10,7 +10,7 @@ CREATE TABLE catalyst_settings (
     policy jsonb NOT NULL DEFAULT '{}'
 );
 CREATE TABLE catalyst_job (
-    id uuid PRIMARY KEY,
+    id uuid PRIMARY KEY CHECK (id::text ~ '^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab]'),
     owner text NOT NULL REFERENCES catalyst_settings,
     thread text NOT NULL,
     intent text NOT NULL,

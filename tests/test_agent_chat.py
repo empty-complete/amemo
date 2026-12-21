@@ -238,20 +238,21 @@ def test_shared_service_restricts_chat_and_executor_selection_to_owner(serve, tm
         assert shared.put(V1 + "/maintenance", json={"linker": PROFILE}).status_code == 403
 
 
-def test_on_save_choice_is_persisted_even_if_schedule_is_unavailable(client, tmp_path, monkeypatch):
+def test_on_save_choice_is_persisted_even_if_legacy_timer_removal_fails(client, tmp_path, monkeypatch):
     from amemo.maintenance import runs, schedule
 
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
     monkeypatch.setenv("AMEMO_STATE", str(tmp_path / "state"))
-    def missing_scheduler(*_a, **_kw):
+    def missing_scheduler(report, *args, **kwargs):
+        assert report.remove
         raise schedule.ScheduleError("test scheduler unavailable")
-    client.app.state.schedule_runner = missing_scheduler
+    monkeypatch.setattr(schedule, "apply", missing_scheduler)
     start(client)
     state = client.put(AGENTS, json={"slot": "linker", "profile": PROFILE, "process_new": True})
     assert state.status_code == 200 and state.json()["enabled"]
     with client.app.state.pool.connection() as conn:
-        assert runs.state(conn)["schedule_error"]
+        assert runs.state(conn)["schedule_error"] == "test scheduler unavailable"
         runs.set_flags(conn, paused=True)
     state = client.put(AGENTS, json={"slot": "reviewer", "profile": "claude-code:claude-opus-5-5"})
     assert state.json()["enabled"] and state.json()["paused"]

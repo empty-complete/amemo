@@ -135,6 +135,25 @@ def test_priority_preserves_a_job_but_restoring_access_does_not_revive_it(pg, ds
             jobs.create(pg, reg, owner, body)
 
 
+@pytest.mark.parametrize("stop", ("cancel", "deadline"))
+def test_stopping_after_one_completed_step_preserves_partial_result(pg, dsn, stop):
+    db.prepare(pg)
+    owner = "base/person:ann"
+    reg = dispatch.default_registry()
+    reg.register_intent("two", lambda s: [dispatch.Step("a", "usage"), dispatch.Step("b", "usage", ("a",))])
+    job = jobs.create(pg, reg, owner, {**BODY, "intent": "two"})["id"]
+    assert recovery.tick(lambda: db.connect(dsn), reg, owner, lambda: True)
+    if stop == "deadline":
+        pg.execute("UPDATE catalyst_job SET deadline=now() WHERE id=%s", (job,))
+        assert jobs.claim(pg, reg, owner, job, lambda: True) is None
+    else:
+        version = jobs.inspect(pg, reg, owner, job)["version"]
+        jobs.action(pg, reg, owner, job, {"action_key": "stop", "action": "cancel", "expected_version": version})
+    result = jobs.inspect(pg, reg, owner, job)
+    assert result["state"] == "partial"
+    assert [(s["step"], s["state"]) for s in result["steps"]] == [("a", "completed")]
+
+
 def test_graph_restarts_without_replaying_completed_dependencies(pg, dsn):
     db.prepare(pg)
     reg = dispatch.default_registry()

@@ -202,7 +202,7 @@ def action(conn, registry, owner, job, body):
         proposal = row["proposal"]
         if op in ("pause", "cancel"):
             next_state = "paused" if op == "pause" else "cancelled"
-            if op == "cancel" and conn.execute("SELECT FROM catalyst_step WHERE job=%s AND status='completed' LIMIT 1",
+            if op == "cancel" and conn.execute("SELECT 1 FROM catalyst_step WHERE job=%s AND status='completed' LIMIT 1",
                                                (job,)).fetchone():
                 next_state = "partial"
             conn.execute("UPDATE catalyst_step SET status='interrupted' WHERE job=%s AND status='running'", (job,))
@@ -260,7 +260,7 @@ def claim(conn, registry, owner, job, live):
             return None
         if row["deadline"] <= datetime.now(timezone.utc):
             conn.execute("UPDATE catalyst_step SET status='interrupted' WHERE job=%s AND status='running'", (job,))
-            completed = conn.execute("SELECT FROM catalyst_step WHERE job=%s AND status='completed' LIMIT 1", (job,))
+            completed = conn.execute("SELECT 1 FROM catalyst_step WHERE job=%s AND status='completed' LIMIT 1", (job,))
             change(conn, job, "partial" if completed.fetchone() else "failed")
             return None
         try:

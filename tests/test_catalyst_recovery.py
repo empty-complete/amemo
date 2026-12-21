@@ -92,6 +92,29 @@ def test_replays_verified_response_without_second_paid_request(pg, dsn):
     assert pg.execute("SELECT sum(calls),sum(tokens) FROM catalyst_usage WHERE billing_event='settled'").fetchone() == (1, 54)
 
 
+def test_desktop_pipe_publishes_a_bounded_lease_for_child_processes(pg, dsn, monkeypatch):
+    from time import monotonic
+    from types import SimpleNamespace
+
+    db.prepare(pg)
+    owner = "base/person:ann"
+    app = SimpleNamespace(state=SimpleNamespace(
+        catalyst_owner=owner, pool=SimpleNamespace(connection=lambda: db.connect(dsn), closed=False)))
+    monkeypatch.setattr(recovery, "_external", (recovery.SESSION, 0))
+    monkeypatch.setattr(recovery, "_deadline", monotonic() + 6)
+    recovery.observe(app)
+    assert recovery.live()
+    flags = ["desktop_session", recovery.SESSION]
+    with monkeypatch.context() as child:
+        child.setattr(recovery, "SESSION", "independent-worker")
+        child.setattr(recovery, "_deadline", 0)
+        assert recovery.credential_live(pg, flags)
+    assert pg.execute("SELECT expires_at <= clock_timestamp()+interval '6 seconds' FROM catalyst_app_lease "
+                      "WHERE owner=%s", (owner,)).fetchone() == (True,)
+    recovery.close_session(app)
+    assert not recovery.live() and not recovery.credential_live(pg, flags)
+
+
 def test_existing_service_cannot_reuse_a_revoked_desktop_lease(pg, dsn, monkeypatch):
     from time import monotonic
     from amemo.ids import uuid7

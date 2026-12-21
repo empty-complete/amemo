@@ -8,6 +8,7 @@ import threading
 import time
 
 import anyio
+import psycopg
 
 from ..ids import uuid7
 
@@ -44,11 +45,12 @@ def start_session():
 
 
 def live():
-    return time.monotonic() < max(_deadline, _external[1])
+    now = time.monotonic()
+    return now < _external[1] and (_external[0] != SESSION or now < _deadline)
 
 
 def holder():
-    return _external[0] if _external[1] > time.monotonic() and _deadline <= time.monotonic() else SESSION
+    return _external[0] if live() else SESSION
 
 
 def valid(conn, session_id):
@@ -56,23 +58,24 @@ def valid(conn, session_id):
     # back to the row so deleting the lease takes effect before another call.
     if session_id == SESSION:
         return True
-    return bool(conn.execute("SELECT FROM catalyst_app_lease WHERE holder=%s AND expires_at>clock_timestamp()",
-                             (session_id,)).fetchone())
+    return conn.execute("SELECT 1 FROM catalyst_app_lease WHERE holder=%s AND expires_at>clock_timestamp()",
+                        (session_id,)).fetchone() is not None
 
 
 def credential_live(conn, flags):
-    if SESSION in flags and time.monotonic() < _deadline:
-        return True
-    return bool(conn.execute("SELECT FROM catalyst_app_lease WHERE holder::text=ANY(%s) AND expires_at>clock_timestamp()",
-                             (list(flags),)).fetchone())
+    if SESSION in flags and time.monotonic() >= _deadline:
+        return False
+    return conn.execute("SELECT 1 FROM catalyst_app_lease WHERE holder::text=ANY(%s) AND expires_at>clock_timestamp()",
+                        (list(flags),)).fetchone() is not None
 
 
-def renew(conn, owner, session_id):
+def renew(conn, owner, session_id, *, ttl=HEARTBEAT_TTL):
     return conn.execute(
-        """INSERT INTO catalyst_app_lease(owner,holder,expires_at) VALUES (%s,%s,clock_timestamp()+interval '8 seconds')
+        """INSERT INTO catalyst_app_lease(owner,holder,expires_at)
+           VALUES (%s,%s,clock_timestamp()+%s * interval '1 second')
            ON CONFLICT (owner) DO UPDATE SET holder=excluded.holder, expires_at=excluded.expires_at
            WHERE catalyst_app_lease.holder=excluded.holder OR catalyst_app_lease.expires_at<=clock_timestamp()
-           RETURNING holder""", (owner, session_id)).fetchone() is not None
+           RETURNING holder""", (owner, session_id, ttl)).fetchone() is not None
 
 
 def release(conn, owner, session_id):
@@ -84,8 +87,14 @@ def release(conn, owner, session_id):
 
 def observe(app):
     global _external
-    stamp = time.monotonic()
     with app.state.pool.connection() as conn:
+        stamp = time.monotonic()
+        # A standalone stdio MCP worker cannot see this process's pipe.
+        # Publish the same lease as the desktop-session helper, never longer
+        # than the remaining lifetime of the last real heartbeat.
+        remaining = _deadline - stamp
+        if remaining > 0:
+            renew(conn, app.state.catalyst_owner, SESSION, ttl=min(remaining, HEARTBEAT_TTL))
         row = conn.execute("SELECT holder,extract(epoch FROM expires_at-clock_timestamp()) FROM catalyst_app_lease "
                            "WHERE owner=%s AND expires_at>clock_timestamp()", (app.state.catalyst_owner,)).fetchone()
     _external = (str(row[0]), stamp + min(float(row[1]), HEARTBEAT_TTL)) if row else (SESSION, 0.0)
@@ -159,7 +168,16 @@ async def work(app):
 
 
 def close_session(app):
-    # Revoke only our attempts. Recovery in the next live app reconciles them.
-    with app.state.pool.connection() as conn:
-        conn.execute("UPDATE catalyst_step SET lease_until=clock_timestamp() "
-                     "WHERE app_session=%s AND status='running'", (SESSION,))
+    # Expire only this process's attempts. A closed pool or a vault that
+    # disappeared during shutdown must not prevent the other services exiting.
+    global _external
+    if _external[0] == SESSION:
+        _external = (SESSION, 0.0)
+    pool = app.state.pool
+    if pool.closed:
+        return
+    try:
+        with pool.connection() as conn:
+            release(conn, app.state.catalyst_owner, SESSION)
+    except (psycopg.OperationalError, psycopg.errors.UndefinedTable):
+        log.warning("Vault unavailable at shutdown. Catalyst attempts will expire by lease.", exc_info=True)

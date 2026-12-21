@@ -29,6 +29,7 @@ ENUM_COLUMNS = [
 # Служебные перечни базы без соответствующего перечисления в LinkML.
 NOT_ENUM = {
     ("catalyst_policy", "mode"), ("catalyst_policy", "priority"),
+    ("catalyst_job", "state"), ("catalyst_step", "status"),
     # Вид записи в журнале, проекции или исходном тексте ревизии (atom/entity).
     ("status_log", "target"),
     ("search_document", "target"),
