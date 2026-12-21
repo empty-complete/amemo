@@ -104,6 +104,7 @@ def test_http_review_replays_without_new_payment_and_preserves_credit(dialogue_r
             body["text"] = text
         offer = client.post(job + "/proposal", json=body)
         assert offer.status_code == 200, offer.text
+        assert set(offer.json()["dependencies"]) == {"atm:"+src["atom"] for src in history[0]["job"]["steps"][-1]["result"]["findings"][0]["evidence"]}
         chosen = {k: offer.json()[k] for k in ("id", "fingerprint")}
         assert client.post(job + "/confirm", json={**chosen, "confirm": False}).status_code == 400
         created = client.post(job + "/confirm", json={**chosen, "confirm": True})

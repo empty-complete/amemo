@@ -36,6 +36,7 @@ export function Body({
     if (!onSelection) return;
     const capture = () => {
       const selection = document.getSelection();
+      if (selection?.isCollapsed && document.activeElement?.closest(".chat-compose")) return;
       if (!ref.current || !selection?.anchorNode || !ref.current.contains(selection.anchorNode)) return;
       const range = renderedRange(ref.current, text, selection);
       onSelection(range, range ? "" : selection.toString());

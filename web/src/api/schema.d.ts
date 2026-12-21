@@ -3347,6 +3347,8 @@ export interface components {
             }[];
         };
         DialogueOffer: {
+            /** @description Source atom references recorded in derived_from */
+            dependencies: string[];
             /** Format: uuid */
             id: string;
             fingerprint: string;
