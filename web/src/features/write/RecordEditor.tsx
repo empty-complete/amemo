@@ -14,7 +14,6 @@ import {
   SubmenuTrigger,
 } from "react-aria-components";
 import { useTranslation } from "react-i18next";
-import { api, data } from "../../api/client";
 import { q } from "../../api/queries";
 import { familyFrom } from "../../ui/families";
 import { Icon } from "../../ui/icons";
@@ -31,6 +30,8 @@ import { type Draft, type FieldIssues, issuesToFields, type Template, toProposal
 import { SameNameHint } from "./SameNameHint";
 import { SourcePicker } from "./SourcePicker";
 import { SourcesEditor } from "./SourcesEditor";
+import { poolSpelling } from "./tagPool";
+import { hashtagsOf } from "./tokens";
 import { useSubmit } from "./useSubmit";
 import "./write.css";
 
@@ -254,10 +255,13 @@ export function RecordEditor(p: RecordEditorProps) {
     return {
       records: (s) => pick(s),
       objects: (s) => pick(s, true),
-      tags: async (s) =>
-        (data(await api.GET("/vocab/{scheme}", { params: { path: { scheme: "tag" } } })) ?? [])
-          .map((x) => x.code)
-          .filter((c) => c.startsWith(s.toLowerCase())),
+      // # completes from the tag pool: by the beginning, or the newest and then the most frequent tags
+      tags: async (s) => {
+        const lists = s
+          ? [await qc.fetchQuery(q.tags(s))]
+          : await Promise.all([qc.fetchQuery(q.tags("", "recent")), qc.fetchQuery(q.tags(""))]);
+        return [...new Set(lists.flat().map((x) => x.tag))];
+      },
       onPick: (hit, via) => pickRef.current(hit, via),
     };
   }, [qc]);
@@ -332,12 +336,18 @@ export function RecordEditor(p: RecordEditorProps) {
   const saving = useRef(false);
   const save = async () => {
     // из исходника записывается сразу, а не только переводится обратно в правку (раньше нужно было два нажатия)
-    const draft: Draft | null = source ? fromSource() : d;
+    let draft: Draft | null = source ? fromSource() : d;
     if (!draft || saving.current) return;
     saving.current = true;
-    const known = await resolveWiki(draft.body, labels).finally(() => {
+    // #tags written in the body join the tags, each in the spelling the pool has, as in the capture field
+    const typedTags = [...((draft.values.tags as string[] | undefined) ?? []), ...hashtagsOf(draft.body)];
+    const [known, tags] = await Promise.all([
+      resolveWiki(draft.body, labels),
+      typedTags.length ? poolSpelling(qc, typedTags) : undefined,
+    ]).finally(() => {
       saving.current = false;
     });
+    if (tags) draft = { ...draft, values: { ...draft.values, tags } };
     const resolve = (label: string) =>
       Object.entries(known).find(([, l]) => l.trim().toLowerCase() === label.trim().toLowerCase())?.[0];
     const { proposal, links } = toProposal(draft, tpl, { recordId: p.recordId, base: p.base, resolve });

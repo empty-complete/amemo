@@ -3,6 +3,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { i18n } from "../../app/i18n";
+import { db } from "../../mocks/db";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import { RecordPage } from "../record/RecordPage";
@@ -104,6 +105,45 @@ test("своя заметка правится: заголовок → нова�
     await screen.findByRole("heading", { level: 1, name: "Проверить мачту после бури" }),
   ).toBeInTheDocument();
   expect(screen.getByText("ревизия 2")).toBeInTheDocument();
+});
+
+test("a #tag written in the body joins the tags in the pool's spelling; # completes from the pool", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  const other = db.records.find((r) => r.ref !== N1);
+  if (!other) throw new Error("нет образцов");
+  other.tags = ["Обход"];
+  const sent: { proposals: { payload: { tags?: string[] } }[] }[] = [];
+  server.use(
+    http.post("/api/v1/submit", async ({ request }) => {
+      sent.push(await request.clone().json());
+    }),
+  );
+  await renderWithApp(<RecordPage recordRef={N1} view="human" />, `/atom/${N1}`);
+  await user.click(await screen.findByRole("button", { name: /^Править, (⌘|Ctrl\+)E$/ }));
+  const textbox = await screen.findByRole("textbox", { name: "Текст записи" });
+  const view = EditorView.findFromDOM(textbox);
+  if (!view) throw new Error("Missing CodeMirror editor");
+  const end = view.state.doc.length;
+  act(() =>
+    view.dispatch({
+      changes: { from: end, insert: " #об" },
+      selection: { anchor: end + 4 },
+      userEvent: "input.type",
+    }),
+  );
+  expect(await screen.findByText("#Обход")).toBeInTheDocument();
+  act(() =>
+    view.dispatch({
+      changes: { from: end, to: end + 4, insert: " обсудили #обход и #квартал-4" },
+      userEvent: "input.type",
+    }),
+  );
+  await user.click(screen.getByRole("button", { name: "Записать" }));
+  await act(() => vi.advanceTimersByTimeAsync(UNDO_MS + 50));
+  await waitFor(() => expect(sent).toHaveLength(1));
+  expect(sent[0]?.proposals[0]?.payload.tags).toEqual(expect.arrayContaining(["Обход", "квартал-4"]));
+  expect(sent[0]?.proposals[0]?.payload.tags).not.toContain("обход");
 });
 
 test("пустой заголовок — замечание проверки у поля, правка снова открыта", async () => {
