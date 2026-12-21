@@ -52,5 +52,11 @@ export function useCrystalJobs(scope: unknown[], owner: boolean) {
   });
   // выключенный запрос хранит прошлый ответ: его задания могли уже кончиться
   const value = owner ? query.data : undefined;
-  return { leader, active: value?.active ?? 0, waiting: value?.jobs.length ?? 0 };
+  return {
+    leader,
+    active: value?.active ?? 0,
+    waiting: value?.jobs.length ?? 0,
+    /** Как кончилось последнее задание: «готово» — только после `completed`. */
+    ended: value?.ended?.state ?? null,
+  };
 }

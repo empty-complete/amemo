@@ -45,14 +45,16 @@ export function useCatalystCrystalState(): { state: CrystalState; level: number 
   const [sending, setSending] = useState(false);
 
   // задания Каталиста (команда, обход по запросу): идут — «думает» и без открытого чата, ждут решения — «нужен человек»
-  const { leader, active, waiting } = useCrystalJobs(scope, owner);
+  const { leader, active, waiting, ended } = useCrystalJobs(scope, owner);
   const jobsKey = [CRYSTAL_JOBS, ...scope];
-  // задание закончилось — одна вспышка «готово» (решает ведущий кристалл, за всех)
+  // задание закончилось удачно — одна вспышка «готово» (решает ведущий кристалл, за всех); сбой, отмена или
+  // остановка по бюджету — без вспышки
   const wasActive = useRef(active);
   useEffect(() => {
-    if (leader && wasActive.current > 0 && active === 0 && waiting === 0) crystalSignals.done();
+    if (leader && wasActive.current > 0 && active === 0 && waiting === 0 && ended === "completed")
+      crystalSignals.done();
     wasActive.current = active;
-  }, [leader, active, waiting]);
+  }, [leader, active, waiting, ended]);
 
   // запрос Каталисту: идёт — «думает», закончился удачно — одна вспышка «готово»; запрос в новый диалог только
   // ставит задание, поэтому после него не вспышка, а свежий список заданий

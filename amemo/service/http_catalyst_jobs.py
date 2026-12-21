@@ -46,7 +46,11 @@ async def endpoint(request):
                 # without a live desktop session nothing claims them, so nothing is in progress
                 active = conn.execute("SELECT count(*) FROM catalyst_job WHERE owner=%s AND state IN ('queued','running')",
                                       (owner,)).fetchone()[0] if recovery.live() else 0
-                return {"jobs": visible, "active": active}
+                # how the newest finished job ended: the crystal flashes «готово» only after a completed one
+                ended = conn.execute("SELECT id, state FROM catalyst_job WHERE owner=%s AND state NOT IN ('queued','running') "
+                                     "ORDER BY created_at DESC, id DESC LIMIT 1", (owner,)).fetchone()
+                return {"jobs": visible, "active": active,
+                        "ended": {"id": str(ended[0]), "state": ended[1]} if ended else None}
             return jobs.create(conn, registry, owner, body)
         if body is None:
             return jobs.inspect(conn, registry, owner, job)

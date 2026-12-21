@@ -34,16 +34,17 @@ def test_owner_http_job_execution_and_replay(serve, pg, monkeypatch):
     assert client.post(URL, json={**BODY, "client_key": "other", "intent": "shell"}).status_code == 400
     # browser mode, no desktop session: nothing will claim the job, so it is not in progress
     monkeypatch.setattr(recovery, "live", lambda: False)
-    assert client.get(URL).json() == {"jobs": [], "active": 0}
+    assert client.get(URL).json() == {"jobs": [], "active": 0, "ended": None}
     # a live session runs it: a queued job counts as active for the crystal until it finishes
     monkeypatch.setattr(recovery, "live", lambda: True)
-    assert client.get(URL).json() == {"jobs": [], "active": 1}
+    assert client.get(URL).json() == {"jobs": [], "active": 1, "ended": None}
     state = client.app.state
     assert not recovery.tick(state.pool.connection, state.catalyst_registry, state.catalyst_owner, lambda: False)
     assert recovery.tick(state.pool.connection, state.catalyst_registry, state.catalyst_owner, lambda: True)
     done = client.get(f"{URL}/{job}").json()
     assert done["state"] == "completed" and done["steps"][0]["result"] == {"roles": []}
-    assert client.get(URL).json()["active"] == 0
+    # it finished: nothing active, and the newest finished job says how it ended
+    assert client.get(URL).json() == {"jobs": [], "active": 0, "ended": {"id": job, "state": "completed"}}
     assert client.post(URL, json=BODY).json() == receipt
     with pytest.raises(jobs.Refused, match="not_found"):
         jobs.inspect(pg, state.catalyst_registry, "other", job)
@@ -76,6 +77,7 @@ def test_unknown_dispatch_is_visible_and_can_be_stopped_without_resending(serve,
     assert receipt["state"] == "cancelled"
     assert client.post(url, json={**action, "action": "cancel"}).json() == receipt
     assert not client.get(URL).json()["jobs"]
+    assert client.get(URL).json()["ended"] == {"id": job, "state": "cancelled"}
     assert jobs.claim(pg, registry, owner, job, lambda: True) is None
     assert pg.execute("SELECT billing_event,cost FROM catalyst_usage WHERE attempt_id=%s",
                       (ticket["attempt"],)).fetchall() == [("reserved", 2)]

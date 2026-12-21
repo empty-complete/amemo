@@ -7875,6 +7875,12 @@ export interface operations {
                         jobs: components["schemas"]["CatalystJob"][];
                         /** @description Jobs of this owner that are queued or running now; 0 while no desktop session can run them. */
                         active: number;
+                        /** @description How this owner's newest job that is no longer queued or running stands (completed, failed, cancelled, waiting...); null when there is none. */
+                        ended?: {
+                            /** Format: uuid */
+                            id: string;
+                            state: string;
+                        } | null;
                     };
                 };
             };

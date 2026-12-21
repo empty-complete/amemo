@@ -278,6 +278,41 @@ describe("один опрос заданий", () => {
   }, 15_000);
 });
 
+describe("конец задания", () => {
+  const finish = async (state: string) => {
+    let body: { jobs: []; active: number; ended: { id: string; state: string } | null } = {
+      jobs: [],
+      active: 1,
+      ended: null,
+    };
+    server.use(http.get("*/api/v1/catalyst/jobs", () => HttpResponse.json(body)));
+    const seen: string[] = [];
+    await renderWithApp(<CatalystCrystal size={32} />);
+    await waitFor(() => expect(crystal()).toHaveAttribute("data-state", "thinking"));
+    const watch = new MutationObserver(() => seen.push(crystal()?.dataset.state ?? ""));
+    const el = crystal();
+    if (el) watch.observe(el, { attributes: true, attributeFilter: ["data-state"] });
+    body = { jobs: [], active: 0, ended: { id: "0193b000-0000-7000-8000-0000000000b1", state } };
+    // опрос во время задания — раз в 2 с
+    await waitFor(() => expect(crystal()).not.toHaveAttribute("data-state", "thinking"), { timeout: 4_000 });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    watch.disconnect();
+    return seen;
+  };
+
+  test("задание выполнено — вспышка «готово»", async () => {
+    expect(await finish("completed")).toContain("done");
+  }, 10_000);
+
+  test.each(["failed", "cancelled", "waiting_budget"])(
+    "задание %s — без вспышки «готово»",
+    async (state) => {
+      expect(await finish(state)).not.toContain("done");
+    },
+    10_000,
+  );
+});
+
 describe("решение по заданию", () => {
   test("отмена ждущего задания сразу снимает «нужен человек», не дожидаясь опроса", async () => {
     const job: components["schemas"]["CatalystJob"] = {
