@@ -58,12 +58,25 @@ const runs = new Map<string, Run>();
 const VAULT = { notes: 212, atoms: 208, folders: 14, tags: 37, links: 640, dangling: 12, files: 48 };
 
 const PURPOSES = ["inbox", "agent_inbox", "catalyst"] as const;
-const destinations = () => ({
-  destinations: PURPOSES.flatMap((purpose) => {
-    const c = active().find((x) => x.purpose === purpose);
-    return c ? [{ purpose, crystal: c.id, name: c.name }] : [];
-  }),
-});
+const NAMES = { inbox: "Входящие", agent_inbox: "От агентов", catalyst: "Каталист" } as const;
+// like destinations.ensure: the first read creates every missing destination crystal, so all three are listed
+const destinations = () => {
+  for (const purpose of PURPOSES)
+    if (!active().some((x) => x.purpose === purpose))
+      db.crystals.push({
+        id: uuid(),
+        name: NAMES[purpose],
+        main: false,
+        purpose,
+        created_at: new Date().toISOString(),
+      });
+  return {
+    destinations: PURPOSES.flatMap((purpose) => {
+      const c = active().find((x) => x.purpose === purpose);
+      return c ? [{ purpose, crystal: c.id, name: c.name }] : [];
+    }),
+  };
+};
 
 export const handlersCrystals = [
   http.get("/api/v1/crystals", () => HttpResponse.json({ crystals: active().map(view) })),
@@ -78,6 +91,8 @@ export const handlersCrystals = [
     if (!target) return problem(404, "crystal_not_found", `no crystal ${crystal}`);
     if (target.purpose && target.purpose !== purpose)
       return problem(409, "destination_taken", "this crystal already serves another destination");
+    if (purpose === "catalyst" && target.purpose !== "catalyst" && (target.main || view(target).atoms > 0))
+      return problem(409, "catalyst_memory_crystal", "Catalyst's memory moves only to an empty crystal");
     for (const c of db.crystals) if (c.purpose === purpose) c.purpose = undefined;
     target.purpose = purpose;
     return HttpResponse.json(destinations());
