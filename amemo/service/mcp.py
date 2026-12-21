@@ -789,7 +789,8 @@ def build(runtime: Runtime) -> MCPServer:
         return await call(ctx, lambda conn, caller: api.object_status(conn, path))
 
     @server.tool(annotations=SETTLE, description=(
-        "Отметить, что из доступного документа атомизировано: parsed, partial или skipped, с заметкой. / "
+        "Отметить обработку документа, на который ссылается запись доступного кристалла: "
+        "parsed, partial или skipped, с заметкой. / "
         "Mark the status of a document referenced by an accessible record."))
     async def amemo_mark_object(
             path: Annotated[str, Field(description="путь от корня папки документов или obj:<UUID>")],

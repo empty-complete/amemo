@@ -485,6 +485,7 @@ def test_delegated_document_reads_only_pinned_versions_and_omits_device_metadata
         view = lookup.object_view(kb, first.ref)
         assert [v["n"] for v in view["versions"]] == [1]
         assert "logical_paths" not in view and view["status"] is None
+        assert lookup.object_by_path(kb, PDF) == first.ref
         assert lookup.object_by_path(kb, alias) is None
         assert lookup.object_search(kb, alias)["items"] == []
         assert api.object_content(kb, store, first.ref, 1).path.read_bytes() == old

@@ -574,8 +574,14 @@ def get_object(conn: psycopg.Connection, object_id: uuid.UUID | str) -> dict | N
 def object_by_path(conn: psycopg.Connection, path: str) -> str | None:
     """Путь в папке документов → ссылка obj:<UUID> или None; путь — как у objects.ingest («\\» — это «/»)."""
     key = posixpath.normpath(path.strip().replace("\\", "/"))
+    # Ingest writes the original path and the document with the same timestamp.
+    # Later aliases on this device are not part of a delegated citation.
+    origin = ""
+    if visibility.current() is not None:
+        origin = (" AND EXISTS (SELECT 1 FROM object o WHERE o.id=p.object_id AND o.created_at=p.added_at "
+                  "AND o.original_name=regexp_replace(p.path, '^.*/', ''))")
     row = conn.execute("SELECT p.object_id FROM object_path p WHERE p.path = normalize(%s, NFC) AND "
-                       + visibility.object_sql("p.object_id"), (key,)).fetchone()
+                       + visibility.object_sql("p.object_id") + origin, (key,)).fetchone()
     return f"obj:{row[0]}" if row else None
 
 
