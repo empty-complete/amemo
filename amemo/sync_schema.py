@@ -113,5 +113,5 @@ COLUMNS: dict[str, dict[str, str]] = {
                                    "retrieved_at", "created_at")},
     "object_version": {c: SYNCED for c in ("object_id", "kind", "n", "digest", "size", "recorded_at")},
     "crystal_kinds": {"crystal": SYNCED, "allowed": SYNCED, "personal": SYNCED, "changed_at": SYNCED,
-                      "changed_by": LOCAL, "upgraded_at": LOCAL},
+                      "changed_by": LOCAL, "upgraded_at": LOCAL, "server_version": LOCAL},
 }

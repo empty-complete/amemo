@@ -1,0 +1,29 @@
+// Переход из общей формы новой записи в форму отклонения (выбор вида «Отклонение»): «было» — только запись, рядом с
+// которой начали (related), «о чём» новой записи — «К чему относится», набранный текст — «Не прошло». Текст не
+// уходит в адрес: он ждёт форму здесь, один раз.
+
+export type DeviationStart = { was?: string; about?: string; failed?: string };
+
+/** Что переносится из общей формы: about — не «было» (это узел или объект, о котором запись), а «к чему относится». */
+export function deviationStartFrom(o: {
+  related?: string;
+  about?: string;
+  draft: { label: string; body: string };
+}): DeviationStart {
+  const failed = o.draft.body.trim() || o.draft.label.trim() || undefined;
+  return { was: o.related, about: o.about, failed };
+}
+
+let waiting: string | undefined;
+
+/** Отдать текст «Не прошло» форме отклонения. */
+export function handOver(failed: string | undefined) {
+  waiting = failed;
+}
+
+/** Забрать текст (один раз). */
+export function takeOver(): string | undefined {
+  const out = waiting;
+  waiting = undefined;
+  return out;
+}

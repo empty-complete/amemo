@@ -176,7 +176,8 @@
     "capture": "Capture",
     "library": "Library",
     "collapse": "Collapse the column",
-    "expand": "Expand the column"
+    "expand": "Expand the column",
+    "news": "New"
   },
   "folders": {
     "expand_folder": "Expand {{name}}",
@@ -1389,7 +1390,9 @@
       "basis_without_rule": "A basis without a reference to the rule it rests on",
       "confidence_person": "Only a model fills confidence",
       "private_removed": "What was hidden in <private>…</private> is cut out: it did not get into the record",
-      "secret_like": "Looks like a secret: the value is written as it is — if it is a secret, fix the record"
+      "secret_like": "Looks like a secret: the value is written as it is — if it is a secret, fix the record",
+      "cross_crystal": "The deviation and the record it replaces are in different crystals. Write the deviation into the crystal of that record",
+      "already_replaced": "This record is already replaced. Write the deviation for the record that replaced it"
     }
   },
   "error": {
@@ -2433,5 +2436,115 @@
     "suffix": "Immediately following text",
     "atoms_few": "{{count}} atoms",
     "atoms_many": "{{count}} atoms"
+  },
+  "teamwork": {
+    "news": {
+      "title": "New",
+      "main": "Important",
+      "all": "All",
+      "filter": "What to show",
+      "mark_all": "Mark all as read",
+      "marked": "Marked as read.",
+      "mark_failed": "The mark did not move. Try again later.",
+      "offline": "No connection. The list can be incomplete.",
+      "fetched": "Received: {{when}}",
+      "empty": "Nothing new.",
+      "last_mark": "Last mark: {{when}}",
+      "someone": "Author unknown",
+      "resolve": "Resolve",
+      "replaces": "Replaces:",
+      "replaced_by": "Deviation:",
+      "answered_by": "Decision:",
+      "unread_one": "{{count}} unread",
+      "unread_few": "{{count}} unread",
+      "unread_many": "{{count}} unread",
+      "unread_other": "{{count}} unread",
+      "event": {
+        "decision": "Decision",
+        "deviation": "Deviation",
+        "question": "Question",
+        "question_closed": "Question closed",
+        "divergence": "Divergence",
+        "superseded": "Superseded"
+      },
+      "more": "Show more",
+      "hidden_rest": "Notes and other records are in «All». The mark moves when they are shown.",
+      "offline_all": "Without a connection «All» is not available: only the important events are shown.",
+      "crystal_failed": "The news of the crystal «{{name}}» did not load. The list is incomplete.",
+      "retry": "Retry",
+      "unseen_ask_one": "You have not seen {{count}} event. Mark everything as read?",
+      "unseen_ask_few": "You have not seen {{count}} events. Mark everything as read?",
+      "unseen_ask_many": "You have not seen {{count}} events. Mark everything as read?",
+      "unseen_ask_other": "You have not seen {{count}} events. Mark everything as read?",
+      "unseen_yes": "Mark",
+      "unseen_no": "Cancel"
+    },
+    "deviation": {
+      "title": "New deviation",
+      "menu": "Write a deviation",
+      "was": "Was",
+      "was_help": "A record or a document. You can type it as text.",
+      "was_search": "Find a record",
+      "was_text": "Type as text",
+      "was_pick": "Choose a record",
+      "was_text_placeholder": "What the project said",
+      "clear": "Remove",
+      "nothing_found": "No records found.",
+      "failed": "Did not work",
+      "failed_help": "What happened and why.",
+      "decided": "Decided",
+      "decided_help": "What was done instead.",
+      "about": "Concerns",
+      "about_help": "A node, an object or a record.",
+      "about_search": "Find a node or a record",
+      "label": "Title",
+      "label_help": "From the first sentence of «Decided». You can change it.",
+      "save": "Remember",
+      "cancel": "Cancel",
+      "missing": {
+        "was": "Name what was.",
+        "failed": "Write what did not work.",
+        "decided": "Write what was decided.",
+        "about": "Name what it concerns.",
+        "was_failed": "The record in «Was» did not load. Remove it and choose again.",
+        "was_readonly": "You cannot write to the crystal of this record. Choose another record."
+      },
+      "rejected": "The deviation is not written. Correct the marked fields.",
+      "kind_note": "A deviation has its own form."
+    },
+    "parts": {
+      "model_draft": "The original record becomes superseded when a person checks this deviation.",
+      "decision": "Decision",
+      "valid_from": "Valid from",
+      "open": "Open",
+      "closed": "Closed by the decision:",
+      "superseded_by": "Superseded by the deviation:",
+      "superseded": "The record is superseded.",
+      "chain": "Chain of replacements",
+      "chain_line": "{{who}} · {{when}}",
+      "this": "this record"
+    },
+    "kinds": {
+      "button": "Record kinds",
+      "title": "Record kinds",
+      "allowed": "Allowed in this crystal",
+      "count_one": "{{count}} record",
+      "count_few": "{{count}} records",
+      "count_many": "{{count}} records",
+      "count_other": "{{count}} records",
+      "admin_only": "An administrator changes the kinds.",
+      "all_allowed": "The crystal accepts records of every kind.",
+      "on": "Allowed",
+      "off": "Off",
+      "confirm_title": "Turn off the kind «{{kind}}»?",
+      "confirm_text": "Records of this kind stay. The crystal does not accept new records of this kind.",
+      "confirm_yes": "Turn off",
+      "cancel": "Cancel",
+      "close": "Close",
+      "failed": "The list is not saved. {{why}}",
+      "last_one": "Keep at least one kind.",
+      "changed": "Another administrator changed the list. Check the new list and try again.",
+      "note_needed": "Without notes a deviation cannot take «Was» as text: only a chosen record."
+    }
   }
 }

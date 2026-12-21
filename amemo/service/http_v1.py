@@ -274,6 +274,11 @@ def get_links(request: Request) -> JSONResponse:
         return JSONResponse(api.links(conn, request.path_params["ref"]))
 
 
+def get_replacements(request: Request) -> JSONResponse:
+    with connection(request) as conn:
+        return JSONResponse(api.replacements(conn, request.path_params["ref"]))
+
+
 def get_properties(request: Request) -> JSONResponse:
     with connection(request) as conn:
         return JSONResponse(api.properties(conn, request.path_params["ref"], ancestors=_q(request, "ancestors")))
@@ -809,14 +814,15 @@ async def merge_crystal(request: Request) -> JSONResponse:
 
 
 async def get_crystal_kinds(request: Request) -> JSONResponse:
-    return JSONResponse(await _call(request, lambda conn: api.crystal_kinds(conn, request.path_params["id"])))
+    return JSONResponse(await _call(request, lambda conn: api.crystal_kinds(conn, request.path_params["id"],
+                                                                           counts=_q(request, "counts"))))
 
 
 async def put_crystal_kinds(request: Request) -> JSONResponse:
     body = await _body(request)
     return JSONResponse(await _call(request, lambda conn: api.crystal_kinds_set(
         conn, request.path_params["id"], allowed=body.get("allowed"), personal=body.get("personal"),
-        agent=request.state.agent)))
+        agent=request.state.agent, changed_at=body.get("changed_at"), versioned="changed_at" in body)))
 
 
 def get_crystal_news(request: Request) -> JSONResponse:
@@ -1310,6 +1316,7 @@ ROUTES = [
     Route(f"{API}/records/{{ref}}", get_record, methods=["GET"]),
     Route(f"{API}/records/{{ref}}/history", get_history, methods=["GET"]),
     Route(f"{API}/records/{{ref}}/links", get_links, methods=["GET"]),
+    Route(f"{API}/records/{{ref}}/replacements", get_replacements, methods=["GET"]),
     Route(f"{API}/link-proposals", list_link_proposals, methods=["GET"]),
     Route(f"{API}/link-proposals", propose_link, methods=["POST"]),
     Route(f"{API}/link-proposals/{{id}}", get_link_proposal, methods=["GET"]),

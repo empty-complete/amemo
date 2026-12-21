@@ -200,6 +200,8 @@ class CheckCode(str, Enum):
     base_revision_required = "base_revision_required"
     kind_not_allowed = "kind_not_allowed"
     personal_kind = "personal_kind"
+    cross_crystal = "cross_crystal"
+    already_replaced = "already_replaced"
     source_unresolved = "source_unresolved"
     version_missing = "version_missing"
     digest_mismatch = "digest_mismatch"

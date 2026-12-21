@@ -16,6 +16,7 @@ import { migrationView, useMigrationOpen } from "../crystals/migrationView";
 import { ConnectDialog } from "../team/lazy";
 import { RemoteRow } from "../team/RemoteRow";
 import { UnfinishedRow } from "../team/Unfinished";
+import { KindsButton } from "../team-work/KindsButton";
 import { MergeDialog } from "./MergeDialog";
 import { ProjectsBlock } from "./ProjectsBlock";
 import "../crystals/crystals.css";
@@ -174,6 +175,7 @@ function CrystalList() {
                 </span>
                 <span className="cryrow__acts">
                   <span className="cryrow__count">{t("crystals.atoms", { count: c.atoms })}</span>
+                  <KindsButton crystal={c} person={editable} />
                   {editable && (
                     <>
                       <Button size="sm" variant="ghost" onPress={() => setOntologyId(c.id)}>

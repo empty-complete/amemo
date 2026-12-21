@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useCanGoBack, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
 import { type LangString, useText } from "../../ui/lang";
@@ -14,9 +14,14 @@ import type { FieldIssues } from "./proposal";
 let rejected: { key: string; issues: FieldIssues } | null = null;
 
 import { newNoteFolder } from "../../app/shell/folderTree";
+import { deviationStartFrom, handOver } from "../team-work/handoff";
 import { emptyDraft, NEW_REF } from "./proposal";
 import { RecordEditor } from "./RecordEditor";
 import "../record/record.css";
+
+const DeviationForm = lazy(() =>
+  import("../team-work/DeviationForm").then((m) => ({ default: m.DeviationForm })),
+);
 
 const peekIssues = (key: string) => (rejected?.key === key ? rejected.issues : null);
 
@@ -53,12 +58,39 @@ export function NewRecord({
   related: linkTarget,
   issue,
   folder,
+  was,
 }: {
   about?: string;
   kind?: string;
   related?: string;
   issue?: string;
   /** Папка из меню дерева: путь или «-» — корень. */
+  folder?: string;
+  /** Отклонение: что было (страница записи, «Записать отклонение»). */
+  was?: string;
+}) {
+  if (kind === "deviation")
+    return (
+      <article className="note note--new">
+        <Suspense fallback={<RegionState state="loading" />}>
+          <DeviationForm was={was} about={subject} />
+        </Suspense>
+      </article>
+    );
+  return <GenericNew about={subject} kind={kind} related={linkTarget} issue={issue} folder={folder} />;
+}
+
+function GenericNew({
+  about: subject,
+  kind,
+  related: linkTarget,
+  issue,
+  folder,
+}: {
+  about?: string;
+  kind?: string;
+  related?: string;
+  issue?: string;
   folder?: string;
 }) {
   const { t } = useTranslation();
@@ -109,6 +141,13 @@ export function NewRecord({
         extraLinks={related ? [{ src: NEW_REF, dst: related, rel: "see_also" }] : []}
         folder={folder === undefined ? undefined : folder === "-" ? "" : folder}
         issues={issuesNow ?? (issue ? { fields: {}, sources: {}, other: [issue] } : null)}
+        onKind={(code, draft) => {
+          if (code !== "deviation") return false;
+          const start = deviationStartFrom({ related, about, draft });
+          handOver(start.failed);
+          void navigate({ to: "/new", search: { kind: "deviation", was: start.was, about: start.about } });
+          return true;
+        }}
         onQueued={back}
         onCancel={back}
         onRejected={(d, issues) => {

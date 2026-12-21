@@ -1152,6 +1152,8 @@
         "base_revision_required",
         "kind_not_allowed",
         "personal_kind",
+        "cross_crystal",
+        "already_replaced",
         "source_unresolved",
         "version_missing",
         "digest_mismatch",

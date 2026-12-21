@@ -28,7 +28,9 @@ import { DiffFields } from "../review/DiffFields";
 import { fieldDiff } from "../review/diff";
 import { PublishDialog } from "../team/lazy";
 import { RecordSyncBanner, useRecordTeam } from "../team/RecordSync";
-import { publishTargets } from "../team/state";
+import { publishTargets, writeGate } from "../team/state";
+import { mayDeviate, useKindsOf } from "../team-work/allowed";
+import { PARTED, RecordParts, ReplacementChain, SupersededBar } from "../team-work/RecordParts";
 import { draftKey, dropDraft, loadDraft, saveDraft } from "../write/drafts";
 import { MoveDialog } from "../write/MoveDialog";
 import { type Draft, type FieldIssues, fromPayload, type Template, toProposal } from "../write/proposal";
@@ -172,6 +174,15 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   );
   const live = ["draft", "needs_review", "auto_verified", "verified"].includes(view.status);
   const canMerge = person && live && namesThing(kindEntry);
+  const allowedHere = useKindsOf(view.crystal?.id);
+  // «Записать отклонение»: эта запись становится тем, что «было»; отклонение пишется в её кристалл
+  const canDeviate = mayDeviate({
+    person,
+    live,
+    kind: String((view.payload as { kind?: string }).kind ?? ""),
+    create: writeGate(team.remote).create,
+    allowed: allowedHere,
+  });
   // «Опубликовать в кристалл…»: a personal record, and a team crystal that takes new records
   const [publishing, setPublishing] = useState(false);
   const canPublish = person && !team.remote && publishTargets(crystals as never).length > 0;
@@ -258,6 +269,11 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
     },
     [contextKey, noteSource],
   );
+  const onBodySelection = useCallback(
+    (range: ReturnType<typeof selectionRange>, ambiguous: string) =>
+      pick(range, ambiguous || (queued ? (range?.quote ?? "") : "")),
+    [pick, queued],
+  );
   const noteEntries = useMemo<Entry[]>(() => {
     if (!session.data?.owner || !noteSource) return [];
     if (picked?.key === contextKey) return [picked.entry];
@@ -279,7 +295,10 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
 
   return (
     <div className="recpage">
-      <article className="note" aria-labelledby="rec-title">
+      <article
+        className={view.status === "superseded" ? "note note--superseded" : "note"}
+        aria-labelledby="rec-title"
+      >
         <div className="note__bar">
           <Crumbs view={view} />
           <StatusText status={view.status} />
@@ -332,6 +351,8 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                     if (key === "publish") setPublishing(true);
                     if (key === "split" || key === "group") setDerived(key);
                     if (key === "merge") setMerging(true);
+                    if (key === "deviation")
+                      navigate({ to: "/new", search: { kind: "deviation", was: view.ref } as never });
                   }}
                 >
                   <Dropdown.Item id="agent" textValue={t("record.mode_agent")}>
@@ -346,6 +367,11 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                   {person && (
                     <Dropdown.Item id="move" textValue={t("folders.move_to")}>
                       <Label>{t("folders.move_to")}</Label>
+                    </Dropdown.Item>
+                  )}
+                  {canDeviate && (
+                    <Dropdown.Item id="deviation" textValue={t("teamwork.deviation.menu")}>
+                      <Label>{t("teamwork.deviation.menu")}</Label>
                     </Dropdown.Item>
                   )}
                   {canPublish && (
@@ -463,6 +489,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
           <>
             <MergedBar merge={view.merge} person={person} recordRef={view.ref} />
             <DistinctMarks marks={view.distinct} person={person} />
+            <SupersededBar view={view} />
             <h1 id="rec-title" className="title">
               {label}
             </h1>
@@ -489,14 +516,9 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                 <Properties view={view} kindLabel={kindLabel(vocab.data, kind, lang)} />
                 {main && kind === "parameter" && <p className="bigvalue">{valueLine(main, lang)}</p>}
                 <RecordContent content={p.content as Content | undefined} />
-                {body ? (
-                  <Body
-                    text={body}
-                    target={target}
-                    onSelection={(range, ambiguous) =>
-                      pick(range, ambiguous || (queued ? (range?.quote ?? "") : ""))
-                    }
-                  />
+                <RecordParts view={view} target={target} onSelection={onBodySelection} />
+                {PARTED.has(kind) && (kind === "deviation" || body) ? null : body ? (
+                  <Body text={body} target={target} onSelection={onBodySelection} />
                 ) : (
                   !summary && <p className="muted">{t("record.no_body")}</p>
                 )}
@@ -523,6 +545,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                   <MentionsWidget recordRef={view.ref} />
                   <KindWidget recordRef={view.ref} />
                   <DerivedWidget recordRef={view.ref} dialog={derived} onDialog={setDerived} />
+                  {(view.status === "superseded" || kind === "deviation") && <ReplacementChain view={view} />}
                   <HistoryWidget recordRef={saved.ref} view={saved} />
                   <SimilarWidget recordRef={view.ref} />
                 </div>
