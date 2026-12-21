@@ -48,6 +48,8 @@ TABLES: dict[str, tuple[str, str | None]] = {
     "catalyst_report": (LOCAL, None), "catalyst_snapshot_item": (LOCAL, None),
     "catalyst_revision_topic": (LOCAL, None), "catalyst_revision_unit": (LOCAL, None), "catalyst_report_dependency": (LOCAL, None),
     "catalyst_finding": (LOCAL, None),
+    "catalyst_research_offer": (LOCAL, None), "catalyst_browser_policy": (LOCAL, None),
+    "catalyst_research_grant": (LOCAL, None), "document_preference": (LOCAL, None), "document_attachment": (LOCAL, None),
     "catalyst_turn_job": (LOCAL, None), "catalyst_text_proposal": (LOCAL, None),
     "catalyst_job": (LOCAL, None), "catalyst_request": (LOCAL, None), "catalyst_step": (LOCAL, None),
     "catalyst_decision": (LOCAL, None), "catalyst_usage": (LOCAL, None), "catalyst_settings": (LOCAL, None),

@@ -27,6 +27,7 @@ import {
   writeDraft,
 } from "./context";
 import { findMentions, mentionAt } from "./mentions";
+import { ResearchOffer } from "./ResearchOffer";
 import { type RevisionOffer, revisionCommand, revisionRequest } from "./revision";
 
 export function DialogueComposer({
@@ -264,6 +265,19 @@ export function DialogueComposer({
           )}
         </div>
       )}
+      {/^\/(research|literature_review)(?:\s|$)/.test(state.text) && (
+        <ResearchOffer
+          key={JSON.stringify([key, entries, state.text])}
+          thread={thread}
+          topic={state.text.replace(/^\/\w+\s*/, "")}
+          context={contextPayload(state.text, entries)}
+          onStart={(id) => {
+            updateDraft(key, { text: "", entries: null });
+            onThread(id);
+            void qc.invalidateQueries({ queryKey: threadsKey });
+          }}
+        />
+      )}
       {err && <p role="alert">{errorText(err, t("chat.offline"))}</p>}
       {preview && (
         <div>
@@ -320,6 +334,7 @@ export function DialogueComposer({
         onChange={(value) => writeDraft(owner, key, value)}
         onCaret={setCaret}
         onSend={() => {
+          if (/^\/(research|literature_review)(?:\s|$)/.test(state.text)) return;
           if (scoped) send.mutate(false);
           else if (onLegacy) {
             onLegacy(state.text);
@@ -327,11 +342,12 @@ export function DialogueComposer({
           }
         }}
         canSend={
-          scoped
+          !/^\/(research|literature_review)(?:\s|$)/.test(state.text) &&
+          (scoped
             ? (revision || entries.length > 0 || /^\/team(?:\s|$)/.test(state.text)) &&
               !send.isPending &&
               !pick.isPending
-            : legacyReady
+            : legacyReady)
         }
       />
     </>

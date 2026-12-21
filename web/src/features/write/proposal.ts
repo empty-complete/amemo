@@ -30,6 +30,9 @@ export interface Quantity {
 }
 export type FieldValue = string[] | string | Quantity | { from?: string; to?: string } | null | undefined;
 export interface DraftSource {
+  prefix?: string;
+  suffix?: string;
+  identifier?: string;
   object: string;
   object_name?: string;
   object_version: number;
@@ -186,7 +189,7 @@ export function toProposal(
   if (d.sources.length) {
     payload.sources = d.sources.map(({ object_name: _name, media_type: _media, object, quote, ...pin }) => ({
       ...pin,
-      object: object.startsWith("obj:") ? object : `obj:${object}`,
+      ...(object ? { object: object.startsWith("obj:") ? object : `obj:${object}` } : {}),
       ...(quote ? { quote } : {}),
     }));
     if (payload.basis === "author") delete payload.basis;

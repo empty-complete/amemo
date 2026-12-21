@@ -2,6 +2,7 @@
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { useConnections } from "../chat/api";
+import { BrowserSettings } from "../chat/BrowserPanel";
 import { BackgroundRows } from "./BackgroundRows";
 import { ConnectionRows } from "./ConnectionRows";
 import { CrystalPolicy } from "./CrystalPolicy";
@@ -25,6 +26,7 @@ export function KeeperSettings() {
       {owner && <CrystalPolicy scope={scope} />}
       {owner && <ResourceSettings scope={scope} />}
       {owner && <TeamEntry scope={scope} />}
+      {owner && <BrowserSettings scope={scope} />}
       <BackgroundRows />
     </div>
   );

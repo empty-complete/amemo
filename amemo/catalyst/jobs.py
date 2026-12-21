@@ -80,6 +80,9 @@ def _row(conn, owner, job, lock=False):
 
 
 def verify(conn, registry, row):
+    if row["intent"] == "research":
+        from .research import recheck_origin
+        recheck_origin(conn, registry, row)
     snap = registry.snapshot(conn, row["owner"], row["context"], row["intent"], row["snapshot"]["epoch"])
     if "team" in row["snapshot"]:
         snap["team"] = row["snapshot"]["team"]
@@ -128,6 +131,9 @@ def create(conn, registry, owner, body):
             row = _row(conn, owner, prior[0])
             verify(conn, registry, row)
             return prior[2]
+        if intent == "research":
+            from .research import require_start
+            require_start(conn, owner, context)
         snap = registry.snapshot(conn, owner, context, intent)
         team_runtime.pin(conn, registry, owner, context, intent, snap)
         plan = build(registry, intent, snap, policy)
@@ -479,7 +485,9 @@ def execute(connect, registry, ticket, live):
                 reason = exc.code if isinstance(exc, Refused) and exc.code in (
                     "invalid_result", "model_unattested", "scope_changed", "attempt_expired", "forbidden",
                     "settings_changed", "independence_unverified", "adapter_unavailable", "input_limit",
-                    "output_limit", "incomplete_response", "provider_refused") else "executor_failed"
+                    "output_limit", "incomplete_response", "provider_refused", "browser_isolation_unavailable",
+                    "browser_timeout", "site_blocked", "browser_unavailable", "document_too_large", "unsupported_document",
+                    "redirect_limit", "unverified_citation", "source_unavailable") else "executor_failed"
                 updated = conn.execute("UPDATE catalyst_step SET status=%s,reason=%s WHERE attempt_id=%s AND status='running' "
                                        "AND lease_until > clock_timestamp() RETURNING 1",
                                        ("interrupted" if uncertain else "failed", reason, attempt)).fetchone()

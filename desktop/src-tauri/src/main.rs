@@ -125,6 +125,44 @@ fn state_dir() -> std::path::PathBuf {
     drafts::resolve_state(env.as_deref(), config.as_deref(), config_file.parent(), &paths::home())
 }
 
+/// Redeem a short-lived personal-service ticket. The webview never supplies a filesystem path.
+#[tauri::command]
+fn open_document(window: tauri::WebviewWindow, ticket: String, extension: String) -> Result<(), String> {
+    let origin = window.url().map_err(|e| e.to_string())?;
+    if window.label() != MAIN || origin.scheme() != "http" || origin.host_str() != Some("127.0.0.1")
+        || origin.port_or_known_default() != Some(Service::port()) || !origin.path().starts_with("/ui/")
+    {
+        return Err("unavailable".into());
+    }
+    let bytes = ticket.as_bytes();
+    if bytes.len() != 36 || bytes[14] != b'7' || !bytes.iter().enumerate().all(|(i, b)| {
+        if matches!(i, 8 | 13 | 18 | 23) { *b == b'-' } else { b.is_ascii_hexdigit() }
+    }) || !matches!(extension.as_str(), ".pdf" | ".txt" | ".md" | ".png" | ".jpeg" | ".jpg") {
+        return Err("invalid ticket".into());
+    }
+    let root = state_dir().join("document-open").canonicalize().map_err(|_| "ticket unavailable")?;
+    let ready = root.join(format!("{ticket}{extension}.ready"));
+    let meta = ready.symlink_metadata().map_err(|_| "ticket unavailable")?;
+    if !meta.is_file() || meta.modified().ok().and_then(|at| at.elapsed().ok()).map_or(true, |age| age.as_secs() > 60) {
+        return Err("ticket expired".into());
+    }
+    let copy = root.join(format!("{ticket}{extension}"));
+    std::fs::rename(ready, &copy).map_err(|_| "ticket already used")?;
+    #[cfg(windows)]
+    {
+        // ShellExecute receives a document path, with no command string or parameters.
+        use std::{os::windows::ffi::OsStrExt, ptr};
+        use windows_sys::Win32::UI::Shell::ShellExecuteW;
+        let file: Vec<u16> = copy.as_os_str().encode_wide().chain(Some(0)).collect();
+        let open: Vec<u16> = "open".encode_utf16().chain(Some(0)).collect();
+        let result = unsafe { ShellExecuteW(ptr::null_mut(), open.as_ptr(), file.as_ptr(), ptr::null(), ptr::null(), 1) };
+        if result as isize <= 32 { return Err("viewer unavailable".into()); }
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    Err("viewer unavailable".into())
+}
+
 /// Start screen while the service is stopped: the drafts written on this device, newest first.
 #[tauri::command]
 fn drafts_list() -> Vec<drafts::Entry> {
@@ -408,6 +446,7 @@ fn main() {
             app_status,
             drafts_list,
             drafts_save,
+            open_document,
         ])
         .setup(move |app| {
             if quit_only {

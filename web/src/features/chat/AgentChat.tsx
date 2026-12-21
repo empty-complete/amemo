@@ -32,6 +32,7 @@ import { GroupingProposal } from "./GroupingProposal";
 import { langOf, starter, type Task } from "./glossary";
 import { PassButton, PassStatus } from "./Pass";
 import { Questions } from "./Questions";
+import { ResearchOffer } from "./ResearchOffer";
 import { RevisionLibrary } from "./RevisionReport";
 import { citedAll, listed } from "./render";
 import { StatsCard } from "./Stats";
@@ -352,6 +353,7 @@ export function AgentChat({
       heading.current?.focus({ preventScroll: true });
   }, []);
   const selected = keeperOf(query.data);
+  const qc = useQueryClient();
   const [view, setView] = useState<View>("chat");
   // undefined — ещё не выбран: открывается последний чат; null — новый чат
   const [choice, setChoice] = useState<{ owner: string; id: string | null }>();
@@ -457,7 +459,22 @@ export function AgentChat({
         </div>
       ) : view === "threads" ? (
         <div className="chat-log">
-          <RevisionLibrary owner={ownerId} />
+          <RevisionLibrary
+            owner={ownerId}
+            renderResearch={({ report, topic, claim }) => (
+              <ResearchOffer
+                key={report + topic}
+                thread={null}
+                topic={claim}
+                finding={{ report, topic }}
+                onStart={(id) => {
+                  setOpen(id);
+                  setView("chat");
+                  void qc.invalidateQueries({ queryKey: threads.key });
+                }}
+              />
+            )}
+          />
           <Threads
             slot={selected?.slot ?? "linker"}
             threads={list}

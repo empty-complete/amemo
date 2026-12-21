@@ -56,6 +56,211 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/catalyst/research/offers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview the bounded research request */
+        post: operations["prepareResearch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalyst/research/decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Decide on an exact research offer */
+        post: operations["decideResearch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalyst/research/browser": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read local site rules */
+        get: operations["getResearchBrowser"];
+        /** Update site rules at the expected generation */
+        put: operations["setResearchBrowser"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List visible documents */
+        get: operations["documentList"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read one visible document */
+        get: operations["getDocument"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{id}/graph": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Return the exact induced graph, including isolated atoms */
+        get: operations["documentGraph"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{id}/atoms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read current distinct visible citing atoms */
+        get: operations["documentAtoms"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{id}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Append an edition after checking all dependencies */
+        post: operations["replaceDocument"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{id}/attachments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stage selected bytes for this document */
+        post: operations["stageDocumentAttachment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{id}/preference": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview or confirm a document preference */
+        post: operations["documentPreference"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{id}/open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Prepare one safe file for the desktop viewer */
+        post: operations["documentOpen"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{id}/revisions/{revision}/candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Find unique verbatim quotations in the current edition */
+        get: operations["documentCandidates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/catalyst/dialogue": {
         parameters: {
             query?: never;
@@ -3773,6 +3978,144 @@ export interface components {
                 [key: string]: number;
             };
         };
+        ResearchRequest: {
+            thread?: string | null;
+            context?: components["schemas"]["DialogueContext"];
+            finding?: {
+                /** Format: uuid */
+                job: string;
+                index: number;
+            } | {
+                /** Format: uuid */
+                report: string;
+                topic: string;
+            };
+            topic: string;
+            words: string;
+            cost: number;
+            /** @enum {string} */
+            action: "develop" | "literature_review";
+            url?: string;
+            dynamic?: boolean;
+        };
+        ResearchOffer: {
+            /** Format: uuid */
+            id: string;
+            fingerprint: string;
+            status: string;
+            topic: string;
+            words: string;
+            url: string;
+            dynamic: boolean;
+            cost: number;
+            action: string;
+            sources: components["schemas"]["DialogueSource"][];
+            documents: {
+                /** Format: uuid */
+                object: string;
+                version: number;
+            }[];
+        };
+        ResearchDecision: {
+            /** Format: uuid */
+            id: string;
+            fingerprint: string;
+            /** @enum {string} */
+            decision: "once" | "skip" | "permit_day" | "revoke" | "auto";
+            client_key: string;
+        };
+        ResearchDecisionResult: {
+            /** Format: uuid */
+            id?: string;
+            /** Format: uuid */
+            thread?: string;
+            state?: string;
+            version?: number;
+            status?: string;
+        };
+        BrowserPolicy: {
+            enabled: boolean;
+            allowed: string[];
+            denied: string[];
+            generation: number;
+        };
+        DocumentEntry: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "file" | "web" | "message";
+            name: string;
+            url: string | null;
+            version: number;
+            size: number | null;
+            count: number;
+            manage: boolean;
+            archived: boolean;
+        };
+        DocumentList: {
+            items: components["schemas"]["DocumentEntry"][];
+            next: number | null;
+        };
+        DocumentGraph: {
+            items: {
+                id: string;
+                label: string;
+            }[];
+            edges: {
+                src: string;
+                dst: string;
+                rel: string;
+            }[];
+        };
+        DocumentAtoms: {
+            items: {
+                /** Format: uuid */
+                id: string;
+                label: string;
+            }[];
+            next: number | null;
+        };
+        DocumentAttachment: {
+            /** Format: uuid */
+            attachment: string;
+            digest: string;
+            size: number;
+        };
+        DocumentReplacement: {
+            expected_version: number;
+            /** Format: uuid */
+            attachment: string;
+        };
+        DocumentVersion: {
+            version: number;
+            /** Format: uuid */
+            object: string;
+            /** @enum {string} */
+            action: "append" | "unchanged";
+        };
+        DocumentPreference: {
+            /** @enum {string} */
+            action: "remote" | "archive";
+            url?: string;
+            expected_version: number;
+            fingerprint?: string;
+        };
+        DocumentConsequences: {
+            fingerprint: string;
+            allowed: boolean;
+            url: string | null;
+            version: number;
+            revisions: number;
+            bytes_freed: number;
+        };
+        DocumentCandidates: {
+            version: number;
+            items: ({
+                page: number;
+                start: number;
+                end: number;
+            } | null)[];
+        };
         DialogueSource: {
             /** Format: uuid */
             atom: string;
@@ -3845,6 +4188,14 @@ export interface components {
             }[];
         };
         DialogueOffer: {
+            kind?: string;
+            citations?: {
+                [key: string]: unknown;
+            }[];
+            author?: {
+                role: string;
+                model?: string | null;
+            };
             /** @description Source atom references recorded in derived_from */
             dependencies: string[];
             /** Format: uuid */
@@ -5050,6 +5401,9 @@ export interface components {
         SourceView: {
             object: string;
             object_name?: string;
+            prefix?: string;
+            suffix?: string;
+            identifier?: string;
             /** @enum {string} */
             object_kind?: "file" | "web" | "message";
             media_type?: string;
@@ -6853,6 +7207,334 @@ export interface operations {
                     "application/json": {
                         deleted: boolean;
                     };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    prepareResearch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResearchRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResearchOffer"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    decideResearch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResearchDecision"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResearchDecisionResult"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getResearchBrowser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrowserPolicy"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    setResearchBrowser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BrowserPolicy"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrowserPolicy"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    documentList: {
+        parameters: {
+            query?: {
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentEntry"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    documentGraph: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentGraph"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    documentAtoms: {
+        parameters: {
+            query?: {
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentAtoms"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    replaceDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DocumentReplacement"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentVersion"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    stageDocumentAttachment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentAttachment"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    documentPreference: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DocumentPreference"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentConsequences"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    documentOpen: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    version: number;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        ticket: string;
+                        extension: string;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    documentCandidates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                revision: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentCandidates"];
                 };
             };
             default: components["responses"]["Problem"];

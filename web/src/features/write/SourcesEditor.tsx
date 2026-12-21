@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { Icon } from "../../ui/icons";
+import { DocumentActions } from "../source/DocumentsWidget";
 import { fileType, placeText } from "../source/SourcePanel";
 import type { DraftSource } from "./proposal";
 
@@ -25,7 +26,7 @@ export function SourcesEditor({
       <ul className="srcs">
         {sources.map((s, i) => (
           <li
-            key={`${s.object}-${JSON.stringify(s.selectors)}`}
+            key={`${s.object || s.identifier}-${JSON.stringify(s.selectors)}`}
             className="src src--edit"
             data-invalid={issues[i] ? true : undefined}
           >
@@ -39,6 +40,7 @@ export function SourcesEditor({
                   .filter(Boolean)
                   .join(" · ")}
               </span>
+              {s.object && <DocumentActions id={s.object.replace(/^obj:/, "")} />}
               {s.quote && <q>{s.quote}</q>}
               {issues[i] && (
                 <span className="fielderr" role="alert">

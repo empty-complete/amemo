@@ -292,11 +292,15 @@ def _revision_rows(conn, ids: list) -> list[dict]:
         "r.valid_to, r.recorded_at, r.review_state, r.reviewed_by, r.reviewed_at, v.strings FROM atom_revision r "
         "LEFT JOIN revision_verbatim v ON v.revision_id = r.id WHERE r.id = ANY(%s) ORDER BY r.id", (ids,)).fetchall()
     sources: dict = {}
+    payload_sources = {r[0]:r[4].get("sources") or [] for r in rows}
     for s in conn.execute(
             "SELECT atom_revision_id, id, position, object_id, object_version, selectors, quote, edition_id, role, "
             "verdict, page, anchor, checked_at FROM source WHERE atom_revision_id = ANY(%s) "
             "ORDER BY atom_revision_id, position", (ids,)):
+        pins = payload_sources[s[0]]
+        citation = pins[s[2]] if s[2] < len(pins) else {}
         sources.setdefault(s[0], []).append({
+            **{k:citation[k] for k in ("prefix","suffix","identifier") if k in citation},
             "id": str(s[1]), "position": s[2], "object_id": str(s[3]), "object_version": s[4], "selectors": s[5],
             "quote": s[6], "edition_id": _s(s[7]), "role": s[8], "verdict": s[9], "page": s[10], "anchor": s[11],
             "checked_at": _iso(s[12])})
