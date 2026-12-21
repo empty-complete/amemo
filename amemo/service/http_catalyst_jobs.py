@@ -2,7 +2,7 @@
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from ..catalyst import jobs, resources
+from ..catalyst import jobs, recovery, resources
 from . import problems, session
 from .app import API
 from .http_chat import _owner
@@ -42,9 +42,10 @@ async def endpoint(request):
                         visible.append(item)
                         if len(visible) == 32:
                             break
-                # the crystal «думает» while any of this owner's jobs is queued or running, even with no chat open
+                # the crystal «думает» while any of this owner's jobs is queued or running, even with no chat open;
+                # without a live desktop session nothing claims them, so nothing is in progress
                 active = conn.execute("SELECT count(*) FROM catalyst_job WHERE owner=%s AND state IN ('queued','running')",
-                                      (owner,)).fetchone()[0]
+                                      (owner,)).fetchone()[0] if recovery.live() else 0
                 return {"jobs": visible, "active": active}
             return jobs.create(conn, registry, owner, body)
         if body is None:

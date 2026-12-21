@@ -7873,7 +7873,7 @@ export interface operations {
                 content: {
                     "application/json": {
                         jobs: components["schemas"]["CatalystJob"][];
-                        /** @description Jobs of this owner that are queued or running now. */
+                        /** @description Jobs of this owner that are queued or running now; 0 while no desktop session can run them. */
                         active: number;
                     };
                 };
