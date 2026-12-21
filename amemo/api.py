@@ -1312,17 +1312,27 @@ def vocab_entries(conn: psycopg.Connection, scheme, *, crystal=None) -> list[dic
 TAGS_LIMIT = 50
 
 
-def tag_counts(conn: psycopg.Connection, *, q=None, limit=None) -> list[dict]:
-    """TagCount[] — теги, которые стоят на текущих ревизиях атомов, с числом атомов: для подсказок в окне записи
-    и в поле тегов. q — начало тега без учёта регистра; сначала частые, затем по алфавиту."""
+def tag_counts(conn: psycopg.Connection, *, q=None, limit=None, all=None) -> list[dict]:
+    """TagCount[] — теги, которые стоят на текущих ревизиях атомов, с числом записей: для подсказок в окне записи
+    и в поле тегов. q — начало тега без учёта регистра; сначала частые, затем по алфавиту. all=true — все теги по
+    имени, без q и limit (раздел «Теги» настроек)."""
+    whole = _bool(all, "all", default=False)
+    if whole:
+        if q not in (None, "") or limit not in (None, ""):
+            raise BadRequest("all: q and limit are not passed with all=true")
+        rows = conn.execute(
+            "SELECT t, count(DISTINCT c.atom_id) FROM atom_current c, "
+            "jsonb_array_elements_text(coalesce(c.payload->'tags', '[]')) t GROUP BY t ORDER BY t").fetchall()
+        return [{"tag": t, "count": n} for t, n in rows]
     q = _str(q, "q")
     limit = _int(limit, "limit", low=1, high=200, default=TAGS_LIMIT)
     prefix = unicodedata.normalize("NFC", q.strip().lstrip("#")) if q else ""
     like = prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
     rows = conn.execute(
-        "SELECT t, count(*) FROM atom_current c, jsonb_array_elements_text(coalesce(c.payload->'tags', '[]')) t "
+        "SELECT t, count(DISTINCT c.atom_id) FROM atom_current c, "
+        "jsonb_array_elements_text(coalesce(c.payload->'tags', '[]')) t "
         f"WHERE {lang.unicode_lower('t')} LIKE {lang.unicode_lower('%s')} "
-        "GROUP BY t ORDER BY count(*) DESC, t LIMIT %s", (like, limit)).fetchall()
+        "GROUP BY t ORDER BY count(DISTINCT c.atom_id) DESC, t LIMIT %s", (like, limit)).fetchall()
     return [{"tag": t, "count": n} for t, n in rows]
 
 

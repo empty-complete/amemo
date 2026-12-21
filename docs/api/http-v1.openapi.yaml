@@ -2367,10 +2367,11 @@ paths:
     get:
       tags: [read]
       operationId: getTags
-      summary: "Теги на текущих ревизиях атомов с числом атомов: сначала частые; q — начало тега без учёта регистра"
+      summary: "Теги на текущих ревизиях атомов с числом записей: сначала частые; q — начало тега без учёта регистра; all=true — все теги по имени; q и limit с ним не передаются"
       parameters:
         - { name: q, in: query, schema: { type: string } }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+        - { name: all, in: query, schema: { type: boolean, default: false } }
       responses:
         "200":
           description: OK

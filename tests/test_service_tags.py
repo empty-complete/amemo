@@ -1,4 +1,5 @@
-"""Теги в HTTP v1 (спецификация 2026-12-21-amemo-tag-management-design): переименование и объединение, права.
+"""Теги в HTTP v1 (спецификация 2026-12-21-amemo-tag-management-design): весь список, переименование и объединение,
+права.
 starlette.testclient на настоящей базе (PostgreSQL 18)."""
 import pytest
 
@@ -27,6 +28,21 @@ def tags_of(kb, ref) -> list[str]:
 
 def rename(client, **body):
     return client.post(f"{V1}{PATH}", json=body)
+
+
+def test_all_tags_come_whole_and_count_records(start, kb):
+    client = start(person=True)
+    for i in range(60):
+        note(kb, f"Заметка {i}", [f"t{i:02d}"])
+    note(kb, "Две метки", ["t00", "Научка"])
+    got = contract.check(client.get(f"{V1}/tags", params={"all": "true"}), "/tags")
+    assert len(got) == 61                                          # без all список кончается на 50
+    assert {"tag": "t00", "count": 2} in got and {"tag": "Научка", "count": 1} in got
+    assert [x["tag"] for x in got if x["tag"].startswith("t")] == [f"t{i:02d}" for i in range(60)]
+    assert len(client.get(f"{V1}/tags").json()) == 50
+    for extra in ({"q": "t"}, {"limit": "5"}):
+        problem(client.get(f"{V1}/tags", params={"all": "true", **extra}), 400, "bad_request", "/tags")
+    problem(client.get(f"{V1}/tags", params={"all": "maybe"}), 400, "bad_request", "/tags")
 
 
 def test_rename_and_merge_by_the_person(start, kb):
