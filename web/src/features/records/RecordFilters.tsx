@@ -46,7 +46,10 @@ export function TagFilter({ value, onChange }: { value: string[]; onChange: (v: 
     .filter((x) => !value.includes(x.tag))
     .map((x) => ({ id: x.tag, label: `#${x.tag}`, meta: String(x.count) }));
   // only a pool that answers what is typed now: Enter never picks a tag of an older query
-  const sug = useSuggest(focused && query === typed ? options : [], (o) => choose(o.id));
+  // Tab picks only what was typed for or chosen with the arrows: in an empty field it moves on to the next filter
+  const sug = useSuggest(focused && query === typed ? options : [], (o) => choose(o.id), {
+    tabPicks: typed.length > 0,
+  });
   const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
     if (sug.onKey(e)) return;
     if (e.key === "Enter") {

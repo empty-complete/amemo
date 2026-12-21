@@ -90,6 +90,22 @@ test("case twins: picking #work from the list filters by #work, not by the more 
   expect(screen.getByText("#work")).toBeVisible();
 });
 
+test("Tab in the empty tag field moves on to the kind instead of picking the newest tag", async () => {
+  const user = userEvent.setup();
+  const first = db.records[0];
+  if (!first) throw new Error("нет образцов");
+  first.tags = ["зима"];
+  await renderWithApp(<FilterHarness />);
+  const total = db.records.length;
+  await screen.findByText(new RegExp(`^${total} запис`));
+  await user.click(screen.getByRole("combobox", { name: "Теги" }));
+  await screen.findByRole("option", { name: /#зима/ });
+  await user.tab();
+  expect(screen.getByRole("combobox", { name: "Вид" })).toHaveFocus();
+  expect(screen.queryByText("#зима")).toBeNull();
+  expect(screen.getByText(new RegExp(`^${total} запис`))).toBeInTheDocument();
+});
+
 function FilterHarness() {
   const [f, setF] = useState<RecordFilter>({});
   return <RecordList folder={null} title="Все записи" filter={f} onFilter={setF} />;

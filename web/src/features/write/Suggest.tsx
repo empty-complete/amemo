@@ -21,14 +21,18 @@ export interface Option {
 }
 
 /** Состояние списка и обработчик клавиш для поля; onPick — что сделать с выбранным. */
-export function useSuggest(options: Option[], onPick: (o: Option) => void) {
+/** tabPicks: false — Tab picks only after the arrows moved the highlight; otherwise it leaves the field (a list that
+ * opens on focus with nothing typed must not catch Tab). */
+export function useSuggest(options: Option[], onPick: (o: Option) => void, opts?: { tabPicks?: boolean }) {
   const id = useId();
   const [active, setActive] = useState(0);
   const [closed, setClosed] = useState(false);
+  const [moved, setMoved] = useState(false);
   const open = !closed && options.length > 0;
   const at = Math.min(active, Math.max(options.length - 1, 0));
   const pick = (o: Option) => {
     setActive(0);
+    setMoved(false);
     onPick(o);
   };
   /** true — клавишу обработал список: полю её не обрабатывать. */
@@ -38,8 +42,10 @@ export function useSuggest(options: Option[], onPick: (o: Option) => void) {
       e.preventDefault();
       const n = options.length;
       setActive((at + (e.key === "ArrowDown" ? 1 : n - 1)) % n);
+      setMoved(true);
       return true;
     }
+    if (e.key === "Tab" && opts?.tabPicks === false && !moved) return false;
     if ((e.key === "Enter" || e.key === "Tab") && !e.shiftKey && !e.nativeEvent.isComposing) {
       const o = options[at];
       if (!o) return false;
@@ -62,6 +68,7 @@ export function useSuggest(options: Option[], onPick: (o: Option) => void) {
     reopen: () => {
       setClosed(false);
       setActive(0);
+      setMoved(false);
     },
     onKey,
     fieldProps: {
