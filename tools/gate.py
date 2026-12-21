@@ -3,7 +3,7 @@
     python tools/gate.py build            gate/dist/<os>-<arch>/amemo-gate[.exe] and gate/dist/THIRD_PARTY_NOTICES.txt
     python tools/gate.py pin              write their SHA-256 to amemo/service/gate.sha256.json (after a change in gate/)
     python tools/gate.py check            the built files must match the pinned checksums (CI: the build is reproducible)
-    python tools/gate.py wheels OUT       one platform wheel of amemo-gate per binary into OUT
+    python tools/gate.py wheels OUT       one platform wheel of amemo-gate per binary and one without (any) into OUT
     python tools/gate.py installed        the amemo-gate installed in this Python runs and is the pinned binary
 
 The build is reproducible: CGO off, -trimpath, no VCS stamp, empty build id, the Go toolchain pinned in gate/go.mod.
@@ -23,10 +23,11 @@ GATE = ROOT / "gate"
 DIST = GATE / "dist"
 PINNED = ROOT / "amemo" / "service" / "gate.sha256.json"
 NOTICES = DIST / "THIRD_PARTY_NOTICES.txt"
-# Go os/arch → wheel platform tag. Go 1.27 needs macOS 12 or later; static binaries suit manylinux2014.
+# Go os/arch → wheel platform tag. Go 1.27 needs macOS 12 or later; the Linux binaries are static, so they suit both
+# glibc (manylinux2014) and musl (musllinux_1_1).
 TARGETS = {
-    ("linux", "amd64"): "manylinux2014_x86_64",
-    ("linux", "arm64"): "manylinux2014_aarch64",
+    ("linux", "amd64"): "manylinux2014_x86_64.musllinux_1_1_x86_64",
+    ("linux", "arm64"): "manylinux2014_aarch64.musllinux_1_1_aarch64",
     ("darwin", "amd64"): "macosx_12_0_x86_64",
     ("darwin", "arm64"): "macosx_12_0_arm64",
     ("windows", "amd64"): "win_amd64",
@@ -108,8 +109,13 @@ def check() -> int:
     return 0
 
 
+FALLBACK = "py3-none-any"   # the wheel without a binary: amemo[web] installs everywhere, the helper only where it runs
+
+
 def wheels(out: Path) -> None:
     out.mkdir(parents=True, exist_ok=True)
+    subprocess.run([sys.executable, "-m", "build", "--wheel", "-o", str(out), str(GATE / "python")],
+                   env={**os.environ, "AMEMO_GATE_FALLBACK": "1"}, check=True)
     for (goos, goarch), platform in TARGETS.items():
         env = {**os.environ, "AMEMO_GATE_BINARY": str(path_of(goos, goarch)), "AMEMO_GATE_TAG": f"py3-none-{platform}",
                "AMEMO_GATE_NOTICES": str(NOTICES), "AMEMO_GATE_TARGET": f"{goos}-{goarch}"}

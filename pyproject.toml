@@ -57,7 +57,7 @@ dev = ["pytest>=8", "ruff>=0.14", "linkml==1.12.1", "linkml-runtime==1.12.1", "j
 embed = ["fastembed>=0.9.1,<0.10"]
 web = ["amemo-web==0.1.0a18",     # статика веб-UI, web/python; служба отдаёт по /ui. Версия — та же, что у amemo
        # публичный адрес для облачных чатов одной кнопкой (gate/, колёса под платформу; tools/gate.py)
-       "amemo-gate==0.1.0a18; (sys_platform == 'linux' and platform_machine in 'x86_64 aarch64') or (sys_platform == 'darwin' and platform_machine in 'x86_64 arm64') or (sys_platform == 'win32' and platform_machine in 'AMD64 ARM64')"]
+       "amemo-gate==0.1.0a18"]   # колеса под платформу нет — pip берёт колесо без файла помощника (только свой адрес)
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

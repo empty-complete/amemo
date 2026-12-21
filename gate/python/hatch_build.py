@@ -1,7 +1,8 @@
 """One platform wheel per binary: tools/gate.py wheels sets AMEMO_GATE_BINARY (the built file), AMEMO_GATE_TAG
 (py3-none-<platform>), AMEMO_GATE_NOTICES (licences of the Go modules inside) and AMEMO_GATE_TARGET (linux-amd64 …,
-written into the wheel: amemo checks the checksum pinned for that platform). Without them the build stops:
-a wheel without the binary is of no use."""
+written into the wheel: amemo checks the checksum pinned for that platform). Without them the build stops, except
+for the one fallback wheel (AMEMO_GATE_FALLBACK=1, py3-none-any, no binary): pip takes it only where no platform wheel
+fits (musl, 32-bit, other CPUs), so amemo[web] still installs and the service offers only «own address» there."""
 import os
 import stat
 import tempfile
@@ -13,6 +14,8 @@ class GateBinary(BuildHookInterface):
     def initialize(self, version, build_data):
         if self.target_name != "wheel":
             return
+        if os.environ.get("AMEMO_GATE_FALLBACK") == "1":
+            return          # py3-none-any without a binary: amemo[web] installs where no platform wheel fits
         binary, tag, notices, target = (os.environ.get(k) for k in ("AMEMO_GATE_BINARY", "AMEMO_GATE_TAG",
                                                                     "AMEMO_GATE_NOTICES", "AMEMO_GATE_TARGET"))
         if not (binary and tag and notices and target):

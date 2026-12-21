@@ -108,6 +108,9 @@ test("без помощника: кнопка недоступна, «Свой �
   status({ one_button: false });
   await renderWithApp(<CloudSection />);
   expect(await screen.findByRole("button", { name: "Открыть доступ облачным чатам" })).toBeDisabled();
+  expect(
+    screen.getByText("На этом компьютере адрес одной кнопкой недоступен. Остаётся «Свой адрес»."),
+  ).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Свой адрес" })).toHaveAttribute("aria-expanded", "true");
   expect(screen.getByLabelText("Публичный адрес")).toHaveValue("");
 });

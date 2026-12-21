@@ -2345,7 +2345,7 @@
       "not_answering": "Another amemo answers at the address. Check the address.",
       "port_busy": "The cloud port is busy. Free it and restart amemo.",
       "unknown": "Access does not work.",
-      "not_shipped": "This installation has no address helper. Set your own address.",
+      "not_shipped": "The one-button address is not available on this computer. «Own address» remains.",
       "damaged": "The address helper file is damaged. Reinstall amemo.",
       "funnel_off": "Your Tailscale network does not allow public addresses. Its admin can allow them.",
       "lost": "The address stopped working. amemo is trying to bring it back.",

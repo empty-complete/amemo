@@ -495,6 +495,25 @@ def test_windows_on_arm_with_an_x64_python_checks_the_binary_it_runs(tmp_path, m
     assert gate_.pinned_digest("windows-amd64") != gate_.pinned_digest("windows-arm64")
 
 
+def test_amemo_web_installs_where_no_helper_wheel_fits():
+    # no marker on amemo-gate: pip takes the platform wheel where one fits and the wheel without a binary elsewhere
+    # (musl without a tag, 32-bit Python, other CPUs), so amemo[web] installs and updates everywhere
+    import importlib.util
+    import tomllib
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    extra = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]["optional-dependencies"]
+    (pin,) = [entry for entry in extra["web"] if entry.startswith("amemo-gate")]
+    assert ";" not in pin, pin
+    spec = importlib.util.spec_from_file_location("gate_tool", root / "tools" / "gate.py")
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+    assert tool.FALLBACK == "py3-none-any"
+    linux = [tag for (goos, _), tag in tool.TARGETS.items() if goos == "linux"]
+    assert linux and all("musllinux" in tag for tag in linux)       # the static Linux binaries suit musl too
+
+
 def test_cloud_chat_rows_follow_the_real_access():
     def rows():
         return [{"id": "chatgpt", "state": "unavailable", "reason": "needs_cloud", "way": None, "last_seen": None},

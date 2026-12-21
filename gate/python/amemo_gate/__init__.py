@@ -7,7 +7,8 @@ __version__ = "0.1.0a18"
 
 
 def binary() -> Path | None:
-    """Path of the binary inside this wheel; None if the wheel has none (a source checkout)."""
+    """Path of the binary inside this wheel; None if the wheel has none (a source checkout, or the fallback wheel for a
+    platform without a helper)."""
     folder = Path(str(resources.files("amemo_gate") / "bin"))
     for name in ("amemo-gate", "amemo-gate.exe"):
         if (folder / name).is_file():
