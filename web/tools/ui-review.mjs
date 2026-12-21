@@ -3217,8 +3217,9 @@ const scenes = {
     await search.fill("");
     const pencil = region.getByRole("button", { name: t("tags.rename").replace("{{tag}}", "yfxer") });
     if (!phone) {
+      await pencil.scrollIntoViewIfNeeded();
       await pencil.hover();
-      await page.waitForTimeout(900);
+      await page.getByRole("tooltip").waitFor();
       await shot(page, "50-tags-tip");
       await page.mouse.move(0, 0);
     }

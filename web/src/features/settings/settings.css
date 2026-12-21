@@ -353,6 +353,20 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
+.tags-set__head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: grid;
+  gap: var(--s-xs);
+  padding: var(--s-xs) 0;
+  border-bottom: 1px solid var(--separator);
+  background: var(--overlay);
+}
+/* a tag row has only a count and a pencil: they stay on the right of a wrapped name, on a phone too */
+.tags-set .cryrow:not(.cryrow--edit) {
+  flex-wrap: nowrap;
+}
 .tags-set__outcome {
   display: grid;
   gap: var(--s-2xs);

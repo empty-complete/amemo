@@ -146,18 +146,23 @@ export function TagsSection() {
   const error = invalid ? t("tags.invalid") : failure;
   return (
     <div className="crystals-set tags-set">
-      {all.length > 0 && (
-        <input
-          ref={search}
-          className="fld"
-          type="search"
-          aria-label={t("tags.search")}
-          placeholder={t("tags.search")}
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
+      {(all.length > 0 || outcome) && (
+        // the search and the outcome line stay in view while the list scrolls to the renamed tag
+        <div className="tags-set__head">
+          {all.length > 0 && (
+            <input
+              ref={search}
+              className="fld"
+              type="search"
+              aria-label={t("tags.search")}
+              placeholder={t("tags.search")}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          )}
+          {outcome && <RenameOutcome outcome={outcome} />}
+        </div>
       )}
-      {outcome && <RenameOutcome outcome={outcome} />}
       {all.length === 0 ? (
         <p className="crystals-set__intro">{t("tags.empty")}</p>
       ) : found.length === 0 ? (
