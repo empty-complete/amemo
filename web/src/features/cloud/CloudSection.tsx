@@ -69,17 +69,21 @@ export function CloudSection() {
       follow.current = v;
     },
   });
+  const placed = useRef<HTMLElement | null>(null); // what this effect focused last
   useEffect(() => {
     const root = box.current;
     const now = status.data;
     if (!follow.current || !root || !now) return;
     const active = document.activeElement;
-    if (active && active !== document.body && !root.contains(active)) {
-      follow.current = false; // the person went elsewhere: leave focus there
+    // the person moved focus elsewhere, also inside the section: leave it there (recheck F4)
+    if (active && active !== document.body && active !== placed.current) {
+      follow.current = false;
       return;
     }
     const step = root.querySelector<HTMLElement>(".cloud-set__step button");
-    (step ?? root.querySelector<HTMLElement>('[role="switch"]'))?.focus();
+    const target = step ?? root.querySelector<HTMLElement>('[role="switch"]');
+    target?.focus();
+    placed.current = target;
     if (step || !now.enabled || now.state === "on") follow.current = false;
   }, [status.data]);
 

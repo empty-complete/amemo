@@ -262,3 +262,32 @@ test("сохранённый свой адрес: «Свой адрес» рас
   expect(screen.getByText(/Если ваш адрес ещё ведёт на этот компьютер/)).toBeInTheDocument();
   expect(screen.queryByText(/сторонний сервис Tailscale/)).toBeNull();
 });
+
+test("фокус не возвращается к переключателю, если человек ушёл к другой кнопке раздела", async () => {
+  let body: Record<string, unknown> = off;
+  server.use(
+    http.get("/api/v1/cloud-access", () => HttpResponse.json(body)),
+    http.post("/api/v1/cloud-access/start", () => {
+      body = { ...off, enabled: true, state: "starting" };
+      return HttpResponse.json(body);
+    }),
+  );
+  const user = userEvent.setup();
+  await renderWithApp(<CloudSection />);
+  const open = await screen.findByRole("button", { name: "Открыть доступ облачным чатам" });
+  await waitFor(() => expect(open).toBeEnabled());
+  open.focus();
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(screen.getByRole("switch")).toHaveFocus());
+  const own = screen.getByRole("button", { name: "Свой адрес" });
+  own.focus();
+  body = {
+    ...off,
+    enabled: true,
+    state: "starting",
+    address: "https://amemo.tail0.ts.net",
+    detail: "checking the address from the internet",
+  };
+  await screen.findByText(/Проверяем адрес из интернета/, {}, { timeout: 6000 });
+  expect(own).toHaveFocus();
+}, 15_000);
