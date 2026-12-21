@@ -2298,7 +2298,7 @@
     "wizard": {
       "title": "Connect amemo",
       "connect": "amemo found these programs. Connect them to amemo?",
-      "cloud": "Open access for cloud chats? The address comes from the third-party service Tailscale. It needs a free Tailscale account.",
+      "cloud": "Open access for cloud chats? The address comes from the third-party service Tailscale. It needs a Tailscale account, free for personal use.",
       "cloud_own": "Open access for cloud chats at your own address?",
       "cloud_needs_sign_in": "Sign in to Tailscale in the browser. Then come back here.",
       "cloud_needs_approval": "Approve the address in the browser. Then come back here.",
@@ -2391,7 +2391,7 @@
     "code_label": "Code for the sign-in page",
     "never_share": "Never give this code to anyone.",
     "open": "Open access for cloud chats",
-    "third_party": "The address comes from the third-party service Tailscale. It needs a free Tailscale account.",
+    "third_party": "The address comes from the third-party service Tailscale. It needs a Tailscale account, free for personal use.",
     "sign_in": "Sign in",
     "sign_in_hint": "Sign in to Tailscale in the browser, then come back here.",
     "approve": "Allow",

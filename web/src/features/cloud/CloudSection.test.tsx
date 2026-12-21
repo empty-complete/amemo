@@ -36,6 +36,7 @@ test("выключено: одна кнопка и одна фраза о сто
   await renderWithApp(<CloudSection />);
   const open = await screen.findByRole("button", { name: "Открыть доступ облачным чатам" });
   expect(screen.getByText(/сторонний сервис Tailscale/)).toBeInTheDocument();
+  expect(screen.getByText(/для личного пользования бесплатная/)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Свой адрес" })).toHaveAttribute("aria-expanded", "false");
   expect(screen.queryByText(/туннел|funnel/i)).toBeNull();
   await waitFor(() => expect(open).toBeEnabled());
