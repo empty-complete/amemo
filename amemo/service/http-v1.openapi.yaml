@@ -5605,10 +5605,13 @@ components:
             locked: { type: boolean, description: "AMEMO_DOCS sets it" }
         search:
           type: object
-          required: [semantic, reason, "on", locked]
+          required: [semantic, reason, "on", locked, state, why, missing]
           properties:
             semantic: { type: string, enum: [used, unavailable] }
             reason: { type: [string, "null"] }
+            state: { type: string, enum: ["off", loading, works, unavailable], description: "What the person sees: switched off, the model is computing vectors, it works, or it cannot work" }
+            why: { type: [string, "null"], enum: [no_package, no_model, other_model, failed, null], description: "Why it cannot work: the fastembed package is not installed, the model files are not on the device, another model is active, the model does not compute" }
+            missing: { type: [integer, "null"], description: "While loading: records still without a vector, when known" }
             "on": { type: boolean, description: "The switch: false — backend = none" }
             locked: { type: boolean, description: "AMEMO_BACKEND sets it" }
         ocr:

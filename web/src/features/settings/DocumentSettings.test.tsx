@@ -7,7 +7,15 @@ import { DocumentSettings } from "./DocumentSettings";
 
 const view = (over: Record<string, unknown> = {}) => ({
   docs: { path: null as string | null, exists: false, locked: false },
-  search: { semantic: "used", reason: null as string | null, on: true, locked: false },
+  search: {
+    semantic: "used",
+    reason: null as string | null,
+    on: true,
+    locked: false,
+    state: "works",
+    why: null as string | null,
+    missing: null as number | null,
+  },
   ocr: {
     mode: "auto",
     languages: ["rus", "eng"],
@@ -31,7 +39,15 @@ function serve(start = view()) {
       if ("semantic" in body)
         now = {
           ...now,
-          search: { semantic: "unavailable", reason: "backend_disabled", on: !!body.semantic, locked: false },
+          search: {
+            semantic: "unavailable",
+            reason: "backend_disabled",
+            on: !!body.semantic,
+            locked: false,
+            state: "off",
+            why: null,
+            missing: null,
+          },
         };
       if ("docs" in body) now = { ...now, docs: { path: body.docs as string, exists: true, locked: false } };
       return HttpResponse.json(now);
@@ -62,13 +78,24 @@ test("settings the service environment sets are shown and cannot be changed here
   serve(
     view({
       docs: { path: "/srv/docs", exists: true, locked: true },
-      search: { semantic: "unavailable", reason: "backend_disabled", on: false, locked: true },
+      search: {
+        semantic: "unavailable",
+        reason: "backend_disabled",
+        on: false,
+        locked: true,
+        state: "off",
+        why: null,
+        missing: null,
+      },
     }),
   );
   await renderWithApp(<DocumentSettings />);
   expect(await screen.findByRole("textbox", { name: "Папка документов" })).toBeDisabled();
   expect(screen.getByRole("switch", { name: "Смысловой поиск" })).toBeDisabled();
-  expect(screen.getAllByText("Задано в окружении службы")).toHaveLength(2);
+  expect(screen.getByText("Задано в окружении службы")).toBeInTheDocument();
+  expect(
+    screen.getByText("Задано в окружении службы · Выключен: поиск только по словам"),
+  ).toBeInTheDocument();
 });
 
 test("a configured language that is not downloaded is not ticked, and turning recognition on says what it downloads", async () => {
@@ -135,4 +162,30 @@ test("ticking a language keeps the other installed ones", async () => {
   await renderWithApp(<DocumentSettings />);
   await user.click(await screen.findByRole("checkbox", { name: "Английский" }));
   await waitFor(() => expect(sent).toEqual([{ ocr_languages: ["rus", "deu", "eng"] }]));
+});
+
+test.each([
+  ["unavailable", "no_package", null, "Не работает: нет пакета смыслового поиска"],
+  ["unavailable", "no_model", null, "Не работает: модель не установлена (amemo embed enable)"],
+  ["loading", null, 12, "Включается: осталось 12 записей"],
+])("the semantic search row says what is really going on: %s %s", async (state, why, missing, text) => {
+  server.use(
+    http.get("*/api/v1/settings/documents", () =>
+      HttpResponse.json(
+        view({
+          search: {
+            semantic: "unavailable",
+            reason: "no_active_model",
+            on: true,
+            locked: false,
+            state,
+            why,
+            missing,
+          },
+        }),
+      ),
+    ),
+  );
+  await renderWithApp(<DocumentSettings />);
+  expect(await screen.findByText(text)).toBeInTheDocument();
 });

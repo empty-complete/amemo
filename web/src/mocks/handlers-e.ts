@@ -53,6 +53,9 @@ const documentSettings = {
     reason: null as string | null,
     on: true,
     locked: false,
+    state: "works" as "off" | "loading" | "works" | "unavailable",
+    why: null as string | null,
+    missing: null as number | null,
   },
   ocr: {
     mode: "auto" as "auto" | "tesseract" | "none",
@@ -245,6 +248,7 @@ export const handlersE = [
         on: body.semantic,
         semantic: body.semantic ? "used" : "unavailable",
         reason: body.semantic ? null : "backend_disabled",
+        state: body.semantic ? "works" : "off",
       };
     if (body.ocr) documentSettings.ocr = { ...documentSettings.ocr, mode: body.ocr };
     if (body.ocr_languages)

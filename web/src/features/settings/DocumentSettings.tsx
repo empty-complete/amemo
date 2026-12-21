@@ -45,6 +45,8 @@ export function DocumentSettings() {
   const view = useQuery({
     queryKey: KEY,
     queryFn: async () => data(await api.GET("/settings/documents")),
+    // пока модель считает вектора, строка поиска обновляется сама
+    refetchInterval: (query) => (query.state.data?.search.state === "loading" ? 5_000 : false),
   });
   const save = useMutation({
     mutationFn: async (body: Change) => data(await api.PUT("/settings/documents", { body: body as never })),
@@ -86,13 +88,19 @@ export function DocumentSettings() {
       : pending?.ocr === "tesseract"
         ? langs.filter((l) => !v.ocr.installed.includes(l))
         : [];
-  const searchHint = v.search.locked
-    ? env
-    : v.search.semantic === "used"
+  // настоящее состояние, а не «включается» навсегда (C13, C16)
+  const search = v.search;
+  const searchState =
+    search.state === "works"
       ? t("docset.search_used")
-      : v.search.on
-        ? t("docset.search_preparing")
-        : t("docset.search_off");
+      : search.state === "off"
+        ? t("docset.search_off")
+        : search.state === "loading"
+          ? search.missing
+            ? t("docset.search_loading_left", { count: search.missing })
+            : t("docset.search_preparing")
+          : t("docset.search_cannot", { why: t(`docset.why.${search.why ?? "failed"}`) });
+  const searchHint = search.locked ? `${env} · ${searchState}` : searchState;
   const ocrHint = v.ocr.locked
     ? env
     : v.ocr.working.length

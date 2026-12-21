@@ -175,3 +175,33 @@ def test_a_language_installed_from_the_command_line_is_kept(serve, kb, home, mon
     done = client.put(PATH, json={"ocr_languages": ["rus", "deu"]})
     assert done.status_code == 200, done.text
     assert saved(home)["ocr_languages"] == ["rus", "deu"]
+
+
+@pytest.mark.parametrize("backend,found,kept,package,expected", [
+    ("none", {"semantic": "unavailable", "reason": "backend_disabled"}, None, True, ("off", None)),
+    (None, {"semantic": "used", "reason": None}, {"state": "on", "missing": 0}, True, ("works", None)),
+    (None, {"semantic": "unavailable", "reason": "no_active_model"}, {"state": "enabling", "missing": 12}, True,
+     ("loading", None)),
+    (None, {"semantic": "unavailable", "reason": "no_active_model"}, {"state": "unavailable", "missing": 0}, True,
+     ("unavailable", "no_model")),
+    (None, {"semantic": "unavailable", "reason": "no_active_model"}, {"state": "unavailable", "missing": 0}, False,
+     ("unavailable", "no_package")),
+    (None, {"semantic": "unavailable", "reason": "provider_mismatch"}, {"state": "foreign", "missing": 0}, True,
+     ("unavailable", "other_model")),
+])
+def test_the_search_row_says_what_is_really_going_on(monkeypatch, tmp_path, backend, found, kept, package, expected):
+    """C13, C16: «включается» — только пока модель считает вектора; без пакета или файлов модели — «не работает» и
+    почему, а не «включается» навсегда."""
+    import importlib.util
+    from dataclasses import replace
+
+    from amemo import doc_settings
+
+    real = importlib.util.find_spec
+    monkeypatch.setattr(importlib.util, "find_spec",
+                        lambda name, *a: (object() if package else None) if name == "fastembed" else real(name, *a))
+    config = replace(settings.load({"HOME": str(tmp_path)}), backend=backend)
+    got = doc_settings.search_state(config, found, kept)
+    assert (got["state"], got["why"]) == expected
+    if expected[0] == "loading":
+        assert got["missing"] == 12

@@ -373,6 +373,7 @@ def _keep_embeddings(app) -> float:
     except Exception as e:                                # noqa: BLE001 — фоновая задача переживает любой сбой прохода
         log.warning("semantic search vectors are not caught up: %s: %s", type(e).__name__, e)
         return KEEP_EVERY
+    app.state.embed_kept = kept                         # последний проход — для строки «Смысловой поиск» (doc_settings)
     if kept["embedded"]:
         log.info("semantic search: vectors computed %d, left %d (%s)",
                  kept["embedded"], kept["missing"], kept["state"])

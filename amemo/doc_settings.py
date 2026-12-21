@@ -60,7 +60,30 @@ def _choices(config: settings.Settings) -> list[str]:
     return list(dict.fromkeys([*OCR_LANGS, *config.ocr_languages, *_installed(config)]))
 
 
-def view(conn: psycopg.Connection, config: settings.Settings, provider=None) -> dict:
+def search_state(config: settings.Settings, found: dict, kept: dict | None) -> dict:
+    """Что на самом деле со смысловым поиском (C13, C16): off — выключен; works — работает; loading — модель считает
+    вектора (missing — сколько осталось); unavailable — не может работать, why: no_package (нет пакета fastembed),
+    no_model (нет файлов модели), other_model (в базе активна другая модель), failed (модель не считает). kept —
+    последний проход фонового досчёта векторов службы (embed.keep) или None, если его ещё не было."""
+    import importlib.util
+
+    if (config.backend or "").strip().lower() == "none" or found["reason"] == "backend_disabled":
+        return {"state": "off", "why": None, "missing": None}
+    if found["semantic"] == "used":
+        return {"state": "works", "why": None, "missing": None}
+    if importlib.util.find_spec("fastembed") is None or found["reason"] == "fastembed_missing":
+        return {"state": "unavailable", "why": "no_package", "missing": None}
+    if found["reason"] == "provider_mismatch" or (kept or {}).get("state") == "foreign":
+        return {"state": "unavailable", "why": "other_model", "missing": None}
+    state = (kept or {}).get("state")
+    if state == "unavailable":
+        return {"state": "unavailable", "why": "no_model", "missing": None}
+    if state in (None, "enabling", "on", "busy", "off"):     # off — проход ещё до включения: следующий скоро
+        return {"state": "loading", "why": None, "missing": (kept or {}).get("missing")}
+    return {"state": "unavailable", "why": "failed", "missing": None}
+
+
+def view(conn: psycopg.Connection, config: settings.Settings, provider=None, kept: dict | None = None) -> dict:
     """DocumentSettings: что сейчас действует и откуда, без записи."""
     docs = config.docs
     found = recipes.availability(conn, provider)
@@ -69,7 +92,8 @@ def view(conn: psycopg.Connection, config: settings.Settings, provider=None) -> 
         "docs": {"path": str(docs) if docs else None, "exists": bool(docs and Path(docs).is_dir()),
                  "locked": _locked(config, "docs")},
         "search": {"semantic": found["semantic"], "reason": found["reason"],
-                   "on": (config.backend or "").strip().lower() != "none", "locked": _locked(config, "backend")},
+                   "on": (config.backend or "").strip().lower() != "none", "locked": _locked(config, "backend"),
+                   **search_state(config, found, kept)},
         "ocr": {"mode": config.ocr, "languages": list(config.ocr_languages), "choices": _choices(config),
                 "installed": _installed(config), "working": list(setup.languages.split("+")) if setup else [],
                 "locked": _locked(config, "ocr", "ocr_languages")},

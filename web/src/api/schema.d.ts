@@ -4845,6 +4845,18 @@ export interface components {
                 /** @enum {string} */
                 semantic: "used" | "unavailable";
                 reason: string | null;
+                /**
+                 * @description What the person sees: switched off, the model is computing vectors, it works, or it cannot work
+                 * @enum {string}
+                 */
+                state: "off" | "loading" | "works" | "unavailable";
+                /**
+                 * @description Why it cannot work: the fastembed package is not installed, the model files are not on the device, another model is active, the model does not compute
+                 * @enum {string|null}
+                 */
+                why: "no_package" | "no_model" | "other_model" | "failed" | null;
+                /** @description While loading: records still without a vector, when known */
+                missing: number | null;
                 /** @description The switch: false — backend = none */
                 on: boolean;
                 /** @description AMEMO_BACKEND sets it */

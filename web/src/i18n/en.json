@@ -2587,6 +2587,17 @@
     "ocr_working": "Recognises: {{langs}}",
     "ocr_off": "Scans are not recognised",
     "saving": "Saving…",
-    "fetching": "Downloading recognition language: {{langs}}…"
+    "fetching": "Downloading recognition language: {{langs}}…",
+    "search_loading_left_one": "Turning on: {{count}} record left",
+    "search_loading_left_few": "Turning on: {{count}} records left",
+    "search_loading_left_many": "Turning on: {{count}} records left",
+    "search_loading_left_other": "Turning on: {{count}} records left",
+    "search_cannot": "Not working: {{why}}",
+    "why": {
+      "no_package": "the semantic search package is not installed",
+      "no_model": "the model is not installed (amemo embed enable)",
+      "other_model": "another model is active (amemo embed enable)",
+      "failed": "the model does not respond"
+    }
   }
 }
