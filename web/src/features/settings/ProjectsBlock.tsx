@@ -14,6 +14,8 @@ import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
 import { canPickFolder, pickFolder } from "../../ui/pickFolder";
 import { type Crystal, sortCrystals, useCrystal } from "../crystals/choice";
+// strings of the identity and project rows: a small bundle of the lazy settings chunk
+import "./i18n/load";
 
 type Project = { root: string; crystal: string };
 

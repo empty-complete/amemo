@@ -12,6 +12,8 @@ import { q } from "../../api/queries";
 import { IconButton } from "../../ui/IconButton";
 import { InfoTip } from "../../ui/InfoTip";
 import { useCopy } from "../../ui/useCopy";
+// strings of the identity and project rows: a small bundle of the lazy settings chunk
+import "./i18n/load";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
