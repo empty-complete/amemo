@@ -3,6 +3,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { q } from "../../api/queries";
+import en from "../../i18n/en.json";
 import { resetConnections } from "../../mocks/connections";
 import session from "../../mocks/fixtures/session.json";
 import { server } from "../../mocks/node";
@@ -643,4 +644,10 @@ test("строка облачного чата при открытом дост�
   server.use(http.get("/api/v1/cloud-access", () => new HttpResponse(null, { status: 404 })));
   await renderWithApp(<ConnectionsSection />);
   expect(await screen.findByText("Доступ открыт. Подключите amemo в самом чате.")).toBeInTheDocument();
+});
+
+test("итог мастера по-английски не обещает, что чаты уже подключаются: адрес может ещё проверяться", () => {
+  expect(en.connections.wizard.done_cloud).toBe(
+    "amemo is open to cloud chats. You can close this in Settings → Connections.",
+  );
 });
