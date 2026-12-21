@@ -1,12 +1,16 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
+import { useState } from "react";
+import type { components } from "../../api/schema";
 import { i18n } from "../../app/i18n";
+import views from "../../mocks/fixtures/records-b.json";
 import session from "../../mocks/fixtures/session.json";
 import { chatHandlers } from "../../mocks/handlers-chat";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import { KeeperSettings } from "../keeper/KeeperSettings";
+import { RecordPage } from "../record/RecordPage";
 import { StatusBar } from "../statusbar/StatusBar";
 import { AgentChat } from "./AgentChat";
 import { GroupingProposal } from "./GroupingProposal";
@@ -176,4 +180,170 @@ test("the keeper shows the proposed revisions and reports when confirmation find
   expect(await screen.findByRole("alert")).toHaveTextContent("A proposed note changed");
   expect(submitted).toEqual([{ profile, proposal_id: group.id, confirm: true }]);
   expect(applied).not.toHaveBeenCalled();
+});
+
+function NoteWorkspace({ firstRef, secondRef }: { firstRef: string; secondRef: string }) {
+  const [ref, setRef] = useState(firstRef);
+  return (
+    <>
+      <button type="button" onClick={() => setRef(secondRef)}>
+        Switch note
+      </button>
+      <RecordPage recordRef={ref} />
+      <AgentChat />
+    </>
+  );
+}
+
+test("a draft sends the second equal phrase of the original revision after switching notes", async () => {
+  const user = userEvent.setup();
+  const first = Object.values(views)[0]!;
+  const base = crypto.randomUUID();
+  const secondRef = "atm:" + crypto.randomUUID();
+  const revision = crypto.randomUUID();
+  const submitted: components["schemas"]["DialogueStart"][] = [];
+  server.use(
+    http.get("/api/v1/session", () => HttpResponse.json({ ...session, base })),
+    http.get("/api/v1/records/:ref", ({ params }) =>
+      HttpResponse.json({
+        ...first,
+        ref: params.ref,
+        revision_id: revision,
+        crystal: { id: session.base, name: "Test crystal" },
+        payload: {
+          kind: "note",
+          label: { en: params.ref === first.ref ? "First note" : "Second note" },
+          body: { en: params.ref === first.ref ? "😀 same same" : "Different content" },
+        },
+      }),
+    ),
+    http.post("/api/v1/catalyst/dialogue", async ({ request }) => {
+      submitted.push((await request.json()) as components["schemas"]["DialogueStart"]);
+      return HttpResponse.json({
+        id: crypto.randomUUID(),
+        thread: crypto.randomUUID(),
+        state: "queued",
+        version: 1,
+      });
+    }),
+  );
+  await renderWithApp(<NoteWorkspace firstRef={first.ref} secondRef={secondRef} />);
+  const field = await screen.findByRole("textbox", { name: "Ask about your records" });
+  const paragraph = await screen.findByText("😀 same same", { selector: ".prose p" });
+  const range = document.createRange();
+  range.setStart(paragraph.firstChild!, 8);
+  range.setEnd(paragraph.firstChild!, 12);
+  await act(async () => {
+    const selection = window.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    document.dispatchEvent(new Event("selectionchange"));
+  });
+  const chips = await screen.findByRole("region", { name: "Message context" });
+  expect(within(chips).getByText("same")).toBeVisible();
+  await user.type(field, "Compare the excerpt");
+  await user.click(screen.getByText("Switch note"));
+  await screen.findByRole("heading", { name: "Second note" });
+  expect(submitted).toHaveLength(0);
+  await user.click(field);
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(submitted).toHaveLength(1));
+  expect(submitted[0]?.context.sources).toEqual([
+    {
+      atom: first.ref.slice(4),
+      crystal: session.base,
+      number: first.revision,
+      revision,
+      language: "en",
+      field: "body",
+      start: 7,
+      end: 11,
+      quote: "same",
+    },
+  ]);
+});
+
+test("paginated suggestions bind the chosen atom and role alias to their ids", async () => {
+  const user = userEvent.setup();
+  const atom = crypto.randomUUID(),
+    revision = crypto.randomUUID(),
+    base = crypto.randomUUID(),
+    thread = crypto.randomUUID();
+  const queries: number[] = [];
+  const submitted: components["schemas"]["DialogueStart"][] = [];
+  server.use(
+    http.get("/api/v1/session", () => HttpResponse.json({ ...session, base })),
+    http.get("/api/v1/chat/agents", () =>
+      HttpResponse.json({
+        activity: { state: "idle", reason: null },
+        enabled: false,
+        paused: false,
+        independent_review: false,
+        agents: [
+          {
+            slot: "linker",
+            client: "codex",
+            model: "gpt-5.5-codex",
+            connected: true,
+            available: true,
+            source: "settings",
+            reason: null,
+          },
+        ],
+      }),
+    ),
+    http.get("/api/v1/catalyst/dialogue/mentions", ({ request }) => {
+      const q = new URL(request.url).searchParams;
+      if (q.get("kind") === "role")
+        return HttpResponse.json({ items: [{ id: "dialectician", label: "Диалектик" }], next: null });
+      const offset = Number(q.get("offset"));
+      queries.push(offset);
+      return HttpResponse.json({
+        items: [{ id: offset ? atom : base, label: "Equal label" }],
+        next: offset ? null : 25,
+      });
+    }),
+    http.post("/api/v1/catalyst/dialogue/context", () =>
+      HttpResponse.json({
+        nodes: [{ atom, revision, number: 2, degree: 0 }],
+        edges: [],
+        sources: [
+          {
+            atom,
+            revision,
+            crystal: base,
+            number: 2,
+            field: "body",
+            language: "en",
+            start: 0,
+            end: 4,
+            quote: "Text",
+          },
+        ],
+      }),
+    ),
+    http.post("/api/v1/catalyst/dialogue", async ({ request }) => {
+      submitted.push((await request.json()) as components["schemas"]["DialogueStart"]);
+      return HttpResponse.json({ id: crypto.randomUUID(), thread, state: "queued", version: 1 });
+    }),
+  );
+  await renderWithApp(<AgentChat />);
+  const field = await screen.findByRole("textbox", { name: "Ask about your records" });
+  await user.click(field);
+  await user.paste("[[Equal");
+  await user.click(await screen.findByRole("button", { name: "Show more" }));
+  await user.click(await screen.findByRole("button", { name: "Equal label · " + atom }));
+  await waitFor(() => expect(field).toHaveValue("[[Equal label]] "));
+  await user.click(field);
+  await user.paste("$Диа");
+  await user.click(await screen.findByRole("button", { name: "Диалектик · dialectician" }));
+  await user.click(field);
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(submitted).toHaveLength(1));
+  expect(queries).toContain(25);
+  expect(submitted[0]?.context.mentions).toEqual([
+    { kind: "atom", id: atom },
+    { kind: "role", id: "dialectician" },
+  ]);
+  expect(submitted[0]?.context.scope.atoms).toEqual([atom]);
 });

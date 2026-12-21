@@ -4,6 +4,143 @@
  */
 
 export interface paths {
+    "/catalyst/dialogue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Launch a registered dialogue intent in a personal thread */
+        post: operations["startDialogue"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalyst/dialogue/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview a command for one explicitly selected crystal */
+        post: operations["previewDialogueCommand"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalyst/dialogue/context": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Resolve a bounded set of atoms and its exact internal edges */
+        post: operations["previewDialogueContext"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalyst/dialogue/mentions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Page through references visible to the current owner */
+        get: operations["findDialogueReferences"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalyst/dialogue/badge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Count accessible unseen results and outstanding resource decisions */
+        get: operations["countDialogueResults"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalyst/dialogue/threads/{thread}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the currently authorized jobs in a thread */
+        get: operations["getDialogueHistory"];
+        put?: never;
+        /** Read a thread and mark returned final results as seen */
+        post: operations["readDialogueHistory"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalyst/dialogue/{job}/proposal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview a write based on reviewed evidence */
+        post: operations["previewDialogueChange"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalyst/dialogue/{job}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Apply the exact write displayed in a live proposal */
+        post: operations["confirmDialogueChange"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/catalyst/jobs": {
         parameters: {
             query?: never;
@@ -3140,6 +3277,84 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        DialogueSource: {
+            /** Format: uuid */
+            atom: string;
+            /** Format: uuid */
+            crystal: string;
+            number: number;
+            /** Format: uuid */
+            revision?: string;
+            /** @enum {string} */
+            field: "body" | "label" | "summary_plain";
+            /** @enum {string} */
+            language: "en" | "ru";
+            start: number;
+            end: number;
+            quote: string;
+        };
+        DialogueContext: {
+            edges?: {
+                src: string;
+                dst: string;
+                rel: string;
+            }[];
+            message: string;
+            scope: {
+                atoms: string[];
+                crystals: string[];
+            };
+            sources: components["schemas"]["DialogueSource"][];
+            drafts?: string[];
+            documents?: {
+                /** Format: uuid */
+                object: string;
+                version: number;
+            }[];
+            mentions?: {
+                kind: string;
+                id: string;
+            }[];
+        };
+        DialoguePreview: {
+            nodes: {
+                /** Format: uuid */
+                atom: string;
+                /** Format: uuid */
+                revision: string;
+                number: number;
+                degree: number;
+            }[];
+            sources: components["schemas"]["DialogueSource"][];
+            edges: {
+                src: string;
+                dst: string;
+                rel: string;
+            }[];
+        };
+        DialogueStart: {
+            thread: string | null;
+            client_key: string;
+            /** @description Server-registered dialogue intent */
+            intent: string;
+            context: components["schemas"]["DialogueContext"];
+        };
+        DialogueHistory: {
+            items: {
+                message: string;
+                job: components["schemas"]["CatalystJob"];
+                stale_atoms?: string[];
+            }[];
+        };
+        DialogueOffer: {
+            /** Format: uuid */
+            id: string;
+            fingerprint: string;
+            before: string;
+            after: string;
+            /** Format: uuid */
+            destination: string;
+        };
         CatalystReceipt: {
             /** Format: uuid */
             id: string;
@@ -4243,6 +4458,8 @@ export interface components {
             /** @enum {string} */
             target: "atom" | "entity";
             revision: number;
+            /** Format: uuid */
+            revision_id?: string;
             credit?: components["schemas"]["RevisionCredit"];
             /** @description тело amem.atom/1 или сущности как есть */
             payload: Record<string, never>;
@@ -5912,6 +6129,279 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    startDialogue: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DialogueStart"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        thread: string;
+                        /** Format: uuid */
+                        id: string;
+                        state: string;
+                        version: number;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    previewDialogueCommand: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    command: string;
+                    /** Format: uuid */
+                    crystal: string;
+                    request: {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+        responses: {
+            /** @description Read-only preview of an explicitly requested command */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        preview: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    previewDialogueContext: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    atoms: string[];
+                    language: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DialoguePreview"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    findDialogueReferences: {
+        parameters: {
+            query?: {
+                kind?: string;
+                q?: string;
+                offset?: number;
+                object_kind?: string;
+                crystal?: string;
+                tag?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            id: string;
+                            label: string;
+                        }[];
+                        next: number | null;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    countDialogueResults: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        count: number;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getDialogueHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                thread: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DialogueHistory"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    readDialogueHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                thread: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DialogueHistory"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    previewDialogueChange: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    mode: "edit" | "create";
+                    finding: number;
+                    source?: number;
+                    text?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DialogueOffer"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    confirmDialogueChange: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    id: string;
+                    fingerprint: string;
+                    confirm: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        atom: string;
+                        /** Format: uuid */
+                        revision: string;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     getCatalystDecisions: {
         parameters: {
             query?: never;

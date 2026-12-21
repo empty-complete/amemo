@@ -1,5 +1,6 @@
 import { useRouter } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
+import { renderedRange } from "../chat/context";
 import { renderMarkdown } from "./markdown";
 
 export type WikiTarget =
@@ -7,7 +8,15 @@ export type WikiTarget =
   | { to: "/search"; search: { q: string } };
 
 /** Тело записи. Markdown рендерится в очищенный DOM-фрагмент и вставляется через ref; [[ссылки]] ведут роутером. */
-export function Body({ text, target }: { text: string; target: (label: string) => WikiTarget }) {
+export function Body({
+  text,
+  target,
+  onSelection,
+}: {
+  text: string;
+  target: (label: string) => WikiTarget;
+  onSelection?: (value: ReturnType<typeof renderedRange>, ambiguous: string) => void;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   const router = useRouter();
   const targetRef = useRef(target);
@@ -23,6 +32,17 @@ export function Body({ text, target }: { text: string; target: (label: string) =
     };
   }, [text, router, target]);
 
+  useEffect(() => {
+    if (!onSelection) return;
+    const capture = () => {
+      const selection = document.getSelection();
+      if (!ref.current || !selection?.anchorNode || !ref.current.contains(selection.anchorNode)) return;
+      const range = renderedRange(ref.current, text, selection);
+      onSelection(range, range ? "" : selection.toString());
+    };
+    document.addEventListener("selectionchange", capture);
+    return () => document.removeEventListener("selectionchange", capture);
+  }, [text, onSelection]);
   const onClick = (e: React.MouseEvent) => {
     const a = (e.target as HTMLElement).closest("a.wiki");
     if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;

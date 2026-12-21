@@ -57,8 +57,7 @@ def configure(conn, owner, registry, body):
                 or not isinstance(roles, dict)):
             raise Refused("invalid_settings")
         for role, assignment in roles.items():
-            candidates = [asdict(c) for s in registry.steps.values() if s.role == role for c in s.connections]
-            if not any(identity(c) == assignment for c in candidates):
+            if assignment not in choices(registry, conn).get(role, []):
                 raise Refused("invalid_assignment")
         if result != before:
             conn.execute("UPDATE catalyst_settings SET policy=%s, revision=revision+1 WHERE owner=%s", (Jsonb(result), owner))
@@ -70,11 +69,18 @@ def identity(connection):
     return {k: connection[k] for k in ("id", "client", "model", "effort")}
 
 
-def choices(registry):
+def choices(registry, conn=None):
     out = {}
-    for step in registry.steps.values():
+    for name, step in registry.steps.items():
         role = out.setdefault(step.role, [])
-        for option in step.connections:
+        if name in registry.dynamic_connections:
+            try:
+                options = registry.dynamic_connections[name](conn) if conn is not None else ()
+            except Refused:
+                options = ()
+        else:
+            options = step.connections
+        for option in options:
             item = identity(asdict(option))
             if item not in role:
                 role.append(item)

@@ -183,3 +183,20 @@ def test_migration_makes_the_old_conversation_the_first_chat(pg, migrations_befo
     ann = pg.execute("SELECT t.question, t.followups FROM agent_chat_turn t JOIN agent_chat_thread th "
                      "ON th.id = t.thread WHERE th.login = 'ann' ORDER BY t.id").fetchall()
     assert ann == [("Где\n мой   камертон?", None), ("Второй", None)]
+
+
+def test_scoped_jobs_share_the_thread_without_entering_legacy_history(connected, pg):
+    login = _http_login(connected)
+    previous = ask(pg, "Before the scoped analysis", login=login)
+    rev = records.commit(pg, [Item("atom", {"kind": "note", "label": {"en": "Scope"},
+                         "body": {"en": "A private working hypothesis"}, "basis": "author"})],
+                         agent="person:ann").revisions[0]
+    endpoint = V1 + "/catalyst/dialogue"
+    sources = connected.post(endpoint + "/context", json={"atoms": [str(rev.record_id)], "language": "en"}).json()["sources"]
+    request = {"client_key": "existing-thread", "intent": "open", "thread": previous["thread"],
+               "context": {"message": "/open", "sources": sources, "scope": {
+                   "atoms": [sources[0]["atom"]], "crystals": [sources[0]["crystal"]]}}}
+    issued = connected.post(endpoint, json=request)
+    assert issued.status_code == 200 and issued.json()["thread"] == previous["thread"]
+    assert connected.get(SLOT, params={"profile": PROFILE, "thread": previous["thread"]}).json()["turns"] == [previous]
+    assert [i["message"] for i in connected.get(endpoint + "/threads/" + previous["thread"]).json()["items"]] == ["/open"]

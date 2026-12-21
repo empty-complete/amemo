@@ -644,7 +644,7 @@ def record(conn: psycopg.Connection, ref, *, revision=None) -> dict:
     for m in ([merge["into"]] if merge["into"] else []) + merge["merged"]:
         m["label"] = merge_labels.get(m["ref"], {}).get("label")
     return {
-        "ref": canonical, "target": target, "revision": shown["n"], "payload": payload, "status": shown["status"],
+        "ref": canonical, "target": target, "revision": shown["n"], "revision_id": str(shown["id"]), "payload": payload, "status": shown["status"],
         "review_state": shown["review_state"], "recorded_at": shown["recorded_at"], "agent": shown["agent"],
         "person": identity.of_changesets(conn, [changeset]).get(str(changeset)),
         "credit": credits.revisions(conn, [shown["id"]])[str(shown["id"])],

@@ -287,3 +287,31 @@ test("a vanished selected node releases keyboard navigation on the returned Home
   await expect(open).toBeVisible();
   await expect(open).not.toHaveAttribute("href", href);
 });
+
+test("an exact map selection opens a versioned source and Back restores the draft", async ({ page }) => {
+  await page.goto("./?view=map&kind=parameter");
+  const map = page.getByRole("application");
+  await expect(page.locator(".home canvas").first()).toBeVisible();
+  await map.press("ArrowRight");
+  await map.getByRole("button", { name: "Select node" }).click();
+  await map.getByRole("button", { name: /Ask Catalyst/ }).click();
+  const panel = page.locator("#agent-chat-panel");
+  await expect(panel.getByRole("region", { name: "Message context" })).toBeVisible();
+  const field = panel.getByRole("textbox", { name: "Ask about your records" });
+  await field.fill("/open");
+  await field.press("Enter");
+  const source = panel.locator('a[href*="revision="]').first();
+  await expect(source).toBeVisible();
+  // Pin another selection to leave a new draft in the same thread.
+  await panel.getByRole("button", { name: /close/i }).click();
+  await map.getByRole("button", { name: /Ask Catalyst/ }).click();
+  await field.fill("A follow-up question");
+  const before = await camera(page);
+  await source.click();
+  await expect(page).toHaveURL(/revision=/);
+  await page.goBack();
+  await expect(field).toHaveValue("A follow-up question");
+  await expect.poll(() => camera(page)).toHaveLength(before.length);
+  expectSameCamera(await camera(page), before);
+  await expect(map.getByRole("button", { name: "Select node" })).toHaveAttribute("aria-pressed", "true");
+});

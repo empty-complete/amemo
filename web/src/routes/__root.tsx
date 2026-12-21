@@ -38,19 +38,23 @@ export const Route = createRootRoute({
 function Shell() {
   const { t } = useTranslation();
   const [chatOpen, setChatOpen] = useState(false);
+  const [centered, setCentered] = useState(false);
   const router = useRouter();
   const rail = useSidebarRail();
   const chatEntry = useRef<string>(undefined);
   useEffect(
     () =>
       router.subscribe("onBeforeNavigate", ({ fromLocation, toLocation }) => {
-        if (!window.matchMedia("(max-width: 60rem)").matches || fromLocation?.href === toLocation.href)
+        if (
+          (!centered && !window.matchMedia("(max-width: 60rem)").matches) ||
+          fromLocation?.href === toLocation.href
+        )
           return;
         if (chatOpen && document.activeElement?.closest("#agent-chat-panel"))
           chatEntry.current = fromLocation?.state.__TSR_key;
         setChatOpen(!!chatEntry.current && toLocation.state.__TSR_key === chatEntry.current);
       }),
-    [chatOpen, router],
+    [chatOpen, centered, router],
   );
   const opener = useRef<HTMLElement | null>(null);
   function openChat() {
@@ -58,6 +62,15 @@ function Shell() {
     menuStore.set(false);
     setChatOpen(true);
   }
+  useEffect(() => {
+    const open = () => {
+      menuStore.set(false);
+      setCentered(false);
+      setChatOpen(true);
+    };
+    window.addEventListener("amemo:dialogue-context", open);
+    return () => window.removeEventListener("amemo:dialogue-context", open);
+  }, []);
   function closeChat() {
     chatEntry.current = undefined;
     setChatOpen(false);
@@ -79,7 +92,7 @@ function Shell() {
         }}
       />
       <ReloadBanner />
-      <div className="body" data-chat={chatOpen || undefined}>
+      <div className="body" data-chat={chatOpen ? (centered ? "center" : "side") : undefined}>
         <Sidebar chatOpen={chatOpen} onChat={() => (chatOpen ? closeChat() : openChat())} />
         <main className="main" id="main">
           <div className="main__in">
@@ -88,16 +101,18 @@ function Shell() {
         </main>
         {chatOpen && (
           <aside id="agent-chat-panel" className="agent-chat-panel" aria-label={t("chat.title")}>
-            <ColumnGrip
-              name="--keeper-w"
-              label={t("chat.width")}
-              min={300}
-              max={720}
-              initial={400}
-              side="left"
-            />
+            {!centered && (
+              <ColumnGrip
+                name="--keeper-w"
+                label={t("chat.width")}
+                min={300}
+                max={720}
+                initial={400}
+                side="left"
+              />
+            )}
             <Suspense fallback={null}>
-              <AgentChat onClose={closeChat} />
+              <AgentChat onClose={closeChat} centered={centered} onLayout={() => setCentered(!centered)} />
             </Suspense>
           </aside>
         )}

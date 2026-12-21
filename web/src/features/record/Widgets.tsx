@@ -67,7 +67,13 @@ export function SourcesWidget({
   );
 }
 
-export function AttachmentsWidget({ files }: { files: NonNullable<View["attachments"]> }) {
+export function AttachmentsWidget({
+  files,
+  onAttach,
+}: {
+  files: NonNullable<View["attachments"]>;
+  onAttach?: (file: NonNullable<View["attachments"]>[number]) => void;
+}) {
   const { t } = useTranslation();
   if (!files.length) return null;
   return (
@@ -90,6 +96,11 @@ export function AttachmentsWidget({ files }: { files: NonNullable<View["attachme
               </span>
               <Icon name="external" />
             </FileLink>
+            {onAttach && (
+              <button type="button" className="chat-textbtn" onClick={() => onAttach(file)}>
+                {t("dialogue.ask")}
+              </button>
+            )}
           </li>
         ))}
       </ul>

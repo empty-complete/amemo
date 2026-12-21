@@ -24,7 +24,10 @@ import {
   useStarters,
   useThreads,
 } from "./api";
-import { Composer, type ComposerHandle } from "./Composer";
+import type { ComposerHandle } from "./Composer";
+import { draft, draftKey, ownerKey, updateDraft } from "./context";
+import { DialogueComposer } from "./DialogueComposer";
+import { DialogueHistory } from "./DialogueHistory";
 import { GroupingProposal } from "./GroupingProposal";
 import { langOf, starter, type Task } from "./glossary";
 import { PassButton, PassStatus } from "./Pass";
@@ -137,8 +140,7 @@ function Conversation({
   threadsKey,
   passBlocked,
   stage,
-  text,
-  setText,
+  owner,
 }: {
   agent: Agent;
   scope: (string | number | undefined)[];
@@ -147,8 +149,7 @@ function Conversation({
   threadsKey: unknown[];
   passBlocked: boolean;
   stage: string | null;
-  text: string;
-  setText: (text: string) => void;
+  owner: string;
 }) {
   const { t, i18n } = useTranslation();
   const lang = langOf(i18n.language);
@@ -211,7 +212,6 @@ function Conversation({
         ? last
         : { id: crypto.randomUUID(), text: message, task, thread };
     setLast(value);
-    if (task === "ask" && message === text) setText("");
     send.mutate(value);
     composer.current?.focus();
   };
@@ -231,6 +231,16 @@ function Conversation({
     const turn = send.isPending ? null : el.querySelector<HTMLElement>(".chat-turns > .chat-turn:last-child");
     el.scrollTop = turn ? turn.offsetTop - 4 : el.scrollHeight;
   }, [n, send.isPending]);
+  const scrollKey = draftKey(owner, thread);
+  useEffect(() => {
+    const el = log.current;
+    if (!el) return;
+    const saved = draft(scrollKey).scroll;
+    if (saved) el.scrollTop = saved;
+    const save = () => updateDraft(scrollKey, { scroll: el.scrollTop });
+    el.addEventListener("scroll", save);
+    return () => el.removeEventListener("scroll", save);
+  }, [scrollKey]);
   const error = send.error ?? history.error;
   const code = error instanceof ApiError ? error.code : null;
   const lastTurn = turns.at(-1);
@@ -264,6 +274,7 @@ function Conversation({
               onRetry={() => submit(turn.question, turn.task)}
             />
           ))}
+          <DialogueHistory owner={owner} thread={thread} />
         </ol>
         {send.isPending && (
           <div className="chat-turn">
@@ -302,14 +313,33 @@ function Conversation({
       )}
       <CatalystPass line={false} />
       <PassStatus />
-      <Composer ref={composer} value={text} onChange={setText} onSend={() => submit(text)} canSend={!busy} />
+      <DialogueComposer
+        key={thread ?? "new"}
+        owner={owner}
+        composerRef={composer}
+        thread={thread}
+        onLegacy={submit}
+        legacyReady={!busy}
+        onThread={onThread}
+        threadsKey={threadsKey}
+      />
     </>
   );
 }
 
 type View = "chat" | "threads" | "questions";
 
-export function AgentChat({ onClose }: { onClose?: () => void }) {
+const selectedThreads = new Map<string, string | null>();
+
+export function AgentChat({
+  onClose,
+  centered = false,
+  onLayout,
+}: {
+  onClose?: () => void;
+  centered?: boolean;
+  onLayout?: () => void;
+}) {
   const { t } = useTranslation();
   const { query, scope, owner, session } = useConnections();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -320,10 +350,21 @@ export function AgentChat({ onClose }: { onClose?: () => void }) {
   const selected = keeperOf(query.data);
   const [view, setView] = useState<View>("chat");
   // undefined — ещё не выбран: открывается последний чат; null — новый чат
-  const [open, setOpen] = useState<string | null | undefined>(undefined);
-  const [text, setText] = useState("");
-  const threads = useThreads("linker", scope, !!selected && owner);
+  const [choice, setChoice] = useState<{ owner: string; id: string | null }>();
+  function setOpen(id: string | null) {
+    selectedThreads.set(ownerId, id);
+    setChoice({ owner: ownerId, id });
+  }
+  const ownerId = ownerKey(session.data?.base, session.data?.agent);
+  const threads = useThreads("linker", scope, owner);
   const list = threads.query.data?.threads ?? [];
+  const saved = selectedThreads.get(ownerId);
+  const open =
+    choice?.owner === ownerId
+      ? choice.id
+      : saved === null || list.some((t) => t.id === saved)
+        ? saved
+        : undefined;
   const current = open === undefined ? (list[0]?.id ?? null) : open;
   const ready = !!selected && (open !== undefined || !threads.query.isPending);
   const effort = (selected as { effort?: string | null } | undefined)?.effort;
@@ -354,7 +395,7 @@ export function AgentChat({ onClose }: { onClose?: () => void }) {
           )}
         </div>
         <div className="chat-header__tools">
-          {selected && (
+          {owner && (
             <>
               <IconButton
                 icon="compose"
@@ -378,6 +419,11 @@ export function AgentChat({ onClose }: { onClose?: () => void }) {
             aria-pressed={view === "questions"}
             onPress={() => toggle("questions")}
           />
+          {onLayout && (
+            <button className="chat-textbtn" type="button" onClick={onLayout}>
+              {t(centered ? "dialogue.side" : "dialogue.center")}
+            </button>
+          )}
           {onClose && <IconButton icon="cross" label={t("chat.close")} onPress={onClose} />}
         </div>
       </header>
@@ -404,10 +450,10 @@ export function AgentChat({ onClose }: { onClose?: () => void }) {
             {t("chat.retry_send")}
           </button>
         </div>
-      ) : selected && view === "threads" ? (
+      ) : view === "threads" ? (
         <div className="chat-log">
           <Threads
-            slot={selected.slot}
+            slot={selected?.slot ?? "linker"}
             threads={list}
             listKey={threads.key}
             open={current}
@@ -434,14 +480,24 @@ export function AgentChat({ onClose }: { onClose?: () => void }) {
           }
           stage={query.data?.activity?.state ?? null}
           scope={scope}
-          text={text}
-          setText={setText}
+          owner={ownerId}
         />
       ) : query.isPending || selected ? (
         <p role="status">{t("chat.loading")}</p>
       ) : (
         <div className="chat-empty">
           <p>{t("chat.empty")}</p>
+          <ol className="chat-turns">
+            <DialogueHistory owner={ownerId} thread={current} />
+          </ol>
+          <DialogueComposer
+            owner={ownerId}
+            thread={current}
+            onThread={setOpen}
+            threadsKey={threads.key}
+            legacyReady={false}
+            contextOnly
+          />
           <Button variant="secondary" size="sm" onPress={() => settingsWindow.open("keeper")}>
             {t("chat.connect")}
           </Button>
