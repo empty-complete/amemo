@@ -1,4 +1,8 @@
 {
+  "teamBuilder": {
+    "title": "Catalyst team and Git settings",
+    "close": "Close team settings"
+  },
   "ontology": {
     "fullCopy": "Download full crystal copy",
     "renames": "Kind renames. Enter the old and new codes separated by a space, one pair per line.",

@@ -22,6 +22,7 @@
       "!python/amemo_web/dist/assets/DocxView-*.js",
       "!python/amemo_web/dist/assets/Settings*-*.js",
       "!python/amemo_web/dist/assets/KeeperSettings-*.js",
+      "!python/amemo_web/dist/assets/TeamBuilder-*.js",
       "!python/amemo_web/dist/assets/MigrationFlow-*.js",
       "!python/amemo_web/dist/assets/OntologyWizard-*.js",
       "!python/amemo_web/dist/assets/markdownRenderer-*.js",
@@ -54,6 +55,15 @@
       "python/amemo_web/dist/assets/ClearPairs-*.js"
     ],
     "limit": "12 kB",
+    "gzip": true
+  },
+  {
+    "name": "Лениво: конструктор команды Каталиста, настройки Git и переводы",
+    "path": [
+      "python/amemo_web/dist/assets/TeamBuilder-*.js",
+      "python/amemo_web/dist/assets/TeamBuilder-*.css"
+    ],
+    "limit": "14 kB",
     "gzip": true
   },
   {
@@ -207,6 +217,7 @@
       "python/amemo_web/dist/assets/*.css",
       "!python/amemo_web/dist/assets/katex-*.css",
       "!python/amemo_web/dist/assets/TeamDialogs-*.css",
+      "!python/amemo_web/dist/assets/TeamBuilder-*.css",
       "!python/amemo_web/dist/assets/shell-demo-*.css"
     ],
     "limit": "53 kB",

@@ -8,7 +8,7 @@ import { SpecialistEditor } from "./SpecialistEditor";
 import { StylePicker } from "./StylePicker";
 import { TeamHistory } from "./TeamHistory";
 import type { Change } from "./teamTypes";
-import "./i18n/load";
+import "./team-i18n/load";
 import "./team.css";
 
 export function TeamBuilder({ scope, initial = "" }: { scope: unknown[]; initial?: string }) {
