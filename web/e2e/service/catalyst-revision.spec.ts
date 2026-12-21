@@ -13,8 +13,8 @@ test("reopening and comparing revision reports projects both sides after a cryst
   const open = async () => {
     await page.goto("./");
     const nav = page.getByRole("navigation", { name: "Разделы" });
-    const panel = page.getByRole("region", { name: "Катализ", exact: true });
-    if (!(await panel.isVisible())) await nav.getByRole("button", { name: "Катализ", exact: true }).click();
+    const panel = page.getByRole("region", { name: "Каталист", exact: true });
+    if (!(await panel.isVisible())) await nav.getByRole("button", { name: "Каталист", exact: true }).click();
     await panel.getByRole("button", { name: "Чаты", exact: true }).click();
     await panel.getByText("Отчёты ревизий", { exact: true }).click();
     await panel.locator(`[data-report="${reports[1]}"]`).click();
@@ -22,6 +22,23 @@ test("reopening and comparing revision reports projects both sides after a cryst
   };
   let panel = await open();
   await expect(panel.getByRole("article")).toContainText(labels[1]);
+  const finding = panel
+    .getByRole("article")
+    .getByRole("region", { name: "Исследование", exact: true })
+    .first();
+  const decisions: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().endsWith("/catalyst/research/decisions")) decisions.push(request.url());
+  });
+  await finding.getByRole("button", { name: "Литературный обзор" }).click();
+  await finding.getByRole("spinbutton").fill("75");
+  const pending = page.waitForRequest((request) => request.url().endsWith("/catalyst/research/offers"));
+  await finding.getByRole("button", { name: "Предпросмотр" }).click();
+  const body = (await pending).postDataJSON();
+  expect(body.finding).toEqual({ report: reports[1], topic: expect.stringMatching(/^[a-f0-9]{64}$/) });
+  expect(body).not.toHaveProperty("context");
+  await expect(finding.getByText("Лимит расходов · 75 центов США")).toBeVisible();
+  expect(decisions).toEqual([]);
   await page.reload();
   panel = await open();
   const report = panel.getByRole("article");
@@ -29,6 +46,7 @@ test("reopening and comparing revision reports projects both sides after a cryst
   await expect(report).toContainText(labels[1]);
   const policy = await (await page.request.get("/api/v1/catalyst/policy")).json();
   const change = await page.request.put("/api/v1/catalyst/policy", {
+    headers: { Origin: new URL(page.url()).origin },
     data: { version: policy.version, crystal: crystals[1], mode: "deny", priority: "auto" },
   });
   expect(change.ok()).toBeTruthy();
