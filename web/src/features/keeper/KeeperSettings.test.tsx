@@ -403,7 +403,9 @@ test("после обрыва платного вызова можно оста�
   };
   const actions: unknown[] = [];
   server.use(
-    http.get("/api/v1/catalyst/jobs", () => HttpResponse.json({ jobs: actions.length ? [] : [job] })),
+    http.get("/api/v1/catalyst/jobs", () =>
+      HttpResponse.json({ jobs: actions.length ? [] : [job], active: 0 }),
+    ),
     http.post(`/api/v1/catalyst/jobs/${job.id}/actions`, async ({ request }) => {
       actions.push(await request.json());
       return HttpResponse.json({ id: job.id, version: 4, state: "cancelled" });

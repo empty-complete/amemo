@@ -29,13 +29,14 @@ const ORB: Record<string, ThinkingWhat> = {
   searching: "searching",
   statistics: "solving",
   organizing: "connecting",
+  answering: "composing",
 };
 
 /** Ожидание ответа (кадр Д-04): знак Каталиста «работает» и сфера `thinking-orbs` на месте будущего ответа.
  * Что он делает, сказано текстом для вспомогательных технологий; при «Эффекты: выключены» текст виден. */
 export function WaitingIndicator({ stage }: { stage?: string | null }) {
   const { t } = useTranslation();
-  const known = stage && ["searching", "statistics", "organizing"].includes(stage);
+  const known = stage && ["searching", "statistics", "organizing", "answering"].includes(stage);
   return (
     <div className="chat-a fx-reply--waiting chat-waiting">
       <Face size={24} state="working" />

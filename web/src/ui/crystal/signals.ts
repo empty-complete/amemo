@@ -1,6 +1,6 @@
 // Сигналы для кристалла, которых нет в данных службы: диктовка и громкость, поток ответа, ожидание человека.
 // Их выставляют диктовка и чат одной строкой (`crystalSignals.set({ dictating: true })`), не зная о кристалле больше.
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 
 export type CrystalSignals = {
   dictating: boolean;
@@ -14,6 +14,8 @@ export type CrystalSignals = {
 
 let value: CrystalSignals = { dictating: false, level: 0, streaming: false, attention: false, doneAt: null };
 const subs = new Set<() => void>();
+/** Сколько мест сейчас ждут человека (предложение ждёт подтверждения): «нужен человек», пока есть хоть одно. */
+let holds = 0;
 
 export const crystalSignals = {
   get: () => value,
@@ -23,6 +25,18 @@ export const crystalSignals = {
       return;
     value = next;
     for (const f of subs) f();
+  },
+  /** Место ждёт решения человека; вернувшаяся функция снимает ожидание (повторный вызов ничего не делает). */
+  hold() {
+    holds += 1;
+    crystalSignals.set({ attention: true });
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      holds -= 1;
+      if (holds === 0) crystalSignals.set({ attention: false });
+    };
   },
   /** Ответ закончен или запись запомнена: одна вспышка «готово». */
   done() {
@@ -35,6 +49,7 @@ export const crystalSignals = {
     };
   },
   reset() {
+    holds = 0;
     value = { dictating: false, level: 0, streaming: false, attention: false, doneAt: null };
     for (const f of subs) f();
   },
@@ -42,3 +57,8 @@ export const crystalSignals = {
 
 export const useCrystalSignals = () =>
   useSyncExternalStore(crystalSignals.subscribe, crystalSignals.get, crystalSignals.get);
+
+/** Пока `waiting`, кристалл говорит «нужен человек»: предложение или выбор ждёт этого человека. */
+export function useCrystalAttention(waiting: boolean) {
+  useEffect(() => (waiting ? crystalSignals.hold() : undefined), [waiting]);
+}

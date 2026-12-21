@@ -1,0 +1,154 @@
+// Кристалл Каталиста следит за настоящими источниками: стадией хранителя, заданиями Каталиста, запросами диалога,
+// диктовкой и предложениями, ждущими человека (gap G7).
+import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { HttpResponse, http } from "msw";
+import type { components } from "../../api/schema";
+import { i18n } from "../../app/i18n";
+import { draftKey, updateDraft } from "../../features/chat/context";
+import { DialogueComposer } from "../../features/chat/DialogueComposer";
+import session from "../../mocks/fixtures/session.json";
+import { chatHandlers } from "../../mocks/handlers-chat";
+import { server } from "../../mocks/node";
+import { renderWithApp } from "../../test/render";
+import { CatalystCrystal } from "./CatalystCrystal";
+import { crystalSignals } from "./signals";
+import { inputFromActivity } from "./useCatalystCrystalState";
+
+type Agents = components["schemas"]["ChatAgents"];
+
+beforeEach(async () => {
+  await i18n.changeLanguage("en");
+  server.use(...chatHandlers());
+  keeperIn("idle");
+});
+afterEach(async () => {
+  crystalSignals.reset();
+  await i18n.changeLanguage("ru");
+});
+
+const crystal = () => document.querySelector<HTMLElement>(".cr");
+
+/** Подключённый хранитель хозяина с заданной стадией работы. */
+function keeperIn(activity: string) {
+  const agents: Agents = {
+    enabled: true,
+    paused: false,
+    independent_review: false,
+    activity: { state: activity as NonNullable<Agents["activity"]>["state"], reason: null },
+    agents: [
+      {
+        slot: "linker",
+        client: "claude-code",
+        model: "claude-opus-5-5",
+        effort: null,
+        connected: true,
+        available: true,
+        source: "settings",
+        reason: null,
+      },
+    ],
+  };
+  server.use(
+    http.get("/api/v1/session", () => HttpResponse.json({ ...session, owner: true })),
+    http.get("/api/v1/chat/agents", () => HttpResponse.json(agents)),
+  );
+}
+
+describe("входы из данных службы", () => {
+  test("стадия «answering» — ответ пишется, задания идут — думает, задания ждут — нужен человек", () => {
+    expect(inputFromActivity({ keeper: true, activity: "answering" })).toMatchObject({
+      streaming: true,
+      running: true,
+    });
+    expect(inputFromActivity({ keeper: true, activity: "idle", jobs: 1 }).running).toBe(true);
+    expect(inputFromActivity({ keeper: true, activity: "idle", waiting: 2 }).attention).toBe(true);
+    expect(inputFromActivity({ keeper: true, activity: "idle" })).toMatchObject({
+      running: false,
+      streaming: false,
+      attention: false,
+    });
+  });
+});
+
+describe("живой кристалл", () => {
+  test("пока модель пишет ответ — «отвечает»", async () => {
+    keeperIn("answering");
+    await renderWithApp(<CatalystCrystal size={32} />);
+    await waitFor(() => expect(crystal()).toHaveAttribute("data-state", "answering"));
+  });
+
+  test("идущее задание Каталиста (команда) — «думает» и без открытого чата", async () => {
+    server.use(http.get("*/api/v1/catalyst/jobs", () => HttpResponse.json({ jobs: [], active: 1 })));
+    await renderWithApp(<CatalystCrystal size={32} />);
+    await waitFor(() => expect(crystal()).toHaveAttribute("data-state", "thinking"));
+  });
+
+  test("задание ждёт решения человека — «нужен человек»", async () => {
+    const job: components["schemas"]["CatalystJob"] = {
+      id: "0193b000-0000-7000-8000-000000000022",
+      version: 3,
+      state: "waiting_user",
+      proposal: null,
+      steps: [],
+    };
+    server.use(http.get("*/api/v1/catalyst/jobs", () => HttpResponse.json({ jobs: [job], active: 0 })));
+    await renderWithApp(<CatalystCrystal size={32} />);
+    await waitFor(() => expect(crystal()).toHaveAttribute("data-state", "attention"));
+  });
+
+  test("запрос в новый диалог (команда) — «думает», пока он отправляется", async () => {
+    const owner = "crystal-wiring";
+    updateDraft(draftKey(owner, null), {
+      text: "compare these",
+      entries: [
+        { kind: "mention", type: "crystal", id: "01a292a2-77b1-7888-8989-000000000001", label: "Lab" },
+      ],
+      scoped: true,
+    });
+    let release = () => {};
+    server.use(
+      http.post("/api/v1/catalyst/dialogue", async () => {
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        return HttpResponse.json({
+          id: crypto.randomUUID(),
+          thread: crypto.randomUUID(),
+          state: "queued",
+          version: 1,
+        });
+      }),
+    );
+    await renderWithApp(
+      <>
+        <CatalystCrystal size={32} />
+        <DialogueComposer
+          owner={owner}
+          thread={null}
+          onThread={() => {}}
+          legacyReady={false}
+          threadsKey={["threads", owner]}
+        />
+      </>,
+    );
+    await waitFor(() => expect(crystal()).toHaveAttribute("data-state", "idle"));
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("textbox"));
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(crystal()).toHaveAttribute("data-state", "thinking"));
+    release();
+  });
+});
+
+describe("сигналы", () => {
+  test("«нужен человек» держится, пока ждёт хоть одно место", () => {
+    const a = crystalSignals.hold();
+    const b = crystalSignals.hold();
+    a();
+    a();
+    expect(crystalSignals.get().attention).toBe(true);
+    b();
+    expect(crystalSignals.get().attention).toBe(false);
+  });
+});

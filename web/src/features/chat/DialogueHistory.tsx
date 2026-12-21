@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
 import type { components } from "../../api/schema";
+import { useCrystalAttention } from "../../ui/crystal/signals";
 import { langOf } from "../../ui/lang";
 import { BrowserPanel, type Citation } from "./BrowserPanel";
 import { launchContext, type Source } from "./context";
@@ -88,6 +89,8 @@ function FindingCard({
     },
   });
   const error = preview.error ?? confirm.error;
+  // a previewed change waits for the person to confirm it
+  useCrystalAttention(!!offer);
   return (
     <section>
       <p>{item.claim}</p>
