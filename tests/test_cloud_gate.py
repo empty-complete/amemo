@@ -623,6 +623,23 @@ def test_amemo_web_installs_where_no_helper_wheel_fits():
     assert mac and all(tag.startswith("macosx_13_0_") for tag in mac), mac
 
 
+def test_amemo_gate_declares_every_licence_it_ships(tmp_path):
+    import importlib.util
+    import tomllib
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    meta = tomllib.loads((root / "gate" / "python" / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    assert set(meta["license"].split(" AND ")) == {"AGPL-3.0-only", "BSD-3-Clause", "BSD-2-Clause", "Apache-2.0",
+                                                   "MIT", "ISC"}
+    spec = importlib.util.spec_from_file_location("gate_tool", root / "tools" / "gate.py")
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+    for name in ("LICENSE", "NOTICE.md", "license_test.go", "main.go", "PATENTS"):
+        (tmp_path / name).write_text("x")
+    assert [p.name for p in tool.licence_files(tmp_path)] == ["LICENSE", "NOTICE.md", "PATENTS"]
+
+
 def test_cloud_chat_rows_follow_the_real_access():
     def rows():
         return [{"id": "chatgpt", "state": "unavailable", "reason": "needs_cloud", "way": None, "last_seen": None},

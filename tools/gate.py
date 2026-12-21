@@ -62,6 +62,12 @@ def build() -> None:
     notices()
 
 
+def licence_files(folder: Path) -> list[Path]:
+    """Licence texts of a module: LICENSE*, COPYING*, NOTICE*, PATENTS*, but not Go sources such as license_test.go."""
+    return [p for p in sorted(folder.iterdir()) if p.is_file() and p.suffix != ".go"
+            and p.name.upper().startswith(("LICENSE", "LICENCE", "COPYING", "NOTICE", "PATENTS"))]
+
+
 def notices() -> None:
     """Licences of every Go module linked into any of the binaries, and of Go itself."""
     modules: dict[str, str] = {}
@@ -80,8 +86,7 @@ def notices() -> None:
     entries += [(name, Path(folder)) for name, folder in sorted(modules.items())
                 if name != "github.com/empty-complete/amemo/gate"]
     for name, folder in entries:
-        texts = [p for p in sorted(folder.iterdir()) if p.is_file() and p.name.upper().startswith(
-            ("LICENSE", "LICENCE", "COPYING", "NOTICE", "PATENTS"))]
+        texts = licence_files(folder)
         if not texts:
             raise SystemExit(f"no licence file in module {name} ({folder})")
         for text in texts:

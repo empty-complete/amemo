@@ -3,7 +3,9 @@ name = "amemo-gate"
 dynamic = ["version"]                # amemo_gate.__version__ — the same as amemo (tools/release.py)
 description = "Public https address for the cloud chats of a local amemo (Tailscale Funnel helper, one binary)"
 readme = "README.md"
-license = "AGPL-3.0-only AND BSD-3-Clause"     # the wrapper and the binary; module notices in THIRD_PARTY_NOTICES.txt
+# the wrapper (AGPL) and every licence linked into the binary (Tailscale BSD-3, gvisor and others Apache-2.0,
+# wireguard-go and others MIT, coder/websocket ISC, godbus and goupnp BSD-2); texts in THIRD_PARTY_NOTICES.txt
+license = "AGPL-3.0-only AND BSD-3-Clause AND BSD-2-Clause AND Apache-2.0 AND MIT AND ISC"
 authors = [{name = "empty-complete"}]
 requires-python = ">=3.11"
 classifiers = [
