@@ -266,20 +266,28 @@ def _untried(conn, job, step, options):
     return [c for c in options if (c.id, c.client, c.model, c.effort) not in refused]
 
 
-def _independent_first(options, prior):
-    """A step that checks others (the reviewer) prefers a model of another family, then one whose model can be
-    confirmed (Codex never names its model), and only then the model it checks."""
+def _independent(conn, row, options, prior, policy, background):
+    """With independent review on, a step that checks others takes a connection of another model family whose model
+    can be confirmed (Codex never names its model), and only one that is ready now. Otherwise the owner's order."""
     families = {attest.family(p.get("model") or p.get("requested") or "") for p in prior if p}
-    if not families:
-        return options
-    return sorted(options, key=lambda c: 2 if attest.family(c.model) in families else 1 if c.client == "codex" else 0)
+    for c in options:
+        if c.client == "codex" or attest.family(c.model) in families:
+            continue
+        if resources.available(conn, row["owner"], row["id"], policy, row["limits"], c, background=background) == "ready":
+            return c
+    return None
 
 
-def _pick(conn, row, name, definition, policy, prior=()):
+def _pick(conn, row, name, definition, policy, prior=(), strict=False):
     # A refused sign-in turn falls through to the next connection instead of being tried again.
-    options = _independent_first(_untried(conn, row["id"], name, resources.ordered(definition, policy)), prior)
+    options = _untried(conn, row["id"], name, resources.ordered(definition, policy))
     if not options:
         return None, "waiting_user", None
+    background = row["intent"] not in ("chat", "compare", "open", "specialist")
+    if strict and prior and not (row["proposal"] or {}).get("approved"):
+        second = _independent(conn, row, options, prior, policy, background)
+        if second:
+            return second, "ready", None
     proposal = row["proposal"]
     if proposal and proposal.get("approved") and proposal["step"] == name:
         if proposal["expires"] <= datetime.now(timezone.utc).timestamp():
@@ -289,7 +297,7 @@ def _pick(conn, row, name, definition, policy, prior=()):
         options = options[:1]
     for i, candidate in enumerate(options):
         state = resources.available(conn, row["owner"], row["id"], policy, row["limits"], candidate,
-                                   background=row["intent"] not in ("chat", "compare", "open", "specialist"))
+                                   background=background)
         if state == "busy":
             return None, "busy", None
         if state == "ready":
@@ -364,8 +372,10 @@ def claim(conn, registry, owner, job, live):
                 if state != "ready":
                     candidate = None
             else:
+                flag = conn.execute("SELECT independent_review FROM maintenance_state WHERE id=1").fetchone()
                 candidate, state, proposal = _pick(conn, row, name, definition, policy,
-                                                   [complete[k]["evidence"] for k in spec["independent_of"]])
+                                                   [complete[k]["evidence"] for k in spec["independent_of"]],
+                                                   strict=bool(flag and flag[0]))
                 reservation = candidate
             if not candidate:
                 if not running and state != "busy":

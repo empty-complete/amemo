@@ -187,6 +187,18 @@ def test_the_reviewer_takes_a_second_model_when_one_is_connected(compare, pg, mo
     assert pg.execute("SELECT state FROM catalyst_job").fetchone()[0] in ("completed", "partial")
 
 
+def test_without_independent_review_the_reviewer_keeps_the_owners_order(compare, pg, monkeypatch):
+    """Claude Code plus an OpenAI key with no budget, independent review off: both steps run on Claude Code at
+    once; the key is never put ahead of the subscription and no approval is asked."""
+    client, body, calls = compare
+    signin(monkeypatch)
+    accounts.add(pg, "openai", "Work key", "fake-openai-key")
+    client.post(URL, json=body).raise_for_status()
+    run(client, rounds=3)
+    assert [c for c, _, _ in calls] == ["claude-code", "claude-code"]
+    assert pg.execute("SELECT state FROM catalyst_job").fetchone()[0] in ("completed", "partial")
+
+
 def test_subscription_runs_are_limited_by_count(compare, pg, monkeypatch):
     client, body, calls = compare
     signin(monkeypatch)
