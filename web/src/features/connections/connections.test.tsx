@@ -191,6 +191,44 @@ test("мастер: адрес уже есть и проверяется из и
   expect(stopped).toBe(false);
 });
 
+test("мастер с запомненным адресом: пока помощник стартует или просит войти, это не готовый адрес", async () => {
+  const remembered = {
+    address: "https://amemo.tail0.ts.net",
+    connector_url: "https://amemo.tail0.ts.net/mcp",
+  };
+  let state: Record<string, unknown> = { ...cloudOff, ...remembered };
+  let stopped = false;
+  server.use(
+    http.get("/api/v1/cloud-access", () => HttpResponse.json(state)),
+    http.post("/api/v1/cloud-access/start", () => {
+      state = { ...cloudOff, ...remembered, enabled: true, state: "starting" };
+      return HttpResponse.json(state);
+    }),
+    http.post("/api/v1/cloud-access/stop", () => {
+      stopped = true;
+      state = { ...cloudOff, ...remembered };
+      return HttpResponse.json(state);
+    }),
+  );
+  const user = userEvent.setup();
+  await renderWithApp(<ConnectionWizard onClose={() => {}} />);
+  await skipPrograms(user);
+  await user.click(await screen.findByRole("button", { name: "Принять" }));
+  // the helper starts on the old address: no «Дальше», the person can still skip
+  expect(await screen.findByText("Получаем адрес…")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Дальше" })).toBeNull();
+  state = {
+    ...cloudOff,
+    ...remembered,
+    enabled: true,
+    state: "needs_sign_in",
+    action_url: "https://login.tailscale.com/a/x",
+  };
+  await screen.findByText("Войдите в Tailscale в браузере. Потом вернитесь сюда.", {}, { timeout: 4000 });
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(stopped).toBe(true));
+}, 10_000);
+
 test("мастер: отказ помощника — доступ выключен, причина одной фразой, можно повторить", async () => {
   server.use(
     http.get("/api/v1/cloud-access", () =>

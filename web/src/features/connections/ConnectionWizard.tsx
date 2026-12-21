@@ -33,6 +33,8 @@ import "../write/write.css";
 import "./connections.css";
 
 type Step = "connect" | "cloud" | "done";
+/** The service's detail while it checks the helper's address from the internet (http_cloud.CHECKING). */
+const CHECKING = "checking the address from the internet";
 type Answer = "accepted" | "skipped";
 
 export function ConnectionWizard({ onClose }: { onClose: () => void }) {
@@ -87,19 +89,21 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
     settingsWindow.open(CLOUD_CHATS);
   };
   const s = cloud.data;
+  // decided by the state, not by the address field: the service keeps a remembered address while the helper starts
+  // again or asks to sign in (recheck F1). Only «starting» with the checking detail means the helper gave this
+  // address now and the service checks it from the internet (minutes for a new name)
+  const checking = !!s?.enabled && s.state === "starting" && s.detail === CHECKING;
   // closed by Escape or a click outside while the address is still being made: close access too, as «Пропустить»
   // does, so access never stays on without an address (recheck N3)
   const dismiss = () => {
     const making =
       start.isPending ||
       (!!s?.enabled &&
-        !s.address &&
+        !checking &&
         (s.state === "starting" || s.state === "needs_sign_in" || s.state === "needs_approval"));
     if (current === "cloud" && making) stop.mutate();
     finish();
   };
-  // the helper gave an address and the service checks it from the internet (minutes for a new name)
-  const checking = !!s?.enabled && s.state === "starting" && !!s.address;
   const left = results.filter((r) => r.ok && r.left);
   const failed = results.filter((r) => !r.ok && r.left !== "decide");
   const connected = results.filter((r) => r.ok && !r.left);
