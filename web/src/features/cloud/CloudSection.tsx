@@ -9,6 +9,7 @@ import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
+import { useRowsFollowCloud } from "../connections/connections";
 import { Switch } from "../settings/Row";
 import {
   type CloudAccess,
@@ -40,6 +41,7 @@ export function CloudSection() {
     ...cloudAccess,
     refetchInterval: (query) => (busy(query.state.data) ? POLL : false),
   });
+  useRowsFollowCloud(status.data);
   const on = !!status.data?.enabled;
   const signIns = useQuery({ ...cloudSignIns, enabled: !!status.data, refetchInterval: on ? POLL : false });
   const grants = useQuery({ ...cloudGrants, enabled: !!status.data });

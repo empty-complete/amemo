@@ -375,3 +375,33 @@ test("«Облачные чаты» — один блок в «Подключе�
   expect((await screen.findAllByText("Открыть amemo облачным чатам")).length).toBeGreaterThan(0);
   expect(await screen.findByRole("button", { name: /Подключить чат/ })).toBeInTheDocument();
 });
+
+test("строки облачных чатов следуют за доступом на открытом экране: открыли доступ — строки перечитаны", async () => {
+  let state: Record<string, unknown> = {
+    ...cloudOff,
+    own_address: true,
+    address: "https://amemo.example.net",
+  };
+  server.use(
+    http.get("/api/v1/cloud-access", () => HttpResponse.json(state)),
+    http.post("/api/v1/cloud-access/start", () => {
+      state = { ...state, enabled: true, state: "on", connector_url: "https://amemo.example.net/mcp" };
+      return HttpResponse.json(state);
+    }),
+  );
+  let reads = 0;
+  const count = ({ request }: { request: Request }) => {
+    if (request.method === "GET" && new URL(request.url).pathname === "/api/v1/connections") reads += 1;
+  };
+  server.events.on("request:start", count);
+  try {
+    await renderWithApp(<ConnectionsSection />);
+    const open = await screen.findByRole("button", { name: "Открыть доступ облачным чатам" });
+    await waitFor(() => expect(open).toBeEnabled());
+    const before = reads;
+    await userEvent.setup().click(open);
+    await waitFor(() => expect(reads).toBeGreaterThan(before));
+  } finally {
+    server.events.removeListener("request:start", count);
+  }
+});

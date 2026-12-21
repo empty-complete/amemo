@@ -2,6 +2,7 @@
 // Данные — GET /connections; действия — POST /connections/connect, /check, /wizard (только человек приложения).
 // Доступ из облака — GET /cloud-access другой ветки: 404 — шага в мастере нет (проверка возможности).
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
 import { authHeaders } from "../../api/auth";
 import { api, data, langHeaders } from "../../api/client";
 import { ApiError, offlineError, problemFromResponse } from "../../api/errors";
@@ -22,6 +23,20 @@ export function useCanConnect(local = false): boolean {
   const session = useQuery({ ...q.session(), enabled: !local });
   const s = session.data;
   return !!s && !!s.owner && !s.role && (!local || !!s.local);
+}
+
+/** The cloud-chat rows (ChatGPT, claude.ai, Алиса) come from GET /connections, their truth from the cloud access:
+ * when access opens, closes, becomes ready or a chat is let in or revoked, the rows are read again at once. */
+export function useRowsFollowCloud(
+  s: { enabled: boolean; state: string; grants: number } | null | undefined,
+) {
+  const qc = useQueryClient();
+  const sign = s ? `${s.enabled}|${s.state}|${s.grants}` : "";
+  const last = useRef(sign);
+  useEffect(() => {
+    if (sign && last.current && sign !== last.current) void qc.invalidateQueries({ queryKey: KEY });
+    last.current = sign;
+  }, [sign, qc]);
 }
 
 /** Programs and their state. A service without /connections (404) — undefined, quietly and without retries. */

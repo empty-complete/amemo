@@ -25,6 +25,7 @@ import {
   useCloudWindow,
   useConnectionActions,
   useConnections,
+  useRowsFollowCloud,
 } from "./connections";
 import "../write/write.css";
 import "./connections.css";
@@ -37,6 +38,7 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
   const list = useConnections();
   const act = useConnectionActions();
   const cloud = useCloudAccess(true);
+  useRowsFollowCloud(cloud.data);
   const start = useCloudStart();
   const stop = useCloudStop();
   const chat = useCloudWindow();
