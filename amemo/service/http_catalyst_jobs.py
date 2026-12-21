@@ -23,7 +23,7 @@ async def endpoint(request):
                 policy = resources.settings(conn, owner)
             else:
                 policy = resources.configure(conn, owner, registry, body)
-            return {**policy, "choices": resources.choices(registry, conn)}
+            return {**policy, "choices": resources.choices(registry, conn), "usage": resources.usage(conn, owner)}
         if job is None:
             if body is None:
                 # Interrupted submissions can have no model-switch proposal. They

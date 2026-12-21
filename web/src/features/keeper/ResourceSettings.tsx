@@ -104,6 +104,23 @@ export function ResourceSettings({ scope }: { scope: unknown[] }) {
               />
             </Row>
           ))}
+          {current.usage.length > 0 && (
+            <details>
+              <summary>{t("keeper.resource_report")}</summary>
+              <p className="muted">{t("keeper.resource_meaning")}</p>
+              {current.usage.map((row) => (
+                <Row
+                  key={row.role}
+                  label={t(`search.writerRole.${row.role}`, { defaultValue: row.role })}
+                  hint={t("keeper.resource_counts", row)}
+                >
+                  {row.cost == null ? t("keeper.resource_unsettled") : `$${(row.cost / 100).toFixed(2)}`}
+                  {row.accepted_fraction != null &&
+                    t("keeper.resource_accepted", { percent: Math.round(row.accepted_fraction * 100) })}
+                </Row>
+              ))}
+            </details>
+          )}
         </>
       )}
       {pending.data?.jobs.map((job) => (

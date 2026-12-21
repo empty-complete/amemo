@@ -126,6 +126,7 @@ export function chatHandlers() {
       { status, headers: { "Content-Type": "application/problem+json" } },
     );
   let resourceSettings: components["schemas"]["CatalystSettings"] = {
+    usage: [],
     parallel: 2,
     cost: 0,
     tokens: 0,

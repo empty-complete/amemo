@@ -98,6 +98,10 @@ def test_http_review_replays_without_new_payment_and_preserves_credit(dialogue_r
     assert history[0]["job"]["state"] == "partial"
     assert client.get(URL + "/badge").json()["count"] == 0
     assert pg.execute("SELECT count(*) FROM agent_chat_turn").fetchone()[0] == 0
+    stats = client.get("/api/v1/catalyst/settings").json()["usage"]
+    assert [(s["role"], s["completed"], s["accepted_fraction"]) for s in stats] == [
+        ("dialectician", 1, 0), ("reviewer", 1, 0),
+    ]
     job = URL + "/" + result["id"]
     for index, text, author in [(0, None, "dialectician"), (1, None, "reviewer"), (0, "My changed text", None)]:
         body = {"mode": "create", "finding": index}
@@ -118,6 +122,10 @@ def test_http_review_replays_without_new_payment_and_preserves_credit(dialogue_r
             assert signature["observed_model"] == dict(calls)[author]
         else:
             assert signature["writer"] == "person:ann"
+    stats = client.get("/api/v1/catalyst/settings").json()["usage"]
+    assert [(s["role"], s["attempts"], s["accepted_fraction"]) for s in stats] == [
+        ("dialectician", 1, 1), ("reviewer", 1, 1),
+    ]
     # Proposals cannot silently apply after a source changes, even when the quote survives.
     offer = client.post(job + "/proposal", json={"mode": "edit", "finding": 0}).json()
     src = history[0]["job"]["steps"][-1]["result"]["findings"][0]["evidence"][0]
@@ -220,9 +228,9 @@ def test_preview_is_explicit_and_never_activates_a_schema(dialogue_run):
         assert visibility.current() == {crystal} and visibility.current_atoms() is None
         received.append((str(crystal), request, owner))
         return {"generation": 1, "conflicts": []}
-    state.catalyst_registry.register_preview("ontology", preview)
+    state.catalyst_registry.register_preview("probe", preview)
     crystal = body["context"]["scope"]["crystals"][0]
-    command = {"command":"ontology", "crystal":crystal, "request":{"builtin":"core"}}
+    command = {"command":"probe", "crystal":crystal, "request":{"builtin":"core"}}
     assert client.post(URL+"/preview",json={**command,"activate":True}).status_code == 400
     assert client.post(URL+"/preview",json=command).json() == {"preview":{"generation":1,"conflicts":[]}}
     assert received == [(crystal, {"builtin":"core"}, "person:ann")] and not calls
@@ -242,6 +250,7 @@ def test_policy_revocation_hides_findings_and_invalidates_the_write(dialogue_run
     scope.update(pg, "person:ann", {"version":0,"crystal":body["context"]["scope"]["crystals"][0],
                                     "mode":"deny","priority":"auto"})
     assert client.get(URL + "/badge").json() == {"count":0}
+    assert client.get("/api/v1/catalyst/settings").json()["usage"] == []
     assert client.get(URL + "/threads/" + issued["thread"]).json() == {"items":[]}
     decision = {"id":offer["id"], "fingerprint":offer["fingerprint"], "confirm":True}
     assert client.post(endpoint + "/confirm", json=decision).status_code == 403

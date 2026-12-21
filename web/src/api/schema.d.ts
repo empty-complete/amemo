@@ -3543,6 +3543,18 @@ export interface components {
             proposal_id?: string;
         };
         CatalystSettings: {
+            /** @description Usage by role for jobs created in the last 24 hours within the current policy. */
+            usage: {
+                role: string;
+                attempts: number;
+                completed: number;
+                failed: number;
+                refused: number;
+                /** @description Settled US cents, or null if a charge is unknown. */
+                cost: number | null;
+                /** @description Fraction of completed attempts with findings saved verbatim at least once. Null if none had findings. */
+                accepted_fraction: number | null;
+            }[];
             choices: {
                 [key: string]: components["schemas"]["CatalystConnection"][];
             };

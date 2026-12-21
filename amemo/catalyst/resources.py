@@ -65,6 +65,48 @@ def configure(conn, owner, registry, body):
         return result
 
 
+def usage(conn, owner, *, snapshot=None):
+    """Aggregate the owner's last day of work. Never return inputs, keys, or record identifiers."""
+    from . import scope
+
+    principal = owner.partition("/")[2]
+    allowed, epoch = scope.policy_for(conn, principal)
+    crystals = [str(c) for c, mode in allowed.items() if mode != "deny"]
+    # Count one acceptance per successful attempt with findings, even when a
+    # finding was saved several times. Saving a human rewrite isn't acceptance.
+    rows = conn.execute("""
+        WITH eligible AS (
+            SELECT j.id,j.denials FROM catalyst_job j
+            WHERE j.owner=%s AND j.intent<>'usage' AND j.created_at >= now()-interval '24 hours'
+              AND j.snapshot->'epoch'=%s AND j.snapshot->'scope'->'crystals' <@ %s
+              AND (%s::jsonb IS NULL OR j.snapshot=%s)
+        ), measured AS (
+            SELECT s.role, count(*) AS attempts, count(*) FILTER (WHERE s.status='completed') AS completed,
+                   count(*) FILTER (WHERE s.status='failed') AS failed,
+                   CASE WHEN count(u.cost)=count(*) THEN sum(u.cost) END AS cost,
+                   count(*) FILTER (WHERE s.status='completed' AND s.result->'value'->'findings'->0 IS NOT NULL)
+                       AS offered,
+                   count(*) FILTER (WHERE s.status='completed' AND s.result->'value'->'findings'->0 IS NOT NULL
+                       AND EXISTS (SELECT 1 FROM catalyst_text_proposal p WHERE p.job=s.job
+                           AND p.plan->>'attempt'=s.attempt_id::text AND p.receipt IS NOT NULL
+                           AND p.plan->>'human'='false')) AS accepted
+            FROM eligible j JOIN catalyst_step s ON s.job=j.id
+            LEFT JOIN catalyst_usage u ON u.attempt_id=s.attempt_id AND u.billing_event='settled'
+            WHERE s.status<>'running' GROUP BY s.role
+        ), denied AS (
+            SELECT d->>'role' AS role,count(*) AS refused FROM eligible j, jsonb_array_elements(j.denials) d
+            GROUP BY d->>'role'
+        )
+        SELECT role, attempts, completed, failed, refused, cost, offered, accepted
+        FROM measured FULL JOIN denied USING(role) ORDER BY role
+        """, (owner, Jsonb(epoch), Jsonb(crystals), Jsonb(snapshot) if snapshot is not None else None,
+              Jsonb(snapshot))).fetchall()
+    return [dict(role=role, attempts=n or 0, completed=completed or 0, failed=failed or 0, refused=refused or 0,
+                 cost=int(cost) if cost is not None else (None if n else 0),
+                 accepted_fraction=accepted / offered if offered else None)
+            for role, n, completed, failed, refused, cost, offered, accepted in rows]
+
+
 def identity(connection):
     return {k: connection[k] for k in ("id", "client", "model", "effort")}
 

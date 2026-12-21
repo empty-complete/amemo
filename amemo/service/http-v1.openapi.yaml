@@ -4122,6 +4122,7 @@ components:
       type: object
       additionalProperties: false
       required:
+      - usage
       - cost
       - tokens
       - calls
@@ -4133,6 +4134,28 @@ components:
       - roles
       - choices
       properties:
+        usage:
+          type: array
+          description: Usage by role for jobs created in the last 24 hours within the current policy.
+          items:
+            type: object
+            additionalProperties: false
+            required: [role, attempts, completed, failed, refused, cost, accepted_fraction]
+            properties:
+              role: { type: string }
+              attempts: { type: integer, minimum: 0 }
+              completed: { type: integer, minimum: 0 }
+              failed: { type: integer, minimum: 0 }
+              refused: { type: integer, minimum: 0 }
+              cost:
+                type: [integer, "null"]
+                minimum: 0
+                description: Settled US cents, or null if a charge is unknown.
+              accepted_fraction:
+                type: [number, "null"]
+                minimum: 0
+                maximum: 1
+                description: Fraction of completed attempts with findings saved verbatim at least once. Null if none had findings.
         choices:
           type: object
           additionalProperties:

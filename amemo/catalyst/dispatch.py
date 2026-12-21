@@ -185,24 +185,11 @@ def empty_scope(conn, owner, context):
 def _usage(conn, owner, snapshot, args):
     if args:
         raise Refused("invalid_arguments")
-    from psycopg.types.json import Jsonb
-    rows = conn.execute(
-        """SELECT s.role, count(*), count(*) FILTER (WHERE s.status='completed'),
-                  count(*) FILTER (WHERE s.status='failed'),
-                  CASE WHEN count(u.cost)=count(*) THEN sum(u.cost) END
-           FROM catalyst_job j JOIN catalyst_step s ON s.job=j.id
-           LEFT JOIN catalyst_usage u ON u.attempt_id=s.attempt_id AND u.billing_event='settled'
-           WHERE j.owner=%s AND j.snapshot=%s AND s.status<>'running' GROUP BY s.role ORDER BY s.role""",
-        (owner, Jsonb(snapshot))).fetchall()
-    roles = {r: dict(role=r, attempts=n, completed=a, failed=f, refused=0, accepted_fraction=a / n,
-                     cost=int(c) if c is not None else None) for r, n, a, f, c in rows}
-    denied = conn.execute("SELECT d->>'role',count(*) FROM catalyst_job j, jsonb_array_elements(j.denials) d "
-                          "WHERE j.owner=%s AND j.snapshot=%s GROUP BY d->>'role'", (owner, Jsonb(snapshot)))
-    for role, count in denied:
-        item = roles.setdefault(role, dict(role=role, attempts=0, completed=0, failed=0, accepted_fraction=None, cost=0))
-        item["refused"] = count
-    return {"roles": [roles[r] for r in sorted(roles)]}
-
+    from . import resources
+    # Only the installed owner report has access to cross-job totals. A scoped
+    # specialist gets metrics from the same authorized snapshot only.
+    report = snapshot["revision"] == "empty/1" and snapshot["scope"] == {"crystals": [], "atoms": []}
+    return {"roles": resources.usage(conn, owner, snapshot=None if report else snapshot)}
 
 
 def default_registry():
