@@ -260,10 +260,13 @@ def test_an_outside_check_that_cannot_pass_from_this_computer_is_only_a_note(svc
     fake = _helper(svc, tmp_path, [{"state": "starting"}, {"state": "ready", "address": ADDRESS}])
     svc.human()
     svc.post(f"{API}/start")
+    # until the check passes or its window ends, nothing claims the address answers: a waiting line (recheck N4)
     body = _until(svc, lambda b: b["address"] == ADDRESS)
-    assert body["state"] == "on" and body["enabled"] is True and body["detail"] is None, body
-    body = _until(svc, lambda b: b["detail"] is not None)
-    assert body["state"] == "on" and body["enabled"] is True and body["detail"] == http_cloud.NOT_FROM_HERE
+    assert body["state"] == "starting" and body["enabled"] is True and body["detail"] == http_cloud.CHECKING, body
+    rows = {r["id"]: r for r in svc.get("/api/v1/connections", headers=PERSON).json()["programs"]}
+    assert rows["claude-web"]["state"] == "unavailable"
+    body = _until(svc, lambda b: b["state"] == "on")
+    assert body["enabled"] is True and body["detail"] == http_cloud.NOT_FROM_HERE
     time.sleep(0.3)
     assert not fake.stopped() and svc.app.state.gate.running
     rows = {r["id"]: r for r in svc.get("/api/v1/connections", headers=PERSON).json()["programs"]}

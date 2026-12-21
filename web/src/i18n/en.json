@@ -2342,7 +2342,7 @@
     "unavailable": "This service has no cloud access. Only amemo on your computer has it.",
     "switch": "Open amemo to cloud chats",
     "switch_hint": "Claude and ChatGPT on the web and on the phone can read the crystals you choose. You let each chat in and choose its crystals.",
-    "state_on": "The address answers. Chats can connect.",
+    "state_on": "The address is ready. Chats can connect.",
     "detail": {
       "no_address": "Set the public address.",
       "not_checked": "The address is not checked. Press Check.",

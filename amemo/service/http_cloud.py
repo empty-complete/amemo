@@ -377,7 +377,12 @@ def state_of(app, cloud: oauth.Cloud, grants: int = 0) -> dict:
         # адрес помощника: готов, когда помощник сказал ready (узел, Funnel, сертификат) — проверка с этого же
         # компьютера только добавляет заметку (ревью R13, R40)
         if helper.status.state == "ready" and address is not None and address == helper.status.address:
-            body.update(state="on", detail=getattr(app.state, "gate_note", None))
+            # «on» only after the outside check passed or its window ended (then with a note): a new public name
+            # takes minutes to appear in DNS, and until then chats cannot connect (recheck N4)
+            if getattr(app.state, "gate_checked_done", False):
+                body.update(state="on", detail=getattr(app.state, "gate_note", None))
+            else:
+                body.update(state="starting", detail=CHECKING)
         elif getattr(app.state, "gate_problem", None) and not helper.running:
             body.update(state="error", detail=app.state.gate_problem)
         elif address is None:
@@ -517,6 +522,7 @@ async def set_address(request: Request) -> JSONResponse:
 
 CHECK_WINDOW = 600.0    # с: новое имя *.ts.net появляется в DNS за минуты; не ответило за это время — заметка
 CHECK_EVERY = 10.0      # с между проверками адреса снаружи, пока он не ответил
+CHECKING = "checking the address from the internet"
 NOT_FROM_HERE = "the address could not be checked from this computer: cloud chats can still reach it"
 WATCH_EVERY = 2.0       # с между шагами наблюдения за помощником
 PORT_RETRY = 30.0       # с между попытками снова занять облачный порт, пока его держит другая программа

@@ -85,7 +85,7 @@ test("готово: адрес для чата с копированием и «
   expect(await screen.findByText("https://amemo.tail0.ts.net/mcp")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Скопировать" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /Подключить чат/ })).toBeInTheDocument();
-  expect(screen.getByText("Адрес отвечает. Чаты могут подключаться.")).toBeInTheDocument();
+  expect(screen.getByText("Адрес готов. Чаты могут подключаться.")).toBeInTheDocument();
 });
 
 test("готово, но с этого компьютера адрес не проверить: спокойная заметка, не тревога", async () => {
@@ -97,7 +97,7 @@ test("готово, но с этого компьютера адрес не пр
     detail: "the address could not be checked from this computer: cloud chats can still reach it",
   });
   await renderWithApp(<CloudSection />);
-  expect(await screen.findByText("Адрес отвечает. Чаты могут подключаться.")).toBeInTheDocument();
+  expect(await screen.findByText("Адрес готов. Чаты могут подключаться.")).toBeInTheDocument();
   expect(
     screen.getByText(
       "С этого компьютера адрес не проверить. Облачные чаты всё равно могут к нему подключиться.",
@@ -172,7 +172,7 @@ test("включено: раздел перечитывает доступ — �
     http.get("/api/v1/cloud-access/grants", () => HttpResponse.json({ grants })),
   );
   await renderWithApp(<CloudSection />);
-  expect(await screen.findByText("Адрес отвечает. Чаты могут подключаться.")).toBeInTheDocument();
+  expect(await screen.findByText("Адрес готов. Чаты могут подключаться.")).toBeInTheDocument();
   // the code was typed on the chat's page: a grant appears
   const now = new Date().toISOString();
   grants = [
@@ -202,3 +202,16 @@ test("включено: раздел перечитывает доступ — �
     await screen.findByText("Адрес перестал работать. amemo пробует вернуть его сам.", {}, { timeout: 6000 }),
   ).toBeInTheDocument();
 }, 15_000);
+
+test("адрес есть, но ещё не отвечает из интернета: строка ожидания, а не «Адрес готов»", async () => {
+  status({
+    enabled: true,
+    state: "starting",
+    address: "https://amemo.tail0.ts.net",
+    connector_url: "https://amemo.tail0.ts.net/mcp",
+    detail: "checking the address from the internet",
+  });
+  await renderWithApp(<CloudSection />);
+  expect(await screen.findByText(/Проверяем адрес из интернета/)).toBeInTheDocument();
+  expect(screen.queryByText(/Адрес готов/)).toBeNull();
+});
