@@ -269,7 +269,8 @@ def split_apply(conn: psycopg.Connection, parent: str, parts, *, agent: str, rev
     records._require_autocommit(conn)
     with conn.transaction():
         # the parent row lock serialises every split of this parent: a concurrent click waits, then sees the first
-        if conn.execute("SELECT 1 FROM atom WHERE id = %s FOR NO KEY UPDATE", (parent_id,)).fetchone() is None:
+        home = conn.execute("SELECT crystal FROM atom WHERE id = %s FOR NO KEY UPDATE", (parent_id,)).fetchone()
+        if home is None:
             raise NotFound("no_atom", f"{_ref(parent_id)}: no such atom")
         n, payload, status = _parent_revision(conn, parent_id, revision)
         checked = _parts(conn, payload, parts)
@@ -294,7 +295,7 @@ def split_apply(conn: psycopg.Connection, parent: str, parts, *, agent: str, rev
         slot = _slot(payload)
         items = [records.Item("atom", _child_payload(_ref(parent_id), payload, p, slot)) for p in checked]
         try:
-            written = records.commit(conn, items, agent=agent,
+            written = records.commit(conn, items, agent=agent, crystal=home[0],
                                      reason=reason or f"split of {_ref(parent_id)} revision {n}")
         except records.RecordError as e:
             raise Invalid("child_rejected", str(e)) from e
