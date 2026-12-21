@@ -170,7 +170,7 @@ function FindingCard({
     </section>
   );
 }
-function Result({ job, thread, refresh }: { job: DialogueJob; thread: string; refresh: () => void }) {
+export function Result({ job, thread, refresh }: { job: DialogueJob; thread: string; refresh: () => void }) {
   const { t } = useTranslation();
   const reviewed = job.steps.find(
     (s) => s.state === "completed" && (s.role === "reviewer" || s.step === "open"),
@@ -185,14 +185,21 @@ function Result({ job, thread, refresh }: { job: DialogueJob; thread: string; re
       {last?.label && <p>{last.label}</p>}
       {job.steps
         .filter((s) => s.reason)
-        .map((s) => (
-          <p key={s.attempt_id}>
-            {s.label || s.role} ·{" "}
-            {s.reason === "browser_isolation_unavailable"
-              ? t("research.isolation")
-              : t(`error.code.${s.reason}`, { defaultValue: s.reason })}
-          </p>
-        ))}
+        .map((s) =>
+          // a refused attempt whose step later finished on another connection is only a quiet note
+          job.steps.some((d) => d.step === s.step && d.attempt > s.attempt && d.state === "completed") ? (
+            <p key={s.attempt_id} className="muted">
+              {s.label || s.role} · {t("dialogue.attempt_replaced")}
+            </p>
+          ) : (
+            <p key={s.attempt_id}>
+              {s.label || s.role} ·{" "}
+              {s.reason === "browser_isolation_unavailable"
+                ? t("research.isolation")
+                : t(`error.code.${s.reason}`, { defaultValue: s.reason })}
+            </p>
+          ),
+        )}
       {job.steps
         .filter((s) => s.step === "literature" && s.state === "completed")
         .map((s) => (
