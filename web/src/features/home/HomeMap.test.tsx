@@ -2,6 +2,7 @@ import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { i18n } from "../../app/i18n";
+import { db } from "../../mocks/db";
 import big from "../../mocks/fixtures/graph-big.json";
 import { limitOverview } from "../../mocks/handlers-c";
 import { server } from "../../mocks/node";
@@ -175,4 +176,23 @@ test("the selected card discloses only mounted, directed links and follows a nei
   await user.click(isolated.getByRole("button", { name: "Связи · всего 1" }));
   expect(isolated.getByText("На этой карте у записи нет связей.")).toBeVisible();
   expect(reads).toBe(1);
+});
+
+test("the map tag filter reaches every tag: a tag written once among many is offered first and found by its start", async () => {
+  const user = userEvent.setup();
+  // more frequent tags than one list holds; the newest record carries a new tag, once
+  const old = Array.from({ length: 12 }, (_, i) => `частый${String(i).padStart(2, "0")}`);
+  for (const r of db.records.slice(1)) r.tags = old;
+  const newest = db.records[0];
+  if (!newest) throw new Error("нет образцов");
+  newest.tags = ["Новинка"];
+  const { router } = await renderWithApp(<HomeMap pending={false} />, "/");
+  await user.click(await screen.findByRole("button", { name: "Фильтры" }));
+  const field = screen.getByRole("combobox", { name: "Теги" });
+  await user.click(field);
+  await user.click(await screen.findByRole("option", { name: /#Новинка/ }));
+  expect((router.state.location.search as { tag?: string[] }).tag).toEqual(["Новинка"]);
+  await user.type(field, "#ЧАСТЫЙ09");
+  await user.click(await screen.findByRole("option", { name: /#частый09/ }));
+  expect((router.state.location.search as { tag?: string[] }).tag).toContain("частый09");
 });

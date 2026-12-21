@@ -461,17 +461,6 @@ export const handlersD = [
     ]),
   ),
   http.get("/api/v1/vocab/property", () => HttpResponse.json(vocabProperty)),
-  http.get("/api/v1/vocab/tag", () =>
-    HttpResponse.json(
-      [...new Set(db.records.flatMap((r) => r.tags ?? []))].map((t) => ({
-        code: t,
-        label: { ru: t, en: t },
-        pack: "core",
-        broader: null,
-      })),
-    ),
-  ),
-
   http.get("/api/v1/objects", ({ request }) => {
     const params = new URL(request.url).searchParams;
     const q = (params.get("q") ?? "").toLowerCase();
