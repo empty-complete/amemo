@@ -121,6 +121,10 @@ class Gate:
     _was_ready: bool = field(default=False, repr=False)      # этот процесс помощника уже давал адрес
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
+    def __post_init__(self) -> None:
+        # помощник принимает только абсолютную папку узла: относительный AMEMO_STATE иначе ломал бы кнопку (R22, R35)
+        self.state_dir = Path(self.state_dir).absolute()
+
     @classmethod
     def default(cls, state_dir: Path) -> Gate:
         return cls(state_dir=state_dir, binary=shipped_binary(),

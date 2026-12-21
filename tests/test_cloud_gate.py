@@ -465,6 +465,21 @@ def test_the_helper_tells_a_lost_address_from_a_failed_start(tmp_path):
         assert failure.detail == (gate_.LOST if kind == "lost" else gate_.STOPPED)
 
 
+def test_a_relative_state_folder_is_given_to_the_helper_as_an_absolute_one(tmp_path, monkeypatch):
+    import os
+    fake = Fake(tmp_path, [{"state": "starting"}])
+    monkeypatch.chdir(tmp_path)
+    helper = Gate(state_dir="state/gate", binary=fake.script, digest=gate_.sha256(fake.script))
+    helper.start(8768, 8767)
+    try:
+        _wait(lambda: fake.runs())
+        (args,) = fake.runs()
+        folder = args[args.index("--dir") + 1]
+        assert os.path.isabs(folder) and folder == str(tmp_path / "state" / "gate" / "node")
+    finally:
+        helper.stop()
+
+
 def test_helper_never_opens_the_service_port(tmp_path):
     fake = Fake(tmp_path, [{"state": "starting"}])
     helper = Gate(state_dir=tmp_path / "gate", binary=fake.script, digest=gate_.sha256(fake.script))
