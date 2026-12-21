@@ -109,8 +109,9 @@ test("a connected team crystal shows its exchange state in the list and on the t
   await waitFor(() => expect(localStorage.getItem("amemo.crystal")).toBe(TEAM));
   const trigger = screen.getByRole("button", { name: new RegExp(TEAM_NAME) });
   expect(within(trigger).getByRole("img")).toHaveAttribute("data-state", "offline");
-  // the state is part of the trigger's name and has a tooltip
+  // the state is part of the trigger's name; one tooltip: the trigger's Tip, no title on its icon
   const said = mark.getAttribute("aria-label") ?? "";
+  expect(mark).toHaveAttribute("title", said);
   expect(trigger).toHaveAccessibleName(new RegExp(`${TEAM_NAME}.*${said}`));
-  expect(within(trigger).getByRole("img")).toHaveAttribute("title", said);
+  expect(within(trigger).getByRole("img")).not.toHaveAttribute("title");
 });

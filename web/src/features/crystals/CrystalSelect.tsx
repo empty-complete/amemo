@@ -13,8 +13,9 @@ import "./crystals.css";
 
 const ALL = "*";
 
-/** The exchange state of a connected team crystal: its icon, the sentence as the accessible name and the tooltip. */
-function LinkMark({ remote }: { remote: Remote }) {
+/** The exchange state of a connected team crystal: its icon, the sentence as the accessible name and, in the list,
+ * the tooltip (on the trigger its Tip already says the state). */
+function LinkMark({ remote, tip = true }: { remote: Remote; tip?: boolean }) {
   const { t } = useTranslation();
   const state = linkState(remote);
   const [icon, tone] = LOOK[state];
@@ -23,7 +24,7 @@ function LinkMark({ remote }: { remote: Remote }) {
     <span
       role="img"
       aria-label={text}
-      title={text}
+      title={tip ? text : undefined}
       className="crysel__state"
       data-tone={tone}
       data-state={state}
@@ -92,7 +93,7 @@ export function CrystalSelect({ className }: { className?: string }) {
               </>
             )}
           </SelectValue>
-          {crystal?.remote && <LinkMark remote={crystal.remote} />}
+          {crystal?.remote && <LinkMark remote={crystal.remote} tip={false} />}
           <Icon name="down" className="crysel__chev" />
         </Button>
       </Tip>
