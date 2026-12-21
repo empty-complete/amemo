@@ -1,10 +1,12 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
+import { openSampleCrystal } from "./sample-crystal";
 
 test("перенос ветки мышью и с клавиатуры сохраняет ссылки и раскрытие после перезагрузки", async ({
   page,
 }) => {
   await page.goto("./records");
+  const crystal = await openSampleCrystal(page);
   const nav = page.getByRole("navigation", { name: "Разделы" });
   const row = (name: string) => nav.getByRole("link", { name: new RegExp(`^${name} \\d+$`) });
   const expand = (name: string) => nav.getByRole("button", { name: `Раскрыть «${name}»`, exact: true });
@@ -12,7 +14,7 @@ test("перенос ветки мышью и с клавиатуры сохра
   await expect(row("Ресурсы")).toBeVisible();
   const headers = { origin: new URL(page.url()).origin };
   const base = "/api/v1";
-  const listing = await page.request.get(`${base}/records?limit=1`);
+  const listing = await page.request.get(`${base}/records?limit=1&target=atom&crystal=${crystal}`);
   expect(listing.ok()).toBe(true);
   const [record] = (await listing.json()).items as { ref: string; label: string; folder: string | null }[];
   if (!record) throw new Error("нет записи в образце");

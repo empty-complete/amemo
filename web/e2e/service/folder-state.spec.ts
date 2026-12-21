@@ -1,15 +1,17 @@
 import { randomUUID } from "node:crypto";
 import { test as base, expect, type Page } from "@playwright/test";
+import { openSampleCrystal } from "./sample-crystal";
 
 type Branch = { name: string; folder: string; moved: string; record: string };
 const test = base.extend<{ branch: Branch }>({
   branch: async ({ page }, use) => {
     await page.goto("./records");
+    const crystal = await openSampleCrystal(page);
     await expect(row(page, "Архив")).toBeVisible();
     const headers = { origin: new URL(page.url()).origin };
     const name = `Astrolite-${randomUUID().slice(0, 8)}`;
     const folder = `${name}/Pages`;
-    const listing = await page.request.get("/api/v1/records?limit=100");
+    const listing = await page.request.get(`/api/v1/records?limit=100&crystal=${crystal}`);
     const records: { ref: string; folder: string | null }[] = (await listing.json()).items;
     const record = records.find((r) => r.ref.startsWith("atm:"));
     if (!record) throw new Error("Missing sample atom");
