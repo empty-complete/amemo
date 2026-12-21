@@ -942,6 +942,30 @@
       "term": "The definition of a term or notation."
     }
   },
+  "tags": {
+    "title": "Tags",
+    "hint": "hashtag label rename merge",
+    "search": "Find a tag",
+    "empty": "No tags yet. Type #tag in a note.",
+    "no_match": "No such tag",
+    "more": "Showing the first {{shown}} of {{total}}. Narrow the search.",
+    "rename": "Rename #{{tag}}",
+    "new_name": "New name for #{{tag}}",
+    "invalid": "Letters, digits, _ and - only, with at least one letter.",
+    "merge_title": "Merge #{{from}} into #{{to}}?",
+    "merge_text": "Records with #{{from}} ({{count}}) get #{{to}}.",
+    "merge_warn": "This cannot be split back.",
+    "merge_do": "Merge",
+    "done": "#{{from}} → #{{to}}. Records changed: {{count}}",
+    "none_changed": "#{{from}}: nothing changed",
+    "gone": "#{{tag}} is gone",
+    "links": "Catalyst links removed: {{count}}. Their quotes contained this tag.",
+    "skip": {
+      "pending": "Awaiting your review, the tag stays: {{count}}",
+      "invalid": "Could not be changed: {{count}}",
+      "team": "\"{{crystal}}\" is a cloud crystal, the tag stays: {{count}}"
+    }
+  },
   "kinds": {
     "title": "My kinds",
     "intro": "Edit record kinds and their properties here. To use the changes, select the library in the crystal’s ontology settings.",
@@ -1472,7 +1496,10 @@
       "agent_timeout": "The agent did not answer within 60 seconds. Try again.",
       "agent_bad_output": "The agent returned an unexpected result. Update the agent program, then try again.",
       "agent_failed": "The agent stopped with an error. Try again, or open the service log.",
-      "effort_unsupported": "This model does not accept this effort. Choose another level."
+      "effort_unsupported": "This model does not accept this effort. Choose another level.",
+      "tag_exists": "That tag already exists",
+      "tag_not_found": "That tag is gone",
+      "tag_invalid": "A tag name has letters, digits, _ and - only"
     }
   },
   "roles": {

@@ -347,3 +347,26 @@
 .setpage .kindspage {
   max-width: none;
 }
+/* «Теги» (TagsSection): the crystal rows; a long tag wraps and keeps its count and pencil on the right */
+.tags-set .cryrow__name {
+  max-width: none;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.tags-set__outcome {
+  display: grid;
+  gap: var(--s-2xs);
+}
+.tags-set__skip,
+.tags-set__note {
+  margin: 0;
+  padding-left: calc(16px + var(--s-xs));
+  color: var(--ink-2);
+  font-size: var(--t-meta);
+  line-height: 18px;
+}
+.tags-set__skip {
+  justify-self: start;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}

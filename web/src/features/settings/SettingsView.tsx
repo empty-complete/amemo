@@ -45,6 +45,7 @@ import {
   settingsWindow,
   useCorePlugin,
 } from "./store";
+import { TagsSection } from "./TagsSection";
 import "./settings.css";
 
 const KindDrawer = lazy(() => import("../kinds/KindDrawer").then((m) => ({ default: m.KindDrawer })));
@@ -446,6 +447,20 @@ function useSections(onMine: () => void): Section[] {
       title: t("catalogue.title"),
       items: [
         { id: "kinds", label: t("catalogue.title"), wide: true, render: () => <KindRows onMine={onMine} /> },
+      ],
+    },
+    {
+      id: "tags",
+      icon: "hash",
+      title: t("tags.title"),
+      items: [
+        {
+          id: "tags",
+          label: t("tags.title"),
+          hint: t("tags.hint"),
+          wide: true,
+          render: () => <TagsSection />,
+        },
       ],
     },
     {
