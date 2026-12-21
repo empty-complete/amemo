@@ -15,6 +15,13 @@ import { ConnectionWizardGate } from "./WizardGate";
 
 afterEach(() => resetConnections());
 
+/** The first «Пропустить» waits for the cloud check (it is disabled until then): click it once it is enabled. */
+async function skipPrograms(user: ReturnType<typeof userEvent.setup>) {
+  const skip = await screen.findByRole("button", { name: "Пропустить" });
+  await waitFor(() => expect(skip).toBeEnabled());
+  await user.click(skip);
+}
+
 /** Which settings section is asked to open. */
 function SettingsTarget() {
   return <output data-testid="settings">{useSettingsWindow() ?? ""}</output>;
@@ -99,8 +106,8 @@ test("мастер: одна кнопка доступа облачным чат
   const opened = vi.spyOn(window, "open").mockImplementation(() => null);
   const user = userEvent.setup();
   await renderWithApp(<ConnectionWizard onClose={() => {}} />);
-  await user.click(await screen.findByRole("button", { name: "Пропустить" }));
-  expect(await screen.findByText(/сторонний сервис Tailscale/)).toBeInTheDocument();
+  await skipPrograms(user);
+  expect(await screen.findByText(/сторонний сервис Tailscale/, {}, { timeout: 4000 })).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Принять" }));
   expect(
     await screen.findByText("Войдите в Tailscale в браузере. Потом вернитесь сюда."),
@@ -149,7 +156,7 @@ test("мастер: Escape во время входа в Tailscale закрыв�
   );
   const user = userEvent.setup();
   await renderWithApp(<ConnectionWizard onClose={() => (closed = true)} />);
-  await user.click(await screen.findByRole("button", { name: "Пропустить" }));
+  await skipPrograms(user);
   await user.click(await screen.findByRole("button", { name: "Принять" }));
   await screen.findByText("Войдите в Tailscale в браузере. Потом вернитесь сюда.");
   await user.keyboard("{Escape}");
@@ -177,7 +184,7 @@ test("мастер: адрес уже есть и проверяется из и
   );
   const user = userEvent.setup();
   await renderWithApp(<ConnectionWizard onClose={() => {}} />);
-  await user.click(await screen.findByRole("button", { name: "Пропустить" }));
+  await skipPrograms(user);
   expect(await screen.findByText(/Проверяем адрес из интернета/)).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Дальше" }));
   expect(await screen.findByText(/Облачным чатам открыт доступ к amemo/)).toBeInTheDocument();
@@ -195,7 +202,7 @@ test("мастер: отказ помощника — доступ выключ�
   );
   const user = userEvent.setup();
   await renderWithApp(<ConnectionWizard onClose={() => {}} />);
-  await user.click(await screen.findByRole("button", { name: "Пропустить" }));
+  await skipPrograms(user);
   expect(await screen.findByText(/публичные адреса запрещены/)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Принять" })).toBeEnabled();
 });
@@ -204,7 +211,7 @@ test("мастер: без помощника и без своего адрес�
   server.use(http.get("/api/v1/cloud-access", () => HttpResponse.json({ ...cloudOff, one_button: false })));
   const user = userEvent.setup();
   await renderWithApp(<ConnectionWizard onClose={() => {}} />);
-  await user.click(await screen.findByRole("button", { name: "Пропустить" }));
+  await skipPrograms(user);
   expect(await screen.findByRole("button", { name: "Закрыть" })).toBeInTheDocument();
   expect(screen.queryByText(/Tailscale/)).toBeNull();
 });
@@ -217,7 +224,7 @@ test("мастер со своим адресом не называет Tailscal
   );
   const user = userEvent.setup();
   await renderWithApp(<ConnectionWizard onClose={() => {}} />);
-  await user.click(await screen.findByRole("button", { name: "Пропустить" }));
+  await skipPrograms(user);
   expect(await screen.findByText("Открыть доступ облачным чатам по вашему адресу?")).toBeInTheDocument();
   expect(screen.queryByText(/Tailscale/)).toBeNull();
 });
@@ -226,7 +233,7 @@ test("мастер: текст шага облачных чатов объявл
   server.use(http.get("/api/v1/cloud-access", () => HttpResponse.json(cloudOff)));
   const user = userEvent.setup();
   await renderWithApp(<ConnectionWizard onClose={() => {}} />);
-  await user.click(await screen.findByRole("button", { name: "Пропустить" }));
+  await skipPrograms(user);
   const text = await screen.findByText(/^Открыть доступ облачным чатам\?/);
   expect(text).toHaveAttribute("aria-live", "polite");
 });
@@ -536,7 +543,7 @@ test("мастер, адрес готов: «Подключить чат» об�
       <SettingsTarget />
     </>,
   );
-  await user.click(await screen.findByRole("button", { name: "Пропустить" }));
+  await skipPrograms(user);
   expect(
     await screen.findByText("Нажмите, затем начните вход в чате. Без этого чат не подключится."),
   ).toBeInTheDocument();
@@ -566,7 +573,7 @@ test("мастер: «Пропустить» во время входа в Tails
   );
   const user = userEvent.setup();
   await renderWithApp(<ConnectionWizard onClose={() => {}} />);
-  await user.click(await screen.findByRole("button", { name: "Пропустить" }));
+  await skipPrograms(user);
   await screen.findByText("Войдите в Tailscale в браузере. Потом вернитесь сюда.");
   await user.click(screen.getByRole("button", { name: "Пропустить" }));
   await waitFor(() => expect(stopped).toBe(true));
