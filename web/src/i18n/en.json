@@ -2403,7 +2403,6 @@
     "approve_hint": "Allow a public address in Tailscale, then come back here.",
     "starting": "Getting the address…",
     "checking": "Checking the address from the internet. This takes up to a few minutes.",
-    "close": "Close access for cloud chats",
     "own": "Own address"
   },
   "research": {

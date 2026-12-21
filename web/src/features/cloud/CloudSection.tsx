@@ -66,7 +66,7 @@ export function CloudSection() {
             <small className="muted">{t("cloud.switch_hint")}</small>
           </span>
           <Switch
-            label={t("cloud.close")}
+            label={t("cloud.switch")}
             checked
             disabled={!person || toggle.isPending}
             onChange={(v) => toggle.mutate(v)}

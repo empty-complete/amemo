@@ -161,7 +161,8 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
           )}
           {current === "cloud" && s && (
             <>
-              <p id="connwiz-text">
+              {/* the text changes with the helper's state while the focused button keeps its place: announce it */}
+              <p id="connwiz-text" aria-live="polite">
                 {s.state === "on"
                   ? t("connections.wizard.cloud_on")
                   : s.enabled && (s.state === "needs_sign_in" || s.state === "needs_approval")

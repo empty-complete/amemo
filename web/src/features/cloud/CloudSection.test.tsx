@@ -45,6 +45,12 @@ test("выключено: одна кнопка и одна фраза о сто
   expect(await screen.findByText("Получаем адрес…")).toBeInTheDocument();
 });
 
+test("включённый доступ: переключатель назван тем, чем управляет, и отмечен включённым", async () => {
+  status({ enabled: true, state: "needs_sign_in", action_url: "https://login.tailscale.com/a/x" });
+  await renderWithApp(<CloudSection />);
+  expect(await screen.findByRole("switch", { name: "Открыть amemo облачным чатам" })).toBeChecked();
+});
+
 test("вход в Tailscale: «Войти» открывает страницу входа в браузере", async () => {
   status({ enabled: true, state: "needs_sign_in", action_url: "https://login.tailscale.com/a/x" });
   const opened = vi.spyOn(window, "open").mockImplementation(() => null);

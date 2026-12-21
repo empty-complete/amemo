@@ -164,6 +164,15 @@ test("мастер со своим адресом не называет Tailscal
   expect(screen.queryByText(/Tailscale/)).toBeNull();
 });
 
+test("мастер: текст шага облачных чатов объявляется, когда меняется", async () => {
+  server.use(http.get("/api/v1/cloud-access", () => HttpResponse.json(cloudOff)));
+  const user = userEvent.setup();
+  await renderWithApp(<ConnectionWizard onClose={() => {}} />);
+  await user.click(await screen.findByRole("button", { name: "Пропустить" }));
+  const text = await screen.findByText(/^Открыть доступ облачным чатам\?/);
+  expect(text).toHaveAttribute("aria-live", "polite");
+});
+
 test("мастер сам открывается только человеку локального приложения и только когда служба просит", async () => {
   server.use(http.get("/api/v1/session", () => HttpResponse.json({ ...session, local: true })));
   resetConnections({ wizard_due: true });
