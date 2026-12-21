@@ -97,6 +97,7 @@
     "never": "No passes",
     "run_now": "Run now",
     "resources": "Job limits",
+    "resource_tariff_stale": "Prices for API reservations were last checked on {{checked}}. Jobs still run; the table will be refreshed in an update.",
     "resource_inherit": "Inherit",
     "resource_mode": "Spending mode",
     "resource_report": "Usage by role over the last 24 hours",

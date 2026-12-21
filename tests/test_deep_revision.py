@@ -2,13 +2,12 @@
 
 import hashlib
 import json
-from datetime import date
 
 import pytest
 
 from amemo import crystals, records
 from amemo.agents import accounts
-from amemo.catalyst import recovery, tariffs
+from amemo.catalyst import recovery
 from amemo.catalyst.revision import findings, reports
 from amemo.maintenance.attest import ModelEvidence
 from merge_support import link
@@ -117,7 +116,6 @@ def audit(serve, pg, monkeypatch):
     assert client.post(PREVIEW, json={}).status_code == 403
     client.get("/api/v1/session", headers={"Sec-Fetch-Site": "same-origin"})
     accounts.add(pg, "openai", "Revision account", "fixture-key")
-    monkeypatch.setattr(tariffs, "VALID_THROUGH", date.max)
     client.put(API + "/settings", json={"cost": 100000, "calls": 1000, "tokens": 10000000}).raise_for_status()
     return Audit(client, pg)
 

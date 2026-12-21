@@ -2,7 +2,7 @@
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from ..catalyst import jobs, resources
+from ..catalyst import jobs, resources, tariffs
 from . import problems, session
 from .app import API
 from .http_chat import _owner
@@ -23,7 +23,8 @@ async def endpoint(request):
                 policy = resources.settings(conn, owner)
             else:
                 policy = resources.configure(conn, owner, registry, body)
-            return {**policy, "choices": resources.choices(registry, conn), "usage": resources.usage(conn, owner)}
+            return {**policy, "choices": resources.choices(registry, conn), "usage": resources.usage(conn, owner),
+                    "tariff": tariffs.status()}
         if job is None:
             if body is None:
                 # Interrupted submissions can have no model-switch proposal. They

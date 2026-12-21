@@ -1,16 +1,21 @@
 """Standard, text-only Responses on api.openai.com with tools disabled.
 
-USD cents per million tokens, checked 2026-12-21. Our 16k token request cap is
-below the long-context threshold. We request the default tier explicitly and
-reserve the 10% regional uplift even on the global endpoint. The reservation
-uses the larger rate for every token (including reasoning output).
+USD cents per million tokens, checked 2026-12-21 on the providers' public pages:
+https://developers.openai.com/api/docs/pricing (gpt-5.4 $2.50/$15, gpt-5.4-mini $0.75/$4.50).
+Our 16k token request cap is below the long-context threshold. We request the default tier explicitly and
+reserve the 10% regional uplift even on the global endpoint. The reservation uses the larger rate for every
+token (including reasoning output).
+
+An old table is a warning in Settings, never a refusal: prices change rarely, the reservation already rounds up,
+and the owner's own budget is the hard limit.
 """
 from datetime import date, datetime, timezone
 
 from .dispatch import Connection, Refused
 
 VERSION = "openai-standard-2026-12-21"
-VALID_THROUGH = date(2027, 1, 21)
+CHECKED = date(2026, 12, 21)
+REVIEW_BY = date(2027, 3, 21)
 TOKENS = 16384
 # model -> input, output, official model pricing
 RATES = {
@@ -19,9 +24,17 @@ RATES = {
 }
 
 
+def stale(today=None):
+    return (today or datetime.now(timezone.utc).date()) > REVIEW_BY
+
+
+def status():
+    """What Settings shows next to the job limits."""
+    return {"version": VERSION, "checked": CHECKED.isoformat(), "review_by": REVIEW_BY.isoformat(),
+            "stale": stale()}
+
+
 def candidates(conn):
-    if datetime.now(timezone.utc).date() > VALID_THROUGH:
-        raise Refused("tariff_expired", 409)
     account = conn.execute("SELECT id FROM keeper_account WHERE provider='openai' AND active FOR SHARE").fetchone()
     if not account:
         raise Refused("api_account_required", 409)

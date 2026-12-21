@@ -4998,7 +4998,18 @@ components:
       - order
       - roles
       - choices
+      - tariff
       properties:
+        tariff:
+          type: object
+          additionalProperties: false
+          required: [version, checked, review_by, stale]
+          description: The price table that sizes API reservations. A stale table is a warning; jobs still run.
+          properties:
+            version: { type: string }
+            checked: { type: string, format: date }
+            review_by: { type: string, format: date }
+            stale: { type: boolean }
         usage:
           type: array
           description: Usage by role for jobs created in the last 24 hours within the current policy.

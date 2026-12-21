@@ -4313,6 +4313,15 @@ export interface components {
             proposal_id?: string;
         };
         CatalystSettings: {
+            /** @description The price table that sizes API reservations. A stale table is a warning; jobs still run. */
+            tariff: {
+                version: string;
+                /** Format: date */
+                checked: string;
+                /** Format: date */
+                review_by: string;
+                stale: boolean;
+            };
             /** @description Usage by role for jobs created in the last 24 hours within the current policy. */
             usage: {
                 role: string;

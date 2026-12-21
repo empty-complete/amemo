@@ -57,6 +57,11 @@ export function ResourceSettings({ scope }: { scope: unknown[] }) {
       )}
       {current && (
         <>
+          {current.tariff.stale && (
+            <p className="muted" role="status">
+              {t("keeper.resource_tariff_stale", { checked: current.tariff.checked })}
+            </p>
+          )}
           <Row label={t("keeper.resource_mode")}>
             <select
               aria-label={t("keeper.resource_mode")}
