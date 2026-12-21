@@ -1082,9 +1082,39 @@ function connectionRows() {
   ];
 }
 
-async function connectionMocks(page, { due = false, programs = connectionRows(), cloud = null } = {}) {
+// as the service (connections.with_cloud): the cloud chat rows follow cloud access — off or not ready: «needs cloud»;
+// on: not connected until a grant for that chat's host exists, then connected with the last use
+const CLOUD_HOSTS = {
+  chatgpt: ["chatgpt.com", "openai.com"],
+  "claude-web": ["claude.ai", "claude.com"],
+  alice: ["yandex.ru", "yandex.com", "yandex.net", "ya.ru"],
+};
+function withCloud(programs, cloud, grants) {
+  if (cloud?.state !== "on") return programs;
+  return programs.map((p) => {
+    const hosts = CLOUD_HOSTS[p.id];
+    if (!hosts) return p;
+    const mine = grants.filter((g) => hosts.some((h) => g.host === h || g.host.endsWith(`.${h}`)));
+    const used = mine
+      .map((g) => g.last_used_at)
+      .filter(Boolean)
+      .sort();
+    return {
+      ...p,
+      state: mine.length ? "connected" : "not_connected",
+      reason: null,
+      way: "address",
+      last_seen: used.at(-1) ?? null,
+    };
+  });
+}
+
+async function connectionMocks(
+  page,
+  { due = false, programs = connectionRows(), cloud = null, grants = [] } = {},
+) {
   const json = (body) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
-  const state = { programs, due, cloud };
+  const state = { programs, due, cloud, grants };
   const summary = () => ({
     amemo_version: "0.1.0a19",
     plugin_api: 2,
@@ -1092,7 +1122,7 @@ async function connectionMocks(page, { due = false, programs = connectionRows(),
     wizard_due: state.due,
     autostart: false,
     checked_at: new Date().toISOString(),
-    programs: state.programs,
+    programs: withCloud(state.programs, state.cloud, state.grants),
   });
   await page.route(
     (url) => url.pathname.endsWith("/api/v1/connections"),
@@ -1201,6 +1231,7 @@ const scenes = {
         window_until: null,
         one_button: true,
         own_address: false,
+        cloud_port: 8768,
       },
     });
     await page.goto(`${base}/ui/`);
@@ -1242,7 +1273,9 @@ const scenes = {
         window_until: soon,
         one_button: true,
         own_address: false,
+        cloud_port: 8768,
       },
+      grants: [{ host: "chatgpt.com", last_used_at: now }],
     });
     await page.route(
       (url) => url.pathname.endsWith("/api/v1/cloud-access/requests"),
@@ -1332,6 +1365,7 @@ const scenes = {
       window_until: null,
       one_button: true,
       own_address: false,
+      cloud_port: 8768,
     };
     const ready = "https://amemo.tail0c0ffee.ts.net";
     const steps = [
