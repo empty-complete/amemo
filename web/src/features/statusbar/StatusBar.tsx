@@ -119,8 +119,10 @@ function Catalyst({ onChat }: { onChat: () => void }) {
   // идущий обход виден сразу и до конца: он важнее «свободен» и общего «разбирает записи»
   const passing = pass != null && ["idle", "organizing", "reviewing", "working"].includes(state);
   if (passing) state = "working";
-  // the keeper is free, yet the crystal listens, thinks over a job or waits for the person: the words say the same
-  const own = state === "idle" && ["listening", "thinking", "attention"].includes(crystal.state);
+  // the keeper is free, yet the crystal listens, thinks over a job, waits for the person, has just finished or
+  // sleeps: the words say the same (all short single words)
+  const own =
+    state === "idle" && ["listening", "thinking", "attention", "done", "sleeping"].includes(crystal.state);
   const word = t(`crystal.state.${crystal.state}`);
   const label = passing
     ? (pass as string)

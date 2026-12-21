@@ -96,7 +96,13 @@ test("one keeper chosen in settings serves the panel and the status bar", async 
   expect(await conversation.findByText("Sample reply / Ответ на примере")).toBeInTheDocument();
   expect(screen.getByRole("switch", { name: "Check with another model" })).not.toBeChecked();
   const bar = screen.getByRole("contentinfo");
-  expect(within(bar).getByRole("button", { name: /^Catalyst: Idle/ })).toBeInTheDocument();
+  // right after the reply the line says «Done» with the crystal's flash (1.2 s), then «Idle»
+  await waitFor(
+    () => expect(within(bar).getByRole("button", { name: /^Catalyst: Idle/ })).toBeInTheDocument(),
+    {
+      timeout: 3_000,
+    },
+  );
   expect(within(bar).getByRole("status")).toHaveTextContent("Idle");
   expect(
     within(bar).getByRole("button", { name: /^Catalyst model: OpenAI, gpt-5.5-codex/ }),

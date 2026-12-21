@@ -1,6 +1,6 @@
 // Кристалл Каталиста следит за настоящими источниками: стадией хранителя, заданиями Каталиста, запросами диалога,
 // диктовкой и предложениями, ждущими человека (gap G7).
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { useEffect, useState } from "react";
@@ -230,6 +230,17 @@ describe("строка состояния говорит то же, что кр�
       expect(document.querySelector(".sbar__state")?.textContent).toBe("Waiting for your decision"),
     );
     expect(document.querySelector(".sbar__catalyst .cr")).toHaveAttribute("data-state", "attention");
+  });
+});
+
+describe("строка состояния: готово", () => {
+  test("ответ закончен — кристалл и строка говорят «Done»", async () => {
+    await renderWithApp(<StatusBar onChat={() => {}} />);
+    await waitFor(() =>
+      expect(document.querySelector(".sbar__catalyst .cr")).toHaveAttribute("data-state", "idle"),
+    );
+    act(() => crystalSignals.done());
+    await waitFor(() => expect(document.querySelector(".sbar__state")?.textContent).toBe("Done"));
   });
 });
 
