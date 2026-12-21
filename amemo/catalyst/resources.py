@@ -66,7 +66,13 @@ def configure(conn, owner, registry, body):
             if assignment not in choices(registry, conn).get(role, []):
                 raise Refused("invalid_assignment")
         if result != before:
-            conn.execute("UPDATE catalyst_settings SET policy=%s, revision=revision+1 WHERE owner=%s", (Jsonb(result), owner))
+            # The stop switch refuses only new jobs: a step already running is fenced on the revision and must not
+            # end because the switch moved.
+            def fenced(policy):
+                return {k: v for k, v in policy.items() if k != "enabled"}
+
+            bump = ", revision=revision+1" if fenced(result) != fenced(before) else ""
+            conn.execute("UPDATE catalyst_settings SET policy=%s" + bump + " WHERE owner=%s", (Jsonb(result), owner))
             conn.execute("UPDATE catalyst_job SET retry_at=now() WHERE owner=%s AND state='waiting_budget'", (owner,))
         return result
 
