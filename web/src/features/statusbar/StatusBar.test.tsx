@@ -360,9 +360,45 @@ test("cloud access on: a cloud icon that opens Connections; off — no icon", as
   const icon = await within(footer).findByRole("button", {
     name: "Cloud chats can reach amemo. Open settings",
   });
+  // stays on narrow windows too (the narrow rule hides only items without data-attention); no warning tone
+  expect(icon).toHaveAttribute("data-attention");
+  expect(icon).not.toHaveAttribute("data-tone");
   await userEvent.setup().click(icon);
-  await waitFor(() => expect(screen.getByTestId("settings")).toHaveTextContent("connections"));
+  await waitFor(() => expect(screen.getByTestId("settings")).toHaveTextContent("connections/cloud"));
 });
+
+test("cloud access on but not ready: the same icon with a visible tone; a dead address — the danger tone", async () => {
+  const cloud = {
+    enabled: true,
+    state: "needs_sign_in",
+    address: null,
+    connector_url: null,
+    action_url: "https://login.tailscale.com/a/x",
+    detail: null,
+    grants: 0,
+    window_until: null,
+    one_button: true,
+    own_address: false,
+  };
+  let body: Record<string, unknown> = cloud;
+  server.use(
+    http.get("/api/v1/session", () => HttpResponse.json({ ...session, local: true })),
+    http.get("/api/v1/cloud-access", () => HttpResponse.json(body)),
+  );
+  const { bar: footer } = await bar();
+  const wait = await within(footer).findByRole("button", { name: /^Cloud chats/ });
+  expect(wait).toHaveAttribute("data-attention");
+  expect(wait).toHaveAttribute("data-tone", "accent");
+  body = { ...cloud, state: "error", action_url: null, detail: "the public address stopped working" };
+  await waitFor(
+    () =>
+      expect(within(footer).getByRole("button", { name: /^Cloud chats/ })).toHaveAttribute(
+        "data-tone",
+        "danger",
+      ),
+    { timeout: 7000 },
+  );
+}, 10_000);
 
 test("cloud access off: no cloud icon", async () => {
   await bar();

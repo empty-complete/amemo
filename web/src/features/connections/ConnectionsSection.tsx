@@ -2,7 +2,7 @@
 // значком и одной фразой, чем подключена, версии, последнее обращение и одно действие. Сверху — «Подключить всё».
 // Не найденные программы свёрнуты; облачные чаты — отдельной группой с причиной.
 import { Button } from "@heroui/react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
@@ -12,6 +12,7 @@ import { RegionState } from "../../ui/RegionState";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { useCopy } from "../../ui/useCopy";
 import { CloudSection } from "../cloud/CloudSection";
+import { CLOUD_CHATS, useSettingsWindow } from "../settings/store";
 import {
   type ConnectionCheck,
   type ConnectionResult,
@@ -231,6 +232,14 @@ export function ConnectionsSection() {
   const list = useConnections();
   const act = useConnectionActions();
   const [folded, setFolded] = useState(true);
+  // opened from the status-bar cloud icon: the block «Облачные чаты» is at the end of a long list — show it once
+  const target = useSettingsWindow();
+  const scrolled = useRef(false);
+  const scrollToCloud = (el: HTMLHeadingElement | null) => {
+    if (!el || target !== CLOUD_CHATS || scrolled.current) return;
+    scrolled.current = true;
+    el.scrollIntoView?.({ block: "start" });
+  };
   if (list.error)
     return (
       <RegionState
@@ -299,7 +308,9 @@ export function ConnectionsSection() {
           )}
         </div>
       )}
-      <h3 className="settings__sub conn__sub">{t("connections.cloud")}</h3>
+      <h3 className="settings__sub conn__sub" ref={scrollToCloud}>
+        {t("connections.cloud")}
+      </h3>
       {/* один блок «Облачные чаты»: доступ, «Подключить чат», адрес, входы и выданный доступ — здесь и только здесь */}
       <CloudSection />
       <ul className="conn__list" aria-label={t("connections.cloud")}>

@@ -17,7 +17,7 @@ import { keeperOf, useConnections } from "../chat/api";
 import { cloudAccess } from "../cloud/api";
 import { useSavedRunId } from "../crystals/savedRun";
 import { passRequest, useMaintenance, usePassRequested } from "../maintenance/api";
-import { settingsWindow } from "../settings/store";
+import { CLOUD_CHATS, settingsWindow } from "../settings/store";
 import { useUpdates } from "../updates/updates";
 import { fullest, type ProviderUsage, useUsage, windowShort, windowWords } from "./usage";
 import "./statusbar.css";
@@ -351,7 +351,8 @@ function Background() {
   );
 }
 
-/** Доступ облачным чатам включён: значок облака; адрес ещё не готов или не отвечает — тот же значок с пометкой. */
+/** Доступ облачным чатам включён: значок облака виден на любой ширине, пока доступ включён; адрес ещё не готов —
+ * акцентный тон, адрес не работает — тон тревоги. Открывает «Подключения» сразу на блоке «Облачные чаты». */
 function Cloud() {
   const { t } = useTranslation();
   // only the owner of the local service can have cloud access; elsewhere the route answers 404 — not asked at all
@@ -368,8 +369,9 @@ function Cloud() {
   return (
     <Item
       label={t(ok ? "statusbar.cloud_on" : "statusbar.cloud_wait")}
-      onPress={() => settingsWindow.open("connections")}
-      attention={!ok}
+      onPress={() => settingsWindow.open(CLOUD_CHATS)}
+      attention
+      tone={ok ? undefined : s.state === "error" ? "danger" : "accent"}
     >
       <Icon name="cloud" />
     </Item>
