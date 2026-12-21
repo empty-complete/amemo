@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { db } from "../../mocks/db";
+import { connectTeam, TEAM, TEAM_NAME } from "../../mocks/team";
 import { renderWithApp } from "../../test/render";
 import { RecordList } from "../records/RecordList";
 import { rememberCrystal, sortCrystals } from "./choice";
@@ -86,4 +87,26 @@ test("a choice made with the pointer leaves no ring on the trigger; the keyboard
   await user.keyboard("{Home}{Enter}");
   const again = await screen.findByRole("button", { name: /Все кристаллы/ });
   expect(again).not.toHaveAttribute("data-pointer");
+});
+
+test("a connected team crystal shows its exchange state in the list and on the trigger", async () => {
+  seed();
+  connectTeam({ state: "offline", unsent: 1 });
+  const user = userEvent.setup();
+  await renderWithApp(<RecordList folder={null} title="Все записи" />, "/records");
+  await screen.findAllByText("Датчик температуры Т-1");
+  await user.click(screen.getByRole("button", { name: /Все кристаллы/ }));
+  const option = within(await screen.findByRole("listbox")).getByRole("option", {
+    name: new RegExp(TEAM_NAME),
+  });
+  const mark = within(option).getByRole("img");
+  expect(mark).toHaveAttribute("data-state", "offline");
+  expect(mark).toHaveAccessibleName(/.+/);
+  // a personal crystal has no state icon
+  const own = within(screen.getByRole("listbox")).getByRole("option", { name: /Работа/ });
+  expect(within(own).queryByRole("img")).toBeNull();
+  await user.click(option);
+  await waitFor(() => expect(localStorage.getItem("amemo.crystal")).toBe(TEAM));
+  const trigger = screen.getByRole("button", { name: new RegExp(TEAM_NAME) });
+  expect(within(trigger).getByRole("img")).toHaveAttribute("data-state", "offline");
 });

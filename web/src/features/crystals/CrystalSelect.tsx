@@ -6,10 +6,30 @@ import { Button, ListBox, ListBoxItem, Popover, Select, SelectValue } from "reac
 import { useTranslation } from "react-i18next";
 import { Tip } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
+import { LOOK, linkState, type Remote } from "../team/state";
+import { stateText } from "../team/words";
 import { sortCrystals, useCrystal } from "./choice";
 import "./crystals.css";
 
 const ALL = "*";
+
+/** The exchange state of a connected team crystal: its icon, the sentence as the accessible name. */
+function LinkMark({ remote }: { remote: Remote }) {
+  const { t } = useTranslation();
+  const state = linkState(remote);
+  const [icon, tone] = LOOK[state];
+  return (
+    <span
+      role="img"
+      aria-label={stateText(t, state)}
+      className="crysel__state"
+      data-tone={tone}
+      data-state={state}
+    >
+      <Icon name={icon} size={13} />
+    </span>
+  );
+}
 
 export function CrystalSelect({ className }: { className?: string }) {
   const { t, i18n } = useTranslation();
@@ -44,7 +64,7 @@ export function CrystalSelect({ className }: { className?: string }) {
   }, []);
   const items = [
     { id: ALL, name: t("crystals.all") },
-    ...sortCrystals(crystals, i18n.language).map((c) => ({ id: c.id, name: c.name })),
+    ...sortCrystals(crystals, i18n.language).map((c) => ({ id: c.id, name: c.name, remote: c.remote })),
   ];
   return (
     <Select
@@ -63,6 +83,7 @@ export function CrystalSelect({ className }: { className?: string }) {
           <SelectValue className="crysel__value" ref={text}>
             {({ selectedText }) => selectedText || name}
           </SelectValue>
+          {crystal?.remote && <LinkMark remote={crystal.remote} />}
           <Icon name="down" className="crysel__chev" />
         </Button>
       </Tip>
@@ -73,6 +94,7 @@ export function CrystalSelect({ className }: { className?: string }) {
               {({ isSelected }) => (
                 <>
                   <span className="crymenu__name">{item.name}</span>
+                  {"remote" in item && item.remote && <LinkMark remote={item.remote} />}
                   {isSelected && <Icon name="check" />}
                 </>
               )}
