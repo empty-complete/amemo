@@ -106,6 +106,22 @@ test("Tab in the empty tag field moves on to the kind instead of picking the new
   expect(screen.getByText(new RegExp(`^${total} запис`))).toBeInTheDocument();
 });
 
+test("Enter on a tag typed in full adds it, not a longer and more frequent one", async () => {
+  const user = userEvent.setup();
+  const [a, b, c] = db.records;
+  if (!a || !b || !c) throw new Error("нет образцов");
+  a.tags = ["workshop"];
+  b.tags = ["workshop"];
+  c.tags = ["work"];
+  await renderWithApp(<FilterHarness />);
+  await screen.findByText(new RegExp(`^${db.records.length} запис`));
+  await user.type(screen.getByRole("combobox", { name: "Теги" }), "work");
+  await screen.findByRole("option", { name: /^#workshop/ });
+  await user.keyboard("{Enter}");
+  expect(await screen.findByText("1 запись")).toBeInTheDocument();
+  expect(screen.getByText(c.label)).toBeInTheDocument();
+});
+
 function FilterHarness() {
   const [f, setF] = useState<RecordFilter>({});
   return <RecordList folder={null} title="Все записи" filter={f} onFilter={setF} />;

@@ -358,7 +358,16 @@ function TagsField({
     .filter((x) => !value.includes(x.tag) && x.tag.toLocaleLowerCase() !== query)
     .map((x) => ({ id: x.tag, label: `#${x.tag}`, meta: String(x.count) }));
   const sug = useSuggest(query ? options : [], (o) => choose(o.id));
+  // a tag typed in full (case aside) is the one Enter adds, even when a longer one is highlighted
+  const typedNow = text.trim().replace(/^#/, "");
+  const whole =
+    typedNow && query === typedNow.toLowerCase() ? knownSpelling(known.data ?? [], typedNow) : undefined;
   const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Enter" && whole) {
+      e.preventDefault();
+      choose(whole);
+      return;
+    }
     if (sug.onKey(e)) return;
     if (e.key === "Enter" || e.key === ",") {
       e.preventDefault();
