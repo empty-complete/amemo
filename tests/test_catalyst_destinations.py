@@ -54,3 +54,24 @@ def test_team_prepare_and_submit_keep_team_placement(pg):
     db.prepare(pg, owner=OWNER)
     assert not destinations.assignments(pg, OWNER)
     assert destinations.for_submit(pg, [{"target": "atom"}], None, external=True, owner=OWNER) is None
+
+
+def test_owner_sees_and_changes_the_three_destinations(serve, pg):
+    client = serve()
+    client.get("/api/v1/session", headers={"Sec-Fetch-Site": "same-origin"})
+    url = "/api/v1/catalyst/destinations"
+    listed = client.get(url)
+    assert listed.status_code == 200, listed.text
+    rows = listed.json()["destinations"]
+    assert [r["purpose"] for r in rows] == ["inbox", "agent_inbox", "catalyst"] and all(r["name"] for r in rows)
+    by = {r["purpose"]: r["crystal"] for r in rows}
+    shown = {c["id"]: c.get("purpose") for c in client.get("/api/v1/crystals").json()["crystals"]}
+    assert all(shown[crystal] == purpose for purpose, crystal in by.items())
+    project = crystals.create(pg, "Проект", agent=OWNER)["id"]
+    changed = client.put(url, json={"purpose": "inbox", "crystal": project})
+    assert changed.status_code == 200, changed.text
+    assert {r["purpose"]: r["crystal"] for r in changed.json()["destinations"]}["inbox"] == project
+    taken = client.put(url, json={"purpose": "agent_inbox", "crystal": project})
+    assert taken.status_code == 409 and taken.json()["code"] == "destination_taken"
+    assert client.put(url, json={"purpose": "elsewhere", "crystal": project}).status_code == 400
+    assert client.put(url, json={"purpose": "inbox"}).status_code == 400

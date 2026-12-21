@@ -526,6 +526,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/catalyst/destinations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read where the owner's new notes, agents' notes and Catalyst's memory go */
+        get: operations["getCatalystDestinations"];
+        /** Point one destination at another active crystal */
+        put: operations["setCatalystDestination"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/catalyst/policy": {
         parameters: {
             query?: never;
@@ -4312,6 +4330,18 @@ export interface components {
             /** Format: uuid */
             proposal_id?: string;
         };
+        CatalystDestinations: {
+            destinations: {
+                /**
+                 * @description inbox — the owner's own new notes; agent_inbox — notes from connected agents; catalyst — Catalyst's memory.
+                 * @enum {string}
+                 */
+                purpose: "inbox" | "agent_inbox" | "catalyst";
+                /** Format: uuid */
+                crystal: string;
+                name: string | null;
+            }[];
+        };
         CatalystSettings: {
             /** @description The price table that sizes API reservations. A stale table is a warning; jobs still run. */
             tariff: {
@@ -8083,6 +8113,57 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CatalystSettings"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getCatalystDestinations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalystDestinations"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    setCatalystDestination: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    purpose: "inbox" | "agent_inbox" | "catalyst";
+                    /** Format: uuid */
+                    crystal: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalystDestinations"];
                 };
             };
             default: components["responses"]["Problem"];

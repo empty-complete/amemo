@@ -172,6 +172,7 @@ function CrystalList() {
                     {c.name}
                   </span>
                   {c.main && <span className="cryrow__badge">{t("crystals.main_badge")}</span>}
+                  {c.purpose && <span className="cryrow__badge">{t(`crystals.purpose_${c.purpose}`)}</span>}
                 </span>
                 <span className="cryrow__acts">
                   <span className="cryrow__count">{t("crystals.atoms", { count: c.atoms })}</span>

@@ -91,6 +91,7 @@
     "consent_changed": "Your consent changed. Review the offer again.",
     "consent_required": "This needs your consent first.",
     "definition_conflict": "This definition conflicts with an existing one.",
+    "destination_taken": "This crystal already serves another destination. Choose another crystal.",
     "destination_unavailable": "The destination crystal is not available. Choose another one in Settings → Catalyst.",
     "document_too_large": "The document is too large.",
     "document_unavailable": "The document is not available.",

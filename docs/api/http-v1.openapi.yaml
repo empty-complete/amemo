@@ -590,6 +590,46 @@ paths:
                 $ref: '#/components/schemas/CatalystSettings'
         default:
           $ref: '#/components/responses/Problem'
+  /catalyst/destinations:
+    get:
+      tags:
+      - maintenance
+      operationId: getCatalystDestinations
+      summary: Read where the owner's new notes, agents' notes and Catalyst's memory go
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CatalystDestinations'
+        default:
+          $ref: '#/components/responses/Problem'
+    put:
+      tags:
+      - maintenance
+      operationId: setCatalystDestination
+      summary: Point one destination at another active crystal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [purpose, crystal]
+              properties:
+                purpose: { type: string, enum: [inbox, agent_inbox, catalyst] }
+                crystal: { type: string, format: uuid }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CatalystDestinations'
+        default:
+          $ref: '#/components/responses/Problem'
   /catalyst/policy:
     get:
       operationId: getCatalystPolicy
@@ -4983,6 +5023,24 @@ components:
         proposal_id:
           type: string
           format: uuid
+    CatalystDestinations:
+      type: object
+      additionalProperties: false
+      required: [destinations]
+      properties:
+        destinations:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [purpose, crystal, name]
+            properties:
+              purpose:
+                type: string
+                enum: [inbox, agent_inbox, catalyst]
+                description: inbox — the owner's own new notes; agent_inbox — notes from connected agents; catalyst — Catalyst's memory.
+              crystal: { type: string, format: uuid }
+              name: { type: [string, "null"] }
     CatalystSettings:
       type: object
       additionalProperties: false
