@@ -34,7 +34,8 @@ function RevisionFinding({
     <section>
       <p>{item.claim}</p>
       <p>
-        {item.kind} · {item.status}
+        {t(`dialogue.finding_kind.${item.kind}`, { defaultValue: item.kind.replaceAll("_", " ") })} ·{" "}
+        {t(`dialogue.finding_status.${item.status}`, { defaultValue: item.status.replaceAll("_", " ") })}
       </p>
       <p>{item.alternative}</p>
       <p>{item.limitations}</p>

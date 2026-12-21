@@ -249,5 +249,19 @@
     "literature_review": "a review of the literature on a topic, with sources",
     "team": "set up your Catalyst team: roles, models and style",
     "ontology": "preview a schema (ontology) for one &crystal: core, research or project"
+  },
+  "finding_kind": {
+    "contradiction": "Contradiction",
+    "refinement": "Refinement",
+    "terminology": "Different terms",
+    "missing_primary": "No primary source",
+    "insufficient_evidence": "Too little evidence"
+  },
+  "finding_status": {
+    "resolved": "resolved",
+    "unresolved": "unresolved",
+    "open": "open",
+    "needs_context": "needs context",
+    "insufficient_evidence": "too little evidence"
   }
 }

@@ -249,5 +249,19 @@
     "literature_review": "обзор литературы по теме, с источниками",
     "team": "настроить команду Каталиста: роли, модели и стиль",
     "ontology": "предпросмотр схемы (онтологии) для одного &кристалла: core, research или project"
+  },
+  "finding_kind": {
+    "contradiction": "Противоречие",
+    "refinement": "Уточнение",
+    "terminology": "Разные термины",
+    "missing_primary": "Нет первичного источника",
+    "insufficient_evidence": "Мало оснований"
+  },
+  "finding_status": {
+    "resolved": "решено",
+    "unresolved": "не решено",
+    "open": "открыто",
+    "needs_context": "нужен контекст",
+    "insufficient_evidence": "мало оснований"
   }
 }
