@@ -72,13 +72,25 @@ def test_claim_returns_pinned_ends_with_full_private_safe_text_and_a_db_lease(kb
     assert row == (rev.run_id, True, True)
 
 
-def test_claim_text_never_carries_private_parts(kb):
-    a = note(kb, "secret", "Ключ лежит у входа <private>под ковриком 1234</private> в мастерской")
-    q = note(kb, "ask", "Где ключ от мастерской?", kind="question")
-    link_review.propose(kb, principal=linker(kb), rel="answers", src=end(kb, a, "Ключ лежит у входа"),
-                        dst=end(kb, q, "Где ключ"), reason="the note answers the question", rules_version="linking/1")
-    item = claims.claim(kb, principal=reviewer(kb))[0]
-    assert "1234" not in item["src"]["text"] and "private" not in item["src"]["text"]
+def test_claim_text_never_carries_private_parts(kb, pair):
+    q, a = pair
+    hidden = note(kb, "secret", ANSWER + " <private>под ковриком 1234</private>")
+    run = linker(kb)
+    with pytest.raises(link_review.NotFound) as error:
+        propose(kb, (q, hidden), run)
+    assert error.value.code == "revision_missing"
+
+    # Older releases could queue a public quote from an atom containing a private passage.
+    legacy = propose(kb, pair, run)["proposal_id"]
+    pin = end(kb, hidden, "по ним нашёл нужный абзац")
+    kb.execute("UPDATE link_proposal SET src_atom=%s, src_revision=%s, src_start=%s, src_end=%s WHERE id=%s",
+               (uuid.UUID(hidden[4:]), pin["revision"], pin["start"], pin["end"], legacy))
+    allowed = propose(kb, pair, run)["proposal_id"]
+    items = claims.claim(kb, principal=reviewer(kb), limit=2)
+    assert [item["proposal_id"] for item in items] == [allowed]
+    assert items[0]["src"]["ref"] == a and ANSWER in items[0]["src"]["text"]
+    assert "1234" not in items[0]["src"]["text"] and "<private>" not in items[0]["src"]["text"]
+    assert proposal(kb, legacy)[2:4] == (None, False)
 
 
 def test_only_a_valid_reviewer_principal_can_claim(kb, pid):
@@ -110,10 +122,14 @@ def test_claim_limit_is_bounded(kb, pid, limit):
 
 def test_no_self_review_and_no_same_exact_model(kb, pair):
     run = Run(run_id(kb, "linker"), "linker", "gpt-5.5-codex", "observed")
-    propose(kb, pair, run)
-    assert claims.claim(kb, principal=Run(run.run_id, "reviewer", None, "unknown")) == []
+    pid = propose(kb, pair, run)["proposal_id"]
+    with pytest.raises(link_review.Denied) as error:
+        claims.claim(kb, principal=Run(run.run_id, "reviewer", None, "unknown"))
+    assert error.value.code == "run_closed"
     assert claims.claim(kb, principal=reviewer(kb, model="gpt-5.5-codex")) == []
-    assert len(claims.claim(kb, principal=reviewer(kb, model="claude-sonnet-5-5"))) == 1
+    assert proposal(kb, pid)[2:4] == (None, False)
+    items = claims.claim(kb, principal=reviewer(kb, model="claude-sonnet-5-5"))
+    assert [item["proposal_id"] for item in items] == [pid]
 
 
 def test_an_active_claim_is_not_handed_out_twice_until_the_lease_expires(kb, pid):
@@ -154,16 +170,19 @@ def _second_connection(kb):
 
 
 def test_a_locked_proposal_is_skipped_not_waited_for(kb, pair):
-    q, a = pair
     first = propose(kb, pair)["proposal_id"]
     second = propose(kb, pair, rel="refines")["proposal_id"]
     with _second_connection(kb) as other:
+        reviewer_a = reviewer(kb)
+        reviewer_b = reviewer(other, model="claude-sonnet-5-5")
         with kb.transaction():                                            # reviewer A holds its row lock open
-            got_a = claims.claim(kb, principal=reviewer(kb))
+            got_a = claims.claim(kb, principal=reviewer_a)
             other.execute("SET lock_timeout = '2s'")
-            got_b = claims.claim(other, principal=reviewer(kb, model="claude-sonnet-5-5"))
+            got_b = claims.claim(other, principal=reviewer_b)
     assert [i["proposal_id"] for i in got_a] == [first]
     assert [i["proposal_id"] for i in got_b] == [second]
+    assert proposal(kb, first)[2] == reviewer_a.run_id
+    assert proposal(kb, second)[2] == reviewer_b.run_id
 
 
 def test_two_concurrent_reviewers_get_disjoint_claims(kb, pair):
