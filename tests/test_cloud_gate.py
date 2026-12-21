@@ -41,11 +41,24 @@ with open({log!r}, "a") as f:
 """
 
 
+class Listener:
+    """Облачный порт службы (server.CloudListener): free — свободен ли порт для этой службы при ensure()."""
+
+    def __init__(self):
+        self.listening, self.free, self.ensured = True, True, 0
+
+    async def ensure(self):
+        self.ensured += 1
+        self.listening = self.free
+
+
 @pytest.fixture
 def svc(serve, kb, docs, tmp_path, monkeypatch):
-    """Личная служба (как в test_cloud_access): human() — cookie человека, open_() — доступ со своим адресом PUBLIC."""
+    """Личная служба (как в test_cloud_access): human() — cookie человека, open_() — доступ со своим адресом PUBLIC.
+    Облачный порт держит эта служба (Listener; в тестах сервера uvicorn нет)."""
     monkeypatch.setattr(oauth, "check_address", lambda cloud, **kw: (True, "ok"))
     client = serve({"AMEMO_DOCS": str(docs), "AMEMO_STATE": str(tmp_path / "state")})
+    client.app.state.cloud_listener = Listener()
 
     def human():
         assert client.get(f"{V1}/session", headers=PERSON).status_code == 200
@@ -92,6 +105,12 @@ def _helper(client, tmp_path, lines, **kw) -> Fake:
     client.app.state.gate = Gate(state_dir=tmp_path / "state" / "gate", binary=fake.script,
                                  digest=gate_.sha256(fake.script))
     return fake
+
+
+def _restart(client):
+    """Служба «перезапускается»: в новом процессе помощник ещё не нужен и не запущен (resume решит сам)."""
+    client.app.state.gate_wanted = False
+    client.app.state.gate.stop()
 
 
 def _until(client, check, tries=200):
@@ -237,12 +256,63 @@ def test_restart_brings_back_only_a_helper_address(svc, tmp_path):
     svc.human()
     svc.post(f"{API}/start")
     _until(svc, lambda b: b["state"] == "on")
-    svc.app.state.gate.stop()
+    _restart(svc)
     _wait(fake.stopped)
     # the service starts again with access on: the helper comes back without a new click
     svc.portal.call(http_cloud.resume, svc.app)
     _wait(lambda: len(fake.runs()) == 2)
     svc.post(f"{API}/stop")
+
+
+def test_restart_never_publishes_a_cloud_port_another_program_holds(svc, tmp_path, monkeypatch):
+    monkeypatch.setattr(http_cloud, "PORT_RETRY", 0.0)
+    fake = _helper(svc, tmp_path, [{"state": "starting"}, {"state": "ready", "address": ADDRESS}])
+    svc.human()
+    svc.post(f"{API}/start")
+    _until(svc, lambda b: b["state"] == "on")
+    _restart(svc)
+    _wait(fake.stopped)
+    # amemo starts again while another program holds the cloud port: the helper does not start
+    listener = svc.app.state.cloud_listener
+    listener.free = False
+    svc.portal.call(listener.ensure)
+    svc.portal.call(http_cloud.resume, svc.app)
+    for _ in range(5):
+        body = svc.get(API).json()
+        assert body["enabled"] is True and body["state"] == "error" and "busy" in body["detail"], body
+    time.sleep(0.3)
+    assert len(fake.runs()) == 1 and not svc.app.state.gate.running
+    # the port is free again: the address comes back by itself, without a click
+    listener.free = True
+    _until(svc, lambda b: b["state"] == "on")
+    assert len(fake.runs()) == 2
+    svc.post(f"{API}/stop")
+
+
+def test_a_helper_is_stopped_when_the_service_loses_the_cloud_port(svc, tmp_path):
+    fake = _helper(svc, tmp_path, [{"state": "starting"}, {"state": "ready", "address": ADDRESS}])
+    svc.human()
+    svc.post(f"{API}/start")
+    _until(svc, lambda b: b["state"] == "on")
+    svc.app.state.cloud_listener.listening = False
+    svc.app.state.cloud_listener.free = False
+    body = svc.get(API).json()
+    assert body["state"] == "error" and "busy" in body["detail"]
+    _wait(fake.stopped)
+    assert not svc.app.state.gate.running
+
+
+def test_the_click_does_not_start_the_helper_without_the_cloud_port(svc, tmp_path):
+    fake = _helper(svc, tmp_path, [{"state": "starting"}])
+    svc.app.state.cloud_listener.free = False
+    svc.human()
+    body = svc.post(f"{API}/start").json()
+    assert body["enabled"] is False and "busy" in body["detail"]
+    svc.app.state.cloud_listener = None                # a service that does not serve the cloud port at all
+    body = svc.post(f"{API}/start").json()
+    assert body["enabled"] is False and "busy" in body["detail"]
+    time.sleep(0.3)
+    assert fake.runs() == []
 
 
 def test_restart_switches_off_access_left_on_without_an_address(svc, tmp_path):

@@ -183,6 +183,8 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
     app.state.cloud_failure = None                    # почему доступ из облака не включился или выключился (одна фраза)
     app.state.gate_since = None                       # когда помощник дал адрес (проверка снаружи — до CHECK_WINDOW)
     app.state.gate_checked = 0.0
+    app.state.gate_wanted = False                     # помощник должен работать (нажатие или перезапуск с включённым доступом)
+    app.state.port_tried = 0.0                        # когда служба последний раз пробовала занять облачный порт
     return app
 
 

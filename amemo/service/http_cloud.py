@@ -422,17 +422,20 @@ async def start(request: Request) -> JSONResponse:
     if listener is not None:
         await listener.ensure()
         if listener.listening is False:
-            return await _refuse(request, f"the cloud port {settings.cloud_port} is busy: free it and restart amemo")
+            return await _refuse(request, _port_busy(app))
     helper = getattr(app.state, "gate", None)
     if cloud.public_url is not None and (helper is None or cloud.public_url != helper.known_address):
         await _status(request, lambda conn: oauth.configure(conn, enabled=True))
         return await _checked(request)
     if helper is None or not helper.shipped:
         return await _refuse(request, gate.NOT_SHIPPED)
+    if not _port_ours(app):                       # помощник публикует только порт, который держит эта служба
+        return await _refuse(request, _port_busy(app))
     try:
         await anyio.to_thread.run_sync(lambda: helper.start(settings.cloud_port, settings.port))
     except gate.GateError as e:
         return await _refuse(request, str(e))
+    app.state.gate_wanted = True
     app.state.gate_since = None
     await _status(request, lambda conn: oauth.configure(conn, enabled=True))
     await sync(app)
@@ -443,6 +446,7 @@ async def _refuse(request: Request, reason: str) -> JSONResponse:
     """Доступ не включается: выключить (если был включён), запомнить причину для состояния, ответить им."""
     log.warning("cloud access stays off: %s", reason)
     request.app.state.cloud_failure = reason
+    request.app.state.gate_wanted = False
     return await _status(request, lambda conn: oauth.configure(conn, enabled=False))
 
 
@@ -450,6 +454,7 @@ async def stop(request: Request) -> JSONResponse:
     available(request)
     session.person_only(request, "closing amemo to cloud chats")
     request.app.state.cloud_failure = None
+    request.app.state.gate_wanted = False
     helper = getattr(request.app.state, "gate", None)
     if helper is not None:
         await anyio.to_thread.run_sync(helper.stop)
@@ -473,6 +478,7 @@ async def set_address(request: Request) -> JSONResponse:
             oauth.public_url(value)                  # неверный адрес — 400 до того, как что-то остановлено
         except oauth.CloudError as e:
             raise problems.Problem(400, "bad_address", str(e)) from None
+    request.app.state.gate_wanted = False
     helper = getattr(request.app.state, "gate", None)
     if helper is not None:
         await anyio.to_thread.run_sync(helper.stop)
@@ -489,6 +495,38 @@ async def set_address(request: Request) -> JSONResponse:
 CHECK_WINDOW = 600.0    # с: новое имя *.ts.net появляется в DNS за минуты; не ответило за это время — откат
 CHECK_EVERY = 10.0      # с между проверками адреса снаружи, пока он не ответил
 WATCH_EVERY = 2.0       # с между шагами наблюдения за помощником
+PORT_RETRY = 30.0       # с между попытками снова занять облачный порт, пока его держит другая программа
+
+
+def _port_ours(app) -> bool:
+    """Облачный порт держит эта служба (CloudListener поднят): только тогда помощник может вести на него. Чужая
+    программа на этом порту наружу не попадает — ни после нажатия, ни после перезапуска (ревью R12, R38)."""
+    listener = getattr(app.state, "cloud_listener", None)
+    return listener is not None and listener.listening is True
+
+
+def _port_busy(app) -> str:
+    return f"the cloud port {app.state.settings.cloud_port} is busy: free it and restart amemo"
+
+
+async def _hold_port(app, helper) -> bool:
+    """Порт не наш — помощник остановлен; пока доступ включён и помощник нужен, порт пробуем занять снова (раз в
+    PORT_RETRY): освободился — адрес возвращается сам. True — порт наш."""
+    if _port_ours(app):
+        return True
+    if helper.running:
+        log.warning("the cloud port is not held by this amemo: the public address helper is stopped")
+        await anyio.to_thread.run_sync(helper.stop)
+    listener = getattr(app.state, "cloud_listener", None)
+    cloud = app.state.cloud
+    if listener is None or not cloud.enabled or not app.state.gate_wanted:
+        return False
+    now = anyio.current_time()
+    if now - app.state.port_tried < PORT_RETRY:
+        return False
+    app.state.port_tried = now
+    await listener.ensure()
+    return _port_ours(app)
 
 
 async def sync(app) -> None:
@@ -501,10 +539,20 @@ async def sync(app) -> None:
     if lock.locked():
         return
     async with lock:
+        if not await _hold_port(app, helper):
+            return
         failure = helper.forget_failure()
         if failure is not None:
             if cloud.enabled:
                 await _rollback(app, failure)
+            return
+        cloud = app.state.cloud
+        if cloud.enabled and app.state.gate_wanted and helper.status.state == "idle" and not helper.running:
+            settings = app.state.settings
+            try:
+                await anyio.to_thread.run_sync(lambda: helper.start(settings.cloud_port, settings.port))
+            except gate.GateError as e:
+                await _rollback(app, str(e))
             return
         if not cloud.enabled or helper.status.state != "ready":
             return
@@ -533,6 +581,7 @@ async def sync(app) -> None:
 
 async def _rollback(app, reason: str) -> None:
     log.warning("cloud access is switched off: %s", reason)
+    app.state.gate_wanted = False
     helper = getattr(app.state, "gate", None)
     if helper is not None:
         await anyio.to_thread.run_sync(helper.stop)
@@ -561,7 +610,14 @@ async def resume(app) -> None:
         reason = gate.NOT_SHIPPED
     elif settings.cloud_port is None:
         reason = "the cloud port is off (AMEMO_CLOUD_PORT=off)"
+    elif not _port_ours(app):
+        # порт держит другая программа: помощник не запускается; доступ остаётся включённым, состояние говорит,
+        # что порт занят, а sync() пробует занять его снова — освободился, адрес возвращается сам
+        app.state.gate_wanted = True
+        log.warning("%s: the public address waits for it", _port_busy(app))
+        return
     else:
+        app.state.gate_wanted = True
         try:
             await anyio.to_thread.run_sync(lambda: helper.start(settings.cloud_port, settings.port))
             return
