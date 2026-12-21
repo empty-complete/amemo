@@ -9,6 +9,7 @@ import { langOf } from "../../ui/lang";
 import { launchContext, type Source } from "./context";
 import type { DialogueJob } from "./DialogueComposer";
 import { ResourceDecision } from "./ResourceDecision";
+import { RevisionReport } from "./RevisionReport";
 
 type Finding = {
   kind: string;
@@ -227,7 +228,11 @@ export function DialogueHistory({ owner, thread }: { owner: string; thread: stri
           ) : (
             <>
               <p className="chat-q">{item.message}</p>
-              <Result job={item.job} refresh={() => void history.refetch()} />
+              {item.job.report ? (
+                <RevisionReport id={item.job.report} owner={owner} />
+              ) : (
+                <Result job={item.job} refresh={() => void history.refetch()} />
+              )}
             </>
           )}
         </li>

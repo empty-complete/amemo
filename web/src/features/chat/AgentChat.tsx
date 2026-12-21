@@ -32,6 +32,7 @@ import { GroupingProposal } from "./GroupingProposal";
 import { langOf, starter, type Task } from "./glossary";
 import { PassButton, PassStatus } from "./Pass";
 import { Questions } from "./Questions";
+import { RevisionLibrary } from "./RevisionReport";
 import { citedAll, listed } from "./render";
 import { StatsCard } from "./Stats";
 import { CatalystAvatar, WaitingIndicator } from "./slots";
@@ -456,6 +457,7 @@ export function AgentChat({
         </div>
       ) : view === "threads" ? (
         <div className="chat-log">
+          <RevisionLibrary owner={ownerId} />
           <Threads
             slot={selected?.slot ?? "linker"}
             threads={list}

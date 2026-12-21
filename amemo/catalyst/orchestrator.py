@@ -196,4 +196,4 @@ def definition(registry, kind, snap):
     if kind not in registry.dynamic_connections:
         return step
     candidates = tuple(Connection(**item) for item in snap["revision"]["connections"])
-    return replace(step, connections=candidates if kind != "reviewer" else tuple(reversed(candidates)))
+    return replace(step, connections=candidates if step.role != "reviewer" else tuple(reversed(candidates)))

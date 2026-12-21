@@ -1,0 +1,41 @@
+import { execFileSync } from "node:child_process";
+import { resolve } from "node:path";
+import { expect, test } from "@playwright/test";
+
+test("reopening and comparing revision reports projects both sides after a crystal is withdrawn", async ({
+  page,
+}) => {
+  const { crystals, labels, reports } = JSON.parse(
+    execFileSync(process.env.AMEMO_PYTHON ?? "python", [resolve("e2e/service/seed-revision.py")], {
+      encoding: "utf8",
+    }),
+  ) as { crystals: [string, string]; labels: [string, string]; reports: [string, string] };
+  const open = async () => {
+    await page.goto("./");
+    const nav = page.getByRole("navigation", { name: "Разделы" });
+    const panel = page.getByRole("region", { name: "Катализ", exact: true });
+    if (!(await panel.isVisible())) await nav.getByRole("button", { name: "Катализ", exact: true }).click();
+    await panel.getByRole("button", { name: "Чаты", exact: true }).click();
+    await panel.getByText("Отчёты ревизий", { exact: true }).click();
+    await panel.locator(`[data-report="${reports[1]}"]`).click();
+    return panel;
+  };
+  let panel = await open();
+  await expect(panel.getByRole("article")).toContainText(labels[1]);
+  await page.reload();
+  panel = await open();
+  const report = panel.getByRole("article");
+  await panel.getByLabel("Сравнить с отчётом").selectOption(reports[0]);
+  await expect(report).toContainText(labels[1]);
+  const policy = await (await page.request.get("/api/v1/catalyst/policy")).json();
+  const change = await page.request.put("/api/v1/catalyst/policy", {
+    data: { version: policy.version, crystal: crystals[1], mode: "deny", priority: "auto" },
+  });
+  expect(change.ok()).toBeTruthy();
+  await expect(report).not.toContainText(labels[1], { timeout: 15000 });
+  await expect(report).toContainText(labels[0]);
+  await expect(report).not.toContainText("Разрешение подтверждено");
+  await expect(
+    report.locator("dl div").filter({ hasText: "Доступные атомы среза" }).locator("dd"),
+  ).toHaveText("1");
+});
