@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
+import { activateSampleLibrary } from "./sample-crystal";
 
 // e2e против настоящей службы на образце tools/seed_sample.py (метеостанция МС-1). Ссылки на записи — через
 // поиск службы: идентификаторы у каждого запуска свои. Тесты идут по порядку и меняют базу.
@@ -255,6 +256,7 @@ test("«Мои виды» на службе: свой вид, запись по 
   await dlg.getByRole("button", { name: "Сохранить вид" }).click();
   await expect(dlg.getByText("Вид «Обход площадки» сохранён")).toBeVisible();
   await page.keyboard.press("Escape");
+  const home = await activateSampleLibrary(page);
 
   await page.goto("./kinds");
   await page
@@ -264,7 +266,7 @@ test("«Мои виды» на службе: свой вид, запись по 
   await expect(page.locator("main .page-head .count")).toHaveText("0 записей");
 
   // форма вида — от службы: запись уходит с полем свойства и проходит проверку
-  await page.goto("./new?kind=obkhod_ploshchadki");
+  await page.goto(`./new?kind=obkhod_ploshchadki&crystal=${home}`);
   await page.getByRole("textbox", { name: "Заголовок" }).fill("Обход 10 ноября");
   await page.getByRole("textbox", { name: "Что нашли" }).fill("растяжка ослабла");
   await page.getByRole("main").getByRole("button", { name: "Записать" }).click();

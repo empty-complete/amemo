@@ -13,7 +13,10 @@ import "./catalogue.css";
 export function KindCatalogue() {
   const { t } = useTranslation();
   const { lang, text } = useText();
-  const { id } = useCrystal();
+  const { id, main } = useCrystal();
+  // Without a selection the schema API serves the main crystal. Keep its
+  // counts and the list opened from a tile in the same crystal.
+  const crystal = id ?? main?.id;
   const types = useQuery({ ...q.templates("atom", id), staleTime: 0 });
   const vocab = useQuery({ ...q.vocab("kind", id), staleTime: 0 });
   const definitions = new Map(vocab.data?.map((entry) => [entry.code, entry.definition]));
@@ -62,7 +65,11 @@ export function KindCatalogue() {
         <ul className="catalogue__grid">
           {entries.map(({ type, label, meaning }) => (
             <li key={type.code}>
-              <Link className="catalogue__tile" to="/records" search={{ target: "atom", kind: [type.code] }}>
+              <Link
+                className="catalogue__tile"
+                to="/records"
+                search={{ target: "atom", kind: [type.code], crystal }}
+              >
                 <strong>{label}</strong>
                 {meaning && <span className="catalogue__meaning">{meaning}</span>}
                 <span className="catalogue__count">

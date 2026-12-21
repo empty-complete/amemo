@@ -1,14 +1,34 @@
 import { expect, type Page } from "@playwright/test";
 
-/** The sample folder hierarchy belongs to the original main crystal. Newly
- * captured notes in an inbox can be more recent than every sample record. */
-export async function openSampleCrystal(page: Page) {
+async function sample(page: Page) {
   const response = await page.request.get("/api/v1/crystals");
   expect(response.ok()).toBe(true);
   const { crystals }: { crystals: { id: string; main: boolean }[] } = await response.json();
   const main = crystals.find((c) => c.main);
   if (!main) throw new Error("Missing main crystal in the sample");
-  if (crystals.length > 1) {
+  return { main, multiple: crystals.length > 1 };
+}
+
+/** Updating a library never activates a kind. Confirm the preview in the sample crystal only. */
+export async function activateSampleLibrary(page: Page) {
+  const { main } = await sample(page);
+  const root = `/api/v1/crystals/${main.id}/ontology`;
+  const proposal = await page.request.post(`${root}/preview`, { data: { library: true } });
+  expect(proposal.ok()).toBe(true);
+  const { preview, conflicts, generation } = await proposal.json();
+  expect(conflicts).toEqual([]);
+  expect(preview).toBeTruthy();
+  const result = await page.request.post(`${root}/apply`, { data: { preview } });
+  expect(result.ok()).toBe(true);
+  expect((await result.json()).generation).toBe(generation + 1);
+  return main.id;
+}
+
+/** The sample folder hierarchy belongs to the original main crystal. Newly
+ * captured notes in an inbox can be more recent than every sample record. */
+export async function openSampleCrystal(page: Page) {
+  const { main, multiple } = await sample(page);
+  if (multiple) {
     const row = page.locator("#sidebar .crystal-branch > .folder-row").filter({
       has: page.locator(`a[href*="${main.id}"]`),
     });
