@@ -821,6 +821,37 @@ def links(conn: psycopg.Connection, ref) -> list[dict]:
     return out
 
 
+REPLACEMENTS_MAX = 6                # шагов цепочки замен в каждую сторону
+
+
+def replacements(conn: psycopg.Connection, ref) -> dict:
+    """Цепочка замен записи одним ответом (страница записи): по действующим связям supersedes назад — что она
+    заменила, вперёд — чем заменена; до REPLACEMENTS_MAX шагов в каждую сторону, без петель. Шаг — RefLabel, кто
+    записал связь и когда; before — от самой ранней записи к этой."""
+    _, record_id = records.resolve(conn, _ref(ref))
+
+    def step(atom, forward: bool):
+        mine, other = ("dst_atom", "src_atom") if forward else ("src_atom", "dst_atom")
+        return conn.execute(f"SELECT {other}, agent, created_at FROM link WHERE {mine} = %s AND rel = 'supersedes' "
+                            "AND retired_at IS NULL ORDER BY created_at, id LIMIT 1", (atom,)).fetchone()
+
+    seen, sides = {record_id}, {"before": [], "after": []}
+    for side, forward in (("before", False), ("after", True)):
+        current = record_id
+        for _ in range(REPLACEMENTS_MAX):
+            row = step(current, forward)
+            if row is None or row[0] in seen:
+                break
+            seen.add(row[0])
+            sides[side].append(row)
+            current = row[0]
+    sides["before"].reverse()
+    labels = _labels(conn, [f"atm:{r[0]}" for r in sides["before"] + sides["after"]])
+    shown = {side: [{**labels[f"atm:{r[0]}"], "agent": r[1], "at": r[2].isoformat()} for r in rows]
+             for side, rows in sides.items()}
+    return {"ref": f"atm:{record_id}", **shown}
+
+
 TIMELINE_EVENTS = 10                # событий истории в timeline по умолчанию (последние)
 
 
@@ -1470,7 +1501,20 @@ def crystal_news(conn: psycopg.Connection, crystal_id, *, owner: str | None, age
     if remote is not None:
         params = {"all": "true" if everything else "false", **({"topic": topic} if topic else {}),
                   **({"limit": limit} if limit is not None else {})}
-        return sync.forward(conn, remote, "GET", f"/api/v1/crystals/{crystal}/news", None, agent=agent, params=params)
+        try:
+            return sync.forward(conn, remote, "GET", f"/api/v1/crystals/{crystal}/news", None, agent=agent,
+                                params=params)
+        except sync.SyncError as e:
+            # без связи — последнее полученное (кэш обмена, remote.news) с пометкой offline: экран «Новое»
+            # показывает его и строку «Нет связи»; кэша нет — прежняя ошибка
+            cached = conn.execute("SELECT news FROM remote WHERE id = %s", (remote.id,)).fetchone()
+            if e.code != "needs_connection" or not cached or not isinstance(cached[0], dict):
+                raise
+            news_cache = cached[0]
+            return {"crystal": str(crystal), "all": False, "topic": None, "unread": news_cache.get("unread", 0),
+                    "unread_all": news_cache.get("unread", 0),
+                    "events": news_cache.get("events") or [], "cursor": news_cache.get("cursor") or "", "mark": None,
+                    "offline": True, "fetched_at": news_cache.get("fetched_at")}
     try:
         return news.events(conn, crystal, person=_reader(conn, owner), everything=everything, topic=topic,
                            limit=limit)
@@ -1716,7 +1760,7 @@ def crystal_publish(conn: psycopg.Connection, crystal_id, *, agent: str, refs, w
     return sync.publish(conn, remote.name, [_ref(r, "refs") for r in refs], with_links=with_links, agent=agent)
 
 
-def crystal_kinds(conn: psycopg.Connection, crystal_id) -> dict:
+def crystal_kinds(conn: psycopg.Connection, crystal_id, *, counts=False) -> dict:
     """KindsList кристалла: разрешённые и личные виды (team_kinds.view). У подключённой копии — список, пришедший с
     синхронизацией. Права — у маршрута (на сервере команды — администратор)."""
     from . import team_kinds
@@ -1724,10 +1768,11 @@ def crystal_kinds(conn: psycopg.Connection, crystal_id) -> dict:
     crystal = _crystal(conn, crystal_id)
     if crystal is None:
         raise BadRequest("crystal: the UUID of a crystal is required (GET /crystals)")
-    return team_kinds.view(conn, crystal)
+    return team_kinds.view(conn, crystal, counts=_bool(counts, "counts", default=False))
 
 
-def crystal_kinds_set(conn: psycopg.Connection, crystal_id, *, allowed, personal=None, agent: str) -> dict:
+def crystal_kinds_set(conn: psycopg.Connection, crystal_id, *, allowed, personal=None, agent: str,
+                      changed_at=None, versioned: bool = False) -> dict:
     """Задать разрешённые и личные виды кристалла (только человек; на сервере команды — администратор, его таблица
     прав). У подключённой копии список меняет сервер: запрос уходит туда от владельца токена, копия берёт ответ сразу
     (обмен принесёт то же). personal всегда содержит личные виды по умолчанию."""
@@ -1741,14 +1786,18 @@ def crystal_kinds_set(conn: psycopg.Connection, crystal_id, *, allowed, personal
     remote = sync.by_crystal(conn, crystal) if conn.execute("SELECT to_regclass('sync_known')").fetchone()[0] \
         else None
     if remote is not None:
-        body = {"allowed": allowed, **({"personal": personal} if personal is not None else {})}
+        body = {"allowed": allowed, **({"personal": personal} if personal is not None else {}),
+                **({"changed_at": changed_at} if versioned else {})}
         result = sync.forward(conn, remote, "PUT", f"/api/v1/crystals/{crystal}/kinds", body, agent=agent)
         team_kinds.from_state(conn, crystal, result)
         return team_kinds.view(conn, crystal)
     try:
-        return team_kinds.store(conn, crystal, allowed, personal, agent=agent)
+        return team_kinds.store(conn, crystal, allowed, personal, agent=agent,
+                                **({"changed_at": changed_at} if versioned else {}))
     except team_kinds.KindsError as e:
         raise BadRequest(str(e)) from None
+    except team_kinds.KindsChanged as e:
+        raise Conflict(str(e), code=e.code) from None
 
 
 def crystal_create(conn: psycopg.Connection, name, *, agent: str) -> dict:
