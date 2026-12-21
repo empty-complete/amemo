@@ -113,7 +113,11 @@ export function ResourceSettings({ scope }: { scope: unknown[] }) {
                   <option value={-1}>{t("keeper.resource_inherit")}</option>
                   {options.map((c, i) => (
                     <option value={i} key={[c.id, c.client, c.model, c.effort].join("/")}>
-                      {[t(`keeper.resource_via_${c.client}`, { defaultValue: c.client }), c.model, c.effort]
+                      {[
+                        t(`keeper.resource_via_${c.client}`, { defaultValue: c.client }),
+                        c.model,
+                        c.effort && t(`keeper.effort_level.${c.effort}`, { defaultValue: c.effort }),
+                      ]
                         .filter(Boolean)
                         .join(" · ")}
                     </option>

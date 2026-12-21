@@ -40,8 +40,8 @@ test("строки ролей: имя роли и подключение сло�
   const options = within(dialectician)
     .getAllByRole("option")
     .map((o) => o.textContent);
-  expect(options).toContain("Ваш Claude Code · claude-opus-5-5 · low");
-  expect(options).toContain("Ключ API Claude · claude-sonnet-5-5 · low");
+  expect(options).toContain("Ваш Claude Code · claude-opus-5-5 · Низкое");
+  expect(options).toContain("Ключ API Claude · claude-sonnet-5-5 · Низкое");
   const section = dialectician.closest("section");
-  expect(section?.textContent).not.toMatch(/signin|dialectician|reviewer|claude-code ·|0193b7c2/);
+  expect(section?.textContent).not.toMatch(/signin|dialectician|reviewer|claude-code ·|0193b7c2| low/);
 });
