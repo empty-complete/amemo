@@ -36,6 +36,7 @@ import sys
 import tomllib
 from pathlib import Path
 
+from ... import portable
 from ...portable import O_BINARY, home
 from ..errors import ENV, USAGE, CliError
 from . import add, group
@@ -245,7 +246,7 @@ def run_setup(ctx, args) -> int:
     applied, base, root = prepare(ctx)
     stage("store", "done")
     result = {"base_id": base["base_id"], "config": str(config), "pg_data": str(cluster.data),
-              "pg_bin": str(cluster.bin), "port": cluster.port(), "store": str(root),
+              "pg_bin": str(cluster.bin), "port": cluster.port(), "store": portable.shown(root),
               "migrations_applied": applied, "steps": steps, "embed": None, "ocr": None, "agents": []}
 
     stage("search", "running" if args.embed else "skipped")
