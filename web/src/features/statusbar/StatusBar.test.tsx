@@ -223,6 +223,8 @@ test.each([
   [{ state: "in_sync", diverged: 2 }, "“Meteo”: 2 diverged", true],
   [{ state: "partial" }, "“Meteo”: received in part", true],
   [{ state: "offline" }, "“Meteo”: no connection to the server", true],
+  [{ state: "offline", unsent: 3 }, "“Meteo”: no connection to the server, 3 not sent", true],
+  [{ state: "partial", unsent: 2 }, "“Meteo”: received in part, 2 not sent", true],
   [{ state: "revoked" }, "“Meteo”: access revoked", true],
   [{ state: "history_changed" }, "“Meteo”: exchange stopped", true],
 ])("a team crystal %o reads «%s»", async (r, words, attention) => {
@@ -337,6 +339,37 @@ test("a reviewer run is named as checking links; a running pass clears the reque
   passRequest.set(Date.now());
   const { bar: footer } = await bar();
   await within(footer).findByRole("button", { name: /^Catalyst: Checking links/ });
+});
+
+test("a verifier run says it checks records against sources, with its batch progress", async () => {
+  const running = structuredClone(synthetic.running);
+  running.runs = running.runs.map((r, i) => ({
+    ...r,
+    state: i === 0 ? "running" : "done",
+    role: "verifier",
+  }));
+  server.use(
+    keeper("idle"),
+    maintenance(running),
+    http.get("/api/v1/maintenance/progress", () =>
+      HttpResponse.json({
+        running: true,
+        run: { id: running.runs[0]?.id, role: "verifier", started_at: "2026-12-15T09:00:00Z" },
+        phase: "verifying",
+        total: 25,
+        seen: 7,
+        recent: [],
+        events: [],
+        proposed: { links: 0, groups: 0, other: 0, verdicts: 0 },
+        last: null,
+      }),
+    ),
+  );
+  const { bar: footer } = await bar();
+  const item = await within(footer).findByRole("button", {
+    name: /^Catalyst: Checking records against sources · 7 of 25/,
+  });
+  expect(item.textContent).not.toContain("statusbar.");
 });
 
 test("cloud access on: a cloud icon that opens Connections; off — no icon", async () => {

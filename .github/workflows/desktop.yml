@@ -161,6 +161,11 @@ jobs:
           }
           $lines | Set-Content -Encoding utf8NoBOM out/version.txt
           Get-ChildItem out | Format-Table Name, Length
+      - name: cargo test (desktop app; after tauri build, which makes the pages it embeds)
+        working-directory: desktop/src-tauri
+        run: |
+          cargo test
+          if ($LASTEXITCODE) { exit 1 }
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-windows-x64

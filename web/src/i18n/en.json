@@ -52,6 +52,8 @@
       "starting": "Starting the pass…",
       "reading": "Looking for links · {{seen}} of {{total}}",
       "reviewing": "Reviewing proposals · {{count}} checked",
+      "verifying": "Checking records against sources",
+      "verifying_count": "Checking records against sources · {{seen}} of {{total}}",
       "links_one": "{{count}} link",
       "links_other": "{{count}} links",
       "links_few": "{{count}} links",
@@ -362,8 +364,7 @@
     "key_collapse": "Collapse all folders",
     "core": {
       "map.home": "Memory Map",
-      "map.record": "Neighbourhood on a record",
-      "map.entity": "Map on the object page"
+      "map.record": "Neighbourhood on a record"
     },
     "s_storage": "Crystals",
     "s_bundles": "Import and export"
@@ -693,22 +694,17 @@
     "widget": "Neighbourhood",
     "name": "Memory Map",
     "truncated": "Showing {{shown}} of $t(home.records).",
-    "selected_atom": "Selected atom",
-    "selected_entity": "Selected object",
+    "selected": "Selected record",
     "empty_keeper": "Catalyst has no notes yet",
     "empty_agents": "Agents have no notes yet",
     "empty_scope": "No notes yet"
   },
   "home": {
-    "summary": "{{scope}} · {{atoms}} · {{objects}} · {{links}}",
+    "summary": "{{scope}} · {{atoms}} · {{links}}",
     "records_one": "{{count}} record",
     "records_few": "{{count}} records",
     "records_many": "{{count}} records",
     "records_other": "{{count}} records",
-    "objects_one": "{{count}} object",
-    "objects_few": "{{count}} objects",
-    "objects_many": "{{count}} objects",
-    "objects_other": "{{count}} objects",
     "filters": "Highlight on the map",
     "highlighted": "Highlighted · {{names}}",
     "active_value": "{{label}} · {{value}}",
@@ -776,7 +772,7 @@
     "t_link": "Link to a record, {{mod}}K",
     "t_math": "Formula",
     "body": "Record text",
-    "body_ph": "Text. [[ links a record, @ an object, # a tag",
+    "body_ph": "Text. [[ links a record, @ {{kind}}, # a tag",
     "body_required": "This kind needs text",
     "no_body": "No text: this record is properties only.",
     "save": "Save",
@@ -1361,7 +1357,7 @@
       "revision_stale": "The record changed while you were editing it: open it again and repeat the edit",
       "base_revision_required": "On a team server an edit names the revision it starts from: open the record again and repeat the edit",
       "kind_not_allowed": "The kind is not allowed in this crystal: its administrator chooses the kinds",
-      "personal_kind": "A model does not write a record of a personal kind into a team crystal: it stays in the personal crystal",
+      "personal_kind": "A model does not write a record of a personal kind into a cloud crystal: it stays in the personal crystal",
       "record_error": "The batch is not written",
       "source_unresolved": "Source not found",
       "version_missing": "The file has no such version",
@@ -1898,7 +1894,7 @@
     "others_many": "Other crystals: {{count}}",
     "others_other": "Other crystals: {{count}}",
     "target": "The note goes to the crystal {{name}}",
-    "intro": "A crystal is a separate store of atoms. Work with all of them at once or pick one in the switcher next to the author filter.",
+    "intro": "A crystal is a separate collection of records. Work with all of them at once or pick one in the switcher next to the author filter.",
     "only_main": "You have one crystal so far. A second one helps for a separate topic, a project or notes moved from another program.",
     "list": "Crystals",
     "main_badge": "main",
@@ -1965,8 +1961,8 @@
     "entry": "Move from another app"
   },
   "join": {
-    "title": "Join a team crystal",
-    "why": "You were invited to a team crystal. Enter the name others will see; this browser gets its own sign-in.",
+    "title": "Join a cloud crystal",
+    "why": "You were invited to a cloud crystal. Enter the name others will see; this browser gets its own sign-in.",
     "name": "Your name",
     "enter": "Join",
     "invalid": "The invitation is not valid: it may be mistyped, expired or already used. Ask for a new one.",
@@ -2020,6 +2016,8 @@
     "crystal_diverged": "“{{name}}”: {{count}} diverged",
     "crystal_partial": "“{{name}}”: received in part",
     "crystal_offline": "“{{name}}”: no connection to the server",
+    "crystal_offline_unsent": "“{{name}}”: no connection to the server, {{count}} not sent",
+    "crystal_partial_unsent": "“{{name}}”: received in part, {{count}} not sent",
     "crystal_revoked": "“{{name}}”: access revoked",
     "crystal_stopped": "“{{name}}”: exchange stopped",
     "polling": "Limit usage in the status bar",
@@ -2030,6 +2028,7 @@
     "pass_running": "Pass in progress",
     "pass_linker": "Finding links",
     "pass_reviewer": "Checking links",
+    "pass_verifier": "Checking records against sources",
     "cloud_on": "Cloud chats can reach amemo. Open settings",
     "cloud_wait": "Access for cloud chats is not ready yet. Open settings"
   },
@@ -2144,7 +2143,7 @@
       "forbidden": "Your role does not allow this.",
       "crystal_taken": "The server names a crystal of this device as its own. The connection is refused and nothing was sent. Tell the administrator of the server."
     },
-    "mark": "Team crystal at {{url}}",
+    "mark": "Cloud crystal at {{url}}",
     "roles": {
       "reader": "reader",
       "member": "member",
@@ -2195,6 +2194,8 @@
     "reconnect": "Connect again",
     "disconnect": "Disconnect",
     "team_open": "Team",
+    "open_server": "Open on the server",
+    "open_server_failed": "The browser did not open. The page address: {{url}}",
     "synced": "The exchange is done.",
     "record": {
       "unsent": "Not sent",
@@ -2219,7 +2220,7 @@
     },
     "publish": {
       "menu": "Publish to a crystal…",
-      "link_offer": "A team record cannot refer to the personal record “{{label}}”.",
+      "link_offer": "A record of a cloud crystal cannot refer to the personal record “{{label}}”.",
       "link_do": "Publish it to the crystal…"
     },
     "section": {
@@ -2330,7 +2331,7 @@
       "do": "Replace"
     },
     "paste_hint": "Add this entry to mcpServers yourself:",
-    "no_autostart": "amemo does not start with Windows. Until amemo runs, the programs cannot reach it.",
+    "no_autostart": "amemo does not start with the system. Until amemo runs, the programs cannot reach it.",
     "switch_note": "The plugin updates itself. It has no hint before the conversation is compacted, and installing it needs access to GitHub.",
     "cloud_ready": "Access is open. Connect amemo in the chat itself."
   },
@@ -2383,7 +2384,7 @@
     "unverified": "name not verified",
     "unknown_host": "unknown address",
     "crystals_prompt": "Crystals the chat can see",
-    "team_crystal": "Team crystal: it holds other people's records.",
+    "team_crystal": "Cloud crystal: it may hold other people's records.",
     "off_tunnel": "Off. If your address still leads to this computer, switch it off: after amemo exits another program can take the port.",
     "connect": "Connect a chat",
     "window_hint": "Press it, then start the sign-in in the chat. Without it the chat cannot connect.",
@@ -2563,6 +2564,7 @@
       "count_other": "{{count}} records",
       "admin_only": "An administrator changes the kinds.",
       "all_allowed": "The crystal accepts records of every kind.",
+      "objects_always": "People, places and documents are always allowed.",
       "on": "Allowed",
       "off": "Off",
       "confirm_title": "Turn off the kind «{{kind}}»?",

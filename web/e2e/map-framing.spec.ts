@@ -76,7 +76,7 @@ async function openHome(page: Page, selectFirst = false) {
   if (selectFirst) {
     await expect(page.locator(".memory-map__canvas canvas")).toBeVisible();
     await page.getByRole("application").press("ArrowRight");
-    await expect(page.getByRole("region", { name: "Selected object" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Selected record" })).toBeVisible();
   }
   await page.getByRole("button", { name: "3D", exact: true }).press("Enter");
   await page.waitForFunction(() => window.framingProbe?.graph.graphData().nodes.length === 31);
@@ -149,7 +149,7 @@ for (const input of ["wheel", "pointer", "keyboard"] as const) {
       await page.mouse.up();
     } else {
       await page.getByRole("application").press("ArrowRight");
-      await expect(page.getByRole("region", { name: "Selected object" })).toBeVisible();
+      await expect(page.getByRole("region", { name: "Selected record" })).toBeVisible();
     }
     await expect
       .poll(async () => {
@@ -180,7 +180,7 @@ for (const input of ["wheel", "pointer", "keyboard"] as const) {
 test("switching a selected Home record to reduced-motion 3D focuses that record", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await openHome(page, true);
-  const card = page.getByRole("region", { name: "Selected object" });
+  const card = page.getByRole("region", { name: "Selected record" });
   const href = await card.getByRole("link", { name: "Open", exact: true }).getAttribute("href");
   const id = decodeURIComponent(href?.split("/").at(-1) ?? "");
   await expect

@@ -2,11 +2,14 @@
 // администратора, список без них у участника, подтверждение при выключении вида с записями, отбор видов в поле записи.
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { HttpResponse, http } from "msw";
 import { MAIN_CRYSTAL } from "../../mocks/db";
+import vocabKind from "../../mocks/fixtures/vocab-kind.json";
+import { server } from "../../mocks/node";
 import { teamWorkMock } from "../../mocks/teamWork";
 import { renderWithApp } from "../../test/render";
 import type { Crystal } from "../crystals/choice";
-import { mayDeviate, useAllowedKinds } from "./allowed";
+import { mayDeviate, useAllowedKinds, useKindsOf } from "./allowed";
 import { mayEditKinds } from "./KindsButton";
 import { KindsDialog } from "./KindsDialog";
 
@@ -50,6 +53,17 @@ test("администратор: переключатели; выключить
   expect(teamWorkMock.state.puts[1]?.allowed).not.toContain("decision");
 });
 
+test("в списке — виды записей без семьи объектов: человек, место, документ здесь не выбираются", async () => {
+  teamWorkMock.state.kinds.set(TEAM, { allowed: ["decision", "deviation", "question", "note"], team: true });
+  await renderWithApp(<KindsDialog crystal={crystal("admin")} editable onClose={() => {}} />, "/");
+  const list = await screen.findByRole("list", { name: "Виды записей" });
+  expect(within(list).getByRole("switch", { name: /Решение: Разрешён/ })).toBeInTheDocument();
+  for (const object of [/^Человек:/i, /^Место:/i, /^Документ:/i])
+    expect(within(list).queryByRole("switch", { name: object })).toBeNull();
+  // the server always allows them, and the dialog says so in one line
+  expect(screen.getByText("Люди, места и документы разрешены всегда.")).toBeInTheDocument();
+});
+
 test("участник: список без переключателей и фраза, кто меняет", async () => {
   teamWorkMock.state.kinds.set(TEAM, { allowed: ["decision", "note"], team: true });
   await renderWithApp(<KindsDialog crystal={crystal("member")} editable={false} onClose={() => {}} />, "/");
@@ -67,7 +81,9 @@ function Allowed() {
 test("поле записи: только разрешённые виды кристалла; без списка — все", async () => {
   teamWorkMock.state.kinds.set(MAIN_CRYSTAL, { allowed: ["decision", "note"] });
   const { unmount } = await renderWithApp(<Allowed />, "/");
-  expect(await screen.findByText("decision,note")).toBeInTheDocument();
+  // object kinds are always allowed: the field offers a person and a document as well
+  expect(await screen.findByText(/^decision,note,.*person/)).toBeInTheDocument();
+  expect(screen.getByText(/document/)).toBeInTheDocument();
   // поле записи не просит считать записи по видам
   expect(teamWorkMock.state.kindGets.length).toBeGreaterThan(0);
   expect(teamWorkMock.state.kindGets).not.toContain(true);
@@ -75,6 +91,27 @@ test("поле записи: только разрешённые виды кри
   teamWorkMock.state.kinds.clear();
   await renderWithApp(<Allowed />, "/");
   expect(await screen.findByText("все")).toBeInTheDocument();
+});
+
+function KindsOfTeam() {
+  const kinds = useKindsOf(TEAM);
+  return <p>{kinds ? kinds.join(",") : "все"}</p>;
+}
+
+test("a cloud crystal's own object kind comes from that crystal's vocabulary", async () => {
+  teamWorkMock.state.kinds.set(TEAM, { allowed: ["decision", "note"], team: true });
+  const asked: (string | null)[] = [];
+  server.use(
+    http.get("/api/v1/vocab/kind", ({ request }) => {
+      const crystal = new URL(request.url).searchParams.get("crystal");
+      asked.push(crystal);
+      const own = crystal === TEAM ? [{ ...vocabKind.find((k) => k.code === "person"), code: "rig" }] : [];
+      return HttpResponse.json([...vocabKind, ...own]);
+    }),
+  );
+  await renderWithApp(<KindsOfTeam />, "/");
+  expect(await screen.findByText(/^decision,note,.*rig/)).toBeInTheDocument();
+  expect(asked).toContain(TEAM);
 });
 
 test("«Записать отклонение» — только когда в кристалл записи можно писать новое", () => {

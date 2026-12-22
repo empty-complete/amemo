@@ -3,12 +3,8 @@ import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
 import { contentUrl, q } from "../../api/queries";
+import { desktop } from "../../ui/desktop";
 import { FileLink } from "../../ui/FileLink";
-
-type Bridge = { core: { invoke: (op: string, args: Record<string, string>) => Promise<unknown> } };
-function desktop(): Bridge | undefined {
-  return (window as unknown as { __TAURI__?: Bridge }).__TAURI__;
-}
 
 export function EditionLinks({ id, version, name }: { id: string; version: number; name?: string | null }) {
   const { t } = useTranslation();

@@ -82,3 +82,31 @@ def test_library_addition_preserves_legacy_body_but_new_field_rule_blocks_it(pg)
     proposal = changes.preview(pg, home, {"lock": encode(pin).decode(), "artifact": raw.decode()}, owner=OWNER)
     assert proposal["preview"] is None and "note: tags" in proposal["conflicts"]
     assert registry.state(pg, home) == state
+
+
+def test_renaming_into_a_new_object_kind_passes_a_restricted_list(pg):
+    """Object kinds are always allowed: a rename into one that exists only in the new ontology is not refused by
+    the crystal's list of kinds."""
+    from amemo import records, team_kinds
+    from amemo.ontology import registry
+    from amemo.ontology.lock import encode, make_lock
+
+    db.prepare(pg)
+    home = crystals.main_id(pg)
+    doc = json.loads(local_request(False)["artifact"])
+    doc["concepts"][0]["family"] = "object"
+    raw = encode(doc)
+    old = install(pg, home, {"lock": encode(make_lock(doc, raw, {"kind": "local", "path": "ontology.json"})).decode(),
+                             "artifact": raw.decode()})
+    body = {"kind": "trial", "label": {"ru": "Стенд"}, "summary_plain": {"ru": "Испытательный стенд."}}
+    rev = records.commit(pg, [records.Item("atom", body)], agent=OWNER).revisions[0]
+    team_kinds.store(pg, home, ["note", "decision"], [], agent=OWNER)
+    doc = registry.document(pg, old["digest"])
+    doc["concepts"][0]["code"] = "rig"
+    doc["templates"][0].update(code="rig", applies_to="rig")
+    raw = encode(doc)
+    pin = make_lock(doc, raw, {"kind": "local", "path": "ontology.json"})
+    request = {"lock": encode(pin).decode(), "artifact": raw.decode(), "renames": {"trial": "rig"}}
+    proposal = changes.preview(pg, home, request, owner=OWNER)
+    assert not any(str(c).startswith("kind_not_allowed") for c in proposal["conflicts"]), proposal["conflicts"]
+    assert [t["to"] for t in proposal["transforms"]] == ["rig"] and str(rev.record_id) in str(proposal["transforms"])

@@ -1,7 +1,7 @@
 {
   "team": {
-    "connect_title": "Connect a team crystal",
-    "connect_intro": "A team crystal is kept on the server of your team. The administrator of the server gives you its address and an invitation code.",
+    "connect_title": "Connect a cloud crystal",
+    "connect_intro": "A cloud crystal is kept on a server. Its administrator gives you the server address and an invitation code.",
     "address": "Server address",
     "code": "Invitation code",
     "link_hint": "Paste the whole invitation link: the address and the code fill in.",
@@ -40,7 +40,7 @@
     "disconnected": "The crystal “{{name}}” is disconnected.",
     "sync_off_done": "Synchronisation of “{{name}}” is off.",
     "publish": {
-      "title": "Publish to a team crystal",
+      "title": "Publish to a cloud crystal",
       "crystal": "Crystal",
       "loading": "Asking what the record refers to…",
       "none": "The record does not refer to personal records.",
@@ -49,7 +49,7 @@
       "refers_many": "The record refers to {{count}} personal records:",
       "refers_other": "The record refers to {{count}} personal records:",
       "only": "Only this record",
-      "only_off": "A team record cannot refer to a personal record. Publish the records it refers to.",
+      "only_off": "A record of a cloud crystal cannot refer to a personal record. Publish the records it refers to.",
       "chain": "The whole chain",
       "hand": "Choose by hand",
       "person": "a record about a person",

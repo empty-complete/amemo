@@ -395,13 +395,16 @@ def _verify_stage(conn, *, st, linker: Role, flags, spawn, executors, env, amemo
         return {"state": "skipped", "reason": linker.problem, "runs": [], "handled": 0}
     role = Role("verifier", linker.client, linker.model, "keeper", None, linker.effort)
     remaining, handled, done = int(st.get("verify_budget") or 0), 0, []
+    # the size of the whole stage, for its progress over every chunk (maintenance.progress)
+    stage = min(remaining, sum(verify.open_counts(conn)))
     while remaining > 0:
         semantic, other = verify.split(min(remaining, verify.CHUNK), *verify.open_counts(conn))
         if semantic + other == 0:
             break
         runs.renew(conn, holder=holder)
         res = _one(conn, role=role, prompt=verify.prompt(semantic, other), interval_end=None,
-                   flags=[*flags, f"semantic:{semantic}", f"other:{other}"], spawn=spawn, executors=executors,
+                   flags=[*flags, f"semantic:{semantic}", f"other:{other}", f"stage:{stage}"], spawn=spawn,
+                   executors=executors,
                    store=None, env=env, amemo=amemo)
         seen = runs.get(conn, res["run"])["scan_seen"] or 0
         done.append(res)
