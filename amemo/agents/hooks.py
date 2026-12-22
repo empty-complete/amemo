@@ -205,9 +205,7 @@ def _connect(dsn: str):
     try:
         conn.execute(f"SET statement_timeout = {int(STATEMENT_TIMEOUT_MS)}")
         conn.execute("SET default_transaction_read_only = on")   # хук только читает — и база это гарантирует
-        from .. import db
-
-        db.configure(conn)                                         # JIT off: the hook's reads carry access checks
+        conn.execute("SET jit = off")       # as db.configure, without importing db: the hook's reads carry access checks
     except BaseException:
         conn.close()
         raise
