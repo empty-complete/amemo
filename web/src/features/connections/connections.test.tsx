@@ -600,15 +600,79 @@ test("мастер, адрес готов: «Подключить чат» об�
   settingsWindow.close();
 });
 
-test("мастер: «Пропустить» во время входа в Tailscale закрывает доступ", async () => {
+test("мастер: «Пропустить» во время входа, начатого «Принять» в этом мастере, закрывает доступ", async () => {
+  let state: Record<string, unknown> = cloudOff;
+  let stopped = false;
+  server.use(
+    http.get("/api/v1/cloud-access", () => HttpResponse.json(state)),
+    http.post("/api/v1/cloud-access/start", () => {
+      state = {
+        ...cloudOff,
+        enabled: true,
+        state: "needs_sign_in",
+        action_url: "https://login.tailscale.com/a/x",
+      };
+      return HttpResponse.json(state);
+    }),
+    http.post("/api/v1/cloud-access/stop", () => {
+      stopped = true;
+      state = cloudOff;
+      return HttpResponse.json(state);
+    }),
+  );
+  const user = userEvent.setup();
+  await renderWithApp(<ConnectionWizard onClose={() => {}} />);
+  await skipPrograms(user);
+  await user.click(await screen.findByRole("button", { name: "Принять" }));
+  await screen.findByText("Войдите в Tailscale в браузере. Потом вернитесь сюда.");
+  await user.click(screen.getByRole("button", { name: "Пропустить" }));
+  await waitFor(() => expect(stopped).toBe(true));
+});
+
+for (const [name, over] of [
+  ["адрес помощника ещё поднимается", { state: "starting", address: "https://amemo.tail0.ts.net" }],
+  ["помощник просит войти снова", { state: "needs_sign_in", action_url: "https://login.tailscale.com/a/x" }],
+  ["нужно разрешение", { state: "needs_approval", action_url: "https://login.tailscale.com/f/x" }],
+] as const) {
+  test(`мастер, доступ был открыт до него (${name}): Escape и «Дальше» его не закрывают`, async () => {
+    let stopped = false;
+    server.use(
+      http.get("/api/v1/cloud-access", () => HttpResponse.json({ ...cloudOff, enabled: true, ...over })),
+      http.post("/api/v1/cloud-access/stop", () => {
+        stopped = true;
+        return HttpResponse.json(cloudOff);
+      }),
+    );
+    const user = userEvent.setup();
+    const first = await renderWithApp(<ConnectionWizard onClose={() => {}} />);
+    await skipPrograms(user);
+    const onward = await screen.findByRole("button", { name: "Дальше" });
+    expect(screen.queryByRole("button", { name: "Пропустить" })).toBeNull();
+    await user.keyboard("{Escape}");
+    await new Promise((r) => setTimeout(r, 100));
+    expect(stopped).toBe(false);
+    first.unmount();
+    // «Дальше» keeps it too, and the summary does not say nothing changed while access is on
+    await renderWithApp(<ConnectionWizard onClose={() => {}} />);
+    await skipPrograms(user);
+    await user.click(await screen.findByRole("button", { name: "Дальше" }));
+    expect(await screen.findByText(/Облачным чатам открыт доступ к amemo/)).toBeInTheDocument();
+    expect(screen.queryByText(/Ничего не изменено/)).toBeNull();
+    expect(stopped).toBe(false);
+    expect(onward).toBeTruthy();
+  });
+}
+
+test("мастер, доступ открыт и адрес готов: Escape его не закрывает", async () => {
   let stopped = false;
   server.use(
     http.get("/api/v1/cloud-access", () =>
       HttpResponse.json({
         ...cloudOff,
         enabled: true,
-        state: "needs_sign_in",
-        action_url: "https://login.tailscale.com/a/x",
+        state: "on",
+        address: "https://amemo.tail0.ts.net",
+        connector_url: "https://amemo.tail0.ts.net/mcp",
       }),
     ),
     http.post("/api/v1/cloud-access/stop", () => {
@@ -619,9 +683,10 @@ test("мастер: «Пропустить» во время входа в Tails
   const user = userEvent.setup();
   await renderWithApp(<ConnectionWizard onClose={() => {}} />);
   await skipPrograms(user);
-  await screen.findByText("Войдите в Tailscale в браузере. Потом вернитесь сюда.");
-  await user.click(screen.getByRole("button", { name: "Пропустить" }));
-  await waitFor(() => expect(stopped).toBe(true));
+  await screen.findByRole("button", { name: "Дальше" });
+  await user.keyboard("{Escape}");
+  await new Promise((r) => setTimeout(r, 100));
+  expect(stopped).toBe(false);
 });
 
 test("строка облачного чата при открытом доступе: «Доступ открыт. Подключите amemo в самом чате.»", async () => {
