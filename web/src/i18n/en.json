@@ -2155,7 +2155,7 @@
     "chat_pairs": "Duplicate pairs",
     "state": {
       "merged": "The records are merged.",
-      "different": "Remembered: these are different records.",
+      "different": "Noted: these are different records.",
       "retired": "One of the records is gone: nothing to decide."
     },
     "claim": "A model says these are different: {{reason}}"

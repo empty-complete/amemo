@@ -22,9 +22,16 @@ function PairCard({ pair }: { pair: Pair }) {
   const qc = useQueryClient();
   const vocab = useQuery(q.vocab("kind"));
   const [merging, setMerging] = useState(false);
-  // исход приходит с сервера (pair.state) и переживает перезагрузку; done — только до перечитывания истории
-  const [done, setDone] = useState<string | null>(null);
-  const outcome = done ?? (pair.state === "open" ? null : t(`dup.state.${pair.state}`));
+  // исход приходит с сервера (pair.state) и переживает перезагрузку; done — только пока история не перечитана:
+  // новый pair.state его сбрасывает, так отмена объединения на странице записи возвращает кнопки (M22)
+  const [done, setDone] = useState<"merged" | "different" | null>(null);
+  const [seen, setSeen] = useState(pair.state);
+  if (seen !== pair.state) {
+    setSeen(pair.state);
+    setDone(null);
+  }
+  const shown = done ?? (pair.state === "open" ? null : pair.state);
+  const outcome = shown && t(`dup.state.${shown}`);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const different = async () => {
@@ -33,7 +40,7 @@ function PairCard({ pair }: { pair: Pair }) {
     try {
       await markDistinct({ a: pair.a.ref, b: pair.b.ref, ...(pair.item ? { review_item: pair.item } : {}) });
       refreshAfterMerge(qc);
-      setDone(t("dup.done_different"));
+      setDone("different");
     } catch (e) {
       setError(errorText(e, t("region.offline")));
     } finally {
@@ -102,7 +109,7 @@ function PairCard({ pair }: { pair: Pair }) {
           onClose={() => setMerging(false)}
           onMerged={() => {
             setMerging(false);
-            setDone(t("dup.done_merged"));
+            setDone("merged");
           }}
         />
       )}

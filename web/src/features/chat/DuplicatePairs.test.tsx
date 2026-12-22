@@ -1,6 +1,7 @@
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
+import { useState } from "react";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import { DuplicatePairs } from "./DuplicatePairs";
@@ -96,4 +97,38 @@ test("a card names its pair for its actions and tells the two records apart by t
   for (const link of screen.getAllByRole("link", { name: "Пальчиковский В.В." }))
     expect(link).not.toHaveClass("navlink");
   expect(screen.getAllByText(/· \d/).length).toBe(2);
+});
+
+type ServerState = "open" | "different";
+
+/** Панель чата, которая остаётся открытой: кнопка «server» — перечитанная история с новым исходом пары. */
+function Panel() {
+  const [state, setState] = useState<ServerState>("open");
+  return (
+    <>
+      <button type="button" onClick={() => setState(state === "open" ? "different" : "open")}>
+        server
+      </button>
+      <DuplicatePairs
+        pairs={[{ a: side(A), b: side(B), rule: "same_name", item: null, clear: false, state, claim: null }]}
+      />
+    </>
+  );
+}
+
+test("a card follows the server again after a merge is undone while the chat stays open", async () => {
+  server.use(
+    http.post("*/api/v1/duplicates/distinct", () =>
+      HttpResponse.json({ a: A, b: B, reason: "" }, { status: 201 }),
+    ),
+  );
+  const user = userEvent.setup();
+  await renderWithApp(<Panel />);
+  await user.click(await screen.findByRole("button", { name: "Это разные" }));
+  expect(await screen.findByText("Запомнено: это разные записи.")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "server" })); // история перечитана: разные
+  expect(screen.getByText("Запомнено: это разные записи.")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "server" })); // отметку сняли на странице записи
+  expect(await screen.findByRole("button", { name: "Это разные" })).toBeInTheDocument();
+  expect(screen.queryByText("Запомнено: это разные записи.")).toBeNull();
 });
