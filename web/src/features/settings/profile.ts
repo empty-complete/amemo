@@ -1,28 +1,48 @@
-// The person's name (amemo.identity, spec 2026-12-13-amemo-person-identity-design): one name, kept by the service
-// (person.name), signs the person's records and the records a model made for them. Settings «Имя» changes it
-// through PATCH /identity; the sidebar and the greeting read it from the session. A name typed before this was kept
-// only in this browser: it is sent to the service once, while the service still has the default name.
+// The person's name (amemo.identity, spec 2026-12-13-amemo-person-identity-design).
+// - The person of their own local service (session.local) or a member of a team server (session.role): the name
+//   kept by the service (person.name) signs their records; Settings «Имя» changes it through PATCH /identity (only
+//   on the local service: a team server keeps its members' names).
+// - Anyone else (a token on a shared service): Session.person is the service owner, not the reader, so it is never
+//   shown as theirs; the name stays in this browser, as before, and greets them.
+// A name typed before the service kept it lived only in this browser. It is never sent by itself: the field shows it
+// as an unsaved value, and it becomes the signature only when the person saves it; until then it still greets them.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
+import { useSyncExternalStore } from "react";
 import { api, data } from "../../api/client";
 import { q } from "../../api/queries";
 
+const changed = "amemo:profile-name";
+const temporary = new Map<string, string>();
 const legacyKey = (base: string, agent: string) => `amemo.profile.name:${JSON.stringify([base, agent])}`;
 
-function legacyName(key: string): string | null {
+function subscribe(listener: () => void) {
+  window.addEventListener(changed, listener);
+  window.addEventListener("storage", listener);
+  return () => {
+    window.removeEventListener(changed, listener);
+    window.removeEventListener("storage", listener);
+  };
+}
+
+function readLocal(key: string): string {
+  if (temporary.has(key)) return temporary.get(key) ?? "";
   try {
-    return localStorage.getItem(key)?.trim() || null;
+    return localStorage.getItem(key)?.trim() ?? "";
   } catch {
-    return null;
+    return "";
   }
 }
 
-function dropLegacy(key: string) {
+function writeLocal(key: string, name: string | null) {
   try {
-    localStorage.removeItem(key);
+    if (name) localStorage.setItem(key, name);
+    else localStorage.removeItem(key);
+    temporary.delete(key);
   } catch {
-    // without storage there is nothing to drop
+    if (name) temporary.set(key, name);
+    else temporary.delete(key);
   }
+  window.dispatchEvent(new Event(changed));
 }
 
 /** Queries that show who made a record: read again after the name changes. */
@@ -36,9 +56,12 @@ export function useProfileName() {
   const { data: session } = useQuery(q.session());
   const qc = useQueryClient();
   const handle = session?.agent.startsWith("person:") ? session.agent.slice("person:".length) : "";
-  const person = session?.person?.name?.trim() ?? "";
-  // a team server keeps its members' names: the name is changed only in the person's own app
-  const editable = !!session && session.agent.startsWith("person:") && !session.role && session.can_write;
+  // Session.person is the reader's own only on their local service or on a team server
+  const theirs = !!session && session.agent.startsWith("person:") && (!!session.local || !!session.role);
+  const person = theirs ? (session?.person?.name?.trim() ?? "") : "";
+  const editable = theirs && !!session?.local && !!session.can_write;
+  const key = session?.base ? legacyKey(session.base, session.agent) : null;
+  const local = useSyncExternalStore(subscribe, () => (key ? readLocal(key) : ""));
   const rename = useMutation({
     mutationFn: identityApi.rename,
     onSuccess: (me) => {
@@ -46,36 +69,34 @@ export function useProfileName() {
       qc.setQueryData(q.session().queryKey, (old) =>
         old ? { ...old, person: { uid: me.uid, name: me.name } } : old,
       );
-      for (const key of AUTHORSHIP) void qc.invalidateQueries({ queryKey: [key] });
+      for (const k of AUTHORSHIP) void qc.invalidateQueries({ queryKey: [k] });
+      // the name of this browser has become the signature (or was replaced by another): it is not needed any more
+      if (key) writeLocal(key, null);
     },
   });
-  // carry over a name typed before the service kept it, once: only over the default name
-  const key = session?.base ? legacyKey(session.base, session.agent) : null;
-  const carried = useRef(false);
-  useEffect(() => {
-    if (!key || !editable || carried.current) return;
-    const old = legacyName(key);
-    if (!old) return;
-    if (person && person !== handle) {
-      dropLegacy(key);
-      return;
-    }
-    carried.current = true;
-    if (old !== person) rename.mutate(old, { onSuccess: () => dropLegacy(key) });
-    else dropLegacy(key);
-  }, [key, editable, person, handle, rename]);
   // the default name is the login: a generic one (owner, user…) is not a name to greet with
   const plausible =
     /^[\p{L}][\p{L} .’'-]{0,63}$/u.test(handle) && !/^(owner|user|local|reader|writer)$/i.test(handle);
-  const name = (person && person !== handle) || plausible ? person || handle : "";
+  const service = person && (person !== handle || plausible) ? person : "";
+  /** A name of this browser not yet saved as the signature (only where the service keeps the name). */
+  const pending = editable && local && local !== person ? local : "";
+  const name = local || service || (plausible ? handle : "");
   return {
     name,
-    /** What the field shows: the service's name, the login one included. */
-    value: person || handle,
+    /** What the field shows: the unsaved name of this browser, else the signature (or the browser's name). */
+    value: theirs ? pending || person || handle : local || handle,
+    pending,
+    /** What is saved now: the signature, or the name of this browser. */
+    saved: theirs ? person || handle : local || handle,
+    /** The field saves to the service; otherwise it keeps the name in this browser, as before. */
     editable,
+    browser: !theirs,
     ready: !!session,
-    setName: (next: string) => rename.mutateAsync(next.trim()),
+    setName: async (next: string) => {
+      const text = next.trim();
+      if (editable) return void (await rename.mutateAsync(text));
+      if (key) writeLocal(key, text || null);
+    },
     saving: rename.isPending,
-    error: rename.error,
   };
 }

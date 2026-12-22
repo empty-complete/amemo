@@ -38,12 +38,21 @@
   min-width: 0;
 }
 .settings__id code {
-  flex: 1 1 0;
+  flex: 1 1 auto;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  text-align: end;
+  overflow-wrap: anywhere;
   font-size: var(--t-meta);
+}
+/* the id is long: its control takes the room the label does not need, on a phone it wraps */
+.settings__row.settings__row--id {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+.settings__iderr {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2xs);
 }
 .settings__note:empty {
   display: none;
@@ -57,7 +66,17 @@
   margin: 0;
 }
 .settings__confirm {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+  gap: var(--s-xs);
   font-size: var(--t-label);
+}
+.settings__confirm:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }
 .settings__buttons {
   display: flex;

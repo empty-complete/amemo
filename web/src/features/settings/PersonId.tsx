@@ -4,7 +4,7 @@
 // (identity_taken); the change is confirmed first, since it changes who the records here belong to.
 import { Button } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { ApiError, errorText } from "../../api/errors";
@@ -21,7 +21,8 @@ export function PersonId() {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const session = useQuery(q.session());
-  const own = !!session.data && session.data.agent.startsWith("person:") && !session.data.role;
+  // only the person of their own local service: a token on a shared service cannot change the person of the base
+  const own = !!session.data?.local && session.data.agent.startsWith("person:");
   const me = useQuery({
     queryKey: ["identity"],
     queryFn: async () => data(await api.GET("/identity")),
@@ -33,6 +34,15 @@ export function PersonId() {
   const [text, setText] = useState("");
   const [sure, setSure] = useState(false);
   const [done, setDone] = useState(false);
+  const opener = useRef<HTMLButtonElement>(null);
+  const question = useRef<HTMLFieldSetElement>(null);
+  const close = () => {
+    setOpen(false);
+    setSure(false);
+    setText("");
+    adopt.reset();
+    requestAnimationFrame(() => opener.current?.focus());
+  };
   const adopt = useMutation({
     mutationFn: async (uid: string) => data(await api.POST("/identity/adopt", { body: { uid } })),
     onSuccess: (next) => {
@@ -40,12 +50,13 @@ export function PersonId() {
       qc.setQueryData(q.session().queryKey, (old) =>
         old ? { ...old, person: { uid: next.uid, name: next.name } } : old,
       );
-      for (const key of ["record", "records", "changes", "history"])
+      for (const key of ["record", "records", "changes", "history", "news"])
         void qc.invalidateQueries({ queryKey: [key] });
       setSure(false);
       setOpen(false);
       setText("");
       setDone(true);
+      requestAnimationFrame(() => opener.current?.focus());
     },
     onError: () => setSure(false),
   });
@@ -54,10 +65,15 @@ export function PersonId() {
   const uid = text.trim();
   const valid = UUID.test(uid);
   const same = valid && uid.toLowerCase() === mine.toLowerCase();
+  const refused = adopt.error instanceof ApiError ? adopt.error : null;
   const failure = adopt.error
-    ? adopt.error instanceof ApiError && adopt.error.code === "identity_taken"
+    ? refused?.code === "identity_taken"
       ? t("settings.adopt_taken")
-      : errorText(adopt.error, t("region.offline"))
+      : refused?.code === "identity_remote"
+        ? t("settings.adopt_remote", {
+            names: ((refused.extra.crystals as string[] | undefined) ?? []).map((n) => `«${n}»`).join(", "),
+          })
+        : errorText(adopt.error, t("region.offline"))
     : uid && !valid
       ? t("settings.adopt_invalid")
       : same
@@ -65,7 +81,7 @@ export function PersonId() {
         : "";
   return (
     <>
-      <div className="settings__row settings__row--flush">
+      <div className="settings__row settings__row--flush settings__row--id">
         <span>
           <span className="settings__label">
             {t("settings.id")}
@@ -73,7 +89,16 @@ export function PersonId() {
           </span>
         </span>
         <span className="settings__ctl settings__id">
-          <code title={mine}>{mine}</code>
+          {me.isError ? (
+            <span className="fielderr settings__iderr" role="alert">
+              {errorText(me.error, t("region.offline"))}
+              <Button size="sm" variant="ghost" onPress={() => void me.refetch()}>
+                {t("region.retry")}
+              </Button>
+            </span>
+          ) : (
+            <code>{mine}</code>
+          )}
           <IconButton
             icon="copy"
             label={t("settings.id_copy")}
@@ -81,13 +106,14 @@ export function PersonId() {
             onPress={() => void copy.copy(mine, t("settings.id_copied"))}
           />
           <IconButton
+            ref={opener}
             icon="device"
             label={t("settings.adopt")}
             isDisabled={!mine}
             aria-expanded={open}
             onPress={() => {
-              setOpen(!open);
-              setSure(false);
+              if (open) return close();
+              setOpen(true);
               setDone(false);
               adopt.reset();
             }}
@@ -102,10 +128,18 @@ export function PersonId() {
           className="settings__adopt"
           aria-label={t("settings.adopt")}
           onSubmit={(e) => {
+            // Enter leads only to the question; the id is replaced only by its own button there
             e.preventDefault();
-            if (!valid || same) return;
-            if (sure) adopt.mutate(uid);
-            else setSure(true);
+            if (!valid || same || sure) return;
+            setSure(true);
+            requestAnimationFrame(() => question.current?.focus());
+          }}
+          onKeyDown={(e) => {
+            if (e.key !== "Escape") return;
+            // the settings window stays open: Esc closes this form only
+            e.preventDefault();
+            e.stopPropagation();
+            close();
           }}
         >
           <h3 className="settings__sub">{t("settings.adopt")}</h3>
@@ -116,6 +150,8 @@ export function PersonId() {
             placeholder="0193b000-0000-7000-8000-000000000000"
             spellCheck={false}
             autoComplete="off"
+            // biome-ignore lint/a11y/noAutofocus: the form opens on the person's press; the field is its only input
+            autoFocus
             value={text}
             disabled={adopt.isPending}
             aria-invalid={failure ? true : undefined}
@@ -131,28 +167,39 @@ export function PersonId() {
               {failure}
             </p>
           )}
-          {sure && (
-            <p className="settings__confirm" role="alert">
-              {t("settings.adopt_confirm", { uid })}
-            </p>
-          )}
-          <span className="settings__buttons">
-            <Button type="submit" size="sm" isDisabled={!valid || same} isPending={adopt.isPending}>
-              {t(sure ? "settings.adopt_do" : "settings.adopt_next")}
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              onPress={() => {
-                setOpen(false);
-                setSure(false);
-                setText("");
-                adopt.reset();
-              }}
+          {sure ? (
+            <fieldset
+              ref={question}
+              tabIndex={-1}
+              className="settings__confirm"
+              aria-label={t("settings.adopt_do")}
             >
-              {t("settings.adopt_cancel")}
-            </Button>
-          </span>
+              <p>{t("settings.adopt_confirm", { uid })}</p>
+              <p className="muted">{t("settings.adopt_current", { uid: mine })}</p>
+              <span className="settings__buttons">
+                <Button
+                  size="sm"
+                  variant="danger"
+                  isPending={adopt.isPending}
+                  onPress={() => adopt.mutate(uid)}
+                >
+                  {t("settings.adopt_do")}
+                </Button>
+                <Button size="sm" variant="ghost" onPress={() => setSure(false)}>
+                  {t("settings.adopt_cancel")}
+                </Button>
+              </span>
+            </fieldset>
+          ) : (
+            <span className="settings__buttons">
+              <Button type="submit" size="sm" isDisabled={!valid || same}>
+                {t("settings.adopt_next")}
+              </Button>
+              <Button size="sm" variant="ghost" onPress={close}>
+                {t("settings.adopt_cancel")}
+              </Button>
+            </span>
+          )}
         </form>
       )}
     </>

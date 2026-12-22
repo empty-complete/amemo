@@ -58,17 +58,20 @@ const KeeperSettings = lazy(() =>
 type Folder = components["schemas"]["Folder"];
 const flat = (fs: Folder[]): string[] => fs.flatMap((f) => [f.path, ...flat(f.children)]);
 
-/** «Имя»: the name that signs the person's records (PATCH /identity). Saved on Enter and on leaving the field. */
+/** «Имя»: the name that signs the person's records (PATCH /identity), or the name of this browser where the service
+ * does not keep it. Saved on Enter and on leaving an edited field; a name of this browser not yet saved is shown with
+ * a hint and becomes the signature only on Enter. Esc cancels the edit and leaves the window open. */
 function DisplayName() {
   const { t } = useTranslation();
   const profile = useProfileName();
   const [text, setText] = useState<string | null>(null);
   const [error, setError] = useState("");
   const shown = text ?? profile.value;
-  const save = async () => {
-    if (text === null) return;
-    const next = text.trim();
-    if (!next || next === profile.value) {
+  const save = async (explicit: boolean) => {
+    const draft = text ?? (explicit && profile.pending ? profile.pending : null);
+    if (draft === null) return;
+    const next = draft.trim();
+    if (!next || (next === profile.saved && !profile.pending)) {
       setText(null);
       setError("");
       return;
@@ -81,6 +84,7 @@ function DisplayName() {
       setError(errorText(e, t("region.offline")));
     }
   };
+  const note = error || (profile.pending && text === null ? t("settings.name_pending") : "");
   return (
     <span className="settings__name">
       <input
@@ -89,29 +93,36 @@ function DisplayName() {
         maxLength={200}
         autoComplete="name"
         placeholder={t("settings.namePlaceholder")}
-        disabled={!profile.ready || !profile.editable || profile.saving}
+        disabled={!profile.ready || (!profile.editable && !profile.browser) || profile.saving}
         aria-invalid={error ? true : undefined}
-        aria-describedby={error ? "settings-name-error" : undefined}
+        aria-describedby={note ? "settings-name-note" : undefined}
         value={shown}
         onChange={(e) => {
           setError("");
           setText(e.target.value);
         }}
-        onBlur={() => void save()}
+        onBlur={() => void save(false)}
         onKeyDown={(e) => {
           if (e.key === "Enter") {
             e.preventDefault();
-            void save();
+            void save(true);
           }
-          if (e.key === "Escape") {
+          if (e.key === "Escape" && (text !== null || error)) {
+            // the settings window stays open: Esc cancels the edit only
+            e.preventDefault();
+            e.stopPropagation();
             setText(null);
             setError("");
           }
         }}
       />
-      {error && (
-        <small id="settings-name-error" className="fielderr" role="alert">
-          {error}
+      {note && (
+        <small
+          id="settings-name-note"
+          className={error ? "fielderr" : "muted"}
+          role={error ? "alert" : undefined}
+        >
+          {note}
         </small>
       )}
     </span>
@@ -256,7 +267,14 @@ function About() {
       {session.data && (
         <dl className="settings__about">
           <dt>{t("settings.who")}</dt>
-          <dd>{agentName(session.data.agent, i18n.language, session.data.person)}</dd>
+          <dd>
+            {agentName(
+              session.data.agent,
+              i18n.language,
+              // Session.person is the reader's own only on their local service or on a team server
+              session.data.local || session.data.role ? session.data.person : undefined,
+            )}
+          </dd>
           <dt>{t("settings.service")}</dt>
           <dd>{session.data.base_name || t("settings.base_unnamed")}</dd>
           <dt>{t("settings.version")}</dt>
@@ -461,7 +479,7 @@ function useSections(onMine: () => void): Section[] {
           render: () => <DisplayName />,
         },
         // one wide row with the adopt form under it; only the person of their own service has it
-        ...(session.data?.agent.startsWith("person:") && !session.data.role
+        ...(session.data?.agent.startsWith("person:") && session.data.local
           ? [{ id: "person-id", label: t("settings.id"), wide: true, render: () => <PersonId /> }]
           : []),
         { id: "language", label: t("settings.language"), render: () => <Language /> },
