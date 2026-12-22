@@ -537,3 +537,25 @@ def test_structural_pass_reports_a_duplicate_the_models_did_not_name(audit, pg):
     assert result["state"] == "completed" and result["coverage"]["structural"] == 2
     (duplicate,) = [f for f in result["findings"] if f["kind"] == "duplicate"]
     assert duplicate["structural"] and {s["atom"] for s in duplicate["evidence"]} == {str(a), str(b)}
+
+
+def test_vanished_topic_is_resolved_only_after_its_pages_were_reviewed_again(audit, pg):
+    a = note(pg, "Claim to recheck")
+    first = audit.preview([a])
+    audit.start(first)
+    (finding,) = audit.finish(first)["findings"]
+    audit.answer = lambda inputs: []
+    again = audit.client.post(PREVIEW, json={"prior": first["report"], "mode": "full"}).json()
+    audit.start(again)
+    assert audit.finish(again)["findings"] == []
+
+    def change():
+        reply = audit.client.get(REPORTS + "/" + again["report"], params={"against": first["report"]})
+        (row,) = reply.json()["comparison"]
+        assert row["topic"] == finding["topic"]
+        return row["change"]
+
+    assert change() == "resolved"
+    # a page that was skipped (or only reused) in the later report proves nothing
+    pg.execute("UPDATE catalyst_revision_unit SET outcome='skipped' WHERE report=%s", (again["report"],))
+    assert change() == "unverified"

@@ -174,12 +174,26 @@ def read(conn, owner, report, against=None):
                         and not present[t]["unverified"]
                         and present[t]["kind"] == "missing_primary"
                         and present[t]["primary_count"] > 0
-                    ),
+                    )
+                    or (t not in present and _rechecked(conn, report, previous[t])),
                 ),
             }
             for t in sorted(previous.keys() | present.keys())
         ]
     return value
+
+
+def _rechecked(conn, report, finding):
+    """A topic that vanished is resolved only when this report reviewed every page it cited again, with every
+    check and without reuse: a skipped, uncertain or reused page, or a record that left the slice, proves nothing."""
+    atoms = sorted({s["atom"] for s in finding["evidence"]})
+    if not atoms:
+        return False
+    (reviewed,) = conn.execute(
+        "SELECT count(*) FROM catalyst_revision_unit WHERE report=%s AND atom=ANY(%s::uuid[]) AND outcome='reviewed'",
+        (report, atoms),
+    ).fetchone()
+    return reviewed == len(atoms)
 
 
 def selected_finding(conn, owner, report, topic):
