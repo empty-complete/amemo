@@ -384,8 +384,7 @@ def _split_body(conn, body) -> tuple[dict, list]:
     if _owner_undone(conn, parent):
         raise Conflict("owner_undone", f"the owner undid a split of {_ref(parent)}: it is not split again "
                                        "automatically")
-    if conn.execute("SELECT 1 FROM derived_op WHERE parent_atom = %s AND parent_revision = %s AND state = 'applied'",
-                    (parent, n)).fetchone():
+    if derived.applied_split(conn, parent, n):          # a tag rename since is not a new text to split
         raise Conflict("already_split", f"revision {n} of {_ref(parent)} is already split")
     try:
         parts = derived._parts(conn, payload, body.get("parts"))

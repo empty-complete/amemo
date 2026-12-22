@@ -455,3 +455,16 @@ def test_ordinary_child_edit_survives_undo_and_keeps_its_address(kb, parent):
     after = api.record(kb, child)
     assert after["status"] == "deprecated" and after["payload"]["body"] == {"ru": "Проверить крепление на объекте."}
     assert after["payload"]["summary_plain"] == {"ru": "Проверить крепление."}
+
+
+def test_a_tag_rename_does_not_make_a_split_text_new(kb):
+    """derived.applied_split looks through the rename revision: the text it relabels is already split."""
+    from amemo import tags
+    parent = note(kb, "parent", TEXT, tags=["t"])
+    first = derived.split_apply(kb, parent, two_parts(kb, parent), agent=OWNER, revision=1)
+    tags.rename(kb, "t", "u", agent=OWNER)
+    n = current(kb, parent)[0]
+    assert n == 2
+    with pytest.raises(derived.Conflict) as e:
+        derived.split_apply(kb, parent, two_parts(kb, parent), agent=OWNER, revision=n)
+    assert e.value.code == "already_split" and e.value.detail["op_id"] == first["op_id"]

@@ -31,7 +31,7 @@ from datetime import datetime
 import psycopg
 from psycopg.types.json import Jsonb
 
-from . import lang, link_review, records, review, search, verbatim
+from . import authorship, lang, link_review, records, review, search, verbatim
 from .ids import uuid7
 
 INACTIVE = ("rejected", "deprecated", "superseded")
@@ -128,6 +128,16 @@ def _new_changeset(conn, agent: str, reason: str, at: datetime | None = None) ->
 
 
 # --- split ---------------------------------------------------------------------------------------------------
+
+def applied_split(conn, parent: uuid.UUID, n: int) -> tuple | None:
+    """(op id,) of the applied split of the text of revision n: of n itself or of a revision under it that a tag
+    rename only relabelled (authorship.text_revision_sql); None when that text is not split."""
+    return conn.execute(
+        "SELECT id FROM derived_op WHERE parent_atom = %(a)s AND state = 'applied' AND parent_revision <= %(n)s "
+        "AND parent_revision >= coalesce((SELECT r.n FROM atom_revision r "
+        f"WHERE r.id = {authorship.text_revision_sql('%(a)s', '%(n)s')}), %(n)s) ORDER BY parent_revision DESC LIMIT 1",
+        {"a": parent, "n": n}).fetchone()
+
 
 def _parent_revision(conn, parent: uuid.UUID, revision: int | None) -> tuple[int, dict, str]:
     """(n, payload, status) of the named revision of the parent, or of its current revision."""
@@ -230,8 +240,7 @@ def split_preview(conn: psycopg.Connection, parent: str, parts, *, revision: int
     current = conn.execute("SELECT n FROM atom_current WHERE atom_id = %s", (parent_id,)).fetchone()[0]
     if current != n:
         warnings.append({"code": "stale_revision", "current": current})
-    applied = conn.execute("SELECT id FROM derived_op WHERE parent_atom = %s AND parent_revision = %s "
-                           "AND state = 'applied'", (parent_id, n)).fetchone()
+    applied = applied_split(conn, parent_id, n)
     if applied:
         warnings.append({"code": "already_split", "op_id": str(applied[0])})
     return {"parent": _ref(parent_id), "revision": n,
@@ -288,8 +297,7 @@ def split_apply(conn: psycopg.Connection, parent: str, parts, *, agent: str, rev
                                              "current — preview again", current=current)
         if status in INACTIVE:
             raise Conflict("parent_inactive", f"{_ref(parent_id)} is {status}: it cannot be split")
-        applied = conn.execute("SELECT id FROM derived_op WHERE parent_atom = %s AND parent_revision = %s "
-                               "AND state = 'applied'", (parent_id, n)).fetchone()
+        applied = applied_split(conn, parent_id, n)
         if applied:
             raise Conflict("already_split", f"revision {n} of {_ref(parent_id)} is already split", op_id=str(applied[0]))
         slot = _slot(payload)
