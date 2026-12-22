@@ -184,7 +184,7 @@ def test_a_refuted_record_counts_once_after_its_chunk_is_sealed(kb, store, docs)
 
 def test_a_doubt_item_another_model_left_counts_as_stage_work(kb, store, docs):
     s = send(kb, store, docs, 1)
-    out = review.resolve(kb, semantic(s), "doubt", confidence=0.4, agent="model:claude-code",
+    out = review.resolve(kb, semantic(s), "uncertain", confidence=0.4, agent="model:claude-code",
                          note="Не уверен, что значение для района II.")
     [doubt] = out["queued"]
     assert doubt["reason"] == "semantic_doubt"

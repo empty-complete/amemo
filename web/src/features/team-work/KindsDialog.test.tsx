@@ -93,6 +93,11 @@ test("поле записи: только разрешённые виды кри
   expect(await screen.findByText("все")).toBeInTheDocument();
 });
 
+function KindsOfTeam() {
+  const kinds = useKindsOf(TEAM);
+  return <p>{kinds ? kinds.join(",") : "все"}</p>;
+}
+
 test("a cloud crystal's own object kind comes from that crystal's vocabulary", async () => {
   teamWorkMock.state.kinds.set(TEAM, { allowed: ["decision", "note"], team: true });
   const asked: (string | null)[] = [];
@@ -104,11 +109,7 @@ test("a cloud crystal's own object kind comes from that crystal's vocabulary", a
       return HttpResponse.json([...vocabKind, ...own]);
     }),
   );
-  function Of() {
-    const kinds = useKindsOf(TEAM);
-    return <p>{kinds ? kinds.join(",") : "все"}</p>;
-  }
-  await renderWithApp(<Of />, "/");
+  await renderWithApp(<KindsOfTeam />, "/");
   expect(await screen.findByText(/^decision,note,.*rig/)).toBeInTheDocument();
   expect(asked).toContain(TEAM);
 });
