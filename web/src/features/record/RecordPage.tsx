@@ -560,7 +560,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
               <AgentView view={view} />
             ) : (
               <>
-                <Properties view={view} kindLabel={kindLabel(vocab.data, kind, lang)} />
+                <Properties view={view} kindLabel={kindLabel(vocab.data, kind, lang)} partsShown />
                 {main && kind === "parameter" && <p className="bigvalue">{valueLine(main, lang)}</p>}
                 <RecordContent content={p.content as Content | undefined} />
                 <RecordParts view={view} target={target} onSelection={onBodySelection} />

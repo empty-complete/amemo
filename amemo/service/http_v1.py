@@ -373,7 +373,7 @@ def get_tags(request: Request) -> JSONResponse:
 def get_suggest(request: Request) -> JSONResponse:
     with connection(request) as conn:
         return JSONResponse(api.suggest(conn, q=_q(request, "q"), target=_q(request, "target"),
-                                        limit=_q(request, "limit")))
+                                        kind=_q(request, "kind"), limit=_q(request, "limit")))
 
 
 def get_templates(request: Request) -> JSONResponse:

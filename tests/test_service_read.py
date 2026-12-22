@@ -987,3 +987,7 @@ def test_suggest_by_part_of_the_label(serve, world):
     assert len(contract.check(client.get(f"{V1}/suggest"), "/suggest")) == 5          # все пять записей мира
     assert contract.check(client.get(f"{V1}/suggest", params={"q": "%"}), "/suggest") == []
     problem(client.get(f"{V1}/suggest", params={"target": "x"}), 400, "bad_request", "/suggest")
+    # kind narrows on the server, so records of other kinds cannot crowd out the ones asked for
+    sensor_kind = next(h["kind_or_class"] for h in hits if h["ref"] == world.sensor)
+    of_kind = contract.check(client.get(f"{V1}/suggest", params={"kind": sensor_kind, "limit": 50}), "/suggest")
+    assert world.sensor in [h["ref"] for h in of_kind] and {h["kind_or_class"] for h in of_kind} == {sensor_kind}

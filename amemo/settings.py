@@ -171,8 +171,9 @@ def load(env: Mapping[str, str] | None = None, **explicit) -> Settings:
     query_log = None if _is_off(raw.get("query_log")) else (path("query_log") or state / "queries.jsonl")
     return Settings(
         dsn=text("dsn"),
-        data=path("data") or home / ".local" / "share" / "amemo" / "objects",
-        docs=path("docs"),
+        # корни документов и копий — в форме без предела 260 знаков на Windows (portable.long_path)
+        data=portable.long_path(path("data") or home / ".local" / "share" / "amemo" / "objects"),
+        docs=portable.long_path(path("docs")),
         state=state,
         backups=path("backups") or state / "backups",
         host=_host(raw.get("host")),

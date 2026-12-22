@@ -2308,7 +2308,25 @@ const scenes = {
     await ensureCrystals(page);
     await open(page, "/ui/records");
     await page.locator(".crysel__btn").first().waitFor();
-    await shot(page, "31-crystal-records-all");
+    // the filter row stays one line on a computer (audit: a toolbar does not wrap at 1440)
+    const filterRow = await page
+      .locator(".recfilters")
+      .first()
+      .evaluate((el) => {
+        // a hidden or empty child has no box: its top equals its bottom and would count as a new line
+        const kids = [...el.children]
+          .map((c) => ({ name: `${c.tagName.toLowerCase()}.${c.className}`, b: c.getBoundingClientRect() }))
+          .filter((k) => k.b.width > 0 && k.b.height > 0);
+        const firstBottom = Math.min(...kids.map((k) => k.b.bottom));
+        const below = kids.filter((k) => k.b.top >= firstBottom).map((k) => k.name);
+        return { lines: below.length ? 2 : 1, below };
+      });
+    const filterLines = filterRow.lines;
+    await shot(page, "31-crystal-records-all", { filterLines });
+    if (!phone && filterLines > 1)
+      throw new Error(
+        `the records filter row wraps into ${filterLines} lines: ${filterRow.below.join(", ")}`,
+      );
     await open(page, "/ui/");
     await page.locator(".thought-suggestions .crysel__btn").waitFor();
     await shot(page, "31-crystal-home-all");
@@ -2621,6 +2639,12 @@ const scenes = {
       await gpuBrowser.close();
     }
   },
+  // 70. кристалл Каталиста в настоящем приложении: каждое состояние от своего источника (стадия хранителя, задания
+  // Каталиста, диктовка, нет подключения), большой кристалл пустого чата и «не подключён», знак в шапке панели и
+  // в строке состояния. Неподвижный кадр (amemo.effects.still); без WebGL — упрощённый вид, стекло снимает сцена 45
+  async "70-crystal-states"(page) {
+    await crystalStates(page);
+  },
   // 40–46. командный кристалл. Служба образца — не участник команды: ответы маршрутов подключённого кристалла
   // подменяются (форма — по контракту: CrystalRemote, RemotePreview, CrystalSyncPlan, SyncRecordState,
   // PublishPreview, ReviewItemView, Team*)
@@ -2669,6 +2693,20 @@ const scenes = {
       .click();
     await page.getByRole("menuitem").first().waitFor();
     await shot(page, "41-team-menu");
+    await page.keyboard.press("Escape");
+    // G15: every connected row opens its crystal on the server
+    const serverLinks = await page.getByRole("link", { name: t("team.open_server") }).count();
+    if (serverLinks !== (await page.locator("[data-team-crystal]").count()))
+      throw new Error(`«${t("team.open_server")}» is missing on some team rows: ${serverLinks}`);
+    // G18: the crystal switcher marks each team crystal with the same state icon
+    await page.keyboard.press("Escape");
+    await open(page, "/ui/records");
+    await openCrystalMenu(page);
+    await shot(page, "41-team-switcher", {
+      states: await page
+        .locator(".crymenu .crysel__state")
+        .evaluateAll((els) => els.map((e) => e.getAttribute("data-state"))),
+    });
   },
   async "42-team-leave"(page) {
     await fakeTeam(page, { states: [{ state: "pending", unsent: 3 }] });
@@ -2970,7 +3008,11 @@ const scenes = {
             : {
                 ...c,
                 remote:
-                  mode === "error" ? remote("revoked") : remote("in_sync", { unsent: 4, synced_at: at(-1) }),
+                  mode === "error"
+                    ? remote("revoked")
+                    : mode === "verify"
+                      ? remote("offline", { unsent: 3 })
+                      : remote("in_sync", { unsent: 4, synced_at: at(-1) }),
               },
         );
         if (crystals.length < 2)
@@ -2980,7 +3022,12 @@ const scenes = {
             main: false,
             atoms: 12,
             created_at: at(-1440),
-            remote: mode === "error" ? remote("revoked") : remote("in_sync", { unsent: 4 }),
+            remote:
+              mode === "error"
+                ? remote("revoked")
+                : mode === "verify"
+                  ? remote("offline", { unsent: 3 })
+                  : remote("in_sync", { unsent: 4 }),
           });
         await route.fulfill({ response, json: { ...body, crystals } });
       },
@@ -3004,12 +3051,13 @@ const scenes = {
     await page.route(
       (url) => url.pathname.endsWith("/api/v1/maintenance"),
       async (route) => {
-        if (route.request().method() !== "GET" || mode !== "full") return route.continue();
+        if (route.request().method() !== "GET" || (mode !== "full" && mode !== "verify"))
+          return route.continue();
         const response = await route.fetch();
         const body = await response.json();
         const run = {
           id: "01938a4c-0000-7000-8000-0000000000e1",
-          role: "linker",
+          role: mode === "verify" ? "verifier" : "linker",
           client: "claude-code",
           requested_model: "claude-opus-5-5",
           observed_model: null,
@@ -3024,6 +3072,26 @@ const scenes = {
         };
         await route.fulfill({ response, json: { ...body, state: "running", runs: [run, ...body.runs] } });
       },
+    );
+    // the verify stage of the pass: the verifier answers its batch (G6: named in words, with its progress)
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/maintenance/progress"),
+      (route) =>
+        mode === "verify"
+          ? route.fulfill(
+              json({
+                running: true,
+                run: { id: "01938a4c-0000-7000-8000-0000000000e1", role: "verifier", started_at: at(-1) },
+                phase: "verifying",
+                total: 25,
+                seen: 7,
+                recent: [],
+                events: [],
+                proposed: { links: 0, groups: 0, other: 0, verdicts: 0 },
+                last: null,
+              }),
+            )
+          : route.continue(),
     );
     const RUN = "01938a4c-0000-7000-8000-0000000000f1";
     await page.route(
@@ -3091,6 +3159,25 @@ const scenes = {
     await page.keyboard.press("Tab");
     await page.waitForTimeout(600);
     await crop("40-status-bar-focus-crop");
+
+    // the verify stage and a team crystal without a connection that still has records to send (G6, G17)
+    mode = "verify";
+    await open(page, "/ui/");
+    await page
+      .locator(".sbar__catalyst")
+      .getByText(/Сверяет записи|Checking records/)
+      .waitFor();
+    await page.waitForTimeout(400);
+    const verifyLabel = await page.locator(".sbar__catalyst").getAttribute("aria-label");
+    const teamLabel = await page
+      .locator(".sbar__right .sbar__item")
+      .filter({ has: page.locator(".sbar__count") })
+      .first()
+      .getAttribute("aria-label")
+      .catch(() => null);
+    await shot(page, "40-status-bar-verify", { bar: await measure(), verifyLabel, teamLabel });
+    await crop("40-status-bar-verify-crop");
+    if (/statusbar\./.test(verifyLabel ?? "")) throw new Error(`a raw key in the status bar: ${verifyLabel}`);
 
     mode = "error";
     await open(page, "/ui/");
@@ -3521,6 +3608,19 @@ const scenes = {
     await section();
     await shot(page, "53-documents-settings");
   },
+  // 48. the full editor names what @ marks: the kind chosen in Settings, a person by default (as the quick capture)
+  async "48-editor-mention"(page) {
+    await open(page, "/ui/new");
+    await page.getByRole("textbox", { name: t("edit.title") }).waitFor();
+    const placeholder = await page
+      .locator(".cm-placeholder")
+      .first()
+      .textContent()
+      .catch(() => null);
+    await shot(page, "48-editor-mention", { placeholder });
+    if (placeholder && !placeholder.includes("@ — человек") && !placeholder.includes("@ person"))
+      throw new Error(`the editor placeholder does not name the @ kind: ${placeholder}`);
+  },
 
   // 41–43. эффекты: сцена диктовки, волна сохранения, Каталист думает — при «Эффекты: все» и «выключены»
   // (диктовка — ещё и при «спокойных»).
@@ -3605,6 +3705,16 @@ const scenes = {
     await open(page, `/ui/atom/${encodeURIComponent(made.question)}`);
     await page.locator(".tw-state").waitFor();
     await shot(page, "68-question-closed");
+  },
+  // the decision page: «Решение» and «Действует с» as signed parts (team-screens §2)
+  async "68-decision-page"(page) {
+    await open(page, "/ui/");
+    const made = await teamWorkRecords(page);
+    await open(page, `/ui/atom/${encodeURIComponent(made.answer)}`);
+    await page.getByRole("region", { name: t("teamwork.parts.valid_from") }).waitFor();
+    await shot(page, "68-decision-page", {
+      parts: await page.locator(".tw-part__name").allTextContents(),
+    });
   },
   async "69-kinds-admin"(page) {
     await fakeTeam(page, { states: [{ state: "in_sync", role: "admin" }] });
@@ -3828,6 +3938,8 @@ async function teamWorkRecords(page) {
         kind: "decision",
         label: text("Мачту ставим через 7 дней после заливки"),
         summary_plain: text("Бетон набирает 70 % прочности за 7 дней."),
+        body: text("Ставим мачту на основание через 7 дней после заливки, не раньше."),
+        valid_from: "2026-12-20",
       }),
     ],
     links: [{ rel: "answers", src: "@a", dst: "@q" }],
@@ -4036,6 +4148,148 @@ async function fxCatalyst(page) {
   );
 }
 
+/** Сцена 70: подмены /chat/* и /catalyst/jobs по контракту (ChatAgents, CatalystJob); остальное — настоящая служба. */
+async function crystalStates(page) {
+  await fxSpeech(page);
+  await page.route(
+    (url) => url.pathname.endsWith("/api/v1/session"),
+    async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...(await response.json()), owner: true } });
+    },
+  );
+  const agent = {
+    slot: "linker",
+    connected: true,
+    client: "claude-code",
+    model: "opus",
+    effort: null,
+    source: "settings",
+    available: true,
+    reason: null,
+  };
+  const waiting = {
+    id: "01938a4c-0000-7000-8000-0000000000e1",
+    version: 2,
+    state: "waiting_user",
+    proposal: null,
+    steps: [],
+  };
+  // что сейчас отвечает служба: стадия хранителя, подключён ли он, задания
+  const s = { activity: "idle", connected: true, jobs: [], running: [], model: null };
+  await page.route(
+    (url) => url.pathname.endsWith("/api/v1/chat/agents"),
+    (route) =>
+      routeJson({
+        enabled: true,
+        paused: false,
+        independent_review: false,
+        activity: { state: s.connected ? s.activity : "disconnected", reason: null },
+        agents: s.connected
+          ? [s.model ? { ...agent, client: "opencode", model: s.model } : agent]
+          : [{ ...agent, connected: false, available: false, reason: "agent_not_connected" }],
+      })(route),
+  );
+  await page.route(
+    (url) => url.pathname.endsWith("/api/v1/catalyst/jobs"),
+    (route) => routeJson({ jobs: s.jobs, active: s.running.length, running: s.running })(route),
+  );
+  // a job that left the running list is read by its id: it completed
+  await page.route(
+    (url) => /\/api\/v1\/catalyst\/jobs\/[0-9a-f-]+$/.test(url.pathname),
+    (route) =>
+      routeJson({
+        id: route.request().url().split("/").pop(),
+        version: 3,
+        state: "completed",
+        proposal: null,
+        steps: [],
+      })(route),
+  );
+  await page.route((url) => url.pathname.endsWith("/api/v1/chat/threads/linker"), routeJson({ threads: [] }));
+  await page.route((url) => url.pathname.endsWith("/api/v1/chat/starters"), routeJson({ starters: [] }));
+  await page.route(
+    (url) => url.pathname.includes("/api/v1/chat/conversations/"),
+    routeJson({ thread: null, turns: [] }),
+  );
+  const hero = (state) => page.locator(`#agent-chat-panel .chat-hero .cr[data-state="${state}"]`);
+  const openPanel = async () => {
+    if (phone) await openMenu(page);
+    await page.locator(".sidebar__keeper").click();
+    await page.locator("#agent-chat-panel").waitFor();
+  };
+  const take = async (state) => {
+    await hero(state).waitFor({ timeout: 20_000 });
+    // the panel title never touches the first tool (phone: «Каталист» against the pencil)
+    const gap = await page.evaluate(() => {
+      const title = document.querySelector("#agent-chat-panel .chat-header h2");
+      const tool = document.querySelector("#agent-chat-panel .chat-header__tools > *");
+      if (!title || !tool) return null;
+      const range = document.createRange();
+      range.selectNodeContents(title);
+      const text = range.getBoundingClientRect();
+      const box = tool.getBoundingClientRect();
+      // the tool on the same line as the title
+      if (box.top >= text.bottom || box.bottom <= text.top) return Number.POSITIVE_INFINITY;
+      return box.left - text.right;
+    });
+    if (gap != null && gap < 4)
+      throw new Error(`заголовок панели касается кнопки: зазор ${gap.toFixed(1)} px`);
+    // at the default panel width (400 px on the desktop) the tools stay in one row, even with a long model name
+    const rows = await page.evaluate(() => {
+      const tools = [...document.querySelectorAll("#agent-chat-panel .chat-header__tools > *")]
+        .map((e) => e.getBoundingClientRect())
+        .filter((r) => r.width > 0 && r.height > 0)
+        .sort((a, b) => a.top - b.top);
+      let n = 0;
+      let bottom = -1;
+      for (const r of tools) {
+        if (r.top >= bottom - 1) n += 1;
+        bottom = Math.max(bottom, r.bottom);
+      }
+      return n;
+    });
+    if (!phone && rows > 1)
+      throw new Error(`кнопки шапки панели в ${rows} ряда при ширине панели по умолчанию`);
+    await shot(page, `70-crystal-${state}`, {
+      state,
+      head: await page
+        .locator("#agent-chat-panel .fx-avatar .cr")
+        .first()
+        .getAttribute("data-state")
+        .catch(() => null),
+      statusbar: await page
+        .locator(".sbar__catalyst .cr")
+        .getAttribute("data-state", { timeout: 1000 })
+        .catch(() => null),
+    });
+  };
+  const fresh = async (patch, state) => {
+    Object.assign(s, { activity: "idle", connected: true, jobs: [], running: [], model: null }, patch);
+    await open(page, "/ui/", 600);
+    await openPanel();
+    await take(state);
+  };
+  await fresh({}, "idle");
+  // a long OpenCode model name: the model line ellipsizes, the header tools keep one row
+  await fresh({ activity: "answering", model: "openrouter/anthropic/claude-sonnet-4.5" }, "answering");
+  await fresh({ jobs: [waiting] }, "attention");
+  await fresh({ activity: "error" }, "error");
+  await fresh({ connected: false }, "sleeping");
+  // задание идёт — «думает»; закончилось — одна вспышка «готово» (1,2 с), снимок сразу
+  await fresh({ running: ["01938a4c-0000-7000-8000-0000000000e2"] }, "thinking");
+  // «готово» only after a completed job (a failed or cancelled one ends without the flash)
+  s.running = [];
+  await take("done");
+  // диктовка в поле записи: кристалл слушает; панель открывается поверх, запись идёт
+  Object.assign(s, { activity: "idle", connected: true, jobs: [], running: [], model: null });
+  await open(page, "/ui/", 600);
+  await page.getByRole("button", { name: t("speech.idle") }).click();
+  await page.getByRole("button", { name: t("speech.recording") }).waitFor();
+  await openPanel();
+  await take("listening");
+}
+
 // место поля записи до и после появления эффекта: эффект не сдвигает разметку
 async function fxSteady(step, locator, act, keys = ["x", "y", "width", "height"]) {
   const before = await box(locator);
@@ -4130,6 +4384,7 @@ const STORAGE = {
     ),
   ),
   "41-fx-dictation-calm": FX("calm"),
+  "70-crystal-states": FX("all"),
   ...Object.fromEntries(
     Object.entries(VOICE).map(([name, v]) => [
       `41-fx-dictation-voice-${name}`,

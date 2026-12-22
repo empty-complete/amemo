@@ -277,11 +277,11 @@ export const q = {
     }),
   /** Подсказки при наборе: часть названия без учёта регистра (/suggest), пустой текст — последние записи.
    * Форма — как у выдачи поиска (items с ref, label, kind / entity_class), чтобы поля и окна не менялись. */
-  pick: (target: "atom" | "entity", text: string) =>
+  pick: (target: "atom" | "entity", text: string, limit = 8, kind?: string) =>
     queryOptions({
-      queryKey: ["pick", target, text],
+      queryKey: ["pick", target, text, ...(limit === 8 ? [] : [limit]), ...(kind ? [kind] : [])],
       queryFn: async () => {
-        const list = data(await api.GET("/suggest", { params: { query: { q: text, target, limit: 8 } } }));
+        const list = data(await api.GET("/suggest", { params: { query: { q: text, target, limit, kind } } }));
         return {
           items: list.map((x) => ({
             ref: x.ref,

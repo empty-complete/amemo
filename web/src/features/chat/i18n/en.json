@@ -77,6 +77,7 @@
       "button_running": "Catalyst is looking for links…",
       "linking": "Catalyst is looking for links",
       "reviewing": "Catalyst is checking the links it found",
+      "verifying": "Catalyst is checking records against their sources",
       "progress": "{{done}} of {{total}}",
       "minutes_one": "{{count}} min so far",
       "minutes_other": "{{count}} min so far",

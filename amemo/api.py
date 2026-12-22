@@ -1341,13 +1341,13 @@ def tag_counts(conn: psycopg.Connection, *, q=None, limit=None, order=None, crys
 SUGGEST_LIMIT = 8
 
 
-def suggest(conn: psycopg.Connection, *, q=None, target=None, limit=None) -> list[dict]:
+def suggest(conn: psycopg.Connection, *, q=None, target=None, kind=None, limit=None) -> list[dict]:
     """Подсказки при наборе (@объект, [[запись, поле «О чём»): записи, в названии которых есть q — часть слова,
     без учёта регистра; сначала названия, которые с q начинаются, затем недавние. Пустой q — последние изменённые.
-    target — устаревший фильтр (до 0.3.0): entity — только виды семьи object. Отклонённые и выведенные из оборота
-    не предлагаются."""
+    target — устаревший фильтр (до 0.3.0): entity — только виды семьи object. kind — только записи этого вида (@
+    ищет людей среди людей, а не среди всех записей). Отклонённые и выведенные из оборота не предлагаются."""
     q = _str(q, "q")
-    kinds = _record_kinds(conn, target if target not in (None, "") else None)
+    kinds = _record_kinds(conn, target if target not in (None, "") else None, kind if kind not in (None, "") else None)
     limit = _int(limit, "limit", low=1, high=50, default=SUGGEST_LIMIT)
     text = unicodedata.normalize("NFC", (q or "").strip().lstrip("@#["))
     esc = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")

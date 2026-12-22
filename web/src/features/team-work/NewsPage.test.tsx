@@ -3,6 +3,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
+import { vi } from "vitest";
 import { db, MAIN_CRYSTAL } from "../../mocks/db";
 import { problem } from "../../mocks/handlers-b";
 import { server } from "../../mocks/node";
@@ -175,4 +176,39 @@ test("кристалл, чьё «Новое» не загрузилось, на�
   await renderWithApp(<NewsPage />, "/");
   await screen.findByRole("link", { name: /Фасад крепим/ });
   expect(await screen.findByText(/«Новое» кристалла «Объект А» не загрузилось/)).toBeInTheDocument();
+});
+
+test("долистал до конца — отметка «прочитано» сдвигается сама, до cursor ответа", async () => {
+  // jsdom has no IntersectionObserver: a stand-in that lets the test say when the end of the list comes into view
+  const watchers: ((entries: { isIntersecting: boolean }[]) => void)[] = [];
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
+        watchers.push(callback);
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  try {
+    teamWorkMock.state.news.set(MAIN_CRYSTAL, { events: [{ ...EVENTS[0] }, { ...EVENTS[2] }] });
+    await renderWithApp(<NewsPage />, "/");
+    await screen.findByRole("link", { name: /Фасад крепим/ });
+    await waitFor(() => expect(watchers.length).toBeGreaterThan(0));
+    const seeEnd = (isIntersecting: boolean) => {
+      for (const w of watchers) w([{ isIntersecting }]);
+    };
+    seeEnd(false);
+    await new Promise((r) => setTimeout(r, 1000));
+    expect(teamWorkMock.state.reads).toEqual([]);
+    seeEnd(true);
+    await waitFor(() => expect(teamWorkMock.state.reads).toEqual([{ crystal: MAIN_CRYSTAL, up_to: "42" }]), {
+      timeout: 3000,
+    });
+    // the list stays until the next opening
+    expect(screen.getByRole("link", { name: /Фасад крепим/ })).toBeInTheDocument();
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

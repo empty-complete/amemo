@@ -106,7 +106,7 @@ test.each(CASES)("state %s: its own icon, words and next step", async (state, ov
     expect(within(row).queryByRole("img", { name: S.in_sync })).not.toBeInTheDocument();
   if (next) expect(row).toHaveTextContent(next);
   expect(
-    within(row).getByRole("img", { name: /Командный кристалл на https:\/\/team\.example\.org/ }),
+    within(row).getByRole("img", { name: /Облачный кристалл на https:\/\/team\.example\.org/ }),
   ).toBeInTheDocument();
   expect(row).toHaveTextContent("участник");
 });
@@ -143,13 +143,47 @@ test("the kinds button stays in the personal and the connected crystal rows", as
   for (const li of own) expect(within(li).getByRole("button", { name: "Виды записей" })).toBeInTheDocument();
 });
 
+test("a connected crystal opens on its server, with synchronisation on or off", async () => {
+  for (const sync of [true, false]) {
+    connectTeam(sync ? {} : { sync: false, state: null });
+    const { unmount } = await renderWithApp(<CrystalsSection />);
+    const row = await teamRow();
+    expect(within(row).getByRole("link", { name: "Открыть на сервере" })).toHaveAttribute(
+      "href",
+      "https://team.example.org/ui/",
+    );
+    unmount();
+  }
+});
+
+test("in the desktop app the server page opens in the browser through the app", async () => {
+  const invoke = vi.fn(async () => undefined);
+  (window as unknown as { __TAURI__?: unknown }).__TAURI__ = { core: { invoke } };
+  try {
+    connectTeam({});
+    const user = userEvent.setup();
+    await renderWithApp(<CrystalsSection />);
+    const row = await teamRow();
+    await user.click(within(row).getByRole("button", { name: "Открыть на сервере" }));
+    expect(invoke).toHaveBeenCalledWith("open_link", { url: "https://team.example.org/ui/" });
+    // a failed open is not silent: the row says so and shows the address
+    invoke.mockRejectedValueOnce("browser unavailable");
+    await user.click(within(row).getByRole("button", { name: "Открыть на сервере" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Браузер не открылся. Адрес страницы: https://team.example.org/ui/",
+    );
+  } finally {
+    delete (window as unknown as { __TAURI__?: unknown }).__TAURI__;
+  }
+});
+
 // --- connect ---
 
 test("connect: a pasted link fills both fields, the server names the crystal and role, then the first exchange", async () => {
   const user = userEvent.setup();
   await renderWithApp(<CrystalsSection />);
   await user.click(await screen.findByRole("button", { name: "Подключить кристалл" }));
-  const dialog = await screen.findByRole("dialog", { name: "Подключить командный кристалл" });
+  const dialog = await screen.findByRole("dialog", { name: "Подключить облачный кристалл" });
   const address = within(dialog).getByLabelText("Адрес сервера");
   await user.click(address);
   await user.paste("https://team.example.org/join#m3f9a1c0e5b7d2a4c");
@@ -404,7 +438,7 @@ test("publish: the chain, by hand with what is still missing, then a confirmatio
     { ref: "atm:p3", label: "Площадка", kind: "object", person: false, refers: [] },
   ];
   await renderWithApp(<PublishDialog refs={[A3]} label="Погрешность" onClose={() => {}} />);
-  const dialog = await screen.findByRole("dialog", { name: "Опубликовать в командный кристалл" });
+  const dialog = await screen.findByRole("dialog", { name: "Опубликовать в облачный кристалл" });
   expect(await within(dialog).findByText(/ссылается на 1 личную запись/)).toBeInTheDocument();
   expect(within(dialog).getByRole("radio", { name: "Только эту запись" })).toBeDisabled();
   expect(within(dialog).getByText(ru.team.publish.only_off)).toBeInTheDocument();

@@ -9,18 +9,31 @@
 - O_BINARY — добавлять к флагам os.open: на Windows без него дескриптор открыт в текстовом режиме, и CRT пишет
   "\\r\\n" вместо "\\n" (а TextIOWrapper поверх такого дескриптора — "\\r\\r\\n");
 - home(env) — домашняя папка по окружению env: HOME, а на Windows сначала USERPROFILE — там же свои настройки ищут
-  Claude Code и Codex (и Path.home()); ни одной переменной — Path.home().
+  Claude Code и Codex (и Path.home()); ни одной переменной — Path.home();
+- long_path(path) — путь для файловых функций Windows без предела MAX_PATH (260 знаков): абсолютная расширенная
+  форма \\\\?\\C:\\… (сетевая — \\\\?\\UNC\\сервер\\ресурс\\…). Без неё Windows без LongPathsEnabled (его ставит
+  только администратор) не откроет документ глубоко в папке документов и копию в хранилище. settings.load даёт эту
+  форму корням data и docs — все пути документов, источников и копий строятся от них. Только им: программы
+  PostgreSQL, git и текущая папка процесса расширенную форму не понимают (pg_data, state, backups — обычные).
+  shown(path) — обратно: путь без префикса для вывода человеку, JSON и окружения других программ;
+- shared(op, *args) — переименовать или удалить файл, который другой запрос службы может в этот миг читать. Python
+  открывает файлы на Windows без FILE_SHARE_DELETE, и os.replace или unlink такого файла несколько миллисекунд
+  падает с PermissionError [WinError 32]: на Windows ждём короткими паузами около секунды, потом ошибка выходит
+  наружу. На POSIX — один вызов.
 """
 from __future__ import annotations
 
 import errno
+import ntpath
 import os
 import time
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Iterator, Mapping
+from typing import Callable, Iterator, Mapping, TypeVar
 
 WINDOWS = os.name == "nt"
+SHARING_PAUSES = (0.01, 0.02, 0.05, 0.1, 0.15, 0.2, 0.25, 0.25)     # секунды; всего около одной
+T = TypeVar("T")
 O_BINARY = getattr(os, "O_BINARY", 0)
 LOCK_RETRY = 0.05                       # с между попытками взять занятый замок (Windows)
 
@@ -128,3 +141,39 @@ def home(env: Mapping[str, str]) -> Path:
     if WINDOWS and env.get("USERPROFILE"):
         return Path(env["USERPROFILE"])
     return Path(env.get("HOME") or Path.home())
+
+
+def long_path(path: Path | None, *, windows: bool = WINDOWS) -> Path | None:
+    if path is None or not windows:
+        return path
+    text = os.fspath(path)
+    if text.startswith(("\\\\?\\", "\\\\.\\")):
+        return Path(text)
+    text = ntpath.abspath(text)
+    if text.startswith("\\\\"):
+        return Path("\\\\?\\UNC\\" + text[2:])
+    return Path("\\\\?\\" + text)
+
+
+def shown(path: Path | str | None) -> str | None:
+    """Путь для человека и для других программ: long_path наоборот, без \\\\?\\ (его не примут Проводник и
+    командная строка, и человек его не вводил)."""
+    if path is None:
+        return None
+    text = os.fspath(path)
+    if text.startswith("\\\\?\\UNC\\"):
+        return "\\\\" + text[8:]
+    if text.startswith("\\\\?\\"):
+        return text[4:]
+    return text
+
+
+def shared(op: Callable[..., T], *args, **kwargs) -> T:
+    """op(*args, **kwargs); на Windows PermissionError (файл открыт другим читателем) повторяется после пауз
+    SHARING_PAUSES, последняя — выходит наружу."""
+    for pause in SHARING_PAUSES if WINDOWS else ():
+        try:
+            return op(*args, **kwargs)
+        except PermissionError:
+            time.sleep(pause)
+    return op(*args, **kwargs)

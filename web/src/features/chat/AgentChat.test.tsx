@@ -96,7 +96,13 @@ test("one keeper chosen in settings serves the panel and the status bar", async 
   expect(await conversation.findByText("Sample reply / Ответ на примере")).toBeInTheDocument();
   expect(screen.getByRole("switch", { name: "Check with another model" })).not.toBeChecked();
   const bar = screen.getByRole("contentinfo");
-  expect(within(bar).getByRole("button", { name: /^Catalyst: Idle/ })).toBeInTheDocument();
+  // right after the reply the line says «Done» with the crystal's flash (1.2 s), then «Idle»
+  await waitFor(
+    () => expect(within(bar).getByRole("button", { name: /^Catalyst: Idle/ })).toBeInTheDocument(),
+    {
+      timeout: 3_000,
+    },
+  );
   expect(within(bar).getByRole("status")).toHaveTextContent("Idle");
   expect(
     within(bar).getByRole("button", { name: /^Catalyst model: OpenAI, gpt-5.5-codex/ }),
@@ -116,7 +122,7 @@ test("one keeper chosen in settings serves the panel and the status bar", async 
   await user.click(conversation.getByRole("button", { name: "Chats" }));
   await user.click(await conversation.findByRole("button", { name: /Where did I record the time\?/ }));
   expect(await conversation.findByText("Where did I record the time?")).toBeInTheDocument();
-});
+}, 15_000);
 
 test("shows source links on replies and leaves private history hidden from other users", async () => {
   server.use(http.get("/api/v1/session", () => HttpResponse.json({ ...session, owner: false })));

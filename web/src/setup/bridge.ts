@@ -104,6 +104,13 @@ export type DeviceEntry = DeviceDraft & { file: string; state: DraftState };
 
 export type DraftInput = Pick<DeviceDraft, "id" | "text" | "slot" | "about">;
 
+/** обновление до мастера (первый запуск): phase checking — проверка, updating — загрузка done из total байт */
+export interface UpdateProgress {
+  phase: "checking" | "updating";
+  done: number;
+  total: number | null;
+}
+
 export interface Finish {
   desktopShortcut: boolean;
   autostart: boolean;
@@ -132,6 +139,8 @@ export interface Bridge {
   start(resume: boolean): Promise<void>;
   /** состояние фона (экран запуска опрашивает его, пока ждёт start) */
   status(): Promise<AppStatus>;
+  /** обновление до мастера; null — его нет, пора мастер */
+  update(): Promise<UpdateProgress | null>;
   /** start screen while the service is stopped: drafts on the device; save resolves after the durable write */
   drafts: { list(): Promise<DeviceEntry[]>; save(draft: DraftInput): Promise<DeviceDraft> };
   window: { minimize(): void; toggleMaximize(): void; close(): void };
@@ -149,7 +158,7 @@ function tauri(): TauriGlobal | undefined {
 
 /** Команды приложения (desktop/src-tauri/src/setup.rs и main.rs): setup_defaults, setup_check_folder,
  * setup_pick_folder, setup_install (события setup://progress), setup_plugin, setup_open_claude, setup_show_file,
- * setup_finish, app_start, app_resume, app_status, drafts_list, drafts_save. */
+ * setup_finish, app_start, app_resume, app_status, app_update, drafts_list, drafts_save. */
 function tauriBridge(t: TauriGlobal): Bridge {
   const win = t.window.getCurrentWindow();
   return {
@@ -172,6 +181,7 @@ function tauriBridge(t: TauriGlobal): Bridge {
     finish: (options) => t.core.invoke("setup_finish", { options }),
     start: (resume) => t.core.invoke(resume ? "app_resume" : "app_start"),
     status: () => t.core.invoke<AppStatus>("app_status"),
+    update: () => t.core.invoke<UpdateProgress | null>("app_update"),
     drafts: {
       list: () => t.core.invoke<DeviceEntry[]>("drafts_list"),
       save: (draft) => t.core.invoke<DeviceDraft>("drafts_save", { draft }),

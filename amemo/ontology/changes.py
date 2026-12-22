@@ -171,7 +171,9 @@ def _impact(conn, crystal, pin, raw, folder, renames, owner):
             dest = renames[kind]
             if uid in pending or not revision or home != str(crystal):
                 problems.add("unresolved_rename." + kind)
-            if team_kinds.refusals(conn, [(uid, dest, crystals.as_id(uid))], crystal=crystal, agent=owner):
+            # the new kind is only in the candidate ontology: its family comes from there
+            if team_kinds.refusals(conn, [(uid, dest, crystals.as_id(uid))], crystal=crystal, agent=owner,
+                                   families=families):
                 problems.add("kind_not_allowed." + dest)
             transforms.append({"record": uid, "revision": revision, "from": kind, "to": dest})
             kind = dest

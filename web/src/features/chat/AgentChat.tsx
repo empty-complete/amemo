@@ -36,7 +36,7 @@ import { ResearchOffer } from "./ResearchOffer";
 import { RevisionLibrary } from "./RevisionReport";
 import { citedAll, listed } from "./render";
 import { StatsCard } from "./Stats";
-import { CatalystAvatar, WaitingIndicator } from "./slots";
+import { CatalystAvatar, CatalystHero, WaitingIndicator } from "./slots";
 import { Threads } from "./Threads";
 import "./i18n/load";
 import "./chat.css";
@@ -239,7 +239,10 @@ function Conversation({
     );
   // неудачный вопрос остаётся на месте, с ошибкой под ним; первые вопросы тогда не показываются
   const failed = send.isError && last && last.thread === thread ? last : null;
-  const empty = !turns.length && !send.isPending && !failed;
+  // empty: no legacy turns and no Catalyst requests in this thread. A thread started by a Catalyst request has no
+  // legacy turns, yet it is a conversation; a thread whose turns a policy change hid is empty again.
+  const [dialogueItems, setDialogueItems] = useState<number | null>(null);
+  const empty = !turns.length && !send.isPending && !failed && (!thread || dialogueItems === 0);
   const starters = useStarters(scope, empty && !!history.data);
   const n = turns.length;
   // новый ответ читается с начала: переписка прокручивается к последнему вопросу; во время ответа — вниз
@@ -276,6 +279,7 @@ function Conversation({
         {history.isPending && <p role="status">{t("chat.loading")}</p>}
         {empty && history.data && (
           <div className="chat-start">
+            <CatalystHero withPass />
             <p className="chat-greeting">{t("chat.greeting")}</p>
             <Chips label={t("chat.suggestions")} items={firsts} onPick={submit} />
             <PassButton disabled={!agent.available || passBlocked} />
@@ -292,7 +296,7 @@ function Conversation({
               onRetry={() => submit(turn.question, turn.task)}
             />
           ))}
-          <DialogueHistory owner={owner} thread={thread} />
+          <DialogueHistory owner={owner} thread={thread} onItems={setDialogueItems} />
         </ol>
         {send.isPending && (
           <div className="chat-turn">
@@ -439,9 +443,12 @@ export function AgentChat({
             onPress={() => toggle("questions")}
           />
           {onLayout && (
-            <button className="chat-textbtn" type="button" onClick={onLayout}>
-              {t(centered ? "dialogue.side" : "dialogue.center")}
-            </button>
+            // an icon like the other tools: the Russian words did not fit one row of the default 400 px panel
+            <IconButton
+              icon={centered ? "sidebar" : "center"}
+              label={t(centered ? "dialogue.side" : "dialogue.center")}
+              onPress={onLayout}
+            />
           )}
           {onClose && <IconButton icon="cross" label={t("chat.close")} onPress={onClose} />}
         </div>
@@ -521,6 +528,7 @@ export function AgentChat({
         <p role="status">{t("chat.loading")}</p>
       ) : (
         <div className="chat-empty">
+          <CatalystHero />
           <p>{t("chat.empty")}</p>
           <ol className="chat-turns">
             <DialogueHistory owner={ownerId} thread={current} />

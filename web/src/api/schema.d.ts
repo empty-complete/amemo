@@ -244,6 +244,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/documents/{id}/reveal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Prepare a file for Show in folder in the desktop app: the documents-folder file with the size and SHA-256 of this edition (409 edition_not_in_documents when there is none; the object store is never shown) */
+        post: operations["documentReveal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/documents/{id}/revisions/{revision}/candidates": {
         parameters: {
             query?: never;
@@ -1249,7 +1266,7 @@ export interface paths {
         };
         /** The kinds a crystal accepts (allowed) and the kinds a model never writes into a team crystal (personal). Without a stored list a team crystal accepts decision, deviation, question and note, and person is personal; a personal crystal accepts every kind (restricted false). On a team server — an administrator; members get the list with synchronisation (GET /sync/state) */
         get: operations["getCrystalKinds"];
-        /** Choose the kinds of a crystal among the installed ones (GET /vocab/kind); personal always keeps person. A record of another kind is refused by the check (422 kind_not_allowed); an edit that keeps its kind passes. Only a person; on a team server — an administrator; on a member's own amemo the change of a connected crystal goes to the server */
+        /** Choose the kinds of a crystal among the installed ones (GET /vocab/kind); personal always keeps person. A record of another kind is refused by the check (422 kind_not_allowed), except object kinds (person, place, document…), which are always allowed; an edit that keeps its kind passes. Only a person; on a team server — an administrator; on a member's own amemo the change of a connected crystal goes to the server */
         put: operations["setCrystalKinds"];
         post?: never;
         delete?: never;
@@ -4773,7 +4790,7 @@ export interface components {
             }[];
         };
         Connections: {
-            /** @description amemo starts with the system (Windows: the Run key); null — cannot tell here */
+            /** @description amemo starts with the system (Windows: the Run key; Linux and macOS: an XDG autostart entry, an enabled systemd unit or a launchd agent that starts the service); null — cannot tell here (in a container) */
             autostart: boolean | null;
             amemo_version: string;
             plugin_api: number;
@@ -6532,7 +6549,7 @@ export interface components {
         ChatAgents: {
             activity: {
                 /** @enum {string} */
-                state: "disconnected" | "offline" | "idle" | "working" | "searching" | "organizing" | "reviewing" | "statistics" | "error" | "background_error";
+                state: "disconnected" | "offline" | "idle" | "working" | "searching" | "organizing" | "reviewing" | "statistics" | "answering" | "error" | "background_error";
                 reason: string | null;
             };
             enabled: boolean;
@@ -6653,20 +6670,20 @@ export interface components {
                 /** Format: uuid */
                 id: string;
                 /** @enum {string} */
-                role: "linker" | "reviewer";
+                role: "linker" | "reviewer" | "verifier";
                 /** Format: date-time */
                 started_at: string;
             } | null;
             /**
-             * @description reading — the linker pages through changed records; reviewing — the reviewer judges proposals
+             * @description reading — the linker pages through changed records; reviewing — the reviewer judges proposals; verifying — the verifier checks queued records against their sources
              * @enum {string|null}
              */
-            phase: "reading" | "reviewing" | null;
-            /** @description Records in the linker's window; null while reviewing */
+            phase: "reading" | "reviewing" | "verifying" | null;
+            /** @description Records in the linker's window or in the verifier's batch; null while reviewing or before the verifier takes its batch */
             total: number | null;
-            /** @description Records the linker has read so far */
+            /** @description Records the linker has read or the verifier has answered so far */
             seen: number;
-            /** @description The latest records the linker read, oldest first */
+            /** @description The latest records the linker read or the verifier answered, oldest first */
             recent: {
                 ref: string;
                 label: string;
@@ -6763,8 +6780,8 @@ export interface components {
             };
             runs: components["schemas"]["MaintenanceRun"][];
             /**
-             * @description «Каталист проверяет записи»: the pass checks semantic review items against their sources and recommends on the rest; on by default
-             * @default true
+             * @description «Каталист проверяет записи»: the pass checks semantic review items against their sources and recommends on the rest; off by default until the owner turns it on
+             * @default false
              */
             catalyst_verifies: boolean;
             /** @description The review stage of the pass: open work and how many items the last pass answered */
@@ -7690,6 +7707,38 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    documentReveal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    version: number;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        ticket: string;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     documentCandidates: {
         parameters: {
             query?: never;
@@ -8004,6 +8053,10 @@ export interface operations {
                 content: {
                     "application/json": {
                         jobs: components["schemas"]["CatalystJob"][];
+                        /** @description Jobs of this owner that are queued or running now; 0 while no desktop session can run them. */
+                        active: number;
+                        /** @description Ids of this owner's queued or running jobs (at most 64), empty while no desktop session can run them. A job that leaves the list is read by its id to see how it ended. */
+                        running?: string[];
                     };
                 };
             };
@@ -11186,6 +11239,8 @@ export interface operations {
             query?: {
                 q?: string;
                 target?: "atom" | "entity";
+                /** @description Only records of this kind (reviewed kind aliases resolve) */
+                kind?: string;
                 limit?: number;
             };
             header?: never;
@@ -11875,7 +11930,7 @@ export interface operations {
                     independent_review?: boolean;
                     /** @description «Каталист может записывать своё»: the keeper saves short notes of its own (conclusions, agreements, observations) as atoms authored by the keeper. On initially. Owner only. */
                     keeper_writes?: boolean;
-                    /** @description «Каталист проверяет записи». On initially. Owner only. */
+                    /** @description «Каталист проверяет записи». Off initially: the owner turns it on. Owner only. */
                     catalyst_verifies?: boolean;
                     /** @description Review items per pass. Owner only. */
                     verify_budget?: number;

@@ -162,9 +162,11 @@ export const handlers = [
       .replace(/^[@#[]+/, "")
       .toLowerCase();
     const target = url.searchParams.get("target");
+    const kind = url.searchParams.get("kind");
     const limit = Number(url.searchParams.get("limit") ?? 8);
     const rows = db.records
       .filter((r) => target !== "entity" || isObjectKind(r.kind_or_class))
+      .filter((r) => !kind || r.kind_or_class === kind)
       .filter((r) => !text || r.label.toLowerCase().includes(text))
       .sort(
         (a, b) =>
