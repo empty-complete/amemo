@@ -237,9 +237,11 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           $bin = uv tool dir --bin
           $bin >> $env:GITHUB_PATH
-      - name: Object store and file lock tests (no database)
+      - name: Object store, file lock and long path tests (snapshots on the CI database amemo)
         env:
           PYTHONUTF8: "1"         # только pytest: amemo в остальных шагах — без режима UTF-8, как у пользователя
+          AMEMO_TEST_DSNS: postgresql://amemo:amemo-ci@127.0.0.1:5432/amemo    # pgdb: роль с CREATEDB
+          AMEMO_PG_BIN: C:\Program Files\PostgreSQL\18\bin                    # pg_dump и pg_restore 18
         run: |
           python -m pip install --quiet -e . pytest ocfl-py==2.1.0
           python -m pytest -q -p no:cacheprovider tests/test_portable.py tests/test_ocfl_store.py

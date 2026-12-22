@@ -59,7 +59,7 @@ from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
 from . import lang
 from .objects import OBJECTS_LOCK
-from .portable import fsync_path
+from .portable import fsync_path, long_path
 from .ocfl_store import ObjectStore, StoreError
 from .search import SEARCH_TEXT_VERSION, UNICODE_CASE_PROJECTION, projection_version
 
@@ -521,7 +521,9 @@ def _check_entries(folder: Path, names: list[str]) -> None:
 
 def _copy_tree(src: Path, dst: Path) -> list[dict]:
     """Копия дерева без ссылок и особых файлов; у каждого файла — путь, размер и SHA-256 копии; файлы и папки
-    сброшены на диск."""
+    сброшены на диск. Пути — в форме long_path: копия хранилища в папке снимка длиннее его самого, и на Windows без
+    неё не скопировать файл, который хранилище приняло благодаря этой форме."""
+    src, dst = long_path(Path(src)), long_path(Path(dst))
     files = []
     dst.mkdir(parents=True)
     copied_dirs = [dst]
@@ -556,7 +558,7 @@ def _file_versions(conn: psycopg.Connection) -> list[dict]:
 
 def _check_store(root: Path, versions: list[dict], what: str) -> None:
     """Каждая версия файла из списка есть в хранилище, и её содержимое — тот же digest."""
-    store = ObjectStore(root)
+    store = ObjectStore(long_path(Path(root)))
     for version in versions:
         object_id, n, digest = version["object"], version["n"], version["digest"]
         try:
@@ -634,7 +636,7 @@ def _read_snapshot(root: Path) -> tuple[dict, Path]:
     dump = check(manifest)
     if dump.get("base_id") != data.get("base_id"):
         raise BackupError(f"{root}: base_id of the dump and of the snapshot differ")
-    objects_dir = _inside(root, objects.get("root"), f"{root}: objects")
+    objects_dir = long_path(_inside(root, objects.get("root"), f"{root}: objects"))     # see _copy_tree
     for folder, dirs, names in os.walk(objects_dir, followlinks=False):
         _check_entries(Path(folder), dirs + names)
     versions = objects.get("file_versions")
