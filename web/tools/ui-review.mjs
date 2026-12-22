@@ -3437,6 +3437,40 @@ const scenes = {
     await page.waitForTimeout(800);
     await shot(page, "78-ontology-wizard");
   },
+  // 79. Один вопрос на задачу «ключ API или подождать»: по каждой причине, ожидание подписки со временем следующей
+  // попытки, тихая строка повторённой попытки в истории и причина, по которой ревизия остановилась.
+  async "79-catalyst-question"(page) {
+    for (const reason of SWITCH_REASONS) {
+      const panel = await catalystChat(page, { items: [questionItem(reason)] });
+      const question = panel.locator(".resource-decision");
+      await question.waitFor();
+      await question.scrollIntoViewIfNeeded();
+      await shot(page, `79-catalyst-question-${reason.replaceAll("_", "-")}`, {
+        question: await box(question),
+      });
+    }
+    const waiting = await catalystChat(page, { items: [waitingItem()] });
+    const wait = waiting.locator(".resource-decision");
+    await wait.waitFor();
+    await wait.scrollIntoViewIfNeeded();
+    await shot(page, "79-catalyst-waiting", { question: await box(wait) });
+    const done = await catalystChat(page, { items: [replacedItem()] });
+    const quiet = done.locator(".muted").filter({ hasText: t("dialogue.attempt_replaced") });
+    await quiet.waitFor();
+    await quiet.scrollIntoViewIfNeeded();
+    await shot(page, "79-catalyst-replaced", { line: await box(quiet) });
+    const panel = await catalystChat(page, { reports: true, stopped: true });
+    await panel.getByRole("button", { name: t("chat.threads") }).click();
+    await panel
+      .locator("summary")
+      .filter({ hasText: t("dialogue.revision_history") })
+      .click();
+    await panel.locator(`[data-report="${REPORT_STOPPED.id}"]`).click();
+    const report = panel.locator("article").filter({ hasText: t("dialogue.revision_title") });
+    await report.waitFor();
+    await report.scrollIntoViewIfNeeded();
+    await shot(page, "79-catalyst-revision-stopped", { report: await box(report) });
+  },
 
   // 60–69. работа команды (спецификация 2026-12-14-amemo-team-screens-design): «Новое» с событиями всех видов,
   // пустое и без связи; форма отклонения пустая, с ошибкой и заполненная; страница отклонения; заменённая запись
@@ -3691,6 +3725,77 @@ const REPORT_FULL = {
     },
   ],
 };
+const REPORT_STOPPED = {
+  ...REPORT_FULL,
+  id: "0193b7c2-0000-7000-8000-00000000d003",
+  state: "partial",
+  coverage: { ...REPORT.coverage, model: 21, pending: 17 },
+  stopped: "provider_limit",
+  job: { ...REPORT_JOB, id: "0193b7c2-0000-7000-8000-00000000d004", state: "partial" },
+};
+const QUESTION_THREAD = "0193b7c2-0000-7000-8000-00000000f000";
+const SWITCH_REASONS = [
+  "provider_limit",
+  "provider_refused",
+  "provider_failed",
+  "provider_timeout",
+  "runs_limit",
+];
+/** Шаг задачи в истории чата: отказ подписки, ответ ключа API или Claude Code. */
+const dialogueStep = (n, role, state, reason, client = "claude-code") => ({
+  step: role,
+  attempt_id: `0193b7c2-0000-7000-8000-00000000f${role === "reviewer" ? 2 : 1}0${n}`,
+  attempt: n,
+  role,
+  label: role,
+  state,
+  result: state === "completed" ? { findings: [] } : null,
+  reason,
+  connection: {
+    id: client === "claude-code" ? "signin" : "0193b7c2-0000-7000-8000-00000000a11a",
+    client,
+    model: client === "claude-code" ? "claude-opus-5-5" : "gpt-5.4-mini-2026-03-17",
+    effort: null,
+  },
+  observed_model: null,
+  usage: { cost: 0, tokens: null, calls: client === "claude-code" ? 0 : 1 },
+});
+const dialogueJob = (n, state, steps, proposal) => ({
+  message: "Сравни две позиции о высоте мачты.",
+  job: { id: `0193b7c2-0000-7000-8000-00000000f1${n}0`, state, version: 3, steps, proposal },
+});
+const questionItem = (reason) =>
+  dialogueJob(1, "waiting_user", [dialogueStep(1, "dialectician", "failed", reason)], {
+    id: "0193b7c2-0000-7000-8000-00000000f301",
+    step: "dialectician",
+    switch: reason,
+    clients: ["codex-api"],
+    cost: 28,
+  });
+const waitingItem = () => {
+  const retry = new Date();
+  retry.setHours(14, 30, 0, 0);
+  return dialogueJob(2, "waiting_budget", [dialogueStep(1, "dialectician", "failed", "provider_limit")], {
+    id: "0193b7c2-0000-7000-8000-00000000f302",
+    step: "dialectician",
+    switch: "provider_limit",
+    clients: ["codex-api"],
+    cost: 28,
+    waiting: "subscription",
+    retry: Math.floor(retry.getTime() / 1000),
+  });
+};
+const replacedItem = () =>
+  dialogueJob(
+    3,
+    "completed",
+    [
+      dialogueStep(1, "dialectician", "failed", "provider_limit"),
+      dialogueStep(2, "dialectician", "completed", null, "codex-api"),
+      dialogueStep(1, "reviewer", "completed", null, "codex-api"),
+    ],
+    null,
+  );
 const MEMORY = {
   profile: true,
   epoch: 2,
@@ -3719,7 +3824,7 @@ const MEMORY = {
 
 /** Панель Каталиста с доступным Claude Code (в CI клиента нет: /chat/* подменены). reports — библиотека ревизий
  * с одним отчётом. Возвращает панель. */
-async function catalystChat(page, { reports = false } = {}) {
+async function catalystChat(page, { reports = false, stopped = false, items = null } = {}) {
   const json = (body) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
   const agent = (slot, source) => ({
     slot,
@@ -3746,22 +3851,33 @@ async function catalystChat(page, { reports = false } = {}) {
     (url) => url.pathname.endsWith("/api/v1/chat/starters"),
     (route) => route.fulfill(json({ starters: ["review", "recent", "stats"] })),
   );
+  // items — история Каталиста в одной беседе (задачи с вопросом, ожиданием, повторённой попыткой)
+  const now = new Date().toISOString();
+  const threads = items ? [{ id: QUESTION_THREAD, title: "Каталист", created_at: now, updated_at: now }] : [];
+  // a later route wins over an earlier one: called again on the same page, the new history is shown
   await page.route(
     (url) => url.pathname.endsWith("/api/v1/chat/threads/linker"),
-    (route) => route.fulfill(json({ threads: [] })),
+    (route) => route.fulfill(json({ threads })),
   );
   await page.route(
     (url) => url.pathname.endsWith("/api/v1/chat/conversations/linker"),
-    (route) => route.fulfill(json({ thread: null, turns: [] })),
+    (route) => route.fulfill(json({ thread: items ? QUESTION_THREAD : null, turns: [] })),
   );
+  if (items) {
+    await page.route(
+      (url) => url.pathname.endsWith(`/api/v1/catalyst/dialogue/threads/${QUESTION_THREAD}`),
+      (route) => route.fulfill(json({ items })),
+    );
+  }
   if (reports) {
+    const shown = stopped ? REPORT_STOPPED : REPORT_FULL;
     await page.route(
       (url) => url.pathname.endsWith("/api/v1/catalyst/reports"),
-      (route) => route.fulfill(json({ reports: [REPORT] })),
+      (route) => route.fulfill(json({ reports: [shown] })),
     );
     await page.route(
-      (url) => url.pathname.endsWith(`/api/v1/catalyst/reports/${REPORT.id}`),
-      (route) => route.fulfill(json(REPORT_FULL)),
+      (url) => url.pathname.endsWith(`/api/v1/catalyst/reports/${shown.id}`),
+      (route) => route.fulfill(json(shown)),
     );
   }
   await open(page, "/ui/");
