@@ -574,6 +574,21 @@ def test_namesakes_without_a_rule_do_not_hide_a_real_pair(client, pg):
     assert [(p["a"]["ref"], p["b"]["ref"]) for p in found["duplicates"]] == [(f"atm:{a}", f"atm:{b}")]
 
 
+def test_a_real_pair_behind_the_first_page_of_candidates_is_found(client, pg, monkeypatch):
+    """M17: кандидаты читаются страницами (в службе — по 2000), признак проверяется после LIMIT; настоящая пара за
+    первой страницей всё равно находится, а не «дубликатов нет»."""
+    from merge_support import owner_pair, put
+
+    start(client)
+    for surname in ("Абрамов", "Белов", "Волков", "Глебов", "Демин", "Ершов", "Жуков"):
+        put(pg, {"kind": "person", "label": {"ru": f"Иван {surname}"}})
+    a, b = owner_pair(pg)
+    monkeypatch.setattr(chat, "DUPLICATES_PAGE", 3)
+    found = chat.respond(pg, key=uuid.uuid4(), question="Найди дубликаты", login="test", owner="person:ann",
+                         slot="linker", profile=PROFILE, complete=_pairs_reply)
+    assert [(p["a"]["ref"], p["b"]["ref"]) for p in found["duplicates"]] == [(f"atm:{a}", f"atm:{b}")]
+
+
 @pytest.mark.parametrize("question,wanted", [
     ("Найди дубликаты", True), ("Покажи все дубликаты!", True), ("дубликаты?", True), ("find duplicates", True),
     ("Are there any duplicates?", True),

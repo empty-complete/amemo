@@ -193,11 +193,20 @@ PAIRS_MAX = 2000         # пар за один обход, не больше; �
 
 
 def pairs(conn: psycopg.Connection, *, limit: int = PAIRS_MAX) -> list[dict]:
+    return pairs_page(conn, limit=limit)[0]
+
+
+def pairs_page(conn: psycopg.Connection, *, limit: int = PAIRS_MAX, after: tuple | None = None
+               ) -> tuple[list[dict], tuple | None]:
     """Пары действующих записей одного вида и кристалла (не командной копии), совпавшие по признакам 1–3, ещё не
     предложенные (открытого или решённого пункта duplicate нет) и не решённые человеком как разные:
     [{older, newer, kind, rule}] — older раньше создана (затем меньший id). Не больше limit пар за вызов
     (M4 рецензии): соединение идёт по виду и кристаллу, ключи есть только у видов, которые называют вещь, а слова — у
-    людей; тела читаются одним запросом."""
+    людей; тела читаются одним запросом.
+
+    pairs_page — то же постранично: after — курсор прошлой страницы (последняя пара кандидатов), ответ — пары и курсор
+    следующей страницы или None, если кандидаты кончились (M17: правило проверяется после LIMIT, и настоящая пара
+    может лежать за первыми limit кандидатами)."""
     rows = conn.execute(
         "SELECT DISTINCT k1.record_id, k2.record_id FROM atom a1 "
         "JOIN record_name k1 ON k1.record_id = a1.id "
@@ -213,7 +222,11 @@ def pairs(conn: psycopg.Connection, *, limit: int = PAIRS_MAX) -> list[dict]:
         "AND NOT EXISTS (SELECT 1 FROM review_item i WHERE i.reason = 'duplicate' AND i.state <> 'obsolete' "
         "  AND ((i.record_id = k2.record_id AND i.details->>'pair' = 'atm:' || k1.record_id) "
         "    OR (i.record_id = k1.record_id AND i.details->>'pair' = 'atm:' || k2.record_id))) "
-        "ORDER BY 1, 2 LIMIT %(limit)s", {"live": list(LIVE), "limit": limit}).fetchall()
+        "AND (%(after_a)s::uuid IS NULL OR (k1.record_id, k2.record_id) > (%(after_a)s::uuid, %(after_b)s::uuid)) "
+        "ORDER BY 1, 2 LIMIT %(limit)s",
+        {"live": list(LIVE), "limit": limit, "after_a": after[0] if after else None,
+         "after_b": after[1] if after else None}).fetchall()
+    following = (str(rows[-1][0]), str(rows[-1][1])) if len(rows) == limit else None
     ids = sorted({str(x) for row in rows for x in row})
     info = {r[0]: r for r in conn.execute(
         "SELECT a.id, a.kind, a.created_at, c.payload, a.crystal FROM atom a JOIN atom_current c ON c.atom_id = a.id "
@@ -230,7 +243,7 @@ def pairs(conn: psycopg.Connection, *, limit: int = PAIRS_MAX) -> list[dict]:
             continue
         older, newer = sorted((x, y), key=lambda i: (info[i][2], str(i)))
         out.append({"older": older, "newer": newer, "kind": info[x][1], "rule": rule})
-    return out
+    return out, following
 
 
 def _touched_by_person(conn, record_id) -> bool:

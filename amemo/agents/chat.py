@@ -522,6 +522,7 @@ DUPLICATES_ASK = re.compile(
     r"(?:duplicates|duplicate\s+records|dupes)"
     r"|дубликаты|duplicates)\W*$", re.IGNORECASE)
 DUPLICATES_SHOWN = 20
+DUPLICATES_PAGE = duplicates.PAIRS_MAX        # кандидатов за один запрос поиска пар в чате (M17)
 
 
 def wants_duplicates(question: str) -> bool:
@@ -579,35 +580,45 @@ def _duplicate_pairs(conn, owner):
                         "WHERE i.reason = 'duplicate' AND i.state IN ('queued', 'claimed') "
                         f"AND {visibility.record_sql('i.record_id')} AND {access.references_sql('i.details')} "
                         "ORDER BY i.created_at, i.id").fetchall()
-    found = [{"item": str(r[0]), "a": str(r[1]).removeprefix("atm:"), "b": str(r[2]), "rule": r[3],
-              "clear": bool(r[4])} for r in rows if r[1]]
-    found += [{"item": None, "a": str(p["older"]), "b": str(p["newer"]), "rule": p["rule"], "clear": False}
-              for p in duplicates.pairs(conn)]
-    ids_ = sorted({x for p in found for x in (p["a"], p["b"])})
-    sides = {}
-    if ids_:
-        for atom_id, revision, kind, payload in conn.execute(
-                "SELECT a.id, c.n, a.kind, c.payload FROM atom a JOIN atom_current c ON c.atom_id = a.id "
-                f"WHERE a.id = ANY(%s::uuid[]) AND a.status = ANY(%s) AND {visibility.sql('a')}",
-                (ids_, list(duplicates.LIVE))).fetchall():
-            if private.marked_fields(payload):
-                continue
-            ref = f"atm:{atom_id}"
-            label = lang.pick(payload.get("label"), lang.current()) or ref
-            sides[str(atom_id)] = {"ref": ref, "revision": revision, "label": label[:220], "kind": kind}
-    hidden = _hidden(conn, owner, set(sides))
     shown = []
-    for p in found:
-        if len(shown) == DUPLICATES_SHOWN:
+
+    def take(found):
+        ids_ = sorted({x for p in found for x in (p["a"], p["b"])})
+        sides = {}
+        if ids_:
+            for atom_id, revision, kind, payload in conn.execute(
+                    "SELECT a.id, c.n, a.kind, c.payload FROM atom a JOIN atom_current c ON c.atom_id = a.id "
+                    f"WHERE a.id = ANY(%s::uuid[]) AND a.status = ANY(%s) AND {visibility.sql('a')}",
+                    (ids_, list(duplicates.LIVE))).fetchall():
+                if private.marked_fields(payload):
+                    continue
+                ref = f"atm:{atom_id}"
+                label = lang.pick(payload.get("label"), lang.current()) or ref
+                sides[str(atom_id)] = {"ref": ref, "revision": revision, "label": label[:220], "kind": kind}
+        hidden = _hidden(conn, owner, set(sides))
+        for p in found:
+            if len(shown) == DUPLICATES_SHOWN:
+                return
+            if p["a"] not in sides or p["b"] not in sides or p["a"] in hidden or p["b"] in hidden:
+                continue
+            # утверждение модели «это разные» человеку предлагают один раз, как обход (M1)
+            if p["item"] is None and duplicates.distinct_mark(conn, p["a"], p["b"]) \
+                    and duplicates.proposed_before(conn, p["a"], p["b"]):
+                continue
+            shown.append({"a": sides[p["a"]], "b": sides[p["b"]], "rule": p["rule"], "item": p["item"],
+                          "clear": p["clear"], **pair_state(conn, p["a"], p["b"])})
+
+    take([{"item": str(r[0]), "a": str(r[1]).removeprefix("atm:"), "b": str(r[2]), "rule": r[3],
+           "clear": bool(r[4])} for r in rows if r[1]])
+    # кандидаты — постранично, пока не наберётся DUPLICATES_SHOWN настоящих пар или кандидаты не кончатся (M17):
+    # признак проверяется после LIMIT, и в большой базе настоящая пара может лежать за первой страницей
+    after = None
+    while len(shown) < DUPLICATES_SHOWN:
+        page, after = duplicates.pairs_page(conn, limit=DUPLICATES_PAGE, after=after)
+        take([{"item": None, "a": str(p["older"]), "b": str(p["newer"]), "rule": p["rule"], "clear": False}
+              for p in page])
+        if after is None:
             break
-        if p["a"] not in sides or p["b"] not in sides or p["a"] in hidden or p["b"] in hidden:
-            continue
-        # утверждение модели «это разные» человеку предлагают один раз, как обход (M1)
-        if p["item"] is None and duplicates.distinct_mark(conn, p["a"], p["b"]) \
-                and duplicates.proposed_before(conn, p["a"], p["b"]):
-            continue
-        shown.append({"a": sides[p["a"]], "b": sides[p["b"]], "rule": p["rule"], "item": p["item"],
-                      "clear": p["clear"], **pair_state(conn, p["a"], p["b"])})
     return shown
 
 
