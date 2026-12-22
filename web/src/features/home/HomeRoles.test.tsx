@@ -86,17 +86,25 @@ test("a member of a loop and an isolated seed", async () => {
 test("the author dropdown hides other authors' records on the same layout and scopes the role", async () => {
   const user = userEvent.setup();
   const { router } = await renderWithApp(<HomeMap pending={false} project="roles" />, "/?project=roles");
-  const author = await screen.findByRole("combobox", { name: "Whose records" });
-  expect(author).toHaveValue("");
-  expect(
-    within(author)
-      .getAllByRole("option")
-      .map((o) => o.textContent),
-  ).toEqual(["All", "Mine", "Agents", "Catalyst"]);
+  const author = await screen.findByRole("button", { name: /Whose records/ });
+  expect(author).toHaveTextContent("All");
+  // the same React Aria menu as the crystal switcher, not a native select
+  await user.click(author);
+  expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual([
+    "All",
+    "Mine",
+    "Agents",
+    "Catalyst",
+  ]);
+  await user.keyboard("{Escape}");
+  const pick = async (name: string) => {
+    await user.click(screen.getByRole("button", { name: /Whose records/ }));
+    await user.click(screen.getByRole("option", { name }));
+  };
   expect(await screen.findByText("Memory Map · 10 atoms · 19 links")).toBeVisible();
   await user.click(screen.getByRole("button", { name: X }));
   expect(screen.getByRole("region", { name: "Selected record" })).toBeVisible();
-  await user.selectOptions(author, "mine");
+  await pick("Mine");
   expect((router.state.location.search as { author?: string }).author).toBe("mine");
   // the selected AI thought is hidden: neither drawn, nor pickable, nor selected
   expect(screen.queryByRole("button", { name: X })).toBeNull();
@@ -112,15 +120,15 @@ test("the author dropdown hides other authors' records on the same layout and sc
   const role = await screen.findByRole("group", { name: "Role in the graph" });
   expect(role).toHaveTextContent("Linked to 2 thoughts");
   expect(role).toHaveTextContent("Mine · only confirmed links count");
-  await user.selectOptions(author, "agents");
+  await pick("Agents");
   expect((router.state.location.search as { author?: string }).author).toBe("agents");
   expect(screen.getByRole("button", { name: X })).toBeVisible();
   expect(screen.queryByRole("button", { name: "Нагрев корпуса днём" })).toBeNull();
   // the keeper wrote nothing on this map: every thought is hidden
-  await user.selectOptions(author, "keeper");
+  await pick("Catalyst");
   expect(screen.queryByRole("button", { name: X })).toBeNull();
   expect(screen.getByText("Catalyst has no notes yet")).toBeVisible();
-  await user.selectOptions(author, "");
+  await pick("All");
   expect(await screen.findByText("Memory Map · 10 atoms · 19 links")).toBeVisible();
 });
 

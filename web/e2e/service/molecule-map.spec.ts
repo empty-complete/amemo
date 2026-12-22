@@ -6,6 +6,15 @@ import {
   test,
 } from "@playwright/test";
 
+/** The author filter of the page (the side panel has a second one): a React Aria button with a list of options. */
+async function pickAuthor(page: Page, name: string) {
+  await page
+    .locator("main")
+    .getByRole("button", { name: /Чьи записи/ })
+    .click();
+  await page.getByRole("option", { name, exact: true }).click();
+}
+
 // A named group highlighted on the ordinary map (?center=…&molecule=…) against the real service. Needs the e2e
 // handle (VITE_E2E_HANDLE build): window.__amemoMap.group() reports the highlighted members and links.
 test.use({ reducedMotion: "reduce" });
@@ -135,7 +144,7 @@ test("the group on the ordinary map: only visible members and real links, stable
   await page.screenshot({ path: info.outputPath("group-2d.png") });
 
   // author scope «Mine»: the model's record and its link leave the highlight, the rest stay in place
-  await page.getByRole("combobox", { name: "Чьи записи" }).selectOption("mine");
+  await pickAuthor(page, "Мои");
   await expect(page).toHaveURL(/author=mine/);
   await expect(page).toHaveURL(/molecule=/);
   await expect.poll(() => members(page)).toEqual([s.question, s.answer].sort());
@@ -154,7 +163,7 @@ test("the group on the ordinary map: only visible members and real links, stable
   await expect(map.locator("canvas[data-engine]")).toHaveCount(0);
 
   // a selection survives Clear; Clear replaces the entry, so Back returns to the card
-  await page.getByRole("combobox", { name: "Чьи записи" }).selectOption("");
+  await pickAuthor(page, "Все");
   await expect.poll(async () => (await members(page)).length).toBe(3);
   await map.focus();
   await map.press("ArrowRight");

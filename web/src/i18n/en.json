@@ -830,7 +830,8 @@
     "tooLarge": "Each file must be 4 GiB or smaller."
   },
   "library": {
-    "author": "Library filter by author",
+    "whose": "Whose records: {{who}}",
+    "clear_author": "Clear the «{{who}}» filter",
     "catalyst": "Catalyst",
     "sync": {
       "in_sync": "Exchange with the server: in sync",

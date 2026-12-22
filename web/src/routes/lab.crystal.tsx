@@ -1,9 +1,8 @@
-// Демо кристалла Каталиста для снимков (web/tools/ui-review.mjs, сцены 45-*): все состояния в трёх размерах и
-// полный вид выбранного состояния рядом с упрощёнными. ?state=thinking&t=0.6 — неподвижный кадр на времени t;
-// ?measure=1 — замер времени кадра полного вида в window.__crystalStats. В меню страницы нет.
+// Демо Каталиста для снимков (web/tools/ui-review.mjs, сцены 45-*): выбранное состояние в 160, 128, 32, 20 и 16 px
+// и сетка всех состояний в 128, 32, 20 и 16 px. ?state=thinking&t=0.6 — неподвижный кадр на времени t. В меню
+// страницы нет.
 import { useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { useContext } from "react";
 import { z } from "zod";
 import { api } from "../api/client";
 import type { MaintenanceProgress } from "../api/queries";
@@ -18,7 +17,7 @@ export const Route = createFileRoute("/lab/crystal")({
   validateSearch: z.object({
     state: z.enum(CRYSTAL_STATES).optional().catch(undefined),
     t: z.coerce.number().min(0).optional().catch(undefined),
-    measure: z.coerce.number().optional().catch(undefined),
+    strip: z.coerce.number().optional().catch(undefined),
   }),
   component: CrystalLab,
 });
@@ -53,17 +52,9 @@ const SAMPLE_PASS: MaintenanceProgress = {
 
 function PassLab({ still }: { still: boolean }) {
   const qc = useQueryClient();
-  const env = useContext(CrystalEnv);
   return (
     <section className="crlab__pass" data-testid="crystal-pass">
-      {still ? (
-        // общий холст стекла один — в неподвижном кадре он у большого кристалла сверху, здесь упрощённый вид
-        <CrystalEnv.Provider value={{ ...env, glass: false }}>
-          <CatalystPass data={SAMPLE_PASS} />
-        </CrystalEnv.Provider>
-      ) : (
-        <CatalystPass />
-      )}
+      {still ? <CatalystPass data={SAMPLE_PASS} /> : <CatalystPass />}
       {!still && (
         <button
           type="button"
@@ -80,60 +71,76 @@ function PassLab({ still }: { still: boolean }) {
   );
 }
 
+const SPOT_SIZES = [160, 128, 32, 20, 16];
+
+/** Полоса из шести неподвижных кадров движения состояния (секунды; для «слушает» — громкость голоса). */
+const STRIPS: Record<CrystalState, number[]> = {
+  idle: [0, 1.3, 2.6, 5.85, 11.4, 12.2],
+  listening: [0, 0.2, 0.4, 0.6, 0.8, 1],
+  thinking: [0, 0.4, 0.8, 1.2, 1.6, 2],
+  answering: [0, 0.2, 0.4, 0.6, 0.8, 1],
+  done: [0, 0.12, 0.24, 0.36, 0.5, 0.68],
+  attention: [0, 2.8, 3, 3.05, 3.2, 5.85],
+  error: [0, 1, 2, 3, 4, 5],
+  sleeping: [0, 1.2, 2.4, 3.6, 4.8, 6],
+};
+
+function Strip({ state }: { state: CrystalState }) {
+  return (
+    <section className="crlab__strip" data-testid="crystal-strip" aria-label={state}>
+      {STRIPS[state].map((v) => (
+        <CrystalEnv.Provider key={v} value={{ still: state === "listening" ? 0 : v }}>
+          <figure>
+            <CatalystCrystal state={state} size={96} level={state === "listening" ? v : 0.7} />
+            <figcaption>{state === "listening" ? `level ${v}` : `${v} s`}</figcaption>
+          </figure>
+        </CrystalEnv.Provider>
+      ))}
+    </section>
+  );
+}
+
 function CrystalLab() {
-  const { state = "idle", t } = Route.useSearch();
+  const { state = "idle", t, strip } = Route.useSearch();
   const still = t ?? null;
+  if (strip) return <Strip state={state} />;
   return (
     <CrystalEnv.Provider value={{ still }}>
       <div className="crlab">
         <section className="crlab__spot" data-testid="crystal-spot" aria-label={state}>
-          <figure>
-            <CatalystCrystal state={state} size={160} level={0.7} />
-            <figcaption>160 · стекло</figcaption>
-          </figure>
-          <CrystalEnv.Provider value={{ still, glass: false }}>
-            <figure>
-              <CatalystCrystal state={state} size={160} level={0.7} />
-              <figcaption>160 · упрощённый</figcaption>
+          {SPOT_SIZES.map((size) => (
+            <figure key={size}>
+              <CatalystCrystal state={state} size={size} level={0.7} />
+              <figcaption>{size}</figcaption>
             </figure>
-            <figure>
-              <CatalystCrystal state={state} size={32} level={0.7} />
-              <figcaption>32</figcaption>
-            </figure>
-            <figure>
-              <CatalystCrystal state={state} size={20} level={0.7} />
-              <figcaption>20</figcaption>
-            </figure>
-          </CrystalEnv.Provider>
+          ))}
         </section>
         <PassLab still={still != null} />
-        <CrystalEnv.Provider value={{ still, glass: false }}>
-          <table className="crlab__grid" data-testid="crystal-grid">
-            <tbody>
-              {CRYSTAL_STATES.map((s: CrystalState) => (
-                <tr key={s}>
-                  <th scope="row">{s}</th>
-                  {GRID_SIZES.map((size) => (
-                    <td key={size}>
-                      <CatalystCrystal state={s} size={size} level={0.7} />
-                    </td>
-                  ))}
-                  <td className="crlab__off">
-                    <CrystalEnv.Provider value={{ still, glass: false, motion: "off" }}>
-                      <CatalystCrystal state={s} size={20} />
-                    </CrystalEnv.Provider>
+        <table className="crlab__grid" data-testid="crystal-grid">
+          <tbody>
+            {CRYSTAL_STATES.map((s: CrystalState) => (
+              <tr key={s}>
+                <th scope="row">{s}</th>
+                {GRID_SIZES.map((size) => (
+                  <td key={size}>
+                    <CatalystCrystal state={s} size={size} level={0.7} />
                   </td>
-                  <td className="crlab__line">
-                    <span className="crlab__bar">
-                      <CatalystCrystal state={s} size={16} />
-                      <span>Каталист</span>
-                    </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </CrystalEnv.Provider>
+                ))}
+                <td className="crlab__off">
+                  <CrystalEnv.Provider value={{ still, motion: "off" }}>
+                    <CatalystCrystal state={s} size={32} />
+                  </CrystalEnv.Provider>
+                </td>
+                <td className="crlab__line">
+                  <span className="crlab__bar">
+                    <CatalystCrystal state={s} size={16} />
+                    <span>Каталист</span>
+                  </span>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
     </CrystalEnv.Provider>
   );

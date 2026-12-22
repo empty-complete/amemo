@@ -2227,24 +2227,65 @@ const scenes = {
     await openMenu(page);
     await shot(page, "15-phone-menu");
   },
-  // 16. область авторства — выпадающий список на карте и в поиске
+  // 16. область авторства — тот же список React Aria, что у кристаллов: на карте, в поиске и в подвале колонки
+  // (значок справа в строке профиля, список вверх; выбор не «Все» — метка у заголовка библиотеки)
   async "16-author-scope"(page) {
-    const pick = () => page.getByRole("combobox", { name: t("search.scope") }).first();
+    // the pill in the page, not the side panel's icon button of the same choice
+    const pill = () =>
+      page
+        .locator("main")
+        .getByRole("button", { name: new RegExp(t("search.scope")) })
+        .first();
+    const choose = async (button, name) => {
+      await button.click();
+      await page.getByRole("option", { name, exact: true }).click();
+    };
     await open(page, "/ui/?view=map");
-    await pick().waitFor();
-    const options = await pick()
-      .locator("option")
-      .evaluateAll((os) => os.map((o) => o.textContent));
-    await shot(page, "16-scope-map-all", { options, select: await box(pick()) });
-    await pick().selectOption("keeper");
+    await pill().waitFor();
+    await pill().click();
+    const options = await page.getByRole("option").allTextContents();
+    await shot(page, "16-scope-map-open", { options, select: await box(pill()) });
+    await page.keyboard.press("Escape");
+    await choose(pill(), t("search.scope_keeper"));
     await page.waitForTimeout(800);
     await shot(page, "16-scope-map-keeper", { url: page.url() });
     await open(page, `/ui/search?q=${encodeURIComponent("датчик")}`);
-    await pick().waitFor();
-    await pick().selectOption("agents");
+    await pill().waitFor();
+    await choose(pill(), t("search.scope_agents"));
     await idle(page);
     await page.waitForTimeout(600);
-    await shot(page, "16-scope-search-agents", { select: await box(pick()) });
+    await shot(page, "16-scope-search-agents", { select: await box(pill()) });
+    // подвал колонки
+    await open(page, "/ui/records");
+    if (phone) await openMenu(page);
+    const foot = page.getByRole("button", {
+      name: `${t("library.whose").replace("{{who}}", t("search.scope_all"))}`,
+    });
+    await foot.waitFor();
+    await foot.click();
+    await page.getByRole("option").first().waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, "16-scope-side-open", {
+      button: await box(foot),
+      menu: await box(page.locator(".crymenu")),
+    });
+    await page.getByRole("option", { name: t("search.scope_mine"), exact: true }).click();
+    const mark = page.locator("#sidebar .library__filter");
+    await mark.waitFor();
+    await page.waitForTimeout(500);
+    await shot(page, "16-scope-side-mine", { mark: await box(mark) });
+    // свёрнутая колонка: фильтр над профилем, активный — с точкой
+    if (!phone) {
+      await page.locator(".sidebar__toggle").click();
+      await page.locator("#sidebar[data-rail]").waitFor();
+      await page.waitForTimeout(400);
+      await shot(page, "16-scope-side-rail-mine");
+      await page.locator(".sidebar__toggle").click();
+      await page.waitForTimeout(400);
+    }
+    // назад ко «Все»: метка убирается
+    await mark.click();
+    await page.waitForTimeout(300);
   },
   // 17. Каталист по образцу Orca: «Агент и модель» (провайдер, модель с версией, усилие), «Проверка», провайдеры
   // с аккаунтами строками, поля ключа только после «Добавить аккаунт», память и фоновая работа. В CI клиентов нет,
@@ -2728,34 +2769,11 @@ const scenes = {
     await page.locator(".kmem summary").first().click();
     await shot(page, "41-catalyst-settings", { memory: await box(memory) });
   },
-  // 45. кристалл Каталиста (демо /ui/lab/crystal): сетка всех состояний в размерах 16, 20, 32, 128, неподвижный
-  // кадр на t = 0,6 с; для каждого состояния — полный вид 160 рядом с упрощёнными 160, 32, 20 (отдельный снимок
-  // блока); затем живой полный вид с замером времени кадра (crystal.json)
-  async "45-crystal"(shared) {
-    // без видеокарты WebGL2 даёт только программный SwiftShader; новые Chromium включают его лишь по флагу —
-    // иначе полный вид снимался бы откатом. Свой браузер только для этой сцены: остальные сцены — без WebGL,
-    // как и раньше
-    const gpuBrowser = await chromium.launch({
-      ignoreDefaultArgs: ["--hide-scrollbars"],
-      args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"],
-    });
-    const ctx = await gpuBrowser.newContext({ ...device, colorScheme: theme, locale: "ru-RU" });
-    await ctx.addInitScript((th) => {
-      try {
-        localStorage.setItem("amemo.locale", "ru");
-        localStorage.setItem("amemo.theme", th);
-      } catch {
-        // без хранилища тема и язык — по умолчанию
-      }
-    }, theme);
-    const page = await ctx.newPage();
-    page.setDefaultTimeout(TIMEOUT);
-    void shared;
-    try {
-      await crystalScene(page);
-    } finally {
-      await gpuBrowser.close();
-    }
+  // 45. Каталист контуром (демо /ui/lab/crystal): выбранное состояние в 160, 128, 32, 20 и 16 px, сетка всех
+  // состояний в 128, 32, 20 и 16 px (неподвижный кадр на t = 0,6 с) и полоса из шести кадров движения каждого
+  // состояния (?strip=1)
+  async "45-crystal"(page) {
+    await crystalScene(page);
   },
   // 70. кристалл Каталиста в настоящем приложении: каждое состояние от своего источника (стадия хранителя, задания
   // Каталиста, диктовка, нет подключения), большой кристалл пустого чата и «не подключён», знак в шапке панели и
@@ -3455,11 +3473,14 @@ const scenes = {
     await shot(page, "40-library-crystals", { crystals: await branch.count() });
     await page
       .locator("#sidebar")
-      .getByRole("combobox", { name: t("library.author") })
-      .selectOption("agents");
+      .getByRole("button", { name: t("library.whose").replace("{{who}}", t("search.scope_all")) })
+      .click();
+    await page.getByRole("option", { name: t("search.scope_agents"), exact: true }).click();
     await idle(page);
     await page.waitForTimeout(600);
     await shot(page, "40-library-crystals-agents");
+    // the next scenes start from «Все»
+    await page.locator("#sidebar .library__filter").click();
   },
   // 45. дубликаты (спецификация 2026-12-15-amemo-duplicates-design; образец — шаг «Duplicates» в ui-review.yml):
   // пара в очереди проверки и окно объединения из неё
@@ -4744,59 +4765,39 @@ async function clipShot(page, locator, file) {
   await page.screenshot({ path: join(out, file), clip: b });
 }
 
-/** Сцена 45 в своём браузере с WebGL2 (см. выше). */
+/** Сцена 45: демо-страница Каталиста. */
 async function crystalScene(page) {
   const states = ["idle", "listening", "thinking", "answering", "done", "attention", "error", "sleeping"];
-  const views = {};
   for (const state of states) {
     await open(page, `/ui/lab/crystal?state=${state}&t=0.6`, 300);
     const spot = page.getByTestId("crystal-spot");
     await spot.waitFor();
-    const first = spot.locator(".cr").first();
-    if ((await first.getAttribute("data-view")) === "full")
-      await first
-        .locator("canvas")
-        .waitFor({ timeout: 5000 })
-        .catch(() => {});
-    await page.waitForTimeout(300);
-    views[state] = await first.getAttribute("data-view");
+    await page.waitForTimeout(200);
     await clipShot(page, spot, `45-crystal-spot-${state}-${theme}-${viewportName}.png`);
     console.log(`45-crystal-spot-${state}`);
     if (state === "idle") {
-      // обход на кристалле: снимок хода 34 из 120, плашки с названиями на точках пути — до сетки: её снимок
-      // с выключенными анимациями доводит конечные анимации плашек до конца, и они гаснут
+      // обход на кристалле: снимок хода 34 из 120, плашки на точках пути — до сетки
       await clipShot(page, page.getByTestId("crystal-pass"), `45-crystal-pass-${theme}-${viewportName}.png`);
       console.log("45-crystal-pass");
       // сетка выше окна: на время снимка окно вытягивается, чтобы все восемь строк были в 100 %
       const size = page.viewportSize();
       await page.setViewportSize({ width: size.width, height: 2100 });
       await page.waitForTimeout(300);
-      await page
-        .getByTestId("crystal-grid")
-        // сетка — неподвижные формы; на телефоне вытянутое окно не даёт сетке «устояться» без этого
-        .screenshot({
-          path: join(out, `45-crystal-grid-${theme}-${viewportName}.png`),
-          animations: "disabled",
-        });
+      await page.getByTestId("crystal-grid").screenshot({
+        path: join(out, `45-crystal-grid-${theme}-${viewportName}.png`),
+        animations: "disabled",
+      });
       await page.setViewportSize(size);
       console.log("45-crystal-grid");
     }
+    // шесть кадров движения состояния одной полосой
+    await open(page, `/ui/lab/crystal?state=${state}&strip=1`, 300);
+    const strip = page.getByTestId("crystal-strip");
+    await strip.waitFor();
+    await page.waitForTimeout(200);
+    await clipShot(page, strip, `45-crystal-strip-${state}-${theme}-${viewportName}.png`);
+    console.log(`45-crystal-strip-${state}`);
   }
-  await open(page, "/ui/lab/crystal?state=idle&measure=1", 300);
-  const stats = await page
-    .waitForFunction(() => window.__crystalStats, null, { timeout: 15_000 })
-    .then((h) => h.jsonValue())
-    .catch(() => null);
-  const gpu = await page.evaluate(() => {
-    const gl = document.createElement("canvas").getContext("webgl2");
-    if (!gl) return null;
-    const info = gl.getExtension("WEBGL_debug_renderer_info");
-    return gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
-  });
-  writeFileSync(
-    join(out, "crystal.json"),
-    `${JSON.stringify({ theme, viewport: viewportName, views, gpu, frame: stats }, null, 2)}\n`,
-  );
 }
 
 // Микрофон без устройства: тон 220 Гц через Web Audio; __fxGain — его громкость (0 — тишина, «слушает»)
@@ -5001,6 +5002,13 @@ async function crystalStates(page) {
     });
     if (!phone && rows > 1)
       throw new Error(`кнопки шапки панели в ${rows} ряда при ширине панели по умолчанию`);
+    // the status bar's mark at scale 1 (desktop): a real 16 px, two eyes, readable when asleep
+    if (!phone)
+      await clipShot(
+        page,
+        page.locator(".sbar__catalyst"),
+        `70-crystal-${state}-bar-${theme}-${viewportName}.png`,
+      );
     await shot(page, `70-crystal-${state}`, {
       state,
       head: await page

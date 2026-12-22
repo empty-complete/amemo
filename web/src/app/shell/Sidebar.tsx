@@ -6,15 +6,17 @@ import { auth } from "../../api/auth";
 import { api, data } from "../../api/client";
 import { q } from "../../api/queries";
 import { showsMap } from "../../features/home/entry";
+import { ScopeSelect } from "../../features/search/ScopeSelect";
 import { useProfileName } from "../../features/settings/profile";
 import { settingsWindow, useCorePlugin } from "../../features/settings/store";
 import { useOff } from "../../features/team/off";
 import { ColumnGrip } from "../../ui/ColumnGrip";
 import { Icon } from "../../ui/icons";
 import { applyTheme, readTheme, resolveTheme } from "../theme";
+import { useLibraryAuthor } from "./folderTree";
 import { Library } from "./Library";
 import { menuStore, useMenuOpen } from "./menu";
-import { sidebarStore, useSidebarRail } from "./sidebarRail";
+import { sidebarStore, useRailDrawn, useSidebarRail } from "./sidebarRail";
 // shell.css first: the column rules below override its defaults
 import "./shell.css";
 import "./sidebar.css";
@@ -26,6 +28,7 @@ const toggleTheme = () => applyTheme(resolveTheme(readTheme()) === "dark" ? "lig
 export function Sidebar({ chatOpen, onChat }: { chatOpen: boolean; onChat: () => void }) {
   const { t } = useTranslation();
   const rail = useSidebarRail();
+  const railDrawn = useRailDrawn();
   const open = useMenuOpen();
   const mapEnabled = useCorePlugin("map.home");
   const location = useRouterState({ select: (s) => s.location });
@@ -172,19 +175,28 @@ export function Sidebar({ chatOpen, onChat }: { chatOpen: boolean; onChat: () =>
         </ul>
       </div>
       <div className="sidebar__foot">
-        <button
-          className="profile-link"
-          type="button"
-          aria-label={profile}
-          data-tip={name || t("settings.profile")}
-          onClick={() => settingsWindow.open("profile")}
-        >
-          <span className="profile-initial" aria-hidden="true" data-initial={initial}>
-            {!initial && <Icon name="user" />}
-          </span>
-          <span className="sidebar__label">{name || t("settings.profile")}</span>
-          <Icon name="chev" />
-        </button>
+        {/* the tab order is the drawn order: profile, then the filter at the row's right end; collapsed, the filter
+            stands above the profile */}
+        {(railDrawn ? ["author", "profile"] : ["profile", "author"]).map((part) =>
+          part === "author" ? (
+            <AuthorFilter key="author" />
+          ) : (
+            <button
+              key="profile"
+              className="profile-link"
+              type="button"
+              aria-label={profile}
+              data-tip={name || t("settings.profile")}
+              onClick={() => settingsWindow.open("profile")}
+            >
+              <span className="profile-initial" aria-hidden="true" data-initial={initial}>
+                {!initial && <Icon name="user" />}
+              </span>
+              <span className="sidebar__label">{name || t("settings.profile")}</span>
+              <Icon name="chev" />
+            </button>
+          ),
+        )}
       </div>
       {!rail && (
         <ColumnGrip
@@ -197,5 +209,18 @@ export function Sidebar({ chatOpen, onChat }: { chatOpen: boolean; onChat: () =>
         />
       )}
     </nav>
+  );
+}
+
+/** The library's author filter at the right end of the profile row: an icon button, its menu opens upwards. */
+export function AuthorFilter() {
+  const [author, setAuthor] = useLibraryAuthor();
+  return (
+    <ScopeSelect
+      icon
+      className="sidebar__author"
+      value={author}
+      onChange={(v) => setAuthor(v === "ai" ? "all" : v)}
+    />
   );
 }
