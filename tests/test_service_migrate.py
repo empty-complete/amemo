@@ -172,7 +172,10 @@ def test_links_left_to_write_make_a_migration_again_worth_running(start, kb, vau
     crystal = _migrated(client, vault)
     made = kb.execute("SELECT count(*) FROM link WHERE rel = 'see_also' AND retired_at IS NULL").fetchone()[0]
     assert made > 0
-    kb.execute("UPDATE link SET retired_at = now() WHERE rel = 'see_also'")
+    from amemo import records
+
+    for (link_id,) in kb.execute("SELECT id FROM link WHERE rel = 'see_also' AND retired_at IS NULL").fetchall():
+        records.retire_link(kb, link_id, agent=PERSON, reason="связи не дописаны")
     into = client.post(f"{V1}/migrations/inspect", json={"path": str(vault), "crystal": crystal}).json()["into"]
     assert (into["new"], into["changed"], into["links"]) == (0, 0, made), into
 
@@ -187,13 +190,14 @@ def test_a_merged_record_is_neither_promised_nor_missing(start, kb, vault):
     into = client.post(f"{V1}/migrations/inspect", json={"path": str(vault), "crystal": crystal}).json()["into"]
     assert (into["changed"], into["retired"]) == (0, 1), into
     run = wait(client, client.post(f"{V1}/migrations", json={"path": str(vault), "crystal": crystal}).json()["id"])
-    assert run["report"]["counts"]["retired"] == 1 and run["report"]["rejected"] == []
+    assert run["report"]["counts"]["retired"] == 1
+    assert [r["path"] for r in run["report"]["rejected"]] == ["Ошибка.md"]           # только всегда не принятая
 
 
 def test_catalysts_memory_crystal_takes_no_migration_or_bundle(start, kb, vault):
     """Аудит C17: кристалл памяти Каталиста — не цель переноса и импорта."""
+    client = start(person=True)                    # the service makes the person's destinations at its start
     memory = str(kb.execute("SELECT crystal FROM catalyst_destination WHERE purpose = 'catalyst'").fetchone()[0])
-    client = start(person=True)
     problem(client.post(f"{V1}/migrations/inspect", json={"path": str(vault), "crystal": memory}), 409,
             "crystal_service", "/migrations/inspect", "post")
     problem(client.post(f"{V1}/migrations", json={"path": str(vault), "crystal": memory}), 409,

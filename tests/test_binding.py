@@ -505,9 +505,9 @@ def test_bind_asks_before_replacing_an_unreadable_file_and_keeps_a_file_of_the_s
 
 def test_catalysts_memory_crystal_is_not_a_project_target(start, kb, tmp_path):
     """Аудит M1, C17: кристалл памяти Каталиста не принимает записи проекта."""
-    memory = kb.execute("SELECT crystal FROM catalyst_destination WHERE purpose = 'catalyst'").fetchone()[0]
     cwd = repo(tmp_path, None)
-    person = start(person=True)
+    person = start(person=True)                    # the service makes the person's destinations at its start
+    memory = kb.execute("SELECT crystal FROM catalyst_destination WHERE purpose = 'catalyst'").fetchone()[0]
     problem(person.post("/api/v1/projects/bind", json={"path": cwd, "crystal": str(memory)}), 409,
             "crystal_service", "/projects/bind", "post")
     assert binding.read(hooks.project_root(cwd)) is None

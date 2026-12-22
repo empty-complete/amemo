@@ -237,7 +237,7 @@ async def handle(request: Request, exc: Exception) -> JSONResponse:
 # классы, которые ловит ExceptionMiddleware (поиск по MRO исключения); Exception — последний рубеж
 # (ServerErrorMiddleware): он отвечает 500 и передаёт исключение серверу дальше
 HANDLED = (Problem, api.CheckRejected, api.Ambiguous, api.Forbidden, api.ReadOnly, api.Missing, api.BadRequest,
-           api.RunCredentialRequired, api.Conflict, link_review.LinkReviewError,
+           api.RunCredentialRequired, api.Conflict, binding.Conflict, link_review.LinkReviewError,
            records.RecordError, review.ReviewError, FolderError, MigrationError, mine.MineError, tasks.TaskError, bundle.BundleError,
            updates.UpdateError, team.TeamError, sync.SyncError, sync_docs.SyncError,
            objects.ObjectError, CheckError,

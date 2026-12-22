@@ -3493,7 +3493,8 @@ const scenes = {
     await page.locator("#migr-path").press("Enter");
     await page.locator("#migr-name").waitFor();
     // «В существующий» takes the crystal that already holds this vault (scene 36 moved it into «Хранилище»)
-    await page.getByRole("radio", { name: t("migrate.target_into") }).click();
+    // the pill is what a person presses; React Aria's hidden input lies under it
+    await page.locator(".migr__choice", { hasText: t("migrate.target_into") }).click();
     const changes = page.getByRole("region", { name: t("migrate.into_title") });
     await changes.waitFor();
     await page.waitForTimeout(300);
