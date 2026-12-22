@@ -47,6 +47,9 @@ def mock_openai(monkeypatch, stream=STREAM):
         def close(self):
             pass
 
+    # urllib builds its default opener on the first urlopen and reads HTTPSConnection then; built before the fake,
+    # the test does not depend on whether another test in this process made a request first (CI runs in parts)
+    monkeypatch.setattr(urllib.request, "_opener", urllib.request.build_opener())
     monkeypatch.setattr(http.client, "HTTPSConnection", TLS)
 
 

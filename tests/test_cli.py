@@ -27,7 +27,7 @@ from amemo.service import problems
 from ontology_support import activate_library
 from test_service_write import QUOTE, V1, fact, queued, written
 
-pytest_plugins = ["test_service_write", "test_service_read"]     # fixtures kb, start and world
+pytest_plugins = ["test_service_write", "test_service_read"]     # fixtures kb, start and wind
 
 PERSON = "person:ann"
 AGENT_VARS = ("CLAUDECODE", "AMEMO_AS_MODEL", "CODEX_SANDBOX", "CODEX_SANDBOX_NETWORK_DISABLED", "CODEX_HOME")
@@ -412,13 +412,13 @@ def test_search_english_captions_and_localized_snippets(run, kb, tmp_path):
         assert out.startswith("No matches.\nResults: 0; semantic search not used")
 
 
-def test_get_english_captions_with_russian_source(run, world):
-    code, out, err = run("get", world.w0, "--lang", "en")
+def test_get_english_captions_with_russian_source(run, wind):
+    code, out, err = run("get", wind.w0, "--lang", "en")
     assert (code, err) == (0, "")
-    assert f"{world.w0}  revision 1," in out and "Folder: Проекты/Ветер" in out
-    assert f"About: Датчик ветра ({world.sensor})" in out
+    assert f"{wind.w0}  revision 1," in out and "Folder: Проекты/Ветер" in out
+    assert f"About: Датчик ветра ({wind.sensor})" in out
     assert "Source: СП 99.pdf (version 1, unchecked) — «Ветровой район II: w0 = 0,30 кПа»" in out
-    assert f"Pending review: audit queued  {world.item}" in out and "Usefulness: 0.0" in out
+    assert f"Pending review: audit queued  {wind.item}" in out and "Usefulness: 0.0" in out
 
 
 def test_get_plain_text_keeps_the_full_note_including_paragraphs(run, kb):
@@ -433,25 +433,25 @@ def test_get_plain_text_keeps_the_full_note_including_paragraphs(run, kb):
         assert "Сравнение входов\n" + body + "\n" in out
 
 
-def test_timeline_english_captions_with_russian_folder(run, world):
-    code, out, err = run("timeline", world.w0, "--lang", "ru", "--limit", "1")
+def test_timeline_english_captions_with_russian_folder(run, wind):
+    code, out, err = run("timeline", wind.w0, "--lang", "ru", "--limit", "1")
     assert (code, err) == (0, "")
     assert "Folder: Проекты/Ветер" in out and "Events (latest 1 of " in out
-    assert f"Links:\n  ← depends_on  Порывы сильнее среднего  ({world.gusts})" in out
+    assert f"Links:\n  ← depends_on  Порывы сильнее среднего  ({wind.gusts})" in out
     assert "verified — сверено" in out
-    code, out, err = run("timeline", world.w0)
+    code, out, err = run("timeline", wind.w0)
     assert (code, err) == (0, "")
     assert f"revision  {PERSON}  1" in out
-    assert f"{world.gusts} → {world.w0}" in out
+    assert f"{wind.gusts} → {wind.w0}" in out
 
 
-def test_card_english_caption_with_russian_ancestors(run, world):
-    code, out, err = run("card", world.sensor, "--lang", "en")
+def test_card_english_caption_with_russian_ancestors(run, wind):
+    code, out, err = run("card", wind.sensor, "--lang", "en")
     assert (code, err) == (0, "")
-    assert f"Датчик ветра  [artifact]  ({world.sensor})" in out
+    assert f"Датчик ветра  [artifact]  ({wind.sensor})" in out
     assert "Part of: Площадка / Метеостанция" in out
-    code, flat, err = run("card", world.sensor, "--no-ancestors", "--lang", "en")
-    assert (code, err) == (0, "") and world.sensor in flat and "Part of:" not in flat
+    code, flat, err = run("card", wind.sensor, "--no-ancestors", "--lang", "en")
+    assert (code, err) == (0, "") and wind.sensor in flat and "Part of:" not in flat
 
 
 def test_search_text_json_and_journal(run, base, start, tmp_path):
