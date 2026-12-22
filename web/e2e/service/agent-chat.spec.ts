@@ -123,8 +123,8 @@ test("a single keeper retrieves an exact source, suggests groups, and reports a 
   await panel.getByRole("button", { name: "Сколько у меня записей и связей?" }).click();
   await expect(bar).toContainText("Изучает статистику");
   await page.unroute("**/api/v1/chat/agents");
+  // the held route stays until the answer is in: unroute now would hand the waiting request over twice
   release();
-  await page.unroute("**/api/v1/chat/conversations/linker");
   const totals = panel.locator(".keeper-counts");
   await expect(
     totals
@@ -138,6 +138,7 @@ test("a single keeper retrieves an exact source, suggests groups, and reports a 
       .filter({ has: page.locator("dt", { hasText: /^Связи/ }) })
       .locator("dd"),
   ).toHaveText(String(base.counts.links));
+  await page.unroute("**/api/v1/chat/conversations/linker");
   await expect(bar).toContainText("Свободен");
   // чаты сохранены: первый открывается из списка, удаление спрашивает один раз
   await panel.getByRole("button", { name: "Чаты" }).click();
