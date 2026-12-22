@@ -245,11 +245,13 @@ def replan(conn, registry, row, policy):
     asked = state == "waiting_user" or row["offered"] or bool(proposal and proposal.get("clients"))
     if switch is None and (asked or _signins(old) - _signins(snap)):
         switch = "ask"      # the next paid turn asks first, with today's keys and prices
-    retry = row["retry_at"]
+    retry, consent = row["retry_at"], None
     if state == "waiting_budget" and proposal and proposal.get("waiting"):
         # a wait goes on at its own time, and the count of waits grows only after a real refused try; the key it
-        # offered is named again, with today's keys and prices, at that try
-        proposal = {**proposal, "clients": [], "cost": None}
+        # offers is named again at once, with today's keys and prices, so «continue» covers what the page names
+        question = _question(registry, row, snap, plan, set(kept), policy, proposal["step"], proposal)
+        consent = {"keys": question.pop("keys"), "cost": question.get("cost")}
+        proposal = {**proposal, **question}
     elif state in ("waiting_user", "waiting_budget") or (state == "paused" and row["held"]):
         state, proposal, retry = "queued", None, None
     version, = conn.execute(
@@ -258,6 +260,10 @@ def replan(conn, registry, row, policy):
         "RETURNING version",
         (Jsonb(context), Jsonb(snap), Jsonb(plan), n, state, Jsonb(proposal) if proposal else None, switch,
          state, retry, row["id"])).fetchone()
+    if consent is not None and consent["keys"]:
+        # kept with the job as change() keeps it; a «continue» given earlier holds only for the same keys
+        conn.execute("UPDATE catalyst_job SET consent=CASE WHEN switch IS DISTINCT FROM 'paid' THEN %s ELSE consent END "
+                     "WHERE id=%s", (Jsonb(consent), row["id"]))
     return {**row, "context": context, "snapshot": snap, "plan": plan, "replans": n, "state": state,
             "proposal": proposal, "switch": switch, "held": None if state == "queued" else row["held"],
             "retry_at": retry, "version": version}

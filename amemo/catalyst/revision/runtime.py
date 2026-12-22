@@ -232,28 +232,11 @@ def structural(conn, rid, units):
     ):
         pages.setdefault(unit, set()).add(atom)
     # every group of the same text that one of the units belongs to, once
-    groups = {key: [(str(a), st) for a, st in zip(atoms, statuses, strict=True)] for key, atoms, statuses in conn.execute(
-        "SELECT metadata->>'body_key',array_agg(atom ORDER BY atom),array_agg(metadata->>'status' ORDER BY atom) "
-        "FROM catalyst_snapshot_item WHERE report=%s AND metadata->>'body_key' IN (SELECT metadata->>'body_key' "
-        "FROM catalyst_snapshot_item WHERE report=%s AND atom=ANY(%s::uuid[])) GROUP BY 1 HAVING count(*)>1",
-        (rid, rid, list(units)),
-    )}
-    alive = {key: [a for a, st in group if st not in findings.RETIRED] for key, group in groups.items()}
-    apart = {}
-    for a, b in conn.execute(
-        "SELECT a::text,b::text FROM distinct_pair WHERE withdrawn_at IS NULL AND a=ANY(%s::uuid[]) "
-        "AND b=ANY(%s::uuid[])", ([x for g in alive.values() for x in g],) * 2,
-    ):
-        apart.setdefault(a, set()).add(b)
-        apart.setdefault(b, set()).add(a)
-    members, belongs = {}, {}
-    for key, group in alive.items():
-        # a member has at least one other member that nobody marked as a different thing
-        whole = set(group)
-        kept = [a for a in group if len(group) - 1 - len(apart.get(a, set()) & whole) > 0]
-        if len(kept) >= 2:
-            members[key] = kept
-            belongs[key] = set(kept)
+    keys = [k for (k,) in conn.execute(
+        "SELECT DISTINCT metadata->>'body_key' FROM catalyst_snapshot_item WHERE report=%s AND atom=ANY(%s::uuid[]) "
+        "AND metadata ? 'body_key'", (rid, list(units)))]
+    members = membership(conn, rid, keys)
+    belongs = {key: set(kept) for key, kept in members.items()}
     wanted = sorted({*units, *(a for p in pages.values() for a in p),
                      *(a for g in members.values() for a in g[:findings.CITED])})
     items, cites = {}, {}
@@ -299,25 +282,70 @@ def structural(conn, rid, units):
     return out
 
 
-def group(conn, rid, key):
-    """A duplicate as the reader may see it now: the excerpts of the first members of its text that are still visible
-    and not retired, and how many there are."""
+def membership(conn, rid, keys, *, visible=False):
+    """The members of each group of the same text, read for all keys in one statement: snapshot records with the
+    text that are not retired (and, with visible, that the reader may see now) and that have at least one other
+    member nobody marked as a different thing. Only groups of two or more. key → sorted atoms."""
+    keys = sorted({k for k in keys if k})
+    if not keys:
+        return {}
+    seen = (" JOIN atom a ON a.id=i.atom AND " + visibility.sql("a")) if visible else ""
+    groups = {}
+    for key, atom, status in conn.execute(
+        "SELECT i.metadata->>'body_key',i.atom::text,i.metadata->>'status' FROM catalyst_snapshot_item i" + seen
+        + " WHERE i.report=%s AND i.metadata->>'body_key'=ANY(%s) ORDER BY 1,2",
+        (rid, keys),
+    ):
+        if status not in findings.RETIRED:
+            groups.setdefault(key, []).append(atom)
+    groups = {k: g for k, g in groups.items() if len(g) > 1}
+    everyone = [a for g in groups.values() for a in g]
+    apart = {}
+    for a, b in conn.execute(
+        "SELECT a::text,b::text FROM distinct_pair WHERE withdrawn_at IS NULL AND a=ANY(%s::uuid[]) "
+        "AND b=ANY(%s::uuid[])", (everyone, everyone),
+    ):
+        apart.setdefault(a, set()).add(b)
+        apart.setdefault(b, set()).add(a)
+    members = {}
+    for key, group in groups.items():
+        whole = set(group)
+        kept = [a for a in group if len(group) - 1 - len(apart.get(a, set()) & whole) > 0]
+        if len(kept) >= 2:
+            members[key] = kept
+    return members
+
+
+def groups(conn, rid, keys):
+    """Duplicates as the reader may see them now: key → (excerpts of the first members, links between the records
+    shown, the number of members). A key with fewer than two members is absent."""
+    members = membership(conn, rid, keys, visible=True)
+    shown = sorted({a for g in members.values() for a in g[:findings.CITED]})
     rows = conn.execute(
-        "SELECT i.atom,i.crystal,i.revision,r.n,r.payload,r.recorded_at,i.fragments,p.language "
-        "FROM catalyst_snapshot_item i JOIN atom a ON a.id=i.atom JOIN atom_revision r ON r.id=i.revision "
-        "JOIN catalyst_report p ON p.id=i.report WHERE i.report=%s AND i.metadata->>'body_key'=%s "
-        "AND coalesce(i.metadata->>'status','') <> ALL(%s) AND " + visibility.sql("a") + " ORDER BY i.atom",
-        (rid, key, list(findings.RETIRED)),
-    ).fetchall()
-    shown = rows[:findings.CITED]
-    exact = verbatim.load(conn, "atom", [r[2] for r in shown])
-    cites = []
-    for aid, crystal, rev, n, payload, at, parts, lang in shown:
+        "SELECT i.atom::text,i.crystal,i.revision,r.n,r.payload,r.recorded_at,i.fragments,p.language "
+        "FROM catalyst_snapshot_item i JOIN atom_revision r ON r.id=i.revision "
+        "JOIN catalyst_report p ON p.id=i.report WHERE i.report=%s AND i.atom=ANY(%s::uuid[])",
+        (rid, shown),
+    ).fetchall() if shown else []
+    exact = verbatim.load(conn, "atom", [r[2] for r in rows])
+    cites = {}
+    for aid, crystal, rev, n, payload, at, parts, lang in rows:
         try:
-            cites += excerpts(str(aid), crystal, rev, n, verbatim.apply(payload, exact.get(rev)), at, parts, lang)[:1]
+            cites[aid] = excerpts(aid, crystal, rev, n, verbatim.apply(payload, exact.get(rev)), at, parts, lang)[:1]
         except Refused:
-            continue
-    return cites, len(rows)
+            cites[aid] = []
+    links = conn.execute(
+        "SELECT DISTINCT e->>'src',e->>'dst',e->>'rel' FROM catalyst_snapshot_item i "
+        "CROSS JOIN LATERAL jsonb_array_elements(i.metadata->'edges') e WHERE i.report=%s "
+        "AND i.atom=ANY(%s::uuid[]) AND e->>'src'=ANY(%s) AND e->>'dst'=ANY(%s) ORDER BY 1,2,3",
+        (rid, shown, shown, shown),
+    ).fetchall() if shown else []
+    out = {}
+    for key, group in members.items():
+        first = set(group[:findings.CITED])
+        out[key] = ([c for a in group[:findings.CITED] for c in cites.get(a, [])],
+                    [dict(src=a, dst=b, rel=r) for a, b, r in links if a in first and b in first], len(group))
+    return out
 
 
 def store(conn, rid, atom, values, *, carry=True):

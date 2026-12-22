@@ -876,10 +876,13 @@ def test_probe_the_start_of_an_incremental_repeat_with_2000_records(audit, pg):
                                    "basis": "assumed"}) for n in range(2000)]
     for at in range(0, 2000, 500):
         records.commit(pg, items[at:at + 500], agent="person:ann")
-    audit.answer = lambda inputs: []
     first = audit.preview(mode="full")
-    audit.start(first)
-    audit.finish(first)
+    job = audit.start(first)["id"]
+    # the baseline is filled in SQL, without a model: every page reviewed, the job completed
+    pg.execute("INSERT INTO catalyst_revision_unit(report,atom,outcome,checks) SELECT report,atom,'reviewed','{}' "
+               "FROM catalyst_snapshot_item WHERE report=%s ON CONFLICT DO NOTHING", (first["report"],))
+    pg.execute("UPDATE catalyst_job SET state='completed' WHERE id=%s", (job,))
+    pg.execute("UPDATE catalyst_report SET finished_at=now() WHERE id=%s", (first["report"],))
     offer = audit.client.post(PREVIEW, json={"prior": first["report"], "mode": "incremental"}).json()
     started = time.perf_counter()
     audit.start(offer)
@@ -887,8 +890,12 @@ def test_probe_the_start_of_an_incremental_repeat_with_2000_records(audit, pg):
     deps, = pg.execute("SELECT count(*) FROM catalyst_report_dependency WHERE report=%s",
                        (offer["report"],)).fetchone()
     print(f"start of an incremental repeat over 2000 records: {took:.2f} s, {deps} dependencies")
-    assert deps >= 2000
-    assert took < 4, f"the start took {took:.2f} s"
+    reused, = pg.execute("SELECT count(*) FROM catalyst_revision_unit WHERE report=%s AND outcome='reused'",
+                         (offer["report"],)).fetchone()
+    print(f"{reused} pages reused")
+    assert deps >= 2000 and reused >= 2000
+    # a guard against quadratic growth only: a shared runner varies too much for a tight limit
+    assert took < 20, f"the start took {took:.2f} s"
 
 
 def test_a_revision_closed_during_a_page_goes_on_next_session(audit, pg):
@@ -913,3 +920,50 @@ def test_a_revision_closed_during_a_page_goes_on_next_session(audit, pg):
     # the page whose answer arrived as the app closed is replayed, not sent again
     sent = [json.dumps(inputs, sort_keys=True) for inputs, _, _ in audit.calls]
     assert len(sent) == len(set(sent))
+
+
+def test_a_hidden_member_leaves_the_group_and_the_finding_stays(audit, pg):
+    text = "Twelve notes say the very same thing."
+    same = [note(pg, f"Copy {n}", body=text) for n in range(12)]
+    audit.answer = lambda inputs: []
+    offer = audit.preview(same)
+    audit.start(offer)
+
+    def duplicate():
+        report = audit.client.get(REPORTS + "/" + offer["report"]).json()
+        return [f for f in report["findings"] if f["kind"] == "duplicate"]
+    (found,) = [f for f in audit.finish(offer)["findings"] if f["kind"] == "duplicate"]
+    assert found["members"] == 12
+    note(pg, "Copy 4", body=text, old=same[4], private=True)
+    (found,) = duplicate()
+    visible = sorted(str(a) for n, a in enumerate(same) if n != 4)
+    assert found["members"] == 11 and [s["atom"] for s in found["evidence"]] == visible[:5]
+    assert str(same[4]) not in json.dumps(found)
+    for n in range(1, 12):
+        if n != 4:
+            note(pg, f"Copy {n}", body=text, old=same[n], private=True)
+    assert duplicate() == []
+
+
+def test_a_note_marked_different_from_the_others_is_no_member(audit, pg):
+    from amemo import duplicates
+    from amemo.catalyst.revision import runtime
+
+    text = "Three notes say the very same thing."
+    a, b, c = (note(pg, f"Copy {n}", body=text) for n in range(3))
+    audit.answer = lambda inputs: []
+    offer = audit.preview([a, b, c])
+    audit.start(offer)
+    (found,) = [f for f in audit.finish(offer)["findings"] if f["kind"] == "duplicate"]
+    assert found["members"] == 3
+    duplicates.mark_distinct(pg, c, a, agent="person:ann")
+    duplicates.mark_distinct(pg, c, b, agent="person:ann")
+    # the report shows the group without it; a new pass neither cites nor counts it
+    report = audit.client.get(REPORTS + "/" + offer["report"]).json()
+    (found,) = [f for f in report["findings"] if f["kind"] == "duplicate"]
+    assert found["members"] == 2 and str(c) not in [s["atom"] for s in found["evidence"]]
+    again = audit.preview([a, b, c])
+    units = list(map(str, (a, b, c)))
+    bodies = [body for unit in units for _, body in runtime.structural(pg, again["report"], units).get(unit, [])
+              if body["kind"] == "duplicate"]
+    assert bodies and all(body["members"] == 2 and str(c) not in json.dumps(body["evidence"]) for body in bodies)

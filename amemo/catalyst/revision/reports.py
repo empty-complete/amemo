@@ -101,18 +101,20 @@ def projection(conn, owner, report, *, detail=True):
             """,
             (report,),
         )
+        rows = rows.fetchall()
+        # a member that is hidden now leaves its group, it does not hide the finding (only fewer than two do)
+        live = runtime.groups(conn, report, [b.get("body_key") for _, b in rows if b.get("kind") == "duplicate"])
         values = []
         for topic, body in rows:
             if body.get("kind") == "duplicate" and body.get("body_key"):
-                # a member that is hidden now leaves the group, it does not hide the finding (only fewer than two)
-                cited, count = runtime.group(conn, report, body["body_key"])
-                if count < 2:
+                if body["body_key"] not in live:
                     continue
-                body = {**body, "evidence": cited, "members": count}
+                cited, links, count = live[body["body_key"]]
+                body = {**body, "evidence": cited, "edges": links, "members": count}
+            # what a decline holds for and the text key stay inside; a duplicate's members were checked above
+            shown = {k: v for k, v in body.items() if k not in ("about", "body_key")}
             try:
-                if visibility.clean(conn, body) == body:
-                    # what a decline holds for and the text key stay inside
-                    shown = {k: v for k, v in body.items() if k not in ("about", "body_key")}
+                if visibility.clean(conn, checked := shown if "body_key" in body else body) == checked:
                     values.append({"topic": topic, **shown, "declined": topic in declined})
             except cloud_scope.OutsideGrant:
                 continue

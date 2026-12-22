@@ -1026,3 +1026,41 @@ def test_the_consent_rule_over_connection_changes(compare, pg, monkeypatch, mome
     if (moment, event) == ("after_wait", "add_key"):
         question = the_job(client, pg)[1]["proposal"]
         assert question["switch"] == "key_changed" and question["clients"]
+
+
+def test_a_wait_with_a_known_reset_still_offers_the_key_after_an_edit(compare, pg, monkeypatch):
+    """«Подождать» with a reset days away: an edit of a note keeps the time of the next try and the count of
+    waits, and the question names the key and its price at once, so «continue» finishes the job."""
+    client, body, calls = compare
+    signin(monkeypatch)
+    keyed(client, pg)
+    registry = client.app.state.catalyst_registry
+    answer = registry.complete
+
+    def transport(choice, keys, instruction, inputs, parents, attempt):
+        if choice.client == "claude-code":
+            calls.append((choice.client, choice.model, keys))
+            refused = Refused("provider_limit")
+            refused.runs, refused.reset = 0, adapters.reset_time("You've hit your usage limit. Try again in 2 hours.")
+            raise refused
+        return answer(choice, keys, instruction, inputs, parents, attempt)
+
+    registry.complete = transport
+    client.post(URL, json=body).raise_for_status()
+    run(client, rounds=2)
+    answer_offer(client, pg, "wait")
+    _, row = the_job(client, pg)
+    assert row["state"] == "waiting_budget" and row["proposal"]["retry"]
+    before = pg.execute("SELECT retry_at,waits FROM catalyst_job").fetchone()
+    edited = body["context"]["scope"]["atoms"][1]
+    records.commit(pg, [records.Item("atom", {"kind": "note", "label": {"en": "Evening"},
+                   "body": {"en": "other text, edited"}, "basis": "assumed"}, record_id=edited)], agent="person:ann")
+    _, row = the_job(client, pg)
+    assert row["state"] == "waiting_budget" and row["proposal"]["clients"] == ["codex-api"]
+    assert row["proposal"]["cost"] == max(c.cost for c in tariffs.candidates(pg) if c.client == "codex-api")
+    assert pg.execute("SELECT retry_at,waits FROM catalyst_job").fetchone() == before
+    answer_offer(client, pg, "confirm")
+    run(client, rounds=4)
+    # each step is paid once on the key, Claude Code is not tried again
+    assert [c for c, _, _ in calls] == ["claude-code", "codex-api", "codex-api"]
+    assert pg.execute("SELECT state FROM catalyst_job").fetchone()[0] in ("completed", "partial")
