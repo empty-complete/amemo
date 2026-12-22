@@ -163,6 +163,7 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("GET", f"{V}/catalyst/settings"): CAT, ("PUT", f"{V}/catalyst/settings"): CAT,
     ("GET", f"{V}/catalyst/consent"): CAT, ("GET", f"{V}/catalyst/memory"): CAT, ("PUT", f"{V}/catalyst/memory"): CAT, ("POST", f"{V}/catalyst/memory"): CAT,
     ("POST", f"{V}/catalyst/memory/{{atom:uuid}}"): CAT,
+    ("GET", f"{V}/catalyst/destinations"): CAT, ("PUT", f"{V}/catalyst/destinations"): CAT,
     ("GET", f"{V}/chat/agents"): CAT, ("PUT", f"{V}/chat/agents"): CAT, ("GET", f"{V}/chat/providers"): CAT,
     ("GET", f"{V}/chat/usage"): CAT,
     ("GET", f"{V}/chat/providers/{{provider}}/models"): CAT, ("POST", f"{V}/chat/providers/{{provider}}/accounts"): CAT,

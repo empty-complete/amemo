@@ -476,3 +476,23 @@ test("deep revision previews a bare command and submits only the confirmed snaps
     context: { scope, report, sources: [], confirm: true },
   });
 });
+
+test("выбор команды из подсказки возвращает фокус в поле, текст можно печатать дальше", async () => {
+  const user = userEvent.setup();
+  server.use(http.get("/api/v1/session", () => HttpResponse.json({ ...session, owner: true })));
+  await renderWithApp(
+    <DialogueComposer
+      owner={crypto.randomUUID()}
+      thread={null}
+      onThread={() => {}}
+      threadsKey={[]}
+      legacyReady={false}
+    />,
+  );
+  const field = screen.getByRole("textbox");
+  await user.type(field, "/");
+  await user.click(await screen.findByRole("button", { name: /\/team/ }));
+  await waitFor(() => expect(field).toHaveFocus());
+  await user.keyboard("style");
+  expect(field).toHaveValue("/team style");
+});

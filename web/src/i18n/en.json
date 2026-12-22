@@ -1,7 +1,8 @@
 {
   "teamBuilder": {
     "title": "Catalyst team and Git settings",
-    "close": "Close team settings"
+    "close": "Close team settings",
+    "open": "Set up"
   },
   "ontology": {
     "fullCopy": "Download full crystal copy",
@@ -1471,6 +1472,7 @@
       "agent_bad_output": "The agent returned an unexpected result. Update the agent program, then try again.",
       "agent_failed": "The agent stopped with an error. Try again, or open the service log.",
       "effort_unsupported": "This model does not accept this effort. Choose another level.",
+      "bundle_ontology_mismatch": "The bundle was made for another crystal schema. First apply the bundle's ontology in Settings → Crystals → Crystal ontology.",
       "not_a_folder": "No such folder",
       "download_failed": "The language could not be downloaded",
       "env_override": "Set in the service environment",
@@ -1864,13 +1866,6 @@
     "independent": "Check with another model",
     "background": "Background work",
     "run_started": "The pass started.",
-    "resource_offer": "For step {{step}}, use {{model}} on {{account}} for up to {{cost}} USD cents? Valid until {{expires}}.",
-    "resource_unknown": "unknown",
-    "resource_confirm": "Approve once",
-    "resource_wait": "Wait for reset",
-    "resource_cancel": "Stop",
-    "resource_interrupted": "Step {{step}} lost its response from {{model}}. The provider may have charged for the request. Catalyst will not send it again.",
-    "resource_blocked": "Job {{id}} has no eligible connection. Check your settings before starting a new job.",
     "settings_link": "Catalyst settings"
   },
   "titleProposal": {
@@ -1908,6 +1903,9 @@
     "intro": "A crystal is a separate collection of records. Work with all of them at once or pick one in the switcher next to the author filter.",
     "only_main": "You have one crystal so far. A second one helps for a separate topic, a project or notes moved from another program.",
     "list": "Crystals",
+    "purpose_inbox": "your notes",
+    "purpose_agent_inbox": "from agents",
+    "purpose_catalyst": "Catalyst",
     "main_badge": "main",
     "atoms_one": "{{count}} atom",
     "atoms_few": "{{count}} atoms",

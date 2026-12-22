@@ -1,3 +1,5 @@
+import dialogueEn from "../features/chat/dialogue-i18n/en.json";
+import dialogueRu from "../features/chat/dialogue-i18n/ru.json";
 import chatEn from "../features/chat/i18n/en.json";
 import chatRu from "../features/chat/i18n/ru.json";
 import crystalsEn from "../features/crystals/i18n/en.json";
@@ -22,10 +24,26 @@ test("ru и en имеют одинаковые ключи", () => {
   expect(flat(chatEn).sort()).toEqual(flat(chatRu).sort());
   expect(flat(crystalsEn).sort()).toEqual(flat(crystalsRu).sort());
   expect(flat(builderEn).sort()).toEqual(flat(builderRu).sort());
+  expect(flat(dialogueEn).sort()).toEqual(flat(dialogueRu).sort());
   expect(flat(settingsEn).sort()).toEqual(flat(settingsRu).sort());
   expect(flat(reviewEn).sort()).toEqual(flat(reviewRu).sort());
   const keys = [en, keeperEn, builderEn, chatEn, crystalsEn, settingsEn, reviewEn].flatMap((bundle) =>
     flat(bundle),
   );
   expect(new Set(keys).size).toBe(keys.length);
+});
+
+test("Каталист везде назван Каталистом: ни «хранитель», ни keeper в текстах", () => {
+  const bundles = import.meta.glob<{ default: object }>("../**/*i18n/*.json", { eager: true });
+  const values = (o: object): string[] =>
+    Object.values(o).flatMap((v) =>
+      typeof v === "object" && v ? values(v) : typeof v === "string" ? [v] : [],
+    );
+  expect(Object.keys(bundles).length).toBeGreaterThanOrEqual(16);
+  const named = Object.entries(bundles).flatMap(([file, bundle]) =>
+    values(bundle.default)
+      .filter((text) => /хранител|\bkeeper/i.test(text))
+      .map((text) => `${file}: ${text}`),
+  );
+  expect(named).toEqual([]);
 });

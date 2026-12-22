@@ -607,6 +607,46 @@ paths:
                 $ref: '#/components/schemas/CatalystSettings'
         default:
           $ref: '#/components/responses/Problem'
+  /catalyst/destinations:
+    get:
+      tags:
+      - maintenance
+      operationId: getCatalystDestinations
+      summary: Read where the owner's new notes, agents' notes and Catalyst's memory go
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CatalystDestinations'
+        default:
+          $ref: '#/components/responses/Problem'
+    put:
+      tags:
+      - maintenance
+      operationId: setCatalystDestination
+      summary: Point one destination at another active crystal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [purpose, crystal]
+              properties:
+                purpose: { type: string, enum: [inbox, agent_inbox, catalyst] }
+                crystal: { type: string, format: uuid }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CatalystDestinations'
+        default:
+          $ref: '#/components/responses/Problem'
   /catalyst/policy:
     get:
       operationId: getCatalystPolicy
@@ -4639,6 +4679,16 @@ components:
             completed_checks:
               type: integer
               minimum: 0
+        waiting:
+          type: [string, "null"]
+          enum: [subscription, retry, null]
+          description: What a revision in waiting_budget waits for (null for a real budget)
+        cause:
+          type: [string, "null"]
+          description: Why the connections without payment per use cannot run (the proposal's switch)
+        ended:
+          type: [string, "null"]
+          enum: [job_deadline, key_budget, null]
         skip_reasons:
           type: object
           additionalProperties:
@@ -4714,6 +4764,14 @@ components:
               minimum: 0
         method:
           type: string
+        independent:
+          type: boolean
+          description: False when a reviewer ran on the same model as the steps it checked (a separate run, not an independent review)
+        stopped:
+          type:
+          - string
+          - 'null'
+          description: Why a partial or failed revision stopped (the reason code of its latest failed step)
         findings:
           type: array
           items:
@@ -4742,6 +4800,16 @@ components:
                 - new
                 - changed
                 - unverified
+        waiting:
+          type: [string, "null"]
+          enum: [subscription, retry, null]
+          description: What a revision in waiting_budget waits for (null for a real budget)
+        cause:
+          type: [string, "null"]
+          description: Why the connections without payment per use cannot run (the proposal's switch)
+        ended:
+          type: [string, "null"]
+          enum: [job_deadline, key_budget, null]
         skip_reasons:
           type: object
           additionalProperties:
@@ -4892,62 +4960,52 @@ components:
     CatalystProposal:
       type: object
       additionalProperties: false
+      description: >-
+        One question per job: the connections without payment per use (Claude Code, Codex) cannot run now and a
+        paid API key is ready. The answer (continue on the key, or wait for the subscription) covers every remaining
+        step and stays valid while the job lives. While the job waits, waiting and retry say until when.
       required:
       - id
       - step
-      - expires
-      - connection
+      - switch
+      - clients
+      - cost
       properties:
         id:
           type: string
           format: uuid
         step:
           type: string
-        expires:
+        switch:
+          type: string
+          enum: [provider_refused, provider_limit, provider_timeout, provider_failed, runs_limit, independent_review]
+          description: >-
+            Why the connections without payment per use cannot run now; independent_review — independent review
+            leaves only a paid key for the check (there is nothing to wait for)
+        clients:
+          type: array
+          description: The paid connections the remaining steps may use, in the owner's order (empty while a temporary failure is retried)
+          items:
+            type: string
+            enum: [claude-api, codex-api]
+        cost:
+          type:
+          - integer
+          - 'null'
+          minimum: 0
+          description: The highest price of one remaining step on those connections, in US cents (null when unknown)
+        waiting:
+          type: string
+          enum: [subscription, retry]
+          description: subscription — the owner chose to wait; retry — a temporary failure is tried again by itself
+        retry:
           type: integer
           minimum: 0
           maximum: 1000000000000
-        connection:
-          type: object
-          additionalProperties: false
-          required:
-          - id
-          - client
-          - model
-          - effort
-          - cost
-          - tokens
-          - calls
-          properties:
-            id:
-              type: string
-            client:
-              type: string
-            model:
-              type:
-              - string
-              - 'null'
-            effort:
-              type:
-              - string
-              - 'null'
-            cost:
-              type:
-              - integer
-              - 'null'
-              minimum: 0
-            tokens:
-              type:
-              - integer
-              - 'null'
-              minimum: 0
-            calls:
-              type:
-              - integer
-              - 'null'
-              minimum: 0
-        approved:
+          description: When the next try comes (Unix seconds); with late, when the client said its limit resets
+        late:
           type: boolean
+          description: The limit resets after the job's deadline, so no further try comes; only the key or a stop
     CatalystJob:
       type: object
       additionalProperties: false
@@ -4962,6 +5020,18 @@ components:
         id:
           type: string
           format: uuid
+        intent: { type: string }
+        created: { type: integer, minimum: 0, description: "When the job was made (Unix seconds)" }
+        message: { type: string, description: "The start of the question (the list of jobs that wait)" }
+        switch:
+          type: [string, "null"]
+          enum: [paid, wait, null]
+          description: The answer to the paid key question in this job
+        offered: { type: boolean, description: "A paid key was offered in this job" }
+        ended:
+          type: [string, "null"]
+          enum: [job_deadline, key_budget, null]
+          description: Why the job was closed without finishing, when it was not one of its steps
         state:
           type: string
           enum:
@@ -5105,6 +5175,24 @@ components:
         proposal_id:
           type: string
           format: uuid
+    CatalystDestinations:
+      type: object
+      additionalProperties: false
+      required: [destinations]
+      properties:
+        destinations:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [purpose, crystal, name]
+            properties:
+              purpose:
+                type: string
+                enum: [inbox, agent_inbox, catalyst]
+                description: inbox — the owner's own new notes; agent_inbox — notes from connected agents; catalyst — Catalyst's memory.
+              crystal: { type: string, format: uuid }
+              name: { type: [string, "null"] }
     CatalystSettings:
       type: object
       additionalProperties: false
@@ -5113,6 +5201,8 @@ components:
       - cost
       - tokens
       - calls
+      - runs
+      - enabled
       - parallel
       - mode
       - currency
@@ -5120,7 +5210,18 @@ components:
       - order
       - roles
       - choices
+      - tariff
       properties:
+        tariff:
+          type: object
+          additionalProperties: false
+          required: [version, checked, review_by, stale]
+          description: The price table that sizes API reservations. A stale table is a warning; jobs still run.
+          properties:
+            version: { type: string }
+            checked: { type: string, format: date }
+            review_by: { type: string, format: date }
+            stale: { type: boolean }
         usage:
           type: array
           description: Usage by role for jobs created in the last 24 hours within the current policy.
@@ -5166,6 +5267,14 @@ components:
           type: integer
           minimum: 0
           maximum: 1000000000000
+        runs:
+          type: integer
+          minimum: 0
+          maximum: 1000000000000
+          description: Runs of the owner's own Claude Code or Codex per rolling 24 hours. A subscription has no per-token price.
+        enabled:
+          type: boolean
+          description: Off stops new Catalyst jobs. Running jobs finish or can be cancelled.
         parallel:
           type: integer
           minimum: 1
@@ -5208,6 +5317,14 @@ components:
           type: integer
           minimum: 0
           maximum: 1000000000000
+        runs:
+          type: integer
+          minimum: 0
+          maximum: 1000000000000
+          description: Runs of the owner's own Claude Code or Codex per rolling 24 hours. A subscription has no per-token price.
+        enabled:
+          type: boolean
+          description: Off stops new Catalyst jobs. Running jobs finish or can be cancelled.
         parallel:
           type: integer
           minimum: 1

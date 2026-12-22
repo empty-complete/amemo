@@ -27,7 +27,7 @@ MIGRATIONS = ["0001_core.sql", "0002_objects.sql", "0003_packs.sql", "0004_hub.s
               "0047_catalyst_credit.sql", "0048_catalyst_jobs.sql", "0049_catalyst_turn_job.sql",
               "0050_catalyst_revision.sql", "0051_crystal_ontology.sql",
               "0052_catalyst_team.sql", "0053_catalyst_research.sql", "0054_ontology_references.sql",
-              "0055_chat_duplicates.sql"]
+              "0055_chat_duplicates.sql", "0056_catalyst_switch.sql"]
 
 
 def test_migration_files_are_listed():

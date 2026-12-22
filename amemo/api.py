@@ -73,9 +73,9 @@ class BadRequest(ValueError):
 class Rejected(BadRequest):
     """422 with a code: the input is well formed but breaks a content rule (note_rules, reason_placeholder, …)."""
 
-    def __init__(self, message: str, *, code: str):
+    def __init__(self, message: str, *, code: str, rules: list[str] | None = None):
         super().__init__(message)
-        self.code = code
+        self.code, self.rules = code, rules
 
 
 class Conflict(Exception):

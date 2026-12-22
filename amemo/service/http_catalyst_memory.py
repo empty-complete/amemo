@@ -5,6 +5,7 @@ from starlette.routing import Route
 
 from .. import api, authorship, lang, private, visibility
 from ..agents import memory
+from ..catalyst import destinations
 from ..catalyst import memory_policy as policy
 from ..catalyst.scope import operation
 from . import session
@@ -136,6 +137,20 @@ async def change(request):
     return JSONResponse(await _call(request, apply))
 
 
+async def destination_settings(request):
+    owner = _owner(request)
+    body = await _body(request) if request.method == "PUT" else None
+
+    def apply(conn):
+        if body is None:
+            return destinations.listing(conn, owner)
+        if not isinstance(body, dict) or set(body) != {"purpose", "crystal"}:
+            raise api.BadRequest("expected {purpose, crystal}")
+        return destinations.assign(conn, owner, body["purpose"], body["crystal"])
+    return JSONResponse(await _call(request, apply))
+
+
 ROUTES = [Route(f"{API}/catalyst/consent", settings, methods=["GET"]),
+          Route(f"{API}/catalyst/destinations", destination_settings, methods=["GET", "PUT"]),
           Route(f"{API}/catalyst/memory", settings, methods=["GET", "PUT", "POST"]),
           Route(f"{API}/catalyst/memory/{{atom:uuid}}", change, methods=["POST"])]

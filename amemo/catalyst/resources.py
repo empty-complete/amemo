@@ -12,8 +12,12 @@ MODES = {"economy": (1, 8), "balanced": (2, 32), "quality": (4, 64)}
 CONTEXT_BYTES = {"economy": 8192, "balanced": 32768, "quality": 65536}
 DEPTH = {"economy": 3, "balanced": 8, "quality": 16}
 PRIORITY = ("claude-code", "codex", "opencode", "claude-api", "codex-api")
-DEFAULTS = {"mode": "balanced", "currency": "USD", "cost": 0, "tokens": 0, "calls": 0,
-            "chat_reserve": 0, "parallel": 2, "order": list(PRIORITY), "roles": {}}
+SIGNIN = ("claude-code", "codex")
+# cost, tokens and calls bound API keys (money). A subscription has no per-token price: its runs are counted
+# separately ("runs", per rolling 24 hours), each run bounded in time by the adapter.
+# enabled — the rollback switch (plans 02–04): off stops new jobs; running ones finish or are cancelled.
+DEFAULTS = {"mode": "balanced", "currency": "USD", "cost": 0, "tokens": 0, "calls": 0, "runs": 40,
+            "chat_reserve": 0, "parallel": 2, "order": list(PRIORITY), "roles": {}, "enabled": True}
 
 
 def admit(remaining, reserve, upper_bound, needs_consent):
@@ -30,10 +34,12 @@ def limits(data, *, settings=False):
     keys = {*DIMENSIONS, "parallel"} | (set(DEFAULTS) if settings else set())
     if not isinstance(data, dict) or data.keys() - keys:
         raise Refused("invalid_limits")
-    for key in (*DIMENSIONS, "parallel", "chat_reserve"):
+    for key in (*DIMENSIONS, "parallel", "chat_reserve", "runs"):
         if key in data and (type(data[key]) is not int or not 0 <= data[key] <= 10**12):
             raise Refused("invalid_limits")
     if not 1 <= data.get("parallel", 1) <= 4:
+        raise Refused("invalid_limits")
+    if "enabled" in data and type(data["enabled"]) is not bool:
         raise Refused("invalid_limits")
     return data
 
@@ -56,11 +62,32 @@ def configure(conn, owner, registry, body):
                 or len(order) != len(PRIORITY) or set(order) != set(PRIORITY)
                 or not isinstance(roles, dict)):
             raise Refused("invalid_settings")
-        for role, assignment in roles.items():
-            if assignment not in choices(registry, conn).get(role, []):
+        # Only the assignments this request changes are checked; a stored one that no longer names a connection
+        # (the keeper's model changed, a key was removed) is dropped instead of refusing every other change.
+        options = choices(registry, conn)
+        roles = result["roles"] = dict(roles)
+
+        def valid(role, assignment):
+            return isinstance(assignment, dict) and (assignment in options.get(role, []) or (
+                assignment.get("client") in SIGNIN
+                and any(c["client"] == assignment["client"] for c in options.get(role, []))))
+        for role, assignment in list(roles.items()):
+            if valid(role, assignment):
+                continue
+            if before["roles"].get(role) == assignment:
+                del roles[role]
+            else:
                 raise Refused("invalid_assignment")
         if result != before:
-            conn.execute("UPDATE catalyst_settings SET policy=%s, revision=revision+1 WHERE owner=%s", (Jsonb(result), owner))
+            # The stop switch refuses only new jobs: a step already running is fenced on the revision and must not
+            # end because the switch moved.
+            def fenced(policy):
+                out = {k: v for k, v in policy.items() if k != "enabled"}
+                out["roles"] = {r: a for r, a in policy["roles"].items() if valid(r, a)}
+                return out
+
+            bump = ", revision=revision+1" if fenced(result) != fenced(before) else ""
+            conn.execute("UPDATE catalyst_settings SET policy=%s" + bump + " WHERE owner=%s", (Jsonb(result), owner))
             conn.execute("UPDATE catalyst_job SET retry_at=now() WHERE owner=%s AND state='waiting_budget'", (owner,))
         return result
 
@@ -138,11 +165,44 @@ def choices(registry, conn=None):
     return out
 
 
+def matches(assignment, connection):
+    """A role assignment names this connection. A sign-in follows the keeper's model and effort, so it is matched
+    by its client; a key by its exact identity."""
+    if assignment.get("client") in SIGNIN:
+        return connection.client == assignment["client"]
+    return identity(asdict(connection)) == assignment
+
+
+def assigned(definition, policy):
+    """The connections the owner assigned to this role, or None when nothing is assigned or the assignment no longer
+    names any connection (then the owner's order counts and nothing is taken as consent for a key). The exact stored
+    identity wins: with two models of one sign-in (the keeper and a separate reviewer on Claude Code) the role runs on
+    the one chosen; the match by client is only for a sign-in whose model has changed since."""
+    fixed = policy["roles"].get(definition.role)
+    if fixed is None:
+        return None
+    exact = [c for c in definition.connections if identity(asdict(c)) == fixed]
+    return exact or [c for c in definition.connections if matches(fixed, c)] or None
+
+
+def live(roles, connections):
+    """The role assignments that still name one of these connections (identity dicts). A stale one changes nothing
+    the owner runs, so it stays out of the fingerprints that stop running work (the revision's method and the
+    settings revision): dropping or keeping it must not end a deep revision or a running step."""
+    def named(assignment, c):
+        if not isinstance(assignment, dict):
+            return False
+        if assignment.get("client") in SIGNIN:
+            return c.get("client") == assignment["client"]
+        return identity(c) == assignment
+    return {role: a for role, a in roles.items() if any(named(a, c) for c in connections)}
+
+
 def ordered(definition, policy):
     options = list(definition.connections)
-    fixed = policy["roles"].get(definition.role)
+    fixed = assigned(definition, policy)
     if fixed is not None:
-        return [c for c in options if identity(asdict(c)) == fixed]
+        return fixed
     order = policy["order"]
     return sorted(options, key=lambda c: order.index(c.client) if c.client in order else len(order))
 
@@ -152,7 +212,7 @@ def available(conn, owner, job, policy, budget, conn_spec, *, background):
     # outstanding/uncertain reservations retained until billing is reconciled.
     row = conn.execute(
         """WITH ledger AS (
-             SELECT j.id=%s AS same_job, s.status='running' AS active,
+             SELECT j.id=%s AS same_job, s.status='running' AS active, r.client=ANY(%s) AS signin,
                     (b.attempt_id IS NULL OR b.recorded_at > now()-interval '24 hours') AS in_window,
                     coalesce(b.cost,r.cost) AS cost, coalesce(b.tokens,r.tokens) AS tokens,
                     coalesce(b.calls,r.calls) AS calls
@@ -162,14 +222,21 @@ def available(conn, owner, job, policy, budget, conn_spec, *, background):
              WHERE j.owner=%s AND (j.id=%s OR b.attempt_id IS NULL OR b.recorded_at > now()-interval '24 hours'))
            SELECT count(*) FILTER (WHERE active), count(*) FILTER (WHERE active AND same_job),
                   coalesce(sum(cost) FILTER (WHERE in_window),0), coalesce(sum(tokens) FILTER (WHERE in_window),0),
-                  coalesce(sum(calls) FILTER (WHERE in_window),0), coalesce(sum(cost) FILTER (WHERE same_job),0),
-                  coalesce(sum(tokens) FILTER (WHERE same_job),0), coalesce(sum(calls) FILTER (WHERE same_job),0)
-           FROM ledger""", (job, owner, job)).fetchone()
+                  coalesce(sum(calls) FILTER (WHERE in_window AND NOT signin),0),
+                  coalesce(sum(cost) FILTER (WHERE same_job),0),
+                  coalesce(sum(tokens) FILTER (WHERE same_job),0), coalesce(sum(calls) FILTER (WHERE same_job),0),
+                  coalesce(sum(calls) FILTER (WHERE in_window AND signin),0)
+           FROM ledger""", (job, list(SIGNIN), owner, job)).fetchone()
     if row[0] >= min(policy["parallel"], MODES[policy["mode"]][0]) or row[1] >= budget.get("parallel", 4):
         return "busy"
+    signin = conn_spec.client in SIGNIN
+    if signin and admit(policy["runs"] - row[8], 0, conn_spec.calls, False) != "ready":
+        return "runs_limit"     # amemo's own runs of the day
     for i, key in enumerate(DIMENSIONS):
         upper = getattr(conn_spec, key)
-        reserve = policy["chat_reserve"] if background and key == "tokens" and upper != 0 else 0
+        if upper == 0 or (signin and key == "calls"):
+            continue    # a turn that uses none of it is not held back by it (a sign-in's calls are its runs)
+        reserve = policy["chat_reserve"] if background and key == "tokens" else 0
         if admit(policy[key] - row[2+i], reserve, upper, False) != "ready":
             return "waiting_budget"
         if key in budget and admit(budget[key] - row[5+i], 0, upper, False) != "ready":

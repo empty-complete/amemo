@@ -543,6 +543,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/catalyst/destinations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read where the owner's new notes, agents' notes and Catalyst's memory go */
+        get: operations["getCatalystDestinations"];
+        /** Point one destination at another active crystal */
+        put: operations["setCatalystDestination"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/catalyst/policy": {
         parameters: {
             query?: never;
@@ -4031,6 +4049,15 @@ export interface components {
                 uncertain: number;
                 completed_checks: number;
             };
+            /**
+             * @description What a revision in waiting_budget waits for (null for a real budget)
+             * @enum {string|null}
+             */
+            waiting?: "subscription" | "retry" | null;
+            /** @description Why the connections without payment per use cannot run (the proposal's switch) */
+            cause?: string | null;
+            /** @enum {string|null} */
+            ended?: "job_deadline" | "key_budget" | null;
             skip_reasons: {
                 [key: string]: number;
             };
@@ -4054,6 +4081,10 @@ export interface components {
                 completed_checks: number;
             };
             method: string;
+            /** @description False when a reviewer ran on the same model as the steps it checked (a separate run, not an independent review) */
+            independent?: boolean;
+            /** @description Why a partial or failed revision stopped (the reason code of its latest failed step) */
+            stopped?: string | null;
             findings: components["schemas"]["RevisionFinding"][];
             job: components["schemas"]["CatalystJob"];
             comparison?: {
@@ -4062,6 +4093,15 @@ export interface components {
                 /** @enum {string} */
                 change: "resolved" | "persistent" | "new" | "changed" | "unverified";
             }[];
+            /**
+             * @description What a revision in waiting_budget waits for (null for a real budget)
+             * @enum {string|null}
+             */
+            waiting?: "subscription" | "retry" | null;
+            /** @description Why the connections without payment per use cannot run (the proposal's switch) */
+            cause?: string | null;
+            /** @enum {string|null} */
+            ended?: "job_deadline" | "key_budget" | null;
             skip_reasons: {
                 [key: string]: number;
             };
@@ -4307,27 +4347,52 @@ export interface components {
             model: string | null;
             effort: string | null;
         };
+        /** @description One question per job: the connections without payment per use (Claude Code, Codex) cannot run now and a paid API key is ready. The answer (continue on the key, or wait for the subscription) covers every remaining step and stays valid while the job lives. While the job waits, waiting and retry say until when. */
         CatalystProposal: {
             /** Format: uuid */
             id: string;
             step: string;
-            expires: number;
-            connection: {
-                id: string;
-                client: string;
-                model: string | null;
-                effort: string | null;
-                cost: number | null;
-                tokens: number | null;
-                calls: number | null;
-            };
-            approved?: boolean;
+            /**
+             * @description Why the connections without payment per use cannot run now; independent_review — independent review leaves only a paid key for the check (there is nothing to wait for)
+             * @enum {string}
+             */
+            switch: "provider_refused" | "provider_limit" | "provider_timeout" | "provider_failed" | "runs_limit" | "independent_review";
+            /** @description The paid connections the remaining steps may use, in the owner's order (empty while a temporary failure is retried) */
+            clients: ("claude-api" | "codex-api")[];
+            /** @description The highest price of one remaining step on those connections, in US cents (null when unknown) */
+            cost: number | null;
+            /**
+             * @description subscription — the owner chose to wait; retry — a temporary failure is tried again by itself
+             * @enum {string}
+             */
+            waiting?: "subscription" | "retry";
+            /** @description When the next try comes (Unix seconds); with late, when the client said its limit resets */
+            retry?: number;
+            /** @description The limit resets after the job's deadline, so no further try comes; only the key or a stop */
+            late?: boolean;
         };
         CatalystJob: {
             /** Format: uuid */
             report?: string;
             /** Format: uuid */
             id: string;
+            intent?: string;
+            /** @description When the job was made (Unix seconds) */
+            created?: number;
+            /** @description The start of the question (the list of jobs that wait) */
+            message?: string;
+            /**
+             * @description The answer to the paid key question in this job
+             * @enum {string|null}
+             */
+            switch?: "paid" | "wait" | null;
+            /** @description A paid key was offered in this job */
+            offered?: boolean;
+            /**
+             * @description Why the job was closed without finishing, when it was not one of its steps
+             * @enum {string|null}
+             */
+            ended?: "job_deadline" | "key_budget" | null;
             /** @enum {string} */
             state: "queued" | "running" | "completed" | "waiting_user" | "waiting_budget" | "paused" | "interrupted" | "partial" | "failed" | "cancelled";
             version: number;
@@ -4383,7 +4448,28 @@ export interface components {
             /** Format: uuid */
             proposal_id?: string;
         };
+        CatalystDestinations: {
+            destinations: {
+                /**
+                 * @description inbox — the owner's own new notes; agent_inbox — notes from connected agents; catalyst — Catalyst's memory.
+                 * @enum {string}
+                 */
+                purpose: "inbox" | "agent_inbox" | "catalyst";
+                /** Format: uuid */
+                crystal: string;
+                name: string | null;
+            }[];
+        };
         CatalystSettings: {
+            /** @description The price table that sizes API reservations. A stale table is a warning; jobs still run. */
+            tariff: {
+                version: string;
+                /** Format: date */
+                checked: string;
+                /** Format: date */
+                review_by: string;
+                stale: boolean;
+            };
             /** @description Usage by role for jobs created in the last 24 hours within the current policy. */
             usage: {
                 role: string;
@@ -4406,6 +4492,10 @@ export interface components {
             cost: number;
             tokens: number;
             calls: number;
+            /** @description Runs of the owner's own Claude Code or Codex per rolling 24 hours. A subscription has no per-token price. */
+            runs: number;
+            /** @description Off stops new Catalyst jobs. Running jobs finish or can be cancelled. */
+            enabled: boolean;
             parallel: number;
             /** @enum {string} */
             mode: "economy" | "balanced" | "quality";
@@ -4421,6 +4511,10 @@ export interface components {
             cost?: number;
             tokens?: number;
             calls?: number;
+            /** @description Runs of the owner's own Claude Code or Codex per rolling 24 hours. A subscription has no per-token price. */
+            runs?: number;
+            /** @description Off stops new Catalyst jobs. Running jobs finish or can be cancelled. */
+            enabled?: boolean;
             parallel?: number;
             /** @enum {string} */
             mode?: "economy" | "balanced" | "quality";
@@ -8250,6 +8344,57 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CatalystSettings"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getCatalystDestinations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalystDestinations"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    setCatalystDestination: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    purpose: "inbox" | "agent_inbox" | "catalyst";
+                    /** Format: uuid */
+                    crystal: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalystDestinations"];
                 };
             };
             default: components["responses"]["Problem"];
