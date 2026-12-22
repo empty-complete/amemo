@@ -14,6 +14,7 @@ import time
 import uuid
 
 import psycopg
+from psycopg.types.json import Jsonb
 
 from . import lang, names, visibility, vocab
 from .ids import uuid7
@@ -197,9 +198,15 @@ SEARCH_SECONDS = 20.0    # поиск пар — не дольше; дальше
 SEARCH_BATCH = 2000      # кандидатов из курсора за раз: признак проверяется пачками
 
 
-def _candidates_sql() -> str:
+POSITION_KEY = "duplicates_position"     # meta: последняя проверенная пара кандидатов прерванного поиска (E1)
+
+
+def _candidates_sql(part: str | None = None) -> str:
     """Кандидаты в пары — записи одного вида и кристалла с общим ключом имени, по порядку id: один запрос на весь
-    поиск, читается курсором на сервере (D1: страницы с LIMIT повторяли бы соединение целиком)."""
+    поиск, читается курсором на сервере (D1: страницы с LIMIT повторяли бы соединение целиком). part — продолжение
+    прерванного поиска (E1): after — после пары %(a)s, %(b)s, upto — с начала до неё включительно."""
+    bound = {None: "", "after": "AND (k1.record_id, k2.record_id) > (%(a)s::uuid, %(b)s::uuid) ",
+             "upto": "AND (k1.record_id, k2.record_id) <= (%(a)s::uuid, %(b)s::uuid) "}[part]
     return (
         "SELECT DISTINCT k1.record_id, k2.record_id FROM atom a1 "
         "JOIN record_name k1 ON k1.record_id = a1.id "
@@ -215,7 +222,7 @@ def _candidates_sql() -> str:
         "AND NOT EXISTS (SELECT 1 FROM review_item i WHERE i.reason = 'duplicate' AND i.state <> 'obsolete' "
         "  AND ((i.record_id = k2.record_id AND i.details->>'pair' = 'atm:' || k1.record_id) "
         "    OR (i.record_id = k1.record_id AND i.details->>'pair' = 'atm:' || k2.record_id))) "
-        "ORDER BY 1, 2")
+        + bound + "ORDER BY 1, 2")
 
 
 def _ruled(conn: psycopg.Connection, rows, namings: dict) -> list[dict]:
@@ -242,8 +249,14 @@ def _ruled(conn: psycopg.Connection, rows, namings: dict) -> list[dict]:
     return out
 
 
+def _position(conn) -> tuple[str, str] | None:
+    row = conn.execute("SELECT value FROM meta WHERE key = %s", (POSITION_KEY,)).fetchone()
+    after = (row[0] or {}).get("after") if row else None
+    return (str(after[0]), str(after[1])) if isinstance(after, list) and len(after) == 2 else None
+
+
 def find(conn: psycopg.Connection, *, want: int = PAIRS_MAX, accept=None,
-         seconds: float | None = None) -> tuple[list[dict], bool]:
+         seconds: float | None = None, resume: bool = False) -> tuple[list[dict], bool]:
     """Пары действующих записей одного вида и кристалла (не командной копии), совпавшие по признакам 1–3, ещё не
     предложенные (открытого или решённого пункта duplicate нет) и не решённые человеком как разные:
     [{older, newer, kind, rule}] — older раньше создана (затем меньший id). Один и тот же поиск у кнопки «Найти
@@ -251,35 +264,53 @@ def find(conn: psycopg.Connection, *, want: int = PAIRS_MAX, accept=None,
     не наберётся want пар (accept — свой отбор вызывающего) или кандидаты не кончатся.
 
     Ответ — (пары, cut): cut — поиск прерван по времени (seconds), и часть записей не проверена; тогда нельзя
-    говорить, что дубликатов нет."""
+    говорить, что дубликатов нет.
+
+    resume — продолжить с места прошлого прерванного поиска (E1; кнопка и обход Каталиста делят это место): после
+    последней проверенной пары кандидатов, затем с начала до неё. Прерванный поиск запоминает, где остановился;
+    дошедший до конца круга или набравший want пар — забывает, и следующий начнёт с начала."""
     seconds = SEARCH_SECONDS if seconds is None else seconds
     started = time.monotonic()
     out: list[dict] = []
     namings: dict = {}
     cut = False
+    last = None                                   # последняя пара кандидатов, у которой признак проверен
+    after = _position(conn) if resume else None
+    parts = [("after", after), ("upto", after)] if after else [(None, None)]
     try:
         with conn.transaction():
             # запрос с сортировкой тоже не дольше срока: отмена — та же «проверена часть записей». Внутри чужой
             # транзакции (чат) это точка сохранения: прежний срок возвращается в конце
             before = conn.execute("SELECT current_setting('statement_timeout')").fetchone()[0]
             conn.execute("SELECT set_config('statement_timeout', %s, true)", (str(int(seconds * 1000)),))
-            with conn.cursor(name=f"amemo_pairs_{uuid.uuid4().hex}") as cursor:
-                cursor.execute(_candidates_sql(), {"live": list(LIVE)})
-                while len(out) < want:
-                    rows = cursor.fetchmany(SEARCH_BATCH)
-                    if not rows:
-                        break
-                    for pair in _ruled(conn, rows, namings):
-                        if accept is None or accept(pair):
-                            out.append(pair)
-                            if len(out) == want:
-                                break
-                    if len(out) < want and time.monotonic() - started > seconds:
-                        cut = True
-                        break
+            for part, mark in parts:
+                with conn.cursor(name=f"amemo_pairs_{uuid.uuid4().hex}") as cursor:
+                    cursor.execute(_candidates_sql(part), {"live": list(LIVE), "a": mark and mark[0],
+                                                           "b": mark and mark[1]})
+                    while len(out) < want:
+                        rows = cursor.fetchmany(SEARCH_BATCH)
+                        if not rows:
+                            break
+                        for pair in _ruled(conn, rows, namings):
+                            if accept is None or accept(pair):
+                                out.append(pair)
+                                if len(out) == want:
+                                    break
+                        last = rows[-1]
+                        if len(out) < want and time.monotonic() - started > seconds:
+                            cut = True
+                            break
+                if cut or len(out) >= want:
+                    break
             conn.execute("SELECT set_config('statement_timeout', %s, true)", (before,))
     except psycopg.errors.QueryCanceled:
         cut = True
+    if resume:
+        if not cut:
+            conn.execute("DELETE FROM meta WHERE key = %s", (POSITION_KEY,))
+        elif last is not None:                    # отменён до первой пачки — место прежнее
+            conn.execute("INSERT INTO meta (key, value) VALUES (%s, %s) ON CONFLICT (key) DO UPDATE "
+                         "SET value = EXCLUDED.value", (POSITION_KEY, Jsonb({"after": [str(last[0]), str(last[1])]})))
     return out, cut
 
 
@@ -546,7 +577,7 @@ def scan(conn: psycopg.Connection, *, agent: str = CATALYST, auto: bool | None =
     records._require_autocommit(conn)
     # явное auto=True (команда владельца) не обходит сервер команды; auto=None — настройка
     auto = auto_setting(conn) if auto is None else (auto and not _team(conn))
-    found, cut = find(conn, want=PAIRS_MAX + 1)
+    found, cut = find(conn, want=PAIRS_MAX + 1, resume=True)
     # есть ещё пары или проверена только часть записей (D0): человеку — «найдите снова», а не «дубликатов нет»
     stopped = len(found) > PAIRS_MAX or cut
     found = found[:PAIRS_MAX]
