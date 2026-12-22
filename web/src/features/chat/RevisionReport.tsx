@@ -229,7 +229,7 @@ export function RevisionReport({
               {t("dialogue.revision_resume")}
             </button>
           )}
-          {r.job.state !== "waiting_user" && (
+          {r.job.state !== "waiting_user" && !r.job.proposal && (
             <button type="button" onClick={() => action.mutate("cancel")}>
               {t("dialogue.revision_stop")}
             </button>

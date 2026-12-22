@@ -1,0 +1,18 @@
+/* The paid-key question in the chat, a revision report and Settings: the answers are buttons in one row with a
+   gap, wrapping on a phone; the free answer comes first, the paid one apart from it. */
+.resource-decision {
+  display: grid;
+  gap: var(--s-2xs);
+  margin: var(--s-2xs) 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.resource-decision > p {
+  margin: 0;
+}
+.resource-decision__acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-xs);
+}

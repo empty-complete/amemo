@@ -26,7 +26,8 @@
     "paused": "Paused",
     "interrupted": "Interrupted",
     "failed": "Analysis failed",
-    "cancelled": "Cancelled"
+    "cancelled": "Cancelled",
+    "waiting_subscription": "Waiting for the subscription"
   },
   "center": "Center chat",
   "side": "Side panel",
@@ -194,7 +195,7 @@
     "preview_unavailable": "The preview is no longer available. Make a new one.",
     "proposal_changed": "The proposal changed. Look at it again.",
     "proposal_expired": "The proposal expired.",
-    "provider_refused": "The model provider or client refused the request. Check the sign-in or key in Settings → Catalyst.",
+    "provider_refused": "Claude Code or Codex is not signed in or not installed. Sign in to it, or connect an API key in Settings → Catalyst.",
     "public_export_requires_new_repository": "A public export needs a new repository.",
     "queue_full": "Too many unfinished jobs. Wait or cancel some.",
     "redirect_limit": "Too many redirects.",
@@ -248,10 +249,12 @@
     "note_limit": "Catalyst has already made as many notes as one run allows.",
     "profile_disabled": "The personal profile is off. Turn it on in Settings → Catalyst.",
     "provider_timeout": "The model did not answer in time (75 seconds for one step). Try again, or choose a faster model for Catalyst in Settings → Catalyst.",
-    "provider_limit": "Your Claude Code or Codex has reached its usage limit. Wait for the limit to reset, or add an API key in Settings → Catalyst.",
+    "provider_limit": "Claude Code or Codex has reached its subscription limit. Wait for the limit to reset, or connect an API key in Settings → Catalyst.",
     "catalyst_memory_fixed": "In this version Catalyst's memory stays in its own crystal.",
-    "independence_unprovable": "Independent review cannot be proven: the checked step ran on Codex, and Codex does not report which model answered. Give those steps a Claude model in Settings → Catalyst, or turn independent review off.",
-    "github_signin_required": "You are not signed in to GitHub: for a private repository and publishing, run gh auth login in a terminal."
+    "independence_unprovable": "Independent review cannot be proven: the checked step's model is not confirmed (Codex, for example, does not report it). Give that step a model that names itself in Settings → Catalyst, or turn independent review off.",
+    "github_signin_required": "You are not signed in to GitHub: for a private repository and publishing, run gh auth login in a terminal.",
+    "provider_failed": "Claude Code or Codex failed (network, overload or a crash). Try again later.",
+    "independence_unavailable": "Independent review needs a model other than the checked step's, and there is none. Connect a second model or turn independent review off."
   },
   "commands": {
     "title": "Commands",
@@ -275,5 +278,6 @@
     "needs_context": "needs context",
     "insufficient_evidence": "too little evidence"
   },
-  "attempt_replaced": "the first attempt failed; the step ran on another connection"
+  "attempt_replaced": "the first attempt failed; the step ran on another connection",
+  "attempt_repeated": "the step ran on a repeated attempt"
 }

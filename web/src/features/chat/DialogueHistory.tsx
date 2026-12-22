@@ -10,7 +10,7 @@ import { BrowserPanel, type Citation } from "./BrowserPanel";
 import { launchContext, type Source } from "./context";
 import type { DialogueJob } from "./DialogueComposer";
 import { ResearchOffer } from "./ResearchOffer";
-import { ResourceDecision } from "./ResourceDecision";
+import { ResourceDecision, stepName } from "./ResourceDecision";
 import { RevisionReport } from "./RevisionReport";
 
 type Finding = {
@@ -181,25 +181,42 @@ export function Result({ job, thread, refresh }: { job: DialogueJob; thread: str
   const result = last?.result as { findings?: Finding[]; sources?: Source[] } | undefined;
   return (
     <>
-      <p role="status">{t(`dialogue.states.${job.state}`)}</p>
+      <p role="status">
+        {t(job.proposal?.waiting ? "dialogue.states.waiting_subscription" : `dialogue.states.${job.state}`)}
+      </p>
       {last?.label && <p>{last.label}</p>}
       {job.steps
         .filter((s) => s.reason)
-        .map((s) =>
-          // a refused attempt whose step later finished on another connection is only a quiet note
-          job.steps.some((d) => d.step === s.step && d.attempt > s.attempt && d.state === "completed") ? (
-            <p key={s.attempt_id} className="muted">
-              {s.label || s.role} · {t("dialogue.attempt_replaced")}
-            </p>
-          ) : (
+        .map((s) => {
+          // A refused attempt whose step was tried again: a quiet note, once per step. While the paid-key question
+          // is open the refusal line is not shown (the question says why), so it cannot contradict it.
+          const later = job.steps.filter(
+            (d) =>
+              d.step === s.step &&
+              d.attempt > s.attempt &&
+              (d.state === "completed" || d.state === "running"),
+          );
+          if (later.length || job.proposal?.switch) {
+            const first = job.steps.find((d) => d.step === s.step && d.reason);
+            const done = later.find((d) => d.state === "completed");
+            if (first !== s || !done) return null;
+            const same =
+              done.connection.client === s.connection.client && done.connection.id === s.connection.id;
+            return (
+              <p key={s.attempt_id} className="muted">
+                {stepName(t, s)} · {t(same ? "dialogue.attempt_repeated" : "dialogue.attempt_replaced")}
+              </p>
+            );
+          }
+          return (
             <p key={s.attempt_id}>
-              {s.label || s.role} ·{" "}
+              {stepName(t, s)} ·{" "}
               {s.reason === "browser_isolation_unavailable"
                 ? t("research.isolation")
                 : t(`error.code.${s.reason}`, { defaultValue: s.reason })}
             </p>
-          ),
-        )}
+          );
+        })}
       {job.steps
         .filter((s) => s.step === "literature" && s.state === "completed")
         .map((s) => (

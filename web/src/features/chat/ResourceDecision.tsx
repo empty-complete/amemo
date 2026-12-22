@@ -1,15 +1,28 @@
+import { Button } from "@heroui/react";
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
 import type { components } from "../../api/schema";
+import { Icon } from "../../ui/icons";
+import "./ResourceDecision.css";
 
 type Job = components["schemas"]["CatalystJob"];
 type Action = "confirm" | "wait" | "cancel";
 
+/** A step by its role's name (or the team's own label), never its code. */
+export function stepName(
+  t: (key: string, o?: Record<string, unknown>) => string,
+  s: { role: string; label?: string },
+) {
+  return s.label && s.label !== s.role ? s.label : t(`search.writerRole.${s.role}`, { defaultValue: s.role });
+}
+
+/** One question per job: continue on the paid key or wait for the subscription; and the wait itself, with the time
+ *  of the next try. The free answer and the paid one are separate buttons, apart from each other. */
 export function ResourceDecision({ job, refresh }: { job: Job; refresh: () => void }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [keys] = useState(() => new Map<string, string>());
   const decide = useMutation({
     mutationFn: async (action: Action) => {
@@ -33,55 +46,65 @@ export function ResourceDecision({ job, refresh }: { job: Job; refresh: () => vo
     onSettled: refresh,
   });
   const p = job.proposal;
-  if (job.state !== "waiting_user") return null;
+  const waiting = job.state === "waiting_budget" && p?.waiting ? p.waiting : null;
+  if (job.state !== "waiting_user" && !waiting) return null;
   const interrupted = job.steps.filter((step) => step.reason === "unconfirmed_dispatch");
+  const paid = (p?.clients ?? []).length > 0;
   const actions: Action[] = !p
     ? ["cancel"]
-    : p.switch === "provider_refused"
-      ? ["confirm", "cancel"]
-      : ["confirm", "wait", "cancel"];
-  const label = (action: Action) =>
-    p?.switch && action !== "cancel" ? t(`keeper.resource_switch_${action}`) : t(`keeper.resource_${action}`);
+    : waiting
+      ? paid
+        ? ["confirm", "cancel"]
+        : ["cancel"]
+      : ["wait", "confirm", "cancel"];
+  const names = (p?.clients ?? []).map((c) => t(`keeper.resource_via_${c}`, { defaultValue: c })).join(", ");
+  const time = p?.retry
+    ? new Date(p.retry * 1000).toLocaleTimeString(i18n.language, { hour: "2-digit", minute: "2-digit" })
+    : "";
   return (
-    <div>
-      {p?.switch ? (
-        <>
-          <p>{t(`keeper.resource_switch_${p.switch}`)}</p>
-          <p className="muted">
-            {t("keeper.resource_switch_detail", {
-              model: p.connection.model ?? p.connection.client,
-              cost: p.connection.cost ?? t("keeper.resource_unknown"),
-            })}
-          </p>
-        </>
-      ) : p ? (
+    <fieldset className="resource-decision" aria-label={t("keeper.resource_question")}>
+      {waiting ? (
         <p>
-          {t("keeper.resource_offer", {
-            step: p.step,
-            model: p.connection.model ?? p.connection.client,
-            account: t(`keeper.resource_via_${p.connection.client}`, { defaultValue: p.connection.client }),
-            cost: p.connection.cost ?? t("keeper.resource_unknown"),
-            expires: new Date(p.expires * 1000).toLocaleTimeString(),
+          {t(waiting === "retry" ? "keeper.resource_switch_retry" : "keeper.resource_switch_waiting", {
+            time,
           })}
         </p>
+      ) : p ? (
+        <p>{t(`keeper.resource_switch_${p.switch}`)}</p>
       ) : interrupted.length ? (
         interrupted.map((step) => (
           <p key={step.attempt_id}>
             {t("keeper.resource_interrupted", {
-              step: step.step,
+              step: stepName(t, step),
               model: step.connection.model ?? step.connection.client,
             })}
           </p>
         ))
       ) : (
-        <p>{t("keeper.resource_blocked", { id: job.id })}</p>
+        <p>{t("keeper.resource_blocked")}</p>
       )}
-      {actions.map((action) => (
-        <button type="button" disabled={decide.isPending} key={action} onClick={() => decide.mutate(action)}>
-          {label(action)}
-        </button>
-      ))}
+      {p && paid && (
+        <p className="muted">
+          {p.cost == null
+            ? t("keeper.resource_switch_detail_unknown", { clients: names })
+            : t("keeper.resource_switch_detail", { clients: names, cost: p.cost })}
+        </p>
+      )}
+      <div className="resource-decision__acts">
+        {actions.map((action) => (
+          <Button
+            key={action}
+            size="sm"
+            variant={action === "wait" ? "secondary" : action === "confirm" ? "outline" : "ghost"}
+            isDisabled={decide.isPending}
+            onPress={() => decide.mutate(action)}
+          >
+            {action === "wait" && <Icon name="clock" />}
+            {t(p && action !== "cancel" ? `keeper.resource_switch_${action}` : "keeper.resource_cancel")}
+          </Button>
+        ))}
+      </div>
       {decide.error && <p role="alert">{errorText(decide.error, t("chat.offline"))}</p>}
-    </div>
+    </fieldset>
   );
 }
