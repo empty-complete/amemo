@@ -7,6 +7,8 @@ import pytest
 
 from amemo import embed, settings
 
+pytest_plugins = ["test_service_write"]     # фикстура kb
+
 V1 = "/api/v1"
 SAME = {"Sec-Fetch-Site": "same-origin"}
 PATH = f"{V1}/settings/documents"
