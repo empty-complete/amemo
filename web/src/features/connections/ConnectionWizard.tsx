@@ -10,31 +10,43 @@ import { errorText } from "../../api/errors";
 import { Icon } from "../../ui/icons";
 import { ProviderMark } from "../../ui/ProviderMark";
 import { useCopy } from "../../ui/useCopy";
+import { detailKey } from "../cloud/api";
+import { LinkFallback, useOpenLink } from "../cloud/OpenLink";
 import { ProfileConsent } from "../keeper/ProfileConsent";
 import { TeamEntry } from "../keeper/TeamEntry";
+import { CLOUD_CHATS, settingsWindow } from "../settings/store";
 import {
   type ConnectionResult,
+  cloudStep,
   markOf,
-  notYet,
   toConnect,
   toDecide,
   useCloudAccess,
   useCloudStart,
+  useCloudStop,
+  useCloudWindow,
   useConnectionActions,
   useConnections,
+  useRowsFollowCloud,
 } from "./connections";
 import "../write/write.css";
 import "./connections.css";
 
 type Step = "connect" | "cloud" | "done";
+/** The service's detail while it checks the helper's address from the internet (http_cloud.CHECKING). */
+const CHECKING = "checking the address from the internet";
 type Answer = "accepted" | "skipped";
 
 export function ConnectionWizard({ onClose }: { onClose: () => void }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const list = useConnections();
   const act = useConnectionActions();
   const cloud = useCloudAccess(true);
+  useRowsFollowCloud(cloud.data);
   const start = useCloudStart();
+  const stop = useCloudStop();
+  const chat = useCloudWindow();
+  const link = useOpenLink();
   const { copy, message } = useCopy(t("connections.copy_failed"));
   const programs = toConnect(list.data?.programs ?? []);
   const decide = toDecide(list.data?.programs ?? []);
@@ -45,7 +57,7 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
     .sort(
       (a, b) => Number(programs.some((x) => x.id === b.id)) - Number(programs.some((x) => x.id === a.id)),
     );
-  const hasCloud = cloud.data != null;
+  const hasCloud = cloudStep(cloud.data);
   // the cloud check decides whether the cloud step exists: the buttons wait for it, so a quick press does not
   // skip the step or finish the wizard before the answer (opened by hand, the gate did not wait for it)
   const first: Step = programs.length ? "connect" : hasCloud ? "cloud" : "done";
@@ -70,12 +82,35 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
     act.finishWizard.mutate(answers);
     onClose();
   };
+  // the chat's sign-in request waits in «Облачные чаты»: close the wizard (access stays open) and go there
+  const toSignIns = () => {
+    act.finishWizard.mutate({ ...answers, cloud: "accepted" });
+    onClose();
+    settingsWindow.open(CLOUD_CHATS);
+  };
   const s = cloud.data;
+  // decided by the state, not by the address field: the service keeps a remembered address while the helper starts
+  // again or asks to sign in (recheck F1). Only «starting» with the checking detail means the helper gave this
+  // address now and the service checks it from the internet (minutes for a new name)
+  const checking = !!s?.enabled && s.state === "starting" && s.detail === CHECKING;
+  // closed by Escape or a click outside while the address is still being made: close access too, as «Пропустить»
+  // does, so access never stays on without an address (recheck N3)
+  const dismiss = () => {
+    const making =
+      start.isPending ||
+      (!!s?.enabled &&
+        !checking &&
+        (s.state === "starting" || s.state === "needs_sign_in" || s.state === "needs_approval"));
+    if (current === "cloud" && making) stop.mutate();
+    finish();
+  };
   const left = results.filter((r) => r.ok && r.left);
   const failed = results.filter((r) => !r.ok && r.left !== "decide");
   const connected = results.filter((r) => r.ok && !r.left);
+  // the person opened access for cloud chats in this wizard: the summary says so (it is a change, not «nothing»)
+  const cloudOpened = answers.cloud === "accepted" && !!s?.enabled;
   return (
-    <ModalOverlay isOpen onOpenChange={(open) => !open && finish()} isDismissable className="modal-overlay">
+    <ModalOverlay isOpen onOpenChange={(open) => !open && dismiss()} isDismissable className="modal-overlay">
       <Modal className="modal connwiz">
         <Dialog className="modal__in" aria-describedby="connwiz-text">
           <Heading slot="title">{t("connections.wizard.title")}</Heading>
@@ -143,14 +178,19 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
           )}
           {current === "cloud" && s && (
             <>
-              <p id="connwiz-text">
-                {notYet(s)
-                  ? t("connections.wizard.cloud_not_yet")
-                  : s.state === "on"
-                    ? t("connections.wizard.cloud_on")
-                    : s.state === "needs_sign_in" || s.state === "needs_approval"
-                      ? t(`connections.wizard.cloud_${s.state}`)
-                      : t("connections.wizard.cloud")}
+              {/* the text changes with the helper's state while the focused button keeps its place: announce it */}
+              <p id="connwiz-text" aria-live="polite">
+                {s.state === "on"
+                  ? t("connections.wizard.cloud_on")
+                  : s.enabled && (s.state === "needs_sign_in" || s.state === "needs_approval")
+                    ? t(`connections.wizard.cloud_${s.state}`)
+                    : s.enabled && s.state === "starting"
+                      ? t(checking ? "cloud.checking" : "connections.wizard.cloud_starting")
+                      : !s.enabled && s.detail
+                        ? t(`cloud.detail.${detailKey(s.detail)}`)
+                        : s.own_address
+                          ? t("connections.wizard.cloud_own")
+                          : t("connections.wizard.cloud")}
               </p>
               {s.state === "on" && s.connector_url && (
                 <p className="connwiz__url">
@@ -168,44 +208,93 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
                   </span>
                 </p>
               )}
+              {/* «Подключить чат»: what it does before the press; after it — until when, and where the chat's
+                  sign-in waits for the person (the list lives in «Облачные чаты», not in this dialog) */}
+              {s.state === "on" && (
+                <p className="muted">
+                  {s.window_until
+                    ? t("cloud.window_open", {
+                        time: new Date(s.window_until).toLocaleTimeString(i18n.language, {
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        }),
+                      })
+                    : t("cloud.window_hint")}
+                </p>
+              )}
+              {s.state === "on" && s.window_until && (
+                <p className="connwiz__allow">
+                  <span>{t("connections.wizard.chat_allow")}</span>
+                  <Button size="sm" variant="outline" onPress={toSignIns}>
+                    {t("connections.wizard.to_sign_ins")}
+                  </Button>
+                </p>
+              )}
+              {s.enabled && (s.state === "needs_sign_in" || s.state === "needs_approval") && (
+                <LinkFallback url={link.opened === s.action_url ? s.action_url : null} />
+              )}
               {start.error && (
                 <p className="conn__error" role="alert">
                   {errorText(start.error, t("region.offline"))}
                 </p>
               )}
               <div className="connwiz__actions">
-                {notYet(s) || s.state === "on" ? (
-                  <Button autoFocus onPress={() => next("cloud", s.state === "on" ? "accepted" : "skipped")}>
-                    {t("connections.wizard.next")}
-                  </Button>
-                ) : s.state === "needs_sign_in" || s.state === "needs_approval" ? (
+                {s.state === "on" ? (
                   <>
-                    <Button variant="ghost" onPress={() => next("cloud", "skipped")}>
+                    <Button
+                      variant="ghost"
+                      isPending={chat.isPending}
+                      isDisabled={!!s.window_until}
+                      onPress={() => chat.mutate()}
+                    >
+                      <Icon name={s.window_until ? "check" : "plus"} />
+                      {t("cloud.connect")}
+                    </Button>
+                    <Button autoFocus onPress={() => next("cloud", "accepted")}>
+                      {t("connections.wizard.next")}
+                    </Button>
+                  </>
+                ) : s.enabled && (s.state === "needs_sign_in" || s.state === "needs_approval") ? (
+                  <>
+                    <Button
+                      variant="ghost"
+                      onPress={() => {
+                        stop.mutate();
+                        next("cloud", "skipped");
+                      }}
+                    >
                       {t("connections.wizard.skip")}
                     </Button>
                     <Button
                       autoFocus
                       isDisabled={!s.action_url}
-                      onPress={() =>
-                        s.action_url && window.open(s.action_url, "_blank", "noopener,noreferrer")
-                      }
+                      onPress={() => s.action_url && link.open(s.action_url)}
                     >
                       <Icon name="external" />
                       {t(`connections.wizard.open_${s.state}`)}
                     </Button>
                   </>
+                ) : checking ? (
+                  // the address exists and is being checked from the internet: going on leaves access open (the
+                  // status-bar icon keeps reporting it)
+                  <Button autoFocus onPress={() => next("cloud", "accepted")}>
+                    {t("connections.wizard.next")}
+                  </Button>
                 ) : (
                   <>
                     <Button
                       variant="ghost"
-                      onPress={() => next("cloud", "skipped")}
+                      onPress={() => {
+                        if (s.enabled && s.state === "starting") stop.mutate();
+                        next("cloud", "skipped");
+                      }}
                       isDisabled={start.isPending}
                     >
                       {t("connections.wizard.skip")}
                     </Button>
                     <Button
                       autoFocus
-                      isPending={start.isPending || s.state === "starting"}
+                      isPending={start.isPending || (s.enabled && s.state === "starting")}
                       onPress={() => start.mutate()}
                     >
                       {t("connections.wizard.accept")}
@@ -220,8 +309,13 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
               <p id="connwiz-text">
                 {connected.length || left.length
                   ? t("connections.wizard.done")
-                  : t("connections.wizard.done_none")}
+                  : cloudOpened
+                    ? t("connections.wizard.done_cloud")
+                    : t("connections.wizard.done_none")}
               </p>
+              {cloudOpened && (connected.length > 0 || left.length > 0) && (
+                <p>{t("connections.wizard.done_cloud")}</p>
+              )}
               <p>{t("memory.intro")}</p>
               <ProfileConsent />
               <TeamEntry scope={["onboarding"]} initial="git" />

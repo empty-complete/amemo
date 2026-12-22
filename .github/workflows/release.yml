@@ -1,5 +1,5 @@
 name: release
-# amemo и amemo-web на PyPI, приложение для Windows и релиз на GitHub. Выпуск — метка vX.Y.Z… на коммите из main
+# amemo-gate, amemo-web и amemo на PyPI (в этом порядке), приложение для Windows и релиз на GitHub. Выпуск — метка vX.Y.Z… на коммите из main
 # (git tag v0.1.0a2 && git push origin v0.1.0a2). На pull request с правками поставки — та же сборка колёс и
 # проверки, без загрузки; приложение на pull request проверяет desktop.yml.
 #
@@ -11,7 +11,7 @@ on:
   push:
     tags: ["v*"]
   pull_request:
-    paths: ["pyproject.toml", "amemo/__init__.py", "web/python/**", "README.md", "tools/release.py",
+    paths: ["pyproject.toml", "amemo/__init__.py", "web/python/**", "README.md", "tools/release.py", "gate/**", "tools/gate.py",
             ".github/workflows/release.yml", ".github/workflows/desktop.yml"]
   workflow_dispatch:
 
@@ -30,7 +30,12 @@ defaults:
     shell: bash                        # bash -eo pipefail: упавшая команда конвейера валит шаг
 
 jobs:
+  # amemo-gate: platform wheels of the public address helper (gate.yml), pulled in by amemo[web]
+  gate:
+    uses: ./.github/workflows/gate.yml
+
   build:
+    needs: gate
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -64,6 +69,10 @@ jobs:
         run: |
           python tools/release.py readme "${TAG:-$GITHUB_SHA}"
           if grep -n '©' README.md; then exit 1; fi
+      - uses: actions/download-artifact@v4
+        with:
+          name: gate-wheels
+          path: dist
       - name: sdist and wheels
         run: |
           python -m build -o dist .
@@ -109,13 +118,17 @@ jobs:
             }
           fi
 
-  publish:
+  # PyPI по одному проекту в задаче (действие публикации не поддерживает несколько вызовов в одной задаче):
+  # amemo-gate, затем amemo-web, затем amemo. amemo последним: amemo[web] требует amemo-web и amemo-gate той же
+  # версии, и сбой загрузки не оставляет на PyPI amemo с дополнениями, которых нет (ревью R31). Первую загрузку
+  # amemo-gate проект создаёт ожидающий издатель (Trusted Publishing, окружение pypi)
+  publish-gate:
     if: github.event_name == 'push' && github.ref_type == 'tag'
     needs: [build, plugin-channel]
     runs-on: ubuntu-latest
     environment:
-      name: pypi                       # Trusted Publishing на PyPI доверяет release.yml в этом окружении; только метки v*
-      url: https://pypi.org/project/amemo/${{ needs.build.outputs.version }}/
+      name: pypi
+      url: https://pypi.org/project/amemo-gate/${{ needs.build.outputs.version }}/
     permissions:
       contents: read
       id-token: write                  # Trusted Publishing: PyPI проверяет OIDC-токен GitHub, секретов нет
@@ -124,7 +137,53 @@ jobs:
         with:
           name: dist
           path: dist
-      - uses: pypa/gh-action-pypi-publish@release/v1   # Trusted Publishing и аттестации (PEP 740) по умолчанию
+      - name: Only the amemo-gate packages
+        run: mkdir up && mv dist/amemo_gate-* up/ && ls up
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086   # v1.14.3
+        with:
+          packages-dir: up/
+
+  publish-web:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [build, plugin-channel, publish-gate]
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/amemo-web/${{ needs.build.outputs.version }}/
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - name: Only the amemo-web packages
+        run: mkdir up && mv dist/amemo_web-* up/ && ls up
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086   # v1.14.3
+        with:
+          packages-dir: up/
+
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [build, plugin-channel, publish-web]
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi                       # Trusted Publishing на PyPI доверяет release.yml в этом окружении; только метки v*
+      url: https://pypi.org/project/amemo/${{ needs.build.outputs.version }}/
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - name: Only the amemo packages
+        run: mkdir up && mv dist/amemo-* up/ && ls up
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086   # v1.14.3; аттестации (PEP 740) по умолчанию
+        with:
+          packages-dir: up/
 
   # команды README «с нуля»: pipx install с PyPI в чистой машине
   verify:
