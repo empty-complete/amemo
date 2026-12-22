@@ -93,10 +93,16 @@ async function newPage(storage = {}) {
 
 /** Requests of a page that have no answer yet, with the time they started. */
 const pending = new WeakMap();
+/** Every GET address of the service the pages asked for: tools/time_requests.py times them after the scenes. */
+const gets = new Set();
 function track(page) {
   const requests = new Map();
   pending.set(page, requests);
-  page.on("request", (r) => requests.set(r, Date.now()));
+  page.on("request", (r) => {
+    requests.set(r, Date.now());
+    const url = new URL(r.url());
+    if (r.method() === "GET" && url.pathname.startsWith("/api/v1/")) gets.add(url.pathname + url.search);
+  });
   for (const end of ["requestfinished", "requestfailed"]) page.on(end, (r) => requests.delete(r));
 }
 
@@ -4067,8 +4073,8 @@ await browser.close();
 const write = (file, data) => writeFileSync(join(out, file), `${JSON.stringify(data, null, 2)}\n`);
 report.shots = counter;
 report.slow = Object.fromEntries(slow);
-if (slow.size) console.log(`без ответа дольше 4 с: ${JSON.stringify(report.slow)}`);
 write("scenes.json", report);
+write("requests.json", [...gets].sort());
 write("backgrounds.json", { theme, viewport: viewportName, scenes: backgrounds });
 write("anchors.json", { theme, viewport: viewportName, size: device.viewport, ...anchors });
 write("layout-shift.json", {
@@ -4081,6 +4087,10 @@ write("layout-shift.json", {
 if (textareaHeights) write("textarea-heights.json", { theme, viewport: viewportName, ...textareaHeights });
 if (report.failed.length) {
   console.error(`не вышли сцены: ${report.failed.map((f) => f.scene).join(", ")}`);
+  process.exitCode = 1;
+}
+if (slow.size) {
+  console.error(`без ответа дольше 4 с: ${JSON.stringify(report.slow)}`);
   process.exitCode = 1;
 }
 if (layoutFailures.length) {

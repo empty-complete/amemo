@@ -1,0 +1,55 @@
+name: perf-probe
+# TEMPORARY: measure the service on the sample; removed before review.
+on:
+  push:
+    branches: [fix/slow-status]
+permissions:
+  contents: read
+concurrency:
+  group: perf-probe-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: pgvector/pgvector:0.8.1-pg18
+        env: {POSTGRES_DB: test, POSTGRES_USER: test, POSTGRES_PASSWORD: test}
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U test -d test"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    env:
+      AMEMO_DSN: postgresql://test:test@127.0.0.1:5432/test
+      AMEMO_DATA: /tmp/sample/objects
+      AMEMO_DOCS: /tmp/sample/docs
+      AMEMO_STATE: /tmp/sample/state
+      AMEMO_AGENT: person:sample
+      AMEMO_PORT: "8770"
+      AMEMO_BACKEND: none
+      AMEMO_PACKS: ${{ github.workspace }}/tools/sample-pack/meteo
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          python -m venv /tmp/amemo
+          /tmp/amemo/bin/pip install -q . && (/tmp/amemo/bin/pip install -q ./web/python || true)
+      - run: /tmp/amemo/bin/python tools/seed_review_queue.py
+      - run: |
+          mkdir -p "$AMEMO_DOCS" "$AMEMO_DATA" "$AMEMO_STATE"
+          /tmp/amemo/bin/python tools/seed_sample.py --force
+      - name: Start the service
+        run: |
+          nohup /tmp/amemo/bin/python -m amemo.service > /tmp/service.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:8770/api/v1/base >/dev/null && exit 0; sleep 1; done
+          cat /tmp/service.log; exit 1
+      - name: Request times
+        if: ${{ !cancelled() }}
+        run: /tmp/amemo/bin/python tools/time_requests.py http://127.0.0.1:8770 /tmp/out --limit 100000
+      - name: Probe status
+        if: ${{ !cancelled() }}
+        run: /tmp/amemo/bin/python tools/probe_status.py
+      - if: ${{ !cancelled() }}
+        run: tail -50 /tmp/service.log || true
