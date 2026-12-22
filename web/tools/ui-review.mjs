@@ -87,13 +87,43 @@ async function newPage(storage = {}) {
   );
   const page = await ctx.newPage();
   page.setDefaultTimeout(TIMEOUT);
+  track(page);
   return page;
+}
+
+/** Requests of a page that have no answer yet, with the time they started. */
+const pending = new WeakMap();
+function track(page) {
+  const requests = new Map();
+  pending.set(page, requests);
+  page.on("request", (r) => requests.set(r, Date.now()));
+  for (const end of ["requestfinished", "requestfailed"]) page.on(end, (r) => requests.delete(r));
+}
+
+const slow = new Map();
+/** The page has its data: no request without an answer for half a second. A request that takes longer than `limit` is
+ * not waited for (networkidle waited 15 s for it on every page); its address goes to scenes.json, `slow`. */
+async function idle(page, limit = 4000) {
+  if (!pending.has(page)) track(page);
+  const requests = pending.get(page);
+  const start = Date.now();
+  let quiet = start;
+  while (Date.now() - quiet < 500) {
+    await page.waitForTimeout(50);
+    if (requests.size) quiet = Date.now();
+    if (Date.now() - start < limit) continue;
+    for (const r of requests.keys()) {
+      const key = `${r.method()} ${new URL(r.url()).pathname}`;
+      slow.set(key, (slow.get(key) ?? 0) + 1);
+    }
+    return;
+  }
 }
 
 async function open(page, path, settle = 1200) {
   await page.goto(base + path);
   await page.locator(".shell").waitFor();
-  await page.waitForLoadState("networkidle").catch(() => {});
+  await idle(page);
   await page.waitForTimeout(settle);
   await skipWizard(page);
 }
@@ -194,7 +224,7 @@ async function openKeeper(page) {
     .first()
     .click();
   await page.locator(".keeper-set .kprov").first().waitFor();
-  await page.waitForLoadState("networkidle").catch(() => {});
+  await idle(page);
   await page.waitForTimeout(600);
 }
 
@@ -451,7 +481,7 @@ async function storageShift(page) {
   if (!(await summary.count())) return;
   const before = await measure();
   await summary.click();
-  await page.waitForLoadState("networkidle").catch(() => {});
+  await idle(page);
   await page.waitForTimeout(1000);
   const after = await measure();
   layoutShift.push({
@@ -1191,7 +1221,7 @@ const scenes = {
   async "00-connection-wizard-quiet"(page) {
     await page.goto(`${base}/ui/`);
     await page.locator(".shell").waitFor();
-    await page.waitForLoadState("networkidle").catch(() => {});
+    await idle(page);
     await page.waitForTimeout(3000);
     const opened = await page.getByRole("dialog", { name: t("connections.wizard.title") }).count();
     await shot(page, "00-connection-wizard-quiet", { wizardOpened: opened > 0 });
@@ -1805,7 +1835,7 @@ const scenes = {
       const label = ((await toggle.textContent()) ?? "").trim();
       const before = await measure();
       await toggle.click();
-      await page.waitForLoadState("networkidle").catch(() => {});
+      await idle(page);
       await page.waitForTimeout(1000);
       const after = await measure();
       layoutShift.push({
@@ -1829,7 +1859,7 @@ const scenes = {
     if (phone) await openMenu(page);
     await page.locator(".sidebar__keeper").click();
     await page.locator("#agent-chat-panel .agent-chat").waitFor();
-    await page.waitForLoadState("networkidle").catch(() => {});
+    await idle(page);
     await page.waitForTimeout(1200);
     anchors.keeper = await page.evaluate(() => {
       const r = (sel) => {
@@ -1991,7 +2021,7 @@ const scenes = {
       if (phone) await openMenu(page);
       await page.locator(".sidebar__keeper").click();
       await panel.waitFor();
-      await page.waitForLoadState("networkidle").catch(() => {});
+      await idle(page);
       await page.waitForTimeout(600);
     };
     await openPanel();
@@ -2124,7 +2154,7 @@ const scenes = {
     await open(page, `/ui/search?q=${encodeURIComponent("датчик")}`);
     await pick().waitFor();
     await pick().selectOption("agents");
-    await page.waitForLoadState("networkidle").catch(() => {});
+    await idle(page);
     await page.waitForTimeout(600);
     await shot(page, "16-scope-search-agents", { select: await box(pick()) });
   },
@@ -2289,7 +2319,7 @@ const scenes = {
       options: await page.locator(".crymenu [role=option]").allTextContents(),
     });
     await page.locator(".crymenu [role=option]").filter({ hasText: "Obsidian" }).click();
-    await page.waitForLoadState("networkidle").catch(() => {});
+    await idle(page);
     await page.waitForTimeout(600);
     // a choice made with the mouse leaves no focus ring on the trigger
     await shot(page, "30-crystal-search-one", {
@@ -2332,7 +2362,7 @@ const scenes = {
     await shot(page, "31-crystal-home-all");
     await openCrystalMenu(page);
     await page.locator(".crymenu [role=option]").filter({ hasText: "Obsidian" }).click();
-    await page.waitForLoadState("networkidle").catch(() => {});
+    await idle(page);
     await page.waitForTimeout(600);
     // K-08: one crystal chosen — the composer names where the note goes
     await page.locator("textarea[data-home-input]").fill(lines[0]);
@@ -3310,7 +3340,7 @@ const scenes = {
       .locator("#sidebar")
       .getByRole("combobox", { name: t("library.author") })
       .selectOption("agents");
-    await page.waitForLoadState("networkidle").catch(() => {});
+    await idle(page);
     await page.waitForTimeout(600);
     await shot(page, "40-library-crystals-agents");
   },
@@ -4185,6 +4215,8 @@ await browser.close();
 
 const write = (file, data) => writeFileSync(join(out, file), `${JSON.stringify(data, null, 2)}\n`);
 report.shots = counter;
+report.slow = Object.fromEntries(slow);
+if (slow.size) console.log(`без ответа дольше 4 с: ${JSON.stringify(report.slow)}`);
 write("scenes.json", report);
 write("backgrounds.json", { theme, viewport: viewportName, scenes: backgrounds });
 write("anchors.json", { theme, viewport: viewportName, size: device.viewport, ...anchors });
