@@ -108,6 +108,13 @@ export function mockBridge(params: URLSearchParams): Bridge {
     async finish() {
       await wait(300);
     },
+    // ?update=checking или ?update=updating — окно до мастера стоит на этом шаге (снимки); иначе обновления нет
+    async update() {
+      const phase = params.get("update");
+      if (phase === "checking") return { phase, done: 0, total: null };
+      if (phase === "updating") return { phase, done: 4_200_000, total: 10_835_326 };
+      return null;
+    },
     async status() {
       const updating = params.get("start") === "updating";
       return {

@@ -78,6 +78,8 @@ describe("состояния", () => {
       connected: true,
       error: false,
       running: true,
+      streaming: false,
+      attention: false,
     });
     expect(inputFromActivity({ keeper: true, activity: "background_error" }).error).toBe(true);
     expect(inputFromActivity({ keeper: true, offline: true }).error).toBe(true);

@@ -352,6 +352,15 @@ test("строка Claude говорит, что ключ из настроек 
   ).toBeInTheDocument();
 });
 
+test("без поля catalyst_verifies (служба старее) переключатель проверки выключен, как в спецификации", async () => {
+  serve();
+  const older = structuredClone(synthetic.off) as Record<string, unknown>;
+  delete older.catalyst_verifies;
+  server.use(http.get("/api/v1/maintenance", () => HttpResponse.json(older)));
+  await renderWithApp(<KeeperSettings />);
+  expect(await screen.findByRole("switch", { name: "Каталист проверяет записи" })).not.toBeChecked();
+});
+
 test("«Каталист проверяет записи» выключено, пока его не включат; служебная память и заметки не по правилам — владельцу", async () => {
   const user = userEvent.setup();
   const { calls } = serve();
@@ -403,7 +412,9 @@ test("после обрыва платного вызова можно оста�
   };
   const actions: unknown[] = [];
   server.use(
-    http.get("/api/v1/catalyst/jobs", () => HttpResponse.json({ jobs: actions.length ? [] : [job] })),
+    http.get("/api/v1/catalyst/jobs", () =>
+      HttpResponse.json({ jobs: actions.length ? [] : [job], active: 0 }),
+    ),
     http.post(`/api/v1/catalyst/jobs/${job.id}/actions`, async ({ request }) => {
       actions.push(await request.json());
       return HttpResponse.json({ id: job.id, version: 4, state: "cancelled" });
@@ -440,9 +451,9 @@ test("после сохранения запрет загружается зан
     }),
   );
   const first = await renderWithApp(<KeeperSettings />);
-  await user.selectOptions(await screen.findByRole("combobox", { name: "Доступ" }), "deny");
+  await user.selectOptions(await screen.findByRole("combobox", { name: "Личный · Доступ" }), "deny");
   await waitFor(() => expect(epoch).toBe(1));
   first.unmount();
   await renderWithApp(<KeeperSettings />);
-  expect(await screen.findByRole("combobox", { name: "Доступ" })).toHaveValue("deny");
+  expect(await screen.findByRole("combobox", { name: "Личный · Доступ" })).toHaveValue("deny");
 });

@@ -308,6 +308,32 @@ def test_doctor_with_backend_none_says_how_to_turn_it_on(run, kb, monkeypatch):
     assert line["status"] == "warn" and "AMEMO_BACKEND=none" in line["detail"] and "unset" in line["detail"]
 
 
+@pytest.fixture
+def switched_off(tmp_path, monkeypatch) -> Path:
+    """«Смысловой поиск» выключен в настройках приложения: backend = "none" в amemo.toml, окружение не задаёт."""
+    path = tmp_path / "amemo.toml"
+    path.write_text('backend = "none"\n', encoding="utf-8")
+    monkeypatch.setenv("AMEMO_CONFIG", str(path))
+    return path
+
+
+def test_enable_switches_search_back_on_when_settings_switched_it_off(run, kb, fastembed, models, switched_off):
+    """C14: после «выключить» в настройках переустановка приложения (amemo setup --embed) и amemo embed enable не
+    падают: человек просит включить, выключатель снимается."""
+    put_atom(kb, "Альфа", "alpha")
+    code, out, err = run("embed", "enable", "--yes", "--json")
+    assert code == 0, err
+    assert js(out)["model"]["active"] is True
+    assert "backend" not in switched_off.read_text(encoding="utf-8")
+    assert "switched off in Settings" in err
+
+
+def test_doctor_names_the_settings_switch_not_an_unset_variable(run, kb, switched_off):
+    """C14: подсказка называет настоящий выключатель — настройки, а не AMEMO_BACKEND, которого нет."""
+    line = semantic_line(run)
+    assert line["status"] == "warn" and "Settings" in line["detail"] and "unset AMEMO_BACKEND" not in line["detail"]
+
+
 def test_status_notices_model_files_gone_from_the_folder(run, kb, fastembed):
     put_atom(kb, "Альфа", "alpha")
     assert run("embed", "enable", "--yes")[0] == 0

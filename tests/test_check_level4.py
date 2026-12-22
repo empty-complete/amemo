@@ -219,3 +219,21 @@ def test_retrieval_log_untouched(kb):
     issues, degraded = run(kb, atom("@a1", label=lab(WIND_NEW)), provider=fake)
     assert degraded == [] and codes(issues) == [("duplicate", "warning", "@a1")]
     assert kb.execute("SELECT count(*) FROM retrieval").fetchone()[0] == before
+
+
+def test_the_implicit_provider_follows_the_settings_switch(monkeypatch, tmp_path):
+    """C19: выключатель «Смысловой поиск» в настройках (backend в amemo.toml) действует на проверку дублей сразу:
+    выключен — провайдера нет, хоть он уже загружен; включён снова — есть."""
+    path = tmp_path / "amemo.toml"
+    path.write_text("# amemo settings\n", encoding="utf-8")
+    monkeypatch.setenv("AMEMO_CONFIG", str(path))
+    loaded = object()
+    monkeypatch.setattr(level4, "_implicit", lambda: loaded)
+    assert level4._provider(None) is loaded
+    path.write_text('backend = "none"\n', encoding="utf-8")
+    import os
+    os.utime(path, (1, 1))                       # другая отметка времени: файл перечитывается
+    assert level4._provider(None) is None
+    path.write_text("# amemo settings\n", encoding="utf-8")
+    os.utime(path, (2, 2))
+    assert level4._provider(None) is loaded

@@ -33,6 +33,45 @@ def ensure(conn, owner):
         return roles
 
 
+def listing(conn, owner):
+    """The owner's three destinations in a fixed order: where their own new notes go (inbox), where notes from
+    connected agents go (agent_inbox) and Catalyst's own crystal (catalyst, its memory)."""
+    roles = ensure(conn, owner)
+    names = dict(conn.execute("SELECT id,name FROM crystal WHERE id=ANY(%s)", (list(roles.values()),)).fetchall())
+    return {"destinations": [{"purpose": p, "crystal": str(roles[p]), "name": names.get(roles[p])}
+                             for p in NAMES if p in roles]}
+
+
+def assign(conn, owner, purpose, crystal):
+    """Point the inbox or the agent inbox at another active crystal of this computer. A crystal serves one purpose;
+    a connected team crystal is never a personal destination. Catalyst's memory stays in its own crystal: moving it
+    would change what every earlier chat and unfinished job may read (deviation from plan 01, see the PR)."""
+    if not isinstance(purpose, str) or purpose not in NAMES:
+        raise api.BadRequest("purpose: inbox, agent_inbox or catalyst")
+    if purpose == "catalyst":
+        raise api.Conflict("catalyst memory fixed", code="catalyst_memory_fixed")
+    if not owner or not owner.startswith("person:") or team.initialised(conn):
+        raise api.Forbidden("personal destinations exist only on a local service")
+    target = crystals.as_id(crystal)
+    granted = visibility.current()
+    if granted is not None and target not in granted:
+        raise api.Forbidden("destination unavailable")
+    ensure(conn, owner)
+    with conn.transaction():
+        conn.execute("SELECT pg_advisory_xact_lock(%s)", (crystals.CRYSTALS_LOCK,))
+        # the row lock waits for a merge of the target and for records being written into it
+        crystals.require_active(conn, target, lock="FOR UPDATE")
+        if conn.execute("SELECT to_regclass('remote') IS NOT NULL").fetchone()[0] and conn.execute(
+                "SELECT 1 FROM remote WHERE crystal=%s", (target,)).fetchone():
+            raise api.Forbidden("a team crystal cannot be a personal destination")
+        if conn.execute("SELECT 1 FROM catalyst_destination WHERE crystal=%s AND NOT (owner=%s AND purpose=%s)",
+                        (target, owner, purpose)).fetchone():
+            raise api.Conflict("destination taken", code="destination_taken")
+        conn.execute("UPDATE catalyst_destination SET crystal=%s WHERE owner=%s AND purpose=%s",
+                     (target, owner, purpose))
+    return listing(conn, owner)
+
+
 def destination(explicit, bound, *, external, defaults, allowed):
     target = explicit if explicit is not None else bound
     if target is None:

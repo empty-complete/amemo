@@ -1,6 +1,9 @@
 import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { HttpResponse, http } from "msw";
 import { db } from "../../mocks/db";
+import session from "../../mocks/fixtures/session.json";
+import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import { resetQueue, UNDO_MS } from "../write/submitQueue";
 import { UndoToasts } from "../write/UndoToast";
@@ -181,4 +184,20 @@ test("A — решение как советует Каталист", async () =
   await user.keyboard("a");
   await act(() => vi.advanceTimersByTimeAsync(UNDO_MS + 100));
   expect(db.reviewItems.find((i) => i.id === WARN)?.state).toBe("done");
+});
+
+test("«Найти дубликаты» — у человека с правом записи, читателю не предлагается", async () => {
+  await page();
+  expect(await screen.findByRole("button", { name: "Найти дубликаты" })).toBeInTheDocument();
+});
+
+test("читатель сервера команды не видит «Найти дубликаты»: обход ему откажет", async () => {
+  server.use(
+    http.get("/api/v1/session", () =>
+      HttpResponse.json({ ...session, agent: "person:reader", can_write: false }),
+    ),
+  );
+  await page();
+  await screen.findByRole("heading", { name: /Проверка/ });
+  expect(screen.queryByRole("button", { name: "Найти дубликаты" })).toBeNull();
 });

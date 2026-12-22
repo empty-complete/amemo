@@ -23,6 +23,14 @@
 .settings__row .fld {
   width: 100%;
 }
+/* длинное значение (путь к папке): поле — бо́льшая часть строки, путь виден целиком (M14) */
+.settings__row--wide {
+  grid-template-columns: minmax(10rem, 1fr) minmax(12rem, 2fr);
+}
+/* ячейка поля — сетка (.settings__row > span), и её колонка без этой строки по ширине самого поля (M21) */
+.settings__row--wide > .settings__ctl {
+  grid-template-columns: minmax(0, 1fr);
+}
 .settings__about {
   display: grid;
   grid-template-columns: max-content 1fr;
@@ -400,4 +408,17 @@
 .tags-set__busy {
   display: inline-grid;
   place-items: center;
+}
+
+/* «Документы и поиск»: режим распознавания и языки — одной строкой, с переносом на узком экране */
+.docset__ocr {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-xs);
+}
+.docset__lang {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2xs);
 }

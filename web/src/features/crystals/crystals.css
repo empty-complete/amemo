@@ -51,6 +51,22 @@
 .crysel__chev {
   color: var(--muted);
 }
+/* the exchange state of a team crystal (as in Settings → Кристаллы): an icon, its sentence for screen readers */
+.crysel__state {
+  display: inline-grid;
+  flex-shrink: 0;
+  place-items: center;
+  color: var(--muted);
+}
+.crysel__state[data-tone="ok"] {
+  color: var(--success);
+}
+.crysel__state[data-tone="wait"] {
+  color: var(--warning);
+}
+.crysel__state[data-tone="bad"] {
+  color: var(--danger);
+}
 
 /* Settings «Кристаллы» (CrystalRow): name, «основной», the count, rename and merge; the row edits in place */
 .crystals-set {
@@ -275,6 +291,12 @@
   .cryrow:not(.cryrow--edit) .cryrow__main {
     flex: 1 1 auto;
     min-width: min(100%, max-content);
+  }
+  .cryrow:not(.cryrow--edit) .cryrow__acts {
+    flex-shrink: 1;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    min-width: 0;
   }
 }
 

@@ -6,7 +6,7 @@ export type Lang = "ru" | "en";
 export type Term = { id: string; term: string; forms: string[]; what: string; use: string };
 export type Question = { id: string; q: string; a: string };
 export type StarterId = keyof typeof data.starters;
-export type Task = "ask" | "statistics" | "organize";
+export type Task = "ask" | "statistics" | "organize" | "duplicates";
 
 export const langOf = (language: string): Lang => (language.startsWith("en") ? "en" : "ru");
 

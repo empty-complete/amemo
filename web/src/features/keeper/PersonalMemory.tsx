@@ -7,6 +7,7 @@ import { errorText } from "../../api/errors";
 import type { components } from "../../api/schema";
 import { ProfileConsent } from "./ProfileConsent";
 import { memoryKey, refreshMemory } from "./profile";
+import "./catalyst-ui.css";
 
 type Note = components["schemas"]["CatalystMemoryNote"];
 type State = components["schemas"]["CatalystMemoryState"];
@@ -116,39 +117,41 @@ export function PersonalMemory() {
     <>
       <ProfileConsent />
       {state.error && <p role="alert">{errorText(state.error, t("region.offline"))}</p>}
-      {state.data && (
-        <details className="kmem keeper-set__runs">
-          <summary>{t("memory.notes", { count: state.data.items.length })}</summary>
-          <label>
-            {t("memory.agreement")}
-            <textarea value={statement} maxLength={1000} onChange={(e) => setStatement(e.target.value)} />
-          </label>
-          <button
-            type="button"
-            className="pillbtn"
-            disabled={!statement.trim() || record.isPending}
-            onClick={() => record.mutate()}
-          >
-            {t("memory.include")}
-          </button>
-          {record.error && <p role="alert">{errorText(record.error, t("region.offline"))}</p>}
-          <ul>
-            {state.data.items.map((n) => (
-              <MemoryEntry key={n.ref} note={n} item={n} />
-            ))}
-          </ul>
-        </details>
-      )}
-      {!!state.data?.legacy.length && (
-        <details className="kmem keeper-set__runs">
-          <summary>{t("memory.legacy")}</summary>
-          <ul>
-            {state.data.legacy.map((n) => (
-              <MemoryEntry key={n.ref} note={n} />
-            ))}
-          </ul>
-        </details>
-      )}
+      <div className="cat-ui">
+        {state.data && (
+          <details className="kmem keeper-set__runs">
+            <summary>{t("memory.notes", { count: state.data.items.length })}</summary>
+            <label>
+              {t("memory.agreement")}
+              <textarea value={statement} maxLength={1000} onChange={(e) => setStatement(e.target.value)} />
+            </label>
+            <button
+              type="button"
+              className="pillbtn"
+              disabled={!statement.trim() || record.isPending}
+              onClick={() => record.mutate()}
+            >
+              {t("memory.include")}
+            </button>
+            {record.error && <p role="alert">{errorText(record.error, t("region.offline"))}</p>}
+            <ul>
+              {state.data.items.map((n) => (
+                <MemoryEntry key={n.ref} note={n} item={n} />
+              ))}
+            </ul>
+          </details>
+        )}
+        {!!state.data?.legacy.length && (
+          <details className="kmem keeper-set__runs">
+            <summary>{t("memory.legacy")}</summary>
+            <ul>
+              {state.data.legacy.map((n) => (
+                <MemoryEntry key={n.ref} note={n} />
+              ))}
+            </ul>
+          </details>
+        )}
+      </div>
     </>
   );
 }

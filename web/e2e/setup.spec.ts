@@ -40,6 +40,27 @@ for (const lang of ["ru", "en"] as const) {
   }
 }
 
+// окно до мастера (первый запуск): проверка обновления и его загрузка с ходом
+for (const lang of ["ru", "en"] as const) {
+  for (const theme of ["light", "dark"] as const) {
+    test(`снимки окна обновления до мастера: ${lang}, ${theme}`, async ({ page }, info) => {
+      for (const phase of ["checking", "updating"] as const) {
+        await open(page, `lang=${lang}&update=${phase}`, theme);
+        const title = {
+          ru: { checking: "Проверяем обновление…", updating: "Обновляем amemo…" },
+          en: { checking: "Checking for an update…", updating: "Updating amemo…" },
+        }[lang][phase];
+        await expect(page.locator("h1")).toHaveText(title);
+        if (phase === "updating") await expect(page.locator("progress")).toBeVisible();
+        else await expect(page.locator(".st__spin")).toBeVisible();
+        await axe(page);
+        const shot = await page.screenshot({ path: `setup-shots/${lang}-${theme}-0-update-${phase}.png` });
+        await info.attach(`${lang}-${theme}-update-${phase}`, { body: shot, contentType: "image/png" });
+      }
+    });
+  }
+}
+
 test("a fresh setup opens with English selected", async ({ page }) => {
   await page.goto("./setup.html");
   await expect(page.getByRole("heading", { name: "amemo language" })).toBeVisible();

@@ -1,16 +1,26 @@
-import "./dialogue-i18n/load";
+import "./dialogue-i18n/CatalystTexts";
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { type Ref, Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  type Ref,
+  Suspense,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
 import type { Preview } from "../../api/queries/ontology";
 import type { components } from "../../api/schema";
+import { useCrystalAttention } from "../../ui/crystal/signals";
 import { langOf } from "../../ui/lang";
 import { OntologyImpact } from "../crystals/OntologyImpact";
 import { TeamBuilder } from "../keeper/TeamEntry";
 import { Composer, type ComposerHandle } from "./Composer";
 import { ContextChips } from "./ContextChips";
+import { commandHints } from "./commands";
 import {
   attachLaunch,
   bindNewThread,
@@ -50,6 +60,9 @@ export function DialogueComposer({
   threadsKey: unknown[];
 }) {
   const { t, i18n } = useTranslation();
+  // своя ссылка на поле: после выбора команды из подсказки фокус возвращается в поле (список подсказок исчезает)
+  const field = useRef<ComposerHandle>(null);
+  useImperativeHandle(composerRef, () => ({ focus: () => field.current?.focus() }), []);
   const key = draftKey(owner, thread);
   const state = useSyncExternalStore(subscribe, () => draft(key));
   const live = useSyncExternalStore(subscribe, () => visible(owner));
@@ -107,6 +120,8 @@ export function DialogueComposer({
   const revisionKey = JSON.stringify([key, state.text, entries, revisionMode, i18n.language]);
   const activeOffer = offer?.key === revisionKey ? offer.value : null;
   const send = useMutation({
+    // a Catalyst request: the crystal thinks while it is sent, then follows the job it queued
+    mutationKey: ["keeper-work", "dialogue", owner],
     mutationFn: async (confirmed: boolean) => {
       const text = state.text.trim();
       if (/^\/team(?:\s|$)/.test(text)) {
@@ -206,6 +221,8 @@ export function DialogueComposer({
       ]);
     },
   });
+  // the estimate waits for the person to start or cancel the revision; once it is sent it no longer does
+  useCrystalAttention(!!activeOffer && !send.isPending);
   const lastKey = useRef(key);
   const resetSend = send.reset,
     resetPick = pick.reset;
@@ -265,6 +282,24 @@ export function DialogueComposer({
           )}
         </div>
       )}
+      {commandHints(state.text).length > 0 && (
+        <ul className="chat-chips" aria-label={t("dialogue.commands.title")}>
+          {commandHints(state.text).map((name) => (
+            <li key={name}>
+              <button
+                type="button"
+                className="chat-chip"
+                onClick={() => {
+                  writeDraft(owner, key, `/${name} `);
+                  field.current?.focus();
+                }}
+              >
+                <strong>/{name}</strong> · {t(`dialogue.commands.${name}`)}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       {/^\/(research|literature_review)(?:\s|$)/.test(state.text) && (
         <ResearchOffer
           key={JSON.stringify([key, entries, state.text])}
@@ -291,9 +326,11 @@ export function DialogueComposer({
       {teamCommand !== null && (
         <Suspense fallback={null}>
           <TeamBuilder key={key + teamCommand} scope={[owner]} initial={teamCommand} />
-          <button type="button" onClick={() => setTeamCommand(null)}>
-            {t("teamBuilder.close")}
-          </button>
+          <div className="cat-ui">
+            <button type="button" onClick={() => setTeamCommand(null)}>
+              {t("teamBuilder.close")}
+            </button>
+          </div>
         </Suspense>
       )}
       {revision && (
@@ -329,7 +366,7 @@ export function DialogueComposer({
         </fieldset>
       )}
       <Composer
-        ref={composerRef}
+        ref={field}
         value={state.text}
         onChange={(value) => writeDraft(owner, key, value)}
         onCaret={setCaret}

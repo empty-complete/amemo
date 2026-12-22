@@ -1,0 +1,36 @@
+{
+  "docset": {
+    "title": "Documents and search",
+    "docs": "Documents folder",
+    "docs_info": "Where amemo quotes files from: a source with a path is looked up in this folder.",
+    "docs_none": "Not set",
+    "docs_missing": "No such folder",
+    "env": "Set in the service environment",
+    "search": "Semantic search",
+    "search_info": "Finds records by meaning, not only by words. The model runs on this device.",
+    "search_used": "Working",
+    "search_preparing": "Turning on: the model reads the records",
+    "search_off": "Off: search by words only",
+    "ocr": "Scan recognition",
+    "ocr_info": "Reads the text of PDF pages without a text layer. A missing language is downloaded.",
+    "ocr_auto": "Automatic",
+    "ocr_on": "On",
+    "ocr_none": "Off",
+    "ocr_working": "Recognises: {{langs}}",
+    "ocr_off": "Scans are not recognised",
+    "saving": "Saving…",
+    "fetching": "Downloading recognition language: {{langs}}…",
+    "search_loading_left_one": "Turning on: {{count}} record left",
+    "search_loading_left_few": "Turning on: {{count}} records left",
+    "search_loading_left_many": "Turning on: {{count}} records left",
+    "search_loading_left_other": "Turning on: {{count}} records left",
+    "search_cannot": "Not working: {{why}}",
+    "why": {
+      "no_package": "the semantic search package is not installed",
+      "no_model": "the model is not installed (amemo embed enable)",
+      "other_model": "another model is active (amemo embed enable)",
+      "failed": "the model does not respond"
+    },
+    "docs_not_found": "No such folder: {{path}}. Give the full path of an existing folder."
+  }
+}

@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { api } from "../../api/client";
+import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
@@ -135,6 +135,29 @@ function DraftConflict({
   );
 }
 
+// одна строка о личной копии для страницы, на которую уводит копирование: страница копии — новая Note (key = ref)
+let copyNote: { ref: string; text: string } | null = null;
+/** Строка о личной копии: уже сделанная, стала заметкой, ждёт проверки. О проверке — только у новой копии: у сделанной
+ * раньше оригинал с тех пор могли проверить (M25). */
+export function copyLines(
+  made: { created: boolean; kind_changed: boolean; status: string },
+  t: (key: string) => string,
+): string {
+  return [
+    made.created ? "" : t("team.record.copy_existing"),
+    made.kind_changed ? t("team.record.copy_as_note") : "",
+    made.created && made.status === "needs_review" ? t("team.record.copy_review") : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+function takeCopyNote(ref: string): string {
+  const text = copyNote?.ref === ref ? copyNote.text : "";
+  copyNote = null;
+  return text;
+}
+
 function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
@@ -161,7 +184,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   const blocked = !!team.change;
   const own = person && session.data?.agent === (view.credit ? view.credit.writer : view.agent);
   const [editing, setEditing] = useState(false);
-  const [note, setNote] = useState("");
+  const [note, setNote] = useState(() => takeCopyNote(saved.ref));
   const [moving, setMoving] = useState(false);
   // «Перенести в кристалл»: a person, and another crystal to go to
   const [toCrystal, setToCrystal] = useState(false);
@@ -186,6 +209,24 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   // «Опубликовать в кристалл…»: a personal record, and a team crystal that takes new records
   const [publishing, setPublishing] = useState(false);
   const canPublish = person && !team.remote && publishTargets(crystals as never).length > 0;
+  // «Сделать личную копию» (G16): запись облачного кристалла, человек приложения; копия — в основном кристалле
+  // только действующая запись: отклонённую, устаревшую или заменённую не копируют (C8)
+  const canCopy =
+    !!session.data?.can_write && !!session.data?.agent.startsWith("person:") && !!team.remote && live;
+  const personalCopy = async () => {
+    try {
+      const made = data(
+        await api.POST("/records/{ref}/personal-copy", { params: { path: { ref: view.ref } }, body: {} }),
+      );
+      // новая запись — в списках, папках, счётчиках и на карте сразу, без ожидания перечитывания (M5, M10)
+      void qc.invalidateQueries();
+      const text = copyLines(made, t);
+      copyNote = text ? { ref: made.ref, text } : null;
+      navigate({ to: "/atom/$ref", params: { ref: made.ref } });
+    } catch (e) {
+      setNote(errorText(e, t("region.offline")));
+    }
+  };
   const [derived, setDerived] = useState<DerivedDialog>(null);
   // split and group are the owner's actions on an atom (the service checks the signed-in owner again)
   const owner = person && !!session.data?.can_write && mode === "human";
@@ -349,6 +390,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                     if (key === "move") setMoving(true);
                     if (key === "crystal") setToCrystal(true);
                     if (key === "publish") setPublishing(true);
+                    if (key === "personal-copy") await personalCopy();
                     if (key === "split" || key === "group") setDerived(key);
                     if (key === "merge") setMerging(true);
                     if (key === "deviation")
@@ -377,6 +419,11 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                   {canPublish && (
                     <Dropdown.Item id="publish" textValue={t("team.publish.menu")}>
                       <Label>{t("team.publish.menu")}</Label>
+                    </Dropdown.Item>
+                  )}
+                  {canCopy && (
+                    <Dropdown.Item id="personal-copy" textValue={t("team.record.copy_menu")}>
+                      <Label>{t("team.record.copy_menu")}</Label>
                     </Dropdown.Item>
                   )}
                   {canCrystal && (
@@ -513,7 +560,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
               <AgentView view={view} />
             ) : (
               <>
-                <Properties view={view} kindLabel={kindLabel(vocab.data, kind, lang)} />
+                <Properties view={view} kindLabel={kindLabel(vocab.data, kind, lang)} partsShown />
                 {main && kind === "parameter" && <p className="bigvalue">{valueLine(main, lang)}</p>}
                 <RecordContent content={p.content as Content | undefined} />
                 <RecordParts view={view} target={target} onSelection={onBodySelection} />

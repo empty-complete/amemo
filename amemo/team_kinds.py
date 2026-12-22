@@ -2,11 +2,12 @@
 
 Разрешённые виды. Строка crystal_kinds задаёт список кристалла; строки нет — у командного кристалла (любой кристалл
 сервера команды и подключённая копия в своём amemo) действует умолчание DEFAULT_ALLOWED, у личного ограничений нет.
+Виды семьи object (человек, место, документ, проект…) список не ограничивает: они разрешены всегда.
 Список проверяется у новых записей и у правки, которая меняет вид: правка старой записи того же вида проходит, иначе
 сужение списка запрещало бы чинить записи. Замечание kind_not_allowed (violation): пакет отклоняется проверкой.
 
 Личные виды. personal — виды, которые модель не пишет в командный кристалл (по умолчанию person — запись о
-человеке): ни новую запись, ни правку. Человек вправе, если вид разрешён. Замечание personal_kind. Умолчание
+человеке): ни новую запись, ни правку. Человек вправе. Замечание personal_kind. Умолчание
 DEFAULT_PERSONAL из списка не убирается.
 
 Проверка одна и та же на сервере (push, POST /submit, MCP) и на устройстве (api.submit в копию без сети), поэтому
@@ -221,11 +222,29 @@ def adopt_version(conn: psycopg.Connection, crystal: uuid.UUID, kinds) -> str | 
     return kinds["changed_at"] if same else None
 
 
+def _object(conn: psycopg.Connection, kind: str, crystal: uuid.UUID | None, cache: dict) -> bool:
+    """Вид семьи object (человек, место, документ, проект…) списком не ограничен: такие записи — узлы, к которым
+    относятся записи работы, и в облачном кристалле они разрешены всегда. Семья — по онтологии кристалла записи,
+    как у проверки записи (vocab.family с crystal), а не по общему словарю: копия получает виды сервера с ней."""
+    from . import vocab
+
+    key = ("family", crystal, kind)
+    if key not in cache:
+        try:
+            cache[key] = vocab.family(conn, kind, crystal=crystal) == "object"
+        except vocab.VocabError:
+            cache[key] = False
+    return cache[key]
+
+
 def refusals(conn: psycopg.Connection, kinds: list[tuple[str, str, uuid.UUID | None]], *, crystal: uuid.UUID | None,
-             agent: str) -> list[tuple[str, str, str, dict]]:
-    """Замечания (код, где, текст, подробности) для записей пачки kinds = [(метка, вид, id правимой записи)]."""
+             agent: str, families: dict[str, str | None] | None = None) -> list[tuple[str, str, str, dict]]:
+    """Замечания (код, где, текст, подробности) для записей пачки kinds = [(метка, вид, id правимой записи)].
+    families — семьи видов из онтологии, которая ещё не установлена (переименование вида в предпросмотре): вид
+    из неё берёт семью оттуда, а не из онтологии кристалла."""
     out = []
     cache: dict = {}
+    families = families or {}
     for label, kind, record_id in kinds:
         old_kind = None
         home = crystal
@@ -239,7 +258,8 @@ def refusals(conn: psycopg.Connection, kinds: list[tuple[str, str, uuid.UUID | N
         rules = cache[home]
         if rules is None or not kind:
             continue
-        if (record_id is None or kind != old_kind) and rules.allowed is not None and kind not in rules.allowed:
+        if ((record_id is None or kind != old_kind) and rules.allowed is not None and kind not in rules.allowed
+                and not (families[kind] == "object" if kind in families else _object(conn, kind, home, cache))):
             out.append(("kind_not_allowed", label,
                         f"The kind {kind} is not allowed in this crystal; allowed: {', '.join(rules.allowed)}. Its "
                         "administrator chooses the kinds", {"kind": kind, "allowed": list(rules.allowed)}))

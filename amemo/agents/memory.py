@@ -84,7 +84,7 @@ def write(conn, store, docs, text, *, title=None, run_id=None, owner=None, parti
         raise api.BadRequest(f"title: 1-{LABEL_MAX} characters")
     bad = note_rules.problems(text, title)
     if bad and not owner_statement:
-        raise api.Rejected(note_rules.refusal(bad), code="note_rules")
+        raise api.Rejected(note_rules.refusal(bad), code="note_rules", rules=bad)
     label = (title or text.splitlines()[0]).strip()
     if len(label) > LABEL_MAX:
         label = label[:LABEL_MAX - 1].rstrip() + "…"

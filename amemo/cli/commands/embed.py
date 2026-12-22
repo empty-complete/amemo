@@ -45,8 +45,20 @@ def register(sub, options) -> None:
 # --- окружение ---
 
 def backend() -> str:
-    """AMEMO_BACKEND, как его читает embed.get_provider (окружение процесса)."""
-    return os.environ.get("AMEMO_BACKEND", "fastembed").strip().lower()
+    """AMEMO_BACKEND, как его читает embed.get_provider: окружение процесса, затем backend в amemo.toml."""
+    from ... import embed
+
+    return os.environ.get("AMEMO_BACKEND", "").strip().lower() or embed._configured_backend()
+
+
+def backend_source() -> str | None:
+    """Откуда выключатель: env — AMEMO_BACKEND, file — backend в amemo.toml («Смысловой поиск» в настройках
+    приложения), None — не задан."""
+    if os.environ.get("AMEMO_BACKEND", "").strip():
+        return "env"
+    from ... import settings
+
+    return "file" if settings.file_value("backend") is not None else None
 
 
 def installed() -> bool:
@@ -137,6 +149,15 @@ def enable(ctx, args) -> dict:
 
     _person(ctx)
     chosen = backend()
+    if chosen == "none" and backend_source() == "file":
+        # человек просит включить (amemo embed enable, установка с --embed): выключатель настроек снимается, иначе
+        # переустановка приложения после «выключить» в настройках падала бы на этом шаге (C14)
+        from ... import settings
+
+        path = settings.config_path()                 # тот же файл, что читает embed.get_provider
+        settings.write_config(path, {"backend": None})
+        ctx.note(f"amemo: semantic search was switched off in Settings ({path}); it is switched on again.")
+        chosen = backend()
     if chosen == "none":
         raise CliError("AMEMO_BACKEND=none switches semantic search off", exit=USAGE, code="backend_disabled",
                        hint="remove AMEMO_BACKEND from the environment (or set fastembed) and try again")
@@ -183,7 +204,8 @@ def state(ctx, conn) -> dict:
     active = search._active_model(conn)
     return {
         "semantic": semantic, "reason": reason, "error": error,
-        "backend": backend(), "fastembed": installed(), "models_dir": str(embed.models_dir()),
+        "backend": backend(), "backend_source": backend_source(), "fastembed": installed(),
+        "models_dir": str(embed.models_dir()),
         "model": embed._model_json(active) if active is not None else None,
         "coverage": embed.embedding_coverage(conn, active[0]) if active is not None else None,
         "documents": conn.execute("SELECT count(*) FROM search_document").fetchone()[0],
@@ -198,6 +220,9 @@ def next_step(r: dict) -> str | None:
             return None
         return "generate vectors for new records: amemo embed enable"
     if reason == "backend_disabled" or (reason == "no_active_model" and r["backend"] == "none"):
+        if r.get("backend_source") == "file":
+            return ("semantic search is switched off in Settings (backend = \"none\" in amemo.toml). Switch it on in "
+                    "Settings, «Документы и поиск», or run amemo embed enable")
         return "AMEMO_BACKEND=none disables semantic search. To enable it, unset AMEMO_BACKEND and run amemo embed enable"
     if reason == "backend_unknown" or r["backend"] != "fastembed":
         return f"AMEMO_BACKEND {r['backend']!r}: use fastembed or none"

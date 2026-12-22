@@ -8,7 +8,7 @@ import pytest
 from amemo import api, authorship, check, db, link_review, records, review
 from amemo.check import Proposal
 from amemo.ids import uuid7
-from amemo.maintenance import runs, verify
+from amemo.maintenance import progress, runs, verify
 from catalyst_support import distinct
 from check_support import CHECK_PACK, PDF, atom, source_pdf
 
@@ -48,9 +48,10 @@ def person_item(conn, result, reason="warning") -> str:
     return str(item["id"])
 
 
-def verifier(conn, semantic_n=5, other_n=5):
+def verifier(conn, semantic_n=5, other_n=5, stage=None):
+    flags = [f"semantic:{semantic_n}", f"other:{other_n}"] + ([f"stage:{stage}"] if stage is not None else [])
     run = runs.start(conn, role="verifier", client="claude-code", requested="claude-opus-5-5", interval_end=None,
-                     flags=[f"semantic:{semantic_n}", f"other:{other_n}"])
+                     flags=flags)
     return runs.RunPrincipal(run_id=run, role="verifier", agent="model:claude-code", model=None,
                              model_source="unknown")
 
@@ -132,6 +133,68 @@ def test_an_unfinished_run_changes_nothing(kb, store, docs):
                   reason="Источник даёт то же давление.", place=PLACE)
     assert finish(kb, p, state="failed")["void"] == 1
     assert status(kb, s) == "draft" and item_state(kb, semantic(s)) == "queued"
+
+
+def test_the_pass_progress_shows_what_the_verifier_checks_and_how_far(kb, store, docs):
+    first = send(kb, store, docs, 1)
+    send(kb, store, docs, 2)
+    p = verifier(kb, 2, 0)
+    out = progress.progress(kb)
+    assert out["run"]["role"] == "verifier" and out["phase"] == "verifying"
+    assert out["total"] is None and out["seen"] == 0 and out["recent"] == []    # the batch is not taken yet
+    verify.queue(kb, principal=p)
+    verify.record(kb, principal=p, item=semantic(first), outcome="confirmed", confidence=0.95,
+                  reason="Источник даёт то же давление.", place=PLACE)
+    out = progress.progress(kb)
+    assert (out["total"], out["seen"]) == (2, 1)
+    label = kb.execute("SELECT payload->'label'->>'ru' FROM atom_current WHERE atom_id = %s",
+                       (first.records[0]["record_id"],)).fetchone()[0]
+    assert out["recent"] == [{"ref": f"atm:{first.records[0]['record_id']}", "label": label}]
+
+
+def test_the_verify_progress_counts_the_whole_stage_not_one_chunk(kb, store, docs):
+    a, b, _c = (send(kb, store, docs, n) for n in (1, 2, 3))
+    first = verifier(kb, 1, 0, stage=3)
+    verify.queue(kb, principal=first)
+    verify.record(kb, principal=first, item=semantic(a), outcome="confirmed", confidence=0.95,
+                  reason="Источник даёт то же давление.", place=PLACE)
+    finish(kb, first)
+    second = verifier(kb, 1, 0, stage=3)
+    out = progress.progress(kb)
+    assert (out["total"], out["seen"]) == (3, 1)          # the next chunk does not start the count over
+    verify.queue(kb, principal=second)
+    verify.record(kb, principal=second, item=semantic(b), outcome="confirmed", confidence=0.95,
+                  reason="Источник даёт то же давление.", place=PLACE)
+    out = progress.progress(kb)
+    assert (out["total"], out["seen"]) == (3, 2) and len(out["recent"]) == 2
+
+
+def test_a_refuted_record_counts_once_after_its_chunk_is_sealed(kb, store, docs):
+    a, _b = (send(kb, store, docs, n) for n in (1, 2))
+    first = verifier(kb, 1, 0, stage=2)
+    verify.queue(kb, principal=first)
+    verify.record(kb, principal=first, item=semantic(a), outcome="refuted", confidence=0.9,
+                  reason="В источнике другое значение.", place=PLACE)
+    finish(kb, first)                      # the seal adds a recommendation on the new semantic_doubt item
+    verifier(kb, 1, 0, stage=2)
+    out = progress.progress(kb)
+    assert (out["total"], out["seen"]) == (2, 1)
+    assert [r["ref"] for r in out["recent"]] == [f"atm:{a.records[0]['record_id']}"]
+
+
+def test_a_doubt_item_another_model_left_counts_as_stage_work(kb, store, docs):
+    s = send(kb, store, docs, 1)
+    out = review.resolve(kb, semantic(s), "uncertain", confidence=0.4, agent="model:claude-code",
+                         note="Не уверен, что значение для района II.")
+    [doubt] = out["queued"]
+    assert doubt["reason"] == "semantic_doubt"
+    p = verifier(kb, 0, 1, stage=1)
+    verify.queue(kb, principal=p)
+    verify.recommend(kb, principal=p, item=str(doubt["id"]), recommendation="accept", sure=True,
+                     reason="Источник даёт значение для района II.")
+    got = progress.progress(kb)
+    assert (got["total"], got["seen"]) == (1, 1)
+    assert [r["ref"] for r in got["recent"]] == [f"atm:{s.records[0]['record_id']}"]
 
 
 def test_a_recommendation_changes_nothing(kb, store, docs):

@@ -51,6 +51,8 @@ class GitHub:
             reply = client.getresponse()
             if missing and reply.status == 404:
                 return None
+            if reply.status in (401, 403) and not self.token:
+                raise Refused("github_signin_required", 409)
             if reply.status not in (200, 201):
                 raise Refused("remote_conflict" if reply.status in (409, 422) else "remote_refused", 409)
             return decode(reply.read(2 * LIMIT + 1), 2 * LIMIT)

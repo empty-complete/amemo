@@ -1,13 +1,15 @@
 """Owner-only, ID-based document actions. No request accepts a local path."""
 
+import hashlib
 import os
 import shutil
 import time
+from pathlib import Path
 
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from .. import api, documents, team
+from .. import api, documents, objects, team
 from ..catalyst import scope
 from ..catalyst.dispatch import Refused
 from ..ids import uuid7
@@ -31,19 +33,67 @@ def open_copy(conn, state, store, oid, version, item):
     signatures = {".pdf": b"%PDF-", ".png": b"\x89PNG\r\n\x1a\n", ".jpg": b"\xff\xd8\xff", ".jpeg": b"\xff\xd8\xff"}
     if ext not in (".txt", ".md") and (ext not in signatures or not header.startswith(signatures[ext])):
         raise Refused("use_save_copy", 422)
-    root = state / "document-open"
-    root.mkdir(exist_ok=True, mode=0o700)
+    root = _ticket_root(state, "document-open")
+    token = str(uuid7())
+    with (root / (token + ".part")).open("xb") as dest, path.open("rb") as src:
+        shutil.copyfileobj(src, dest)
+    os.replace(root / (token + ".part"), root / (token + ext + ".ready"))
+    return {"ticket": token, "extension": ext}
+
+
+def _ticket_root(state, name):
+    root = state / name
+    root.mkdir(parents=True, exist_ok=True, mode=0o700)
     for old in root.iterdir():
         try:
             if old.stat().st_mtime < time.time() - 86400:
                 old.unlink()
         except OSError:
             pass
+    return root
+
+
+def reveal_ticket(conn, state, docs, oid, version, item):
+    """«Show in folder»: the service itself finds the file of this edition in the documents folder — same size and
+    SHA-256 as the edition — and leaves its path for the desktop app under a single-use ticket. The page never sends
+    a path, and the object store is never shown: without such a file the answer is edition_not_in_documents."""
+    if item["kind"] != "file" or type(version) is not int or version < 1:
+        raise Refused("invalid_version")
+    if version != item["version"]:
+        api._check_object_version(conn, oid, version)
+    if version > item["version"]:
+        raise Refused("version_conflict", 409)
+    file = _edition_file(conn, docs, oid, version)
+    if file is None:
+        raise Refused("edition_not_in_documents", 409)
+    root = _ticket_root(state, "document-reveal")
     token = str(uuid7())
-    with (root / (token + ".part")).open("xb") as dest, path.open("rb") as src:
-        shutil.copyfileobj(src, dest)
-    os.replace(root / (token + ".part"), root / (token + ext + ".ready"))
-    return {"ticket": token, "extension": ext}
+    (root / (token + ".part")).write_text(str(file), encoding="utf-8")
+    os.replace(root / (token + ".part"), root / (token + ".ready"))
+    return {"ticket": token}
+
+
+def _edition_file(conn, docs, oid, version):
+    """The documents-folder file with the content of edition `version` (size, then SHA-256), or None."""
+    if docs is None:
+        return None
+    digest, size = conn.execute("SELECT digest, size FROM object_version WHERE object_id=%s AND n=%s",
+                                (oid, version)).fetchone()
+    rows = conn.execute("SELECT path FROM object_path WHERE object_id=%s ORDER BY added_at DESC", (oid,)).fetchall()
+    for (rel,) in rows:
+        file = objects._locate(Path(docs).resolve(), rel)
+        try:
+            if file is None or file.stat().st_size != size:
+                continue
+            sha = hashlib.sha256()
+            with file.open("rb") as f:
+                while chunk := f.read(1 << 20):
+                    sha.update(chunk)
+        except OSError:
+            continue
+        if "sha256:" + sha.hexdigest() == digest:
+            return file
+    return None
 
 
 async def endpoint(request):
@@ -98,6 +148,17 @@ async def endpoint(request):
                     body["version"],
                     documents.document(conn, principal, oid),
                 )
+            if path.endswith("/reveal"):
+                if set(body) != {"version"}:
+                    raise Refused("invalid_version")
+                return reveal_ticket(
+                    conn,
+                    state.settings.state,
+                    state.settings.docs,
+                    oid,
+                    body["version"],
+                    documents.document(conn, principal, oid),
+                )
             if "revision" in request.path_params:
                 return documents.candidates(conn, state.store, principal, oid, request.path_params["revision"])
             if path.endswith("/graph"):
@@ -128,5 +189,5 @@ ROUTES = [
     Route(DOC + "/atoms", endpoint),
     Route(DOC + "/graph", endpoint),
     Route(DOC + "/revisions/{revision:uuid}/candidates", endpoint),
-    *[Route(DOC + "/" + end, endpoint, methods=["POST"]) for end in ("attachments", "versions", "preference", "open")],
+    *[Route(DOC + "/" + end, endpoint, methods=["POST"]) for end in ("attachments", "versions", "preference", "open", "reveal")],
 ]

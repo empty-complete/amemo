@@ -86,7 +86,7 @@ export function BackgroundRows() {
         <Row label={t("keeper.verifies")} info={t("keeper.verifies_info")}>
           <Switch
             label={t("keeper.verifies")}
-            checked={s.catalyst_verifies ?? true}
+            checked={s.catalyst_verifies ?? false}
             disabled={!owner || busy}
             onChange={(v) => act.change.mutate({ catalyst_verifies: v })}
           />

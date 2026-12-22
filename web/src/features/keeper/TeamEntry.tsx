@@ -1,8 +1,10 @@
+import { Button } from "@heroui/react";
 import { useQuery } from "@tanstack/react-query";
 import { lazy, Suspense, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { auth } from "../../api/auth";
 import { q } from "../../api/queries";
+import { Row } from "../settings/Row";
 
 export const TeamBuilder = lazy(() => import("./TeamBuilder").then((m) => ({ default: m.TeamBuilder })));
 
@@ -13,10 +15,12 @@ export function TeamEntry({ scope, initial = "" }: { scope: unknown[]; initial?:
   const ownerScope = [session.data?.base, session.data?.agent, generation, ...scope];
   const [open, setOpen] = useState(false);
   return (
-    <section>
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
-        {t("teamBuilder.title")}
-      </button>
+    <section className="kcard">
+      <Row label={t("teamBuilder.title")}>
+        <Button variant="outline" size="sm" aria-expanded={open} onPress={() => setOpen(!open)}>
+          {t(open ? "teamBuilder.close" : "teamBuilder.open")}
+        </Button>
+      </Row>
       {open && (
         <Suspense fallback={null}>
           <TeamBuilder key={JSON.stringify(ownerScope)} scope={ownerScope} initial={initial} />
