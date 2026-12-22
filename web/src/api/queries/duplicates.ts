@@ -99,3 +99,8 @@ export async function withdrawDistinct(id: string) {
 export async function undoMergeOf(retired: string) {
   return data(await api.POST("/records/{ref}/merge/undo", { params: { path: { ref: retired } } }));
 }
+
+/** Найти дубликаты сейчас (G20): тот же обход, что у Каталиста; пары встают в очередь проверки. */
+export async function scanDuplicates() {
+  return data(await api.POST("/duplicates/scan"));
+}

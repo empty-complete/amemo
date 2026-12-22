@@ -8,15 +8,18 @@ export function Row({
   label,
   hint,
   info,
+  wide,
   children,
 }: {
   label: string;
   hint?: string;
   info?: ReactNode;
+  /** a long value (a folder path): the control column takes most of the row */
+  wide?: boolean;
   children: ReactNode;
 }) {
   return (
-    <div className="settings__row">
+    <div className={wide ? "settings__row settings__row--wide" : "settings__row"}>
       <span>
         {info ? (
           <span className="settings__label">

@@ -367,6 +367,44 @@ def test_keep_enables_the_model_by_itself_in_batches(kb, provider):
     assert kb.execute("SELECT name FROM embedding_model WHERE active").fetchone()[0] == provider.name
 
 
+def test_keep_says_unavailable_when_the_active_model_has_no_files_here(kb, provider):
+    """M15: база перенесена на другое устройство или кэш модели удалён — модель в базе активна, новых записей нет,
+    а считать нечем: проход говорит unavailable, и строка «Смысловой поиск» не пишет «Работает»."""
+    put_atom(kb)
+    enable(kb, provider)
+    provider.files_present = lambda: False
+    assert embed.keep(kb, provider) == {"state": "unavailable", "embedded": 0, "missing": 0, "why": "no_files"}
+
+
+def test_an_idle_pass_does_not_run_the_model(kb, provider):
+    """D5: всё посчитано и никто не ищет — проход смотрит файлы модели на диске, а не считает пробный вектор: служба
+    без дела не загружает модель в память и не гоняет её каждые 30 секунд."""
+    put_atom(kb)
+    enable(kb, provider)
+
+    def never(texts):
+        raise AssertionError("an idle pass ran the model")
+
+    provider._embed = never
+    provider.files_present = lambda: True
+    assert embed.keep(kb, provider) == {"state": "on", "embedded": 0, "missing": 0}
+
+
+def test_the_model_files_are_seen_on_disk_without_loading_the_model(tmp_path):
+    """D5: FastembedProvider узнаёт свои файлы по папке кэша (каталог с именем модели и .onnx внутри)."""
+    model = embed.FastembedProvider(cache_dir=str(tmp_path))
+    assert model.files_present() is False
+    folder = tmp_path / "models--qdrant--paraphrase-multilingual-MiniLM-L12-v2-onnx-Q" / "snapshots" / "abc"
+    folder.mkdir(parents=True)
+    assert model.files_present() is False                  # каталог есть, а модели в нём нет
+    (folder / "model_optimized.onnx").write_bytes(b"")
+    assert model.files_present() is False                  # E0: пустой файл — не модель
+    (folder / "model.onnx").symlink_to(tmp_path / "blobs" / "missing")
+    assert model.files_present() is False                  # E0: ссылка в никуда (папка скопирована без blobs)
+    (folder / "model_optimized.onnx").write_bytes(b"x")
+    assert model.files_present() is True and model._model is None
+
+
 def test_keep_leaves_search_off_when_the_model_cannot_count(kb, provider):
     """Нет файлов модели или пакета: канал остаётся выключен, в базе не появляется пустая модель."""
     put_atom(kb)
@@ -375,7 +413,9 @@ def test_keep_leaves_search_off_when_the_model_cannot_count(kb, provider):
         raise embed.EmbeddingError("нет файлов модели")
 
     provider._embed = broken
-    assert embed.keep(kb, provider) == {"state": "unavailable", "embedded": 0, "missing": 0}
+    assert embed.keep(kb, provider) == {"state": "unavailable", "embedded": 0, "missing": 0, "why": "failed"}
+    provider.files_present = lambda: False                       # E0: причина — файлов модели нет
+    assert embed.keep(kb, provider)["why"] == "no_files"
     assert kb.execute("SELECT count(*) FROM embedding_model").fetchone()[0] == 0
 
 

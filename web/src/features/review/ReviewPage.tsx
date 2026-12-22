@@ -10,6 +10,7 @@ import { Icon } from "../../ui/icons";
 import { PillSelect } from "../../ui/PillSelect";
 import { RegionState } from "../../ui/RegionState";
 import { BatchAccept, type BatchDone, BatchUndo } from "./BatchAccept";
+import { DuplicateScan } from "./DuplicateScan";
 import { arrange, type Grouping, nextAfter } from "./groups";
 import { QueueList } from "./QueueList";
 import { RecPanel } from "./Recommendation";
@@ -65,6 +66,8 @@ export function ReviewPage({
     q.reviewQueue({ state, reason, who, object, about, q: query, crystal, folder }),
   );
   const crystals = useQuery(q.crystals());
+  const session = useQuery(q.session());
+  const scanner = !!session.data?.can_write && !!session.data?.agent.startsWith("person:");
   const folderTree = useQuery(q.folders());
   const [batchFor, setBatchFor] = useState<string | null>(null);
   const [batchDone, setBatchDone] = useState<BatchDone | null>(null);
@@ -296,10 +299,14 @@ export function ReviewPage({
     <div className="review" data-item={itemId ? true : undefined}>
       <section className="review__list" aria-labelledby="review-title">
         <ColumnGrip name="--review-w" label={t("review.width")} min={280} max={720} initial={380} />
-        <h1 id="review-title" className="review__h">
-          {t("review.title")}
-          {list.data && <span className="count">{total}</span>}
-        </h1>
+        <div className="review__top">
+          <h1 id="review-title" className="review__h">
+            {t("review.title")}
+            {list.data && <span className="count">{total}</span>}
+          </h1>
+          {/* найти дубликаты может человек с правом записи: читателю сервера команды обход откажет (M16) */}
+          {state === "open" && who !== "model" && scanner && <DuplicateScan />}
+        </div>
         <div className="rtabs" role="tablist" aria-label={t("review.tabs")}>
           <button
             type="button"

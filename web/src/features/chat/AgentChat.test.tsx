@@ -178,6 +178,18 @@ test("shows source links on replies and leaves private history hidden from other
             thread: "0193b7c2-5e1a-7d40-9f2e-0000000000aa",
             followups: [],
           },
+          {
+            id: "0193b7c2-5e1a-7d40-9f2e-000000000010",
+            created_at: "2026-12-05T05:11:00Z",
+            question: "Find duplicates",
+            answer: "",
+            withheld: true,
+            sources: [],
+            task: "ask",
+            thread: "0193b7c2-5e1a-7d40-9f2e-0000000000aa",
+            followups: [],
+            duplicates: [],
+          },
         ],
       }),
     ),
@@ -185,6 +197,8 @@ test("shows source links on replies and leaves private history hidden from other
   await renderWithApp(<AgentChat />);
   const link = await screen.findByRole("link", { name: "Seminar" });
   expect(link.getAttribute("href")).toContain(encodeURIComponent(source));
+  // M14: ответ, назвавший запись, которую читающий больше не видит, скрыт
+  expect(screen.getByText("Answer hidden: it named a record you can no longer see.")).toBeVisible();
 });
 
 test("the keeper shows the proposed revisions and reports when confirmation finds a changed note", async () => {

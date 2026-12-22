@@ -34,7 +34,7 @@ const merge = (a, b) => {
     a[k] = v && typeof v === "object" && a[k] && typeof a[k] === "object" ? merge(a[k], v) : v;
   return a;
 };
-for (const feature of ["team", "keeper", "chat", "crystals"]) {
+for (const feature of ["team", "keeper", "chat", "crystals", "settings", "review"]) {
   merge(
     dict,
     JSON.parse(readFileSync(join(here, "..", "src", "features", feature, "i18n", "ru.json"), "utf8")),
@@ -2806,6 +2806,35 @@ const scenes = {
     await dialog.locator(".teamdlg__confirm").waitFor();
     await shot(page, "44-team-publish-confirm");
   },
+  // 52. «Сделать личную копию» записи облачного кристалла (G16): пункт меню «Ещё», затем открытая копия; запись
+  // облачная только для приложения (fakeTeam), поэтому ответ копирования подменён ссылкой на настоящую запись образца
+  async "52-team-personal-copy"(page) {
+    const ref = await find("Проверить крепление мачты");
+    const copy = await find("Погрешность влажности В-2");
+    const crystals = await (await api.request.get(`${base}/api/v1/crystals`)).json();
+    const main = crystals.crystals.find((c) => c.main).id;
+    await fakeTeam(page, { states: [{ state: "in_sync", role: "reader" }], teamRefs: [ref] });
+    await page.route(
+      (url) => url.pathname.endsWith("/personal-copy"),
+      (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ ref: copy, origin: ref, crystal: main, created: true }),
+        }),
+    );
+    await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`);
+    await page.getByRole("button", { name: t("record.more") }).click();
+    const item = page.getByRole("menuitem", { name: t("team.record.copy_menu") });
+    await item.waitFor();
+    await item.hover();
+    await shot(page, "52-team-personal-copy-menu");
+    await item.click();
+    await page.waitForURL((url) => url.pathname.includes(copy.slice(4)));
+    await page.locator("h1").first().waitFor();
+    await page.waitForTimeout(400);
+    await shot(page, "52-team-personal-copy-open");
+  },
   async "45-team-divergence"(page) {
     const ref = await find("Проверить крепление мачты");
     await fakeTeam(page, {
@@ -3410,6 +3439,204 @@ const scenes = {
     await title.fill("В.В. Пальчиковский");
     await page.locator(".samename").waitFor();
     await shot(page, "48-capture-same-name", { hint: await box(page.locator(".samename")) });
+  },
+  // 50. «Найти дубликаты» в строке заголовка очереди: значок, затем итог обхода (пара Лебедева из образца)
+  async "50-duplicate-scan"(page) {
+    await open(page, "/ui/review");
+    const button = page.getByRole("button", { name: t("dup.scan") });
+    await button.waitFor();
+    await button.hover();
+    await page.waitForTimeout(300);
+    await shot(page, "50-duplicate-scan-button", { row: await box(page.locator(".review__top")) });
+    await button.click();
+    const status = page.locator(".dupscan__text");
+    await status.waitFor();
+    await page.waitForFunction(() => !document.querySelector(".dupscan button[disabled]"));
+    await page.waitForLoadState("networkidle").catch(() => {});
+    await page.waitForTimeout(400);
+    await shot(page, "50-duplicate-scan-result", { text: await status.textContent() });
+  },
+
+  // 51. Каталист в чате на «найди дубликаты» (G19): ответ и пары карточками с «Объединить» и «Это разные»;
+  // модели в CI нет — ответ подменён, записи пар настоящие (Пальчиковский и Лебедев из образца)
+  async "51-catalyst-duplicates"(page) {
+    const json = (body) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+    const agent = (slot, source) => ({
+      slot,
+      client: "claude-code",
+      model: "claude-opus-5-5",
+      effort: "high",
+      connected: true,
+      available: true,
+      source,
+      reason: null,
+    });
+    const state = {
+      activity: { state: "idle", reason: null },
+      enabled: false,
+      paused: false,
+      independent_review: false,
+      agents: [agent("linker", "settings"), agent("reviewer", "keeper")],
+    };
+    const refs = async (q) => {
+      const r = await api.request.get(`${base}/api/v1/search?q=${encodeURIComponent(q)}`);
+      const hits = (await r.json()).items.filter((x) => (x.label ?? "").startsWith(q));
+      const unique = hits
+        .filter((h, i, all) => all.findIndex((x) => x.ref === h.ref) === i)
+        .map((h) => h.ref);
+      if (unique.length < 2) throw new Error(`образец: нет двух записей «${q}»`);
+      return unique.slice(0, 2).sort();
+    };
+    const side = (ref, label) => ({ ref, revision: 1, label, kind: "person" });
+    const [p1, p2] = await refs("Пальчиковский");
+    const queue = await (
+      await api.request.get(`${base}/api/v1/review/items?reason=duplicate&state=queued`)
+    ).json();
+    const queued = queue.find((i) => (i.label ?? "").startsWith("Пальчиковский"));
+    const [l1, l2] = await refs("Лебедев");
+    const thread = "0193b7c2-5e1a-7d40-9f2e-000000000051";
+    const turn = {
+      id: "0193b7c2-5e1a-7d40-9f2e-000000000151",
+      thread,
+      task: "ask",
+      created_at: new Date().toISOString(),
+      question: "Найди дубликаты",
+      answer:
+        "Нашёл две пары: обе — люди с одинаковым названием. Объедините их или отметьте, что это разные.",
+      sources: [],
+      followups: [],
+      duplicates: [
+        // пара из очереди проверки — с «Сравнить», третьим действием (C22: ряд действий переносится)
+        {
+          a: side(p1, "Пальчиковский В.В."),
+          b: side(p2, "Пальчиковский В.В."),
+          rule: "same_name",
+          item: queued?.id ?? null,
+          clear: true,
+          state: "open",
+          claim: null,
+        },
+        {
+          a: side(l1, "Лебедев К.Н."),
+          b: side(l2, "Лебедев К.Н."),
+          rule: "same_name",
+          item: null,
+          clear: false,
+          state: "different",
+          claim: null,
+        },
+        // длинное название документа переносится внутри панели (C22)
+        {
+          a: {
+            ...side(
+              l1,
+              "СП 20.13330.2016 Нагрузки и воздействия. Актуализированная редакция СНиП 2.01.07-85*",
+            ),
+            kind: "document",
+          },
+          b: {
+            ...side(
+              l2,
+              "СП 20.13330.2016 Нагрузки и воздействия. Актуализированная редакция СНиП 2.01.07-85*",
+            ),
+            kind: "document",
+          },
+          rule: "same_name",
+          item: null,
+          clear: false,
+          state: "open",
+          claim: { agent: "model:claude", reason: "Разные редакции: 2016 и 2011 годов." },
+        },
+      ],
+    };
+    const threads = [
+      { id: thread, title: "Найди дубликаты", created_at: turn.created_at, updated_at: turn.created_at },
+    ];
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/chat/agents"),
+      (route) => route.fulfill(json(state)),
+    );
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/chat/threads/linker"),
+      (route) => route.fulfill(json({ threads })),
+    );
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/chat/conversations/linker"),
+      (route) => route.fulfill(json({ thread: threads[0], turns: [turn] })),
+    );
+    // разговор с заданиями Каталиста у этого чата пуст: служба образца такого чата не знает
+    await page.route(
+      (url) => url.pathname.includes("/api/v1/catalyst/dialogue/threads/"),
+      (route) => route.fulfill(json({ items: [] })),
+    );
+    const panel = page.locator("#agent-chat-panel .agent-chat");
+    await open(page, "/ui/");
+    if (phone) await openMenu(page);
+    await page.locator(".sidebar__keeper").click();
+    await panel.waitFor();
+    const list = panel.locator(".chatdups");
+    await list.waitFor();
+    await page.waitForLoadState("networkidle").catch(() => {});
+    await page.waitForTimeout(600);
+    await shot(page, "51-catalyst-duplicates", { pairs: await list.locator("li").count() });
+    await list
+      .getByRole("button", { name: t("dup.merge") })
+      .first()
+      .click();
+    await page.locator(".merge__keep").waitFor();
+    await page.waitForTimeout(400);
+    await shot(page, "51-catalyst-duplicates-merge", { dialog: await box(page.locator(".merge")) });
+    await page.keyboard.press("Escape");
+  },
+
+  // 53. «Документы и поиск» в настройках (G25): папка документов, смысловой поиск, распознавание сканов. У службы
+  // образца папка и поиск заданы окружением (AMEMO_DOCS, AMEMO_BACKEND=none) — первый снимок так и подписан; второй —
+  // те же строки, когда окружение их не задаёт (ответ подменён)
+  async "53-documents-settings"(page) {
+    const section = async () => {
+      await open(page, "/ui/");
+      await openSettings(page);
+      await page
+        .locator(".setview__sec")
+        .filter({ hasText: t("docset.title") })
+        .first()
+        .click();
+      await page.getByRole("textbox", { name: t("docset.docs") }).waitFor();
+      await page.waitForTimeout(400);
+    };
+    await section();
+    await shot(page, "53-documents-settings-env");
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/settings/documents"),
+      (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            docs: { path: "C:\\Users\\anna\\Documents\\Метеостанция", exists: true, locked: false },
+            search: {
+              semantic: "used",
+              reason: null,
+              on: true,
+              locked: false,
+              state: "works",
+              why: null,
+              missing: null,
+            },
+            ocr: {
+              mode: "auto",
+              languages: ["rus", "eng", "deu"],
+              choices: ["rus", "eng", "deu"],
+              installed: ["deu", "eng", "rus"],
+              working: ["rus", "eng", "deu"],
+              locked: false,
+            },
+            config: "C:\\Users\\anna\\.config\\amemo\\amemo.toml",
+          }),
+        }),
+    );
+    await section();
+    await shot(page, "53-documents-settings");
   },
   // 48. the full editor names what @ marks: the kind chosen in Settings, a person by default (as the quick capture)
   async "48-editor-mention"(page) {

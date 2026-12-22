@@ -1834,6 +1834,120 @@ def crystal_publish(conn: psycopg.Connection, crystal_id, *, agent: str, refs, w
     return sync.publish(conn, remote.name, [_ref(r, "refs") for r in refs], with_links=with_links, agent=agent)
 
 
+# ключ уникален в кристалле: у копии свой (спецификация синхронизации, «Ключ записи»); confidence заполняет только
+# модель — у записи человека её нет (C6)
+COPY_DROPS = ("key", "confidence")
+COPY_FALLBACK_KIND = "note"     # вид копии, когда вид оригинала требует связи, которой у копии быть не может (C7)
+
+
+def _copy_body(conn: psycopg.Connection, payload: dict, target: uuid.UUID) -> tuple[dict, str | None]:
+    """Тело личной копии и вид, на который пришлось заменить вид оригинала (или None). Убирается то, что проверка
+    у новой записи человека отклоняет: ключ, confidence модели (C6), поля происхождения импорта (C9; «выведено из»
+    и так называет оригинал). Вида нет в онтологии личного кристалла — Conflict copy_kind_missing одной фразой (M4).
+    Вид требует связи, которую копия не несёт (отклонение: «было» — запись облачного кристалла, а связь между
+    кристаллами отклонению нельзя) — копия становится заметкой (C7)."""
+    from .check.level1 import Report, _Level1
+
+    body = {k: v for k, v in payload.items() if k not in COPY_DROPS}
+    provenance = body.get("provenance")
+    if isinstance(provenance, dict):
+        kept = {k: v for k, v in provenance.items() if k not in authorship.ORIGIN_FIELDS}
+        if kept:
+            body["provenance"] = kept
+        else:
+            body.pop("provenance")
+    kind = body.get("kind")
+    run = _Level1(conn, Report(), None, target)
+    if kind not in run.vocab["kind"]:
+        name = crystals.get(conn, target)["name"]
+        raise Conflict(f"the crystal «{name}» has no kind {kind!r}: add this kind there to copy the record",
+                       code="copy_kind_missing")
+    needs = [req for req in run.rules("atom", kind).required_links
+             if (req.get("severity") or "violation") == "violation"
+             and not (req["rel"] in run.via and body.get(run.via[req["rel"]]))]
+    if any(req["rel"] != "derived_from" for req in needs):     # «выведено из» копия несёт всегда
+        body["kind"] = COPY_FALLBACK_KIND
+        # заметке нужны пояснение «простыми словами» и источник или основание, которых у вида оригинала могло не
+        # быть (у отклонения — «стало» в description и ни источника, ни основания): пояснение — из description
+        # или названия, основание — слово человека, сделавшего копию; оригинал назван в «выведено из»
+        if not body.get("summary_plain"):
+            body["summary_plain"] = body.get("description") or body.get("label")
+        if not body.get("sources") and not body.get("basis"):
+            body["basis"] = "author"
+        return body, COPY_FALLBACK_KIND
+    return body, None
+
+
+def personal_copy(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, ref, *, agent: str,
+                  crystal=None) -> dict:
+    """Личная копия записи облачного кристалла (G16; спецификация 2026-12-14-amemo-crystal-sync-design, «Вернуть запись
+    из командного кристалла в личный нельзя … Можно сделать личную копию»): новая запись в личном кристалле (crystal;
+    по умолчанию основной) с тем же текстом и ссылкой «выведено из» на исходную; связь из личной записи на командную
+    хранится только у себя. Повтор возвращает уже сделанную копию (created: false). Только человек."""
+    from . import sync
+
+    _person_crystals(agent, "makes a personal copy")
+    _, origin = records.resolve(conn, _ref(ref, "ref"))
+    home = conn.execute("SELECT a.crystal, c.payload, a.status FROM atom a JOIN atom_current c ON c.atom_id = a.id "
+                        "WHERE a.id = %s", (origin,)).fetchone()
+    if home is None:
+        raise Missing(f"no record atm:{origin}")
+    if home[2] not in duplicates.LIVE:
+        # отклонённую, устаревшую или заменённую запись не копируют: копия вернула бы её текст в поиск (C8)
+        raise Conflict(f"atm:{origin} is {home[2]}: only a live record is copied", code="copy_not_live")
+    if sync.by_crystal(conn, home[0]) is None:
+        raise Conflict("only a record of a cloud crystal is copied: this one is already personal",
+                       code="not_cloud")
+    target = _crystal(conn, crystal) or crystals.main_id(conn)
+    if target is None or sync.by_crystal(conn, target) is not None:
+        raise Conflict("a personal copy goes into a personal crystal, not a cloud one", code="cloud_target")
+    crystals.require_active(conn, target)
+    if conn.execute("SELECT 1 FROM catalyst_destination WHERE crystal = %s AND purpose = 'catalyst'",
+                    (target,)).fetchone():
+        # в кристалл памяти Каталиста записи пишет только его действие памяти, как и при POST /submit (M3)
+        raise Conflict("a personal copy does not go into the Catalyst memory crystal: choose another crystal",
+                       code="cloud_target")
+    source = f"atm:{origin}"
+    payload, fallback = _copy_body(conn, home[1], target)
+    verified = home[2] == "verified"
+    with conn.transaction():
+        # одна копия на оригинал и кристалл: два одновременных запроса не делают двух копий (M18)
+        conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 17))", (f"{source} {target}",))
+        # копию узнают по пакету, которым её записали («personal copy of atm:…»), а не по названию: переименованная
+        # копия остаётся той же, своя заметка с тем же названием копией не считается (M2)
+        found = conn.execute("SELECT a.id, a.status FROM atom a JOIN atom_revision r ON r.atom_id = a.id AND r.n = 1 "
+                             "JOIN changeset cs ON cs.id = r.changeset_id WHERE a.crystal = %s AND a.status = ANY(%s) "
+                             "AND cs.reason = %s ORDER BY a.id LIMIT 1",
+                             (target, list(duplicates.LIVE), f"personal copy of {source}")).fetchone()
+        if found:
+            return {"ref": f"atm:{found[0]}", "origin": source, "crystal": str(target), "created": False,
+                    "kind": payload["kind"], "kind_changed": fallback is not None, "status": found[1]}
+        payload["derived_from"] = [source] + [r for r in payload.get("derived_from") or [] if r != source]
+        # копия не повышает статус: непроверенная запись облака сразу пишется записью на проверке, с пунктом
+        # очереди в той же транзакции (C8, M18); проверенная остаётся проверенной. Автор оригинала виден по
+        # «выведено из». Цитаты сверил сервер: здесь несовпадение — только предупреждение (M19)
+        rejected = None
+        try:
+            done = submit(conn, store, docs, agent=agent, proposals=[{"target": "atom", "payload": payload}],
+                          crystal=str(target), reason=f"personal copy of {source}",
+                          person_status="verified" if verified else "needs_review", quotes="soft")
+        except CheckRejected as e:
+            rejected = e                     # отклонённый пакет остаётся в журнале, как у обычной записи
+        except StoreError as e:
+            raise Conflict(f"the file cited by {source} is not on this device yet: wait for the exchange with the "
+                           f"server and copy again ({e})", code="copy_file_missing") from None
+        else:
+            made = done["records"][0]["ref"]
+            if not verified:
+                review.enqueue(conn, made, "audit", agent=agent,
+                               note=f"A personal copy of {source}: the original is {home[2]}, not verified")
+    if rejected is not None:
+        raise rejected
+    return {"ref": made, "origin": source, "crystal": str(target), "created": True,
+            "kind": payload["kind"], "kind_changed": fallback is not None,
+            "status": "verified" if verified else "needs_review"}
+
+
 def crystal_kinds(conn: psycopg.Connection, crystal_id, *, counts=False) -> dict:
     """KindsList кристалла: разрешённые и личные виды (team_kinds.view). У подключённой копии — список, пришедший с
     синхронизацией. Права — у маршрута (на сервере команды — администратор)."""
@@ -2779,7 +2893,8 @@ def _sync_route(conn: psycopg.Connection, crystal, proposals, links):
 
 def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, agent: str, proposals, links=None,
            reason=None, activity: uuid.UUID | None = None, provider=None, client_key=None, crystal=None,
-           routed: bool = False, inferred_destination: bool = False) -> dict:
+           routed: bool = False, inferred_destination: bool = False, person_status: str = "verified",
+           quotes: str = "strict") -> dict:
     """submit with an optional client_key (capture idempotency, migration 0016): the first accepted batch under
     the key stores its response; a repeat with the same agent and body returns it with replayed: true and writes
     nothing; the same key with another body or agent — ReceiptConflict. Concurrent repeats wait on an advisory
@@ -2835,10 +2950,12 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
             return result
         with sync.local_writes(conn, remote):
             return submit(conn, store, docs, agent=agent, proposals=proposals, links=links, reason=reason,
-                          activity=activity, provider=provider, client_key=client_key, crystal=crystal, routed=True, inferred_destination=inferred_destination)
+                          activity=activity, provider=provider, client_key=client_key, crystal=crystal, routed=True, inferred_destination=inferred_destination,
+                          person_status=person_status, quotes=quotes)
     if client_key is None:
         return _submit(conn, store, docs, agent=agent, proposals=proposals, links=links, reason=reason,
-                       activity=activity, provider=provider, crystal=crystal)
+                       activity=activity, provider=provider, crystal=crystal, person_status=person_status,
+                       quotes=quotes)
     if not isinstance(client_key, str) or not CLIENT_KEY.fullmatch(client_key):
         raise BadRequest("client_key: 8-200 characters of A-Z, a-z, 0-9, ':', '_', '.', '-' are required")
     # the crystal is part of the batch only when given: digests of receipts written before it stay the same
@@ -2856,7 +2973,8 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
             return {**row[2], "replayed": True}
         try:
             result = _submit(conn, store, docs, agent=agent, proposals=proposals, links=links, reason=reason,
-                             activity=activity, provider=provider, crystal=crystal)
+                             activity=activity, provider=provider, crystal=crystal, person_status=person_status,
+                             quotes=quotes)
         except CheckRejected as e:
             rejected = e
         else:
@@ -2873,7 +2991,7 @@ CREDIT_INPUT_FIELDS = frozenset({"credit", "writer", "role", "writer_role", "evi
 
 def _submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, agent: str, proposals, links=None,
             reason=None, activity: uuid.UUID | None = None, provider=None,
-            crystal: uuid.UUID | None = None) -> dict:
+            crystal: uuid.UUID | None = None, person_status: str = "verified", quotes: str = "strict") -> dict:
     """Submitted: check.submit пакета от агента сессии (агент в теле не принимается — его здесь и нет).
 
     proposals — [{target, payload, record_id?, base_revision?, distinct_from?}], links — тела связей, reason — причина
@@ -2941,7 +3059,7 @@ def _submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, 
     same_thing = "refuse" if agent.startswith("model:") else "warn"
     result = check.submit(conn, store, docs, items, bodies, agent=agent, activity=activity, reason=reason,
                           provider=provider, on_semantic_error="skip", crystal=crystal, on_stale=on_stale,
-                          same_thing=same_thing)
+                          same_thing=same_thing, person_status=person_status, quotes=quotes)
     if result.state == "rejected":
         issues = [_issue(issue) for issue in result.report["issues"]]
         errors = [issue for issue in issues if issue["severity"] == "violation"]

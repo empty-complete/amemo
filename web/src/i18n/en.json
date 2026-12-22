@@ -1471,6 +1471,15 @@
       "agent_bad_output": "The agent returned an unexpected result. Update the agent program, then try again.",
       "agent_failed": "The agent stopped with an error. Try again, or open the service log.",
       "effort_unsupported": "This model does not accept this effort. Choose another level.",
+      "not_a_folder": "No such folder",
+      "download_failed": "The language could not be downloaded",
+      "env_override": "Set in the service environment",
+      "not_cloud": "The record is personal already",
+      "cloud_target": "A copy cannot go there",
+      "copy_kind_missing": "The personal crystal has no such kind",
+      "copy_not_live": "This record is not copied",
+      "copy_file_missing": "The source file has not come from the server yet: copy after the exchange",
+      "settings": "The settings file cannot be changed",
       "edition_not_in_documents": "This edition's file is not in the documents folder"
     }
   },
@@ -2218,7 +2227,11 @@
       "compare": "Compare the texts",
       "needs_server": "No connection to the team server. This record can change only with a connection.",
       "revoked": "Access to the crystal is revoked. Its records cannot change.",
-      "detached": "The crystal is disconnected. Its records cannot change. Connect it again."
+      "detached": "The crystal is disconnected. Its records cannot change. Connect it again.",
+      "copy_menu": "Make a personal copy",
+      "copy_existing": "The personal copy made before is open.",
+      "copy_as_note": "Copied as a note: a deviation needs a link to a record of the cloud crystal.",
+      "copy_review": "The copy waits for review: the original is not verified yet."
     },
     "publish": {
       "menu": "Publish to a crystal…",
