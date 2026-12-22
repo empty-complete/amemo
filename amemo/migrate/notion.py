@@ -28,7 +28,8 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import unquote
 
 from .. import notes_md
-from . import Attachment, Link, MigrationError, Note, Source, digest, posix_parent, read_bytes, unpack_parts, walk
+from . import (Attachment, Link, MigrationError, Note, Source, digest, nfc, posix_parent, read_bytes, unpack_parts,
+               walk)
 from .obsidian import code_free
 
 KIND = "notion"
@@ -199,4 +200,4 @@ def read(root: Path, work: Path, *, name: str | None = None) -> Source:
             folder="/".join(clean(p) for p in folder.split("/")) if folder else None))
     source.attachments = [Attachment(rel, size, file) for rel, (file, size) in files.items()]
     source.unused = [rel for rel in files if rel not in used]
-    return source
+    return nfc(source)

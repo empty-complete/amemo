@@ -60,7 +60,7 @@ def test_preview_gives_exact_numbers_and_writes_nothing(kb, vault, tmp_path):
     assert rows(kb) == before
     assert not (tmp_path / "objects").exists()                         # хранилище копий не тронуто
     size = sum(f.stat().st_size for f in (vault / "Вложения").iterdir())
-    assert report["counts"] == {**COUNTS, "files_size": size}
+    assert report["counts"] == {**COUNTS, "files_size": size, "elsewhere": 0, "edited": 0, "same_elsewhere": 0}
     assert report["source"] == "obsidian" and report["name"] == "Хранилище"
     assert report["dangling"] == [{"path": "Входящие/Идея.md", "text": "[[Несуществующая заметка]]"},
                                   {"path": "Проекты/Кампус/Расчёты/Сводка.md", "text": "[в никуда](../Нет%20такой.md)"}]

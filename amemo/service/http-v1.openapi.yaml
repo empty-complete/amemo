@@ -618,6 +618,40 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/TeamState' }
         default: { $ref: '#/components/responses/Problem' }
+  /catalyst/team/compare:
+    post:
+      tags: [maintenance]
+      operationId: compareCatalystTeam
+      summary: Files that differ between two saved settings versions
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TeamCompare' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TeamComparison' }
+        default: { $ref: '#/components/responses/Problem' }
+  /catalyst/team/github:
+    get:
+      tags: [maintenance]
+      operationId: getCatalystTeamGithub
+      summary: Whether the GitHub CLI is installed, signed in and reaches GitHub, from the HTTP status of gh api user only
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [cli]
+                properties:
+                  cli: { type: string, enum: [missing, signed_out, unreachable, ready] }
+        default: { $ref: '#/components/responses/Problem' }
   /catalyst/settings:
     get:
       tags:
@@ -855,6 +889,55 @@ paths:
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Session" } } } }
         "401": { $ref: "#/components/responses/Problem" }
+
+  /identity:
+    get:
+      tags: [session]
+      operationId: getIdentity
+      summary: "The person of this service (amemo identity): the permanent id, the display name that signs their records, and the local agent; the row is made on the first call. Only the person signed in to the app (the session cookie, no X-Amemo-Agent) — otherwise 403 person_required. Off on a team server"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Identity" } } } }
+        "403": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+    patch:
+      tags: [session]
+      operationId: renameIdentity
+      summary: "The display name of the person of this service (amemo identity --name): every record they made, and every record a model made for them, is signed with it. 1 to 200 printable characters; spaces at the ends are dropped (else 400). Only the person signed in to the app — otherwise 403 person_required. Off on a team server"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 200 }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Identity" } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /identity/adopt:
+    post:
+      tags: [session]
+      operationId: adoptIdentity
+      summary: "«This is me on another machine» (amemo identity adopt): the person of this service takes the id they already have in another crystal; the changesets they made here follow it. An id known here only from moved or synced records becomes theirs: every reference to it moves to their row and the read marks join, the later one kept. The id of another person of this crystal — 409 identity_taken; a connected cloud crystal where this person is a member under another id — 409 identity_remote with the names in crystals (disconnect it, change the id, connect again by a new invitation); not a UUID — 400. Only the person signed in to the app — otherwise 403 person_required. Off on a team server"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [uid]
+              properties:
+                uid: { type: string, format: uuid }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Identity" } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
 
   /search:
     get:
@@ -1474,19 +1557,6 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/OntologyState" } } } }
         default: { $ref: "#/components/responses/Problem" }
 
-  /crystals/{id}/ontology/original/{base}/{revision}:
-    parameters:
-      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
-      - { name: base, in: path, required: true, schema: { type: string, format: uuid } }
-      - { name: revision, in: path, required: true, schema: { type: string, format: uuid } }
-    get:
-      operationId: getOriginalCrystalRevision
-      tags: [read]
-      summary: Read an imported original revision and its verified historical ontology offline
-      responses:
-        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/OriginalCrystalRevision" } } } }
-        default: { $ref: "#/components/responses/Problem" }
-
   /crystals/{id}/ontology/export:
     parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
     get:
@@ -1601,6 +1671,52 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [root, crystal, state], properties: { root: { type: string }, crystal: { type: string, format: uuid }, state: { type: [string, "null"], enum: [trusted, declined, null] } } } } } }
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /projects/bind:
+    post:
+      tags: [write]
+      operationId: bindProject
+      summary: "Bind a folder of this computer to a crystal (amemo project bind): the typed folder takes the form the hook sees (a path of the other system as hostpath gives it, \\\\wsl$\\ as \\\\wsl.localhost\\, full, links resolved), it lies inside a git repository, .amemo.toml is written at its root and the binding is trusted at once — the person does it in the app; a file that already binds to this crystal is kept as it is. The crystal is an active one the person writes to (else 403 or 404) and not Catalyst's memory (409 crystal_service). A file that binds the repository to another crystal (409 binding_exists, bound_to — its name) or a file that cannot be read (409 binding_invalid) is replaced only with force; no such folder — 422 folder_missing, not inside git — 422 not_a_repository. Open agent sessions of the folder forget the binding they remembered. Only the person of the local service signed in to the app (no tokens) — otherwise 403. Off on a team server"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [path, crystal]
+              properties:
+                path: { type: string, minLength: 1, maxLength: 4096, description: "A folder on the computer of the service: the repository root or a folder inside it" }
+                crystal: { type: string, format: uuid }
+                force: { type: boolean, default: false, description: "Replace a file that binds the repository to another crystal" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [root, crystal, crystal_name, state, file], properties: { root: { type: string }, crystal: { type: string, format: uuid }, crystal_name: { type: string }, state: { type: string, enum: [trusted] }, file: { type: string } } } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /projects/unbind:
+    post:
+      tags: [write]
+      operationId: unbindProject
+      summary: "Unbind a project: the trust on this device is dropped, and .amemo.toml at the root is removed when it binds the repository to this crystal (the person commits the removal); a file of another crystal is left; open agent sessions of the folder forget the binding. Only the person of the local service signed in to the app — otherwise 403. Off on a team server"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [root, crystal]
+              properties:
+                root: { type: string, description: "The repository root exactly as GET /projects gives it" }
+                crystal: { type: string, format: uuid }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [root, crystal, removed, file], properties: { root: { type: string }, crystal: { type: string, format: uuid }, removed: { type: boolean, description: "The file was removed" }, file: { type: string, enum: [removed, absent, other, unreadable], description: "What became of .amemo.toml: removed; absent — no file or folder any more; other — a file of another crystal, left; unreadable — left" } } } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
   /records/move:
@@ -3228,6 +3344,7 @@ paths:
                 source: { $ref: "#/components/schemas/MigrationSource" }
                 path: { type: string, description: "Absolute path of the folder on the machine of the service: the vault, the unpacked Notion export, or a folder of .enex files" }
                 upload_id: { $ref: "#/components/schemas/MigrationUpload" }
+                crystal: { type: string, format: uuid, description: "A migration again into this active crystal (amemo migrate --into): the preview tells in into what is new, changed, unchanged and gone from the source. No such crystal — 404, merged — 409" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/MigrationPreview" } } } }
         "403": { $ref: "#/components/responses/Problem" }
@@ -3251,7 +3368,10 @@ paths:
                 path: { type: string }
                 upload_id: { $ref: "#/components/schemas/MigrationUpload" }
                 name: { type: string, description: "Name of the new crystal" }
-                crystal: { type: string, format: uuid, description: "An existing crystal (repeated migration)" }
+                crystal: { type: string, format: uuid, description: "An existing crystal (repeated migration); not Catalyst's memory crystal (409 crystal_service)" }
+                overwrite: { type: boolean, default: false, description: "Take the source text also for records made or edited in amemo (edited); without it they stay as they are" }
+                replace_other: { type: boolean, default: false, description: "Replace the records of another vault with the same paths (into.other); without it the notes come in as new records" }
+                again_of: { type: string, format: uuid, description: "Continue this own run: whether its crystal existed and its overwrite carry over unless given again. Unknown run — 404" }
       responses:
         "202": { description: Started, content: { application/json: { schema: { $ref: "#/components/schemas/Migration" } } } }
         "400": { $ref: "#/components/responses/Problem" }
@@ -3715,7 +3835,7 @@ paths:
               type: object
               required: [action]
               properties:
-                action: { type: string, enum: [now, enable, disable, resend, resend_lost], description: "resend — send the refused records refs again (a new unit) and exchange; resend_lost — send again the revisions the server lost (only a person)" }
+                action: { type: string, enum: [now, enable, disable, resend, resend_lost, adopt_ontology], description: "resend — send the refused records refs again (a new unit) and exchange; resend_lost — send again the revisions the server lost (only a person); adopt_ontology — after a stop on ontology_changed take the server's schema, unsent changes keep their own and go to the server's check (only a person)" }
                 confirm: { type: boolean, default: false }
                 move_to: { type: [string, "null"], format: uuid }
                 refs: { type: array, items: { type: string }, minItems: 1, description: "resend: the refused records" }
@@ -4492,6 +4612,37 @@ components:
         id: {"type":"string"}
         fingerprint: {"type":"string"}
         confirm: {"type":"boolean","const":true}
+    TeamCompare:
+      type: object
+      additionalProperties: false
+      required: [from, to]
+      properties:
+        from: { type: string, description: "Saved settings commit" }
+        to: { type: string, description: "Saved settings commit" }
+    TeamComparison:
+      type: object
+      required: [changes]
+      properties:
+        changes:
+          type: array
+          description: "Roles, styles and pins by id, then preferences; only changed fields. tools and sources compare as sets"
+          items:
+            type: object
+            required: [section, id, change, previous, fields]
+            properties:
+              section: { type: string, enum: [roles, styles, pins, preferences] }
+              id: { type: string }
+              change: { type: string, enum: [added, removed, changed, renamed] }
+              previous: { type: [string, "null"], description: "The old id of a renamed entry" }
+              fields:
+                type: array
+                items:
+                  type: object
+                  required: [field, before, after]
+                  properties:
+                    field: { type: string }
+                    before: {}
+                    after: {}
     RevisionSelection:
       type: object
       additionalProperties: false
@@ -5593,22 +5744,6 @@ components:
         text: { type: string }
         problems: { type: array, items: { type: string, enum: [tool_name, record_id, escape, code, about_tools, title_long] } }
         found_at: { type: string, format: date-time }
-    OriginalCrystalRevision:
-      type: object
-      required: [record, base, revision, n, content_hash, payload, recorded_at, agent, person, credit, digest, definitions]
-      properties:
-        record: { type: string, format: uuid }
-        base: { type: string, format: uuid }
-        revision: { type: string, format: uuid }
-        n: { type: integer, minimum: 1 }
-        content_hash: { type: string }
-        payload: { type: object, additionalProperties: true }
-        recorded_at: { type: string, format: date-time }
-        agent: { type: [string, "null"] }
-        person: { type: [string, "null"] }
-        credit: { type: [object, "null"], additionalProperties: true }
-        digest: { type: [string, "null"] }
-        definitions: { type: [object, "null"], additionalProperties: true }
     OntologyState:
       type: object
       required: [generation, digest, lock]
@@ -5647,11 +5782,23 @@ components:
         ancestor: { type: string, description: "Common ancestor digest for a three-way merge" }
         renames: { type: object, additionalProperties: { type: string }, description: Explicit mapping from removed kinds to new kinds }
         folder: { type: string, description: "Explicitly selected main-crystal folder to move after approval" }
+        git:
+          type: object
+          additionalProperties: false
+          required: [url, ref, path]
+          description: "A public github.com repository; the branch, tag or commit is resolved to the exact commit, and only the commit is stored"
+          properties:
+            url: { type: string }
+            ref: { type: string }
+            path: { type: string }
+        upload: { type: string, description: "upload_id from POST /bundles/inspect of a clean template or a full copy archive; crystal.lock and its schema are read from it, then the upload is removed" }
       oneOf:
         - required: [builtin]
         - required: [library]
         - required: [lock]
         - required: [rollback]
+        - required: [git]
+        - required: [upload]
     OntologyPreview:
       type: object
       required: [preview, digest, generation, source, diff, conflicts, records, links, move, definitions]
@@ -6095,6 +6242,15 @@ components:
         uid: { type: string, format: uuid }
         name: { type: [string, "null"] }
 
+    Identity:
+      type: object
+      description: "The person of this service (amemo.identity): the permanent id shared by every crystal of this person, the display name and the local agent"
+      required: [uid, name, agent]
+      properties:
+        uid: { type: string, format: uuid }
+        name: { type: string }
+        agent: { type: string }
+
     Crystal:
       type: object
       description: "A local crystal of this base (amemo.crystals); the main crystal has the id of the base"
@@ -6124,7 +6280,7 @@ components:
         url: { type: string }
         role: { type: [string, "null"], enum: [reader, member, admin, null] }
         sync: { type: boolean, description: "Synchronisation is on: the records of the crystal are in this base and follow the server" }
-        state: { type: [string, "null"], enum: [in_sync, partial, offline, revoked, other_server, history_changed, format_newer, conflict, detached, null], description: "partial — everything is received but the copy is incomplete (documents set aside); the reason is in error" }
+        state: { type: [string, "null"], enum: [in_sync, partial, offline, revoked, other_server, history_changed, format_newer, conflict, detached, ontology_changed, null], description: "partial — everything is received but the copy is incomplete (documents set aside); the reason is in error. ontology_changed — the server's schema changed while this device has unsent changes: the person takes it (action adopt_ontology)" }
         error: { type: [string, "null"] }
         unsent: { type: integer, description: "Records written here that the server does not have yet" }
         rejected: { type: integer, description: "Unsent records the server refused, with the reason in the outbox" }
@@ -7766,6 +7922,11 @@ components:
         atoms: { type: integer, description: "Preview: records to be made; report: records made" }
         revised: { type: integer, description: "Report: notes changed since the last run — a new revision" }
         same: { type: integer, description: "Report: notes unchanged since the last run — skipped" }
+        kept: { type: integer, description: "Report: records edited in amemo, before or during the run, left as they are (no overwrite)" }
+        elsewhere: { type: integer, description: "Preview: notes that change records of other crystals; report: records of other crystals changed" }
+        edited: { type: integer, description: "Preview: notes whose record was made or edited in amemo; they stay as they are without overwrite" }
+        same_elsewhere: { type: integer, description: "Unchanged notes whose record lies in another crystal" }
+        retired: { type: integer, description: "Report: notes of merged or retired records — skipped" }
         folders: { type: integer }
         tags: { type: integer, description: "Distinct tags of the written notes" }
         links: { type: integer, description: "Preview: links between notes to be made; report: links made" }
@@ -7809,6 +7970,46 @@ components:
         unsupported: { $ref: "#/components/schemas/MigrationUnsupported" }
         rejected: { $ref: "#/components/schemas/MigrationRejected" }
         warnings: { type: array, items: { type: string } }
+        holders:
+          type: array
+          description: "Crystals that already hold notes of this source (same source, or an unknown one with the same paths), most first: a migration again goes there"
+          items: { type: object, required: [id, name, notes], properties: { id: { type: string, format: uuid }, name: { type: string }, notes: { type: integer } } }
+        elsewhere_list: { type: array, items: { type: string }, description: "Notes that change records of other crystals (counted by the crystal of the record), with a new crystal too; their count is counts.elsewhere" }
+        edited_list: { type: array, items: { type: string }, description: "Notes whose record was made or edited in amemo: they stay as they are without overwrite; counts.edited" }
+        cloud_list: { type: array, items: { type: object, required: [path, reason, code], properties: { path: { type: string }, reason: { type: string }, code: { type: string, enum: [cloud, cloud_detached, away], description: "Why the note is skipped: cloud — a connected cloud crystal, change it there; cloud_detached — a disconnected one, connect it again; away — the record was moved to another crystal" } } }, description: "Notes of a cloud crystal, skipped with the reason" }
+        away_list: { type: array, items: { type: object, required: [path, crystal, code], properties: { path: { type: string }, crystal: { type: string }, code: { type: string, enum: [cloud, cloud_detached, away], description: "Why the note is skipped: cloud — a connected cloud crystal, change it there; cloud_detached — a disconnected one, connect it again; away — the record was moved to another crystal" } } }, description: "Notes whose record was moved out of the crystal (also by publishing): skipped, the record lies there" }
+        into:
+          type: object
+          description: "Only with crystal: the same source moved again into that crystal, by the rules of the run. A note whose path and content equal a record of the crystal is unchanged (same), whatever vault the record belongs to. Obsidian: a vault of the crystal is the same as the source when at least half of the paths of the smaller set coincide and at least one note has the same content, at the same path or as a note moved in the source, and either the stored vault name is the source name or at least half of the coinciding notes have the same content (empty files and a content shared by several notes or records prove nothing); without that only when all paths of both sets coincide and the stored vault name is the source name; its new records keep the stored vault name. Notion: the 32-hex page id of the file name is the key when both sides have one. Another text makes a new revision (changed); a note moved or renamed in the source whose content one record of the vault has without a note is that record (moved, counted as changed). edited — made or edited in amemo: stays without overwrite. other — another vault of the crystal has a note at the same path: without replace_other the note comes in as a new record, with it that record is replaced. retired — skipped. elsewhere — changes a record of another crystal. cloud, away — skipped with a reason. links — links the run adds, without those a person removed. missing — records of this vault whose note is gone: they stay. foreign — the crystal holds notes of another vault"
+          required: [crystal, known, new, changed, same, same_elsewhere, edited, other, retired, moved, elsewhere, cloud, away, links, missing, missing_list, changed_list, edited_list, edited_elsewhere_list, other_list, elsewhere_list, cloud_list, away_list, foreign]
+          properties:
+            crystal: { $ref: "#/components/schemas/CrystalRef" }
+            known: { type: boolean, description: "The crystal already holds this source (a recognised vault): otherwise the run is a first move" }
+            new: { type: integer, minimum: 0 }
+            changed: { type: integer, minimum: 0, description: "Changed notes, with the ones moved or renamed in the source" }
+            same: { type: integer, minimum: 0, description: "Unchanged notes whose record lies in this crystal" }
+            same_elsewhere: { type: integer, minimum: 0, description: "Unchanged notes whose record lies in another crystal" }
+            edited: { type: integer, minimum: 0 }
+            other: { type: integer, minimum: 0 }
+            retired: { type: integer, minimum: 0 }
+            moved: { type: integer, minimum: 0 }
+            elsewhere: { type: integer, minimum: 0 }
+            cloud: { type: integer, minimum: 0 }
+            away: { type: integer, minimum: 0 }
+            links: { type: integer, minimum: 0 }
+            missing: { type: integer, minimum: 0 }
+            missing_list:
+              type: array
+              description: "Records gone from the source, all of them"
+              items: { type: object, required: [path, ref], properties: { path: { type: string }, ref: { type: string } } }
+            changed_list: { type: array, items: { type: string }, description: "Paths of the changed and moved notes" }
+            edited_list: { type: array, items: { type: string }, description: "Paths of the notes made or edited in amemo" }
+            edited_elsewhere_list: { type: array, items: { type: string }, description: "Of those, the ones whose record lies in another crystal: with overwrite they change there" }
+            other_list: { type: array, items: { type: string }, description: "Paths that exist in this source and in another vault of the crystal" }
+            elsewhere_list: { type: array, items: { type: string }, description: "Paths of the notes that change records of other crystals" }
+            cloud_list: { type: array, items: { type: object, required: [path, reason, code], properties: { path: { type: string }, reason: { type: string }, code: { type: string, enum: [cloud, cloud_detached, away], description: "Why the note is skipped: cloud — a connected cloud crystal, change it there; cloud_detached — a disconnected one, connect it again; away — the record was moved to another crystal" } } } }
+            away_list: { type: array, items: { type: object, required: [path, crystal, code], properties: { path: { type: string }, crystal: { type: string }, code: { type: string, enum: [cloud, cloud_detached, away], description: "Why the note is skipped: cloud — a connected cloud crystal, change it there; cloud_detached — a disconnected one, connect it again; away — the record was moved to another crystal" } } } }
+            foreign: { type: boolean }
 
     MigrationReport:
       type: object
@@ -7824,6 +8025,10 @@ components:
           items: { type: object, required: [path, ref], properties: { path: { type: string }, ref: { type: string } } }
         unsupported: { $ref: "#/components/schemas/MigrationUnsupported" }
         warnings: { type: array, items: { type: string } }
+        kept: { type: array, items: { type: string }, description: "Paths of the notes whose records stayed as they are: edited in amemo" }
+        elsewhere: { type: array, items: { type: string }, description: "Paths of the notes that changed records of other crystals" }
+        kept_during: { type: array, items: { type: string }, description: "Of the kept, those edited in amemo while the run went on" }
+        skipped: { type: array, items: { type: object, required: [path, reason, code], properties: { path: { type: string }, reason: { type: string }, crystal: { type: string, description: "With away: the crystal the record lies in" }, code: { type: string, enum: [cloud, cloud_detached, away], description: "Why the note is skipped: cloud — a connected cloud crystal, change it there; cloud_detached — a disconnected one, connect it again; away — the record was moved to another crystal" } } }, description: "Notes not written for a reason: a cloud crystal, a record that lies in another crystal" }
 
     Migration:
       type: object
@@ -7833,6 +8038,9 @@ components:
         source: { type: string }
         state: { type: string, enum: [running, done, failed, interrupted], description: "interrupted — run it again into the same crystal to continue" }
         crystal: { $ref: "#/components/schemas/CrystalRef" }
+        existing: { type: boolean, description: "The crystal existed before the run (a migration again); false — the run made it, also when it is continued" }
+        overwrite: { type: boolean, description: "The run takes the source text also for records made or edited in amemo" }
+        replace_other: { type: boolean, description: "The run replaces records of another vault with the same paths" }
         progress:
           type: object
           required: [phase, done, total]

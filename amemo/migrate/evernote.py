@@ -33,7 +33,7 @@ from pathlib import Path, PurePosixPath
 from xml.parsers import expat
 
 from .. import bundle, notes_md
-from . import Attachment, Link, MigrationError, Note, Source, digest, walk
+from . import Attachment, Link, MigrationError, Note, Source, digest, nfc, walk
 from . import enml
 
 KIND = "evernote"
@@ -373,4 +373,4 @@ def read(paths: list[Path], work: Path, *, name: str | None = None) -> Source:
             hash=_hash(raw, content), folder=path.split("/", 1)[0], origin=origin))
     if not source.notes:
         raise MigrationError("no notes in the Evernote export")
-    return source
+    return nfc(source)

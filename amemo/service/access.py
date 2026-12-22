@@ -71,7 +71,6 @@ CLD = _r(OFF, why=CLOUD)
 V = "/api/v1"
 
 HTTP: dict[tuple[str, str], Rule] = {
-    ("GET", f"{V}/crystals/{{id}}/ontology/original/{{base}}/{{revision}}"): A,
     ("GET", f"{V}/crystals/{{id}}/ontology"): A, ("GET", f"{V}/crystals/{{id}}/ontology/export"): A,
     ("POST", f"{V}/crystals/{{id}}/ontology/preview"): A, ("POST", f"{V}/crystals/{{id}}/ontology/apply"): A,
     # без входа: живость, статика интерфейса, страница и API приглашения
@@ -160,7 +159,8 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("POST", f"{V}/catalyst/dialogue/{{job:uuid}}/proposal"): CAT,
     ("POST", f"{V}/catalyst/dialogue/{{job:uuid}}/confirm"): CAT,
     ("GET", f"{V}/catalyst/team"): CAT, ("POST", f"{V}/catalyst/team/preview"): CAT,
-    ("POST", f"{V}/catalyst/team/apply"): CAT,
+    ("POST", f"{V}/catalyst/team/apply"): CAT, ("POST", f"{V}/catalyst/team/compare"): CAT,
+    ("GET", f"{V}/catalyst/team/github"): CAT,
     ("GET", f"{V}/catalyst/jobs"): CAT, ("POST", f"{V}/catalyst/jobs"): CAT,
     ("GET", f"{V}/catalyst/jobs/{{id:uuid}}"): CAT, ("POST", f"{V}/catalyst/jobs/{{id:uuid}}/actions"): CAT,
     ("GET", f"{V}/catalyst/settings"): CAT, ("PUT", f"{V}/catalyst/settings"): CAT,
@@ -218,7 +218,10 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("DELETE", f"{V}/crystals/{{id}}/team/invitations/{{iid}}"): LOC, ("GET", f"{V}/crystals/{{id}}/team/tokens"): LOC,
     ("DELETE", f"{V}/crystals/{{id}}/team/tokens/{{tid}}"): LOC, ("GET", f"{V}/crystals/{{id}}/team/log"): LOC,
     # выключено: подтверждение привязки проекта — дело человека своего устройства, в его приложении
-    ("GET", f"{V}/projects"): DEV, ("POST", f"{V}/projects/decide"): DEV,
+    ("GET", f"{V}/projects"): DEV, ("POST", f"{V}/projects/decide"): DEV, ("POST", f"{V}/projects/bind"): DEV,
+    ("POST", f"{V}/projects/unbind"): DEV,
+    # выключено: человек своей службы — его имя и uid (на сервере команды их ведут приглашения)
+    ("GET", f"{V}/identity"): DEV, ("PATCH", f"{V}/identity"): DEV, ("POST", f"{V}/identity/adopt"): DEV,
     # выключено: папка документов, смысловой поиск и распознавание сканов — настройки установки своего устройства
     ("GET", f"{V}/settings/documents"): DEV, ("PUT", f"{V}/settings/documents"): DEV,
     # доступ из облачных чатов (http_cloud): только у личной службы

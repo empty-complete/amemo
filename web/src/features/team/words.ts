@@ -38,6 +38,8 @@ export function nextStep(t: T, state: LinkState, r: Remote): string[] {
       return [tt("team.do.conflict", { error: r.error ?? "—" })];
     case "detached":
       return [tt("team.do.detached")];
+    case "ontology_changed":
+      return [tt("team.do.ontology_changed")];
     case "off":
       return [tt("team.do.off")];
     default:

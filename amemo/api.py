@@ -1640,11 +1640,15 @@ def crystal_sync(conn: psycopg.Connection, crystal_id, *, agent: str, action, co
     """Синхронизация подключённого кристалла: now — обменяться сейчас; enable — включить (копия скачивается);
     disable — выключить и удалить копию (только с confirm; неотправленные — в личный кристалл move_to);
     resend — отправить снова отклонённые записи refs (новой единицей) и обменяться; resend_lost — отправить снова
-    ревизии, которых у сервера больше нет (sync.resend_lost)."""
+    ревизии, которых у сервера больше нет (sync.resend_lost); adopt_ontology — после остановки ontology_changed
+    взять схему сервера (sync.adopt_ontology)."""
     from . import sync
 
-    if action not in ("now", "enable", "disable", "resend", "resend_lost"):
-        raise BadRequest("action: now, enable, disable, resend or resend_lost")
+    if action not in ("now", "enable", "disable", "resend", "resend_lost", "adopt_ontology"):
+        raise BadRequest("action: now, enable, disable, resend, resend_lost or adopt_ontology")
+    if action == "adopt_ontology":
+        _person_crystals(agent, "takes the server's ontology")
+        return sync.adopt_ontology(conn, _remote_of(conn, crystal_id).name, store=store)
     if action == "resend":
         _person_crystals(agent, "sends records again")
         if not isinstance(refs, list) or not refs or len(refs) > MOVE_LIMIT:
@@ -3440,13 +3444,45 @@ def upload_finish(state: Path, upload_id: str, part: Path, *, owner: str, quota:
             root = bundle.unpack(part, folder / UPLOAD_DIR)
             Path(part).unlink()
         _within_quota(state, owner, quota, folder, "bundle upload")
-        report = notes_md.inspect(root) if notes_md.is_notes(root) else _export_report(root) or bundle.inspect(root)
+        report = _ontology_report(root) or (notes_md.inspect(root) if notes_md.is_notes(root) else
+                                            _export_report(root) or bundle.inspect(migrate.unpacked_root(root)[0]))
         _write_meta(folder, {"owner": owner, "created_at": _now()})
     except BaseException:
         _remove(folder)
         Path(part).unlink(missing_ok=True)
         raise
     return {"upload_id": upload_id, "report": _jsonable(report)}
+
+
+def _ontology_report(root: Path) -> dict | None:
+    """Отчёт загрузки чистого шаблона онтологии (crystal.lock и схема, без манифеста); иначе None. Читает его
+    POST /crystals/{id}/ontology/preview с полем upload."""
+    from .ontology.lock import LOCK_LIMIT, parse_lock
+
+    root = migrate.unpacked_root(root)[0]
+    lock = root / "crystal.lock"
+    if (root / "manifest.json").exists() or not lock.is_file() or lock.is_symlink() or lock.stat().st_size > LOCK_LIMIT:
+        return None
+    try:
+        parse_lock(lock.read_bytes())
+    except (ValueError, KeyError, TypeError):
+        return None            # a file of another program with the same name
+    if any(f.name.casefold() != "readme.md" for f in root.rglob("*.md")):
+        return None            # notes beside a schema stay notes
+    files = sum(1 for f in root.rglob("*") if f.is_file())
+    return {"format": "ontology", "counts": {"files": files}, "ok": True, "damaged": [], "unexpected": []}
+
+
+def ontology_upload(state: Path, upload_id, owner: str) -> tuple[str, str]:
+    """crystal.lock и схема из своей загрузки (шаблон или полная копия, распакованные bundle.unpack); загрузка
+    после чтения удаляется."""
+    from .ontology import portable
+
+    folder, _ = _stored(state, UPLOADS, upload_id, owner)
+    try:
+        return portable.from_folder(folder / UPLOAD_DIR)
+    finally:
+        _remove(folder)
 
 
 def _export_report(root: Path) -> dict | None:
@@ -3473,6 +3509,7 @@ def bundle_import(conn: psycopg.Connection, store: ObjectStore, state: Path, upl
     crystal = _crystal(conn, crystal)
     if crystal is not None:
         crystals.require_active(conn, crystal)
+        _not_service(conn, crystal)
     trust = _enum(trust, "trust", bundle.TRUST, default="keep")
     if not dry and not can_write:
         raise ReadOnly(f"the login {agent} is read-only: a trial import is available (dry_run: true)")
@@ -3483,7 +3520,8 @@ def bundle_import(conn: psycopg.Connection, store: ObjectStore, state: Path, upl
     if notes_md.is_notes(folder / UPLOAD_DIR):
         return _jsonable(notes_md.import_(conn, store, docs, folder / UPLOAD_DIR, agent=agent, dry_run=dry,
                                           crystal=crystal))
-    result = bundle.import_(conn, store, folder / UPLOAD_DIR, agent=agent, trust=trust, dry_run=dry, crystal=crystal)
+    result = bundle.import_(conn, store, migrate.unpacked_root(folder / UPLOAD_DIR)[0], agent=agent, trust=trust,
+                            dry_run=dry, crystal=crystal)
     out = {"changeset_id": str(result.changeset_id) if result.changeset_id is not None else None,
            "counts": result.counts, "queued": result.queued, "warnings": result.warnings,
            "collisions": result.collisions, "complete": result.complete}
@@ -3585,11 +3623,25 @@ def _migration_source(state: Path, *, source, path, upload_id, owner: str, local
 
 
 def migration_inspect(conn: psycopg.Connection, state: Path, *, agent: str, owner: str, local_owner: bool,
-                      source=None, path=None, upload_id=None, paths=None, work: Path | None = None) -> dict:
-    """MigrationPreview: что перенос заберёт и что не сможет; в базу ничего не пишет."""
+                      source=None, path=None, upload_id=None, paths=None, work: Path | None = None,
+                      crystal=None) -> dict:
+    """MigrationPreview: что перенос заберёт и что не сможет; в базу ничего не пишет. crystal — повторный перенос в
+    действующий кристалл: into — новые, изменённые, без изменений и пропавшие из источника."""
+    crystal_id = _crystal(conn, crystal)
+    if crystal_id is not None:
+        crystals.require_active(conn, crystal_id)
+        _not_service(conn, crystal_id)
     read = _migration_source(state, source=source, path=path, upload_id=upload_id, owner=owner,
                              local_owner=local_owner, paths=paths, work=work)
-    return _jsonable(migrate_writer.preview(conn, read, agent=agent))
+    return _jsonable(migrate_writer.preview(conn, read, agent=agent, crystal=crystal_id))
+
+
+def _not_service(conn: psycopg.Connection, crystal_id) -> None:
+    """Кристалл памяти Каталиста принимает только память (destinations.for_submit): перенос и импорт — туда нет."""
+    from . import binding
+
+    if binding.service_crystal(conn, crystal_id):
+        raise crystals.CrystalError("Catalyst's memory crystal takes no imported records", code="service")
 
 
 def _migration_target(conn: psycopg.Connection, *, agent: str, can_write: bool, name, crystal) -> dict:
@@ -3603,19 +3655,38 @@ def _migration_target(conn: psycopg.Connection, *, agent: str, can_write: bool, 
     if crystal is not None:
         crystal_id = _crystal(conn, crystal)
         crystals.require_active(conn, crystal_id)
+        _not_service(conn, crystal_id)
         made = crystals.get(conn, crystal_id)
     else:
         made = crystals.create(conn, _str(name, "name") or "", agent=agent)
-    return {"id": made["id"], "name": made["name"]}
+    return {"id": made["id"], "name": made["name"], "existing": crystal is not None}
 
 
 def migration_start(conn: psycopg.Connection, runs, state: Path, *, agent: str, owner: str, local_owner: bool,
-                    can_write: bool = True, source=None, path=None, upload_id=None, name=None, crystal=None) -> dict:
-    """Migration: источник читается сразу (ошибка — ответом), кристалл создаётся, перенос идёт в фоне (runs)."""
+                    can_write: bool = True, source=None, path=None, upload_id=None, name=None, crystal=None,
+                    overwrite=None, again_of=None, replace_other=None) -> dict:
+    """Migration: источник читается сразу (ошибка — ответом), кристалл создаётся, перенос идёт в фоне (runs).
+    overwrite — взять текст источника и для записей, правленных в amemo (writer.write). again_of — продолжение
+    своего запуска: его выбор (был ли кристалл до него, overwrite) переходит к новому, если не задан заново."""
+    if overwrite is not None and not isinstance(overwrite, bool):
+        raise BadRequest("overwrite: true or false")
+    if replace_other is not None and not isinstance(replace_other, bool):
+        raise BadRequest("replace_other: true or false")
+    before = runs.get(again_of, owner=owner) if isinstance(again_of, str) and again_of else None
+    if again_of and before is None:
+        raise Missing(f"no migration {str(again_of)[:80]!r} to continue")
     read = _migration_source(state, source=source, path=path, upload_id=upload_id, owner=owner,
                              local_owner=local_owner)
     target = _migration_target(conn, agent=agent, can_write=can_write, name=name, crystal=crystal)
-    return runs.start(read, crystal=target, agent=agent, owner=owner)
+    existing = target.pop("existing")
+    if before is not None:
+        existing = bool(before.get("existing"))
+        if overwrite is None:
+            overwrite = bool(before.get("overwrite"))
+        if replace_other is None:
+            replace_other = bool(before.get("replace_other"))
+    return runs.start(read, crystal=target, agent=agent, owner=owner, existing=existing, overwrite=bool(overwrite),
+                      replace_other=bool(replace_other))
 
 
 def migration_get(runs, run_id, *, owner: str) -> dict:
@@ -3635,10 +3706,12 @@ def migration_stop(runs, run_id, *, owner: str) -> dict:
 
 
 def migration_run(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, agent: str, path=None,
-                  name=None, crystal=None, source=None, paths=None, work: Path | None = None) -> dict:
+                  name=None, crystal=None, source=None, paths=None, work: Path | None = None,
+                  overwrite: bool = False, replace_other: bool = False) -> dict:
     """Перенос с этой машины сразу, без фона (CLI amemo migrate): папка path (Obsidian) или файлы и папки paths с
     рабочей папкой work (Notion, Evernote); ответ — итоговый отчёт writer.write."""
     read = _migration_source(Path("."), source=source, path=path, upload_id=None, owner=agent, local_owner=True,
                              paths=paths, work=work)
     target = _migration_target(conn, agent=agent, can_write=True, name=name, crystal=crystal)
-    return _jsonable(migrate_writer.write(conn, store, docs, read, crystal=target["id"], agent=agent))
+    return _jsonable(migrate_writer.write(conn, store, docs, read, crystal=target["id"], agent=agent,
+                                          overwrite=overwrite, replace_other=replace_other))

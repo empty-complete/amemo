@@ -2,10 +2,11 @@
 
 import base64
 import http.client
-import json
 import os
 import re
+import shutil
 import subprocess
+import tempfile
 from urllib.parse import quote
 
 from ...ontology.lock import check_path, decode, digest, encode
@@ -14,52 +15,123 @@ from .portable import LIMIT, REPO, SHA, load_documents, validate_pin
 from .registry import validate_role
 
 
+GH_ENV = (
+    "PATH", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "SystemRoot", "GH_CONFIG_DIR", "XDG_CONFIG_HOME",
+    "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "no_proxy",
+)
+STATUS = re.compile(rb"HTTP/[0-9.]+ ([0-9]{3})[ \r\n]")
+BLANK = re.compile(rb"\r?\n\r?\n")
+SIGNED_OUT = 4                       # gh's documented exit code: authentication required
+
+
+def _gh_env():
+    # No GH_TOKEN or GITHUB_TOKEN: gh uses its own sign-in and amemo never sees a token.
+    env = {k: os.environ[k] for k in GH_ENV if k in os.environ}
+    env.update(GH_PROMPT_DISABLED="1", GH_NO_UPDATE_NOTIFIER="1", NO_COLOR="1")
+    return env
+
+
+def gh_path(*, windows=None):
+    """gh on PATH, or on Windows in its usual install folders: PATH of a running app is not refreshed after an
+    install."""
+    found = shutil.which("gh")
+    if found or not (os.name == "nt" if windows is None else windows):
+        return found
+    for base, folder in (("ProgramFiles", "GitHub CLI"), ("LOCALAPPDATA", os.path.join("Programs", "GitHub CLI"))):
+        if os.environ.get(base):
+            candidate = os.path.join(os.environ[base], folder, "gh.exe")
+            if os.path.isfile(candidate):
+                return candidate
+    return None
+
+
+def gh_status():
+    """'missing', 'signed_out', 'unreachable' or 'ready', from the HTTP status of the call amemo makes later
+    (GET /user through gh api); the body is not read and no token is ever printed."""
+    exe = gh_path()
+    if not exe:
+        return "missing"
+    try:
+        done = subprocess.run(
+            [exe, "api", "--hostname", "github.com", "--include", "user"],
+            env=_gh_env(),
+            cwd=tempfile.gettempdir(),
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=15,
+        )
+    except OSError:
+        return "missing"
+    except subprocess.TimeoutExpired:
+        return "unreachable"
+    status = STATUS.match(done.stdout)
+    if status:
+        return {b"200": "ready", b"401": "signed_out"}.get(status[1], "unreachable")
+    return "signed_out" if done.returncode == SIGNED_OUT else "unreachable"
+
+
 class GitHub:
+    """Anonymous HTTPS for public reads; with a gh sign-in every call goes through `gh api`."""
+
     def __init__(self):
-        # Resolve the current desktop user's gh login only on an explicit remote operation.
-        try:
-            env = {
-                k: os.environ[k]
-                for k in (
-                    "PATH",
-                    "HOME",
-                    "USERPROFILE",
-                    "APPDATA",
-                    "LOCALAPPDATA",
-                    "SystemRoot",
-                    "GH_CONFIG_DIR",
-                    "XDG_CONFIG_HOME",
-                )
-                if k in os.environ
-            }
-            auth = subprocess.run(
-                ["gh", "auth", "token", "--hostname", "github.com"], env=env, capture_output=True, timeout=5
-            )
-        except (OSError, subprocess.TimeoutExpired):
-            auth = None
-        self.token = auth.stdout.decode().strip() if auth and auth.returncode == 0 else None
+        # Checked only on an explicit remote operation.
+        self.cli = gh_status()
+
+    def refusal(self):
+        return {"missing": "github_cli_missing", "unreachable": "github_unreachable"}.get(
+            self.cli, "github_signin_required"
+        )
 
     def request(self, method, path, body=None, *, missing=False):
+        status, raw = self._gh(method, path, body) if self.cli == "ready" else self._https(method, path, body)
+        if missing and status == 404:
+            return None
+        if (status in (401, 403) or (status == 404 and not missing)) and self.cli != "ready":
+            # a private repository reads as missing without a sign-in
+            raise Refused(self.refusal(), 409)
+        if status not in (200, 201):
+            raise Refused("remote_conflict" if status in (409, 422) else "remote_refused", 409)
+        try:
+            return decode(raw, 2 * LIMIT)
+        except (ValueError, UnicodeDecodeError) as exc:
+            raise Refused("remote_unavailable", 503) from exc
+
+    def _https(self, method, path, body):
         headers = {"User-Agent": "amemo-team", "Accept": "application/vnd.github+json"}
-        if self.token:
-            headers["Authorization"] = "Bearer " + self.token
         if body is not None:
             headers["Content-Type"] = "application/json"
         client = http.client.HTTPSConnection("api.github.com", timeout=12)
         try:
             client.request(method, path, encode(body) if body is not None else None, headers)
             reply = client.getresponse()
-            if missing and reply.status == 404:
-                return None
-            if reply.status in (401, 403) and not self.token:
-                raise Refused("github_signin_required", 409)
-            if reply.status not in (200, 201):
-                raise Refused("remote_conflict" if reply.status in (409, 422) else "remote_refused", 409)
-            return decode(reply.read(2 * LIMIT + 1), 2 * LIMIT)
-        except (OSError, http.client.HTTPException, json.JSONDecodeError) as exc:
+            return reply.status, reply.read(2 * LIMIT + 1)
+        except (OSError, http.client.HTTPException) as exc:
             raise Refused("remote_unavailable", 503) from exc
         finally:
             client.close()
+
+    def _gh(self, method, path, body):
+        if not path.startswith("/") or "{" in path:
+            raise Refused("invalid_github_repository")
+        command = [gh_path() or "gh", "api", "--method", method, "--include", path.lstrip("/")]
+        if body is not None:
+            command += ["--input", "-"]
+        try:
+            done = subprocess.run(
+                command,
+                env=_gh_env(),
+                cwd=tempfile.gettempdir(),
+                input=encode(body) if body is not None else b"",
+                capture_output=True,
+                timeout=30,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise Refused("remote_unavailable", 503) from exc
+        # --include prints the status line and headers, a blank line, then the body.
+        status, end = STATUS.match(done.stdout), BLANK.search(done.stdout)
+        if not status or not end:
+            raise Refused("remote_unavailable", 503)
+        return int(status[1]), done.stdout[end.end():]
 
 
 def target(url):

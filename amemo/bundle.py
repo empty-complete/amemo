@@ -39,13 +39,16 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
+import ntpath
 import os
 import re
 import shutil
+import sys
 import tempfile
 import unicodedata
 import uuid
 import zipfile
+import zlib
 from collections.abc import Callable
 from dataclasses import dataclass, field, fields
 from datetime import date, datetime, timezone
@@ -644,11 +647,70 @@ def opened(path: Path, *, tmp_dir: Path | None = None):
         yield Path(tmp)
 
 
+WINDOWS_BAD = str.maketrans(':<>|"?*', "_______")
+
+
+def member_parts(name: str, *, windows: bool = os.name == "nt") -> list[str]:
+    """Parts of the target path of a zip entry, cleaned as zipfile.extractall cleans them: no drive, no empty, '.'
+    or '..' part; on Windows : < > | " ? * become _ and trailing dots and spaces go."""
+    if windows:
+        name = ntpath.splitdrive(name.replace("/", "\\"))[1]
+        parts = [p.translate(WINDOWS_BAD).rstrip(". ") for p in name.split("\\")]
+    else:
+        parts = name.split("/")
+    return [p for p in parts if p not in ("", ".", "..")]
+
+
+def unique_parts(parts: list[str], taken: set[str], *, fold: bool) -> list[str]:
+    """parts, with a suffix on the file name when the same path was already written (case-insensitive where the
+    file system is): two entries never meet and the archive is not refused."""
+    key = "/".join(parts).casefold() if fold else "/".join(parts)
+    n = 1
+    result = parts
+    while key in taken:
+        n += 1
+        stem, dot, ext = parts[-1].rpartition(".")
+        last = f"{stem} ({n}){dot}{ext}" if stem else f"{parts[-1]} ({n})"
+        result = [*parts[:-1], last]
+        key = "/".join(result).casefold() if fold else "/".join(result)
+    taken.add(key)
+    return result
+
+
 def _extract(path: Path, dest: Path) -> None:
+    fold = os.name == "nt" or sys.platform == "darwin"
+    base = os.path.abspath(dest)
     try:
         with zipfile.ZipFile(path) as z:
-            _check_zip(path, z.infolist())        # до распаковки: ни байта на диск из вредного архива
-            z.extractall(dest)
+            members = z.infolist()
+            _check_zip(path, members)             # до распаковки: ни байта на диск из вредного архива
+            total = 0
+            taken: set[str] = set()
+            for m in members:
+                parts = member_parts(m.filename)
+                if not parts:
+                    continue
+                if not m.is_dir():
+                    parts = unique_parts(parts, taken, fold=fold)
+                target = dest.joinpath(*parts)
+                if os.path.commonpath([base, os.path.abspath(target)]) != base:
+                    raise BundleError(f"{path.name}: {m.filename} points outside the archive folder")
+                try:
+                    if m.is_dir():
+                        target.mkdir(parents=True, exist_ok=True)
+                        continue
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    written = 0
+                    # считаются байты, что действительно распакованы, а не объявленный размер
+                    with z.open(m) as src, open(target, "xb") as out:
+                        while chunk := src.read(1 << 20):
+                            written += len(chunk)
+                            total += len(chunk)
+                            if written > m.file_size or total > MAX_UNPACKED:
+                                raise BundleError(f"{path.name}: {m.filename} unpacks to more than it declares")
+                            out.write(chunk)
+                except (OSError, RuntimeError, NotImplementedError, EOFError, zlib.error) as e:
+                    raise BundleError(f"{path.name}: {m.filename}: {_reason(e)}") from e
     except (OSError, zipfile.BadZipFile) as e:
         raise BundleError(f"{path.name}: not readable as zip: {_reason(e)}") from e
 
@@ -677,8 +739,15 @@ def _check_zip(path: Path, members: list[zipfile.ZipInfo]) -> None:
         if (not name or "\\" in name or "\0" in name or name.startswith("/") or ".." in parts
                 or (len(name) > 1 and name[1] == ":")):
             raise BundleError(f"{path.name}: a name that is not allowed in the archive {name!r}")
-        if (m.external_attr >> 16) & 0o170000 == 0o120000:
+        if m.flag_bits & 0x1:
+            raise BundleError(f"{path.name}: {name} is encrypted, a bundle is not")
+        if m.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+            raise BundleError(f"{path.name}: {name} uses a compression method amemo does not read")
+        kind = (m.external_attr >> 16) & 0o170000
+        if kind == 0o120000:
             raise BundleError(f"{path.name}: {name} is a symbolic link, a bundle has none")
+        if kind not in (0, 0o100000, 0o040000):
+            raise BundleError(f"{path.name}: {name} is a special file, a bundle has none")
         total += m.file_size
         if total > MAX_UNPACKED:
             raise BundleError(f"{path.name}: the unpacked size is over the limit of {MAX_UNPACKED} bytes")

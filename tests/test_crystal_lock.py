@@ -84,3 +84,41 @@ def test_invalid_dependency_is_not_an_extensible_script():
     raw = encode(doc)
     with pytest.raises(ValueError, match="missing"):
         artifact.verify(encode(make_lock(doc, raw, pin["ontology"]["source"])), raw)
+
+
+def test_a_branch_or_tag_resolves_to_the_commit_that_is_stored(monkeypatch):
+    from amemo.ontology import changes
+
+    raw = FIXTURE.read_bytes()
+    asked = []
+
+    def github(path, accept="application/vnd.github+json"):
+        asked.append((path, accept))
+        return "c" * 40
+
+    monkeypatch.setattr(artifact, "_github", github)
+    monkeypatch.setattr(artifact, "git_blob", lambda source: raw)
+    spec = {"url": "https://github.com/example/schema", "ref": "release/v1.2", "path": "schemas/research.json"}
+    pin, body = changes._from_git(spec, network=True)
+    assert body == raw and pin["ontology"]["source"] == {
+        "kind": "git", "url": spec["url"], "path": spec["path"], "commit": "c" * 40,
+    }
+    assert asked == [("/repos/example/schema/commits/release%2Fv1.2", artifact.SHA_ONLY)]
+    assert parse_lock(encode(pin))["source"]["commit"] == "c" * 40
+    monkeypatch.setattr(artifact, "_github", lambda *a, **k: pytest.fail("unexpected network read"))
+    for good in ("v1.0.0+build", "@team/schema@1.0.0", "fix#12", "ветка", "release/2026.12"):
+        assert artifact.valid_ref(good), good
+    for wrong in ("../main", "-x", "a..b", "a b", "a~1", "x^", "a:b", "a?", "a*", "a[", "a\\b", "x@{1}", "a//b",
+                  "/a", "a/", "a.", "a.lock", "a/.hidden", "@", ""):
+        assert not artifact.valid_ref(wrong), wrong
+    for bad in (
+        {**spec, "ref": "../main"},
+        {**spec, "ref": "-x"},
+        {**spec, "url": "https://example.org/a/b"},
+        {**spec, "path": "../x.json"},
+        {**spec, "extra": "1"},
+    ):
+        with pytest.raises(ValueError):
+            changes._from_git(bad, network=True)
+    with pytest.raises(ValueError):
+        changes._from_git(spec, network=False)

@@ -260,6 +260,7 @@
   min-width: 0;
 }
 .migr__app {
+  position: relative;
   display: grid;
   align-content: start;
   gap: 2px;
@@ -295,4 +296,53 @@
   .migr__apps {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* куда переносить: новый кристалл или снова в существующий (подтянуть изменения) */
+.migr__target {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-xs);
+  margin-top: var(--s-md);
+}
+/* position: the hidden radio input of React Aria sits inside its pill; otherwise it lands far up in the scroll box
+   of Settings, and focusing it (keyboard, a tap through a screen reader) scrolls the page away from the choice */
+.migr__choice {
+  position: relative;
+  padding: var(--s-2xs) var(--s-md);
+  border: 1px solid var(--separator);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--foreground);
+  font-size: var(--t-label);
+  cursor: pointer;
+}
+.migr__choice[data-hovered] {
+  background: var(--surface-secondary);
+}
+.migr__choice[data-selected] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.migr__choice[data-focus-visible] {
+  box-shadow: 0 0 0 2px var(--focus);
+}
+.migr__choice[data-disabled] {
+  opacity: 0.5;
+  cursor: default;
+}
+.migr__into {
+  display: grid;
+  gap: var(--s-xs);
+  min-width: 0;
+}
+.migr__into > .fld {
+  max-width: 24rem;
+}
+.migr__overwrite {
+  display: flex;
+  align-items: center;
+  gap: var(--s-xs);
+  margin: var(--s-xs) 0;
+  font-size: var(--t-label);
 }

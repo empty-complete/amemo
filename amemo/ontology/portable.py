@@ -1,9 +1,12 @@
 """One active lock and the exact schema bytes needed by the exported revisions."""
 
+import os
 import re
+import stat
+from pathlib import Path
 
 from . import artifact, registry
-from .lock import ARTIFACT_LIMIT, LOCK_LIMIT, decode, encode, make_lock, parse_lock
+from .lock import ARTIFACT_LIMIT, LOCK_LIMIT, check_path, decode, encode, make_lock, parse_lock
 
 
 def write(conn, root, crystal, atoms):
@@ -82,3 +85,61 @@ def original_revision(conn, crystal, base, revision):
         "digest": schema,
         "definitions": registry.document(conn, schema) if schema else None,
     }
+
+
+def _read_inside(root, parts, limit):
+    """A regular file inside root, no link on the way, at most limit bytes; errors never name a server path."""
+    if os.open in os.supports_dir_fd and hasattr(os, "O_NOFOLLOW"):
+        directory = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+        fds = []
+        try:
+            fd = os.open(root, directory)
+            fds.append(fd)
+            for part in parts[:-1]:
+                fd = os.open(part, directory, dir_fd=fd)
+                fds.append(fd)
+            fd = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
+            with os.fdopen(fd, "rb") as stream:
+                info = os.fstat(fd)
+                if not stat.S_ISREG(info.st_mode) or info.st_size > limit:
+                    raise ValueError("not a regular file within the size limit")
+                return stream.read(limit + 1)
+        finally:
+            for fd in fds:
+                os.close(fd)
+    # Windows: no dir_fd and no O_NOFOLLOW. The folder was just unpacked by bundle.unpack, which refuses links.
+    base = Path(root).resolve()
+    target = base
+    for part in parts:
+        target = target / part
+        if target.is_symlink():
+            raise ValueError("a link is not allowed")
+    if not target.resolve().is_relative_to(base):
+        raise ValueError("outside the archive")
+    info = os.stat(target, follow_symlinks=False)
+    if not stat.S_ISREG(info.st_mode) or info.st_size > limit:
+        raise ValueError("not a regular file within the size limit")
+    with open(target, "rb") as stream:
+        return stream.read(limit + 1)
+
+
+def from_folder(root):
+    """crystal.lock and its schema from an unpacked template (its source path) or full copy (ontology/<digest>.json).
+    One top folder (a GitHub download, a zipped folder) is unwrapped."""
+    from ..migrate import unpacked_root
+
+    root = unpacked_root(Path(root))[0]
+    try:
+        raw = _read_inside(root, ["crystal.lock"], LOCK_LIMIT)
+    except OSError as exc:
+        raise ValueError("the archive has no crystal.lock") from exc
+    except ValueError as exc:
+        raise ValueError(f"crystal.lock: {exc}") from exc
+    pin = parse_lock(raw)
+    copy = f"ontology/{pin['sha256']}.json"
+    path = copy if (root / copy).is_file() else pin["source"].get("path", "ontology.json")
+    try:
+        body = _read_inside(root, check_path(path), ARTIFACT_LIMIT)
+    except OSError as exc:
+        raise ValueError("the archive lacks the schema named in crystal.lock") from exc
+    return raw.decode("utf-8"), body.decode("utf-8")
