@@ -132,8 +132,9 @@ def test_http_review_replays_without_new_payment_and_preserves_credit(dialogue_r
     records.commit(pg, [records.Item("atom", {"kind": "note", "label": {"en": "Changed"},
                    "body": {"en": "😀 same same"}}, record_id=src["atom"])], agent="person:ann")
     assert client.post(job + "/confirm", json={k: offer[k] for k in ("id","fingerprint")} | {"confirm": True}).status_code == 409
+    # the answer stays (a person often edits a note because of it), and the item says which source changed
     stale, = client.get(thread).json()["items"]
-    assert stale["message"] == "" and stale["job"]["steps"] == [] and src["atom"] in stale["stale_atoms"]
+    assert stale["message"] and stale["job"]["steps"] and src["atom"] in stale["stale_atoms"]
 
 
 def test_ontology_command_is_scoped_and_only_previews(serve, pg):
@@ -252,8 +253,9 @@ def test_edited_whole_record_is_read_again_and_a_chosen_fragment_pauses(dialogue
     assert pg.execute("SELECT state,replans FROM catalyst_job WHERE id=%s", (fragment["id"],)).fetchone() == (
         "paused", 0)
     assert len(seen) == count
+    # the job stays with its message, why it waits and Stop, and the way to select again
     (stale,) = client.post(URL + "/threads/" + fragment["thread"], json={}).json()["items"]
-    assert ids[0] in stale["stale_atoms"]
+    assert ids[0] in stale["stale_atoms"] and stale["message"] and stale["job"]["held"] == "selection_changed"
 
 
 def test_a_renewed_plan_asks_again_and_resumes_with_the_known_version(dialogue_run, pg):

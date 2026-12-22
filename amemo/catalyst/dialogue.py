@@ -48,6 +48,24 @@ def start(conn, registry, owner, login, body, *, limits=None):
         return {**result, "thread": thread}
 
 
+def _stale(conn, registry, owner, job):
+    """Visible sources of the job that have a newer revision than the one it read: the answer stays, and the page
+    adds a line with the button to select again. A source no longer visible hides the whole item (inspect)."""
+    row = jobs._row(conn, owner, job)
+    sources = row["snapshot"].get("inputs", {}).get("sources", []) if row["intent"] != "deep_revision" else []
+    pinned = {s["atom"]: s["revision"] for s in sources if isinstance(s, dict) and "atom" in s and "revision" in s}
+    if not pinned:
+        return []
+    try:
+        with registry.boundary(conn, row["owner"], row["context"], row["snapshot"]["epoch"]):
+            current = conn.execute("SELECT a.id::text,c.id::text FROM atom a JOIN atom_current c ON c.atom_id=a.id "
+                                   "WHERE a.id=ANY(%s::uuid[]) AND " + visibility.sql("a"),
+                                   (list(pinned),)).fetchall()
+    except Refused:
+        return []
+    return sorted(atom for atom, revision in current if revision != pinned[atom])
+
+
 def history(conn, registry, owner, login, thread, *, seen=False):
     with conn.transaction():
         chat._own_thread(conn, login, "linker", thread)
@@ -73,7 +91,8 @@ def history(conn, registry, owner, login, thread, *, seen=False):
                 if exc.status not in (403, 404, 409):
                     raise
                 continue
-            items.append({"job": item, "message": context["message"]})
+            stale = _stale(conn, registry, owner, job)
+            items.append({"job": item, "message": context["message"], **({"stale_atoms": stale} if stale else {})})
             if seen and item["state"] in jobs.TERMINAL:
                 conn.execute("UPDATE catalyst_turn_job SET seen=true WHERE job=%s", (job,))
         return {"items": items}

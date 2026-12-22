@@ -36,6 +36,7 @@
   "center": "Center chat",
   "side": "Side panel",
   "stale": "The source changed. Review the current excerpts before comparing again.",
+  "stale_after": "The source changed after this answer",
   "reselect": "Review updated excerpts",
   "start": "Start a scoped request",
   "revision_scope": "Select a matching atom, fragment or crystal from the suggestions.",

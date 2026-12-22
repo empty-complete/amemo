@@ -299,7 +299,7 @@ export function DialogueHistory({
     <>
       {history.data?.items.map((item) => (
         <li className="chat-turn" key={item.job.id}>
-          {item.stale_atoms ? (
+          {item.stale_atoms && !item.message ? (
             <>
               <p>{t("dialogue.stale")}</p>
               <button type="button" onClick={() => refreshSources.mutate(item.stale_atoms ?? [])}>
@@ -328,6 +328,18 @@ export function DialogueHistory({
                 />
               ) : (
                 <Result job={item.job} thread={thread ?? ""} refresh={() => void history.refetch()} />
+              )}
+              {/* the answer stays: a person often edits a note because of it */}
+              {item.stale_atoms && (
+                <p className="muted">
+                  {t("dialogue.stale_after")}{" "}
+                  <button type="button" onClick={() => refreshSources.mutate(item.stale_atoms ?? [])}>
+                    {t("dialogue.reselect")}
+                  </button>
+                </p>
+              )}
+              {item.stale_atoms && refreshSources.error && (
+                <p role="alert">{errorText(refreshSources.error, t("chat.offline"))}</p>
               )}
             </>
           )}
