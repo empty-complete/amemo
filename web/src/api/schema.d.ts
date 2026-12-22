@@ -7171,18 +7171,34 @@ export interface components {
             cloud_list?: {
                 path: string;
                 reason: string;
+                /**
+                 * @description Why the note is skipped: cloud — a connected cloud crystal, change it there; cloud_detached — a disconnected one, connect it again; away — the record was moved to another crystal
+                 * @enum {string}
+                 */
+                code: "cloud" | "cloud_detached" | "away";
             }[];
             /** @description Notes whose record was moved out of the crystal (also by publishing): skipped, the record lies there */
             away_list?: {
                 path: string;
                 crystal: string;
+                /**
+                 * @description Why the note is skipped: cloud — a connected cloud crystal, change it there; cloud_detached — a disconnected one, connect it again; away — the record was moved to another crystal
+                 * @enum {string}
+                 */
+                code: "cloud" | "cloud_detached" | "away";
             }[];
             /** @description Only with crystal: the same source moved again into that crystal, by the rules of the run. A note whose path and content equal a record of the crystal is unchanged (same), whatever vault the record belongs to. Obsidian: a vault of the crystal is the same as the source when at least half of the paths of the smaller set coincide and either one coinciding path has the same content or at least 10 paths coincide (a note moved in the source counts as coinciding); its new records keep the stored vault name. Notion: the 32-hex page id of the file name is the key when both sides have one. Another text makes a new revision (changed); a note moved or renamed in the source whose content one record of the vault has without a note is that record (moved, counted as changed). edited — made or edited in amemo: stays without overwrite. other — another vault of the crystal has a note at the same path: without replace_other the note comes in as a new record, with it that record is replaced. retired — skipped. elsewhere — changes a record of another crystal. cloud, away — skipped with a reason. links — links the run adds, without those a person removed. missing — records of this vault whose note is gone: they stay. foreign — the crystal holds notes of another vault */
             into?: {
                 crystal: components["schemas"]["CrystalRef"];
+                /** @description The crystal already holds this source (a recognised vault): otherwise the run is a first move */
+                known: boolean;
                 new: number;
+                /** @description Changed notes, with the ones moved or renamed in the source */
                 changed: number;
+                /** @description Unchanged notes whose record lies in this crystal */
                 same: number;
+                /** @description Unchanged notes whose record lies in another crystal */
+                same_elsewhere: number;
                 edited: number;
                 other: number;
                 retired: number;
@@ -7210,10 +7226,20 @@ export interface components {
                 cloud_list: {
                     path: string;
                     reason: string;
+                    /**
+                     * @description Why the note is skipped: cloud — a connected cloud crystal, change it there; cloud_detached — a disconnected one, connect it again; away — the record was moved to another crystal
+                     * @enum {string}
+                     */
+                    code: "cloud" | "cloud_detached" | "away";
                 }[];
                 away_list: {
                     path: string;
                     crystal: string;
+                    /**
+                     * @description Why the note is skipped: cloud — a connected cloud crystal, change it there; cloud_detached — a disconnected one, connect it again; away — the record was moved to another crystal
+                     * @enum {string}
+                     */
+                    code: "cloud" | "cloud_detached" | "away";
                 }[];
                 foreign: boolean;
             };
@@ -7240,6 +7266,11 @@ export interface components {
             skipped?: {
                 path: string;
                 reason: string;
+                /**
+                 * @description Why the note is skipped: cloud — a connected cloud crystal, change it there; cloud_detached — a disconnected one, connect it again; away — the record was moved to another crystal
+                 * @enum {string}
+                 */
+                code: "cloud" | "cloud_detached" | "away";
             }[];
         };
         Migration: {

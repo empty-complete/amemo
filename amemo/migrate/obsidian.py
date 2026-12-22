@@ -270,7 +270,9 @@ def read(root: Path, *, name: str | None = None) -> Source:
             kind=str(meta["kind"]) if meta.get("kind") else None,
             summary=str(meta.get("summary") or meta.get("description") or "").strip() or None,
             amemo_id=str(meta["amemo_id"]) if meta.get("amemo_id") else None, header_tags=header,
-            cut=note.get("cut")))
+            cut=note.get("cut"), tail=note.get("tail") or ""))
+        if note.get("typed"):
+            source.warnings.append(f"{rel}: {notes_md.BELOW}")
     source.attachments = [Attachment(rel, size, file) for rel, (file, size) in files.items()]
     source.unused = [rel for rel in files if rel not in used]
     return nfc(source)

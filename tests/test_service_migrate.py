@@ -3,6 +3,7 @@
 службы, архив .zip — через загрузку; amemo migrate obsidian. starlette.testclient на настоящей базе (PostgreSQL 18)."""
 import shutil
 import time
+import uuid
 from pathlib import Path
 
 import pytest
@@ -691,11 +692,19 @@ def _published_away(tmp_path, client, kb):
     rid, _ = _record(kb, crystal, "Справочник.md")
     left = _atoms(kb, crystal) - 1
     team = crystals.create(kb, "Облачный", agent=PERSON)["id"]
-    crystals.move(kb, team, [f"atm:{rid}"], agent=PERSON)
+    crystals.move(kb, team, [f"atm:{rid}"], agent=PERSON)           # публикация: перенос в облачный кристалл
+    kb.execute("INSERT INTO remote (id, name, url, token, crystal, crystal_name, role) "
+               "VALUES (%s, 'team', 'https://team.example.org', 't', %s, 'Облачный', 'member')", (uuid7(), team))
     into = _into(client, {"path": str(vault)}, crystal)["into"]
-    assert into["away_list"] == [{"path": "Справочник.md", "crystal": "Облачный"}], into
+    assert into["away_list"] == [{"path": "Справочник.md", "crystal": "Облачный", "code": "away"}], into
     second = _run(client, {"path": str(vault)}, {"crystal": crystal})
     _nothing(second["report"])
+    assert second["report"]["skipped"][0]["code"] == "away"
+    # the file is moved in Obsidian afterwards: still the published record, not a new one
+    (vault / "Архив").mkdir()
+    (vault / "Справочник.md").rename(vault / "Архив" / "Справочник.md")
+    third = _run(client, {"path": str(vault)}, {"crystal": crystal})
+    _nothing(third["report"])
     return crystal, {"path": str(vault)}, lambda: _atoms(kb, crystal) == left
 
 
@@ -716,9 +725,99 @@ def _renamed_tag(tmp_path, client, kb):
     return crystal, {"path": str(vault)}, None
 
 
+def _a18_edited_twice(tmp_path, client, kb):
+    """Записи 0.1.0a18 (без import_vault): правка, перенос, ещё правка, перенос — ни одной новой записи."""
+    from amemo.migrate import writer
+
+    vault = Path(shutil.copytree(VAULT, tmp_path / "Сад"))
+    with pytest.MonkeyPatch.context() as old:
+        made = writer.payload
+        old.setattr(writer, "payload", lambda note, kind, attachments=None, vault=None: made(note, kind, attachments))
+        crystal = _run(client, {"path": str(vault)}, {"name": "Сад"})["crystal"]["id"]
+    before = _atoms(kb, crystal)
+    idea = vault / "Входящие" / "Идея.md"
+    for text in ("Первая правка.", "Вторая правка."):
+        idea.write_text(f"# Идея\n\n{text}\n", encoding="utf-8")
+        run = _run(client, {"path": str(vault)}, {"crystal": crystal})
+        assert (run["report"]["counts"]["atoms"], run["report"]["counts"]["revised"]) == (0, 1), run["report"]
+    assert _atoms(kb, crystal) == before
+    assert "import_vault" not in _record(kb, crystal, "Входящие/Идея.md")[1]["provenance"]
+    return crystal, {"path": str(vault)}, lambda: _atoms(kb, crystal) == before
+
+
+def _moved_after_an_amemo_edit(tmp_path, client, kb):
+    """Заметку правили в amemo, потом перенесли файл в Obsidian: правка остаётся, меняются путь и папка."""
+    from amemo import records
+
+    vault = Path(shutil.copytree(VAULT, tmp_path / "Хранилище"))
+    crystal = _run(client, {"path": str(vault)}, {"name": "Сад"})["crystal"]["id"]
+    rid, body = _record(kb, crystal, "Справочник.md")
+    records.commit(kb, [records.Item("atom", {**body, "body": {"ru": "Большая правка в amemo."}}, rid)],
+                   agent=PERSON, reason="правка в amemo")
+    (vault / "Архив").mkdir()
+    (vault / "Справочник.md").rename(vault / "Архив" / "Справочник.md")
+    into = _into(client, {"path": str(vault)}, crystal)["into"]
+    assert into["changed_list"] == ["Архив/Справочник.md"] and into["changed"] == 1, into
+    run = _run(client, {"path": str(vault)}, {"crystal": crystal})
+    assert (run["report"]["counts"]["atoms"], run["report"]["counts"]["revised"]) == (0, 1), run["report"]
+    now, folder = kb.execute("SELECT r.payload, a.folder FROM atom a JOIN atom_current r ON r.atom_id = a.id "
+                             "WHERE a.id = %s", (rid,)).fetchone()
+    assert now["body"] == {"ru": "Большая правка в amemo."} and now["tags"] == body["tags"], now
+    assert now["provenance"]["import_path"] == "Архив/Справочник.md" and folder == "Архив"
+    return crystal, {"path": str(vault)}, None
+
+
+def _empty_notes_prove_nothing(tmp_path, client, kb):
+    """Пустые заметки есть в обоих хранилищах: это не делает их одним хранилищем, README не заменяется."""
+    notes = {f"Заметка {i}.md": f"# Заметка {i}\n\nТекст {i}.\n" for i in range(50)}
+    notes |= {"README.md": "# README\n\nЛичное.\n", "index.md": "# index\n\nОглавление.\n", "Без названия.md": ""}
+    large = _vault(tmp_path / "Личное", notes)
+    crystal = _run(client, {"path": str(large)}, {"name": "Личное"})["crystal"]["id"]
+    readme = _record(kb, crystal, "README.md")
+    small = _vault(tmp_path / "Рецепты", {"README.md": "# README\n\nРецепты.\n", "Борщ.md": "# Борщ\n\nСвёкла.\n",
+                                          "Без названия.md": "", **{f"Черновики/Без названия {i}.md": ""
+                                                                    for i in range(6)}})
+    into = _into(client, {"path": str(small)}, crystal)["into"]
+    assert into["other_list"] == ["README.md"] and into["changed"] == 0 and not into["known"], into
+    _run(client, {"path": str(small)}, {"crystal": crystal})
+
+    def check():
+        assert kb.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (readme[0],)).fetchone()[0] \
+            == readme[1]
+    return crystal, {"path": str(small)}, check
+
+
+def _daily_notes_of_two_vaults(tmp_path, client, kb):
+    """Два хранилища с дневными заметками тех же дат: рабочее растёт, личные заметки не меняются."""
+    days = [f"Дневник/2026-01-{d:02}.md" for d in range(1, 31)]
+    personal = _vault(tmp_path / "Личное", {**{f"Личная {i}.md": f"# Личная {i}\n\nЛичное {i}.\n" for i in range(40)},
+                                           **{d: f"# {d}\n\nЛичный день {d}.\n" for d in days}})
+    crystal = _run(client, {"path": str(personal)}, {"name": "Дневники"})["crystal"]["id"]
+
+    def bodies():
+        return [p for (p,) in kb.execute("SELECT r.payload FROM atom a JOIN atom_current r ON r.atom_id = a.id "
+                                         "WHERE a.crystal = %s", (crystal,)).fetchall()]
+    before = {p["provenance"]["import_path"]: p for p in bodies()}
+    work = _vault(tmp_path / "Работа", {**{f"Рабочая {i}.md": f"# Рабочая {i}\n\nРабота {i}.\n" for i in range(30)},
+                                       **{d: f"# {d}\n\nРабочий день {d}.\n" for d in days[:20]}})
+    _run(client, {"path": str(work)}, {"crystal": crystal})
+    for d in days[20:]:
+        (work / d).write_text(f"# {d}\n\nРабочий день {d}.\n", encoding="utf-8")
+    (work / days[3]).write_text(f"# {days[3]}\n\nРабочий день, дополнено.\n", encoding="utf-8")
+    run = _run(client, {"path": str(work)}, {"crystal": crystal})
+    assert (run["report"]["counts"]["atoms"], run["report"]["counts"]["revised"]) == (10, 1), run["report"]
+
+    def check():
+        for p in bodies():
+            if p["provenance"].get("import_vault") == "Личное":
+                assert p == before[p["provenance"]["import_path"]]
+    return crystal, {"path": str(work)}, check
+
+
 @pytest.mark.parametrize("case", [_plain, _decomposed, _renamed, _same_name, _small_next_to_large, _moved_to_folders,
                                   _notion_zip_then_folder, _notion_renamed_parent, _evernote,
-                                  _exported_with_own_sources, _published_away, _renamed_tag],
+                                  _exported_with_own_sources, _published_away, _renamed_tag, _a18_edited_twice,
+                                  _moved_after_an_amemo_edit, _empty_notes_prove_nothing, _daily_notes_of_two_vaults],
                          ids=lambda f: f.__name__.strip("_"))
 def test_a_source_pulled_again_writes_nothing(start, kb, tmp_path, case):
     client = start(person=True)
@@ -825,3 +924,89 @@ def test_a_new_crystal_with_exported_notes_says_they_stay(start, kb, tmp_path):
     assert preview["edited_list"] == ["Своя.md"] and preview["counts"]["atoms"] == 1, preview
     run = _run(client, {"path": str(folder)}, {"name": "Новый"})
     assert run["report"]["kept"] == ["Своя.md"] and run["report"]["counts"]["atoms"] == 1
+
+
+def _made_in_amemo(kb, title: str, text: str, reason: str = "правка", **more) -> uuid.UUID:
+    from amemo import records
+
+    made = records.commit(kb, [records.Item("atom", {"kind": "note", "label": {"ru": title}, "summary_plain": {"ru": title},
+                                                     "body": {"ru": text}, "basis": "author", **more})],
+                          agent=PERSON, reason=reason)
+    return made.revisions[0].record_id
+
+
+def _home(kb, rid) -> str:
+    return str(kb.execute("SELECT crystal FROM atom WHERE id = %s", (rid,)).fetchone()[0])
+
+
+def test_of_two_notes_with_one_amemo_id_the_untouched_original_keeps_it(start, kb, tmp_path):
+    """Правило 9: копия выгруженной заметки («Записка 1.md» идёт по имени раньше) не забирает запись."""
+    client = start(person=True)
+    rid = _made_in_amemo(kb, "Записка", "Текст записки.")
+    folder = _vault(tmp_path / "выгрузка", {
+        "Записка.md": f"---\namemo_id: atm:{rid}\n---\n# Записка\n\nТекст записки.\n",
+        "Записка 1.md": f"---\namemo_id: atm:{rid}\n---\n# Записка\n\nСовсем другая мысль.\n"})
+    preview = client.post(f"{V1}/migrations/inspect", json={"path": str(folder), "crystal": _home(kb, rid)}).json()
+    into = preview["into"]
+    assert (into["same"], into["new"], into["edited"]) == (1, 1, 0), into
+    assert any("Записка 1.md" in w for w in preview["warnings"]), preview["warnings"]
+    run = _run(client, {"path": str(folder)}, {"crystal": _home(kb, rid)})
+    assert run["report"]["counts"]["atoms"] == 1
+    assert kb.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (rid,)).fetchone()[0]["body"] == \
+        {"ru": "Текст записки."}
+
+
+def test_pictures_of_a_note_with_amemo_id_are_attached_to_its_record(start, kb, tmp_path):
+    """Правило 12: картинка заметки, выгруженной из amemo, — у её записи."""
+    client = start(person=True)
+    rid = _made_in_amemo(kb, "Схема", "Было.", reason=writer_reason(), aliases=["Чертёж"])
+    folder = _vault(tmp_path / "выгрузка", {"Схема.md": f"---\namemo_id: atm:{rid}\n---\n# Схема\n\nСтало.\n\n"
+                                                        "![[схема.png]]\n"})
+    (folder / "схема.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 64)
+    run = _run(client, {"path": str(folder)}, {"crystal": _home(kb, rid)})
+    assert run["report"]["counts"]["revised"] == 1, run["report"]
+    now = kb.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (rid,)).fetchone()[0]
+    assert [a["name"] for a in now.get("attachments") or []] == ["схема.png"] and now["aliases"] == ["Чертёж"], now
+
+
+def test_an_edit_below_a_persons_own_sources_section_is_brought_in(start, kb, tmp_path):
+    """Правило 11 и круг 6: выгрузка всегда ставит метку, так что правка под своим «## Источники» доходит до записи,
+    а текст, дописанный под меткой, не теряется молча."""
+    import zipfile
+
+    from amemo import bundle, notes_md
+
+    client = start(person=True)
+    own = "Вывод.\n\n## Источники\n\n- Иванов, 2019\n\n## Дальше\n\nМысль."
+    rid = _made_in_amemo(kb, "Книга", own, reason=writer_reason(), tags=["чтение"])
+    out = tmp_path / "notes.zip"
+    notes_md.export(kb, store=client.app.state.store, out=out, selection=bundle.Selection(tags=("чтение",)),
+                    agent=PERSON)
+    root = tmp_path / "выгрузка"
+    with zipfile.ZipFile(out) as z:
+        z.extractall(root)
+    (root / notes_md.MANIFEST).unlink()
+    [file] = list(root.rglob("*.md"))
+    text = file.read_text(encoding="utf-8")
+    assert notes_md.MARK in text
+    file.write_text(text.replace("- Иванов, 2019", "- Иванов, 2019\n- Петров, 2021") + "\nДописано под меткой.\n",
+                    encoding="utf-8")
+    preview = client.post(f"{V1}/migrations/inspect", json={"path": str(root), "crystal": _home(kb, rid)}).json()
+    assert preview["into"]["changed"] == 1, preview["into"]
+    assert any(notes_md.BELOW in w for w in preview["warnings"]), preview["warnings"]
+    run = _run(client, {"path": str(root)}, {"crystal": _home(kb, rid)})
+    assert any(notes_md.BELOW in w for w in run["report"]["warnings"])
+    body = kb.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (rid,)).fetchone()[0]["body"]["ru"]
+    assert "Петров, 2021" in body and "Мысль." in body and "Дописано" not in body, body
+
+
+def test_an_old_export_that_becomes_a_new_record_keeps_its_own_section(start, kb, tmp_path):
+    """Круг 6: старая выгрузка без метки в базе, где записи нет, — новая запись со всем текстом, свой раздел тоже."""
+    client = start(person=True)
+    folder = _vault(tmp_path / "выгрузка", {"Книга.md": "---\namemo_id: atm:0193b7c2-5e1a-7d40-9f2e-0000000000aa\n---\n"
+                                                        "# Книга\n\nВывод новый.\n\n## Источники\n\n- Иванов\n\n"
+                                                        "## Дальше\n\nМысль.\n"})
+    run = _run(client, {"path": str(folder)}, {"name": "Книги"})
+    rid, body = _record(kb, run["crystal"]["id"], "Книга.md")
+    assert body["body"]["ru"].startswith("Вывод новый.") and "Иванов" in body["body"]["ru"] \
+        and body["body"]["ru"].endswith("Мысль."), body

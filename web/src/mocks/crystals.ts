@@ -283,9 +283,11 @@ export const handlersCrystals = [
               into.name === name
                 ? {
                     crystal: { id: into.id, name: into.name },
+                    known: true,
                     new: 3,
                     changed: 5,
                     same: VAULT.atoms - 9,
+                    same_elsewhere: 0,
                     edited: 1,
                     other: 0,
                     cloud: 0,
@@ -316,9 +318,11 @@ export const handlersCrystals = [
                   }
                 : {
                     crystal: { id: into.id, name: into.name },
+                    known: false,
                     new: VAULT.atoms,
                     changed: 0,
                     same: 0,
+                    same_elsewhere: 0,
                     edited: 0,
                     other: 0,
                     cloud: 0,
@@ -442,7 +446,8 @@ function publicRun(run: Run) {
               ? {
                   ...VAULT,
                   atoms: 3,
-                  revised: 5,
+                  // with the box the edited note is written too: the preview promised 9 changes
+                  revised: run.overwrite ? 6 : 5,
                   same: VAULT.atoms - 9,
                   kept: run.overwrite ? 0 : 1,
                   elsewhere: 0,

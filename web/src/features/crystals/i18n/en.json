@@ -188,6 +188,14 @@
     "into_away_few": "{{count}} notes already lie in another crystal: skipped",
     "into_away_many": "{{count}} notes already lie in another crystal: skipped",
     "into_away_other": "{{count}} notes already lie in another crystal: skipped",
-    "skipped_list": "Skipped"
+    "skipped_list": "Skipped",
+    "same_elsewhere": "Already in other crystals, unchanged",
+    "skip_away": "lies in the crystal “{{crystal}}”",
+    "skip_cloud": "a cloud crystal: change it there",
+    "skip_cloud_detached": "the cloud crystal is disconnected: connect it to change it",
+    "into_cloud_detached_one": "{{count}} note belongs to a disconnected cloud crystal: connect it to change it",
+    "into_cloud_detached_few": "{{count}} notes belong to a disconnected cloud crystal: connect it to change them",
+    "into_cloud_detached_many": "{{count}} notes belong to a disconnected cloud crystal: connect it to change them",
+    "into_cloud_detached_other": "{{count}} notes belong to a disconnected cloud crystal: connect it to change them"
   }
 }

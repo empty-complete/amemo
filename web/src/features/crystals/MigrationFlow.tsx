@@ -375,6 +375,38 @@ function Line({
   );
 }
 
+type Skip = { path: string; code: "cloud" | "cloud_detached" | "away"; crystal?: string };
+type TFn = (key: string, options?: Record<string, unknown>) => string;
+
+/** Why a note was skipped, in the reader's language (the service sends a code). */
+const skipText = (t: TFn, x: Skip) =>
+  `${x.path} — ${x.code === "away" ? t("migrate.skip_away", { crystal: x.crystal ?? "" }) : t(`migrate.skip_${x.code}`)}`;
+
+/** Notes of cloud crystals: connected ones are changed there, disconnected ones after connecting them again. */
+function CloudNotes({ items }: { items: Skip[] }) {
+  const { t } = useTranslation();
+  const detached = items.filter((x) => x.code === "cloud_detached");
+  const connected = items.filter((x) => x.code !== "cloud_detached");
+  return (
+    <>
+      {connected.length > 0 && (
+        <Warning
+          text={t("migrate.into_cloud", { count: connected.length })}
+          example={connected[0]?.path}
+          all={connected.map((x) => x.path)}
+        />
+      )}
+      {detached.length > 0 && (
+        <Warning
+          text={t("migrate.into_cloud_detached", { count: detached.length })}
+          example={detached[0]?.path}
+          all={detached.map((x) => x.path)}
+        />
+      )}
+    </>
+  );
+}
+
 function Warning({ text, example, all }: { text: string; example?: string; all: string[] }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -585,13 +617,10 @@ function PreviewStep({
               <Warning text={t("migrate.edited_stay_list")} example={stays[0]} all={stays} />
             </>
           )}
-          {cloud.length > 0 && (
-            <Warning
-              text={t("migrate.into_cloud", { count: cloud.length })}
-              example={cloud[0]?.path}
-              all={cloud.map((x) => x.path)}
-            />
+          {(c.same_elsewhere ?? 0) > 0 && (
+            <Line name={t("migrate.same_elsewhere")} value={n(c.same_elsewhere)} quiet />
           )}
+          <CloudNotes items={cloud as Skip[]} />
           <h4 className="migr__sub">
             <label htmlFor="migr-name">{t("migrate.name")}</label>
           </h4>
@@ -626,7 +655,11 @@ function PreviewStep({
                 {t("migrate.back")}
               </Button>
               <Button type="submit" size="sm" isDisabled={!trimmed || !!taken || (!atoms && !elsewhere)}>
-                {atoms ? t("migrate.start", { count: atoms }) : t("migrate.into_start", { count: elsewhere })}
+                {atoms
+                  ? t("migrate.start", { count: atoms })
+                  : elsewhere
+                    ? t("migrate.into_start", { count: elsewhere })
+                    : t("migrate.into_nothing")}
               </Button>
             </span>
           </form>
@@ -688,31 +721,29 @@ function IntoStep({
   const into = crystal ? against.data?.into : undefined;
   // notes of another vault are written either way: apart (new records) or in place of those
   const apart = replaceOther ? 0 : (into?.other ?? 0);
+  // changed counts the notes moved in the source too
   const work =
     (into?.new ?? 0) +
     (into?.changed ?? 0) +
-    (into?.moved ?? 0) +
     (into?.elsewhere ?? 0) +
     (into?.other ?? 0) +
     (overwrite ? (into?.edited ?? 0) : 0);
-  // nothing of this source in the crystal yet: the run moves the notes (also those written apart)
-  const first =
-    !!into &&
-    !into.changed &&
-    !into.moved &&
-    !into.same &&
-    !into.missing &&
-    !into.edited &&
-    !into.retired &&
-    !into.elsewhere &&
-    !(replaceOther && into.other);
+  // the crystal does not hold this source yet: the run moves the notes (also those written apart)
+  const first = !!into && !into.known && !(replaceOther && into.other);
+  // with the box, edited records of other crystals change there too
+  const changesElsewhere = [
+    ...(into?.elsewhere_list ?? []),
+    ...(overwrite ? (into?.edited_elsewhere_list ?? []) : []),
+  ];
   // cloud notes are skipped before the check: listed once, under their own line
   const cloudPaths = new Set((into?.cloud_list ?? []).map((x) => x.path));
   const refused = crystal ? (against.data?.rejected ?? []).filter((r) => !cloudPaths.has(r.path)) : [];
   const label = !into
     ? t("migrate.into_choose")
     : first
-      ? t("migrate.start", { count: into.new + apart })
+      ? into.new + apart
+        ? t("migrate.start", { count: into.new + apart })
+        : t("migrate.into_nothing")
       : work
         ? t("migrate.into_start", { count: work })
         : into.links
@@ -754,8 +785,8 @@ function IntoStep({
           <section aria-label={t("migrate.into_title")}>
             <h4 className="migr__sub">{t("migrate.into_title")}</h4>
             {first && <p className="migr__muted migr__meta">{t("migrate.into_first_hint")}</p>}
-            {into.foreign && <Warning text={t("migrate.into_foreign")} all={[]} />}
-            <Line name={t("migrate.into_new")} value={n(into.new)} quiet={!into.new} />
+            {into.foreign && !replaceOther && <Warning text={t("migrate.into_foreign")} all={[]} />}
+            <Line name={t("migrate.into_new")} value={n(into.new + apart)} quiet={!(into.new + apart)} />
             <Line
               name={t("migrate.into_changed")}
               hint={into.changed ? t("migrate.into_changed_hint") : undefined}
@@ -770,14 +801,17 @@ function IntoStep({
               />
             )}
             <Line name={t("migrate.into_same")} value={n(into.same)} quiet />
+            {into.same_elsewhere > 0 && (
+              <Line name={t("migrate.same_elsewhere")} value={n(into.same_elsewhere)} quiet />
+            )}
             {into.links > 0 && <Line name={t("migrate.links_short")} value={n(into.links)} />}
-            {into.elsewhere > 0 && (
+            {changesElsewhere.length > 0 && (
               <>
-                <Line name={t("migrate.into_elsewhere")} value={n(into.elsewhere)} />
+                <Line name={t("migrate.into_elsewhere")} value={n(changesElsewhere.length)} />
                 <Warning
                   text={t("migrate.into_elsewhere_list")}
-                  example={into.elsewhere_list[0]}
-                  all={into.elsewhere_list}
+                  example={changesElsewhere[0]}
+                  all={changesElsewhere}
                 />
               </>
             )}
@@ -811,13 +845,7 @@ function IntoStep({
                 {t("migrate.into_replace_other")}
               </label>
             )}
-            {into.cloud > 0 && (
-              <Warning
-                text={t("migrate.into_cloud", { count: into.cloud })}
-                example={into.cloud_list[0]?.path}
-                all={into.cloud_list.map((x) => x.path)}
-              />
-            )}
+            <CloudNotes items={into.cloud_list} />
             {into.away > 0 && (
               <Warning
                 text={t("migrate.into_away", { count: into.away })}
@@ -1047,6 +1075,9 @@ function RunStep({
           value={n((c.atoms ?? 0) + (c.revised ?? 0) + (c.same ?? 0))}
         />
       )}
+      {(c.same_elsewhere ?? 0) > 0 && (
+        <Line name={t("migrate.same_elsewhere")} value={n(c.same_elsewhere)} quiet />
+      )}
       {/* why a note was not written: with a new crystal too */}
       {(c.kept ?? 0) > 0 && (
         <Warning
@@ -1058,8 +1089,8 @@ function RunStep({
       {(report?.skipped?.length ?? 0) > 0 && (
         <Warning
           text={t("migrate.skipped_list")}
-          example={report?.skipped?.[0] && `${report.skipped[0].path} — ${report.skipped[0].reason}`}
-          all={(report?.skipped ?? []).map((x) => `${x.path} — ${x.reason}`)}
+          example={report?.skipped?.[0] && skipText(t, report.skipped[0])}
+          all={(report?.skipped ?? []).map((x) => skipText(t, x))}
         />
       )}
       <Line

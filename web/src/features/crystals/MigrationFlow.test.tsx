@@ -282,8 +282,64 @@ test("«В существующий» chooses nothing by itself; a crystal witho
   expect(screen.getByRole("button", { name: "Перенести 208 заметок" })).toBeEnabled();
 });
 
-test("notes of another vault at the same paths get their own box; a first move counts the notes written apart", async () => {
-  asLocalOwner();
+const none: string[] = [];
+/** A preview as the service answers it; into only when a crystal is asked about. */
+function inspected(
+  counts: Record<string, number>,
+  into?: Record<string, unknown>,
+  more?: Record<string, unknown>,
+) {
+  return {
+    source: "obsidian",
+    name: "Рецепты",
+    counts: {
+      notes: 3,
+      atoms: 3,
+      folders: 0,
+      tags: 0,
+      links: 0,
+      dangling: 0,
+      files: 0,
+      unused: 0,
+      rejected: 0,
+      ...counts,
+    },
+    dangling: [],
+    unused: [],
+    unsupported: [],
+    rejected: [],
+    warnings: [],
+    holders: [],
+    elsewhere_list: none,
+    edited_list: none,
+    cloud_list: [],
+    away_list: [],
+    ...more,
+    ...(into
+      ? {
+          into: {
+            ...{
+              known: true,
+              new: 0,
+              changed: 0,
+              same: 0,
+              same_elsewhere: 0,
+              edited: 0,
+              other: 0,
+              retired: 0,
+            },
+            ...{ moved: 0, elsewhere: 0, cloud: 0, away: 0, links: 0, missing: 0, missing_list: [] },
+            ...{ changed_list: none, edited_list: none, edited_elsewhere_list: none, other_list: none },
+            ...{ elsewhere_list: none, cloud_list: [], away_list: [], foreign: false },
+            ...into,
+          },
+        }
+      : {}),
+  };
+}
+
+/** The crystal «Личное» and a preview of it with into; the requests to start a run are collected. */
+async function intoLichnoe(into: Record<string, unknown>) {
   const { db } = await import("../../mocks/db");
   db.crystals.push({
     id: "0193b7c2-0000-7000-8000-00000000c0f2",
@@ -296,42 +352,7 @@ test("notes of another vault at the same paths get their own box; a first move c
     http.post("*/api/v1/migrations/inspect", async ({ request }) => {
       const body = (await request.clone().json()) as { crystal?: string };
       if (!body.crystal) return undefined;
-      const none: string[] = [];
-      return HttpResponse.json({
-        source: "obsidian",
-        name: "Рецепты",
-        counts: {
-          notes: 3,
-          atoms: 3,
-          folders: 0,
-          tags: 0,
-          links: 0,
-          dangling: 0,
-          files: 0,
-          unused: 0,
-          rejected: 0,
-        },
-        dangling: [],
-        unused: [],
-        unsupported: [],
-        rejected: [],
-        warnings: [],
-        holders: [],
-        into: {
-          crystal: { id: body.crystal, name: "Личное" },
-          ...{ new: 1, changed: 0, same: 0, edited: 0, other: 2, retired: 0, moved: 0, elsewhere: 0 },
-          ...{ cloud: 0, away: 0, links: 0, missing: 0, missing_list: [], changed_list: none },
-          ...{
-            edited_list: none,
-            edited_elsewhere_list: none,
-            elsewhere_list: none,
-            cloud_list: [],
-            away_list: [],
-          },
-          other_list: ["README.md", "index.md"],
-          foreign: true,
-        },
-      });
+      return HttpResponse.json(inspected({}, { crystal: { id: body.crystal, name: "Личное" }, ...into }));
     }),
     http.post("*/api/v1/migrations", async ({ request }) => {
       sent.push((await request.clone().json()) as Record<string, unknown>);
@@ -343,15 +364,136 @@ test("notes of another vault at the same paths get their own box; a first move c
   await user.click(screen.getByRole("button", { name: "Выбрать папку" }));
   await user.click(await screen.findByRole("radio", { name: "В существующий" }));
   await user.selectOptions(screen.getByRole("combobox", { name: "Кристалл" }), "Личное");
+  return { user, sent };
+}
+
+test("notes of another vault at the same paths get their own box; a first move counts the notes written apart", async () => {
+  asLocalOwner();
+  const { user, sent } = await intoLichnoe({
+    known: false,
+    new: 1,
+    same: 1,
+    other: 2,
+    other_list: ["README.md", "index.md"],
+    foreign: true,
+  });
   const other = "2 заметки с теми же путями есть в другом хранилище этого кристалла: будут записаны отдельно";
+  const foreign = "В кристалле есть заметки другого источника: они не трогаются.";
   expect(await screen.findByText(other)).toBeInTheDocument();
+  expect(screen.getByText(foreign)).toBeInTheDocument();
+  // «Новые» counts the notes written apart; one identical file does not make it a pull of changes
+  const line = (name: string) => screen.getByText(name).closest(".migr__line") as HTMLElement;
+  expect(line("Новые")).toHaveTextContent("3");
+  expect(screen.getByText("В этом кристалле ещё нет заметок из этого источника.")).toBeInTheDocument();
   expect(screen.queryByRole("checkbox", { name: "Заменить и изменённые в amemo" })).toBeNull();
   expect(screen.getByRole("button", { name: "Перенести 3 заметки" })).toBeEnabled();
   await user.click(screen.getByRole("checkbox", { name: "Заменить заметки другого хранилища" }));
   expect(screen.queryByText(other)).toBeNull();
+  expect(screen.queryByText(foreign)).toBeNull();
   await user.click(screen.getByRole("button", { name: "Подтянуть 3 изменения" }));
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]).toMatchObject({ replace_other: true, overwrite: false });
+});
+
+test("notes moved in the source count as changed; the box names the records of other crystals it changes", async () => {
+  asLocalOwner();
+  const { user } = await intoLichnoe({
+    changed: 2,
+    moved: 2,
+    same: 5,
+    same_elsewhere: 1,
+    edited: 1,
+    changed_list: ["Архив/А.md", "Архив/Б.md"],
+    edited_list: ["Чужая.md"],
+    edited_elsewhere_list: ["Чужая.md"],
+    cloud: 1,
+    cloud_list: [{ path: "Общая.md", reason: "x", code: "cloud_detached" }],
+  });
+  const line = (name: string) => screen.getByText(name).closest(".migr__line") as HTMLElement;
+  expect(await screen.findByText("Изменённые")).toBeInTheDocument();
+  expect(line("Изменённые")).toHaveTextContent("2");
+  expect(screen.getByText("Архив/А.md")).toBeInTheDocument();
+  expect(line("Уже есть в других кристаллах, без изменений")).toHaveTextContent("1");
+  expect(
+    screen.getByText(
+      "1 заметка относится к отключённому облачному кристаллу: подключите его, чтобы изменить",
+    ),
+  ).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Подтянуть 2 изменения" })).toBeEnabled();
+  expect(screen.queryByText("Изменятся в других кристаллах")).toBeNull();
+  await user.click(screen.getByRole("checkbox", { name: "Заменить и изменённые в amemo" }));
+  expect(line("Изменятся в других кристаллах")).toHaveTextContent("1");
+  expect(screen.getByText("Чужая.md")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Подтянуть 3 изменения" })).toBeEnabled();
+});
+
+test("a new crystal of notes that are all unchanged in other crystals says so and has nothing to do", async () => {
+  asLocalOwner();
+  server.use(
+    http.post("*/api/v1/migrations/inspect", () =>
+      HttpResponse.json(inspected({ notes: 5, atoms: 0, same_elsewhere: 5, elsewhere: 0, edited: 0 })),
+    ),
+  );
+  const user = await openFlow();
+  await user.type(await screen.findByLabelText("Папка на этом компьютере"), "/home/sample/Выгрузка");
+  await user.click(screen.getByRole("button", { name: "Выбрать папку" }));
+  const line = (await screen.findByText("Уже есть в других кристаллах, без изменений")).closest(
+    ".migr__line",
+  ) as HTMLElement;
+  expect(line).toHaveTextContent("5");
+  expect(screen.getByRole("button", { name: "Изменений нет" })).toBeDisabled();
+});
+
+test("the result of a created crystal says which notes were kept and why others were skipped", async () => {
+  asLocalOwner();
+  server.use(
+    http.get("*/api/v1/migrations/:id", ({ params }) =>
+      HttpResponse.json({
+        id: String(params.id),
+        source: "obsidian",
+        state: "done",
+        crystal: { id: "0193b7c2-0000-7000-8000-00000000c0f9", name: "Сад" },
+        progress: { phase: "links", done: 3, total: 3 },
+        started_at: "2026-12-22T10:00:00Z",
+        finished_at: "2026-12-22T10:01:00Z",
+        existing: false,
+        overwrite: false,
+        replace_other: false,
+        report: {
+          crystal: { id: "0193b7c2-0000-7000-8000-00000000c0f9", name: "Сад" },
+          counts: {
+            notes: 4,
+            atoms: 1,
+            revised: 0,
+            same: 0,
+            kept: 1,
+            same_elsewhere: 0,
+            elsewhere: 0,
+            links: 0,
+          },
+          rejected: [],
+          unused: [],
+          missing: [],
+          kept: ["Своя.md"],
+          kept_during: [],
+          elsewhere: [],
+          skipped: [
+            { path: "Справочник.md", code: "away", crystal: "Команда", reason: "x" },
+            { path: "Общая.md", code: "cloud", reason: "x" },
+          ],
+          unsupported: [],
+          warnings: [],
+        },
+      }),
+    ),
+  );
+  const user = await openFlow();
+  await user.type(await screen.findByLabelText("Папка на этом компьютере"), "/home/sample/Сад");
+  await user.click(screen.getByRole("button", { name: "Выбрать папку" }));
+  await user.click(await screen.findByRole("button", { name: "Перенести 208 заметок" }));
+  expect(await screen.findByText("Кристалл «Сад» создан")).toBeInTheDocument();
+  expect(screen.getByText("1 запись осталась как есть: изменена в amemo")).toBeInTheDocument();
+  expect(screen.getByText("Справочник.md — лежит в кристалле «Команда»")).toBeInTheDocument();
 });
 
 test("the result of a run into an existing crystal says the changes were moved and what stayed", async () => {
@@ -434,7 +576,7 @@ test("a new crystal tells which records of other crystals the notes with amemo_i
         holders: [],
         elsewhere_list: ["Записка.md", "Вторая.md"],
         edited_list: ["Своя.md"],
-        cloud_list: [{ path: "Общая.md", reason: "connected cloud crystal" }],
+        cloud_list: [{ path: "Общая.md", reason: "connected cloud crystal", code: "cloud" }],
         away_list: [],
       }),
     ),

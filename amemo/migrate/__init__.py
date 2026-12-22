@@ -76,6 +76,7 @@ class Note:
     amemo_id: str | None = None             # заметка, выгруженная из amemo: та же запись
     header_tags: list[str] | None = None    # теги шапки (без #тегов текста); None — источник их не различает
     cut: str | None = None                  # выгрузка amemo обрезана: marker — по метке, heading — по заголовку
+    tail: str = ""                          # cut == heading: отрезанная часть; новая запись получает её обратно
     origin: dict[str, str] = field(default_factory=dict)    # ещё поля происхождения: import_url, import_author
 
 

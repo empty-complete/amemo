@@ -92,7 +92,7 @@ def test_parse_front_matter_title_and_generated_sections():
     assert notes_md.parse("# Заголовок\n\nТекст", "f")["title"] == "Заголовок"
     assert notes_md.parse("Просто текст", "Имя файла")["title"] == "Имя файла"
     assert notes_md.parse("---\n: : кривая\n---\nТекст", "f") == {"meta": {}, "title": "f", "body": "Текст", "tags": [],
-                                                                 "cut": None}
+                                                                 "cut": None, "tail": "", "typed": False}
     exported = '---\namemo_id: "atm:x"\n---\n\nТело.\n\n## Источники\n\n- [[Источники/a.md]]\n'
     assert notes_md.parse(exported, "f")["body"] == "Тело."
 
@@ -107,8 +107,15 @@ def test_a_persons_own_sources_section_survives_the_marker():
     assert note["body"] == own and note["cut"] == "marker"
     old = notes_md.parse(f'---\namemo_id: "atm:x"\n---\n\n{own}\n', "f")
     assert old["body"] == "Вывод." and old["cut"] == "heading"
+    assert old["tail"].startswith("## Источники") and old["tail"].endswith("Мысль.")
     head, tail = notes_md.split_generated(own)
     assert head.strip() == "Вывод." and tail.startswith("## Источники")
+    # text a person typed below the marker is not brought in, and the import says so
+    assert not note["typed"]
+    typed = notes_md.parse(exported + "\nДописано в Obsidian.\n", "f")
+    assert typed["typed"] and typed["body"] == own
+    formula = notes_md.parse(f'---\namemo_id: "atm:x"\n---\n\nТекст\n\n{notes_md.MARK}\n\n## Формула\n\n$$\nx = 1\n$$\n', "f")
+    assert not formula["typed"]
 
 
 def test_round_trip_and_obsidian_vault(world, store, docs, tmp_path):

@@ -7855,17 +7855,19 @@ components:
           items: { type: object, required: [id, name, notes], properties: { id: { type: string, format: uuid }, name: { type: string }, notes: { type: integer } } }
         elsewhere_list: { type: array, items: { type: string }, description: "Notes that change records of other crystals (counted by the crystal of the record), with a new crystal too; their count is counts.elsewhere" }
         edited_list: { type: array, items: { type: string }, description: "Notes whose record was made or edited in amemo: they stay as they are without overwrite; counts.edited" }
-        cloud_list: { type: array, items: { type: object, required: [path, reason], properties: { path: { type: string }, reason: { type: string } } }, description: "Notes of a cloud crystal, skipped with the reason" }
-        away_list: { type: array, items: { type: object, required: [path, crystal], properties: { path: { type: string }, crystal: { type: string } } }, description: "Notes whose record was moved out of the crystal (also by publishing): skipped, the record lies there" }
+        cloud_list: { type: array, items: { type: object, required: [path, reason, code], properties: { path: { type: string }, reason: { type: string }, code: { type: string, enum: [cloud, cloud_detached, away], description: "Why the note is skipped: cloud — a connected cloud crystal, change it there; cloud_detached — a disconnected one, connect it again; away — the record was moved to another crystal" } } }, description: "Notes of a cloud crystal, skipped with the reason" }
+        away_list: { type: array, items: { type: object, required: [path, crystal, code], properties: { path: { type: string }, crystal: { type: string }, code: { type: string, enum: [cloud, cloud_detached, away], description: "Why the note is skipped: cloud — a connected cloud crystal, change it there; cloud_detached — a disconnected one, connect it again; away — the record was moved to another crystal" } } }, description: "Notes whose record was moved out of the crystal (also by publishing): skipped, the record lies there" }
         into:
           type: object
           description: "Only with crystal: the same source moved again into that crystal, by the rules of the run. A note whose path and content equal a record of the crystal is unchanged (same), whatever vault the record belongs to. Obsidian: a vault of the crystal is the same as the source when at least half of the paths of the smaller set coincide and either one coinciding path has the same content or at least 10 paths coincide (a note moved in the source counts as coinciding); its new records keep the stored vault name. Notion: the 32-hex page id of the file name is the key when both sides have one. Another text makes a new revision (changed); a note moved or renamed in the source whose content one record of the vault has without a note is that record (moved, counted as changed). edited — made or edited in amemo: stays without overwrite. other — another vault of the crystal has a note at the same path: without replace_other the note comes in as a new record, with it that record is replaced. retired — skipped. elsewhere — changes a record of another crystal. cloud, away — skipped with a reason. links — links the run adds, without those a person removed. missing — records of this vault whose note is gone: they stay. foreign — the crystal holds notes of another vault"
-          required: [crystal, new, changed, same, edited, other, retired, moved, elsewhere, cloud, away, links, missing, missing_list, changed_list, edited_list, edited_elsewhere_list, other_list, elsewhere_list, cloud_list, away_list, foreign]
+          required: [crystal, known, new, changed, same, same_elsewhere, edited, other, retired, moved, elsewhere, cloud, away, links, missing, missing_list, changed_list, edited_list, edited_elsewhere_list, other_list, elsewhere_list, cloud_list, away_list, foreign]
           properties:
             crystal: { $ref: "#/components/schemas/CrystalRef" }
+            known: { type: boolean, description: "The crystal already holds this source (a recognised vault): otherwise the run is a first move" }
             new: { type: integer, minimum: 0 }
-            changed: { type: integer, minimum: 0 }
-            same: { type: integer, minimum: 0 }
+            changed: { type: integer, minimum: 0, description: "Changed notes, with the ones moved or renamed in the source" }
+            same: { type: integer, minimum: 0, description: "Unchanged notes whose record lies in this crystal" }
+            same_elsewhere: { type: integer, minimum: 0, description: "Unchanged notes whose record lies in another crystal" }
             edited: { type: integer, minimum: 0 }
             other: { type: integer, minimum: 0 }
             retired: { type: integer, minimum: 0 }
@@ -7884,8 +7886,8 @@ components:
             edited_elsewhere_list: { type: array, items: { type: string }, description: "Of those, the ones whose record lies in another crystal: with overwrite they change there" }
             other_list: { type: array, items: { type: string }, description: "Paths that exist in this source and in another vault of the crystal" }
             elsewhere_list: { type: array, items: { type: string }, description: "Paths of the notes that change records of other crystals" }
-            cloud_list: { type: array, items: { type: object, required: [path, reason], properties: { path: { type: string }, reason: { type: string } } } }
-            away_list: { type: array, items: { type: object, required: [path, crystal], properties: { path: { type: string }, crystal: { type: string } } } }
+            cloud_list: { type: array, items: { type: object, required: [path, reason, code], properties: { path: { type: string }, reason: { type: string }, code: { type: string, enum: [cloud, cloud_detached, away], description: "Why the note is skipped: cloud — a connected cloud crystal, change it there; cloud_detached — a disconnected one, connect it again; away — the record was moved to another crystal" } } } }
+            away_list: { type: array, items: { type: object, required: [path, crystal, code], properties: { path: { type: string }, crystal: { type: string }, code: { type: string, enum: [cloud, cloud_detached, away], description: "Why the note is skipped: cloud — a connected cloud crystal, change it there; cloud_detached — a disconnected one, connect it again; away — the record was moved to another crystal" } } } }
             foreign: { type: boolean }
 
     MigrationReport:
@@ -7905,7 +7907,7 @@ components:
         kept: { type: array, items: { type: string }, description: "Paths of the notes whose records stayed as they are: edited in amemo" }
         elsewhere: { type: array, items: { type: string }, description: "Paths of the notes that changed records of other crystals" }
         kept_during: { type: array, items: { type: string }, description: "Of the kept, those edited in amemo while the run went on" }
-        skipped: { type: array, items: { type: object, required: [path, reason], properties: { path: { type: string }, reason: { type: string } } }, description: "Notes not written for a reason: a cloud crystal, a record that lies in another crystal" }
+        skipped: { type: array, items: { type: object, required: [path, reason, code], properties: { path: { type: string }, reason: { type: string }, code: { type: string, enum: [cloud, cloud_detached, away], description: "Why the note is skipped: cloud — a connected cloud crystal, change it there; cloud_detached — a disconnected one, connect it again; away — the record was moved to another crystal" } } }, description: "Notes not written for a reason: a cloud crystal, a record that lies in another crystal" }
 
     Migration:
       type: object
