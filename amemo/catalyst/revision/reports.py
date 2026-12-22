@@ -22,13 +22,16 @@ def compare(previous, present, checked_resolution):
 def projection(conn, owner, report, *, detail=True):
     header = conn.execute(
         "SELECT r.selection,r.created_at,r.finished_at,r.mode,r.method,r.scope_key,j.id,j.state,"
-        "j.version,j.proposal,j.ended,j.switch,j.offered FROM catalyst_report r JOIN catalyst_job j ON j.id=r.job "
+        "j.version,j.proposal,j.ended,j.switch,j.offered,r.declined FROM catalyst_report r "
+        "JOIN catalyst_job j ON j.id=r.job "
         "WHERE r.id=%s AND r.owner=%s",
         (report, owner),
     ).fetchone()
     if not header:
         raise Refused("not_found", 404)
-    selected, created, finished, mode, method, key, job, state, version, proposal, ended, switch, offered = header
+    selected, created, finished, mode, method, key, job, state, version, proposal, ended, switch, offered, declined = (
+        header
+    )
     granted = frozenset(UUID(c) for c in selected["crystals"])
     with scope.operation(
         conn,
@@ -102,7 +105,7 @@ def projection(conn, owner, report, *, detail=True):
         for topic, body in rows:
             try:
                 if visibility.clean(conn, body) == body:
-                    values.append({"topic": topic, **body})
+                    values.append({"topic": topic, **body, "declined": topic in declined})
             except cloud_scope.OutsideGrant:
                 continue
         if proposal:
@@ -243,6 +246,24 @@ def selected_finding(conn, owner, report, topic):
                 "finding": row[1],
                 "fingerprint": jobs.digest([str(report), topic, str(row[0]), epoch, row[1]]),
             }
+
+
+def decline(conn, owner, report, body):
+    """Fold or unfold one finding of the owner's report. A decline writes no record and starts no work."""
+    if not isinstance(body, dict) or set(body) != {"topic", "declined"} or type(body["declined"]) is not bool:
+        raise Refused("invalid_action")
+    topic = body["topic"]
+    if not isinstance(topic, str) or len(topic) != 64:
+        raise Refused("finding_unavailable", 404)
+    # only a finding the owner can see today: the projection applies the same filter
+    if not any(f["topic"] == topic for f in projection(conn, owner, report)["findings"]):
+        raise Refused("finding_unavailable", 404)
+    (declined,) = conn.execute(
+        "UPDATE catalyst_report SET declined=CASE WHEN %s THEN array_append(array_remove(declined,%s),%s) "
+        "ELSE array_remove(declined,%s) END WHERE id=%s AND owner=%s RETURNING declined",
+        (body["declined"], topic, topic, topic, report, owner),
+    ).fetchone()
+    return {"topic": topic, "declined": topic in declined}
 
 
 def delete(conn, owner, report):

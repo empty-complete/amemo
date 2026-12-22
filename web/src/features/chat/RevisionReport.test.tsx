@@ -82,3 +82,42 @@ test("ревизия остановилась: отчёт говорит поч�
   await show(true, "provider_limit");
   expect(await screen.findByText(/Claude Code или Codex исчерпал лимит подписки/)).toBeInTheDocument();
 });
+
+test("отклонённая находка остаётся свёрнутой после перезагрузки", async () => {
+  let declined = false;
+  const sent: unknown[] = [];
+  server.use(
+    http.get("/api/v1/session", () => HttpResponse.json({ ...session, owner: true })),
+    http.get(`*/api/v1/catalyst/reports/${ID}`, () => {
+      const value = report(true);
+      return HttpResponse.json({ ...value, findings: value.findings.map((f) => ({ ...f, declined })) });
+    }),
+    http.post(`*/api/v1/catalyst/reports/${ID}/declined`, async ({ request }) => {
+      const body = (await request.json()) as { topic: string; declined: boolean };
+      sent.push(body);
+      declined = body.declined;
+      return HttpResponse.json(body);
+    }),
+  );
+  const first = await renderWithApp(<RevisionReport id={ID} owner="owner-decline" />);
+  (await screen.findByRole("button", { name: "Отклонить находку" })).click();
+  expect(await screen.findByRole("button", { name: "Показать отклонённую находку" })).toBeInTheDocument();
+  expect(sent).toEqual([{ topic: "t1", declined: true }]);
+  first.unmount();
+  await renderWithApp(<RevisionReport id={ID} owner="owner-decline-reload" />);
+  expect(await screen.findByRole("button", { name: "Показать отклонённую находку" })).toBeInTheDocument();
+  expect(screen.queryByText("Две записи называют разную высоту мачты.")).toBeNull();
+});
+
+test("структурная находка: без пустых строк модели", async () => {
+  server.use(
+    http.get("/api/v1/session", () => HttpResponse.json({ ...session, owner: true })),
+    http.get(`*/api/v1/catalyst/reports/${ID}`, () => {
+      const value = report(true);
+      const item = { ...value.findings[0], kind: "duplicate", status: "structural", structural: true };
+      return HttpResponse.json({ ...value, findings: [item] });
+    }),
+  );
+  renderWithApp(<RevisionReport id={ID} owner="owner-structural" />);
+  expect(await screen.findByText(/Дубль · найдено без модели/)).toBeInTheDocument();
+});

@@ -155,6 +155,52 @@ paths:
         schema:
           type: string
           format: uuid
+  /catalyst/reports/{id}/declined:
+    post:
+      summary: Fold or unfold one finding of a revision report
+      operationId: declineRevisionFinding
+      tags:
+      - maintenance
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - topic
+              - declined
+              properties:
+                topic:
+                  type: string
+                declined:
+                  type: boolean
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - topic
+                - declined
+                properties:
+                  topic:
+                    type: string
+                  declined:
+                    type: boolean
+        default:
+          $ref: '#/components/responses/Problem'
   /catalyst/research/offers:
     post:
       summary: Preview the bounded research request
@@ -4574,6 +4620,9 @@ components:
         structural:
           type: boolean
           description: Found by the deterministic structural pass, without a model
+        declined:
+          type: boolean
+          description: The owner folded this finding away
         primary_count:
           type: integer
           minimum: 0

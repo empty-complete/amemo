@@ -20,16 +20,29 @@ function RevisionFinding({
   item,
   renderResearch,
   report,
+  refresh,
 }: {
   item: Finding;
   renderResearch?: RenderResearch;
   report: string;
+  refresh: () => void;
 }) {
   const { t } = useTranslation();
-  const [declined, setDeclined] = useState(false);
+  // the decline is kept with the report: it stays folded after a reload
+  const decline = useMutation({
+    mutationFn: async (declined: boolean) =>
+      data(
+        await api.POST("/catalyst/reports/{id}/declined", {
+          params: { path: { id: report } },
+          body: { topic: item.topic, declined },
+        }),
+      ),
+    onSettled: refresh,
+  });
+  const declined = decline.isPending ? decline.variables : !!item.declined;
   if (declined)
     return (
-      <button type="button" onClick={() => setDeclined(false)}>
+      <button type="button" onClick={() => decline.mutate(false)}>
         {t("dialogue.revision_show")}
       </button>
     );
@@ -75,9 +88,10 @@ function RevisionFinding({
           ))}
         </ul>
       </details>
-      <button type="button" onClick={() => setDeclined(true)}>
+      <button type="button" onClick={() => decline.mutate(true)}>
         {t("dialogue.revision_decline")}
       </button>
+      {decline.error && <p role="alert">{errorText(decline.error, t("chat.offline"))}</p>}
       {!item.unverified &&
         !!item.evidence.length &&
         renderResearch?.({ report, topic: item.topic, claim: item.claim })}
@@ -278,7 +292,13 @@ export function RevisionReport({
         </p>
       ))}
       {r.findings.map((item) => (
-        <RevisionFinding key={item.topic} item={item} renderResearch={renderResearch} report={id} />
+        <RevisionFinding
+          key={item.topic}
+          item={item}
+          renderResearch={renderResearch}
+          report={id}
+          refresh={() => void report.refetch()}
+        />
       ))}
       {!active && (
         <div>

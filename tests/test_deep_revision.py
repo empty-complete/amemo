@@ -559,3 +559,22 @@ def test_vanished_topic_is_resolved_only_after_its_pages_were_reviewed_again(aud
     # a page that was skipped (or only reused) in the later report proves nothing
     pg.execute("UPDATE catalyst_revision_unit SET outcome='skipped' WHERE report=%s", (again["report"],))
     assert change() == "unverified"
+
+
+def test_declined_finding_stays_declined_after_reload(audit, pg):
+    a = note(pg, "Finding to dismiss")
+    offer = audit.preview([a])
+    audit.start(offer)
+    (finding,) = audit.finish(offer)["findings"]
+    assert finding["declined"] is False
+    url = REPORTS + "/" + offer["report"] + "/declined"
+    before = knowledge_state(pg)
+    reply = audit.client.post(url, json={"topic": finding["topic"], "declined": True})
+    assert reply.json() == {"topic": finding["topic"], "declined": True}
+    assert audit.client.post(url, json={"topic": finding["topic"], "declined": True}).json()["declined"] is True
+    assert knowledge_state(pg) == before
+    (reloaded,) = audit.client.get(REPORTS + "/" + offer["report"]).json()["findings"]
+    assert reloaded["declined"] is True
+    assert audit.client.post(url, json={"topic": "0" * 64, "declined": True}).status_code == 404
+    audit.client.post(url, json={"topic": finding["topic"], "declined": False}).raise_for_status()
+    assert audit.client.get(REPORTS + "/" + offer["report"]).json()["findings"][0]["declined"] is False

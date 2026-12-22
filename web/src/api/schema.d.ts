@@ -56,6 +56,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/catalyst/reports/{id}/declined": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Fold or unfold one finding of a revision report */
+        post: operations["declineRevisionFinding"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/catalyst/research/offers": {
         parameters: {
             query?: never;
@@ -4016,6 +4033,8 @@ export interface components {
             unverified: boolean;
             /** @description Found by the deterministic structural pass, without a model */
             structural?: boolean;
+            /** @description The owner folded this finding away */
+            declined?: boolean;
             primary_count: number;
             edges: {
                 /** Format: uuid */
@@ -7493,6 +7512,39 @@ export interface operations {
                 content: {
                     "application/json": {
                         deleted: boolean;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    declineRevisionFinding: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    topic: string;
+                    declined: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        topic: string;
+                        declined: boolean;
                     };
                 };
             };
