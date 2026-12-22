@@ -106,6 +106,13 @@
     "matches": "Specialists with similar purposes",
     "before": "Previous contents",
     "confirm": "Confirm this change",
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "gh_missing": "GitHub CLI needed: install gh.",
+    "gh_signed_out": "Sign in to GitHub: gh auth login in a terminal.",
+    "gh_private": "For a private repository",
+    "compare": "Compare",
+    "compare_pick": "Select two versions",
+    "same": "No differences",
+    "after": "New contents"
   }
 }

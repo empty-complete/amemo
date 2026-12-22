@@ -1,12 +1,32 @@
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { api, data } from "../../api/client";
+import { errorText } from "../../api/errors";
 import type { EditorProps } from "./teamTypes";
+
+const GITHUB = ["import", "private", "public"];
 
 export function TeamHistory({ team, review }: EditorProps) {
   const { t } = useTranslation();
   const [mode, setMode] = useState("local");
   const [url, setUrl] = useState("");
   const [pin, setPin] = useState({ commit: "", path: "role.json", sha256: "" });
+  const [picked, setPicked] = useState<string[]>([]);
+  // Only the exit code of gh auth status is used; asked when a GitHub mode is chosen.
+  const gh = useQuery({
+    queryKey: ["catalyst-team-github"],
+    queryFn: async () => data(await api.GET("/catalyst/team/github")),
+    enabled: GITHUB.includes(mode),
+    staleTime: 30_000,
+  });
+  const compare = useMutation({
+    mutationFn: async ([from, to]: string[]) =>
+      data(await api.POST("/catalyst/team/compare", { body: { from: from!, to: to! } })),
+  });
+  const order = team.history.map((h) => h.commit);
+  const pair = [...picked].sort((a, b) => order.indexOf(b) - order.indexOf(a));
+  const cli = gh.data?.cli;
   return (
     <section>
       <label>
@@ -19,6 +39,12 @@ export function TeamHistory({ team, review }: EditorProps) {
           ))}
         </select>
       </label>
+      {GITHUB.includes(mode) && cli && cli !== "ready" && (
+        <p role="status">
+          {mode === "import" && `${t("teamBuilder.gh_private")}: `}
+          {t(cli === "missing" ? "teamBuilder.gh_missing" : "teamBuilder.gh_signed_out")}
+        </p>
+      )}
       {mode !== "local" && (
         <form
           onSubmit={(e) => {
@@ -67,13 +93,53 @@ export function TeamHistory({ team, review }: EditorProps) {
         <ul>
           {team.history.map((h) => (
             <li key={h.commit}>
-              {h.summary} · {h.commit.slice(0, 10)}{" "}
+              <label>
+                <input
+                  type="checkbox"
+                  checked={picked.includes(h.commit)}
+                  disabled={!picked.includes(h.commit) && picked.length === 2}
+                  onChange={(e) => {
+                    compare.reset();
+                    setPicked(e.target.checked ? [...picked, h.commit] : picked.filter((c) => c !== h.commit));
+                  }}
+                />{" "}
+                {h.summary} · {h.commit.slice(0, 10)}
+              </label>{" "}
               <button type="button" onClick={() => review({ action: "restore", data: { commit: h.commit } })}>
                 {t("teamBuilder.restore")}
               </button>
             </li>
           ))}
         </ul>
+        {team.history.length > 1 && (
+          <button
+            type="button"
+            title={picked.length === 2 ? undefined : t("teamBuilder.compare_pick")}
+            disabled={picked.length !== 2 || compare.isPending}
+            onClick={() => compare.mutate(pair)}
+          >
+            {t("teamBuilder.compare")}
+          </button>
+        )}
+        {compare.error && <p role="alert">{errorText(compare.error, t("chat.offline"))}</p>}
+        {compare.data && (
+          <section aria-label={t("teamBuilder.compare")}>
+            {compare.data.changed.length === 0 && <p>{t("teamBuilder.same")}</p>}
+            {compare.data.changed.map((c) => (
+              <details key={c.path} open>
+                <summary>{c.path}</summary>
+                {c.before !== null && (
+                  <details>
+                    <summary>{t("teamBuilder.before")}</summary>
+                    <pre>{c.before}</pre>
+                  </details>
+                )}
+                <p>{t("teamBuilder.after")}</p>
+                <pre>{c.after ?? "—"}</pre>
+              </details>
+            ))}
+          </section>
+        )}
       </details>
     </section>
   );

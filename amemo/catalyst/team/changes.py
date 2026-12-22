@@ -191,9 +191,9 @@ def prepare(conn, owner, runtime, repo, body, remote_factory):
             fields(data, ("url",))
             remote = remote_factory()
             current = packages.inspect_remote(remote, data["url"])
-            if current is None and getattr(remote, "token", "") is None:
-                # without a GitHub sign-in a private repository reads as missing
-                raise Refused("github_signin_required", 409)
+            if current is None and getattr(remote, "cli", "ready") != "ready":
+                # without a gh sign-in a private repository reads as missing
+                raise Refused(remote.refusal(), 409)
             if current is None or current["config"] is None:
                 raise Refused("remote_unavailable", 404)
             target = current["config"]
@@ -331,3 +331,26 @@ def apply(conn, owner, runtime, repo, body, remote_factory=packages.GitHub):
         )
         conn.execute("DELETE FROM catalyst_team_preview WHERE owner=%s AND id=%s", (owner, id_))
         return state(conn, owner, runtime)
+
+
+def compare(conn, owner, repo, body):
+    """Files that differ between two saved versions; nothing is changed."""
+    fields(body, ("from", "to"))
+    shas = [body["from"], body["to"]]
+    if not all(isinstance(s, str) for s in shas):
+        raise Refused("invalid_commit")
+    known = {
+        s for (s,) in conn.execute(
+            "SELECT sha FROM catalyst_team_commit WHERE owner=%s AND sha=ANY(%s)", (owner, shas)
+        )
+    }
+    if set(shas) - known:
+        raise Refused("unknown_commit")
+    before, after = (portable.documents(history.read(repo, s)) for s in shas)
+    return dict(
+        changed=[
+            dict(path=p, before=before.get(p), after=after.get(p))
+            for p in sorted(before.keys() | after.keys())
+            if before.get(p) != after.get(p)
+        ]
+    )

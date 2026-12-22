@@ -92,3 +92,47 @@ test("two reviewed style copies stay distinct, cancellation leaves the preset an
   await waitFor(() => expect(team.style).toBe("copy-1"));
   expect(requests.map((r) => r.action)).toEqual(["style", "style", "style", "select"]);
 });
+
+test("a GitHub mode says in one line what gh needs, and two saved versions can be compared", async () => {
+  const user = userEvent.setup();
+  const team: Team = {
+    generation: 2,
+    head: "b".repeat(40),
+    style: "scholar",
+    language: "system",
+    roles: [],
+    styles: [],
+    choices: [],
+    history: [
+      { commit: "b".repeat(40), summary: "Select Catalyst work style" },
+      { commit: "a".repeat(40), summary: "Select Catalyst work style" },
+    ],
+  };
+  let cli = "missing";
+  let compared: unknown;
+  const url = "/api/v1/catalyst/team";
+  server.use(
+    http.get(url, () => HttpResponse.json(team)),
+    http.get(url + "/github", () => HttpResponse.json({ cli })),
+    http.post(url + "/compare", async ({ request }) => {
+      compared = await request.json();
+      return HttpResponse.json({
+        changed: [{ path: "catalyst.json", before: '{"style":"scholar"}', after: '{"style":"curator"}' }],
+      });
+    }),
+  );
+  renderWithApp(<TeamBuilder scope={["gh"]} initial="git" />);
+  const select = await screen.findByRole("combobox");
+  await user.selectOptions(select, "private");
+  expect(await screen.findByRole("status")).toHaveTextContent(/install gh|установите gh/);
+  cli = "signed_out";
+  await user.selectOptions(select, "local");
+  expect(screen.queryByRole("status")).toBeNull();
+  await user.click(screen.getByText(/Local history|Локальная история/));
+  const boxes = screen.getAllByRole("checkbox");
+  await user.click(boxes[0]!);
+  await user.click(boxes[1]!);
+  await user.click(screen.getByRole("button", { name: /^(Compare|Сравнить)$/ }));
+  expect(await screen.findByText('{"style":"curator"}')).toBeVisible();
+  expect(compared).toEqual({ from: "a".repeat(40), to: "b".repeat(40) });
+});
