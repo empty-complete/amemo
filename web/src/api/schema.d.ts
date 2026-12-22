@@ -4030,6 +4030,8 @@ export interface components {
                 edition: number;
                 page: number | null;
             }[];
+            /** @description A document it read has a newer edition; the next revision checks it again. */
+            document_changed?: boolean;
         };
         RevisionReportSummary: {
             /** Format: uuid */

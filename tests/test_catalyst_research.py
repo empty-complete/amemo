@@ -24,6 +24,17 @@ def test_interest_does_not_authorize_research():
     assert research_allowed("b", None, {"b"})
 
 
+def test_the_verifier_keeps_only_sources_with_a_place():
+    from amemo.catalyst.dispatch import default_registry
+
+    check = default_registry().verify_research_source
+    assert check({"url": "https://doi.org/10.1234/x", "text": "Quote."})
+    assert check({"object": "9b1c", "version": 2, "page": 1, "digest": "d", "text": "Quote."})
+    assert not check({"text": "Quote without a place."})
+    assert not check({"url": "javascript:alert(1)", "text": "Quote."})
+    assert not check({"object": "9b1c", "version": 2, "text": "No page."})
+
+
 @pytest.fixture
 def case(serve, pg, monkeypatch):
     client = serve()

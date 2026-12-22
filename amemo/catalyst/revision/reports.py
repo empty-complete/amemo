@@ -229,6 +229,21 @@ def selected_finding(conn, owner, report, topic):
             }
 
 
+def document_changed(conn, owner, oid, version):
+    """A new edition of a document marks the owner's findings that read it, directly or through a neighbour, as
+    based on an older edition. The next revision checks them again; this one keeps what it found."""
+    conn.execute(
+        "UPDATE catalyst_finding f SET body=f.body||'{\"document_changed\":true}' FROM catalyst_report r "
+        "WHERE r.id=f.report AND substr(r.owner,strpos(r.owner,'/')+1)=%s AND EXISTS ("
+        "SELECT FROM catalyst_snapshot_item i WHERE i.report=f.report "
+        "AND (i.atom=f.unit OR EXISTS (SELECT FROM catalyst_report_dependency d "
+        "WHERE d.report=f.report AND d.unit=f.unit AND d.input_id=i.atom)) "
+        "AND EXISTS (SELECT FROM jsonb_array_elements(i.metadata->'documents') e "
+        "WHERE e->>'object'=%s AND (e->>'edition')::int<%s))",
+        (owner, str(oid), version),
+    )
+
+
 def delete(conn, owner, report):
     row = conn.execute(
         "SELECT j.id,j.state FROM catalyst_report r JOIN catalyst_job j ON j.id=r.job "
