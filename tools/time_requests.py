@@ -10,6 +10,7 @@ every GET address the screens job recorded in <out>/requests.json, one per path 
 from __future__ import annotations
 
 import argparse
+import http.cookiejar
 import json
 import re
 import statistics
@@ -41,10 +42,15 @@ def pattern(url: str) -> str:
     return ID.sub(":id", parts.path)
 
 
+# the page's own requests: the person cookie comes from GET /api/v1/session, as the interface gets it
+OPENER = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+OPENER.addheaders = [("Sec-Fetch-Site", "same-origin"), ("Accept", "application/json")]
+
+
 def ask(base: str, path: str) -> tuple[int, float]:
     start = time.perf_counter()
     try:
-        with urllib.request.urlopen(base + path, timeout=60) as r:
+        with OPENER.open(base + path, timeout=60) as r:
             r.read()
             code = r.status
     except urllib.error.HTTPError as e:
@@ -62,9 +68,10 @@ def main(argv=None) -> int:
     a = p.parse_args(argv)
     base, out = a.base.rstrip("/"), Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
+    ask(base, "/api/v1/session")
     ref = None
     try:
-        with urllib.request.urlopen(base + "/api/v1/records?limit=1", timeout=60) as r:
+        with OPENER.open(base + "/api/v1/records?limit=1", timeout=60) as r:
             items = json.load(r).get("items") or []
             ref = items[0].get("ref") if items else None
     except (urllib.error.URLError, ValueError, AttributeError):

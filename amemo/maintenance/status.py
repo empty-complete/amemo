@@ -80,7 +80,8 @@ def _state(st: dict) -> str:
     return "idle" if st["enabled"] else "off"
 
 
-def status(conn, env, *, executors=None, windows: bool | None = None, config: str | None = None) -> dict:
+def status(conn, env, *, executors=None, windows: bool | None = None, config: str | None = None,
+           present=None) -> dict:
     windows = os.name == "nt" if windows is None else windows
     st = runs.state(conn)
     from ..agents import accounts
@@ -100,7 +101,8 @@ def status(conn, env, *, executors=None, windows: bool | None = None, config: st
                                                        independent=bool(st["independent_review"]))),
         "executors": {k: v.to_json() for k, v in roles.items()},
         "pending": _pending(conn),
-        "schedule": {**schedule.status(env, windows=windows, vault=_vault(conn), config=config), "error": st.get("schedule_error")},
+        "schedule": {**schedule.status(env, windows=windows, vault=_vault(conn), config=config,
+                                                present=present), "error": st.get("schedule_error")},
         "runs": [_run_view(r) for r in recent],
     }
 

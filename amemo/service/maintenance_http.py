@@ -84,11 +84,12 @@ def _person_writer(request: Request, what: str) -> None:
 
 def _status(app) -> dict:
     from ..catalyst import scope
-    from ..maintenance import status
+    from ..maintenance import schedule, status
 
     with app.state.pool.connection() as conn, scope.operation(conn, app.state.settings.agent, service=True):
         config = app.state.settings.config
-        return status.status(conn, os.environ, config=str(config) if config else None)
+        # the OS scheduler at most once a minute (schedule.REMEMBERED); a change in the settings forgets the answer
+        return status.status(conn, os.environ, config=str(config) if config else None, present=schedule.REMEMBERED)
 
 
 def _spec(value):
