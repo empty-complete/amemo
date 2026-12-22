@@ -345,7 +345,6 @@
 }
 @media (pointer: coarse) {
   .home__actions button,
-  .home__actions .scopesel,
   .home__reset,
   .home__chip,
   .home__scope .pillsel,

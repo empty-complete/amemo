@@ -2139,24 +2139,56 @@ const scenes = {
     await openMenu(page);
     await shot(page, "15-phone-menu");
   },
-  // 16. область авторства — выпадающий список на карте и в поиске
+  // 16. область авторства — тот же список React Aria, что у кристаллов: на карте, в поиске и в подвале колонки
+  // (значок справа в строке профиля, список вверх; выбор не «Все» — метка у заголовка библиотеки)
   async "16-author-scope"(page) {
-    const pick = () => page.getByRole("combobox", { name: t("search.scope") }).first();
+    // the pill in the page, not the side panel's icon button of the same choice
+    const pill = () =>
+      page
+        .locator("main")
+        .getByRole("button", { name: new RegExp(t("search.scope")) })
+        .first();
+    const choose = async (button, name) => {
+      await button.click();
+      await page.getByRole("option", { name, exact: true }).click();
+    };
     await open(page, "/ui/?view=map");
-    await pick().waitFor();
-    const options = await pick()
-      .locator("option")
-      .evaluateAll((os) => os.map((o) => o.textContent));
-    await shot(page, "16-scope-map-all", { options, select: await box(pick()) });
-    await pick().selectOption("keeper");
+    await pill().waitFor();
+    await pill().click();
+    const options = await page.getByRole("option").allTextContents();
+    await shot(page, "16-scope-map-open", { options, select: await box(pill()) });
+    await page.keyboard.press("Escape");
+    await choose(pill(), t("search.scope_keeper"));
     await page.waitForTimeout(800);
     await shot(page, "16-scope-map-keeper", { url: page.url() });
     await open(page, `/ui/search?q=${encodeURIComponent("датчик")}`);
-    await pick().waitFor();
-    await pick().selectOption("agents");
+    await pill().waitFor();
+    await choose(pill(), t("search.scope_agents"));
     await idle(page);
     await page.waitForTimeout(600);
-    await shot(page, "16-scope-search-agents", { select: await box(pick()) });
+    await shot(page, "16-scope-search-agents", { select: await box(pill()) });
+    // подвал колонки
+    await open(page, "/ui/records");
+    if (phone) await openMenu(page);
+    const foot = page.getByRole("button", {
+      name: `${t("library.whose").replace("{{who}}", t("search.scope_all"))}`,
+    });
+    await foot.waitFor();
+    await foot.click();
+    await page.getByRole("option").first().waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, "16-scope-side-open", {
+      button: await box(foot),
+      menu: await box(page.locator(".crymenu")),
+    });
+    await page.getByRole("option", { name: t("search.scope_mine"), exact: true }).click();
+    const mark = page.locator("#sidebar .library__filter");
+    await mark.waitFor();
+    await page.waitForTimeout(500);
+    await shot(page, "16-scope-side-mine", { mark: await box(mark) });
+    // назад ко «Все»: метка убирается
+    await mark.click();
+    await page.waitForTimeout(300);
   },
   // 17. Каталист по образцу Orca: «Агент и модель» (провайдер, модель с версией, усилие), «Проверка», провайдеры
   // с аккаунтами строками, поля ключа только после «Добавить аккаунт», память и фоновая работа. В CI клиентов нет,
@@ -3315,11 +3347,14 @@ const scenes = {
     await shot(page, "40-library-crystals", { crystals: await branch.count() });
     await page
       .locator("#sidebar")
-      .getByRole("combobox", { name: t("library.author") })
-      .selectOption("agents");
+      .getByRole("button", { name: t("library.whose").replace("{{who}}", t("search.scope_all")) })
+      .click();
+    await page.getByRole("option", { name: t("search.scope_agents"), exact: true }).click();
     await idle(page);
     await page.waitForTimeout(600);
     await shot(page, "40-library-crystals-agents");
+    // the next scenes start from «Все»
+    await page.locator("#sidebar .library__filter").click();
   },
   // 45. дубликаты (спецификация 2026-12-15-amemo-duplicates-design; образец — шаг «Duplicates» в ui-review.yml):
   // пара в очереди проверки и окно объединения из неё
