@@ -279,5 +279,13 @@
     "insufficient_evidence": "too little evidence"
   },
   "attempt_replaced": "the first attempt failed; the step ran on another connection",
-  "attempt_repeated": "the step ran on a repeated attempt"
+  "attempt_repeated": "the step ran on a repeated attempt",
+  "note_rule": {
+    "tool_name": "it names a tool (amemo_…)",
+    "record_id": "it contains a record id — link the record instead",
+    "escape": "it has \\n or \\t typed as text — write plain lines",
+    "code": "it contains code or backticks",
+    "about_tools": "it is about tools and formats, not the owner's knowledge",
+    "title_long": "the title is longer than 80 characters"
+  }
 }

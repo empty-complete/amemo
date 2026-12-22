@@ -135,7 +135,8 @@ def to_problem(exc: BaseException) -> Problem:
     if isinstance(exc, api.Conflict):
         return Problem(409, exc.code, message)
     if isinstance(exc, api.Rejected):
-        return Problem(422, exc.code, message)
+        # the codes of the broken rules (note_rules): the screen names them in its own language
+        return Problem(422, exc.code, message, **({"rules": exc.rules} if exc.rules else {}))
     if isinstance(exc, link_review.LinkReviewError):            # typed status and code of the review store
         return Problem(exc.status, exc.code, message)
     if isinstance(exc, api.ReadOnly):

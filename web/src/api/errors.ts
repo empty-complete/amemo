@@ -70,6 +70,13 @@ export function offlineError(cause: unknown): ApiError {
  * в русском интерфейсе впереди идёт заголовок по коду на русском, за ним подробность службы как есть. Подробность
  * уже по-русски (служба прежней версии) или интерфейс английский — она одна. */
 export function problemText(err: ApiError): string {
+  // a refused note names the rules it breaks (problem extension rules), in the language of the screen
+  const rules = Array.isArray(err.extra.rules)
+    ? err.extra.rules
+        .map((r) => i18n.t(`dialogue.note_rule.${String(r)}`, { defaultValue: "" }))
+        .filter(Boolean)
+    : [];
+  if (rules.length) return `${err.title.replace(/[.!?]$/, "")}: ${rules.join("; ")}.`;
   // подробность Каталиста — тот же код словами («api account required»): заголовка по коду достаточно, но только
   // когда у кода есть свой текст; иначе заголовок общий по статусу («Уже решено») и без подробности вводит в заблуждение
   // текст кода — целое предложение («…в «Настройки → Каталист».»): он и есть ответ, английская подробность после
