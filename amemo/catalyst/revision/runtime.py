@@ -246,12 +246,14 @@ def structural(conn, rid, units):
     ):
         apart.setdefault(a, set()).add(b)
         apart.setdefault(b, set()).add(a)
-    members = {}
+    members, belongs = {}, {}
     for key, group in alive.items():
         # a member has at least one other member that nobody marked as a different thing
-        kept = [a for a in group if len(group) - 1 - len(apart.get(a, set()) & set(group)) > 0]
+        whole = set(group)
+        kept = [a for a in group if len(group) - 1 - len(apart.get(a, set()) & whole) > 0]
         if len(kept) >= 2:
             members[key] = kept
+            belongs[key] = set(kept)
     wanted = sorted({*units, *(a for p in pages.values() for a in p),
                      *(a for g in members.values() for a in g[:findings.CITED])})
     rows = conn.execute(
@@ -269,14 +271,15 @@ def structural(conn, rid, units):
                                        parts, lang)
         except Refused:
             cites[str(aid)] = []
-    # one check of every excerpt: a unit that cites a record the reader may no longer see is skipped
-    flat = {f"{a}/{i}": c for a, cs in cites.items() for i, c in enumerate(cs)}
-    seen = visibility.clean(conn, {"excerpts": flat})["excerpts"]
-    hidden = {key.split("/")[0] for key, c in flat.items() if seen.get(key) != c}
+    # one check of every excerpt: a unit that cites a record the reader may no longer see is skipped. Each excerpt
+    # sits in a list of its own, so a foreign one leaves an empty list in its place instead of a refusal
+    flat = [(a, c) for a, cs in cites.items() for c in cs]
+    seen = visibility.clean(conn, [[c] for _, c in flat])
+    hidden = {a for (a, c), kept in zip(flat, seen, strict=True) if kept != [c]}
     out = {}
     for unit in units:
         key = items.get(unit, (None, {}))[1].get("body_key")
-        group = members.get(key, []) if unit in members.get(key, []) else []
+        group = members[key] if unit in belongs.get(key, ()) else []
         near = {unit, *pages.get(unit, ()), *group[:findings.CITED]}
         if near & hidden:
             continue

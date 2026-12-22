@@ -255,7 +255,8 @@ export function Result({ job, thread, refresh }: { job: DialogueJob; thread: str
     </>
   );
 }
-const TERMINAL = ["completed", "partial", "failed", "cancelled"];
+// only these jobs have an answer to stand below
+const ANSWERED = ["completed", "partial"];
 
 export function DialogueHistory({
   owner,
@@ -334,7 +335,7 @@ export function DialogueHistory({
               {/* the answer stays (a person often edits a note because of it), with one line below it; a job that
                   waits for a new selection shows only the button next to its reason and Stop */}
               {item.stale_atoms &&
-                (TERMINAL.includes(item.job.state) ? (
+                (ANSWERED.includes(item.job.state) ? (
                   <p className="muted">
                     {t("dialogue.stale_after")}{" "}
                     <button type="button" onClick={() => refreshSources.mutate(item.stale_atoms ?? [])}>

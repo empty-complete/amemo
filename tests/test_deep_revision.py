@@ -845,3 +845,22 @@ def test_the_map_gets_the_readable_records_and_the_chat_gets_all_or_none(audit, 
         assert node["title"] == "Readable" and node["kind"] == "note" and node["crystal"]["id"] == audit.crystal
     assert "missing" not in audit.client.post(DIALOGUE + "/context",
                                               json={"atoms": [str(a)], "language": "en"}).json()
+
+
+def test_a_note_citing_a_hidden_record_skips_only_its_own_unit(audit, pg):
+    audit.answer = lambda inputs: []
+    hidden = note(pg, "Hidden", private=True)
+    odd = note(pg, "Only an id", body=f"atm:{hidden}")
+    a = note(pg, "Copper", body="Copper conducts heat well.")
+    b = note(pg, "Copper again", body="Copper conducts heat well.")
+    first = audit.preview([odd, a, b])
+    audit.start(first)
+    audit.finish(first)
+    # the incremental start runs the structural pass of every reused unit in one call: the odd note does not stop it
+    offer = audit.client.post(PREVIEW, json={"prior": first["report"], "mode": "incremental"}).json()
+    context = dict(message="/deep_revision", sources=[], scope=offer["scope"], report=offer["report"], confirm=True)
+    reply = audit.client.post(DIALOGUE, json=dict(thread=None, intent="deep_revision", client_key=offer["report"],
+                                                   context=context))
+    assert reply.status_code == 200, reply.text
+    result = audit.finish(offer)
+    assert [f["kind"] for f in result["findings"] if f["kind"] == "duplicate"] == ["duplicate"]
