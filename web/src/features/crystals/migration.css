@@ -260,6 +260,7 @@
   min-width: 0;
 }
 .migr__app {
+  position: relative;
   display: grid;
   align-content: start;
   gap: 2px;
@@ -304,7 +305,10 @@
   gap: var(--s-xs);
   margin-top: var(--s-md);
 }
+/* position: the hidden radio input of React Aria sits inside its pill; otherwise it lands far up in the scroll box
+   of Settings, and focusing it (keyboard, a tap through a screen reader) scrolls the page away from the choice */
 .migr__choice {
+  position: relative;
   padding: var(--s-2xs) var(--s-md);
   border: 1px solid var(--separator);
   border-radius: 999px;

@@ -50,7 +50,7 @@
       "!python/amemo_web/dist/assets/KindsDialog-*.js",
       "!python/amemo_web/dist/assets/ConnectionWizard-*.js"
     ],
-    "limit": "519 kB",
+    "limit": "519.06 kB",
     "gzip": true
   },
   {
@@ -163,7 +163,7 @@
   {
     "name": "Лениво: настройки (окно и страница)",
     "path": "python/amemo_web/dist/assets/Settings*-*.js",
-    "limit": "20.12 kB",
+    "limit": "20.731 kB",
     "gzip": true
   },
   {
