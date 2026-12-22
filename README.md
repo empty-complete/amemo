@@ -704,13 +704,20 @@ same: every step is Accept or Skip. From a terminal: `amemo connect` (the list),
 | Claude Desktop | a command in `claude_desktop_config.json` (on Windows from the Microsoft Store, the copy the app reads) |
 | Codex | a command in `~/.codex/config.toml`, `startup_timeout_sec = 60` |
 | Gemini CLI, Cursor, Kimi Code | the address of the amemo service on this computer |
-| ChatGPT, claude.ai chat, Alice AI | need access from the cloud |
+| ChatGPT, claude.ai chat, Alice AI | a public address: Settings → Connections → Cloud chats |
 | Kimi, GigaChat | cannot connect: the chat does not add your own MCP servers |
 
 The plugin is thin: the MCP server itself serves the skills (MCP Skills extension) and the commands (MCP prompts),
 so an old plugin keeps working with a new amemo. The plugin holds no address of anyone's database: it calls amemo
 on the same computer, everyone's own. To add the marketplace by hand: `/plugin marketplace add empty-complete/amemo#plugin-stable`,
 then `/plugin install amemo@amemo`. Only an amemo release moves the `plugin-stable` branch, so the plugin updates with releases, not with every change.
+
+**Cloud chats.** Claude and ChatGPT in the browser and on the phone cannot see programs on your computer; they need an
+address on the internet. **Open access for cloud chats** in Settings → Connections gets one through your
+[Tailscale](https://tailscale.com/) account (free for personal use); your own HTTPS address works too. Paste the
+address into the chat as a custom connector and press **Connect a chat** in amemo: the sign-in uses OAuth, and you
+choose which crystals each chat may read. Access is off by default. A chat works while the computer is on and amemo
+is running.
 
 **Shared computer.** The plugin and the programs connected by address (Gemini CLI, Cursor, Kimi Code) call
 `127.0.0.1:8767` without a password. While amemo is not running, another program or another user of the same
@@ -774,7 +781,7 @@ Add → Upload plugin**. Claude can't add a plugin to your account from the comm
   Windows the path is its launcher `%LOCALAPPDATA%\amemo\bin\amemo.exe`, which does not change with updates.
   Cowork loads plugin hooks in cloud sessions too, where `amemo` doesn't exist.
 - **Where it works.** The local MCP server runs in Cowork sessions on your computer in the Claude app. Cloud
-  sessions and chat on claude.ai don't start local servers, so they don't see amemo.
+  sessions and chat on claude.ai don't start local servers; for them there are cloud chats (above).
 - **Claude Code too.** A plugin on your account also syncs into Claude Code (`amemo@synced` in
   `claude plugin list`). `amemo install claude-code --unless-synced` installs amemo into Claude Code directly until
   the plugin arrives, then removes the direct install so the server and hooks are not there twice — and puts it
@@ -793,10 +800,8 @@ A text-only host receives the ordered references and revisions at the time of th
   the Claude app. Choose a session that can run this machine’s local MCP server. The host decides whether to
   render the panel. [Interactive connectors in Claude](https://support.claude.com/en/articles/13454812-use-interactive-connectors-in-claude)
 - **ChatGPT Work.** If the workspace permits custom MCP servers, connect amemo under Plugins → Add custom
-  MCP server. Use a configured Secure MCP Tunnel to the local server, or a reachable HTTPS `/mcp` deployment
-  with authentication supported by the host. For the tunnel’s stdio command, use `amemo mcp --agent model:chatgpt`.
-  A shared amemo service uses static bearer tokens. ChatGPT’s authenticated public-endpoint flow needs a
-  separate OAuth integration. Select amemo in a conversation and ask to explore. [OpenAI connection guide](https://developers.openai.com/plugins/deploy/connect-chatgpt) · [Authentication](https://developers.openai.com/plugins/build/auth)
+  MCP server. Use the address from **Cloud chats** (OAuth sign-in), or a Secure MCP Tunnel to the local server; its
+  stdio command is `amemo mcp --agent model:chatgpt`. Select amemo in a conversation and ask to explore. [OpenAI connection guide](https://developers.openai.com/plugins/deploy/connect-chatgpt) · [Authentication](https://developers.openai.com/plugins/build/auth)
 - **What is shared.** Successful atom opens with `amemo_browse(ref=…)` and `amemo_get` enter the assistant’s
   trail in completion order. Search hits and suggested neighbors enter the trail when opened. The visible
   panel polls amemo through the host and rechecks access to pinned revisions. It excludes private and
