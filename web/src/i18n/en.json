@@ -2382,7 +2382,7 @@
     "unverified": "name not verified",
     "unknown_host": "unknown address",
     "crystals_prompt": "Crystals the chat can see",
-    "team_crystal": "Team crystal: it holds other people's records.",
+    "team_crystal": "Cloud crystal: it holds other people's records.",
     "off_tunnel": "Off. If your address still leads to this computer, switch it off: after amemo exits another program can take the port.",
     "connect": "Connect a chat",
     "window_hint": "Press it, then start the sign-in in the chat. Without it the chat cannot connect.",
