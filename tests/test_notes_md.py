@@ -114,6 +114,12 @@ def test_a_persons_own_sources_section_survives_the_marker():
     assert not note["typed"]
     typed = notes_md.parse(exported + "\nДописано в Obsidian.\n", "f")
     assert typed["typed"] and typed["body"] == own
+    # the marker counts the lines the export wrote: a typed list, task or table is caught too
+    head = '---\namemo_id: "atm:x"\n---\n\nТекст\n\n'
+    links = f"{notes_md.mark(2)}\n\n## Связи\n\n- see_also: [[Другая]]\n"
+    assert not notes_md.parse(head + links, "f")["typed"]
+    assert notes_md.parse(head + links + "- [ ] Позвонить Ивану\n", "f")["typed"]
+    assert notes_md.parse(head + f"{notes_md.mark(0)}\n\n| a | b |\n", "f")["typed"]
     formula = notes_md.parse(f'---\namemo_id: "atm:x"\n---\n\nТекст\n\n{notes_md.MARK}\n\n## Формула\n\n$$\nx = 1\n$$\n', "f")
     assert not formula["typed"]
 

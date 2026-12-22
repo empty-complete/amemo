@@ -729,7 +729,8 @@ function IntoStep({
     (into?.other ?? 0) +
     (overwrite ? (into?.edited ?? 0) : 0);
   // the crystal does not hold this source yet: the run moves the notes (also those written apart)
-  const first = !!into && !into.known && !(replaceOther && into.other);
+  // a first move only when everything to do is a new note (also those written apart)
+  const first = !!into && !into.known && !!work && work === into.new + apart;
   // with the box, edited records of other crystals change there too
   const changesElsewhere = [
     ...(into?.elsewhere_list ?? []),
@@ -741,9 +742,7 @@ function IntoStep({
   const label = !into
     ? t("migrate.into_choose")
     : first
-      ? into.new + apart
-        ? t("migrate.start", { count: into.new + apart })
-        : t("migrate.into_nothing")
+      ? t("migrate.start", { count: work })
       : work
         ? t("migrate.into_start", { count: work })
         : into.links
@@ -1086,6 +1085,9 @@ function RunStep({
           all={report?.kept ?? []}
         />
       )}
+      {(report?.warnings ?? []).map((w) => (
+        <Warning key={w} text={w} all={[]} />
+      ))}
       {(report?.skipped?.length ?? 0) > 0 && (
         <Warning
           text={t("migrate.skipped_list")}

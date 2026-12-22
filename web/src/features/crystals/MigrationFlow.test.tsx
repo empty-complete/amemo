@@ -427,6 +427,23 @@ test("notes moved in the source count as changed; the box names the records of o
   expect(screen.getByRole("button", { name: "Подтянуть 3 изменения" })).toBeEnabled();
 });
 
+test("exported notes that changed are not a first move, even when the crystal has no import of them yet", async () => {
+  asLocalOwner();
+  await intoLichnoe({ known: false, changed: 1, changed_list: ["Записка.md"] });
+  expect(await screen.findByRole("button", { name: "Подтянуть 1 изменение" })).toBeEnabled();
+  expect(screen.queryByText("В этом кристалле ещё нет заметок из этого источника.")).toBeNull();
+});
+
+test("an exported note edited in amemo: nothing to do without the box, one change with it", async () => {
+  asLocalOwner();
+  const { user, sent } = await intoLichnoe({ known: false, edited: 1, edited_list: ["Записка.md"] });
+  expect(await screen.findByRole("button", { name: "Изменений нет" })).toBeDisabled();
+  await user.click(screen.getByRole("checkbox", { name: "Заменить и изменённые в amemo" }));
+  await user.click(screen.getByRole("button", { name: "Подтянуть 1 изменение" }));
+  await waitFor(() => expect(sent).toHaveLength(1));
+  expect(sent[0]).toMatchObject({ overwrite: true });
+});
+
 test("a new crystal of notes that are all unchanged in other crystals says so and has nothing to do", async () => {
   asLocalOwner();
   server.use(
@@ -482,7 +499,7 @@ test("the result of a created crystal says which notes were kept and why others 
             { path: "Общая.md", code: "cloud", reason: "x" },
           ],
           unsupported: [],
-          warnings: [],
+          warnings: ["Книга.md: the text below the amemo marker is not brought in: move it above the marker"],
         },
       }),
     ),
@@ -494,6 +511,8 @@ test("the result of a created crystal says which notes were kept and why others 
   expect(await screen.findByText("Кристалл «Сад» создан")).toBeInTheDocument();
   expect(screen.getByText("1 запись осталась как есть: изменена в amemo")).toBeInTheDocument();
   expect(screen.getByText("Справочник.md — лежит в кристалле «Команда»")).toBeInTheDocument();
+  // the warnings of the run are on the result too, not only in the preview
+  expect(screen.getByText(/Книга\.md: the text below the amemo marker/)).toBeInTheDocument();
 });
 
 test("the result of a run into an existing crystal says the changes were moved and what stayed", async () => {

@@ -30,6 +30,7 @@ from __future__ import annotations
 import re
 import threading
 import uuid
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import PurePosixPath
@@ -108,7 +109,7 @@ def _amemo_record(conn, note: Note) -> tuple[uuid.UUID, str | None] | None:
     return None if row is None else (record_id, (row["payload"].get("provenance") or {}).get("import_hash"))
 
 
-def pairs(source: Source, accepted: set[str]) -> list[tuple[str, str]]:
+def pairs(source: Source, accepted: set[str], more: dict | None = None) -> list[tuple[str, str]]:
     """Связи между принятыми заметками: пары путей (откуда, куда) по первому появлению, без повторов — see_also
     симметрична, поэтому A→B и B→A — одна связь, — и без ссылки на себя."""
     seen: set[frozenset] = set()
@@ -116,7 +117,7 @@ def pairs(source: Source, accepted: set[str]) -> list[tuple[str, str]]:
     for note in source.notes:
         if note.path not in accepted:
             continue
-        for link in note.links:
+        for link in [*note.links, *(more or {}).get(note.path, [])]:
             if link.target is None or link.target == note.path or link.target not in accepted:
                 continue
             pair = frozenset((note.path, link.target))
@@ -169,6 +170,7 @@ class Planned:
     old_folder: str | None = None
     away: str | None = None
     reason: str | None = None
+    kept_text: bool = False                 # body — текущее тело записи без правок текста: пишется как есть
 
 
 # Что повторный перенос делает с заметкой (одни правила у просмотра и у записи):
@@ -200,16 +202,28 @@ def _key(kind: str, path: str) -> str:
     return path
 
 
+def _text_reason_sql(record: str, n: str) -> str:
+    """SQL: причина пакета последней действующей ревизии записи, которая правда поменяла название, текст или теги.
+    Переименование тега (authorship.TAG_REPORT) не в счёт, и ревизия, которая меняет только путь (перенос заметки в
+    источнике оставляет текст из amemo), — тоже: иначе правка в amemo считалась бы текстом источника. record и n —
+    SQL-выражения из кода."""
+    return ("(SELECT x_cs.reason FROM atom_revision x JOIN changeset x_cs ON x_cs.id = x.changeset_id "
+            "LEFT JOIN atom_revision y ON y.atom_id = x.atom_id AND y.n = x.n - 1 "
+            f"WHERE x.atom_id = {record} AND x.n <= {n} AND (x.n = {n} OR x.review_state IN ('none', 'accepted')) "
+            f"AND coalesce(x_cs.check_report->>'format', '') <> '{authorship.TAG_REPORT}' "
+            "AND (y.id IS NULL OR jsonb_build_array(x.payload->'label', x.payload->'body', x.payload->'tags') "
+            "IS DISTINCT FROM jsonb_build_array(y.payload->'label', y.payload->'body', y.payload->'tags')) "
+            "ORDER BY x.n DESC LIMIT 1)")
+
+
 def _existing(conn, crystal: uuid.UUID | None, kind: str) -> list[_Match]:
     """Записи программы kind в кристалле crystal и ушедшие из него (crystal_log: перенос, публикация) — с именем
     кристалла, где они лежат."""
     if crystal is None:
         return []
-    text = authorship.text_revision_sql("a.id", "r.n")
     columns = ("r.payload->'provenance'->>'import_path', a.id, r.payload->'provenance'->>'import_hash', "
                "r.payload->'provenance'->>'import_vault', "
-               f"(SELECT x_cs.reason FROM atom_revision x JOIN changeset x_cs ON x_cs.id = x.changeset_id "
-               f"WHERE x.id = {text}) IS DISTINCT FROM %s, "
+               f"{_text_reason_sql('a.id', 'r.n')} IS DISTINCT FROM %s, "
                "a.status IN ('deprecated', 'superseded'), r.n, a.folder")
     rows = conn.execute(
         f"SELECT {columns}, NULL FROM atom a JOIN atom_current r ON r.atom_id = a.id "
@@ -226,8 +240,8 @@ def _existing(conn, crystal: uuid.UUID | None, kind: str) -> list[_Match]:
 def recognise(source: Source, records: list[_Match]) -> tuple[set[str | None], str | None]:
     """Какие хранилища (import_vault) записей — это хранилище, и под каким именем писать его новые записи. Имя папки
     ничего не доказывает: решают заметки. Хранилище то же, если совпадает хотя бы половина путей меньшего из двух
-    наборов и либо у одного совпавшего пути то же содержание, либо совпало не меньше 10 путей; заметка, содержание
-    которой есть у записи хранилища без заметки (её перенесли), тоже совпадает — каждая запись один раз. Содержание
+    наборов и хотя бы у одной заметки то же содержание (по тому же пути или у записи без заметки — её перенесли;
+    каждая запись один раз); без этого — только когда совпали все пути обоих наборов и имя хранилища то же. Содержание
     пустого файла ничего не доказывает. Из нескольких подходящих первым берётся то, где больше заметок с тем же путём
     и содержанием; следующее — только если у него нет общих путей с уже взятыми (два хранилища с одним путём — это
     два хранилища). Признанное хранилище сохраняет имя первого (None — записи до import_vault). Notion и Evernote —
@@ -257,7 +271,9 @@ def recognise(source: Source, records: list[_Match]) -> tuple[set[str | None], s
                 left[note.hash] -= 1
                 moved += 1
         coinciding = len(common) + moved
-        if coinciding and 2 * coinciding >= min(len(mine), len(paths)) and (equal or moved or coinciding >= 10):
+        # without one equal content only the very same set of paths under the very same name is this vault
+        named = set(mine) == set(paths) and vault == source.name
+        if coinciding and 2 * coinciding >= min(len(mine), len(paths)) and (equal or moved or named):
             scored.append((equal + moved, len(found), vault, set(paths)))
     scored.sort(key=lambda s: (-s[0], -s[1], s[2] is None, s[2] or ""))
     same: set[str | None] = set()
@@ -315,10 +331,9 @@ def _slot(value, lang: str) -> str:
 
 
 def _edited(conn, record_id: uuid.UUID, n: int) -> bool:
-    """Последнюю ревизию с текстом (переименование тега не в счёт) записал не перенос."""
-    text = authorship.text_revision_sql("%s::uuid", "%s::int")
-    row = conn.execute(f"SELECT x_cs.reason FROM atom_revision x JOIN changeset x_cs ON x_cs.id = x.changeset_id "
-                       f"WHERE x.id = {text}", (record_id, n)).fetchone()
+    """Последнюю ревизию, что правда поменяла текст (_text_reason_sql), записал не перенос."""
+    row = conn.execute(f"SELECT {_text_reason_sql('%(id)s::uuid', '%(n)s::int')}",
+                       {"id": record_id, "n": n}).fetchone()
     return (row[0] if row else None) != REASON
 
 
@@ -446,9 +461,26 @@ def _keeper(conn, notes: list[Note], ref: str, kind: str, vault, crystal) -> Not
     return next((n for n in notes if n.path == stored), None) or min(notes, key=lambda n: (len(n.path), n.path))
 
 
+def _moved(conn, m: _Match, note: Note, vault, crystal) -> Planned:
+    """Заметку перенесли или переименовали в источнике, и это запись m: новый путь. Запись, правленная в amemo,
+    сохраняет свой текст и теги — меняются только путь, хранилище и папка."""
+    body = None
+    if m.edited:
+        row = bundle._current(conn, "atom", {m.id}).get(m.id)
+        if row is not None:
+            body = dict(row["payload"])
+            body["provenance"] = {**(body.get("provenance") or {}), "import_path": note.path}
+            if vault is not None:
+                body["provenance"]["import_vault"] = vault
+    return Planned("moved", m.id, m.n, crystal, body=body, old_path=m.path, old_folder=m.folder,
+                   kept_text=body is not None)
+
+
 def plan(conn, source: Source, crystal: uuid.UUID | None, existing=None) -> Plan:
     """Что будет с каждой заметкой при переносе source в кристалл crystal (правила — над CLOUD). Без crystal
-    (новый кристалл) всё новое, кроме заметок с amemo_id."""
+    (новый кристалл) всё новое, кроме заметок с amemo_id. Порядок: тот же путь и то же содержание — same; затем
+    заметки с amemo_id берут свою запись; затем путь; затем пара по содержанию (перенос в источнике); затем пара по
+    имени файла. Запись, которую уже взяла одна заметка, другой не достаётся."""
     records = existing if existing is not None else _existing(conn, crystal, source.kind)
     same, keep = recognise(source, records)
     vault = vault_name(source, records)
@@ -461,76 +493,92 @@ def plan(conn, source: Source, crystal: uuid.UUID | None, existing=None) -> Plan
     def rank(m: _Match):
         return (m.retired, m.vault not in same, m.vault != keep, m.away is not None)
 
-    # одна запись — у одной заметки: у копии с тем же amemo_id (копия в Obsidian) id не считается
-    by_id: dict[str, list[Note]] = {}
-    for note in source.notes:
-        if note.amemo_id:
-            by_id.setdefault(note.amemo_id, []).append(note)
-    keepers = {notes[0].path for notes in by_id.values() if len(notes) == 1}
-    for ref, notes in by_id.items():
-        if len(notes) < 2:
-            continue
-        chosen = _keeper(conn, notes, ref, source.kind, vault, crystal)
-        keepers.add(chosen.path)
-        warnings += [f"{n.path}: carries the amemo_id of {chosen.path} ({ref}): written as a note of its own"
-                     for n in notes if n is not chosen]
-
     def of(m: _Match, what: str) -> Planned:
         if m.away is not None:
             return Planned("away", m.id, away=m.away)
         return Planned("retired" if m.retired else what, m.id, m.n, crystal)
 
     out: dict[str, Planned] = {}
+    taken: set[uuid.UUID] = set()
+
+    def take(note: Note, p: Planned) -> None:
+        out[note.path] = p
+        if p.id is not None:
+            taken.add(p.id)
+
+    # 1. тот же путь и то же содержание — какому бы хранилищу ни принадлежала запись и что бы ни было в шапке
+    for note in source.notes:
+        equal = sorted((m for m in by_key.get(_key(source.kind, note.path), [])
+                        if m.hash and m.hash == note.hash and m.id not in taken), key=rank)
+        if equal:
+            take(note, of(equal[0], "same"))
+    # 2. заметки с amemo_id берут свою запись; у копии с тем же amemo_id id не считается
+    by_id: dict[str, list[Note]] = {}
+    for note in source.notes:
+        if note.amemo_id and note.path not in out:
+            by_id.setdefault(note.amemo_id, []).append(note)
+    for ref, notes in by_id.items():
+        chosen = notes[0] if len(notes) == 1 else _keeper(conn, notes, ref, source.kind, vault, crystal)
+        warnings += [f"{n.path}: carries the amemo_id of {chosen.path} ({ref}): written as a note of its own"
+                     for n in notes if n is not chosen]
+        found = _by_id(conn, chosen, source.kind, vault, crystal)
+        if found is not None and found.id not in taken:
+            take(chosen, found)
+    # 3. путь
     loose: list[Note] = []
     for note in source.notes:
-        if note.path in keepers:
-            found = _by_id(conn, note, source.kind, vault, crystal)
-            if found is not None:
-                out[note.path] = found
-                continue
-        candidates = by_key.get(_key(source.kind, note.path), [])
-        equal = sorted((m for m in candidates if m.hash and m.hash == note.hash), key=rank)
+        if note.path in out:
+            continue
+        candidates = [m for m in by_key.get(_key(source.kind, note.path), []) if m.id not in taken]
         ours = sorted((m for m in candidates if m.vault in same), key=rank)
         others = sorted((m for m in candidates if m.vault not in same and m.away is None), key=rank)
-        if equal:                              # тот же путь и то же содержание — какому бы хранилищу ни принадлежала
-            out[note.path] = of(equal[0], "same")
-        elif ours:
-            out[note.path] = of(ours[0], "edited" if ours[0].edited else "changed")
+        if ours:
+            take(note, of(ours[0], "edited" if ours[0].edited else "changed"))
         elif others:
-            out[note.path] = Planned("other", others[0].id, others[0].n, crystal)
+            take(note, Planned("other", others[0].id, others[0].n, crystal))
         else:
             loose.append(note)
-    # перенесённая или переименованная в источнике заметка: ровно одна заметка без пары и ровно одна запись
-    # признанного хранилища без заметки с тем же непустым содержанием (живая — прежде слитой) — это она
-    taken = {p.id for p in out.values() if p.id is not None}
     keys = {_key(source.kind, n.path) for n in source.notes}
-    orphans: dict[str, list[_Match]] = {}
-    for m in records:
-        if m.vault in same and _proves(m.hash) and m.id not in taken and _key(source.kind, m.path) not in keys:
-            orphans.setdefault(m.hash, []).append(m)
+
+    def orphans() -> list[_Match]:
+        """Записи признанного хранилища без заметки, которых ещё никто не взял."""
+        return [m for m in records if m.vault in same and m.id not in taken and _key(source.kind, m.path) not in keys]
+
+    # 4. перенесённая или переименованная в источнике заметка: ровно одна заметка без пары и ровно одна запись
+    # без заметки с тем же непустым содержанием (живая — прежде слитой) — это она
+    by_digest: dict[str, list[_Match]] = {}
+    for m in orphans():
+        if _proves(m.hash):
+            by_digest.setdefault(m.hash, []).append(m)
     by_hash: dict[str, list[Note]] = {}
     for note in loose:
         if _proves(note.hash):
             by_hash.setdefault(note.hash, []).append(note)
     for digest_, notes in by_hash.items():
-        found = orphans.get(digest_, [])
-        live = [m for m in found if not m.retired]
-        pick = live or found
+        found = by_digest.get(digest_, [])
+        pick = [m for m in found if not m.retired] or found
         if len(notes) != 1 or len(pick) != 1:
             continue
         m, note = pick[0], notes[0]
-        if m.away is not None or m.retired:
-            out[note.path] = of(m, "moved")
+        take(note, of(m, "moved") if m.away is not None or m.retired else _moved(conn, m, note, vault, crystal))
+    # 5. пара по имени файла: имя одно среди оставшихся заметок и среди записей без заметки, и либо содержание то же
+    # (пустое тоже, или одно на несколько файлов), либо запись не перенос писал: правлена в amemo, ушла в другой
+    # кристалл, слита. Перенесённый и правленный за один раз файл остаётся новой заметкой.
+    rest = [n for n in loose if n.path not in out]
+    left = orphans()
+    name = lambda path: PurePosixPath(path).name  # noqa: E731
+    notes_named = Counter(name(n.path) for n in rest)
+    records_named = Counter(name(m.path) for m in left)
+    for note in rest:
+        if notes_named[name(note.path)] != 1 or records_named[name(note.path)] != 1:
             continue
-        body = None
-        if m.edited:                           # правку в amemo перенос в источнике не трогает: меняется только путь
-            row = bundle._current(conn, "atom", {m.id}).get(m.id)
-            if row is not None:
-                body = dict(row["payload"])
-                body["provenance"] = {**(body.get("provenance") or {}), "import_path": note.path}
-                if vault is not None:
-                    body["provenance"]["import_vault"] = vault
-        out[note.path] = Planned("moved", m.id, m.n, crystal, body=body, old_path=m.path, old_folder=m.folder)
+        m = next(m for m in left if name(m.path) == name(note.path))
+        if m.away is not None or m.retired:
+            take(note, of(m, "moved"))
+        elif m.hash == note.hash:
+            take(note, _moved(conn, m, note, vault, crystal))
+        elif m.edited:
+            take(note, Planned("edited", m.id, m.n, crystal))
     for note in loose:
         out.setdefault(note.path, Planned("new"))
     return Plan(out, vault, records, same, warnings)
@@ -616,7 +664,15 @@ def fresh(note: Note, kind: str, attachments: list[dict] | None = None, vault: s
     if note.cut == "heading" and note.tail:
         lang = next(iter(body["label"]))
         body["body"] = {lang: f"{note.body}\n\n{note.tail}".strip()}
+        if tags := notes_md.merge(list(note.tags), note.tail_tags):
+            body["tags"] = tags
     return body
+
+
+def _tail_links(source: Source, planned: Plan) -> dict[str, list]:
+    """Ссылки отрезанной части старой выгрузки — у заметок, которые станут новыми записями."""
+    return {n.path: n.tail_links for n in source.notes
+            if n.tail_links and planned[n.path].what in ("new", "other")}
 
 
 def _skip(path: str, p: Planned) -> dict:
@@ -665,7 +721,8 @@ def preview(conn: psycopg.Connection, source: Source, *, agent: str, crystal=Non
     elsewhere = [path for path, w in plain.items() if w == "elsewhere"]
     present = {path for path, p in planned.items() if p.what == "same"} | accepted
     counts = {"notes": len(source.notes), "atoms": sum(1 for w in plain.values() if w in ("new", "target")),
-              "folders": len(found_folders), "tags": len(tags), "links": len(pairs(source, present)),
+              "folders": len(found_folders), "tags": len(tags),
+              "links": len(pairs(source, present, _tail_links(source, planned))),
               "dangling": len(source.dangling), "files": len(source.attachments),
               "files_size": sum(a.size for a in source.attachments), "unused": len(source.unused),
               "rejected": len(rejected), "elsewhere": len(elsewhere), "edited": len(lists["edited"]),
@@ -713,7 +770,7 @@ def _against(conn, source: Source, crystal: uuid.UUID, planned: Plan, accepted: 
     ids = {path: p.id for path, p in planned.items() if p.id is not None and p.what not in ("retired", "other",
                                                                                               "cloud", "away")}
     present = {path for path, p in planned.items() if p.what == "same"} | accepted
-    wanted = pairs(source, present)
+    wanted = pairs(source, present, _tail_links(source, planned))
     known = [(ids[a], ids[b]) for a, b in wanted if a in ids and b in ids]
     held = list(ids.values())
     have, gone = _have_links(conn, held), _gone_links(conn, held)
@@ -816,12 +873,13 @@ def write(conn: psycopg.Connection, store, docs, source: Source, *, crystal, age
         if goes in (None, "kept"):
             tick("notes")
             continue
-        files = [stored[x] for x in note.attachments if x in stored]
-        body = _attach(p.body, files) if p.body else fresh(note, source.kind, files, vault=planned.vault)
         record_id = None if goes == "new" else p.id
-        if record_id is not None:                      # переименованный в amemo тег не возвращается
+        tail = note.tail_attachments if record_id is None and not p.body else []
+        files = [stored[x] for x in [*note.attachments, *tail] if x in stored]
+        body = _attach(p.body, files) if p.body else fresh(note, source.kind, files, vault=planned.vault)
+        if record_id is not None and not p.kept_text:  # переименованный в amemo тег не возвращается
             body = renamed(body, renames(conn, record_id))
-        if body.get("tags"):
+        if body.get("tags") and not p.kept_text:
             # каждый тег — в написании, которое уже есть в пуле, как при записи из редактора
             body["tags"] = spell(body["tags"])
         folder, warning = place(note)
@@ -859,7 +917,7 @@ def write(conn: psycopg.Connection, store, docs, source: Source, *, crystal, age
             folders.move_many(conn, refs, folder, agent=agent)
         tick("notes", len(part))
 
-    wanted = [(ids[a], ids[b]) for a, b in pairs(source, set(ids))]
+    wanted = [(ids[a], ids[b]) for a, b in pairs(source, set(ids), _tail_links(source, planned))]
     held = list(set(ids.values()))
     have, gone = _have_links(conn, held), _gone_links(conn, held)
     links = [{"rel": REL, "src": f"atm:{a}", "dst": f"atm:{b}"} for a, b in wanted

@@ -260,6 +260,9 @@ def read(root: Path, *, name: str | None = None) -> Source:
             source.unsupported["block_ref"] = source.unsupported.get("block_ref", 0) + blocks
         links, attached, dangling = _links(rel, body, index, source.unsupported)
         used.update(attached)
+        tail = note.get("tail") or ""
+        tail_links, tail_attached, _ = _links(rel, tail, index, {}) if tail else ([], [], [])
+        used.update(tail_attached)
         source.dangling += [(rel, text) for text in dangling]
         header = notes_md._tags(meta.get("tags")) + notes_md._tags(meta.get("tag"))
         tags = notes_md.merge(header, notes_md._tags(notes_md.body_tags(body)))
@@ -270,7 +273,8 @@ def read(root: Path, *, name: str | None = None) -> Source:
             kind=str(meta["kind"]) if meta.get("kind") else None,
             summary=str(meta.get("summary") or meta.get("description") or "").strip() or None,
             amemo_id=str(meta["amemo_id"]) if meta.get("amemo_id") else None, header_tags=header,
-            cut=note.get("cut"), tail=note.get("tail") or ""))
+            cut=note.get("cut"), tail=tail, tail_links=tail_links, tail_attachments=tail_attached,
+            tail_tags=notes_md._tags(notes_md.body_tags(tail)) if tail else []))
         if note.get("typed"):
             source.warnings.append(f"{rel}: {notes_md.BELOW}")
     source.attachments = [Attachment(rel, size, file) for rel, (file, size) in files.items()]

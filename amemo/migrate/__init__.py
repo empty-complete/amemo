@@ -77,6 +77,9 @@ class Note:
     header_tags: list[str] | None = None    # теги шапки (без #тегов текста); None — источник их не различает
     cut: str | None = None                  # выгрузка amemo обрезана: marker — по метке, heading — по заголовку
     tail: str = ""                          # cut == heading: отрезанная часть; новая запись получает её обратно
+    tail_links: list[Link] = field(default_factory=list)    # ссылки, вложения и теги этой части — тоже только
+    tail_attachments: list[str] = field(default_factory=list)   # новой записи (у записи они уже свои)
+    tail_tags: list[str] = field(default_factory=list)
     origin: dict[str, str] = field(default_factory=dict)    # ещё поля происхождения: import_url, import_author
 
 
@@ -106,7 +109,8 @@ def nfc(source: Source) -> Source:
         note.path = _nfc(note.path)
         note.folder = _nfc(note.folder)
         note.attachments = [_nfc(a) for a in note.attachments]
-        for link in note.links:
+        note.tail_attachments = [_nfc(a) for a in note.tail_attachments]
+        for link in [*note.links, *note.tail_links]:
             link.target = _nfc(link.target)
     for item in source.attachments:
         item.path = _nfc(item.path)

@@ -199,12 +199,14 @@ def export(conn: psycopg.Connection, *, store, out: Path, selection: bundle.Sele
                     ref = (f"[[{rel}{f'#page={page}' if page else ''}]]"
                            if rel else o.get("url") or o.get("original_name") or s["object"])
                     where = f", {head[5]} {page}" if page else ""
-                    quote = f" — «{s['quote']}»" if s.get("quote") else ""
+                    # one line per source: a quote over several lines of a PDF comes as one line
+                    quote = f" — «{' '.join(str(s['quote']).split())}»" if s.get("quote") else ""
                     lines.append(f"- {ref}{where}{quote}")
                 lines.append("")
             # what the export writes itself (values, formula, table, links, sources) stands under a marker, also
             # when there is none: a repeated import cuts only there, so a person's own «## Источники» stays theirs
-            lines[generated:generated] = [MARK, ""]
+            # with the number of non-empty lines it writes below: more lines there were typed by a person
+            lines[generated:generated] = [mark(sum(1 for x in lines[generated:] if x.strip())), ""]
             file = work / path_of[rid]
             file.parent.mkdir(parents=True, exist_ok=True)
             file.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
@@ -234,9 +236,14 @@ _FRONT = re.compile(r"\A---\r?\n(.*?)\r?\n---\r?\n?", re.S)
 _H1 = re.compile(r"^#\s+(.+?)\s*$", re.M)
 _GENERATED = re.compile(r"^## (?:" + "|".join(re.escape(h) for hs in HEAD.values() for h in hs[:5]) + r")\s*$", re.M)
 # the export puts it before the parts it writes itself; older exports have no marker
-MARK = "<!-- amemo: generated below -->"
+MARK = "<!-- amemo: generated below -->"           # exports of 445b03d4: without the number of lines
+
+
+def mark(lines: int) -> str:
+    return f"<!-- amemo: generated below: {lines} -->"
+
 BELOW = "the text below the amemo marker is not brought in: move it above the marker"
-_MARK = re.compile(r"^" + re.escape(MARK) + r"\s*$", re.M)
+_MARK = re.compile(r"^<!-- amemo: generated below(?:: (\d+))? -->\s*$", re.M)
 
 
 def typed_below(tail: str) -> bool:
@@ -343,7 +350,11 @@ def parse(text: str, stem: str) -> dict:
         cut = mark or _GENERATED.search(text)
         if cut:
             text, tail, cut_by = text[:cut.start()], text[cut.start():], "marker" if mark else "heading"
-            typed = bool(mark) and typed_below(tail[mark.end() - mark.start():])
+            if mark:
+                below = tail[mark.end() - mark.start():]
+                written = mark.group(1)
+                typed = (sum(1 for x in below.splitlines() if x.strip()) > int(written) if written is not None
+                         else typed_below(below))
     title = str(meta.get("title") or "").strip()
     if not title and (h1 := _H1.search(text)) and not text[:h1.start()].strip():
         title, text = h1.group(1), text[h1.end():]

@@ -629,7 +629,8 @@ def _notion_zip_then_folder(tmp_path, client, kb):
         for file in NOTION.rglob("*"):
             if file.is_file():
                 z.write(file, file.relative_to(NOTION).as_posix())
-    first = _run(client, {"source": "notion", "path": str(packed)}, {"name": "Notion"})
+    up = upload(client, packed, packed.name, "application/zip")          # a .zip comes through an upload
+    first = _run(client, {"source": "notion", "upload_id": up["upload_id"]}, {"name": "Notion"})
     crystal = first["crystal"]["id"]
     folder = tmp_path / "Export-1a2b"
     with zipfile.ZipFile(packed) as z:
@@ -651,9 +652,10 @@ def _notion_renamed_parent(tmp_path, client, kb):
 
 
 def _evernote(tmp_path, client, kb):
-    book = EVERNOTE / "Рабочий блокнот.enex"
-    first = _run(client, {"source": "evernote", "path": str(book)}, {"name": "Evernote"})
-    return first["crystal"]["id"], {"source": "evernote", "path": str(book)}, None
+    up = upload(client, EVERNOTE / "Рабочий блокнот.enex", "Рабочий блокнот.enex", "application/xml")
+    body = {"source": "evernote", "upload_id": [up["upload_id"]]}               # as the app sends a notebook
+    first = _run(client, body, {"name": "Evernote"})
+    return first["crystal"]["id"], body, None
 
 
 def _exported_with_own_sources(tmp_path, client, kb):
@@ -814,10 +816,111 @@ def _daily_notes_of_two_vaults(tmp_path, client, kb):
     return crystal, {"path": str(work)}, check
 
 
+def _export(client, kb, tmp_path, tag: str, into: Path) -> list[Path]:
+    """Выгрузка заметок с тегом tag (как кнопка «Выгрузить»), распакованная в папку into: файлы заметок."""
+    import zipfile
+
+    from amemo import bundle, notes_md
+
+    out = tmp_path / f"{tag}.zip"
+    notes_md.export(kb, store=client.app.state.store, out=out, selection=bundle.Selection(tags=(tag,)), agent=PERSON)
+    with zipfile.ZipFile(out) as z:
+        names = [n for n in z.namelist() if n.endswith(".md")]
+        for n in names:
+            (into / n).parent.mkdir(parents=True, exist_ok=True)
+            (into / n).write_bytes(z.read(n))
+    return [into / n for n in names]
+
+
+def _edit_then_move_twice(tmp_path, client, kb):
+    """Правка в amemo, перенос файла, ещё перенос, потом правка файла: текст из amemo остаётся без галочки."""
+    from amemo import records
+
+    vault = Path(shutil.copytree(VAULT, tmp_path / "Хранилище"))
+    crystal = _run(client, {"path": str(vault)}, {"name": "Сад"})["crystal"]["id"]
+    rid, body = _record(kb, crystal, "Справочник.md")
+    records.commit(kb, [records.Item("atom", {**body, "body": {"ru": "Правка в amemo."}}, rid)], agent=PERSON,
+                   reason="правка в amemo")
+    (vault / "Архив").mkdir()
+    (vault / "Справочник.md").rename(vault / "Архив" / "Справочник.md")
+    _run(client, {"path": str(vault)}, {"crystal": crystal})
+    (vault / "Архив").rename(vault / "Старое")
+    _run(client, {"path": str(vault)}, {"crystal": crystal})
+    file = vault / "Старое" / "Справочник.md"
+    file.write_text(file.read_text(encoding="utf-8") + "\nДописано в Obsidian.\n", encoding="utf-8")
+    run = _run(client, {"path": str(vault)}, {"crystal": crystal})
+    assert run["report"]["kept"] == ["Старое/Справочник.md"], run["report"]
+
+    def check():
+        now = kb.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (rid,)).fetchone()[0]
+        assert now["body"] == {"ru": "Правка в amemo."} and now["tags"] == body["tags"], now
+    return crystal, {"path": str(vault)}, check
+
+
+def _export_unpacked_in_the_vault(tmp_path, client, kb):
+    """Выгрузку распаковали в папку того же хранилища, потом правят оригинал: текст не скачет между пулами."""
+    vault = _vault(tmp_path / "Сад", {"Мысль.md": "---\ntags: [сад]\n---\n# Мысль\n\nТекст 1.\n",
+                                      "Другая.md": "# Другая\n\nЕщё одна.\n"})
+    crystal = _run(client, {"path": str(vault)}, {"name": "Сад"})["crystal"]["id"]
+    rid, _ = _record(kb, crystal, "Мысль.md")
+    (vault / "Выгрузка").mkdir()
+    _export(client, kb, tmp_path, "сад", vault / "Выгрузка")
+    _run(client, {"path": str(vault)}, {"crystal": crystal})
+    (vault / "Мысль.md").write_text("---\ntags: [сад]\n---\n# Мысль\n\nТекст 2.\n", encoding="utf-8")
+    run = _run(client, {"path": str(vault)}, {"crystal": crystal})
+    assert run["report"]["counts"]["revised"] == 1, run["report"]
+
+    def check():
+        now = kb.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (rid,)).fetchone()[0]
+        assert now["body"] == {"ru": "Текст 2."}, now
+    return crystal, {"path": str(vault)}, check
+
+
+def _exported_note_renamed_and_a_new_one_under_its_name(tmp_path, client, kb):
+    """Выгруженную «Задачи.md» переименовали, под старым именем начали новую: старая запись не меняется."""
+    rid = _made_in_amemo(kb, "Задачи", "Старые задачи.", tags=["дела"])
+    home = _home(kb, rid)
+    vault = tmp_path / "Выгрузка"
+    vault.mkdir()
+    [file] = _export(client, kb, tmp_path, "дела", vault)
+    _run(client, {"path": str(vault)}, {"crystal": home})
+    file.rename(file.with_name("Задачи 2025.md"))
+    file.write_text("# Задачи\n\nНовые задачи.\n", encoding="utf-8")
+    run = _run(client, {"path": str(vault)}, {"crystal": home})
+    assert (run["report"]["counts"]["atoms"], run["report"]["counts"]["revised"]) == (1, 0), run["report"]
+
+    def check():
+        now = kb.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (rid,)).fetchone()[0]
+        assert now["body"] == {"ru": "Старые задачи."}, now
+    return home, {"path": str(vault)}, check
+
+
+def _copy_keeps_its_record_after_the_original_is_deleted(tmp_path, client, kb):
+    """Копия выгруженной заметки получила свою запись; оригинал удалили: запись оригинала не берёт текст копии."""
+    rid = _made_in_amemo(kb, "Записка", "Текст записки.")
+    home = _home(kb, rid)
+    folder = _vault(tmp_path / "выгрузка", {
+        "Записка.md": f"---\namemo_id: atm:{rid}\n---\n# Записка\n\nТекст записки.\n",
+        "Записка 1.md": f"---\namemo_id: atm:{rid}\n---\n# Записка\n\nСовсем другая мысль.\n"})
+    first = _run(client, {"path": str(folder)}, {"crystal": home})
+    assert first["report"]["counts"]["atoms"] == 1
+    (folder / "Записка.md").unlink()
+    run = _run(client, {"path": str(folder)}, {"crystal": home})
+    assert (run["report"]["counts"]["revised"], run["report"]["counts"]["atoms"]) == (0, 0), run["report"]
+
+    def check():
+        now = kb.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (rid,)).fetchone()[0]
+        assert now["body"] == {"ru": "Текст записки."}, now
+    return home, {"path": str(folder)}, check
+
+
 @pytest.mark.parametrize("case", [_plain, _decomposed, _renamed, _same_name, _small_next_to_large, _moved_to_folders,
                                   _notion_zip_then_folder, _notion_renamed_parent, _evernote,
                                   _exported_with_own_sources, _published_away, _renamed_tag, _a18_edited_twice,
-                                  _moved_after_an_amemo_edit, _empty_notes_prove_nothing, _daily_notes_of_two_vaults],
+                                  _moved_after_an_amemo_edit, _empty_notes_prove_nothing, _daily_notes_of_two_vaults,
+                                  _edit_then_move_twice, _export_unpacked_in_the_vault,
+                                  _exported_note_renamed_and_a_new_one_under_its_name,
+                                  _copy_keeps_its_record_after_the_original_is_deleted],
                          ids=lambda f: f.__name__.strip("_"))
 def test_a_source_pulled_again_writes_nothing(start, kb, tmp_path, case):
     client = start(person=True)
@@ -988,7 +1091,7 @@ def test_an_edit_below_a_persons_own_sources_section_is_brought_in(start, kb, tm
     (root / notes_md.MANIFEST).unlink()
     [file] = list(root.rglob("*.md"))
     text = file.read_text(encoding="utf-8")
-    assert notes_md.MARK in text
+    assert "<!-- amemo: generated below: 0 -->" in text
     file.write_text(text.replace("- Иванов, 2019", "- Иванов, 2019\n- Петров, 2021") + "\nДописано под меткой.\n",
                     encoding="utf-8")
     preview = client.post(f"{V1}/migrations/inspect", json={"path": str(root), "crystal": _home(kb, rid)}).json()
