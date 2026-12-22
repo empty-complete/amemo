@@ -98,7 +98,7 @@ def preview(conn, registry, owner, body):
                     baseline[0] if baseline else None,
                 ),
             )
-            pin(conn, rid, parts)
+            pin(conn, rid, parts, readable(conn, owner))
             count = conn.execute(
                 "SELECT count(*) FROM catalyst_snapshot_item WHERE report=%s", (rid,)
             ).fetchone()[0]
@@ -122,15 +122,23 @@ def preview(conn, registry, owner, body):
             }
 
 
-def pin(conn, rid, parts):
+def readable(conn, owner):
+    """Every crystal the owner's policy lets Catalyst read, not only the ones this revision selected."""
+    from .. import scope as policy
+
+    modes, _ = policy.policy_for(conn, owner.partition("/")[2])
+    return frozenset(c for c, mode in modes.items() if mode in ("service", "read"))
+
+
+def pin(conn, rid, parts, crystals):
     conn.execute(
         "INSERT INTO catalyst_snapshot_item(report,atom,revision,crystal,schema_id,generation,input_hash,"
-        "topics,metadata,fragments) SELECT %s,q.* FROM (" + metadata_sql() + ") q",
+        "topics,metadata,fragments) SELECT %s,q.* FROM (" + metadata_sql(crystals) + ") q",
         (rid, Jsonb(parts), Jsonb(parts)),
     )
 
 
-def metadata_sql():
+def metadata_sql(crystals):
     # The same projection checks freshness when 07 consumes a report finding.
     return f"""
         WITH visible AS MATERIALIZED (
@@ -165,12 +173,19 @@ def metadata_sql():
                     'valid',valid,'cross_crystal',crosses) ORDER BY id) data
           FROM endpoints CROSS JOIN LATERAL unnest(ARRAY[src_atom,dst_atom]) end_id GROUP BY end_id
         ), reach AS (
-          -- links of each record per crystal of the far end, over every record the reader may see
+          -- links of each record per crystal of the far end, over every record the reader may see in any crystal
+          -- its policy allows: plain links, and what the current revision is about or derived from, both ways
           SELECT v.id,jsonb_object_agg(k.crystal,k.n) data FROM visible v CROSS JOIN LATERAL (
             SELECT far.crystal::text crystal,count(*) n FROM (
               SELECT dst_atom far_id FROM link WHERE src_atom=v.id AND retired_at IS NULL
               UNION ALL SELECT src_atom FROM link WHERE dst_atom=v.id AND retired_at IS NULL
-            ) l JOIN atom far ON far.id=l.far_id WHERE far.id<>v.id AND {visibility.unselected_sql("far")}
+              UNION ALL SELECT about_id FROM atom_about WHERE revision_id=v.revision
+              UNION ALL SELECT atom_id FROM atom_derived WHERE revision_id=v.revision
+              UNION ALL SELECT cur.atom_id FROM atom_about ab JOIN atom_current cur ON cur.id=ab.revision_id
+                WHERE ab.about_id=v.id
+              UNION ALL SELECT cur.atom_id FROM atom_derived dv JOIN atom_current cur ON cur.id=dv.revision_id
+                WHERE dv.atom_id=v.id
+            ) l JOIN atom far ON far.id=l.far_id WHERE far.id<>v.id AND {visibility.unselected_sql("far", crystals)}
             GROUP BY far.crystal
           ) k WHERE v.fragments='[]' GROUP BY v.id
         ), inputs AS (

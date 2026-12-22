@@ -64,31 +64,21 @@ def reuse(conn, report, baseline):
     """,
         (baseline, report, baseline, report, report, baseline, report, baseline, report, baseline),
     )
+    # Model findings of a reused page are copied; structural ones are made again below from today's snapshot and
+    # decisions (a pair marked as different since then is no longer a duplicate).
     conn.execute(
         "INSERT INTO catalyst_finding SELECT %s,f.unit,f.topic,f.body FROM catalyst_finding f "
         "JOIN catalyst_revision_unit u ON u.report=%s AND u.atom=f.unit AND u.outcome='reused' "
-        "WHERE f.report=%s",
+        "WHERE f.report=%s AND NOT coalesce((f.body->>'structural')::boolean,false)",
         (report, report, baseline),
     )
-    # A reused page gives the same findings, so a decline the person made there still holds.
-    conn.execute(
-        "UPDATE catalyst_report r SET declined=ARRAY(SELECT DISTINCT t FROM unnest(b.declined) t WHERE EXISTS "
-        "(SELECT FROM catalyst_finding f WHERE f.report=r.id AND f.topic=t)) "
-        "FROM catalyst_report b WHERE r.id=%s AND b.id=%s",
-        (report, baseline),
-    )
-    # The structural pass needs no model: reused pages get it too, also when the baseline was made without it.
-    from ..dispatch import Refused
-    from .runtime import inputs, store, structural
+    from .runtime import carry_declines, store, structural
 
-    for (atom,) in conn.execute(
-        "SELECT atom FROM catalyst_revision_unit WHERE report=%s AND outcome='reused' ORDER BY atom", (report,)
-    ).fetchall():
-        try:
-            page = inputs(conn, report, str(atom))
-        except Refused:
-            continue
-        store(conn, report, str(atom), structural(conn, report, str(atom), page))
+    reused = [str(a) for (a,) in conn.execute(
+        "SELECT atom FROM catalyst_revision_unit WHERE report=%s AND outcome='reused' ORDER BY atom", (report,))]
+    for unit, values in structural(conn, report, reused).items():
+        store(conn, report, unit, values, carry=False)
+    carry_declines(conn, report)
     # The reused pages keep the baseline's same-model note even if the baseline report is deleted later.
     if conn.execute("SELECT 1 FROM catalyst_revision_unit WHERE report=%s AND outcome='reused' LIMIT 1",
                     (report,)).fetchone():

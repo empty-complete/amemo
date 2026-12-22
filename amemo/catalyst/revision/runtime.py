@@ -139,6 +139,20 @@ def read_inputs(connect, ticket):
             return inputs(conn, row["context"]["report"], ticket["spec"]["key"].split("/")[0])
 
 
+def excerpts(key, crystal, rev, n, payload, at, parts, lang):
+    """The exact excerpts a page shows of one record: the chosen fragments, or the start of its first filled field."""
+    row = (str(crystal), str(rev), n, payload, at.isoformat())
+    if not parts:
+        for field in ("body", "summary_plain", "label"):
+            slots = payload.get(field)
+            if isinstance(slots, dict):
+                language = next((k for k in (lang, "en", "ru") if isinstance(slots.get(k), str) and slots[k]), None)
+                if language:
+                    parts = [dict(field=field, language=language, start=0, end=min(320, len(slots[language])))]
+                    break
+    return [orchestrator.excerpt(key, row, p["field"], p["language"], p["start"], p["end"]) for p in parts or []]
+
+
 def inputs(conn, report, atom):
     if not authorized(conn, report, atom):
         raise Refused("scope_changed", 403)
@@ -157,22 +171,7 @@ def inputs(conn, report, atom):
     atoms = {str(r[0]) for r in rows}
     for aid, crystal, rev, n, payload, at, meta, parts, lang, schema, generation in rows:
         key = str(aid)
-        payload = verbatim.apply(payload, exact.get(rev))
-        row = (str(crystal), str(rev), n, payload, at.isoformat())
-        if not parts:
-            for field in ("body", "summary_plain", "label"):
-                slots = payload.get(field)
-                if isinstance(slots, dict):
-                    language = next(
-                        (k for k in (lang, "en", "ru") if isinstance(slots.get(k), str) and slots[k]), None
-                    )
-                    if language:
-                        parts = [
-                            dict(field=field, language=language, start=0, end=min(320, len(slots[language])))
-                        ]
-                        break
-        for p in parts:
-            sources.append(orchestrator.excerpt(key, row, p["field"], p["language"], p["start"], p["end"]))
+        sources += excerpts(key, crystal, rev, n, verbatim.apply(payload, exact.get(rev)), at, parts, lang)
         observations.append(
             {
                 "atom": key,
@@ -215,32 +214,66 @@ def publish(conn, ticket, result, page):
     state = "uncertain" if result["partial"] else "reviewed"
     commit_unit(conn, rid, atom, crystal, state, passes.CHECKS)
     store(conn, rid, atom, [
-        *structural(conn, rid, atom, page),
+        *structural(conn, rid, [atom]).get(atom, []),
         *findings.reviewed(result["value"]["findings"], page),
     ])
 
 
-def structural(conn, rid, atom, page):
-    """The deterministic pass of one page: pinned metadata, the person's own 'these are different' decisions."""
-    ids = [o["atom"] for o in page["observations"]]
-    items = {
-        str(a): (str(c), meta)
-        for a, c, meta in conn.execute(
-            "SELECT atom,crystal,metadata FROM catalyst_snapshot_item WHERE report=%s AND atom=ANY(%s::uuid[])",
-            (rid, ids),
-        )
-    }
+def structural(conn, rid, units):
+    """The deterministic pass of many pages at once (it reads no model): each unit's page and its twins anywhere in
+    the snapshot, their excerpts, and the person's own 'these are different' decisions, in a few queries.
+    Returns unit → findings."""
+    if not units:
+        return {}
+    pages = {}
+    for unit, atom in conn.execute(
+        "SELECT unit::text,input_id::text FROM catalyst_report_dependency WHERE report=%s AND unit=ANY(%s::uuid[])",
+        (rid, list(units)),
+    ):
+        pages.setdefault(unit, set()).add(atom)
+    twins = {}
+    for unit, atom in conn.execute(
+        "SELECT u.atom::text,t.atom::text FROM catalyst_snapshot_item u JOIN catalyst_snapshot_item t "
+        "ON t.report=u.report AND t.metadata->>'body_key'=u.metadata->>'body_key' AND t.atom<>u.atom "
+        "WHERE u.report=%s AND u.atom=ANY(%s::uuid[])",
+        (rid, list(units)),
+    ):
+        twins.setdefault(unit, set()).add(atom)
+    wanted = sorted({*units, *(a for p in pages.values() for a in p), *(a for t in twins.values() for a in t)})
+    rows = conn.execute(
+        "SELECT i.atom,i.crystal,i.revision,r.n,r.payload,r.recorded_at,i.metadata,i.fragments,p.language "
+        "FROM catalyst_snapshot_item i JOIN atom_revision r ON r.id=i.revision JOIN catalyst_report p ON p.id=i.report "
+        "WHERE i.report=%s AND i.atom=ANY(%s::uuid[])",
+        (rid, wanted),
+    ).fetchall()
+    exact = verbatim.load(conn, "atom", [r[2] for r in rows])
+    items, cites = {}, {}
+    for aid, crystal, rev, n, payload, at, meta, parts, lang in rows:
+        items[str(aid)] = (str(crystal), meta)
+        try:
+            cites[str(aid)] = excerpts(str(aid), crystal, rev, n, verbatim.apply(payload, exact.get(rev)), at,
+                                       parts, lang)
+        except Refused:
+            cites[str(aid)] = []
     distinct = frozenset(
         frozenset((str(a), str(b)))
         for a, b in conn.execute(
             "SELECT a,b FROM distinct_pair WHERE withdrawn_at IS NULL AND a=ANY(%s::uuid[]) AND b=ANY(%s::uuid[])",
-            (ids, ids),
+            (wanted, wanted),
         )
     )
-    return findings.structural(atom, items, page["sources"], distinct)
+    out = {}
+    for unit in units:
+        near = {unit, *pages.get(unit, ()), *twins.get(unit, ())}
+        page = {a: items[a] for a in near if a in items}
+        sources = [c for a in sorted(near) for c in cites.get(a, [])]
+        if visibility.clean(conn, {"sources": sources}) != {"sources": sources}:
+            continue
+        out[unit] = findings.structural(unit, page, sources, distinct)
+    return out
 
 
-def store(conn, rid, atom, values):
+def store(conn, rid, atom, values, *, carry=True):
     for topic, body in values:
         ids = sorted({s["atom"] for s in body["evidence"]})
         body["edges"] = [
@@ -256,22 +289,30 @@ def store(conn, rid, atom, values):
             "INSERT INTO catalyst_finding VALUES (%s,%s,%s,%s) ON CONFLICT DO NOTHING",
             (rid, atom, topic, Jsonb(body)),
         )
-        keep_declined(conn, rid, topic, body)
+    if carry and values:
+        carry_declines(conn, rid, [topic for topic, _ in values])
 
 
-def cited(body):
-    return sorted({(s["atom"], s["revision"]) for s in body["evidence"]})
-
-
-def keep_declined(conn, rid, topic, body):
-    """A finding the person declined in the baseline stays declined when the same records at the same revisions
-    give the same topic again."""
-    for (prior,) in conn.execute(
-        "SELECT f.body FROM catalyst_report r JOIN catalyst_report b ON b.id=r.baseline "
-        "JOIN catalyst_finding f ON f.report=b.id AND f.topic=%s "
-        "WHERE r.id=%s AND %s=ANY(b.declined) AND NOT %s=ANY(r.declined)",
-        (topic, rid, topic, topic),
-    ).fetchall():
-        if cited(prior) == cited(body):
-            conn.execute("UPDATE catalyst_report SET declined=array_append(declined,%s) WHERE id=%s", (topic, rid))
-            return
+def carry_declines(conn, rid, topics=None):
+    """A finding the person declined stays declined while the same records at the same revisions give the same
+    topic: the decline is read from the latest earlier report of the same owner and scope that has the topic,
+    whatever its state, method or connections."""
+    conn.execute(
+        """
+        UPDATE catalyst_report r SET declined=ARRAY(SELECT DISTINCT t FROM unnest(r.declined || ARRAY(
+          SELECT f.topic FROM (SELECT DISTINCT ON (topic) topic,body FROM catalyst_finding
+                               WHERE report=r.id AND (%s::text[] IS NULL OR topic=ANY(%s::text[]))) f
+          CROSS JOIN LATERAL (
+            SELECT b.declined,pf.body FROM catalyst_report b JOIN catalyst_finding pf ON pf.report=b.id
+              AND pf.topic=f.topic
+            WHERE b.owner=r.owner AND b.scope_key=r.scope_key AND b.id<>r.id AND b.created_at<=r.created_at
+            ORDER BY b.created_at DESC,b.id DESC LIMIT 1) prior
+          WHERE f.topic=ANY(prior.declined)
+            AND (SELECT array_agg(DISTINCT (e->>'atom')||'@'||(e->>'revision') ORDER BY (e->>'atom')||'@'||(e->>'revision'))
+                 FROM jsonb_array_elements(f.body->'evidence') e)
+              = (SELECT array_agg(DISTINCT (e->>'atom')||'@'||(e->>'revision') ORDER BY (e->>'atom')||'@'||(e->>'revision'))
+                 FROM jsonb_array_elements(prior.body->'evidence') e))) t)
+        WHERE r.id=%s
+        """,
+        (topics, topics, rid),
+    )

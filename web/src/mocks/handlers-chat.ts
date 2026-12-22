@@ -185,7 +185,11 @@ export function chatHandlers() {
       });
     }),
     http.post("/api/v1/catalyst/dialogue/context", async ({ request }) => {
-      const { atoms, language } = (await request.json()) as { atoms: string[]; language: string };
+      const { atoms, language, map } = (await request.json()) as {
+        atoms: string[];
+        language: string;
+        map?: boolean;
+      };
       const refs = atoms.map((a) => "atm:" + a);
       const sources = refs.flatMap((ref, i) => {
         const view = db.views[ref],
@@ -210,6 +214,8 @@ export function chatHandlers() {
           },
         ];
       });
+      // like the server: the chat refuses a set with an unknown or hidden record, the map gets the rest
+      if (sources.length !== atoms.length && !map) return problem(403, "source_unavailable");
       const edges = graph.edges
         .filter((e) => refs.includes(e.src) && refs.includes(e.dst))
         .map(({ src, dst, rel }) => ({ src, dst, rel }));
@@ -217,13 +223,22 @@ export function chatHandlers() {
         atom,
         revision,
         number,
+        status: (graph.nodes.find((n) => n.ref === "atm:" + atom)?.status ?? "verified") as never,
+        title: graph.nodes.find((n) => n.ref === "atm:" + atom)?.label ?? "atm:" + atom,
+        kind: graph.nodes.find((n) => n.ref === "atm:" + atom)?.kind_or_class ?? null,
+        crystal: { id: MAIN_CRYSTAL, name: "amemo" },
         degree: new Set(
           edges
             .flatMap((e) => (e.src === "atm:" + atom ? [e.dst] : e.dst === "atm:" + atom ? [e.src] : []))
             .filter((id) => id !== "atm:" + atom),
         ).size,
       }));
-      return HttpResponse.json({ sources, edges, nodes });
+      return HttpResponse.json({
+        sources,
+        edges,
+        nodes,
+        ...(map ? { missing: atoms.length - sources.length } : {}),
+      });
     }),
     http.post("/api/v1/catalyst/dialogue", async ({ request }) => {
       const b = (await request.json()) as components["schemas"]["DialogueStart"];

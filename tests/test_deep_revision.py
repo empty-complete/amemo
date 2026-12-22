@@ -523,6 +523,14 @@ def test_structural_pass_is_deterministic_and_needs_no_model():
     # the same pair seen from the other page is the same topic
     assert {t for t, b in found if b["kind"] == "duplicate"} == {
         t for t, b in findings.structural("b", items, sources) if b["kind"] == "duplicate"}
+    # a topic names only its records: other neighbours on the page or a third link change nothing
+    def topic(found, kind):
+        return {t for t, b in found if b["kind"] == kind}
+    alone = {k: v for k, v in items.items() if k != "c"}
+    more = {**items, "a": ("m", {**items["a"][1], "link_crystals": {"o": 4}})}
+    for kind in ("placement", "duplicate"):
+        assert topic(found, kind) == topic(findings.structural("a", alone, sources), kind) == topic(
+            findings.structural("a", more, sources), kind)
     # a selected fragment carries no pinned metadata: nothing to check structurally
     assert findings.structural("a", {"a": ("m", {})}, [cite("a")]) == []
 
@@ -626,3 +634,120 @@ def test_declined_finding_stays_declined_in_the_next_report(audit, pg):
     audit.start(edited)
     (opened,) = audit.finish(edited)["findings"]
     assert opened["declined"] is False
+
+
+def test_a_pair_marked_as_different_is_no_duplicate_in_the_next_incremental_report(audit, pg):
+    from amemo import duplicates
+
+    a = note(pg, "Copper", body="Copper conducts heat well.")
+    b = note(pg, "Copper again", body="Copper conducts heat well.")
+    audit.answer = lambda inputs: []
+    first = audit.preview([a, b])
+    audit.start(first)
+    assert [f["kind"] for f in audit.finish(first)["findings"]] == ["duplicate"]
+    duplicates.mark_distinct(pg, a, b, agent="person:ann")
+    for _ in range(2):
+        offer = audit.client.post(PREVIEW, json={"prior": first["report"], "mode": "incremental"}).json()
+        audit.start(offer)
+        result = audit.finish(offer)
+        # both pages are reused, and their structural findings are made again from today's decisions
+        assert result["coverage"]["reused"] == 2
+        assert [f for f in result["findings"] if f["kind"] == "duplicate"] == []
+
+
+def test_placement_counts_every_link_the_reader_may_see(audit, pg):
+    audit.answer = lambda inputs: []
+    work = crystals.create(pg, "Work", agent="person:ann")["id"]
+    home = crystals.create(pg, "Home", agent="person:ann")["id"]
+    basis = [note(pg, f"Basis {n}") for n in range(3)]
+    payload = {"kind": "note", "label": {"en": "Conclusion"}, "body": {"en": "Conclusion"}, "basis": "assumed",
+               "derived_from": [f"atm:{b}" for b in basis]}
+    conclusion = records.commit(pg, [records.Item("atom", payload)], agent="person:ann").revisions[0].record_id
+    elsewhere = [note(pg, f"Work {n}", crystal=work) for n in range(2)]
+    for far in elsewhere:
+        link(pg, "see_also", conclusion, far)
+
+    def placed(offer):
+        audit.start(offer)
+        reach, = pg.execute("SELECT metadata->'link_crystals' FROM catalyst_snapshot_item WHERE report=%s AND atom=%s",
+                            (offer["report"], conclusion)).fetchone()
+        return reach, [f for f in audit.finish(offer)["findings"] if f["kind"] == "placement"]
+
+    # derived_from inside its own crystal counts: three links stay at home
+    reach, found = placed(audit.preview([conclusion]))
+    assert reach == {audit.crystal: 3, str(work): 2} and found == []
+    # links into a crystal outside this revision count too
+    lone = note(pg, "Lone")
+    for far in elsewhere:
+        link(pg, "see_also", lone, far)
+    for n in range(5):
+        link(pg, "see_also", lone, note(pg, f"Home {n}", crystal=home))
+    reach, found = placed(audit.preview([lone, *elsewhere], crystals=[audit.crystal, str(work)]))
+    assert reach == {str(work): 2, str(home): 5} and found == []
+
+
+def test_a_decline_survives_a_stopped_report_and_a_new_connection(audit, pg):
+    a = note(pg, "Finding to keep dismissed after a stop")
+    first = audit.preview([a])
+    audit.start(first)
+    (finding,) = audit.finish(first)["findings"]
+    audit.client.post(REPORTS + "/" + first["report"] + "/declined",
+                      json={"topic": finding["topic"], "declined": True}).raise_for_status()
+    # a repeat that is stopped before its page: the decline is still the latest word on this topic
+    stopped = audit.client.post(PREVIEW, json={"prior": first["report"], "mode": "full"}).json()
+    job = audit.start(stopped)
+    version = audit.client.get(API + "/jobs/" + job["id"]).json()["version"]
+    audit.client.post(API + "/jobs/" + job["id"] + "/actions",
+                      json=dict(action="cancel", action_key="stop", expected_version=version)).raise_for_status()
+    # another connection changes the method: there is no baseline, the decline is still carried over
+    accounts.add(pg, "claude", "Second account", "second-fixture-key")
+    offer = audit.preview([a], mode="full")
+    audit.start(offer)
+    (again,) = audit.finish(offer)["findings"]
+    assert again["topic"] == finding["topic"] and again["declined"] is True
+
+
+def test_resolved_needs_every_page_that_found_the_topic(audit, pg):
+    a, b = note(pg, "Left claim"), note(pg, "Right claim")
+    link(pg, "see_also", a, b)
+    # both pages cite the same record: one topic found on two pages
+    audit.answer = lambda inputs: [{**audit.finding(inputs)[0], "evidence": [
+        min(inputs["sources"], key=lambda s: s["atom"])]}]
+    first = audit.preview([a, b])
+    audit.start(first)
+    (finding,) = audit.finish(first)["findings"]
+    assert pg.execute("SELECT count(*) FROM catalyst_finding WHERE report=%s", (first["report"],)).fetchone() == (2,)
+    audit.answer = lambda inputs: []
+    note(pg, "Left claim", body="Left claim, corrected", old=a)
+    note(pg, "Right claim", body="Right claim, corrected", old=b)
+    again = audit.client.post(PREVIEW, json={"prior": first["report"], "mode": "full"}).json()
+    audit.start(again)
+    audit.finish(again)
+
+    def change():
+        reply = audit.client.get(REPORTS + "/" + again["report"], params={"against": first["report"]})
+        (row,) = reply.json()["comparison"]
+        assert row["topic"] == finding["topic"]
+        return row["change"]
+
+    assert change() == "resolved"
+    pg.execute("DELETE FROM catalyst_revision_unit WHERE report=%s AND atom=%s", (again["report"], b))
+    assert change() == "unverified"
+
+
+def test_the_map_gets_the_readable_records_and_the_chat_gets_all_or_none(audit, pg):
+    a = note(pg, "Readable")
+    hidden = note(pg, "Hidden", private=True)
+    unknown = "0193b7c2-5e1a-7d40-9f2e-000000000000"
+    for other in (hidden, unknown):
+        ids = [str(a), str(other)]
+        assert audit.client.post(DIALOGUE + "/context", json={"atoms": ids, "language": "en"}).status_code == 403
+        reply = audit.client.post(DIALOGUE + "/context", json={"atoms": ids, "language": "en", "map": True})
+        assert reply.status_code == 200, reply.text
+        body = reply.json()
+        # an unknown and a hidden record look the same
+        assert body["missing"] == 1 and [n["atom"] for n in body["nodes"]] == [str(a)]
+        (node,) = body["nodes"]
+        assert node["title"] == "Readable" and node["kind"] == "note" and node["crystal"]["id"] == audit.crystal
+    assert "missing" not in audit.client.post(DIALOGUE + "/context",
+                                              json={"atoms": [str(a)], "language": "en"}).json()

@@ -189,23 +189,32 @@ def read(conn, owner, report, against=None):
 
 
 def _rechecked(conn, report, base, topic, finding):
-    """A topic that vanished is resolved only when this report reviewed the page where it was found again, with every
-    check and without reuse, and did not find it there at all (hidden findings count as found). A model finding also
-    needs a changed cited record: a model may name the same problem in other words. A structural finding reads
-    only the pinned metadata, so its absence alone is proof."""
+    """A topic that vanished is resolved only when this report did not find it at all (hidden findings count as
+    found) and looked again at every page where it was found.
+
+    A model finding needs each such page reviewed again with every check (not reused, skipped or uncertain) and a
+    changed cited record: a model may name the same problem in other words. A structural finding reads only the
+    pinned metadata and its topic names only its records: each such page went through the structural pass again
+    and its records are still in the snapshot, so its cause is gone."""
     atoms = sorted({s["atom"] for s in finding["evidence"]})
     if not atoms:
         return False
+    structural = bool(finding.get("structural"))
+    passed = ["reviewed", "reused"] if structural else ["reviewed"]
     return bool(conn.execute(
         """
-        SELECT EXISTS (SELECT FROM catalyst_finding f JOIN catalyst_revision_unit u ON u.report=%s
-                         AND u.atom=f.unit AND u.outcome='reviewed' WHERE f.report=%s AND f.topic=%s)
+        SELECT EXISTS (SELECT FROM catalyst_finding WHERE report=%s AND topic=%s)
+           AND NOT EXISTS (SELECT FROM catalyst_finding f WHERE f.report=%s AND f.topic=%s AND NOT EXISTS (
+                 SELECT FROM catalyst_revision_unit u WHERE u.report=%s AND u.atom=f.unit AND u.outcome=ANY(%s)))
            AND NOT EXISTS (SELECT FROM catalyst_finding WHERE report=%s AND topic=%s)
-           AND (%s OR EXISTS (SELECT FROM catalyst_snapshot_item n JOIN catalyst_snapshot_item o
+           AND CASE WHEN %s THEN
+                 (SELECT count(*) FROM catalyst_snapshot_item WHERE report=%s AND atom=ANY(%s::uuid[])) = %s
+               ELSE EXISTS (SELECT FROM catalyst_snapshot_item n JOIN catalyst_snapshot_item o
                   ON o.report=%s AND o.atom=n.atom
-                  WHERE n.report=%s AND n.atom=ANY(%s::uuid[]) AND n.input_hash<>o.input_hash))
+                  WHERE n.report=%s AND n.atom=ANY(%s::uuid[]) AND n.input_hash<>o.input_hash) END
         """,
-        (report, base, topic, report, topic, bool(finding.get("structural")), base, report, atoms),
+        (base, topic, base, topic, report, passed, report, topic, structural, report, atoms, len(atoms),
+         base, report, atoms),
     ).fetchone()[0])
 
 
@@ -236,7 +245,7 @@ def selected_finding(conn, owner, report, topic):
                 )
             }
             row = conn.execute(
-                "WITH current_inputs AS (" + snapshot.metadata_sql() + ") "
+                "WITH current_inputs AS (" + snapshot.metadata_sql(snapshot.readable(conn, owner)) + ") "
                 "SELECT f.unit,f.body FROM catalyst_finding f WHERE f.report=%s AND f.topic=%s AND "
                 + runtime.visible_unit("f.report", "f.unit")
                 + " AND NOT EXISTS (SELECT FROM catalyst_report_dependency dep "

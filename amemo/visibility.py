@@ -105,13 +105,16 @@ def _inputs_sql(first, allowed):
             "AND NOT amemo_catalyst_public(vis_old.payload)))")
 
 
-def unselected_sql(alias: str) -> str:
-    """Like sql(alias), but over every record of the granted crystals, not only the selected ones."""
-    token = _atoms.set(None)
+def unselected_sql(alias: str, crystals: Iterable[uuid.UUID]) -> str:
+    """Like sql(alias), over every record of the given crystals (all the reader's policy lets it read), not only the
+    selected records and crystals; a closed revocation still sees nothing."""
+    allowed = frozenset() if current() == frozenset() else frozenset(uuid.UUID(str(c)) for c in crystals)
+    atoms, granted = _atoms.set(None), _crystals.set(allowed)
     try:
         return sql(alias)
     finally:
-        _atoms.reset(token)
+        _atoms.reset(atoms)
+        _crystals.reset(granted)
 
 
 def revision_sql(alias):

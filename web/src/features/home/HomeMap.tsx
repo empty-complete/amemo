@@ -12,7 +12,7 @@ import { TagFilter } from "../records/RecordFilters";
 import { kindLabel } from "../records/RecordList";
 import "../records/records.css";
 import { CrystalSelect } from "../crystals/CrystalSelect";
-import { sortCrystals, useCrystal } from "../crystals/choice";
+import { rememberCrystal, sortCrystals, useCrystal } from "../crystals/choice";
 import { CrystalLegend } from "../map/CrystalLegend";
 import { type MapSummary, MemoryMap, useMapGraph } from "../map/MemoryMap";
 import type { Family, Filter } from "../map/model";
@@ -110,7 +110,15 @@ export function HomeMap({
     if (!visit && !scoped && !center && !exact && hasScope(saved))
       navigate({ to: "/", search: (s: object) => ({ ...s, view: "map", ...saved }) as never, replace: true });
   }, []);
-  const set = (patch: MapScope & { f?: string; pending?: boolean; center?: string; author?: AuthorScope }) =>
+  const set = (
+    patch: MapScope & {
+      f?: string;
+      pending?: boolean;
+      center?: string;
+      author?: AuthorScope;
+      crystal?: undefined;
+    },
+  ) =>
     // any other view of the map leaves a finding's exact graph
     navigate({
       to: "/",
@@ -320,7 +328,11 @@ export function HomeMap({
           card="floating"
           depth={depth}
           onDepthChange={setDepth}
-          onAround={(id) => set({ center: id })}
+          onAround={(id) => {
+            // the exact graph shows records of every crystal: «Вокруг» from it keeps all crystals
+            if (exact && chosenId) rememberCrystal(null);
+            set({ center: id, ...(exact ? { crystal: undefined } : {}) });
+          }}
           selected={selected}
           onSelect={setSelected}
           onSummary={setSummary}

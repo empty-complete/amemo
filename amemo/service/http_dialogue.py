@@ -86,12 +86,12 @@ async def endpoint(request):
             with scope.operation(conn, principal):
                 return mentions(conn, state.catalyst_registry, request.query_params, state.catalyst_owner)
         if path.endswith("/context"):
-            if set(body) != {"atoms", "language"}:
+            if set(body) - {"map"} != {"atoms", "language"} or body.get("map", False) not in (True, False):
                 raise Refused("invalid_context")
             ids = orchestrator.atom_ids(body.get("atoms"))
             selection = scope.Selection(atoms=frozenset(map(UUID, ids)))
             with conn.transaction(), scope.operation(conn, principal, selection=selection):
-                return orchestrator.preview(conn, ids, body.get("language"))
+                return orchestrator.preview(conn, ids, body.get("language"), partial=body.get("map", False))
         if path.endswith("/badge"):
             return dialogue.badge(*args)
         if "thread" in params:
