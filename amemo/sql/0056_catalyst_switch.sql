@@ -6,8 +6,10 @@ ALTER TABLE catalyst_job ADD COLUMN switch text CHECK (switch IN ('paid', 'wait'
 ALTER TABLE catalyst_job ADD COLUMN free_after timestamptz;
 -- How often the job has waited for the subscription: the next try comes after 15, 30, then every 60 minutes.
 ALTER TABLE catalyst_job ADD COLUMN waits integer NOT NULL DEFAULT 0 CHECK (waits >= 0);
--- The moment the client said its limit resets, when it said one.
+-- The earliest moment a refused client said its limit resets, when one said it.
 ALTER TABLE catalyst_job ADD COLUMN reset_at timestamptz;
+-- Why the job was closed without finishing, when it was not one of its steps (job_deadline: a day passed).
+ALTER TABLE catalyst_job ADD COLUMN ended text CHECK (ended IN ('job_deadline'));
 -- A refused turn that cost nothing is not one of a step's three attempts, so the numbering goes on past 3.
 ALTER TABLE catalyst_step DROP CONSTRAINT catalyst_step_attempt_check;
 ALTER TABLE catalyst_step ADD CONSTRAINT catalyst_step_attempt_check CHECK (attempt BETWEEN 1 AND 1000);

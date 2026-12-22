@@ -30,10 +30,11 @@ async def endpoint(request):
                 # Interrupted submissions can have no model-switch proposal. They
                 # still need an owner decision, and may never be retried implicitly.
                 # and jobs that wait for the subscription: they can be stopped or continued on the key
-                rows = conn.execute("SELECT id FROM catalyst_job WHERE owner=%s AND (state='waiting_user' OR "
-                                    "(state='waiting_budget' AND proposal ? 'switch')) ORDER BY created_at, id", (owner,))
+                rows = conn.execute("SELECT id, left(context->>'message', 120) FROM catalyst_job WHERE owner=%s "
+                                    "AND (state='waiting_user' OR (state='waiting_budget' AND proposal ? 'switch')) "
+                                    "ORDER BY created_at, id", (owner,))
                 visible = []
-                for (id_,) in rows:
+                for id_, message in rows:
                     try:
                         item = jobs.inspect(conn, registry, owner, id_)
                     except jobs.Refused as exc:
@@ -41,7 +42,8 @@ async def endpoint(request):
                             raise
                         continue
                     if item["state"] in ("waiting_user", "waiting_budget"):
-                        visible.append(item)
+                        # which job it is: the start of the question, next to its kind and time
+                        visible.append({**item, "message": message} if message else item)
                         if len(visible) == 32:
                             break
                 return {"jobs": visible}

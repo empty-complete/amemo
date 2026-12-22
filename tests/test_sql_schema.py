@@ -31,7 +31,7 @@ NOT_ENUM = {
     ("catalyst_policy", "mode"), ("catalyst_policy", "priority"),
     ("catalyst_report", "mode"), ("catalyst_revision_unit", "outcome"),
     ("catalyst_research_offer", "status"), ("document_attachment", "receipt_action"),
-    ("catalyst_job", "state"), ("catalyst_job", "switch"), ("catalyst_step", "status"),
+    ("catalyst_job", "state"), ("catalyst_job", "switch"), ("catalyst_job", "ended"), ("catalyst_step", "status"),
     # Вид записи в журнале, проекции или исходном тексте ревизии (atom/entity).
     ("status_log", "target"),
     ("search_document", "target"),

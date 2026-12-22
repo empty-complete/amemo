@@ -71,7 +71,10 @@ def signins(conn, env=None):
     seen, out = set(), []
     for role in runner.configured(conn, env).values():
         key = (role.client, role.model, role.effort)
-        if role.client in SIGNIN and not keyed[role.client] and role.problem is None and key not in seen:
+        # A sign-in the owner chose stays one of the job's connections while its program is missing: its turn is
+        # refused (provider_refused) and the job asks before a paid key takes over.
+        chosen = role.problem == "executor_missing" and role.source in ("settings", "env")
+        if role.client in SIGNIN and not keyed[role.client] and (role.problem is None or chosen) and key not in seen:
             seen.add(key)
             out.append(Connection(SIGNIN_ID, role.client, role.model, role.effort, 0, 0, 1))
     return out

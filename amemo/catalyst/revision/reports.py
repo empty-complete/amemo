@@ -22,13 +22,13 @@ def compare(previous, present, checked_resolution):
 def projection(conn, owner, report, *, detail=True):
     header = conn.execute(
         "SELECT r.selection,r.created_at,r.finished_at,r.mode,r.method,r.scope_key,j.id,j.state,"
-        "j.version,j.proposal FROM catalyst_report r JOIN catalyst_job j ON j.id=r.job "
+        "j.version,j.proposal,j.ended,j.switch FROM catalyst_report r JOIN catalyst_job j ON j.id=r.job "
         "WHERE r.id=%s AND r.owner=%s",
         (report, owner),
     ).fetchone()
     if not header:
         raise Refused("not_found", 404)
-    selected, created, finished, mode, method, key, job, state, version, proposal = header
+    selected, created, finished, mode, method, key, job, state, version, proposal, ended, switch = header
     granted = frozenset(UUID(c) for c in selected["crystals"])
     with scope.operation(
         conn,
@@ -70,6 +70,10 @@ def projection(conn, owner, report, *, detail=True):
             "finished": finished.isoformat() if finished else None,
             "mode": mode,
             "state": state,
+            # what the revision waits for (the subscription, a retry of its own, amemo's runs) and why it closed
+            "waiting": proposal.get("waiting") if proposal and state == "waiting_budget" else None,
+            "cause": proposal.get("switch") if proposal and state == "waiting_budget" else None,
+            "ended": ended,
             "skip_reasons": reasons,
             "coverage": {
                 "atoms": total,
@@ -117,7 +121,8 @@ def projection(conn, owner, report, *, detail=True):
             "method": method,
             "findings": values,
             "scope_key": key,
-            "job": {"id": str(job), "state": state, "version": version, "proposal": proposal, "steps": []},
+            "job": {"id": str(job), "state": state, "version": version, "proposal": proposal, "steps": [],
+                    "switch": switch, "ended": ended},
         }
 
 

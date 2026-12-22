@@ -4559,6 +4559,16 @@ components:
             completed_checks:
               type: integer
               minimum: 0
+        waiting:
+          type: [string, "null"]
+          enum: [subscription, retry, null]
+          description: What a revision in waiting_budget waits for (null for a real budget)
+        cause:
+          type: [string, "null"]
+          description: Why the connections without payment per use cannot run (the proposal's switch)
+        ended:
+          type: [string, "null"]
+          enum: [job_deadline, null]
         skip_reasons:
           type: object
           additionalProperties:
@@ -4670,6 +4680,16 @@ components:
                 - new
                 - changed
                 - unverified
+        waiting:
+          type: [string, "null"]
+          enum: [subscription, retry, null]
+          description: What a revision in waiting_budget waits for (null for a real budget)
+        cause:
+          type: [string, "null"]
+          description: Why the connections without payment per use cannot run (the proposal's switch)
+        ended:
+          type: [string, "null"]
+          enum: [job_deadline, null]
         skip_reasons:
           type: object
           additionalProperties:
@@ -4838,8 +4858,10 @@ components:
           type: string
         switch:
           type: string
-          enum: [provider_refused, provider_limit, provider_timeout, provider_failed, runs_limit]
-          description: Why the connections without payment per use cannot run now
+          enum: [provider_refused, provider_limit, provider_timeout, provider_failed, runs_limit, independent_review]
+          description: >-
+            Why the connections without payment per use cannot run now; independent_review — independent review
+            leaves only a paid key for the check (there is nothing to wait for)
         clients:
           type: array
           description: The paid connections the remaining steps may use, in the owner's order (empty while a temporary failure is retried)
@@ -4860,7 +4882,10 @@ components:
           type: integer
           minimum: 0
           maximum: 1000000000000
-          description: When the next try comes (Unix seconds)
+          description: When the next try comes (Unix seconds); with late, when the client said its limit resets
+        late:
+          type: boolean
+          description: The limit resets after the job's deadline, so no further try comes; only the key or a stop
     CatalystJob:
       type: object
       additionalProperties: false
@@ -4875,6 +4900,17 @@ components:
         id:
           type: string
           format: uuid
+        intent: { type: string }
+        created: { type: integer, minimum: 0, description: "When the job was made (Unix seconds)" }
+        message: { type: string, description: "The start of the question (the list of jobs that wait)" }
+        switch:
+          type: [string, "null"]
+          enum: [paid, wait, null]
+          description: The answer to the paid key question in this job
+        ended:
+          type: [string, "null"]
+          enum: [job_deadline, null]
+          description: Why the job was closed without finishing, when it was not one of its steps
         state:
           type: string
           enum:

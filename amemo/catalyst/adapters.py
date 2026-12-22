@@ -32,6 +32,10 @@ REFUSED_TURN = ("provider_refused", "provider_limit", "provider_timeout", "provi
 TEMPORARY = ("provider_failed", "provider_timeout")
 
 
+RESET_MARGIN = timedelta(minutes=2)
+RECENT = timedelta(minutes=15)
+
+
 def reset_time(text, now=None):
     """The moment a client says its limit resets («resets 3pm», «try again in 2 hours», «…|1767225600»), or None."""
     now = now or datetime.now().astimezone()
@@ -46,8 +50,14 @@ def reset_time(text, now=None):
             hour = hour % 12 + (12 if m[3].lower().startswith("p") else 0)
         if hour > 23 or minute > 59:
             return None
+        # Clients name whole minutes: the real reset can be up to a minute later, so a margin follows the named
+        # time; a time a few minutes ago means «soon», not tomorrow.
         at = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
-        return at if at > now else at + timedelta(days=1)
+        if at > now:
+            return at + RESET_MARGIN
+        if now - at <= RECENT:
+            return now + RESET_MARGIN
+        return at + timedelta(days=1) + RESET_MARGIN
     return None
 
 

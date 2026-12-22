@@ -183,12 +183,12 @@ def available(conn, owner, job, policy, budget, conn_spec, *, background):
         return "busy"
     signin = conn_spec.client in SIGNIN
     if signin and admit(policy["runs"] - row[8], 0, conn_spec.calls, False) != "ready":
-        return "waiting_budget"
+        return "runs_limit"     # amemo's own runs of the day
     for i, key in enumerate(DIMENSIONS):
         upper = getattr(conn_spec, key)
-        if signin and key == "calls":
-            upper = 0   # counted against "runs" above
-        reserve = policy["chat_reserve"] if background and key == "tokens" and upper != 0 else 0
+        if upper == 0 or (signin and key == "calls"):
+            continue    # a turn that uses none of it is not held back by it (a sign-in's calls are its runs)
+        reserve = policy["chat_reserve"] if background and key == "tokens" else 0
         if admit(policy[key] - row[2+i], reserve, upper, False) != "ready":
             return "waiting_budget"
         if key in budget and admit(budget[key] - row[5+i], 0, upper, False) != "ready":

@@ -3978,6 +3978,15 @@ export interface components {
                 uncertain: number;
                 completed_checks: number;
             };
+            /**
+             * @description What a revision in waiting_budget waits for (null for a real budget)
+             * @enum {string|null}
+             */
+            waiting?: "subscription" | "retry" | null;
+            /** @description Why the connections without payment per use cannot run (the proposal's switch) */
+            cause?: string | null;
+            /** @enum {string|null} */
+            ended?: "job_deadline" | null;
             skip_reasons: {
                 [key: string]: number;
             };
@@ -4013,6 +4022,15 @@ export interface components {
                 /** @enum {string} */
                 change: "resolved" | "persistent" | "new" | "changed" | "unverified";
             }[];
+            /**
+             * @description What a revision in waiting_budget waits for (null for a real budget)
+             * @enum {string|null}
+             */
+            waiting?: "subscription" | "retry" | null;
+            /** @description Why the connections without payment per use cannot run (the proposal's switch) */
+            cause?: string | null;
+            /** @enum {string|null} */
+            ended?: "job_deadline" | null;
             skip_reasons: {
                 [key: string]: number;
             };
@@ -4264,10 +4282,10 @@ export interface components {
             id: string;
             step: string;
             /**
-             * @description Why the connections without payment per use cannot run now
+             * @description Why the connections without payment per use cannot run now; independent_review — independent review leaves only a paid key for the check (there is nothing to wait for)
              * @enum {string}
              */
-            switch: "provider_refused" | "provider_limit" | "provider_timeout" | "provider_failed" | "runs_limit";
+            switch: "provider_refused" | "provider_limit" | "provider_timeout" | "provider_failed" | "runs_limit" | "independent_review";
             /** @description The paid connections the remaining steps may use, in the owner's order (empty while a temporary failure is retried) */
             clients: ("claude-api" | "codex-api")[];
             /** @description The highest price of one remaining step on those connections, in US cents (null when unknown) */
@@ -4277,14 +4295,31 @@ export interface components {
              * @enum {string}
              */
             waiting?: "subscription" | "retry";
-            /** @description When the next try comes (Unix seconds) */
+            /** @description When the next try comes (Unix seconds); with late, when the client said its limit resets */
             retry?: number;
+            /** @description The limit resets after the job's deadline, so no further try comes; only the key or a stop */
+            late?: boolean;
         };
         CatalystJob: {
             /** Format: uuid */
             report?: string;
             /** Format: uuid */
             id: string;
+            intent?: string;
+            /** @description When the job was made (Unix seconds) */
+            created?: number;
+            /** @description The start of the question (the list of jobs that wait) */
+            message?: string;
+            /**
+             * @description The answer to the paid key question in this job
+             * @enum {string|null}
+             */
+            switch?: "paid" | "wait" | null;
+            /**
+             * @description Why the job was closed without finishing, when it was not one of its steps
+             * @enum {string|null}
+             */
+            ended?: "job_deadline" | null;
             /** @enum {string} */
             state: "queued" | "running" | "completed" | "waiting_user" | "waiting_budget" | "paused" | "interrupted" | "partial" | "failed" | "cancelled";
             version: number;
