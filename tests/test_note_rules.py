@@ -90,7 +90,7 @@ def keeper_notes(conn):
 def test_write_refuses_a_note_that_breaks_the_rules(kb, store):
     with pytest.raises(api.Rejected) as refused:
         write_memory(kb, store, None, "amemo_link_propose failed:\\n\\noffsets were wrong", owner="person:ann")
-    assert refused.value.code == "note_rules" and refused.value.rules == ["tool_name", "escape", "about_tools"]
+    assert refused.value.code == "note_rules" and refused.value.rules == ["tool_name", "escape"]
     assert str(refused.value).startswith("Refused: the note names a tool")
     assert keeper_notes(kb) == []
     assert write_memory(kb, store, None, "Владелец считает нагрузки в килопаскалях", owner="person:ann")["ref"].startswith("atm:")
