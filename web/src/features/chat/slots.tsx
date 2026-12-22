@@ -57,7 +57,7 @@ export function WaitingIndicator({ stage }: { stage?: string | null }) {
  * Каталистом сам; не подключён — спит. Полный кристалл на экране один: пока сцена обхода показывает свой кристалл
  * (обход и его «готово» после), этот уступает, но держит место — чат не прыгает. При «Эффекты: выключены» у сцены
  * обхода кристалла нет, и этот остаётся. */
-export function CatalystHero() {
+export function CatalystHero({ withPass = false }: { withPass?: boolean }) {
   const { owner } = useConnections();
   const motion = useCrystalMotion();
   const pass = useQuery({ ...q.maintenanceProgress(), enabled: owner });
@@ -75,7 +75,8 @@ export function CatalystHero() {
     return () => clearTimeout(timer);
   }, [endedAt]);
   const passShows = running || (endedAt != null && Date.now() - endedAt < DONE_MS);
-  const aside = passShows && motion !== "off";
+  // only where the pass scene is on screen (the chat); the not-connected screen has none, so its crystal stays
+  const aside = withPass && passShows && motion !== "off";
   return (
     <div className="chat-hero" data-aside={aside || undefined}>
       {aside ? <span className="chat-hero__room" aria-hidden="true" /> : <CatalystCrystal size={128} />}

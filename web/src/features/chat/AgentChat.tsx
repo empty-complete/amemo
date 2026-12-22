@@ -267,7 +267,7 @@ function Conversation({
         {history.isPending && <p role="status">{t("chat.loading")}</p>}
         {empty && history.data && (
           <div className="chat-start">
-            <CatalystHero />
+            <CatalystHero withPass />
             <p className="chat-greeting">{t("chat.greeting")}</p>
             <Chips label={t("chat.suggestions")} items={firsts} onPick={submit} />
             <PassButton disabled={!agent.available || passBlocked} />

@@ -225,6 +225,42 @@ describe("где стоит большой кристалл", () => {
     ).toHaveLength(1);
   });
 
+  test("не подключён и идёт обход: сцены обхода тут нет, кристалл остаётся на месте", async () => {
+    let asked = 0;
+    const running: components["schemas"]["MaintenanceProgress"] = {
+      running: true,
+      run: null,
+      phase: null,
+      total: 10,
+      seen: 3,
+      recent: [],
+      events: [],
+      proposed: null,
+      last: null,
+    };
+    server.use(
+      http.get("/api/v1/maintenance/progress", () => {
+        asked += 1;
+        return HttpResponse.json(running);
+      }),
+      http.get("/api/v1/chat/agents", () =>
+        HttpResponse.json({
+          enabled: false,
+          paused: false,
+          independent_review: false,
+          activity: { state: "disconnected", reason: null },
+          agents: [],
+        } satisfies Agents),
+      ),
+    );
+    await renderWithApp(<AgentChat />);
+    await waitFor(() => expect(document.querySelector(".chat-empty .chat-hero")).not.toBeNull());
+    await waitFor(() => expect(asked).toBeGreaterThan(0));
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(document.querySelector(".chat-hero__room")).toBeNull();
+    expect(document.querySelector(".chat-empty .chat-hero .cr")).not.toBeNull();
+  });
+
   test("Каталист не подключён: кристалл спит рядом с кнопкой подключения", async () => {
     server.use(
       http.get("/api/v1/chat/agents", () =>
