@@ -140,8 +140,6 @@ export function RevisionReport({
       data(await api.POST("/catalyst/revision/preview", { body: { prior: id, mode } })),
     onSuccess: setOffer,
   });
-  // the estimate waits for the person to start or cancel the revision
-  useCrystalAttention(!!offer);
   const start = useMutation({
     // a Catalyst request: the crystal thinks while it is sent, then follows the job it queued
     mutationKey: ["keeper-work", "dialogue", owner],
@@ -168,6 +166,8 @@ export function RevisionReport({
       refresh();
     },
   });
+  // the estimate waits for the person to start or cancel the revision; once Start is pressed it no longer does
+  useCrystalAttention(!!offer && !start.isPending);
   if (next)
     return (
       <RevisionReport

@@ -436,6 +436,24 @@ describe("оценка повторной ревизии в библиотеке
     await waitFor(() => expect(crystal()).toHaveAttribute("data-state", "idle"));
     await userEvent.click(await screen.findByRole("button", { name: "Review changes" }));
     await waitFor(() => expect(crystal()).toHaveAttribute("data-state", "attention"));
+    // the person starts it: while the request is sent the crystal thinks, it no longer asks
+    let release = () => {};
+    server.use(
+      http.post("*/api/v1/catalyst/dialogue", async () => {
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        return HttpResponse.json({
+          id: crypto.randomUUID(),
+          thread: crypto.randomUUID(),
+          state: "queued",
+          version: 1,
+        });
+      }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Confirm revision" }));
+    await waitFor(() => expect(crystal()).toHaveAttribute("data-state", "thinking"));
+    release();
   });
 });
 
