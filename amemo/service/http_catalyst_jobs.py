@@ -44,13 +44,12 @@ async def endpoint(request):
                             break
                 # the crystal «думает» while any of this owner's jobs is queued or running, even with no chat open;
                 # without a live desktop session nothing claims them, so nothing is in progress
-                active = conn.execute("SELECT count(*) FROM catalyst_job WHERE owner=%s AND state IN ('queued','running')",
-                                      (owner,)).fetchone()[0] if recovery.live() else 0
-                # how the newest finished job ended: the crystal flashes «готово» only after a completed one
-                ended = conn.execute("SELECT id, state FROM catalyst_job WHERE owner=%s AND state NOT IN ('queued','running') "
-                                     "ORDER BY created_at DESC, id DESC LIMIT 1", (owner,)).fetchone()
-                return {"jobs": visible, "active": active,
-                        "ended": {"id": str(ended[0]), "state": ended[1]} if ended else None}
+                running = [str(id_) for (id_,) in conn.execute(
+                    "SELECT id FROM catalyst_job WHERE owner=%s AND state IN ('queued','running') ORDER BY created_at, id",
+                    (owner,))] if recovery.live() else []
+                # the ids let the crystal see which jobs left the list and ask how each ended («готово» only after
+                # completed ones), whatever order they finished in
+                return {"jobs": visible, "active": len(running), "running": running[:64]}
             return jobs.create(conn, registry, owner, body)
         if body is None:
             return jobs.inspect(conn, registry, owner, job)

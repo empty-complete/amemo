@@ -56,7 +56,7 @@ export function useCrystalJobs(scope: unknown[], owner: boolean) {
     leader,
     active: value?.active ?? 0,
     waiting: value?.jobs.length ?? 0,
-    /** Как кончилось последнее задание: «готово» — только после `completed`. */
-    ended: value?.ended?.state ?? null,
+    /** Идущие задания по id: ушедшее из списка читается по id, чтобы знать, чем оно кончилось. */
+    running: value?.running ?? [],
   };
 }

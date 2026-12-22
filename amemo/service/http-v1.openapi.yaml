@@ -439,13 +439,11 @@ paths:
                 properties:
                   jobs: { type: array, items: { $ref: "#/components/schemas/CatalystJob" } }
                   active: { type: integer, minimum: 0, description: "Jobs of this owner that are queued or running now; 0 while no desktop session can run them." }
-                  ended:
-                    description: How this owner's newest job that is no longer queued or running stands (completed, failed, cancelled, waiting...); null when there is none.
-                    type: [object, "null"]
-                    required: [id, state]
-                    properties:
-                      id: { type: string, format: uuid }
-                      state: { type: string }
+                  running:
+                    description: Ids of this owner's queued or running jobs (at most 64), empty while no desktop session can run them. A job that leaves the list is read by its id to see how it ended.
+                    type: array
+                    maxItems: 64
+                    items: { type: string, format: uuid }
         default: { $ref: "#/components/responses/Problem" }
     post:
       tags:

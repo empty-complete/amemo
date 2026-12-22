@@ -5,6 +5,7 @@
 // Само время тоже вход: «готово» гаснет через 1,2 с, долгий покой переходит в сон.
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
+import { api } from "../../api/client";
 import { ApiError } from "../../api/errors";
 import { keeperOf, useConnections } from "../../features/chat/api";
 import { CRYSTAL_JOBS, useCrystalJobs } from "./jobs";
@@ -45,16 +46,33 @@ export function useCatalystCrystalState(): { state: CrystalState; level: number 
   const [sending, setSending] = useState(false);
 
   // задания Каталиста (команда, обход по запросу): идут — «думает» и без открытого чата, ждут решения — «нужен человек»
-  const { leader, active, waiting, ended } = useCrystalJobs(scope, owner);
+  const { leader, active, waiting, running } = useCrystalJobs(scope, owner);
   const jobsKey = [CRYSTAL_JOBS, ...scope];
-  // задание закончилось удачно — одна вспышка «готово» (решает ведущий кристалл, за всех); сбой, отмена или
-  // остановка по бюджету — без вспышки
-  const wasActive = useRef(active);
+  // задания ушли из списка идущих: ведущий кристалл спрашивает каждое, чем оно кончилось, и даёт одну вспышку
+  // «готово», только если все выполнены. Сбой, отмена, остановка по бюджету, ожидание решения или пропавший сеанс
+  // приложения (задание ещё в очереди) — без вспышки.
+  const runningKey = running.join(",");
+  const seen = useRef(new Set(running));
   useEffect(() => {
-    if (leader && wasActive.current > 0 && active === 0 && waiting === 0 && ended === "completed")
-      crystalSignals.done();
-    wasActive.current = active;
-  }, [leader, active, waiting, ended]);
+    const now = runningKey ? runningKey.split(",") : [];
+    const gone = [...seen.current].filter((id) => !now.includes(id));
+    seen.current = new Set(now);
+    if (!leader || !gone.length) return;
+    let stale = false;
+    void Promise.all(
+      gone.map((id) =>
+        api
+          .GET("/catalyst/jobs/{id}", { params: { path: { id } } })
+          .then((r) => r.data?.state ?? null)
+          .catch(() => null),
+      ),
+    ).then((states) => {
+      if (!stale && states.every((s) => s === "completed")) crystalSignals.done();
+    });
+    return () => {
+      stale = true;
+    };
+  }, [leader, runningKey]);
 
   // запрос Каталисту: идёт — «думает», закончился удачно — одна вспышка «готово»; запрос в новый диалог только
   // ставит задание, поэтому после него не вспышка, а свежий список заданий

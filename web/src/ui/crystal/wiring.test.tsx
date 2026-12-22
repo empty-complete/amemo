@@ -299,38 +299,58 @@ describe("один опрос заданий", () => {
 });
 
 describe("конец задания", () => {
-  const finish = async (state: string) => {
-    let body: { jobs: []; active: number; ended: { id: string; state: string } | null } = {
-      jobs: [],
-      active: 1,
-      ended: null,
-    };
-    server.use(http.get("*/api/v1/catalyst/jobs", () => HttpResponse.json(body)));
+  const A = "0193b000-0000-7000-8000-0000000000b1";
+  const B = "0193b000-0000-7000-8000-0000000000b2";
+  /** Задания идут (`before`), затем список идущих становится `after`; `states` — чем кончилось каждое. */
+  const finish = async (before: string[], after: string[], states: Record<string, string>) => {
+    let running = before;
+    server.use(
+      http.get("*/api/v1/catalyst/jobs", () =>
+        HttpResponse.json({ jobs: [], active: running.length, running }),
+      ),
+      http.get("*/api/v1/catalyst/jobs/:id", ({ params }) =>
+        HttpResponse.json({
+          id: String(params.id),
+          version: 2,
+          state: states[String(params.id)] as components["schemas"]["CatalystJob"]["state"],
+          proposal: null,
+          steps: [],
+        }),
+      ),
+    );
     const seen: string[] = [];
     await renderWithApp(<CatalystCrystal size={32} />);
     await waitFor(() => expect(crystal()).toHaveAttribute("data-state", "thinking"));
     const watch = new MutationObserver(() => seen.push(crystal()?.dataset.state ?? ""));
     const el = crystal();
     if (el) watch.observe(el, { attributes: true, attributeFilter: ["data-state"] });
-    body = { jobs: [], active: 0, ended: { id: "0193b000-0000-7000-8000-0000000000b1", state } };
+    running = after;
     // опрос во время задания — раз в 2 с
     await waitFor(() => expect(crystal()).not.toHaveAttribute("data-state", "thinking"), { timeout: 4_000 });
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await new Promise((resolve) => setTimeout(resolve, 300));
     watch.disconnect();
     return seen;
   };
 
   test("задание выполнено — вспышка «готово»", async () => {
-    expect(await finish("completed")).toContain("done");
+    expect(await finish([A], [], { [A]: "completed" })).toContain("done");
   }, 10_000);
 
   test.each(["failed", "cancelled", "waiting_budget"])(
     "задание %s — без вспышки «готово»",
     async (state) => {
-      expect(await finish(state)).not.toContain("done");
+      expect(await finish([A], [], { [A]: state })).not.toContain("done");
     },
     10_000,
   );
+
+  test("сеанс приложения пропал: задание ещё в очереди — без вспышки «готово»", async () => {
+    expect(await finish([A], [], { [A]: "queued" })).not.toContain("done");
+  }, 10_000);
+
+  test("два задания: одно выполнено, другое упало — без вспышки «готово»", async () => {
+    expect(await finish([A, B], [], { [A]: "failed", [B]: "completed" })).not.toContain("done");
+  }, 10_000);
 });
 
 describe("решение по заданию", () => {
