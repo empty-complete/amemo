@@ -145,7 +145,14 @@ export const handlersF = (zip: () => Promise<ArrayBuffer>) => [
     });
   }),
   http.post("/api/v1/bundles/import", async ({ request }) => {
-    const b = (await request.json()) as { upload_id: string; trust?: "keep" | "review"; dry_run?: boolean };
+    const b = (await request.json()) as {
+      upload_id: string;
+      trust?: "keep" | "review";
+      dry_run?: boolean;
+      crystal?: string | null;
+    };
+    if (b.crystal && !db.crystals.some((c) => c.id === b.crystal && !c.retired))
+      return problem(404, "Кристалла нет");
     const u = uploads.get(b.upload_id);
     if (!u) return problem(404, "Загрузки нет — выберите файл заново");
     if (u.damaged) return problem(422, "Подборка повреждена", "Часть atoms.jsonl не сходится с манифестом");
@@ -175,6 +182,7 @@ export const handlersF = (zip: () => Promise<ArrayBuffer>) => [
           recorded_at: now,
           agent: session.agent,
         } as never);
+        if (b.crystal) db.placement[ref] = b.crystal;
       }
       db.events.push({
         type: "revision",
