@@ -509,6 +509,35 @@ def test_a_forgotten_record_drops_only_its_own_pair(client, pg):
     assert [[p["a"]["ref"] for p in t["duplicates"]] for t in turns] == [[f"atm:{a}"], [f"atm:{a}"]]
 
 
+def test_an_answer_naming_a_forgotten_record_is_hidden_and_not_sent_again(client, pg):
+    """M14: модель могла назвать запись пары в словах ответа. Когда читающий эту запись больше не видит, текст
+    такого ответа скрыт в истории и не уходит в следующие запросы к модели; пары, которые он видит, остаются."""
+    import json
+
+    start(client)
+    a, b, c, d = _two_pairs(pg)
+    prompts = []
+
+    def complete(_client, _model, prompt, env):
+        payload = json.loads(prompt.split("\n", 1)[1])
+        prompts.append(payload)
+        if "duplicate_pairs" in payload:
+            return "Пары: Пальчиковский В.В. и Лебедев К.Н."
+        return "Noted."
+
+    args = dict(login="test", owner="person:ann", slot="linker", profile=PROFILE, complete=complete)
+    found = chat.respond(pg, key=uuid.uuid4(), question="Найди дубликаты", **args)
+    chat.respond(pg, key=uuid.uuid4(), question="Thanks", thread=found["thread"], **args)
+    assert any(h["assistant"].startswith("Пары:") for h in prompts[-1]["history"])
+    pg.execute("INSERT INTO catalyst_exclusion (owner, source_atom) VALUES (%s, %s)", ("person:ann", d))
+    chat.respond(pg, key=uuid.uuid4(), question="And now?", thread=found["thread"], **args)
+    assert all("Лебедев" not in h["assistant"] for h in prompts[-1]["history"])
+    turns = chat.history(pg, "test", "linker", PROFILE, os.environ, thread=found["thread"], owner="person:ann")["turns"]
+    assert turns[0]["withheld"] is True and turns[0]["answer"] == ""
+    assert [p["a"]["ref"] for p in turns[0]["duplicates"]] == [f"atm:{a}"]
+    assert "withheld" not in turns[1] and turns[1]["answer"] == "Noted."
+
+
 def test_a_decided_pair_keeps_its_outcome_from_the_server_and_is_not_offered_again(client, pg):
     """C4, C21: «это разные» человека — исход пары с сервера, после перечитывания истории тоже; новый поиск пару
     не предлагает. M1: утверждение модели «это разные» идёт с парой вместе с её причиной."""

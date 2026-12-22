@@ -6559,6 +6559,8 @@ export interface components {
              * @description The chat of this exchange
              */
             thread: string;
+            /** @description The answer text is hidden (empty): it came with duplicate pairs, and the reader can no longer see a record of one of them. It is not sent to the model again either */
+            withheld?: boolean;
             /** @description Duplicate pairs shown with the answer: open «duplicate» review items first (item), then pairs not yet proposed (item null), found by the same signs 1-3 as the review queue. a is the older record (it stays by default). A pair whose record the reader can no longer see is left out; the others keep their place with their current state */
             duplicates?: {
                 a: components["schemas"]["ChatDuplicateSide"];

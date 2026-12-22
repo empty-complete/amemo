@@ -284,10 +284,15 @@ def _turn(row):
 
 
 def _turn_now(conn, row, owner):
-    """Обмен, как его видит читающий сейчас: пары дубликатов — только видимые ему (visible_pairs)."""
+    """Обмен, как его видит читающий сейчас: пары дубликатов — только видимые ему (visible_pairs). Если запись хоть
+    одной пары он больше не видит (приватная, «забыть», вне его кристаллов), текст ответа тоже скрыт (withheld):
+    модель могла назвать её в словах, и в следующие запросы к модели такой ответ не идёт (M14)."""
     turn = _turn(row)
     if turn["duplicates"]:
-        turn["duplicates"] = visible_pairs(conn, owner, turn["duplicates"])
+        shown = visible_pairs(conn, owner, turn["duplicates"])
+        if len(shown) < len(turn["duplicates"]):
+            turn["answer"], turn["withheld"] = "", True
+        turn["duplicates"] = shown
     return turn
 
 
@@ -819,12 +824,12 @@ def _respond(conn, *, login, owner, slot, profile, key, question, env, search_pr
                             (thread,)).fetchone()[0] >= TURN_LIMIT:
                 raise ChatError(409, "thread_full", "this chat is full; start a new chat")
             history_rows = _thread_turns(conn, thread, 6, owner, slot, for_prompt=True)
-            turns = [_turn(row) for row in history_rows]
+            turns = [_turn_now(conn, row, owner) for row in history_rows]
         else:
             history_rows, turns = [], []
         pins = grouping.visible_pins(conn, {s["ref"] for t in turns for s in t["sources"]})
         payload = {"history": [{"user": t["question"][:1800], "assistant": t["answer"][:2200]} for t in turns
-                               if all(pins.get(s["ref"]) == s["revision"] for s in t["sources"])],
+                               if not t.get("withheld") and all(pins.get(s["ref"]) == s["revision"] for s in t["sources"])],
                    "question": question,
                    # the keeper's own notes, by this question and the newest (agents.memory)
                    "keeper_memory": memory.recall(conn, question, owner=owner, partition=slot,

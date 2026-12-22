@@ -79,7 +79,11 @@ function Exchange({
       <div className="chat-a">
         <CatalystAvatar size="message" />
         <div className="chat-a__body">
-          <Answer text={turn.answer} sources={turn.sources} />
+          {turn.withheld ? (
+            <p className="chat-withheld">{t("chat.withheld")}</p>
+          ) : (
+            <Answer text={turn.answer} sources={turn.sources} />
+          )}
           {turn.statistics && <StatsCard stats={turn.statistics} />}
           {turn.duplicates && turn.duplicates.length > 0 && (
             <Suspense fallback={null}>

@@ -65,6 +65,7 @@
     "delete_confirm": "Delete this chat?",
     "copy": "Copy the answer",
     "copied": "The answer is copied.",
+    "withheld": "Answer hidden: it named a record you can no longer see.",
     "copy_failed": "Copy failed.",
     "retry": "Ask again",
     "retry_send": "Try again",
