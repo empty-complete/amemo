@@ -132,6 +132,9 @@ def test_mcp_and_migrations_use_the_new_folder_at_once(serve, kb, home, tmp_path
     state = client.app.state
     assert state.mcp.runtime.settings.docs == papers
     assert state.migrations.docs == papers
+    # переносы по-прежнему запускаются: у объекта есть свои потоки и замок (их потеряли в 041cb56f)
+    assert state.migrations.threads == {} and state.migrations.stops == {}
+    assert not state.migrations.cancel.is_set() and state.migrations.lock is not None
 
 
 def _tessdata(home):
