@@ -536,15 +536,23 @@ def _free(conn, row, name):
         "WHERE s.job=%s AND s.status='failed' AND s.reason=ANY(%s) "
         "AND (%s::timestamptz IS NULL OR b.recorded_at > %s) ORDER BY b.recorded_at",
         (row["id"], list(adapters.REFUSED_TURN), row["free_after"], row["free_after"])).fetchall()
-    done, = conn.execute(
-        "SELECT max(b.recorded_at) FROM catalyst_step s JOIN catalyst_usage b ON b.attempt_id=s.attempt_id "
-        "AND b.billing_event='settled' WHERE s.job=%s AND s.status='completed'", (row["id"],)).fetchone()
+    turns = dict(conn.execute(
+        "SELECT r.client,max(b.recorded_at) FROM catalyst_step s "
+        "JOIN catalyst_usage r ON r.attempt_id=s.attempt_id AND r.billing_event='reserved' "
+        "JOIN catalyst_usage b ON b.attempt_id=s.attempt_id AND b.billing_event='settled' "
+        "WHERE s.job=%s AND s.status='completed' GROUP BY r.client", (row["id"],)).fetchall())
+    done = max(turns.values(), default=None)
     hard, temporary = {}, {}
     for *identity, reason, at, step in rows:
         # After «continue on the key» the answer covers the whole job: a client that kept failing stays out until
-        # the next wait or resume, like a limit, instead of being tried again on every later step.
-        if reason not in adapters.TEMPORARY or row["switch"] == "paid":
+        # the next wait or resume, like a limit, instead of being tried again on every later step. A time-out the
+        # client has recovered from (a later completed turn of it) does not count: the key is used only where the
+        # person agreed to it, not for steps a working sign-in can do.
+        if reason not in adapters.TEMPORARY:
             hard[tuple(identity)] = (reason, None)
+        elif row["switch"] == "paid":
+            if turns.get(identity[1]) is None or at > turns[identity[1]]:
+                hard[tuple(identity)] = (reason, None)
         elif step == name and (done is None or at > done):
             n = temporary.get(tuple(identity), (0,))[0] + 1
             temporary[tuple(identity)] = (n, reason, at)
@@ -641,7 +649,9 @@ def _pick(conn, row, name, definition, policy, prior=(), strict=False):
             return None, "waiting_budget", None     # the key chosen for this job waits for its budget
         if row["switch"] in ("wait", "paid") or "runs_limit" in reasons:
             return None, "waiting_budget", {"switch": reason, "waiting": "subscription"}
-        return None, "failed", None                 # nothing else can run: the job stops at once with its reason
+        # nothing else can run: the job stops at once with its reason, and says when a connected key was skipped only
+        # because its budget is 0 or used up (raising it is the way on, not connecting a key)
+        return None, "failed", {"ended": "key_budget"} if budget else None
     return None, "waiting_budget", None
 
 
@@ -807,6 +817,8 @@ def claim(conn, registry, owner, job, live):
                                    resources.ordered(definition, policy), state)
                     state = "failed"
                 if state == "failed":
+                    if proposal and proposal.get("ended"):
+                        conn.execute("UPDATE catalyst_job SET ended=%s WHERE id=%s", (proposal["ended"], job))
                     change(conn, job, "partial" if complete else "failed")
                     return None
                 denied = {"step": name, "role": definition.role, "reason": state}

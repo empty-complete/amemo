@@ -31,7 +31,6 @@ import { ExportForm } from "../../features/bundles/ExportForm";
 import { type Crystal, useCrystal } from "../../features/crystals/choice";
 import { DraftsEntry } from "../../features/drafts/DraftsEntry";
 import { recordPath } from "../../features/records/RecordList";
-import { ScopeSelect } from "../../features/search/ScopeSelect";
 import { MoveDialog } from "../../features/write/MoveDialog";
 import { useMoveRecord, useMoveRecords } from "../../features/write/move";
 import { Icon } from "../../ui/icons";
@@ -608,6 +607,7 @@ export function Library() {
   const { t } = useTranslation();
   // the whole registry for moving folders; the tree below shows it by crystal and author
   const tree = useQuery(q.folders());
+  const allLink = useRef<HTMLAnchorElement>(null);
   const [authorChoice, setAuthorChoice] = useLibraryAuthor();
   const author = apiAuthor(authorChoice);
   const { crystals, id: chosen, main } = useCrystal();
@@ -696,21 +696,33 @@ export function Library() {
         : t("folders.root_menu");
   return (
     <section className="library" aria-labelledby="library-title">
-      <h2 id="library-title" className="library__title">
-        {t("nav.library")}
-      </h2>
-      <Link className="library__all" to="/records" activeOptions={{ exact: true }}>
+      <div className="library__head">
+        <h2 id="library-title" className="library__title">
+          {t("nav.library")}
+        </h2>
+        {/* the author filter lives in the panel's foot; while it hides some records the heading says so */}
+        {authorChoice !== "all" && (
+          <button
+            type="button"
+            className="library__filter"
+            aria-label={t("library.clear_author", { who: t(`search.scope_${authorChoice}`) })}
+            title={t("library.clear_author", { who: t(`search.scope_${authorChoice}`) })}
+            onClick={() => {
+              setAuthorChoice("all");
+              // the mark goes away: the keyboard stays in the library, on «Все записи»
+              allLink.current?.focus();
+            }}
+          >
+            <span>{t(`search.scope_${authorChoice}`)}</span>
+            <Icon name="cross" size={12} />
+          </button>
+        )}
+      </div>
+      <Link ref={allLink} className="library__all" to="/records" activeOptions={{ exact: true }}>
         <Icon name="stack" />
         <span>{t("folders.all")}</span>
       </Link>
       <DraftsEntry />
-      <div className="library__author">
-        <ScopeSelect
-          label={t("library.author")}
-          value={authorChoice}
-          onChange={(v) => setAuthorChoice(v === "ai" ? "all" : v)}
-        />
-      </div>
       {/* дерево, как в Obsidian: папки, под ними — записи без папки; правая кнопка по пустому месту — новая
           заметка, папка, импорт; перетаскивание сюда — в корень */}
       {/* biome-ignore lint/a11y/noStaticElementInteractions: правая кнопка по пустому месту — сокращение мышью; с клавиатуры то же — клавишей меню (Shift+F10) */}

@@ -831,7 +831,8 @@
     "tooLarge": "Each file must be 4 GiB or smaller."
   },
   "library": {
-    "author": "Library filter by author",
+    "whose": "Whose records: {{who}}",
+    "clear_author": "Clear the «{{who}}» filter",
     "catalyst": "Catalyst",
     "sync": {
       "in_sync": "Exchange with the server: in sync",
@@ -940,6 +941,32 @@
       "parameter": "A measured or specified value, its unit and the conditions where it applies.",
       "requirement": "A requirement from a client, project or technical brief.",
       "term": "The definition of a term or notation."
+    }
+  },
+  "tags": {
+    "title": "Tags",
+    "hint": "hashtag label rename merge",
+    "search": "Find a tag",
+    "empty": "No tags yet. Type #tag in a note.",
+    "no_match": "No such tag",
+    "more": "Showing the first {{shown}} of {{total}}. Narrow the search.",
+    "rename": "Rename #{{tag}}",
+    "new_name": "New name for #{{tag}}",
+    "invalid": "Letters, digits, _ and - only, with at least one letter.",
+    "unwritable": "Rename \"{{tag}}\" first: a #tag cannot hold spaces or such signs.",
+    "merge_title": "Merge #{{from}} into #{{to}}?",
+    "merge_text": "Records that get #{{to}}: {{count}}.",
+    "merge_stay": "Keeping #{{from}}: {{count}}.",
+    "merge_warn": "This cannot be split back.",
+    "merge_do": "Merge",
+    "done": "#{{from}} → #{{to}}. Records changed: {{count}}",
+    "none_changed": "#{{from}}: nothing changed",
+    "gone": "#{{tag}} is gone",
+    "links": "Catalyst links removed: {{count}}. Their quotes contained this tag.",
+    "skip": {
+      "pending": "Awaiting your review, the tag stays: {{count}}",
+      "invalid": "Could not be changed: {{count}}",
+      "team": "\"{{crystal}}\" is a cloud crystal, the tag stays: {{count}}"
     }
   },
   "kinds": {
@@ -1473,6 +1500,10 @@
       "agent_bad_output": "The agent returned an unexpected result. Update the agent program, then try again.",
       "agent_failed": "The agent stopped with an error. Try again, or open the service log.",
       "effort_unsupported": "This model does not accept this effort. Choose another level.",
+      "tag_exists": "That tag already exists",
+      "tag_not_found": "That tag is gone",
+      "tag_invalid": "A tag name has letters, digits, _ and - only",
+      "tag_unwritable": "Rename that tag first",
       "bundle_ontology_mismatch": "The bundle was made for another crystal schema. First apply the bundle's ontology in Settings → Crystals → Crystal ontology.",
       "not_a_folder": "No such folder",
       "download_failed": "The language could not be downloaded",
@@ -2451,6 +2482,7 @@
     "rule": "Site rule",
     "add": "Add rule",
     "sources": "Research source preview",
+    "no_dynamic": "Dynamic pages are not available on this device.",
     "isolation": "Dynamic preview is unavailable because this device cannot isolate the browser. Choose static reading to continue."
   },
   "documents": {

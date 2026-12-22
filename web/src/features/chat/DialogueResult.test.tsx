@@ -145,3 +145,20 @@ test("ключ предлагали, но задачу остановили: с�
   expect(await screen.findByText(/Лимит подписки исчерпан/)).toBeInTheDocument();
   expect(document.body.textContent).not.toMatch(/ключ API/);
 });
+
+test("ключ подключён, но бюджет 0: сказано поднять бюджет, а не подключить ключ", async () => {
+  const job = {
+    id: "0193b7c2-0000-7000-8000-0000000000e8",
+    state: "failed",
+    version: 3,
+    proposal: null,
+    switch: null,
+    offered: false,
+    ended: "key_budget",
+    steps: [step(1, "failed", "provider_limit")],
+  };
+  // biome-ignore lint/suspicious/noExplicitAny: the history job is assembled by hand for this test
+  await renderWithApp(<Result job={job as any} thread="t" refresh={() => {}} />);
+  expect(await screen.findByText(/бюджет равен 0 или израсходован/)).toBeInTheDocument();
+  expect(document.body.textContent).not.toMatch(/подключите ключ API/);
+});

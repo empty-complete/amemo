@@ -47,6 +47,7 @@ import {
   settingsWindow,
   useCorePlugin,
 } from "./store";
+import { TagsSection } from "./TagsSection";
 import "./settings.css";
 import "./i18n/load";
 
@@ -463,6 +464,20 @@ function useSections(onMine: () => void): Section[] {
       title: t("catalogue.title"),
       items: [
         { id: "kinds", label: t("catalogue.title"), wide: true, render: () => <KindRows onMine={onMine} /> },
+      ],
+    },
+    {
+      id: "tags",
+      icon: "hash",
+      title: t("tags.title"),
+      items: [
+        {
+          id: "tags",
+          label: t("tags.title"),
+          hint: t("tags.hint"),
+          wide: true,
+          render: () => <TagsSection />,
+        },
       ],
     },
     {

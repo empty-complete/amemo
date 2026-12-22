@@ -148,12 +148,26 @@ def _schema(dsn: str):
     admin.execute("CREATE EXTENSION IF NOT EXISTS vector SCHEMA public")
     # autocommit — как у сервера (db.connect): каждый conn.transaction() — настоящая транзакция
     conn = psycopg.connect(dsn, autocommit=True, options=f"-c search_path={schema},public")
+    db.configure(conn)                                   # the session settings of a real connection (JIT off)
     try:
         yield conn
     finally:
         conn.close()
         admin.execute(f'DROP SCHEMA "{schema}" CASCADE')
         admin.close()
+
+
+def app_connect(*args, **kwargs):
+    """A further connection opened as the application opens one: psycopg.connect plus db.configure (JIT off; with
+    JIT on, the access checks were compiled for every statement and a claim took seconds). Without autocommit the
+    SET is committed, so the caller starts outside a transaction as before."""
+    import psycopg
+
+    conn = psycopg.connect(*args, **kwargs)
+    db.configure(conn)
+    if not conn.autocommit:
+        conn.commit()
+    return conn
 
 
 @pytest.fixture(params=TEST_DSNS, ids=lambda dsn: "pg" + dsn.rsplit(":", 1)[-1].split("/")[0])

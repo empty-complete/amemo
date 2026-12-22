@@ -7,6 +7,7 @@ import pytest
 
 from amemo import sync
 from sync_support import doc
+from conftest import app_connect
 
 pytest_plugins = ["test_team_service", "sync_support"]
 
@@ -91,12 +92,10 @@ def _dsn(conn) -> str:
 
 
 def test_a_record_committed_while_team_init_runs_is_logged(pg2, monkeypatch):
-    import psycopg
-
     from amemo import db, team
     from amemo.ids import uuid7
     db.prepare(pg2)
-    writer = psycopg.connect(_dsn(pg2))                    # своя транзакция, ещё не зафиксирована
+    writer = app_connect(_dsn(pg2))                    # своя транзакция, ещё не зафиксирована
     atom = uuid7()
     writer.execute("INSERT INTO atom (id, kind, status, created_at, status_changed_at) "
                    "VALUES (%s, 'document', 'draft', now(), now())", (atom,))

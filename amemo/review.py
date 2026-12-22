@@ -224,8 +224,9 @@ def _body(conn, item: dict) -> dict:
 
 # Чего не касается проход Каталиста: записи, закрытые владельцем от моделей (private), и копии командного кристалла
 # (remote.crystal): Каталист выключен для командных кристаллов, их проверяют участники
-PUBLIC_ONLY = ("AND NOT EXISTS (SELECT 1 FROM atom_current pc WHERE pc.atom_id = ri.record_id "
-               "AND pc.payload #>> '{scope,visibility}' = 'private') "
+# (record_id NOT NULL: NOT IN is NOT EXISTS here; the private set is computed once, not the view once per item)
+PUBLIC_ONLY = ("AND ri.record_id NOT IN (SELECT pc.atom_id FROM atom_current pc "
+               "WHERE pc.payload #>> '{scope,visibility}' = 'private') "
                "AND NOT EXISTS (SELECT 1 FROM atom ta JOIN remote tr ON tr.crystal = ta.crystal "
                "WHERE ta.id = ri.record_id) ")
 

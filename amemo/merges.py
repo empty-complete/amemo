@@ -30,7 +30,7 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from . import duplicates, legacy_entities, names, records, review, search, verbatim
+from . import authorship, duplicates, legacy_entities, names, records, review, search, verbatim
 from .ids import uuid7
 
 LIVE = duplicates.LIVE
@@ -472,7 +472,8 @@ def merge(conn: psycopg.Connection, survivor, retired, *, agent: str, text: dict
             raise MergeError("both records need a current revision", code="merge_missing")
         reason = (f"Catalyst merged an obvious duplicate: atm:{b} into atm:{a}" if auto
                   else f"merge atm:{b} into atm:{a}")
-        author_b = conn.execute("SELECT c.agent FROM atom_current r JOIN changeset c ON c.id = r.changeset_id "
+        author_b = conn.execute(f"SELECT coalesce({authorship.text_agent_sql('r.atom_id', 'r.n')}, c.agent) "
+                                "FROM atom_current r JOIN changeset c ON c.id = r.changeset_id "
                                 "WHERE r.atom_id = %s", (b,)).fetchone()[0]
         if author_b != agent:                 # текст второй записи — её автора, а не того, кто объединил
             reason += f"; the text taken from atm:{b} was written by {author_b}"
@@ -539,8 +540,12 @@ def _why_not(conn, m: dict) -> str | None:
     status_a = conn.execute("SELECT status FROM atom WHERE id = %s", (a,)).fetchone()[0]
     if status_a not in LIVE:
         return "merged_again" if records.merged_into(conn, a) is not None else "status_changed"
-    current = _current(conn, a)
-    if current is None or current[0] != m["survivor_after"]:
+    # a tag rename is not an edit of the text, before the merge or after it: the text revision under the current
+    # one must be the text revision under survivor_after (an unchanged merge stores the rename revision itself)
+    current = authorship.text_head(conn, a)
+    after = conn.execute(f"SELECT n FROM atom_revision WHERE id = {authorship.text_revision_sql('%(a)s', '%(n)s')}",
+                         {"a": a, "n": m["survivor_after"]}).fetchone()
+    if current is None or after is None or current[1] != after[0]:
         return "edited_later"
     newer = conn.execute("SELECT 1 FROM atom_revision WHERE atom_id = %s AND n > %s AND review_state = 'pending'",
                          (a, m["survivor_after"])).fetchone()

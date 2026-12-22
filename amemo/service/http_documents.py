@@ -133,7 +133,6 @@ async def endpoint(request):
                     oid,
                     body["expected_version"],
                     body["attachment"],
-                    on_change=state.catalyst_registry.document_changed,
                 )
             if path.endswith("/preference"):
                 return documents.consequences(conn, principal, oid, body)

@@ -5,7 +5,7 @@ from starlette.routing import Route
 
 from .. import team
 from ..agents.chat import ChatError
-from ..catalyst import research
+from ..catalyst import browser, research
 from ..catalyst.dispatch import Refused
 from . import problems, session
 from .app import API
@@ -24,7 +24,8 @@ async def endpoint(request):
         if team.initialised(conn):
             raise Refused("unavailable", 403)
         if request.url.path.endswith("/browser"):
-            return research.policy(conn, owner) if request.method == "GET" else research.configure(conn, owner, body)
+            value = research.policy(conn, owner) if request.method == "GET" else research.configure(conn, owner, body)
+            return {**value, "dynamic": browser.isolation_available()}
         operation = research.prepare if request.url.path.endswith("/offers") else research.decide
         return operation(conn, state.catalyst_registry, owner, login, body)
 

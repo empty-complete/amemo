@@ -138,7 +138,7 @@ export function CatalystPass({
   }, [doneAt]);
   const still = useCrystalStill();
   const live = useFlight(p, motion === "all" && still == null);
-  // неподвижный кадр (снимки): три последние плашки снимка на точках пути 20, 50 и 80 %, вспышка на подъёме
+  // неподвижный кадр (снимки): три последние плашки снимка на точках пути 20, 50 и 80 %, кивок на подъёме
   const frozen: (Flying & { delay?: number })[] =
     still != null && motion === "all"
       ? newChips(new Set(), p, false)
@@ -164,13 +164,15 @@ export function CatalystPass({
     >
       {motion !== "off" && (
         <div className="crpass__stage" style={{ "--crpass-size": `${size}px` } as React.CSSProperties}>
+          {/* запись вошла в кристалл: он моргает и чуть кивает; два имени анимации по очереди — чтобы каждая
+              новая запись начинала её заново, не пересоздавая кристалл */}
           <span
-            key={flash}
-            className="crpass__flash"
-            data-on={flash > 0 || undefined}
+            className="crpass__nod"
+            data-on={flash > 0 ? (flash % 2 ? "a" : "b") : undefined}
             style={still != null ? ({ animationDelay: "-0.17s" } as React.CSSProperties) : undefined}
-          />
-          <CatalystCrystal state={state} size={size} />
+          >
+            <CatalystCrystal state={state} size={size} />
+          </span>
           {flying.map((c) => (
             <span
               key={c.id}

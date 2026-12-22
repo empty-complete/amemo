@@ -12,6 +12,7 @@ import socket
 import ssl
 import subprocess
 import tempfile
+import threading
 import time
 from html.parser import HTMLParser
 from pathlib import Path
@@ -74,9 +75,8 @@ class VisibleText(HTMLParser):
             self.parts.append(data)
 
 
-def render(raw):
-    """Run only the distribution's browser in a disposable, offline Linux mount/network namespace."""
-    binary = next(
+def _chromium():
+    return next(
         (
             p
             for p in ("/usr/lib/chromium/chromium", "/usr/lib64/chromium-browser/chromium-browser")
@@ -84,7 +84,54 @@ def render(raw):
         ),
         None,
     )
-    if not binary or not shutil.which("bwrap") or not shutil.which("prlimit"):
+
+
+def _tools():
+    return bool(_chromium() and shutil.which("bwrap") and shutil.which("prlimit"))
+
+
+_TRIAL = b'<p id="t"></p><script>document.getElementById("t").textContent="amemo-trial-ok"</script>'
+_trial = {"running": False, "result": None, "failed_at": 0.0}
+_trial_lock = threading.Lock()
+RETRY_AFTER = 600  # seconds after a failed trial before another one may start
+
+
+def _run_trial():
+    try:
+        ok = b"amemo-trial-ok" in render(_TRIAL)
+    except Exception:  # any failure of the sandbox, the browser or the renderer means "not available"
+        ok = False
+    with _trial_lock:
+        _trial.update(result=ok, running=False, failed_at=0.0 if ok else time.monotonic())
+
+
+def start_trial():
+    """Start one trial render in the background, unless one runs, one succeeded or one failed too recently."""
+    if not _tools():
+        return
+    with _trial_lock:
+        if _trial["running"] or _trial["result"] is True:
+            return
+        if _trial["result"] is False and time.monotonic() - _trial["failed_at"] < RETRY_AFTER:
+            return
+        _trial["running"] = True
+    threading.Thread(target=_run_trial, name="amemo-browser-trial", daemon=True).start()
+
+
+def isolation_available():
+    """Whether dynamic pages can run here, said before a research starts: True or False from one real render of a
+    constant page through the same sandbox, None while the first trial has not finished. A success holds for the
+    process; after a failure another trial may start when RETRY_AFTER has passed, off the request path."""
+    if not _tools():
+        return False
+    start_trial()
+    return _trial["result"]
+
+
+def render(raw):
+    """Run only the distribution's browser in a disposable, offline Linux mount/network namespace."""
+    binary = _chromium()
+    if not _tools():
         raise Refused("browser_isolation_unavailable", 409)
     with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryFile() as output:
         page = Path(tmp, "input.html")

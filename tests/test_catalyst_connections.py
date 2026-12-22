@@ -1028,6 +1028,96 @@ def test_the_consent_rule_over_connection_changes(compare, pg, monkeypatch, mome
         assert question["switch"] == "key_changed" and question["clients"]
 
 
+def test_with_two_claude_code_models_a_role_runs_on_the_one_assigned(compare, pg, monkeypatch):
+    """Independent review on with the keeper on Claude Code Opus and the reviewer on Claude Code Sonnet: the
+    dialectician assigned to Sonnet runs on Sonnet, and Settings keep that exact choice (round 5, item 2)."""
+    client, body, calls = compare
+    signin(monkeypatch)
+    pg.execute("UPDATE maintenance_state SET independent_review=true, linker='claude-code:claude-opus-5-5', "
+               "reviewer='claude-code:claude-sonnet-5-5' WHERE id=1")
+    options = client.get("/api/v1/catalyst/settings").json()["choices"]["dialectician"]
+    sonnet = next(c for c in options if c["client"] == "claude-code" and c["model"] == "claude-sonnet-5-5")
+    assert any(c["client"] == "claude-code" and c["model"] == "claude-opus-5-5" for c in options)
+    saved = client.put("/api/v1/catalyst/settings", json={"roles": {"dialectician": sonnet}})
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["roles"]["dialectician"] == sonnet
+    client.post(URL, json=body).raise_for_status()
+    run(client, rounds=1)
+    assert calls[0][:2] == ("claude-code", "claude-sonnet-5-5")
+
+
+def test_a_stale_role_assignment_does_not_stop_a_deep_revision_or_a_running_step(compare, pg, monkeypatch):
+    """A stored assignment that names no connection is left out of the revision's method and of the settings
+    revision: raising the budget keeps the revision's method, and the stop switch does not fence running steps
+    (round 5, item 3)."""
+    from dataclasses import asdict
+
+    from amemo.catalyst.revision import passes
+
+    client, body, calls = compare
+    signin(monkeypatch)
+    keyed(client, pg)
+    registry, owner = client.app.state.catalyst_registry, client.app.state.catalyst_owner
+    stale = {"verifier": {"id": "gone", "client": "codex-api", "model": "gpt-4-old", "effort": None}}
+    pg.execute("UPDATE catalyst_settings SET policy=policy || jsonb_build_object('roles', %s::jsonb)",
+               (json.dumps(stale),))
+    choices = [asdict(c) for c in tariffs.candidates(pg)]
+    before = passes.method(registry, resources.settings(pg, owner), choices)
+    client.put("/api/v1/catalyst/settings", json={"cost": 2000}).raise_for_status()
+    assert passes.method(registry, resources.settings(pg, owner), choices) == before
+    pg.execute("UPDATE catalyst_settings SET policy=policy || jsonb_build_object('roles', %s::jsonb)",
+               (json.dumps(stale),))
+    revision, = pg.execute("SELECT revision FROM catalyst_settings").fetchone()
+    client.put("/api/v1/catalyst/settings", json={"enabled": False}).raise_for_status()
+    assert pg.execute("SELECT revision FROM catalyst_settings").fetchone()[0] == revision
+
+
+def test_after_continue_on_the_key_a_recovered_time_out_keeps_claude_code(compare, pg, monkeypatch):
+    """The dialectician's Claude Code timed out once and then answered. The person later chose the key for this job:
+    the reviewer still runs on Claude Code, since that client works again (round 5, item 4)."""
+    client, body, calls = compare
+    signin(monkeypatch)
+    keyed(client, pg)
+    registry = client.app.state.catalyst_registry
+    answer = registry.complete
+    plan = ["timeout"]
+
+    def flaky(choice, keys, instruction, inputs, parents, attempt):
+        if not parents and choice.client == "claude-code" and plan:
+            plan.pop()
+            calls.append((choice.client, choice.model, keys))
+            refused = Refused("provider_timeout")
+            refused.runs = 1
+            raise refused
+        return answer(choice, keys, instruction, inputs, parents, attempt)
+
+    registry.complete = flaky
+    client.post(URL, json=body).raise_for_status()
+    for _ in range(6):
+        run(client, rounds=1)
+        if pg.execute("SELECT 1 FROM catalyst_step WHERE step='dialectician' AND status='completed'").fetchone():
+            break
+        due(pg)
+    pg.execute("UPDATE catalyst_job SET switch='paid'")
+    run(client, rounds=2)
+    assert [c for c, _, _ in calls] == ["claude-code", "claude-code", "claude-code"]
+    assert pg.execute("SELECT state FROM catalyst_job").fetchone()[0] in ("completed", "partial")
+
+
+def test_a_connected_key_with_no_budget_says_to_raise_the_budget(compare, pg, monkeypatch):
+    """Claude Code reaches its limit and the OpenAI key's budget is 0 (the default): the job stops and says the
+    budget is what is missing, not a key (round 5, item 5)."""
+    client, body, calls = compare
+    signin(monkeypatch)
+    keyed(client, pg, cost=0)
+    limited(client, calls)
+    client.post(URL, json=body).raise_for_status()
+    run(client, rounds=2)
+    assert pg.execute("SELECT state, ended FROM catalyst_job").fetchone() == ("failed", "key_budget")
+    _, row = the_job(client, pg)
+    assert row["ended"] == "key_budget"
+
+
 def test_a_wait_with_a_known_reset_still_offers_the_key_after_an_edit(compare, pg, monkeypatch):
     """«Подождать» with a reset days away: an edit of a note keeps the time of the next try and the count of
     waits, and the question names the key and its price at once, so «continue» finishes the job."""

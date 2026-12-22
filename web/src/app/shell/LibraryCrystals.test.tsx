@@ -6,6 +6,7 @@ import { db, MAIN_CRYSTAL } from "../../mocks/db";
 import { renderWithApp } from "../../test/render";
 import { collapseAll } from "./folderTree";
 import { Library } from "./Library";
+import { AuthorFilter } from "./Sidebar";
 
 const WORK = "0193b7c2-0000-7000-8000-00000000c001";
 const TEAM = "0193b7c2-0000-7000-8000-00000000c002";
@@ -69,7 +70,9 @@ test("with one crystal the tree has no crystal level", async () => {
   await renderWithApp(<Library />);
   await link(/^Проекты \d+$/);
   expect(within(nav()).queryByRole("link", { name: /^Основной/ })).toBeNull();
-  expect(within(nav()).getByRole("combobox", { name: "Фильтр библиотеки по автору" })).toBeVisible();
+  // the author filter is in the panel's foot now; with «Все» the library shows no mark
+  expect(within(nav()).queryByRole("combobox")).toBeNull();
+  expect(within(nav()).queryByRole("button", { name: /Убрать фильтр/ })).toBeNull();
 });
 
 test("with three crystals the crystals are the top level and hold their own folders", async () => {
@@ -131,15 +134,30 @@ test("Catalyst's notes are one node under the tree, not among the owner's record
 test("the author choice changes the folder counts and hides Catalyst's node for other authors", async () => {
   keeperNote();
   const user = userEvent.setup();
-  await renderWithApp(<Library />);
-  const all = Number((await link(/^Проекты \d+$/)).textContent?.match(/\d+$/)?.[0]);
-  await user.selectOptions(
-    within(nav()).getByRole("combobox", { name: "Фильтр библиотеки по автору" }),
-    "agents",
+  await renderWithApp(
+    <>
+      <Library />
+      <AuthorFilter />
+    </>,
   );
+  const all = Number((await link(/^Проекты \d+$/)).textContent?.match(/\d+$/)?.[0]);
+  // the filter in the panel's foot: an icon button named by the choice, its menu with the keyboard
+  const filter = screen.getByRole("button", { name: "Чьи записи: Все" });
+  filter.focus();
+  await user.keyboard("{Enter}");
+  await user.click(await screen.findByRole("option", { name: "Агентов" }));
+  expect(screen.getByRole("button", { name: "Чьи записи: Агентов" })).toHaveAttribute("data-active");
   await waitFor(async () => {
     const agents = Number((await link(/^Проекты \d+$/)).textContent?.match(/\d+$/)?.[0]);
     expect(agents).toBeLessThan(all);
   });
   expect(within(nav()).queryByRole("link", { name: /^Каталист/ })).toBeNull();
+  // the library heading shows the choice as a small removable mark; removing it brings «Все» back
+  const mark = within(nav()).getByRole("button", { name: "Убрать фильтр «Агентов»" });
+  expect(mark).toHaveTextContent("Агентов");
+  await user.click(mark);
+  expect(screen.getByRole("button", { name: "Чьи записи: Все" })).not.toHaveAttribute("data-active");
+  // the mark is gone, the keyboard stays in the library
+  expect(within(nav()).getByRole("link", { name: "Все записи" })).toHaveFocus();
+  expect(within(nav()).queryByRole("button", { name: /Убрать фильтр/ })).toBeNull();
 });

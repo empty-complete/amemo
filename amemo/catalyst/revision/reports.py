@@ -11,6 +11,21 @@ from . import runtime, snapshot
 from .scope import report_id
 
 
+# A finding is marked when a document pinned for its own evidence atoms (its unit when it has no evidence) got an
+# edition after the report was pinned, newer than the newest it saw then, and the reader's newest edition differs in
+# content from the edition the finding read. Computed on every read: editions from the documents folder, sync or the
+# Documents panel all count, also for findings published later. A repeated revision pins the new 'latest' and is not
+# marked until a further edition arrives; putting the old file back clears the mark.
+def _document_changed():
+    return f"""EXISTS (
+    SELECT FROM catalyst_snapshot_item own CROSS JOIN LATERAL jsonb_array_elements(own.metadata->'documents') doc
+    CROSS JOIN LATERAL (SELECT ov.n,ov.digest FROM object_version ov WHERE ov.object_id=(doc->>'object')::uuid
+                        AND {visibility.object_sql("ov.object_id")} ORDER BY ov.n DESC LIMIT 1) newest
+    WHERE own.report=f.report AND (own.atom IN (SELECT (e->>'atom')::uuid FROM jsonb_array_elements(f.body->'evidence') e)
+          OR (jsonb_array_length(coalesce(f.body->'evidence','[]'))=0 AND own.atom=f.unit))
+      AND (doc->>'latest')::int < newest.n AND newest.digest IS DISTINCT FROM doc->>'digest')"""
+
+
 def compare(previous, present, checked_resolution):
     if present:
         if checked_resolution and previous:
@@ -95,17 +110,18 @@ def projection(conn, owner, report, *, detail=True):
             return summary
         rows = conn.execute(
             f"""
-            SELECT DISTINCT ON (f.topic) f.topic,f.body FROM catalyst_finding f JOIN catalyst_snapshot_item item
-            ON item.report=f.report AND item.atom=f.unit WHERE item.report=%s AND {predicate}
+            SELECT DISTINCT ON (f.topic) f.topic,f.body,{_document_changed()} FROM catalyst_finding f
+            JOIN catalyst_snapshot_item item ON item.report=f.report AND item.atom=f.unit
+            WHERE item.report=%s AND {predicate}
             ORDER BY f.topic,f.unit
             """,
             (report,),
         )
         rows = rows.fetchall()
         # a member that is hidden now leaves its group, it does not hide the finding (only fewer than two do)
-        live = runtime.groups(conn, report, [b.get("body_key") for _, b in rows if b.get("kind") == "duplicate"])
+        live = runtime.groups(conn, report, [b.get("body_key") for _, b, _ in rows if b.get("kind") == "duplicate"])
         values = []
-        for topic, body in rows:
+        for topic, body, changed in rows:
             if body.get("kind") == "duplicate" and body.get("body_key"):
                 if body["body_key"] not in live:
                     continue
@@ -115,7 +131,8 @@ def projection(conn, owner, report, *, detail=True):
             shown = {k: v for k, v in body.items() if k not in ("about", "body_key")}
             try:
                 if visibility.clean(conn, checked := shown if "body_key" in body else body) == checked:
-                    values.append({"topic": topic, **shown, "declined": topic in declined})
+                    values.append({"topic": topic, **shown, "declined": topic in declined,
+                                   "document_changed": changed})
             except cloud_scope.OutsideGrant:
                 continue
         if proposal:

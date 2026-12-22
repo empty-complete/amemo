@@ -345,9 +345,11 @@ def _finish(conn, out: dict, *, record: bool = True, started_at=None) -> dict:
 def _batch_query(conn, checkpoint) -> str:
     """Words of this pass's batch for recalling the keeper's notes: labels of the newest atoms changed since the
     checkpoint (all atoms on a backfill)."""
-    rows = conn.execute("SELECT c.payload->'label' FROM atom_current c JOIN atom a ON a.id=c.atom_id "
+    from .scan import TEXT_JOIN, TEXT_TIME      # the time of the text: a tag rename is not a change of the record
+
+    rows = conn.execute(f"SELECT c.payload->'label' FROM atom_current c JOIN atom a ON a.id=c.atom_id {TEXT_JOIN} "
                         f"WHERE {visibility.sql('a')} AND (%s::timestamptz IS NULL "
-                        "OR c.recorded_at > %s) ORDER BY c.recorded_at DESC LIMIT 5", (checkpoint, checkpoint)).fetchall()
+                        f"OR {TEXT_TIME} > %s) ORDER BY {TEXT_TIME} DESC LIMIT 5", (checkpoint, checkpoint)).fetchall()
     from .. import lang, private
     return " ".join(private.strip(lang.pick(r[0]) or "") for r in rows if r[0])[:400]
 

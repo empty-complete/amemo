@@ -83,8 +83,10 @@ def configure(conn, owner, registry, body):
             # picks its connection: a step already running is fenced on the revision and must not end because one
             # of them moved.
             def fenced(policy):
-                return {k: v for k, v in policy.items()
-                        if k not in ("enabled", "order", "cost", "tokens", "calls", "runs", "chat_reserve", "parallel")}
+                out = {k: v for k, v in policy.items()
+                       if k not in ("enabled", "order", "cost", "tokens", "calls", "runs", "chat_reserve", "parallel")}
+                out["roles"] = {r: a for r, a in policy["roles"].items() if valid(r, a)}
+                return out
 
             bump = ", revision=revision+1" if fenced(result) != fenced(before) else ""
             conn.execute("UPDATE catalyst_settings SET policy=%s" + bump + " WHERE owner=%s", (Jsonb(result), owner))
@@ -175,10 +177,27 @@ def matches(assignment, connection):
 
 def assigned(definition, policy):
     """The connections the owner assigned to this role, or None when nothing is assigned or the assignment no longer
-    names any connection (then the owner's order counts and nothing is taken as consent for a key)."""
+    names any connection (then the owner's order counts and nothing is taken as consent for a key). The exact stored
+    identity wins: with two models of one sign-in (the keeper and a separate reviewer on Claude Code) the role runs on
+    the one chosen; the match by client is only for a sign-in whose model has changed since."""
     fixed = policy["roles"].get(definition.role)
-    found = [c for c in definition.connections if fixed is not None and matches(fixed, c)]
-    return found or None
+    if fixed is None:
+        return None
+    exact = [c for c in definition.connections if identity(asdict(c)) == fixed]
+    return exact or [c for c in definition.connections if matches(fixed, c)] or None
+
+
+def live(roles, connections):
+    """The role assignments that still name one of these connections (identity dicts). A stale one changes nothing
+    the owner runs, so it stays out of the fingerprints that stop running work (the revision's method and the
+    settings revision): dropping or keeping it must not end a deep revision or a running step."""
+    def named(assignment, c):
+        if not isinstance(assignment, dict):
+            return False
+        if assignment.get("client") in SIGNIN:
+            return c.get("client") == assignment["client"]
+        return identity(c) == assignment
+    return {role: a for role, a in roles.items() if any(named(a, c) for c in connections)}
 
 
 def ordered(definition, policy):

@@ -1,6 +1,15 @@
 import { expect, type Page, test } from "@playwright/test";
 import type { components } from "../../src/api/schema";
 
+/** The author filter of the page (the side panel has a second one): a React Aria button with a list of options. */
+async function pickAuthor(page: import("@playwright/test").Page, name: string) {
+  await page
+    .locator("main")
+    .getByRole("button", { name: /Чьи записи/ })
+    .click();
+  await page.getByRole("option", { name, exact: true }).click();
+}
+
 // Roles of the graph against the real service and PostgreSQL: the sample's model link frost → v2_range has no
 // review record (unreviewed, not counted), the nine notes written here by the person are manual (counted).
 // X joins two triangles: the card shows its stage, verified neighbours, scope, rules and the real path on demand.
@@ -134,9 +143,9 @@ for (const scheme of ["light", "dark"] as const) {
     const app = page.getByRole("application");
     await expect(app.locator("canvas").first()).toBeVisible();
     const name = await app.getAttribute("aria-label");
-    const author = page.getByRole("combobox", { name: "Чьи записи" });
-    await expect(author).toHaveValue("");
-    await author.selectOption("mine");
+    const author = page.locator("main").getByRole("button", { name: /Чьи записи/ });
+    await expect(author).toHaveText(/Все/);
+    await pickAuthor(page, "Мои");
     await expect(page).toHaveURL(/author=mine/);
     await expect(app).not.toHaveAttribute("aria-label", name ?? ""); // counts of the visible induced graph
 

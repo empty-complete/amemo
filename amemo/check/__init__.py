@@ -29,7 +29,7 @@ from typing import Literal
 
 import psycopg
 
-from .. import objects, records, review, team_kinds
+from .. import authorship, objects, records, review, team_kinds
 from ..ids import uuid7
 from ..ocfl_store import ObjectStore
 from . import level1, level2, level3, level4, numbers
@@ -353,8 +353,10 @@ def _write(conn, batch: Batch, plans: list[_Plan], checks: dict[str, list[Source
 
 
 def _owner(conn, target: str, record_id: uuid.UUID) -> str | None:
-    """Агент текущей ревизии записи (под блокировкой записи: новой ревизии не появится)."""
-    row = conn.execute(f"SELECT c.agent FROM {target}_current r JOIN changeset c ON c.id = r.changeset_id "
+    """Агент текущей ревизии записи (под блокировкой записи: новой ревизии не появится); ревизию переименования тега
+    он не видит — агент ревизии текста (authorship.text_agent_sql)."""
+    row = conn.execute(f"SELECT coalesce({authorship.text_agent_sql(f'r.{target}_id', 'r.n')}, c.agent) "
+                       f"FROM {target}_current r JOIN changeset c ON c.id = r.changeset_id "
                        f"WHERE r.{target}_id = %s", (record_id,)).fetchone()
     return None if row is None else row[0]
 

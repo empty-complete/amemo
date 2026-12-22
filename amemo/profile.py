@@ -23,7 +23,7 @@ from dataclasses import dataclass
 
 import psycopg
 
-from . import lookup, records, vocab
+from . import authorship, lookup, records, vocab
 from .check import templates, units
 
 RETIRED = ("rejected", "deprecated", "superseded")
@@ -52,7 +52,8 @@ def _atoms_about(conn, entity_id: uuid.UUID) -> dict[str, list[dict]]:
     atom_current — DISTINCT ON по всем ревизиям: условие соединения с atom_about внутрь вида не проникает, и
     без отбора atom_id заранее PostgreSQL читал бы все ревизии базы (как в recipes.graph)."""
     rows = conn.execute(
-        "SELECT r.atom_id, r.id, r.payload, a.status, c.agent, a.kind "
+        f"SELECT r.atom_id, r.id, r.payload, a.status, coalesce({authorship.text_agent_sql('r.atom_id', 'r.n')}, "
+        "c.agent), a.kind "
         "FROM atom_current r JOIN atom a ON a.id = r.atom_id JOIN changeset c ON c.id = r.changeset_id "
         "WHERE r.atom_id = ANY(ARRAY(SELECT ar.atom_id FROM atom_about g "
         "JOIN atom_revision ar ON ar.id = g.revision_id WHERE g.about_id = ANY(%(e)s::uuid[]))) "

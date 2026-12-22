@@ -151,3 +151,14 @@ test("точный граф находки открывается на карт�
   expect(url.searchParams.get("view")).toBe("map");
   expect(JSON.stringify(Object.fromEntries(url.searchParams))).toContain(`atm:${atom}`);
 });
+
+test("новая редакция документа: находка просит проверить заново", async () => {
+  const value = report(true);
+  value.findings = value.findings.map((f) => ({ ...f, document_changed: true }));
+  server.use(
+    http.get("/api/v1/session", () => HttpResponse.json({ ...session, owner: true })),
+    http.get(`*/api/v1/catalyst/reports/${ID}`, () => HttpResponse.json(value)),
+  );
+  renderWithApp(<RevisionReport id={ID} owner="owner-changed" />);
+  expect(await screen.findByText(/Есть новая редакция документа/)).toBeInTheDocument();
+});

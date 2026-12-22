@@ -6,6 +6,7 @@ import pytest
 
 from amemo import crystals, db, derived, link_review, records
 from amemo.records import Item
+from conftest import app_connect
 
 OWNER = "person:owner"
 TEXT = "Проверить крепление. После испытания сравнить два покрытия."
@@ -201,12 +202,10 @@ def test_a_second_split_of_the_same_revision_adds_no_children(kb, parent):
 
 
 def test_concurrent_confirmations_create_one_group(kb, parent, dsn):
-    import psycopg
-
     results, barrier = [], threading.Barrier(2)
 
     def click(key):
-        with psycopg.connect(dsn, autocommit=True) as conn:
+        with app_connect(dsn, autocommit=True) as conn:
             barrier.wait()
             try:
                 results.append(derived.split_apply(conn, parent, two_parts(kb, parent), agent=OWNER, revision=1,
@@ -357,14 +356,12 @@ def test_restore_refuses_when_members_are_no_longer_active(kb, trio):
 
 
 def test_concurrent_membership_edits_on_one_version_apply_once(kb, trio, dsn):
-    import psycopg
-
     q, o, d = trio
     group = derived.molecule_create(kb, agent=OWNER, name="Закладка", rationale="вопрос и опыт", members=[q, o])
     results, barrier = [], threading.Barrier(2)
 
     def edit(name):
-        with psycopg.connect(dsn, autocommit=True) as conn:
+        with app_connect(dsn, autocommit=True) as conn:
             barrier.wait()
             try:
                 derived.molecule_update(conn, group["id"], agent=OWNER, version=1, name=name)
@@ -455,3 +452,19 @@ def test_ordinary_child_edit_survives_undo_and_keeps_its_address(kb, parent):
     after = api.record(kb, child)
     assert after["status"] == "deprecated" and after["payload"]["body"] == {"ru": "Проверить крепление на объекте."}
     assert after["payload"]["summary_plain"] == {"ru": "Проверить крепление."}
+
+
+def test_a_tag_rename_does_not_make_a_split_text_new(kb):
+    """derived.applied_split looks through the rename revision: the text it relabels is already split."""
+    from amemo import tags
+    parent = note(kb, "parent", TEXT, tags=["t"])
+    first = derived.split_apply(kb, parent, two_parts(kb, parent), agent=OWNER, revision=1)
+    tags.rename(kb, "t", "u", agent=OWNER)
+    n = current(kb, parent)[0]
+    assert n == 2
+    with pytest.raises(derived.Conflict) as e:
+        derived.split_apply(kb, parent, two_parts(kb, parent), agent=OWNER, revision=n)
+    assert e.value.code == "already_split" and e.value.detail["op_id"] == first["op_id"]
+    # the parts still say that their source is the same (review T7)
+    assert derived.splits(kb, first["children"][0]["ref"])["as_child"]["stale"] is False
+    assert derived.splits(kb, parent)["as_parent"][0]["stale"] is False

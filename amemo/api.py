@@ -43,7 +43,7 @@ from .catalyst import credits
 from . import __version__, authorship, backup, bundle, check, db, folders, forms, lang, lookup, mine, objects, \
     private, profile, recipes, records, review, tasks, usefulness, vocab
 from . import attachments, crystals, duplicates, identity, link_review, merges, migrate, news, notes_md, team, \
-    verbatim
+    tags, verbatim
 from .migrate import evernote as migrate_evernote, notion as migrate_notion, obsidian as migrate_obsidian, \
     writer as migrate_writer
 from .anthology import default_title as default_anthology_title, export as anthology_export
@@ -1315,27 +1315,43 @@ TAGS_LIMIT = 50
 TAG_ORDERS = ("frequent", "recent")
 
 
-def tag_counts(conn: psycopg.Connection, *, q=None, limit=None, order=None, crystal=None) -> list[dict]:
+def tag_counts(conn: psycopg.Connection, *, q=None, limit=None, order=None, crystal=None, all=None) -> list[dict]:
     """TagCount[] — теги, которые стоят на текущих ревизиях живых атомов (без отклонённых, выведенных из оборота
-    и заменённых при слиянии — их нет на карте и в подсказках), с числом атомов: для подсказок в окне записи, в поле
+    и заменённых при слиянии — их нет на карте и в подсказках), с числом записей: для подсказок в окне записи, в поле
     тегов и в фильтрах. q — начало тега без учёта регистра; crystal — только записи этого кристалла (как карта).
     order: frequent (по умолчанию) — сначала частые, затем по алфавиту; recent — сначала теги последних записей,
-    чтобы новый тег был виден сразу."""
+    чтобы новый тег был виден сразу. all=true — все теги по имени (раздел «Теги» настроек, tags.rename); q, limit
+    и order с ним не передаются."""
+    whole = _bool(all, "all", default=False)
+    if whole and any(v not in (None, "") for v in (q, limit, order)):
+        raise BadRequest("all: q, limit and order are not passed with all=true")
     q = _str(q, "q")
-    limit = _int(limit, "limit", low=1, high=200, default=TAGS_LIMIT)
+    limit = None if whole else _int(limit, "limit", low=1, high=200, default=TAGS_LIMIT)
     order = _enum(order, "order", TAG_ORDERS, default="frequent")
     crystal = _crystal(conn, crystal)
     prefix = unicodedata.normalize("NFC", q.strip().lstrip("#")) if q else ""
     like = prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-    rank = "max(c.recorded_at) DESC, t" if order == "recent" else "count(*) DESC, t"
+    count = "count(DISTINCT c.atom_id)"
+    rank = "t" if whole else "max(c.recorded_at) DESC, t" if order == "recent" else f"{count} DESC, t"
     rows = conn.execute(
-        "SELECT t, count(*) FROM atom r JOIN atom_current c ON c.atom_id = r.id, "
+        f"SELECT t, {count} FROM atom r JOIN atom_current c ON c.atom_id = r.id, "
         "jsonb_array_elements_text(coalesce(c.payload->'tags', '[]')) t "
         "WHERE r.status NOT IN ('rejected', 'deprecated', 'superseded') "
         "AND (%s::uuid IS NULL OR r.crystal = %s::uuid) "
         f"AND {lang.unicode_lower('t')} LIKE {lang.unicode_lower('%s')} "
         f"GROUP BY t ORDER BY {rank} LIMIT %s", (crystal, crystal, like, limit)).fetchall()
     return [{"tag": t, "count": n} for t, n in rows]
+
+
+def tags_rename(conn: psycopg.Connection, source, to, *, agent: str, merge=None) -> dict:
+    """TagRenameResult: the tag source renamed to to, or merged into the tag that already has that name, in every
+    record of the personal crystals (amemo/tags.py). Only a person."""
+    if not isinstance(agent, str) or not agent.startswith("person:"):
+        raise Forbidden(f"only a person (person:) renames a tag, not {agent}")
+    for name, value in (("from", source), ("to", to)):
+        if not isinstance(value, str) or not value:
+            raise BadRequest(f"{name}: the tag name is required")
+    return tags.rename(conn, source, to, agent=agent, merge=_bool(merge, "merge", default=False))
 
 
 SUGGEST_LIMIT = 8

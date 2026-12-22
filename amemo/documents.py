@@ -171,7 +171,7 @@ def attach(conn, owner, oid, data):
     return {"attachment": str(id_), "size": len(data), "digest": digest}
 
 
-def replace(conn, store, owner, oid, expected, attachment, *, on_change=None):
+def replace(conn, store, owner, oid, expected, attachment):
     from .catalyst.orchestrator import atom_ids
 
     token = atom_ids([attachment])[0]
@@ -201,8 +201,6 @@ def replace(conn, store, owner, oid, expected, attachment, *, on_change=None):
                 (oid, n, digest, len(raw), at),
             )
             review.on_new_version(conn, oid, n, agent=owner, at=at)
-            if on_change is not None:
-                on_change(conn, owner, oid, n)
             with tempfile.TemporaryDirectory() as tmp:
                 path = Path(tmp, "incoming")
                 path.write_bytes(raw)

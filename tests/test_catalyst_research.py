@@ -1,6 +1,7 @@
 """The production consent, queue, evidence and confirmation paths with an offline provider."""
 
 import json
+import threading
 
 import pytest
 
@@ -22,6 +23,17 @@ def test_interest_does_not_authorize_research():
     assert research_allowed("a", "a", set())
     assert not research_allowed("b", "a", set())
     assert research_allowed("b", None, {"b"})
+
+
+def test_the_verifier_keeps_only_sources_with_a_place():
+    from amemo.catalyst.dispatch import default_registry
+
+    check = default_registry().verify_research_source
+    assert check({"url": "https://doi.org/10.1234/x", "text": "Quote."})
+    assert check({"object": "9b1c", "version": 2, "page": 1, "digest": "d", "text": "Quote."})
+    assert not check({"text": "Quote without a place."})
+    assert not check({"url": "javascript:alert(1)", "text": "Quote."})
+    assert not check({"object": "9b1c", "version": 2, "text": "No page."})
 
 
 @pytest.fixture
@@ -156,6 +168,7 @@ def test_public_search_needs_consent_and_respects_the_current_domain_policy(case
     client, request, calls = case
     route = BASE + "research/browser"
     defaults = client.get(route).json()
+    assert defaults.pop("dynamic") in (True, False, None)
     assert defaults == {"enabled": True, "generation": 0, "allowed": [], "denied": []}
     query = {**request, "words": "MLP perception"}
     offer = client.post(OFFERS, json=query)
@@ -241,3 +254,54 @@ def test_closing_the_app_while_both_lanes_run_keeps_the_job(case, pg, monkeypatc
     assert pg.execute("SELECT state FROM catalyst_job WHERE id=%s", (job,)).fetchone()[0] in ("completed", "partial")
     # the critique answer that arrived as the app closed is replayed, not bought again
     assert len(calls) == 2 and paid == 1
+
+
+@pytest.mark.parametrize("available", [False, True])
+def test_dynamic_pages_are_known_before_the_research_starts(case, pg, monkeypatch, available):
+    client, request, calls = case
+    monkeypatch.setattr(browser, "isolation_available", lambda: available)
+    route = BASE + "research/browser"
+    policy = client.get(route).json()
+    assert policy["dynamic"] is available
+    assert client.put(route, json=policy).json()["generation"] == 1
+    query = {**request, "url": "https://example.org/page", "dynamic": True}
+    offer = client.post(OFFERS, json=query)
+    if available:
+        assert offer.status_code == 200, offer.text
+    else:
+        assert offer.status_code == 409 and offer.json()["code"] == "browser_isolation_unavailable"
+        assert pg.execute("SELECT count(*) FROM catalyst_research_offer").fetchone() == (0,)
+    assert not calls and pg.execute("SELECT count(*) FROM catalyst_job").fetchone() == (0,)
+
+
+def _trial_done():
+    for thread in threading.enumerate():
+        if thread.name == "amemo-browser-trial":
+            thread.join(5)
+
+
+def test_dynamic_pages_are_decided_by_a_real_trial_and_a_failure_is_tried_again_later(monkeypatch):
+    monkeypatch.setattr(browser, "_tools", lambda: True)
+    monkeypatch.setattr(browser, "_trial", {"running": False, "result": None, "failed_at": 0.0})
+    gate, runs, outcome = threading.Event(), [], [None]
+
+    def render(raw):
+        runs.append(raw)
+        gate.wait(5)
+        if outcome[0] is None:
+            raise Refused("browser_isolation_unavailable", 409)
+        return outcome[0]
+
+    monkeypatch.setattr(browser, "render", render)
+    assert browser.isolation_available() is None  # still unknown: neither yes nor no
+    assert browser.isolation_available() is None and len(runs) == 1  # one trial at a time
+    gate.set()
+    _trial_done()
+    assert browser.isolation_available() is False and len(runs) == 1  # a failure holds for a while
+    outcome[0] = b"amemo-trial-ok"
+    browser._trial["failed_at"] -= browser.RETRY_AFTER
+    browser.isolation_available()  # starts the second trial off the request path
+    _trial_done()
+    assert browser.isolation_available() is True and len(runs) == 2
+    browser._trial["failed_at"] -= browser.RETRY_AFTER
+    assert browser.isolation_available() is True and len(runs) == 2  # a success holds for the process

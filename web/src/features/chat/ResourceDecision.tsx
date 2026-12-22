@@ -22,12 +22,35 @@ export function stepName(
   return s.label && s.label !== s.role ? s.label : t(`search.writerRole.${s.role}`, { defaultValue: s.role });
 }
 
+/** The focus moves only when it was not taken elsewhere: still in the answered block, or lost to the page body. */
+function lost(box: Element | null) {
+  const active = document.activeElement;
+  return !active || active === document.body || !active.isConnected || !!box?.contains(active);
+}
+
+function focusOn(target: Element | null | undefined) {
+  if (!(target instanceof HTMLElement)) return;
+  if (!target.matches("button, a, input, select, textarea, [tabindex]")) target.tabIndex = -1;
+  target.focus();
+}
+
 /** One question per job: continue on the paid key or wait for the subscription; and the wait itself, with the time
  *  of the next try. The free answer and the paid one are separate buttons, apart from each other. `title` names the
- *  job when several are listed together (Settings). */
+ *  job when several are listed together (Settings). `after` says where the focus goes when an answer from the
+ *  keyboard takes the block away (the report's state line, the next job in Settings). */
 const TERMINAL = ["completed", "partial", "failed", "cancelled"];
 
-export function ResourceDecision({ job, refresh, title }: { job: Job; refresh: () => void; title?: string }) {
+export function ResourceDecision({
+  job,
+  refresh,
+  title,
+  after,
+}: {
+  job: Job;
+  refresh: () => void;
+  title?: string;
+  after?: () => Element | null;
+}) {
   const { t, i18n } = useTranslation();
   const [keys] = useState(() => new Map<string, string>());
   const client = useQueryClient();
@@ -50,6 +73,11 @@ export function ResourceDecision({ job, refresh, title }: { job: Job; refresh: (
         }),
       );
     },
+    // a failed answer forgets where the focus was to go: a later change of the job must not take it from the field
+    // the person is typing in
+    onError: () => {
+      answered.current = null;
+    },
     onSettled: () => {
       refresh();
       // the crystal stops waiting (or starts thinking) at once, not at its next poll
@@ -69,19 +97,31 @@ export function ResourceDecision({ job, refresh, title }: { job: Job; refresh: (
   // state line when the block is gone.
   const box = useRef<HTMLFieldSetElement>(null);
   const answered = useRef<{ version: number; around: Element | null } | null>(null);
+  const afterRef = useRef(after);
+  afterRef.current = after;
   useEffect(() => {
     const sent = answered.current;
     if (!sent || sent.version === job.version) return;
     answered.current = null;
-    const target =
+    if (!lost(box.current)) return;
+    focusOn(
       (box.current?.isConnected ? box.current : null) ??
-      sent.around?.querySelector<HTMLElement>("[role=status]") ??
-      null;
-    if (target instanceof HTMLElement) {
-      target.tabIndex = -1;
-      target.focus();
-    }
+        afterRef.current?.() ??
+        sent.around?.querySelector("[role=status]"),
+    );
   }, [job.version]);
+  // the answered job can leave the list (Settings) or the part around the block (the report after «Остановить»):
+  // then the parent's place takes the focus
+  useEffect(
+    () => () => {
+      if (!answered.current) return;
+      answered.current = null;
+      setTimeout(() => {
+        if (lost(null)) focusOn(afterRef.current?.());
+      }, 0);
+    },
+    [],
+  );
   const p = job.proposal;
   const waiting = job.state === "waiting_budget" && p?.waiting ? p.waiting : null;
   // a job the service holds (its inputs or connections changed) can always be stopped
