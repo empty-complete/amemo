@@ -601,7 +601,9 @@ def test_a_real_pair_behind_the_first_page_of_candidates_is_found(client, pg, mo
     monkeypatch.setattr(duplicates, "SEARCH_BATCH", 3)
     found = chat.respond(pg, key=uuid.uuid4(), question="Найди дубликаты", login="test", owner="person:ann",
                          slot="linker", profile=PROFILE, complete=_pairs_reply)
-    assert [(p["a"]["ref"], p["b"]["ref"]) for p in found["duplicates"]] == [(f"atm:{a}", f"atm:{b}")]
+    # пустой ответ с пометкой «проверена часть записей» — поиск прерван по сроку, а не пара потеряна
+    assert [(p["a"]["ref"], p["b"]["ref"]) for p in found["duplicates"] or []] == [(f"atm:{a}", f"atm:{b}")], \
+        found["answer"]
 
 
 def test_a_search_cut_by_time_tells_the_model_and_the_person(client, pg, monkeypatch):
