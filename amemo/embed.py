@@ -68,6 +68,10 @@ class EmbeddingProvider:
     def _embed(self, texts: list[str]):
         raise NotImplementedError
 
+    def files_present(self) -> bool | None:
+        """Лежат ли файлы модели на этом устройстве — без загрузки модели (D5); None — provider этого не знает."""
+        return None
+
 
 DEFAULT_MODEL = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
 
@@ -114,6 +118,18 @@ class FastembedProvider(EmbeddingProvider):
             raise
         except Exception as e:              # lazy_load: файлы модели читаются при первом embed
             raise EmbeddingError(f"fastembed: the model {self.name} does not compute vectors: {type(e).__name__}: {e}") from e
+
+    def files_present(self) -> bool:
+        """Модель уже загружена или её файлы (.onnx) лежат в папке кэша под каталогом с её именем
+        (models--qdrant--paraphrase-multilingual-MiniLM-L12-v2-onnx-Q/…): без загрузки ONNX в память (D5)."""
+        if self._model is not None:
+            return True
+        short = self.name.rsplit("/", 1)[-1].lower()
+        try:
+            return any(folder.is_dir() and short in folder.name.lower() and next(folder.rglob("*.onnx"), None)
+                       for folder in Path(self.cache_dir).iterdir())
+        except OSError:
+            return False
 
     def _load(self):
         """Модуль fastembed и модель; ошибка не запоминается — следующий вызов попробует снова."""
@@ -387,11 +403,10 @@ def keep(conn: psycopg.Connection, provider: EmbeddingProvider | None = None, *,
                 return _kept("unavailable")
             model = _model_row(conn, register_model(conn, selected)["id"])
         stale = _stale_documents(conn, model, batch)
-        if not stale and model[5]:
-            try:
-                selected.embed(["amemo"])                  # модель в базе активна, а на месте ли её файлы (M15)
-            except EmbeddingError:
-                return _kept("unavailable")
+        # модель в базе активна, а на месте ли её файлы (M15): по папке, без загрузки модели — служба без дела не
+        # держит модель в памяти и не считает её каждые 30 секунд (D5)
+        if not stale and model[5] and selected.files_present() is False:
+            return _kept("unavailable")
         if stale:
             try:
                 vectors = selected.embed([row[3] for row in stale])
