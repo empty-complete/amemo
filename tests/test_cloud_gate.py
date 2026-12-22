@@ -244,6 +244,54 @@ def test_own_address_replaces_the_helper(svc, tmp_path):
     assert len(fake.runs()) == 1                       # the own address needs no helper
 
 
+def test_a_late_check_of_an_old_address_is_not_written_to_the_new_one(svc, monkeypatch):
+    # recheck M2: «Проверить» on a typo, the address corrected while that check still runs
+    import threading
+    other = "https://amemo2.example.ts.net"
+
+    def check(cloud, **kw):
+        if cloud.public_url == PUBLIC:
+            time.sleep(0.8)
+            return False, "the address does not answer"
+        return True, "ok"
+
+    svc.open_()
+    monkeypatch.setattr(oauth, "check_address", check)
+    late = threading.Thread(target=lambda: svc.post(f"{API}/check"))
+    late.start()
+    time.sleep(0.2)
+    body = svc.put(f"{API}/address", json={"address": other}).json()
+    assert body["state"] == "on", body
+    late.join()
+    body = svc.get(API).json()
+    assert body["address"] == other and body["state"] == "on", body
+    with svc.app.state.pool.connection() as conn:
+        assert oauth.state(conn).check_ok is True
+
+
+def test_closing_access_does_not_wait_for_the_outside_check(svc, monkeypatch):
+    # recheck M1: the check of an own address takes up to 10 s; closing must take effect at once
+    import threading
+
+    def slow(cloud, **kw):
+        time.sleep(1.5)
+        return False, "the address does not answer"
+
+    svc.open_()
+    svc.post(f"{API}/stop")
+    monkeypatch.setattr(oauth, "check_address", slow)
+    opening = threading.Thread(target=lambda: svc.post(f"{API}/start"))
+    opening.start()
+    time.sleep(0.3)
+    began = time.monotonic()
+    body = svc.post(f"{API}/stop").json()
+    assert time.monotonic() - began < 1.0, "closing waited for the check"
+    assert body["enabled"] is False, body
+    opening.join()
+    with svc.app.state.pool.connection() as conn:
+        assert oauth.state(conn).enabled is False
+
+
 def test_clearing_the_address_switches_access_off(svc):
     body = svc.open_()
     assert body["enabled"] is True
@@ -274,6 +322,36 @@ def test_an_outside_check_that_cannot_pass_from_this_computer_is_only_a_note(svc
     svc.post(f"{API}/stop")
 
 
+def test_a_restart_never_waits_again_for_a_check_that_cannot_pass_from_this_computer(svc, tmp_path, monkeypatch):
+    # recheck C1: with Tailscale on this computer the check never passes; once its window ended for this address,
+    # a restart and a re-open show «on» with the note at once instead of 10 more minutes of «checking»
+    monkeypatch.setattr(oauth, "check_address", lambda cloud, **kw: (False, "the address does not answer"))
+    monkeypatch.setattr(http_cloud, "CHECK_WINDOW", 0.2)
+    monkeypatch.setattr(http_cloud, "CHECK_EVERY", 0.0)
+    fake = _helper(svc, tmp_path, [{"state": "starting"}, {"state": "ready", "address": ADDRESS}])
+    svc.human()
+    svc.post(f"{API}/start")
+    body = _until(svc, lambda b: b["state"] == "on")
+    assert body["detail"] == http_cloud.NOT_FROM_HERE, body
+    with svc.app.state.pool.connection() as conn:
+        assert oauth.state(conn).check_ok is False             # the ended window is remembered with the address
+    _restart(svc)
+    _wait(fake.stopped)
+    svc.app.state.gate_checked_done, svc.app.state.gate_since, svc.app.state.gate_note = False, None, None
+    monkeypatch.setattr(http_cloud, "CHECK_WINDOW", 600.0)       # a second wait would now take 10 minutes
+    svc.portal.call(http_cloud.resume, svc.app)
+    _wait(lambda: svc.app.state.gate.status.state == "ready")
+    body = svc.get(API).json()
+    assert body["state"] == "on" and body["detail"] == http_cloud.NOT_FROM_HERE, body
+    # closing and opening again: the same address, no new wait either
+    svc.post(f"{API}/stop")
+    svc.post(f"{API}/start")
+    _wait(lambda: svc.app.state.gate.status.state == "ready")
+    body = svc.get(API).json()
+    assert body["state"] == "on" and body["detail"] == http_cloud.NOT_FROM_HERE, body
+    svc.post(f"{API}/stop")
+
+
 def test_a_restart_shows_an_address_that_passed_the_check_as_on_at_once(svc, tmp_path, monkeypatch):
     # recheck NEW-1: with Tailscale on this computer the check fails after every start; an address that already
     # passed must not wait 10 minutes behind «checking» again
@@ -294,6 +372,95 @@ def test_a_restart_shows_an_address_that_passed_the_check_as_on_at_once(svc, tmp
     rows = {r["id"]: r for r in svc.get("/api/v1/connections", headers=PERSON).json()["programs"]}
     assert rows["claude-web"]["state"] == "not_connected"
     svc.post(f"{API}/stop")
+
+
+def test_an_own_address_that_answers_late_after_a_start_turns_on_by_itself(svc, monkeypatch):
+    # the computer starts before its network: the first checks fail, then the address answers; nothing is recorded
+    # as «does not answer» inside the window and the person does not have to press «Проверить»
+    svc.open_()
+    http_cloud.forget_own_checks(svc.app)                         # the service starts again
+    answers = iter([False, False])
+    monkeypatch.setattr(oauth, "check_address", lambda cloud, **kw: (next(answers, True), "-"))
+    monkeypatch.setattr(http_cloud, "CHECK_EVERY", 0.0)
+    for _ in range(2):
+        svc.portal.call(http_cloud.recheck_own, svc.app)
+        body = svc.get(API).json()
+        assert body["state"] == "starting" and body["detail"] == http_cloud.CHECKING, body
+        with svc.app.state.pool.connection() as conn:
+            assert oauth.state(conn).check_ok is not False        # not recorded as false inside the window
+    svc.portal.call(http_cloud.recheck_own, svc.app)
+    assert svc.get(API).json()["state"] == "on"
+
+
+def test_an_own_address_that_stays_down_is_rechecked_slowly_and_comes_back(svc, monkeypatch):
+    svc.open_()
+    http_cloud.forget_own_checks(svc.app)
+    up = {"now": False}
+    calls = []
+
+    def check(cloud, **kw):
+        calls.append(1)
+        return up["now"], "-"
+
+    monkeypatch.setattr(oauth, "check_address", check)
+    monkeypatch.setattr(http_cloud, "CHECK_WINDOW", 0.2)
+    monkeypatch.setattr(http_cloud, "CHECK_EVERY", 0.0)
+    monkeypatch.setattr(http_cloud, "OWN_RETRY", 0.3)
+    svc.portal.call(http_cloud.recheck_own, svc.app)
+    time.sleep(0.3)
+    svc.portal.call(http_cloud.recheck_own, svc.app)
+    assert svc.get(API).json()["state"] == "error"                # the window ended: said honestly
+    count = len(calls)
+    svc.portal.call(http_cloud.recheck_own, svc.app)
+    assert len(calls) == count                                    # the slow pace: not again at once
+    up["now"] = True
+    time.sleep(0.35)
+    svc.portal.call(http_cloud.recheck_own, svc.app)
+    assert svc.get(API).json()["state"] == "on"                   # back by itself
+    count = len(calls)
+    time.sleep(0.35)
+    svc.portal.call(http_cloud.recheck_own, svc.app)
+    assert len(calls) == count                                    # passed once: no more checks in this run
+    svc.post(f"{API}/stop")
+    http_cloud.forget_own_checks(svc.app)
+    svc.portal.call(http_cloud.recheck_own, svc.app)
+    assert len(calls) == count                                    # access off: nothing is checked
+
+
+def test_a_helper_address_without_its_file_is_not_shown_as_on_until_checked_here(svc, tmp_path, monkeypatch):
+    # recheck M3: the state folder changed or address.json was lost; the stored check_ok belongs to another run
+    fake = _helper(svc, tmp_path, [{"state": "starting"}, {"state": "ready", "address": ADDRESS}])
+    svc.human()
+    svc.post(f"{API}/start")
+    _until(svc, lambda b: b["state"] == "on")
+    _restart(svc)
+    _wait(fake.stopped)
+    (tmp_path / "state" / "gate" / "address.json").unlink()
+    http_cloud.forget_own_checks(svc.app)                         # a new process has checked nothing yet
+    monkeypatch.setattr(oauth, "check_address", lambda cloud, **kw: (False, "the address does not answer"))
+    monkeypatch.setattr(http_cloud, "CHECK_WINDOW", 0.3)
+    monkeypatch.setattr(http_cloud, "CHECK_EVERY", 0.0)
+    svc.portal.call(http_cloud.resume, svc.app)
+    body = svc.get(API).json()
+    assert body["state"] != "on", body                            # no helper runs: nothing answers there
+    svc.portal.call(http_cloud.recheck_own, svc.app)              # inside the window: still checking
+    assert svc.get(API).json()["state"] == "starting"
+    time.sleep(0.4)
+    svc.portal.call(http_cloud.recheck_own, svc.app)              # the window ended: «does not answer»
+    body = svc.get(API).json()
+    assert body["state"] == "error" and body["detail"] == "the address does not answer as this amemo", body
+    assert len(fake.runs()) == 1
+
+
+def test_the_helper_remembers_its_address_through_a_temporary_file(tmp_path, monkeypatch):
+    import os
+    helper = Gate(state_dir=tmp_path / "gate")
+    replaced = []
+    real = os.replace
+    monkeypatch.setattr(os, "replace", lambda a, b: (replaced.append((str(a), str(b))), real(a, b)))
+    helper._remember(ADDRESS)
+    assert helper.known_address == ADDRESS
+    assert replaced and replaced[0][1] == str(tmp_path / "gate" / "address.json")
 
 
 def test_cloud_rows_follow_the_helper_not_an_old_check(svc, tmp_path):
