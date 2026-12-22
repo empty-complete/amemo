@@ -391,11 +391,15 @@ kbd {
   grid-template-columns: 28px minmax(0, 1fr);
   border-radius: 8px;
 }
+/* the chevron starts on the panel's icon edge (24 px, like «Все записи»), the folder icon on its text edge */
 .sidebar .ftoggle {
   display: grid;
   grid-template-columns: 1fr;
-  place-items: center;
-  padding: 0;
+  place-items: center start;
+  padding: 0 0 0 var(--s-sm);
+}
+.folder-row > a {
+  padding-left: var(--s-xs);
 }
 .ftoggle__chev {
   transition: rotate var(--dur-micro) var(--ease);
@@ -412,7 +416,8 @@ kbd {
   padding-left: 0;
 }
 .sidebar .frec {
-  grid-template-columns: 14px minmax(0, 1fr);
+  /* the same 16 px icon column as every row of the panel: texts start on one edge */
+  grid-template-columns: 16px minmax(0, 1fr);
   padding-block: var(--s-3xs);
   /* Shift-щелчок выбирает диапазон заметок, а не текст */
   user-select: none;
@@ -470,7 +475,7 @@ kbd {
   position: sticky;
   top: 0;
   z-index: 1;
-  padding: var(--s-3xs) var(--s-xs);
+  padding: var(--s-3xs) var(--s-sm);
   background: var(--sidebar);
   color: var(--muted);
   font-size: var(--t-meta);
