@@ -52,15 +52,15 @@ export function UpdateGate({
           </div>
           <h1 aria-live="polite">{t(`update.${phase}`)}</h1>
           {phase === "updating" && update?.total ? (
-            <p className="wz__meta">
+            <div className="st__progress">
               <progress value={update.done} max={update.total} aria-label={t("update.updating")} />
-              <span className="wz__num">
+              <p className="wz__meta wz__num">
                 {t("update.bytes", {
                   done: size(update.done, t, i18n.language),
                   total: size(update.total, t, i18n.language),
                 })}
-              </span>
-            </p>
+              </p>
+            </div>
           ) : (
             <span className="wz__mark st__spin" data-state="running" aria-hidden="true" />
           )}
