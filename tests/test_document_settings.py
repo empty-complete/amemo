@@ -212,6 +212,21 @@ def test_english_from_the_system_tesseract_keeps_working_when_russian_is_added(s
     assert body["working"] == ["eng", "rus"] and set(body["installed"]) >= {"eng", "rus"}
 
 
+def test_tesseract_service_files_are_not_offered_as_languages(kb, home, tmp_path, monkeypatch):
+    """M13, M20: osd (ориентация страницы), equ и snum лежат рядом с языками, но языками не являются."""
+    from amemo import doc_settings, sources
+
+    system = tmp_path / "system"
+    system.mkdir()
+    for name in ("eng", "fra", "osd", "equ", "snum"):
+        (system / f"{name}.traineddata").write_bytes(b"x")
+    monkeypatch.setattr(sources, "system_tessdata", lambda: system)
+    config = settings.load({"HOME": str(home)})
+    assert doc_settings._choices(config) == ["rus", "eng", "fra"]
+    with pytest.raises(doc_settings.DocSettingsError):
+        doc_settings.missing(config, {"ocr_languages": ["eng", "osd"]})
+
+
 def test_nothing_is_downloaded_when_the_system_tesseract_has_every_language(kb, home, tmp_path, monkeypatch):
     """C14: всё нужное есть у системного tesseract, а ocr_data пуст — распознавание идёт оттуда, качать нечего."""
     from amemo import doc_settings, sources

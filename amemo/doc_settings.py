@@ -23,6 +23,8 @@ from . import recipes, settings, sources
 OCR_LANGS = ("rus", "eng")            # языки на выбор, как в мастере (web/src/setup/bridge.ts); сверх них — уже
                                       # заданные и поставленные (`amemo ocr install deu`): их не теряют (C12)
 OCR_CHOICES = ("auto", "tesseract", "none")
+# файлы данных tesseract, которые не языки: ориентация страницы, формулы, цифры (M13, M20)
+OCR_NOT_LANGUAGES = frozenset({"osd", "equ", "snum"})
 # изменения настроек службы — по одному: длинная загрузка языка идёт до него, а применяется изменение к настройкам,
 # какие они сейчас, — так одно сохранение не затирает другое (M6)
 LOCK = threading.Lock()
@@ -45,8 +47,9 @@ def _in_folder(folder: Path | None) -> list[str]:
     if folder is None:
         return []
     try:
-        return sorted(p.name[:-len(".traineddata")] for p in Path(folder).iterdir()
-                      if p.name.endswith(".traineddata") and p.is_file())
+        return sorted(name for p in Path(folder).iterdir()
+                      if p.name.endswith(".traineddata") and p.is_file()
+                      and (name := p.name[:-len(".traineddata")]) not in OCR_NOT_LANGUAGES)
     except OSError:
         return []
 
