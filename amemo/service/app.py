@@ -76,7 +76,7 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
     async def lifespan(app: Starlette):
         pool = ConnectionPool(settings.dsn, kwargs={"autocommit": True}, min_size=POOL_MIN, max_size=POOL_MAX,
                               open=False, timeout=POOL_TIMEOUT, check=ConnectionPool.check_connection,
-                              name="amemo")
+                              name="amemo", configure=db.configure)
         app.state.base_id = await anyio.to_thread.run_sync(_open, pool, settings.agent)
         try:
             await anyio.to_thread.run_sync(_access_mode, app, pool)

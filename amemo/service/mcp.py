@@ -1389,7 +1389,7 @@ def open_stdio(settings: settings_.Settings, *, agent: str, provider=None, ready
     if not settings_.MODEL.fullmatch(agent):
         raise ValueError(f"MCP agent {agent!r}: model:<name> is required")
     pool = ConnectionPool(settings.dsn, kwargs={"autocommit": True}, min_size=STDIO_POOL[0], max_size=STDIO_POOL[1],
-                          open=False, timeout=POOL_TIMEOUT, check=ConnectionPool.check_connection, name="amemo-mcp")
+                          open=False, timeout=POOL_TIMEOUT, check=ConnectionPool.check_connection, name="amemo-mcp", configure=db.configure)
     pool.open(wait=True, timeout=OPEN_TIMEOUT)
     try:
         with pool.connection() as conn:
