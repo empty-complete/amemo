@@ -14,6 +14,8 @@ import os
 import shlex
 import subprocess
 import tempfile
+import threading
+import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -354,6 +356,36 @@ def registration_present(env: Mapping[str, str], platform: str, name: str) -> bo
     return True
 
 
+class Remembered:
+    """registration_present() at most once per `ttl` seconds for each scheduler entry: the service's status requests
+    ask this instead of starting systemctl or schtasks every time. apply() forgets every answer, so a change made in the
+    settings shows at once; a change made outside the service shows within `ttl`."""
+
+    def __init__(self, ttl: float = 60.0, clock: Callable[[], float] = time.monotonic):
+        self.ttl, self.clock = ttl, clock
+        self._answers: dict[tuple, tuple[float, bool]] = {}
+        self._lock = threading.Lock()
+
+    def __call__(self, env: Mapping[str, str], platform: str, name: str) -> bool:
+        key = (platform, name, tuple(sorted(env.items())))
+        now = self.clock()
+        with self._lock:
+            known = self._answers.get(key)
+            if known is not None and now - known[0] < self.ttl:
+                return known[1]
+        present = registration_present(env, platform, name)
+        with self._lock:
+            self._answers[key] = (now, present)
+        return present
+
+    def forget(self) -> None:
+        with self._lock:
+            self._answers.clear()
+
+
+REMEMBERED = Remembered()
+
+
 def registration_absent(env: Mapping[str, str], platform: str, name: str) -> bool:
     """Confirm removal; inability to query the scheduler is not evidence that the task is gone."""
     if platform == "windows":
@@ -386,6 +418,13 @@ def apply(report: Report, env: Mapping[str, str], *, runner: Runner = run_comman
     """Reconcile owned files with the OS registration. Restore changed files if a step fails."""
     if report.dry_run:
         return report
+    try:
+        return _apply(report, env, runner)
+    finally:
+        REMEMBERED.forget()
+
+
+def _apply(report: Report, env: Mapping[str, str], runner: Runner) -> Report:
     if not report.remove and not report.commands and not registration_present(env, report.platform, report.name):
         report.commands = _install_commands(report.platform, report.name, env)
     written = []
@@ -423,15 +462,18 @@ def apply(report: Report, env: Mapping[str, str], *, runner: Runner = run_comman
     return report
 
 
-def status(env: Mapping[str, str], *, windows: bool, vault: str | None = None, config: str | None = None) -> dict:
-    """Whether amemo owns the definition and the OS scheduler confirms its registration."""
+def status(env: Mapping[str, str], *, windows: bool, vault: str | None = None, config: str | None = None,
+           present: Callable[[Mapping[str, str], str, str], bool] | None = None) -> dict:
+    """Whether amemo owns the definition and the OS scheduler confirms its registration. present — how to ask the
+    scheduler: registration_present by default, REMEMBERED in the service."""
+    present = present or registration_present
     name = _effective_name(env, windows, vault, config or env.get("AMEMO_CONFIG"))
     if windows:
         try:
             installed = _ours(_read(_task_file(env, name), "utf-16"), MARKER_XML)
         except ScheduleError:
             installed = False
-        return {"installed": installed and registration_present(env, "windows", name), "name": name, "platform": "windows"}
+        return {"installed": installed and present(env, "windows", name), "name": name, "platform": "windows"}
     folder = _systemd_dir(env)
     installed = all(_ours(_read(folder / f"{name}.{ext}"), MARKER) for ext in ("service", "timer"))
-    return {"installed": installed and registration_present(env, "systemd", name), "name": name, "platform": "systemd"}
+    return {"installed": installed and present(env, "systemd", name), "name": name, "platform": "systemd"}

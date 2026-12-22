@@ -215,3 +215,39 @@ def test_existing_short_name_is_reused_only_for_its_vault(tmp_path, windows):
     assert other.name == schedule.name_for(VAULT_B) and other.name != name
     schedule.apply(schedule.plan(env, amemo=AMEMO, windows=windows, vault=VAULT_B, config=cfg, remove=True), env, runner=run)
     assert schedule.status(env, windows=windows, vault=VAULT_A)["installed"]
+
+
+def test_remembered_asks_the_scheduler_once_a_minute(monkeypatch):
+    calls = []
+    monkeypatch.setattr(schedule, "registration_present", lambda env, platform, name: calls.append(name) or True)
+    now = [100.0]
+    remembered = schedule.Remembered(ttl=60, clock=lambda: now[0])
+    env = {"HOME": "/h"}
+    assert remembered(env, "systemd", "amemo-maintain") and remembered(env, "systemd", "amemo-maintain")
+    assert calls == ["amemo-maintain"]
+    now[0] += 59
+    remembered(env, "systemd", "amemo-maintain")
+    assert len(calls) == 1
+    now[0] += 2
+    remembered(env, "systemd", "amemo-maintain")
+    assert len(calls) == 2
+    remembered(env, "systemd", "amemo-other")              # another entry is its own question
+    assert len(calls) == 3
+    remembered.forget()
+    remembered(env, "systemd", "amemo-maintain")
+    assert len(calls) == 4
+
+
+def test_apply_forgets_the_remembered_answer(tmp_path, monkeypatch):
+    env = {"HOME": str(tmp_path), "XDG_CONFIG_HOME": str(tmp_path / "cfg")}
+    present = [False]
+    monkeypatch.setattr(schedule, "registration_present", lambda env, platform, name: present[0])
+    monkeypatch.setattr(schedule, "REMEMBERED", schedule.Remembered(ttl=3600))
+    schedule.apply(schedule.plan(env, amemo=AMEMO, windows=False), env, runner=lambda a, e: present.__setitem__(0, True))
+    assert schedule.status(env, windows=False, present=schedule.REMEMBERED)["installed"] is True
+    present[0] = False                                      # removed outside amemo: remembered within the minute
+    assert schedule.status(env, windows=False, present=schedule.REMEMBERED)["installed"] is True
+    assert schedule.status(env, windows=False)["installed"] is False
+    with pytest.raises(schedule.ScheduleError):          # a repair the scheduler does not confirm still forgets
+        schedule.apply(schedule.plan(env, amemo=AMEMO, windows=False), env, runner=lambda a, e: None)
+    assert schedule.status(env, windows=False, present=schedule.REMEMBERED)["installed"] is False

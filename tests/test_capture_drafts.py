@@ -5,10 +5,10 @@ import os
 import threading
 import unicodedata
 
-import psycopg
 import pytest
 
 from amemo import api, crystals, db, drafts, portable, titles
+from conftest import app_connect
 
 OWNER, MODEL = "person:ann", "model:writer"
 TEXT = "Первая строка мысли\n\n  второй абзац с отступом, #тег, @кто и https://example.org/a?b=1  \n"
@@ -68,7 +68,7 @@ def test_submit_key_concurrent(kb, store, docs, dsn):
 
     def run():
         try:
-            with psycopg.connect(dsn, autocommit=True) as conn:
+            with app_connect(dsn, autocommit=True) as conn:
                 results.append(api.submit(conn, store, docs, agent=OWNER, proposals=note(TEXT),
                                           client_key="draft:" + ID2 + ":bb"))
         except Exception as e:     # pragma: no cover - reported by the assertion
