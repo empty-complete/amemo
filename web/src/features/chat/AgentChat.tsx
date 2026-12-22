@@ -431,9 +431,12 @@ export function AgentChat({
             onPress={() => toggle("questions")}
           />
           {onLayout && (
-            <button className="chat-textbtn" type="button" onClick={onLayout}>
-              {t(centered ? "dialogue.side" : "dialogue.center")}
-            </button>
+            // an icon like the other tools: the Russian words did not fit one row of the default 400 px panel
+            <IconButton
+              icon={centered ? "sidebar" : "center"}
+              label={t(centered ? "dialogue.side" : "dialogue.center")}
+              onPress={onLayout}
+            />
           )}
           {onClose && <IconButton icon="cross" label={t("chat.close")} onPress={onClose} />}
         </div>

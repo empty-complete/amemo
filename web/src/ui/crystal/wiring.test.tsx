@@ -543,6 +543,15 @@ describe("пауза и продолжение ревизии", () => {
   });
 });
 
+describe("шапка панели", () => {
+  test("переключатель «чат в центре» — значок с подписью, без слов в строке", async () => {
+    await renderWithApp(<AgentChat onLayout={() => {}} />);
+    const toggle = await screen.findByRole("button", { name: "Center chat" });
+    expect(toggle.textContent?.trim()).toBe("");
+    expect(toggle.querySelector("svg")).not.toBeNull();
+  });
+});
+
 describe("большой кристалл не опрашивает ход обхода сам", () => {
   test("большой кристалл один, без сцены обхода: ни одного запроса хода обхода", async () => {
     let asked = 0;
