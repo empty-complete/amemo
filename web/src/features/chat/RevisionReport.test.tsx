@@ -119,7 +119,7 @@ test("структурная находка: без пустых строк мо
     }),
   );
   renderWithApp(<RevisionReport id={ID} owner="owner-structural" />);
-  expect(await screen.findByText(/Дубль · найдено без модели/)).toBeInTheDocument();
+  expect(await screen.findByText(/Дубль · без модели/)).toBeInTheDocument();
 });
 
 test("точный граф находки открывается на карте", async () => {

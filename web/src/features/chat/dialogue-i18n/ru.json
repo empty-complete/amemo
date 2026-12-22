@@ -280,9 +280,9 @@
     "insufficient_evidence": "Мало оснований",
     "duplicate": "Дубль",
     "unknown_kind": "Вид не из схемы",
-    "invalid_link": "Связь вне правил схемы",
+    "invalid_link": "Связь вне схемы",
     "unconfirmed_source": "Источник не подтверждён",
-    "placement": "Все связи в другом кристалле"
+    "placement": "Связи в другом кристалле"
   },
   "finding_status": {
     "resolved": "решено",
@@ -290,7 +290,7 @@
     "open": "открыто",
     "needs_context": "нужен контекст",
     "insufficient_evidence": "мало оснований",
-    "structural": "найдено без модели"
+    "structural": "без модели"
   },
   "attempt_replaced": "первая попытка не удалась, шаг выполнен через другое подключение",
   "attempt_repeated": "шаг выполнен повторной попыткой",
