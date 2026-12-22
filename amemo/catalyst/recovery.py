@@ -130,6 +130,8 @@ def expired(conn, registry, owner, live_check):
             uncertain = [(v and not jobs.settle_signin(conn, a),) for a, v in cut]
             row = jobs._row(conn, owner, job)
             try:
+                # a changed input plans again instead of pausing (a running or uncertain step never repeats)
+                row = jobs.replan(conn, registry, row, jobs.resources.settings(conn, owner))
                 jobs.verify(conn, registry, row)
                 valid = True
             except jobs.Refused:

@@ -19,6 +19,8 @@ from .team import runtime as team_runtime
 from .dispatch import Connection, Envelope, Outcome, Refused, permitted
 
 MAX_STEPS, MAX_EDGES, MAX_ATTEMPTS = 64, 128, 3
+# A job whose input keeps changing stops re-planning and pauses for the owner.
+MAX_REPLANS = 3
 ACTIVE = ("queued", "running")
 TERMINAL = ("completed", "partial", "failed", "cancelled")
 RESUME = "The previous run was interrupted. Resume from the last verified checkpoint. Do not repeat completed actions."
@@ -89,6 +91,42 @@ def verify(conn, registry, row):
     if snap != row["snapshot"]:
         raise Refused("scope_changed", 403)
     return snap
+
+
+def replan(conn, registry, row, policy):
+    """A changed input builds a new plan from the current snapshot instead of pausing the job.
+
+    Only the inputs may differ: a changed scope or permission epoch still refuses in verify, and so does a plan the
+    current settings cannot build. A step that runs or whose paid call is uncertain is never repeated, so the job
+    then keeps the old plan. The earlier steps keep their attempts and charges under a renamed key («summary~1»);
+    the new plan starts its steps afresh. Returns the row, re-planned or unchanged."""
+    if row["intent"] == "deep_revision" or row["state"] in TERMINAL or row["replans"] >= MAX_REPLANS:
+        return row
+    try:
+        if row["intent"] == "research":
+            from .research import recheck_origin
+            recheck_origin(conn, registry, row)
+        snap = registry.snapshot(conn, row["owner"], row["context"], row["intent"], row["snapshot"]["epoch"])
+    except Refused:
+        return row
+    if "team" in row["snapshot"]:
+        snap["team"] = row["snapshot"]["team"]
+    if snap == row["snapshot"] or snap["scope"] != row["snapshot"]["scope"]:
+        return row
+    if conn.execute("SELECT 1 FROM catalyst_step WHERE job=%s AND (status='running' OR (status='interrupted' "
+                    "AND uncertain AND response IS NULL)) LIMIT 1", (row["id"],)).fetchone():
+        return row
+    try:
+        plan = build(registry, row["intent"], snap, policy)
+        team_runtime.check_roles(conn, row["owner"], plan, snap, job=row["id"])
+    except Refused:
+        return row
+    n = row["replans"] + 1
+    conn.execute("UPDATE catalyst_step SET step=step||'~'||%s WHERE job=%s AND step=ANY(%s)",
+                 (n, row["id"], list(row["plan"])))
+    version, = conn.execute("UPDATE catalyst_job SET snapshot=%s,plan=%s,replans=%s,version=version+1 WHERE id=%s "
+                            "RETURNING version", (Jsonb(snap), Jsonb(plan), n, row["id"])).fetchone()
+    return {**row, "snapshot": snap, "plan": plan, "replans": n, "version": version}
 
 
 def receipt(row):
@@ -184,6 +222,7 @@ def inspect(conn, registry, owner, job):
                 proposal = {**proposal, "step": proposal["step"].rsplit("/", 1)[-1]}
             return {**receipt(row), **about(row), "state": item["state"], "report": report, "steps": [],
                     "proposal": proposal}
+        row = replan(conn, registry, row, resources.settings(conn, owner))
         verify(conn, registry, row)
         steps = conn.execute("""
             SELECT s.step,s.attempt_id,s.attempt,s.role,s.status,s.result->'value',r.connection_id,r.client,r.requested_model,
@@ -192,7 +231,7 @@ def inspect(conn, registry, owner, job):
                         THEN 'unconfirmed_dispatch' ELSE s.reason END
             FROM catalyst_step s JOIN catalyst_usage r ON r.attempt_id=s.attempt_id AND r.billing_event='reserved'
             LEFT JOIN catalyst_usage b ON b.attempt_id=s.attempt_id AND b.billing_event='settled'
-            WHERE s.job=%s ORDER BY s.step,s.attempt""", (job,)).fetchall()
+            WHERE s.job=%s AND s.step=ANY(%s) ORDER BY s.step,s.attempt""", (job, list(row["plan"]))).fetchall()
         return {**receipt(row), **about(row), "steps": [
             {"step": name, "attempt_id": str(attempt_id), "attempt": n, "role": role, "state": state, "result": value, "reason": reason,
              "label": row["snapshot"].get("team", {}).get("labels", {}).get(role, role),
@@ -227,6 +266,8 @@ def action(conn, registry, owner, job, body):
         raise Refused("invalid_version")
     with conn.transaction():
         row = _row(conn, owner, job, True)
+        if op == "resume":
+            row = replan(conn, registry, row, resources.settings(conn, owner))
         if row["intent"] != "deep_revision" or op not in ("cancel", "pause"):
             verify(conn, registry, row)
         prior = conn.execute("SELECT fingerprint,receipt FROM catalyst_decision WHERE job=%s AND action_key=%s",
@@ -461,6 +502,7 @@ def claim(conn, registry, owner, job, live):
         if row["state"] not in ACTIVE:
             return None
         try:
+            row = replan(conn, registry, row, policy)
             snap = verify(conn, registry, row)
             team_runtime.check_roles(conn, owner, row["plan"], snap, job=row["id"])
             current = build(registry, row["intent"], snap, policy)
@@ -701,10 +743,11 @@ def execute(connect, registry, ticket, live):
                 runtime.publish(conn, ticket, result, snapshot["inputs"])
                 change(conn, row["id"], "running")
                 return
-            pending = conn.execute("SELECT count(*) FROM catalyst_step WHERE job=%s AND status='completed'",
-                                   (row["id"],)).fetchone()[0]
-            partial = conn.execute("SELECT 1 FROM catalyst_step WHERE job=%s AND result->>'partial'='true' LIMIT 1",
-                                   (row["id"],)).fetchone()
+            # steps of an earlier plan (renamed by replan) are not part of this one
+            pending = conn.execute("SELECT count(*) FROM catalyst_step WHERE job=%s AND status='completed' "
+                                   "AND step=ANY(%s)", (row["id"], list(row["plan"]))).fetchone()[0]
+            partial = conn.execute("SELECT 1 FROM catalyst_step WHERE job=%s AND result->>'partial'='true' "
+                                   "AND step=ANY(%s) LIMIT 1", (row["id"], list(row["plan"]))).fetchone()
             change(conn, row["id"], ("partial" if partial else "completed") if pending == len(row["plan"]) else "running")
     except Exception as exc:
         # Never store adapter errors (they may contain input or credentials).
@@ -746,6 +789,12 @@ def execute(connect, registry, ticket, live):
                         from .revision import runtime
                         runtime.skip_page(conn, ticket, exc.code)
                         return
+                    if reason == "scope_changed":
+                        # the input changed under the step: plan again from the current snapshot
+                        fresh = replan(conn, registry, curr, resources.settings(conn, row["owner"]))
+                        if fresh["replans"] != curr["replans"]:
+                            change(conn, row["id"], "queued")
+                            return
                     change(conn, row["id"], "partial" if conn.execute(
                         "SELECT 1 FROM catalyst_step WHERE job=%s AND status='completed' LIMIT 1", (row["id"],)).fetchone()
                            else "failed")

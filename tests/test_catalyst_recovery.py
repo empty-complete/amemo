@@ -138,3 +138,39 @@ def test_existing_service_cannot_reuse_a_revoked_desktop_lease(pg, dsn, monkeypa
     assert recovery.renew(pg, owner, second)
     recovery.release(pg, owner, first)
     assert recovery.valid(pg, second) and not recovery.valid(pg, first)
+
+
+def test_changed_input_plans_again_instead_of_pausing(pg, dsn):
+    db.prepare(pg)
+    owner = "base/person:ann"
+    seen = {"text": "first"}
+    reg = registry(dispatch.Connection(cost=0, tokens=0, calls=0))
+    reg.register_intent(
+        "reread",
+        lambda s: [dispatch.Step("read", "measure"), dispatch.Step("sum", "measure", ("read",))],
+        resolve=lambda conn, o, ctx: {"scope": ctx["scope"], "revision": "reread/1", "inputs": dict(seen),
+                                      "tools": []},
+    )
+    resources.configure(pg, owner, reg, {"cost": 10})
+    job = jobs.create(pg, reg, owner, {**BODY, "intent": "reread"})["id"]
+    connect = lambda: db.connect(dsn)
+    jobs.execute(connect, reg, jobs.claim(pg, reg, owner, job, lambda: True), lambda: True)
+    seen["text"] = "edited"
+    # the next claim builds a new plan from the edited input and starts again from its first step
+    ticket = jobs.claim(pg, reg, owner, job, lambda: True)
+    assert ticket["spec"]["key"] == "read" and ticket["row"]["snapshot"]["inputs"] == {"text": "edited"}
+    assert pg.execute("SELECT state,replans FROM catalyst_job WHERE id=%s", (job,)).fetchone() == ("running", 1)
+    jobs.execute(connect, reg, ticket, lambda: True)
+    jobs.execute(connect, reg, jobs.claim(pg, reg, owner, job, lambda: True), lambda: True)
+    history = jobs.inspect(pg, reg, owner, job)
+    assert history["state"] == "completed" and [s["step"] for s in history["steps"]] == ["read", "sum"]
+    # the earlier plan keeps its attempt and charge under a renamed key
+    assert pg.execute("SELECT step FROM catalyst_step WHERE job=%s AND step LIKE '%%~%%'", (job,)).fetchall() == [
+        ("read~1",)]
+
+    # an input that keeps changing pauses the job for the owner, as before
+    other = jobs.create(pg, reg, owner, {**BODY, "client_key": "other", "thread": "t2", "intent": "reread"})["id"]
+    pg.execute("UPDATE catalyst_job SET replans=%s WHERE id=%s", (jobs.MAX_REPLANS, other))
+    seen["text"] = "edited again"
+    assert jobs.claim(pg, reg, owner, other, lambda: True) is None
+    assert pg.execute("SELECT state FROM catalyst_job WHERE id=%s", (other,)).fetchone() == ("paused",)
