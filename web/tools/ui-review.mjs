@@ -3217,11 +3217,11 @@ const scenes = {
     await search.fill("");
     const pencil = region.getByRole("button", { name: t("tags.rename").replace("{{tag}}", "yfxer") });
     if (!phone) {
-      await pencil.scrollIntoViewIfNeeded();
-      await pencil.hover();
-      await page.getByRole("tooltip").waitFor();
-      await shot(page, "50-tags-tip");
-      await page.mouse.move(0, 0);
+      // the tip from the keyboard, as in scene 31: a key press, then the focus on the pencil
+      await page.keyboard.press("Shift");
+      await pencil.focus();
+      await page.locator(".icontip").waitFor();
+      await shot(page, "50-tags-tip", { tip: await box(page.locator(".icontip")) });
     }
     await pencil.click();
     const field = region.getByRole("textbox");
