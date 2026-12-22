@@ -56,6 +56,15 @@ def _installed(config: settings.Settings) -> list[str]:
     return sorted(set(_in_folder(config.ocr_data)) | set(_in_folder(sources.system_tessdata())))
 
 
+def _usable(config: settings.Settings, wanted) -> list[str]:
+    """Языки папки, из которой распознавание возьмёт данные для wanted (sources.ocr_setup): ocr_data, если в ней есть
+    хоть один из них, иначе папка системного tesseract. Папки не складываются — язык из другой папки не работает (C14)."""
+    own = _in_folder(config.ocr_data)
+    if set(own) & set(wanted):
+        return own
+    return _in_folder(sources.system_tessdata()) or own
+
+
 def _choices(config: settings.Settings) -> list[str]:
     return list(dict.fromkeys([*OCR_LANGS, *config.ocr_languages, *_installed(config)]))
 
@@ -95,7 +104,7 @@ def view(conn: psycopg.Connection, config: settings.Settings, provider=None, kep
                    "on": (config.backend or "").strip().lower() != "none", "locked": _locked(config, "backend"),
                    **search_state(config, found, kept)},
         "ocr": {"mode": config.ocr, "languages": list(config.ocr_languages), "choices": _choices(config),
-                "installed": _installed(config), "working": list(setup.languages.split("+")) if setup else [],
+                "installed": _usable(config, config.ocr_languages), "working": list(setup.languages.split("+")) if setup else [],
                 "locked": _locked(config, "ocr", "ocr_languages")},
         "config": str(config.config_file or settings.config_path()),
     }
@@ -128,8 +137,13 @@ def missing(config: settings.Settings, body) -> list[str]:
         wanted = list(config.ocr_languages)
     else:
         return []
-    have = set(_installed(config))
-    return [x for x in wanted if x not in have]
+    # есть ли язык — по папке, которой распознавание будет пользоваться после изменения (C14, C15): всё нужное есть
+    # у системного tesseract, а в ocr_data ничего из него нет — качать нечего; иначе распознавание пойдёт из ocr_data,
+    # и туда нужно всё недостающее, в том числе то, что есть только у системного
+    own = set(_in_folder(config.ocr_data))
+    if not own & set(wanted) and set(wanted) <= set(_in_folder(sources.system_tessdata())):
+        return []
+    return [x for x in wanted if x not in own]
 
 
 def fetch(config: settings.Settings, body, *, download=None) -> list[str]:

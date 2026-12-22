@@ -5623,7 +5623,7 @@ components:
             mode: { type: string, enum: [auto, tesseract, none] }
             languages: { type: array, items: { type: string } }
             choices: { type: array, items: { type: string } }
-            installed: { type: array, items: { type: string } }
+            installed: { type: array, items: { type: string }, description: "Languages in the folder recognition takes the chosen languages from (amemo's own data or the system Tesseract, never both)" }
             working: { type: array, items: { type: string }, description: "Languages scans are recognised in now; empty — scans are not recognised" }
             locked: { type: boolean, description: "AMEMO_OCR or AMEMO_OCR_LANGUAGES sets it" }
         config: { type: string, description: "The settings file written" }

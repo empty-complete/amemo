@@ -180,6 +180,54 @@ def test_a_language_installed_from_the_command_line_is_kept(serve, kb, home, mon
     assert saved(home)["ocr_languages"] == ["rus", "deu"]
 
 
+def test_english_from_the_system_tesseract_keeps_working_when_russian_is_added(serve, kb, home, tmp_path,
+                                                                              monkeypatch):
+    """C14, C15: у системного tesseract только eng, ocr_data пуст. Распознавание берёт данные из одной папки
+    (sources.ocr_setup), поэтому добавленный rus скачивается в ocr_data вместе с eng — иначе английские сканы
+    перестали бы читаться, а галочка «Английский» осталась бы."""
+    from amemo import doc_settings, sources
+
+    system = tmp_path / "system"
+    system.mkdir()
+    for name in ("eng", "osd"):
+        (system / f"{name}.traineddata").write_bytes(b"x")
+    monkeypatch.setattr(sources, "system_tessdata", lambda: system)
+    for lang in ("rus", "eng"):
+        (_tessdata(home) / f"{lang}.traineddata").unlink()
+    config = home / ".config" / "amemo"
+    config.mkdir(parents=True)
+    (config / "amemo.toml").write_text('ocr_languages = ["eng"]\n', encoding="utf-8")
+    got = []
+
+    def download(lang, folder):
+        got.append(lang)
+        (folder / f"{lang}.traineddata").write_bytes(b"x")
+
+    monkeypatch.setattr(doc_settings, "_download", download)
+    client = person(serve)
+    before = client.get(PATH).json()["ocr"]
+    assert before["working"] == ["eng"] and "eng" in before["installed"]
+    body = client.put(PATH, json={"ocr_languages": ["eng", "rus"]}).json()["ocr"]
+    assert sorted(got) == ["eng", "rus"]
+    assert body["working"] == ["eng", "rus"] and set(body["installed"]) >= {"eng", "rus"}
+
+
+def test_nothing_is_downloaded_when_the_system_tesseract_has_every_language(kb, home, tmp_path, monkeypatch):
+    """C14: всё нужное есть у системного tesseract, а ocr_data пуст — распознавание идёт оттуда, качать нечего."""
+    from amemo import doc_settings, sources
+
+    system = tmp_path / "system"
+    system.mkdir()
+    for name in ("eng", "rus"):
+        (system / f"{name}.traineddata").write_bytes(b"x")
+    monkeypatch.setattr(sources, "system_tessdata", lambda: system)
+    for lang in ("rus", "eng"):
+        (_tessdata(home) / f"{lang}.traineddata").unlink()
+    config = settings.load({"HOME": str(home)})
+    assert doc_settings.missing(config, {"ocr": "tesseract"}) == []
+    assert doc_settings.missing(config, {"ocr_languages": ["rus"]}) == []
+
+
 @pytest.mark.parametrize("backend,found,kept,package,expected", [
     ("none", {"semantic": "unavailable", "reason": "backend_disabled"}, None, True, ("off", None)),
     (None, {"semantic": "used", "reason": None}, {"state": "on", "missing": 0}, True, ("works", None)),

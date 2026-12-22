@@ -4872,6 +4872,7 @@ export interface components {
                 mode: "auto" | "tesseract" | "none";
                 languages: string[];
                 choices: string[];
+                /** @description Languages in the folder recognition takes the chosen languages from (amemo's own data or the system Tesseract, never both) */
                 installed: string[];
                 /** @description Languages scans are recognised in now; empty — scans are not recognised */
                 working: string[];
