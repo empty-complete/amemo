@@ -222,7 +222,8 @@ export function Result({ job, thread, refresh }: { job: DialogueJob; thread: str
         }
         // once a key was offered or chosen in this job, the advice to connect a key is left out
         const short =
-          (job.switch || job.offered) && t(`dialogue.refused.${shown.reason}`, { defaultValue: "" });
+          (job.switch || job.offered || job.ended === "key_budget") &&
+          t(`dialogue.refused.${shown.reason}`, { defaultValue: "" });
         return (
           <p key={shown.attempt_id}>
             {stepName(t, shown)} ·{" "}
