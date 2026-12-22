@@ -264,6 +264,16 @@ paths:
       responses:
         "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["ticket", "extension"], "properties": {"ticket": {"type": "string", "format": "uuid"}, "extension": {"type": "string"}}}}}}
         default: { $ref: "#/components/responses/Problem" }
+  /documents/{id}/reveal:
+    post:
+      summary: "Prepare a file for Show in folder in the desktop app: the documents-folder file with the size and SHA-256 of this edition (409 edition_not_in_documents when there is none; the object store is never shown)"
+      operationId: documentReveal
+      tags: [maintenance]
+      parameters: [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["version"], "properties": {"version": {"type": "integer"}}}}}}
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["ticket"], "properties": {"ticket": {"type": "string", "format": "uuid"}}}}}}
+        default: { $ref: "#/components/responses/Problem" }
   /documents/{id}/revisions/{revision}/candidates:
     get:
       summary: Find unique verbatim quotations in the current edition

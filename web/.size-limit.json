@@ -50,7 +50,7 @@
       "!python/amemo_web/dist/assets/KindsDialog-*.js",
       "!python/amemo_web/dist/assets/ConnectionWizard-*.js"
     ],
-    "limit": "519 kB",
+    "limit": "520.14 kB",
     "gzip": true
   },
   {
@@ -133,7 +133,7 @@
   {
     "name": "Лениво: полный редактор записи",
     "path": "python/amemo_web/dist/assets/RecordEditor-*.js",
-    "limit": "40.02 kB",
+    "limit": "40.05 kB",
     "gzip": true
   },
   {

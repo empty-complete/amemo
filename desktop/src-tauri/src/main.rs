@@ -15,8 +15,9 @@
 //! - Размер и положение окна запоминаются; видимость — нет: окно показывает приложение.
 //! - Claude выбран в мастере — плагин amemo из аккаунта, когда он появится в Claude Code, заменяет прямую
 //!   установку там (`watch_claude`).
-//! - Обновления (update.rs): при запуске и раз в 6 часов; новая версия ставится сама и переходит на свой комплект
-//!   с бэкапом и откатом (upgrade.rs). Выключатель — пункт значка «Обновлять автоматически».
+//! - Обновления (update.rs): при первом запуске — до мастера, дальше при запуске и раз в 6 часов; новая версия
+//!   ставится сама и переходит на свой комплект с бэкапом и откатом (upgrade.rs). Выключатель — пункт значка
+//!   «Обновлять автоматически».
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -179,12 +180,61 @@ fn drafts_save(draft: drafts::DraftIn) -> Result<drafts::Draft, String> {
     saved
 }
 
+/// A ticket the service issued: a UUIDv7 in its text form.
+fn service_ticket(ticket: &str) -> bool {
+    let bytes = ticket.as_bytes();
+    bytes.len() == 36
+        && bytes[14] == b'7'
+        && bytes.iter().enumerate().all(|(i, b)| if matches!(i, 8 | 13 | 18 | 23) { *b == b'-' } else { b.is_ascii_hexdigit() })
+}
+
+/// The file behind a «Show in folder» ticket: the service wrote its path to `<ticket>.ready` at most a minute ago; the
+/// ticket is spent on first use. The page supplies only the ticket, never a path.
+fn reveal_target(root: &std::path::Path, ticket: &str) -> Result<std::path::PathBuf, String> {
+    if !service_ticket(ticket) {
+        return Err("invalid ticket".into());
+    }
+    let ready = root.join(format!("{ticket}.ready"));
+    let meta = ready.symlink_metadata().map_err(|_| "ticket unavailable")?;
+    if !meta.is_file() || meta.modified().ok().and_then(|at| at.elapsed().ok()).map_or(true, |age| age.as_secs() > 60) {
+        return Err("ticket expired".into());
+    }
+    let taken = root.join(format!("{ticket}.taken"));
+    std::fs::rename(&ready, &taken).map_err(|_| "ticket already used")?;
+    let text = std::fs::read_to_string(&taken).map_err(|_| "ticket unavailable");
+    let _ = std::fs::remove_file(&taken);
+    let file = std::path::PathBuf::from(text?.trim());
+    if !file.is_absolute() {
+        return Err("ticket unavailable".into());
+    }
+    Ok(file)
+}
+
+/// «Показать в папке»: Explorer with the file the local service resolved for this ticket selected.
+#[tauri::command]
+fn show_document(window: tauri::WebviewWindow, ticket: String) -> Result<(), String> {
+    let origin = window.url().map_err(|e| e.to_string())?;
+    if window.label() != MAIN || origin.scheme() != "http" || origin.host_str() != Some("127.0.0.1")
+        || origin.port_or_known_default() != Some(Service::port()) || !origin.path().starts_with("/ui/")
+    {
+        return Err("unavailable".into());
+    }
+    let root = state_dir().join("document-reveal").canonicalize().map_err(|_| "ticket unavailable")?;
+    setup::show_in_folder(&reveal_target(&root, &ticket)?)
+}
+
 #[derive(serde::Serialize)]
 struct AppStatus {
     state: &'static str,
     /// шаг перехода на новый комплект (updating): backup, download, migrate
     step: Option<String>,
     version: String,
+}
+
+/// Обновление до мастера (первый запуск): окно показывает его, пока ответ не None, и потом мастер.
+#[tauri::command]
+fn app_update() -> Option<update::Progress> {
+    update::progress()
 }
 
 /// Состояние фона для экрана запуска: он показывает шаги обновления комплекта.
@@ -444,9 +494,11 @@ fn main() {
             app_start,
             app_resume,
             app_status,
+            app_update,
             drafts_list,
             drafts_save,
             open_document,
+            show_document,
         ])
         .setup(move |app| {
             if quit_only {
@@ -460,10 +512,21 @@ fn main() {
                 handle.state::<App>().service.start();
             }
             watch_claude(handle.clone());
+            if !background && !configured(&handle) {
+                // первый запуск: окно сразу — оно говорит, что проверяется и ставится обновление (нашлось — ставится,
+                // мастер покажет новая версия), затем открывает мастер
+                update::checking();
+                show_main(&handle);
+                tauri::async_runtime::spawn(async move {
+                    update::before_wizard(&handle).await;
+                    update::schedule(handle, true);
+                });
+                return Ok(());
+            }
             if !background {
                 show_main(&handle);
             }
-            update::schedule(handle);
+            update::schedule(handle, false);
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -482,4 +545,26 @@ fn main() {
             app.state::<App>().service.stop(false);
         }
     });
+}
+
+#[cfg(test)]
+mod reveal_tests {
+    use super::reveal_target;
+
+    #[test]
+    fn a_reveal_ticket_names_one_service_file_once() {
+        let root = std::env::temp_dir().join(format!("amemo-reveal-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let ticket = "0193b7c2-5e1a-7d40-9f2e-0000000000ff";
+        let file = std::env::temp_dir().join("report.pdf");
+        std::fs::write(root.join(format!("{ticket}.ready")), file.to_string_lossy().as_bytes()).unwrap();
+        assert_eq!(reveal_target(&root, ticket), Ok(file));
+        assert_eq!(reveal_target(&root, ticket), Err("ticket unavailable".into()));
+        for bad in ["../../etc/passwd", "0193b7c2-5e1a-6d40-9f2e-0000000000ff", ""] {
+            assert_eq!(reveal_target(&root, bad), Err("invalid ticket".into()), "{bad}");
+        }
+        std::fs::write(root.join(format!("{ticket}.ready")), b"relative\\path.pdf").unwrap();
+        assert_eq!(reveal_target(&root, ticket), Err("ticket unavailable".into()));
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }
