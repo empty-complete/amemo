@@ -159,7 +159,7 @@ def test_links_left_to_write_make_a_migration_again_worth_running(start, kb, vau
 
     client = start(person=True)
     with monkeypatch.context() as stopped:             # первый запуск остановлен до связей
-        stopped.setattr(writer, "pairs", lambda source, accepted: [])
+        stopped.setattr(writer, "pairs", lambda source, accepted, more=None: [])
         crystal = _migrated(client, vault)
     assert kb.execute("SELECT count(*) FROM link WHERE rel = 'see_also'").fetchone()[0] == 0
     wanted = len(writer.pairs(writer_source(vault), {n.path for n in writer_source(vault).notes} - {"Ошибка.md"}))

@@ -203,16 +203,17 @@ def _key(kind: str, path: str) -> str:
 
 
 def _text_reason_sql(record: str, n: str) -> str:
-    """SQL: причина пакета последней действующей ревизии записи, которая правда поменяла название, текст или теги.
-    Переименование тега (authorship.TAG_REPORT) не в счёт, и ревизия, которая меняет только путь (перенос заметки в
-    источнике оставляет текст из amemo), — тоже: иначе правка в amemo считалась бы текстом источника. record и n —
-    SQL-выражения из кода."""
+    """SQL: причина пакета последней действующей ревизии записи, что считается текстом. Ревизия человека или агента
+    считается всегда (правка любого поля, не только текста). Ревизия переноса не в счёт, когда её payload без
+    provenance и attachments тот же, что у ревизии перед ней (перенос заметки в источнике оставляет текст из amemo,
+    меняется только путь), — иначе правка в amemo считалась бы текстом источника. Переименование тега
+    (authorship.TAG_REPORT) не в счёт. record и n — SQL-выражения из кода."""
     return ("(SELECT x_cs.reason FROM atom_revision x JOIN changeset x_cs ON x_cs.id = x.changeset_id "
             "LEFT JOIN atom_revision y ON y.atom_id = x.atom_id AND y.n = x.n - 1 "
             f"WHERE x.atom_id = {record} AND x.n <= {n} AND (x.n = {n} OR x.review_state IN ('none', 'accepted')) "
             f"AND coalesce(x_cs.check_report->>'format', '') <> '{authorship.TAG_REPORT}' "
-            "AND (y.id IS NULL OR jsonb_build_array(x.payload->'label', x.payload->'body', x.payload->'tags') "
-            "IS DISTINCT FROM jsonb_build_array(y.payload->'label', y.payload->'body', y.payload->'tags')) "
+            f"AND NOT (x_cs.reason IS NOT DISTINCT FROM '{REASON}' AND y.id IS NOT NULL "
+            "AND x.payload - 'provenance' - 'attachments' = y.payload - 'provenance' - 'attachments') "
             "ORDER BY x.n DESC LIMIT 1)")
 
 
