@@ -27,6 +27,10 @@
 .settings__row--wide {
   grid-template-columns: minmax(10rem, 1fr) minmax(12rem, 2fr);
 }
+/* ячейка поля — сетка (.settings__row > span), и её колонка без этой строки по ширине самого поля (M21) */
+.settings__row--wide > .settings__ctl {
+  grid-template-columns: minmax(0, 1fr);
+}
 .settings__about {
   display: grid;
   grid-template-columns: max-content 1fr;
