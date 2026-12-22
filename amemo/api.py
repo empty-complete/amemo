@@ -1867,6 +1867,13 @@ def _copy_body(conn: psycopg.Connection, payload: dict, target: uuid.UUID) -> tu
              and not (req["rel"] in run.via and body.get(run.via[req["rel"]]))]
     if any(req["rel"] != "derived_from" for req in needs):     # «выведено из» копия несёт всегда
         body["kind"] = COPY_FALLBACK_KIND
+        # заметке нужны пояснение «простыми словами» и источник или основание, которых у вида оригинала могло не
+        # быть (у отклонения — «стало» в description и ни источника, ни основания): пояснение — из description
+        # или названия, основание — слово человека, сделавшего копию; оригинал назван в «выведено из»
+        if not body.get("summary_plain"):
+            body["summary_plain"] = body.get("description") or body.get("label")
+        if not body.get("sources") and not body.get("basis"):
+            body["basis"] = "author"
         return body, COPY_FALLBACK_KIND
     return body, None
 
