@@ -374,6 +374,37 @@ def test_a_restart_shows_an_address_that_passed_the_check_as_on_at_once(svc, tmp
     svc.post(f"{API}/stop")
 
 
+def test_a_helper_address_without_its_file_is_not_shown_as_on_until_checked_here(svc, tmp_path, monkeypatch):
+    # recheck M3: the state folder changed or address.json was lost; the stored check_ok belongs to another run
+    fake = _helper(svc, tmp_path, [{"state": "starting"}, {"state": "ready", "address": ADDRESS}])
+    svc.human()
+    svc.post(f"{API}/start")
+    _until(svc, lambda b: b["state"] == "on")
+    _restart(svc)
+    _wait(fake.stopped)
+    (tmp_path / "state" / "gate" / "address.json").unlink()
+    svc.app.state.own_checked = set()                             # a new process has checked nothing yet
+    monkeypatch.setattr(oauth, "check_address", lambda cloud, **kw: (False, "the address does not answer"))
+    svc.portal.call(http_cloud.resume, svc.app)
+    body = svc.get(API).json()
+    assert body["state"] != "on", body                            # no helper runs: nothing answers there
+    svc.portal.call(http_cloud.recheck_own, svc.app)              # the watch rechecks an own address once
+    body = svc.get(API).json()
+    assert body["state"] == "error" and body["detail"] == "the address does not answer as this amemo", body
+    assert len(fake.runs()) == 1
+
+
+def test_the_helper_remembers_its_address_through_a_temporary_file(tmp_path, monkeypatch):
+    import os
+    helper = Gate(state_dir=tmp_path / "gate")
+    replaced = []
+    real = os.replace
+    monkeypatch.setattr(os, "replace", lambda a, b: (replaced.append((str(a), str(b))), real(a, b)))
+    helper._remember(ADDRESS)
+    assert helper.known_address == ADDRESS
+    assert replaced and replaced[0][1] == str(tmp_path / "gate" / "address.json")
+
+
 def test_cloud_rows_follow_the_helper_not_an_old_check(svc, tmp_path):
     fake = _helper(svc, tmp_path, [{"state": "starting"}, {"state": "ready", "address": ADDRESS}])
     svc.human()

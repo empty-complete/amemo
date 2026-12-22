@@ -395,6 +395,10 @@ def state_of(app, cloud: oauth.Cloud, grants: int = 0) -> dict:
             body.update(state="starting")
     elif address is None:
         body.update(state="error", detail="no public address yet")
+    elif cloud.check_ok and address not in getattr(app.state, "own_checked", ()):
+        # итог проверки из базы, а эта служба адрес ещё не проверяла (сменилась папка состояния, пропал
+        # address.json — адрес помощника считается своим): не «on», пока watch не проверит его (recheck M3)
+        body.update(state="starting", detail=CHECKING)
     elif cloud.check_ok:
         body.update(state="on")
     elif cloud.check_ok is None:
@@ -421,6 +425,7 @@ async def _checked(request: Request) -> JSONResponse:
     if cloud.enabled and cloud.public_url:
         ok, _ = await anyio.to_thread.run_sync(lambda: oauth.check_address(cloud))
         # итог — только тому адресу, который проверяли: пока шла проверка, адрес могли сменить (recheck M2)
+        _checked_here(request.app, cloud.public_url)
         return await _status(request, lambda conn: oauth.record_check(conn, ok, address=cloud.public_url))
     return await _status(request)
 
@@ -741,10 +746,34 @@ async def resume(app) -> None:
     await _rollback(app, reason)
 
 
+def _checked_here(app, address: str) -> None:
+    checked = getattr(app.state, "own_checked", None)
+    if checked is None:
+        checked = app.state.own_checked = set()
+    checked.add(address)
+
+
+async def recheck_own(app) -> None:
+    """Свой адрес человека (или адрес помощника без address.json) включён, а эта служба его ещё не проверяла:
+    проверить один раз — итог проверки в базе мог остаться от другого запуска (recheck M3)."""
+    cloud, helper = getattr(app.state, "cloud", None), getattr(app.state, "gate", None)
+    if cloud is None or not cloud.enabled or cloud.public_url is None:
+        return
+    address = cloud.public_url
+    if helper is not None and address == helper.known_address:
+        return                                       # адрес помощника: его проверяет sync()
+    if address in getattr(app.state, "own_checked", ()):
+        return
+    ok, _ = await anyio.to_thread.run_sync(lambda: oauth.check_address(cloud))
+    _checked_here(app, address)
+    app.state.cloud = await _app_db(app, lambda conn: oauth.record_check(conn, ok, address=address))
+
+
 async def watch(app) -> None:
     """Фоновое наблюдение за помощником (lifespan службы); сбой шага не роняет службу."""
     while True:
         try:
+            await recheck_own(app)
             await sync(app)
         except Exception as e:                            # noqa: BLE001
             log.warning("public address step failed: %s", type(e).__name__)
