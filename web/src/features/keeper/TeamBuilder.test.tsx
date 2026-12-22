@@ -92,3 +92,91 @@ test("two reviewed style copies stay distinct, cancellation leaves the preset an
   await waitFor(() => expect(team.style).toBe("copy-1"));
   expect(requests.map((r) => r.action)).toEqual(["style", "style", "style", "select"]);
 });
+
+test("a GitHub mode says in one line what gh needs, and two saved versions can be compared", async () => {
+  const user = userEvent.setup();
+  const team: Team = {
+    generation: 2,
+    head: "b".repeat(40),
+    style: "scholar",
+    language: "system",
+    roles: [],
+    styles: [],
+    choices: [],
+    history: [
+      { commit: "b".repeat(40), summary: "Select Catalyst work style" },
+      { commit: "a".repeat(40), summary: "Select Catalyst work style" },
+    ],
+  };
+  let cli = "missing";
+  let compared: unknown;
+  const url = "/api/v1/catalyst/team";
+  server.use(
+    http.get(url, () => HttpResponse.json(team)),
+    http.get(url + "/github", () => HttpResponse.json({ cli })),
+    http.post(url + "/compare", async ({ request }) => {
+      compared = await request.json();
+      return HttpResponse.json({
+        changes: [
+          {
+            section: "roles",
+            id: "observer",
+            change: "changed",
+            previous: null,
+            fields: [
+              { field: "name", before: "Observer", after: "Watcher" },
+              {
+                field: "instruction",
+                before:
+                  "Read the selected notes first. Then list every claim with its source and a short reason.",
+                after:
+                  "Read the selected notes first. Then list every claim with its source and a clear reason.",
+              },
+              { field: "sources", before: ["selection"], after: ["selection", "draft"] },
+            ],
+          },
+          {
+            section: "preferences",
+            id: "style",
+            change: "changed",
+            previous: null,
+            fields: [{ field: "style", before: "scholar", after: "curator" }],
+          },
+        ],
+      });
+    }),
+  );
+  renderWithApp(<TeamBuilder scope={["gh"]} initial="git" />);
+  const select = await screen.findByRole("combobox");
+  await user.selectOptions(select, "private");
+  expect(await screen.findByRole("status")).toHaveTextContent(
+    /^(Для публикации нужен GitHub CLI: установите gh\.|Publishing needs GitHub CLI: install gh\.)$/,
+  );
+  await user.selectOptions(select, "package");
+  expect(screen.getByRole("status")).toHaveTextContent(
+    /^(Для закрытого репозитория установите gh\.|For a private repository, install gh\.)$/,
+  );
+  cli = "signed_out";
+  await user.selectOptions(select, "local");
+  expect(screen.queryByRole("status")).toBeNull();
+  await user.click(screen.getByText(/Local history|Локальная история/));
+  const boxes = screen.getAllByRole("checkbox");
+  await user.click(boxes[0]!);
+  await user.click(boxes[1]!);
+  await user.click(screen.getByRole("button", { name: /^(Compare|Сравнить)$/ }));
+  expect(await screen.findByText(/Имя: Observer → Watcher/)).toBeVisible();
+  expect(
+    screen.getByText(/Источники: Выбранные фрагменты → Выбранные фрагменты, Приложенный черновик/),
+  ).toBeVisible();
+  // a preference names its field once, with the texts of the values
+  expect(screen.getByText("· Характер: Учёный → Куратор")).toBeVisible();
+  // a long text shows only the changed part with a few words around it
+  const excerpt = document.querySelector("section[aria-label] pre");
+  expect(excerpt?.textContent).toMatch(
+    /− …its source and a short reason\.\n\+ …its source and a clear reason\./,
+  );
+  expect(excerpt?.textContent).not.toMatch(/Read the selected/);
+  // rows, not whole files: no raw settings document on the page
+  expect(screen.queryByText(/"format"/)).toBeNull();
+  expect(compared).toEqual({ from: "a".repeat(40), to: "b".repeat(40) });
+});

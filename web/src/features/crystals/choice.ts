@@ -77,7 +77,12 @@ export function useCrystal() {
       rememberCrystal(next);
       void navigate({
         to: ".",
-        search: ((prev: Record<string, unknown>) => ({ ...prev, crystal: next ?? undefined })) as never,
+        // another crystal leaves a finding's exact graph (atoms), which shows records of every crystal
+        search: ((prev: Record<string, unknown>) => ({
+          ...prev,
+          crystal: next ?? undefined,
+          atoms: undefined,
+        })) as never,
         replace: true,
       });
     },

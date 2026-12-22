@@ -38,9 +38,15 @@
   animation: crpass-fly var(--crpass-fly, 2.6s) linear both;
   animation-delay: var(--crpass-delay, 0s);
 }
-.crpass__stage > .cr {
-  /* кристалл поверх плашек: плашка входит в него и выходит из него, а не проходит перед ним */
+.crpass__stage > .crpass__nod {
+  /* кристалл поверх плашек: плашка входит в него и выходит из него, а не проходит перед ним; фон панели под
+     контуром прячет плашку внутри */
+  position: relative;
   z-index: 1;
+  display: inline-flex;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, var(--surface) 70%, transparent);
+  transform-origin: 50% 90%;
 }
 .crpass__text {
   overflow: hidden;
@@ -50,7 +56,7 @@
   display: inline-flex;
   width: 0;
   overflow: hidden;
-  color: var(--cr-light, var(--focus));
+  color: var(--muted);
   animation: crpass-mark var(--crpass-fly, 2.6s) linear both;
   animation-delay: var(--crpass-delay, 0s);
 }
@@ -60,17 +66,17 @@
 .crpass__chip[data-outcome="rejected"] .crpass__mark {
   color: var(--danger);
 }
-.crpass__flash {
-  position: absolute;
-  width: calc(var(--crpass-size) * 0.9);
-  height: calc(var(--crpass-size) * 0.9);
-  border-radius: 50%;
-  background: radial-gradient(closest-side, color-mix(in oklab, var(--focus) 55%, transparent), transparent);
-  opacity: 0;
-  pointer-events: none;
+.crpass[data-motion="all"] .crpass__nod[data-on="a"] {
+  animation: crpass-nod-a 0.5s var(--ease) 1 both;
 }
-.crpass__flash[data-on] {
-  animation: crpass-flash 0.55s var(--ease) 1 both;
+.crpass[data-motion="all"] .crpass__nod[data-on="b"] {
+  animation: crpass-nod-b 0.5s var(--ease) 1 both;
+}
+.crpass__nod[data-on="a"] .cr .cr__eye {
+  animation: crpass-blink-a 0.5s var(--ease) 1 both;
+}
+.crpass__nod[data-on="b"] .cr .cr__eye {
+  animation: crpass-blink-b 0.5s var(--ease) 1 both;
 }
 .crpass__line {
   margin: 0;
@@ -127,20 +133,46 @@
     width: 12px;
   }
 }
-@keyframes crpass-flash {
-  0% {
-    opacity: 0;
-  }
-  30% {
-    opacity: 0.9;
-  }
+@keyframes crpass-nod-a {
+  0%,
   100% {
-    opacity: 0;
+    transform: rotate(0);
+  }
+  40% {
+    transform: rotate(4deg) translateY(1px);
+  }
+}
+@keyframes crpass-nod-b {
+  0%,
+  100% {
+    transform: rotate(0);
+  }
+  40% {
+    transform: rotate(4deg) translateY(1px);
+  }
+}
+@keyframes crpass-blink-a {
+  0%,
+  100% {
+    transform: scaleY(1);
+  }
+  40% {
+    transform: scaleY(0.12);
+  }
+}
+@keyframes crpass-blink-b {
+  0%,
+  100% {
+    transform: scaleY(1);
+  }
+  40% {
+    transform: scaleY(0.12);
   }
 }
 /* неподвижный кадр для снимков: плашки стоят на своих точках пути */
 .crpass[data-still] .crpass__chip,
 .crpass[data-still] .crpass__mark,
-.crpass[data-still] .crpass__flash {
+.crpass[data-still] .crpass__nod,
+.crpass[data-still] .crpass__nod .cr__eye {
   animation-play-state: paused;
 }

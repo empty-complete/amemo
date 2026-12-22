@@ -107,10 +107,12 @@ def test_previously_visible_result_hidden_after_epoch_change(pg, dsn):
     job = jobs.create(pg, reg, "base/person:ann", BODY)["id"]
     assert recovery.tick(lambda: db.connect(dsn), reg, "base/person:ann", lambda: True)
     reg.resolve = lambda conn, owner, context: {**dispatch.empty_scope(conn, owner, context), "revision": "new"}
+    # another revision of the inputs alone leaves a finished answer visible
+    assert jobs.inspect(pg, reg, "base/person:ann", job)["state"] in jobs.TERMINAL
+    # a new permission epoch hides it
+    scope.revoke(pg, "person:ann")
     with pytest.raises(jobs.Refused, match="scope_changed"):
         jobs.inspect(pg, reg, "base/person:ann", job)
-    with pytest.raises(jobs.Refused, match="scope_changed"):
-        jobs.create(pg, reg, "base/person:ann", BODY)
 
 
 def test_priority_preserves_a_job_but_restoring_access_does_not_revive_it(pg, dsn):

@@ -32,7 +32,7 @@ from urllib.parse import urlencode
 import psycopg
 from psycopg.types.json import Jsonb
 
-from . import canon, records
+from . import authorship, canon, records
 from .catalyst import credits
 from .ids import uuid7
 
@@ -45,7 +45,8 @@ PAYLOAD_MAX = 1 << 20
 STRING_MAX = 100_000
 BODY_MAX = 64 << 20
 from . import numbering                    # noqa: E402 — номер ревизии: общий предел сервера и участника
-STATES = ("in_sync", "partial", "offline", "revoked", "other_server", "history_changed", "format_newer", "conflict", "detached")
+STATES = ("in_sync", "partial", "offline", "revoked", "other_server", "history_changed", "format_newer", "conflict",
+          "detached", "ontology_changed")
 STOPPED = ("revoked", "other_server", "history_changed", "format_newer", "detached")   # обмен ждёт человека
 ORDER = ("person", "changeset", "object", "folder", "record", "revision", "link", "review")
 STATUSES = ("draft", "needs_review", "auto_verified", "verified", "rejected", "deprecated", "superseded")
@@ -865,7 +866,7 @@ UPLOAD_MAX = 256 << 20                                      # файл push и �
 FETCH_PAUSE, FETCH_PAUSE_MAX = 60.0, 24 * 3600.0            # с: пауза после неудачного скачивания файла
 
 
-def _state(conn, remote: Remote, transport: Transport) -> dict:
+def _state(conn, remote: Remote, transport: Transport, *, adopt: bool = False) -> dict:
     """GET /sync/state: формат и база сервера — до любого push и pull; роль обновляется (участника могли перевести
     в читатели)."""
     state = _format(_call(transport, "GET", "/api/v1/sync/state").json())
@@ -877,7 +878,7 @@ def _state(conn, remote: Remote, transport: Transport) -> dict:
                      (state["role"], remote.id, state["role"]))
     if remote.crystal and conn.execute('SELECT 1 FROM crystal WHERE id=%s', (remote.crystal,)).fetchone():
         from .ontology import exchange
-        exchange.receive(conn, remote, state.get('ontology'))
+        exchange.receive(conn, remote, state.get('ontology'), adopt=adopt)
     if remote.crystal is not None and "kinds" in state:
         # разрешённые и личные виды командного кристалла — в строку копии: устройство без сети отказывает той же
         # причиной, что сервер (team_kinds). Прежний сервер поля не шлёт — у копии остаётся умолчание
@@ -1028,7 +1029,8 @@ def queue_units(conn: psycopg.Connection, remote: Remote) -> int:
                 if state in ("unsent", "sent"):
                     open_of[atom_id] = (unit_id, state, revs[i], unit_agent)
         revs = conn.execute(
-            "SELECT c.atom_id, c.id, c.changeset_id, cs.agent FROM atom a JOIN atom_current c ON c.atom_id = a.id "
+            f"SELECT c.atom_id, c.id, c.changeset_id, coalesce({authorship.text_agent_sql('c.atom_id', 'c.n')}, "
+            "cs.agent) FROM atom a JOIN atom_current c ON c.atom_id = a.id "
             "JOIN changeset cs ON cs.id = c.changeset_id WHERE a.crystal = %s AND NOT EXISTS "
             "(SELECT 1 FROM sync_known k WHERE k.ref = a.id AND k.confirmed) ORDER BY cs.created_at, c.id",
             (remote.crystal,)).fetchall()
@@ -1144,7 +1146,8 @@ def _in_reference_order(conn, units: list[dict]) -> list[dict]:
 def resend(conn: psycopg.Connection, name: str, atom_id) -> uuid.UUID:
     """«Отправить снова» отклонённую запись: новая единица с её текущей ревизией и новым id (сервер проверит заново)."""
     remote = get(conn, name)
-    row = conn.execute("SELECT c.id, c.changeset_id, cs.agent FROM atom a JOIN atom_current c ON c.atom_id = a.id "
+    row = conn.execute(f"SELECT c.id, c.changeset_id, coalesce({authorship.text_agent_sql('c.atom_id', 'c.n')}, "
+                       "cs.agent) FROM atom a JOIN atom_current c ON c.atom_id = a.id "
                        "JOIN changeset cs ON cs.id = c.changeset_id WHERE a.id = %s AND a.crystal = %s AND NOT EXISTS "
                        "(SELECT 1 FROM sync_known k WHERE k.ref = a.id AND k.confirmed)",
                        (atom_id, remote.crystal)).fetchone()
@@ -1355,6 +1358,22 @@ def _exchange(conn: psycopg.Connection, name: str, transport: Transport | None =
         set_state(conn, remote.id, failed.state, str(failed))
         raise failed
     return {"name": name, **pushed, **pulled, "state": get(conn, name).state}
+
+
+def adopt_ontology(conn: psycopg.Connection, name: str, transport: Transport | None = None, *, store=None) -> dict:
+    """После остановки ontology_changed: владелец берёт схему сервера. Неотправленные ревизии сохраняют свою схему и
+    уходят на проверку сервера (отказ виден у единицы, как всегда); затем — обычный обмен."""
+    transport = transport or transport_for(conn, name)
+    remote = get(conn, name)
+    if remote.state != "ontology_changed":
+        raise SyncError("the exchange did not stop on a changed ontology", code="ontology_not_stopped", status=409)
+    try:
+        _state(conn, remote, transport, adopt=True)
+    except SyncError as e:
+        set_state(conn, remote.id, e.state, str(e))
+        raise
+    set_state(conn, remote.id, "partial")
+    return exchange(conn, name, transport, store=store)
 
 
 def forward(conn: psycopg.Connection, remote: Remote, method: str, path: str, body, *, agent: str,

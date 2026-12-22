@@ -39,7 +39,7 @@ from starlette.responses import PlainTextResponse
 from starlette.routing import Route
 
 from .. import api, db, drafts, embed, identity, lang, speech, team, updates
-from ..catalyst import dispatch as catalyst_dispatch, recovery as catalyst_recovery
+from ..catalyst import browser as catalyst_browser, dispatch as catalyst_dispatch, recovery as catalyst_recovery
 from ..migrate import runs as migrate_runs
 from ..ocfl_store import ObjectStore
 from ..settings import Settings, SettingsError, load_tokens
@@ -76,7 +76,7 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
     async def lifespan(app: Starlette):
         pool = ConnectionPool(settings.dsn, kwargs={"autocommit": True}, min_size=POOL_MIN, max_size=POOL_MAX,
                               open=False, timeout=POOL_TIMEOUT, check=ConnectionPool.check_connection,
-                              name="amemo")
+                              name="amemo", configure=db.configure)
         app.state.base_id = await anyio.to_thread.run_sync(_open, pool, settings.agent)
         try:
             await anyio.to_thread.run_sync(_access_mode, app, pool)
@@ -92,12 +92,13 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
             app.state.gate_lock = anyio.Lock()
         # фоновые переносы (amemo.migrate.runs): соединение пула на весь перенос, остановка — до закрытия пула
         app.state.migrations = migrate_runs.Runs(settings.state, connect=pool.connection, store=app.state.store,
-                                                 docs=settings.docs)
+                                                 docs=lambda: app.state.settings.docs)
         updater.before_restart = pool.close
         updater.idle = lambda: activity.quiet_for(updates.IDLE) and updates.pool_idle(pool)
         updater.free = lambda: activity.inflight == 0 and updates.pool_idle(pool)
         updater.before_install = lambda: _snapshot_ui(app, updater)
         catalyst_recovery.start_session()
+        catalyst_browser.start_trial()          # dynamic pages: known before the first research form
         capture_work = CaptureWork(app)
         app.state.capture_work = capture_work
         try:
@@ -109,7 +110,7 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
             if not app.state.team:      # Каталист на сервере команды выключен: связыватель после записи не будится
                 capture_work.start()
             async with endpoint.run(app), anyio.create_task_group() as tasks:
-                tasks.start_soon(_sweeper, settings, pool if app.state.team else None)
+                tasks.start_soon(_sweeper, app, pool if app.state.team else None)
                 if update_loop:
                     tasks.start_soon(_updates, updater)
                 if embed_loop:
@@ -329,10 +330,11 @@ def _deliver_drafts(app: Starlette) -> None:
                  len(report["held"]), len(report["failed"]), report["failed"] or "")
 
 
-async def _sweeper(settings: Settings, team_pool=None) -> None:
+async def _sweeper(app: Starlette, team_pool=None) -> None:
     while True:
         await anyio.sleep(SWEEP_EVERY)
-        await anyio.to_thread.run_sync(_sweep, settings)
+        # настройки, какие они сейчас: папку документов меняют в настройках без перезапуска (M16)
+        await anyio.to_thread.run_sync(_sweep, app.state.settings)
         if team_pool is not None:
             await anyio.to_thread.run_sync(_prune_refusals, team_pool)
 
@@ -385,7 +387,10 @@ async def _embeddings(app: Starlette) -> None:
     await anyio.sleep(KEEP_START)
     while True:
         delay = await anyio.to_thread.run_sync(_keep_embeddings, app, abandon_on_cancel=True)
-        await anyio.sleep(delay)
+        # «Смысловой поиск» включили в настройках — следующий проход сразу, а не через KEEP_IDLE (M8)
+        app.state.embed_wake = anyio.Event()
+        with anyio.move_on_after(delay):
+            await app.state.embed_wake.wait()
 
 
 def _keep_embeddings(app) -> float:
@@ -397,6 +402,7 @@ def _keep_embeddings(app) -> float:
     except Exception as e:                                # noqa: BLE001 — фоновая задача переживает любой сбой прохода
         log.warning("semantic search vectors are not caught up: %s: %s", type(e).__name__, e)
         return KEEP_EVERY
+    app.state.embed_kept = kept                         # последний проход — для строки «Смысловой поиск» (doc_settings)
     if kept["embedded"]:
         log.info("semantic search: vectors computed %d, left %d (%s)",
                  kept["embedded"], kept["missing"], kept["state"])

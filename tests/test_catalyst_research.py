@@ -1,13 +1,13 @@
 """The production consent, queue, evidence and confirmation paths with an offline provider."""
 
 import json
-from datetime import date
+import threading
 
 import pytest
 
 from amemo import records
 from amemo.agents import accounts
-from amemo.catalyst import browser, credits, recovery, tariffs
+from amemo.catalyst import browser, credits, recovery
 from amemo.catalyst.dispatch import Refused
 from amemo.catalyst.research import research_allowed
 from amemo.maintenance.attest import ModelEvidence
@@ -23,6 +23,17 @@ def test_interest_does_not_authorize_research():
     assert research_allowed("a", "a", set())
     assert not research_allowed("b", "a", set())
     assert research_allowed("b", None, {"b"})
+
+
+def test_the_verifier_keeps_only_sources_with_a_place():
+    from amemo.catalyst.dispatch import default_registry
+
+    check = default_registry().verify_research_source
+    assert check({"url": "https://doi.org/10.1234/x", "text": "Quote."})
+    assert check({"object": "9b1c", "version": 2, "page": 1, "digest": "d", "text": "Quote."})
+    assert not check({"text": "Quote without a place."})
+    assert not check({"url": "javascript:alert(1)", "text": "Quote."})
+    assert not check({"object": "9b1c", "version": 2, "text": "No page."})
 
 
 @pytest.fixture
@@ -62,7 +73,6 @@ def case(serve, pg, monkeypatch):
         },
     }
     accounts.add(pg, "openai", "test", "fixture-only")
-    monkeypatch.setattr(tariffs, "VALID_THROUGH", date.max)
     client.put(BASE + "settings", json={"cost": 1000, "tokens": 100000, "calls": 8}).raise_for_status()
     calls = []
 
@@ -147,12 +157,18 @@ def test_research_is_separately_approved_and_signed_once(case, pg, monkeypatch):
     )
     assert pg.execute("SELECT count(*) FROM atom_revision").fetchone() == (n + 1,)
     assert ontology.state(pg, dest) == previous
+    # a blocked site added later does not hide the finished answer
+    rules = client.get(BASE + "research/browser").json()
+    client.put(BASE + "research/browser", json={**rules, "denied": ["blocked.example"]}).raise_for_status()
+    finished = client.get(BASE + "jobs/" + job.json()["id"])
+    assert finished.status_code == 200 and finished.json()["state"] in ("completed", "partial")
 
 
 def test_public_search_needs_consent_and_respects_the_current_domain_policy(case, pg):
     client, request, calls = case
     route = BASE + "research/browser"
     defaults = client.get(route).json()
+    assert defaults.pop("dynamic") in (True, False, None)
     assert defaults == {"enabled": True, "generation": 0, "allowed": [], "denied": []}
     query = {**request, "words": "MLP perception"}
     offer = client.post(OFFERS, json=query)
@@ -195,3 +211,97 @@ def test_expiry_skip_and_changed_report_finding(case, pg):
     pg.execute("UPDATE catalyst_research_offer SET expires_at=now()-interval '1 second' WHERE id=%s", (local["id"],))
     assert client.post(DECISIONS, json=decision(local, "once")).status_code == 409
     assert not calls and pg.execute("SELECT count(*) FROM catalyst_job").fetchone() == (0,)
+
+
+@pytest.mark.parametrize("first", ["literature", "critique"])
+def test_closing_the_app_while_both_lanes_run_keeps_the_job(case, pg, monkeypatch, first):
+    from amemo.catalyst import jobs
+
+    client, request, calls = case
+    monkeypatch.setattr(browser, "search", lambda words, rules: [
+        {"url": "https://doi.org/10.1234/perception", "text": "Perception in the MLP.", "author": "D. Author"}])
+    client.put(
+        BASE + "research/browser", json={"enabled": True, "generation": 0, "allowed": [], "denied": []}
+    ).raise_for_status()
+    offer = client.post(OFFERS, json={**request, "words": "MLP perception"}).json()
+    client.post(DECISIONS, json=decision(offer, "permit_day")).raise_for_status()
+    job = client.post(DECISIONS, json=decision(offer, "auto")).json()["id"]
+    state = client.app.state
+    reg, owner, connect = state.catalyst_registry, state.catalyst_owner, state.pool.connection
+    lanes = {}
+    with connect() as conn:
+        recovery.expired(conn, reg, owner, lambda: True)
+        for _ in range(2):
+            ticket = jobs.claim(conn, reg, owner, job, lambda: True)
+            lanes[ticket["spec"]["key"]] = ticket
+    assert set(lanes) == {"literature", "critique"}
+    closed = []
+    send = reg.complete
+
+    def closing(*args):
+        reply = send(*args)
+        closed.append(True)   # the app closes while the answer arrives
+        return reply
+    reg.complete = closing
+    for key in (first, *({"literature", "critique"} - {first})):
+        jobs.execute(connect, reg, lanes[key], lambda: not closed)
+    reg.complete = send
+    # nothing ends: the job waits in the queue for the next session
+    assert pg.execute("SELECT state FROM catalyst_job WHERE id=%s", (job,)).fetchone() == ("queued",)
+    paid = len(calls)
+    for _ in range(6):
+        recovery.tick(connect, reg, owner, lambda: True)
+    assert pg.execute("SELECT state FROM catalyst_job WHERE id=%s", (job,)).fetchone()[0] in ("completed", "partial")
+    # the critique answer that arrived as the app closed is replayed, not bought again
+    assert len(calls) == 2 and paid == 1
+
+
+@pytest.mark.parametrize("available", [False, True])
+def test_dynamic_pages_are_known_before_the_research_starts(case, pg, monkeypatch, available):
+    client, request, calls = case
+    monkeypatch.setattr(browser, "isolation_available", lambda: available)
+    route = BASE + "research/browser"
+    policy = client.get(route).json()
+    assert policy["dynamic"] is available
+    assert client.put(route, json=policy).json()["generation"] == 1
+    query = {**request, "url": "https://example.org/page", "dynamic": True}
+    offer = client.post(OFFERS, json=query)
+    if available:
+        assert offer.status_code == 200, offer.text
+    else:
+        assert offer.status_code == 409 and offer.json()["code"] == "browser_isolation_unavailable"
+        assert pg.execute("SELECT count(*) FROM catalyst_research_offer").fetchone() == (0,)
+    assert not calls and pg.execute("SELECT count(*) FROM catalyst_job").fetchone() == (0,)
+
+
+def _trial_done():
+    for thread in threading.enumerate():
+        if thread.name == "amemo-browser-trial":
+            thread.join(5)
+
+
+def test_dynamic_pages_are_decided_by_a_real_trial_and_a_failure_is_tried_again_later(monkeypatch):
+    monkeypatch.setattr(browser, "_tools", lambda: True)
+    monkeypatch.setattr(browser, "_trial", {"running": False, "result": None, "failed_at": 0.0})
+    gate, runs, outcome = threading.Event(), [], [None]
+
+    def render(raw):
+        runs.append(raw)
+        gate.wait(5)
+        if outcome[0] is None:
+            raise Refused("browser_isolation_unavailable", 409)
+        return outcome[0]
+
+    monkeypatch.setattr(browser, "render", render)
+    assert browser.isolation_available() is None  # still unknown: neither yes nor no
+    assert browser.isolation_available() is None and len(runs) == 1  # one trial at a time
+    gate.set()
+    _trial_done()
+    assert browser.isolation_available() is False and len(runs) == 1  # a failure holds for a while
+    outcome[0] = b"amemo-trial-ok"
+    browser._trial["failed_at"] -= browser.RETRY_AFTER
+    browser.isolation_available()  # starts the second trial off the request path
+    _trial_done()
+    assert browser.isolation_available() is True and len(runs) == 2
+    browser._trial["failed_at"] -= browser.RETRY_AFTER
+    assert browser.isolation_available() is True and len(runs) == 2  # a success holds for the process

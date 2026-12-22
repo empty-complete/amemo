@@ -20,7 +20,7 @@ import contract
 import amemo
 from amemo import db, service, settings, updates
 from amemo.service import mcp, server
-from conftest import SERVICE_URL
+from conftest import SERVICE_URL, app_connect
 from test_service_core import tokens_file
 from test_service_write import problem
 
@@ -1075,10 +1075,9 @@ def test_check_sets_timeouts_before_migrations(pg, dsn, tmp_path, monkeypatch, c
 
 def test_check_is_postponed_while_migration_lock_is_held(pg, dsn, tmp_path, capsys):
     """Пока другой процесс держит замок миграций, проверка не ждёт и не идёт параллельно: код «отложено»."""
-    import psycopg
 
     db.prepare(pg)
-    other = psycopg.connect(dsn, autocommit=True)
+    other = app_connect(dsn, autocommit=True)
     try:
         other.execute("SELECT pg_advisory_lock(%s)", (db.MIGRATION_LOCK,))
         assert server.main(["--check"], env=state_env(tmp_path, AMEMO_DSN=dsn)) == updates.CHECK_TEMPORARY

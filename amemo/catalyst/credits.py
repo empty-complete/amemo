@@ -40,10 +40,16 @@ def _read(conn, ids, current):
     table, key = ("atom_current", "atom_id") if current else ("atom_revision", "id")
     rows = conn.execute(
         f"SELECT cr.{key}, CASE WHEN cw.revision IS NOT NULL THEN cw.writer ELSE {_legacy('agent')} END, "
-        "CASE WHEN cw.revision IS NOT NULL THEN cw.person WHEN cp.uid IS NOT NULL THEN "
+        "CASE WHEN cw.revision IS NOT NULL AND cq.uid IS NOT NULL THEN cw.person || jsonb_build_object('name', cq.name) "
+        "WHEN cw.revision IS NOT NULL THEN cw.person WHEN cp.uid IS NOT NULL THEN "
         "jsonb_build_object('uid', cp.uid, 'name', cp.name) END, cw.role, cw.observed_model, cw.effort, "
         f"cw.restored_from FROM {table} cr{_JOINS} LEFT JOIN person cp ON cw.revision IS NULL "
-        f"AND cp.uid = {_legacy('person')} WHERE cr.{key} = ANY(%s::uuid[])", (list(ids),))
+        f"AND cp.uid = {_legacy('person')} "
+        # a person of this device (with an agent here) is shown under the name they have now, not the copy kept
+        # with the credit: their records from a cloud crystal follow a rename in Settings
+        "LEFT JOIN person cq ON cw.revision IS NOT NULL AND cq.agent IS NOT NULL "
+        "AND cq.uid::text = cw.person->>'uid' "
+        f"WHERE cr.{key} = ANY(%s::uuid[])", (list(ids),))
     return {str(key): {"writer": writer, "person": person if writer and writer.startswith("person:") else None, "role": role, "observed_model": model,
                        "effort": effort, "restored_from": str(source) if source else None}
             for key, writer, person, role, model, effort, source in rows}

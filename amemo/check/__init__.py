@@ -29,7 +29,7 @@ from typing import Literal
 
 import psycopg
 
-from .. import objects, records, review, team_kinds
+from .. import authorship, objects, records, review, team_kinds
 from ..ids import uuid7
 from ..ocfl_store import ObjectStore
 from . import level1, level2, level3, level4, numbers
@@ -88,6 +88,7 @@ class _Plan:
     owner: str | None = None           # агент текущей ревизии существующей записи — читается под блокировкой
     diverged: tuple[int, int] | None = None   # расхождение: (база правки, текущая ревизия) — правка ждёт решения
     before: str | None = None          # статус записи до пачки (под блокировкой); у новой — None
+    person_status: str = "verified"    # статус новой записи человека (check.submit person_status)
 
 
 class CheckError(ValueError):
@@ -123,7 +124,8 @@ class _Retired(Exception):
 def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, proposals: Sequence[Proposal],
            links: Sequence[dict] = (), *, agent: str, activity: uuid.UUID | None = None, reason: str | None = None,
            provider=None, on_semantic_error: str = "raise", crystal: uuid.UUID | None = None,
-           on_stale: str = "reject", same_thing: str = "warn") -> Submitted:
+           on_stale: str = "reject", same_thing: str = "warn", person_status: str = "verified",
+           quotes: str = "strict") -> Submitted:
     """Проверить пакет уровнями 1–4 и записать его со статусами, итогами сверки и пунктами очереди (разд. 1.1).
 
     Ошибка (violation) любого уровня — пакет отклонён целиком (records.reject), записей нет. Ошибки окружения
@@ -135,9 +137,15 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, prop
     on_stale — что делать с правкой от устаревшей ревизии (base_revision не текущая): reject — отклонить пакет
     (revision_stale, как всегда в своём amemo); diverge — на сервере команды (спецификация синхронизации,
     «Расхождение»): правка сохраняется ревизией, ждущей решения, с пунктом очереди divergence, статус записи и её
-    текущая ревизия не меняются. Ничей текст не теряется: решает любой участник (review._apply)."""
+    текущая ревизия не меняются. Ничей текст не теряется: решает любой участник (review._apply).
+
+    person_status — статус новой записи человека: verified, а у личной копии непроверенной записи облачного
+    кристалла — needs_review сразу при записи (M18). quotes — soft: несовпадение цитаты с текстом файла — только
+    предупреждение (личная копия: цитату уже сверил сервер, а на этом устройстве, например, нет распознавания, M19)."""
     if on_stale not in ("reject", "diverge"):
         raise CheckError(f"on_stale {on_stale!r}: reject or diverge")
+    if person_status not in ("verified", "needs_review") or quotes not in ("strict", "soft"):
+        raise CheckError(f"person_status {person_status!r}, quotes {quotes!r}")
     _check_call(conn, proposals, links, activity)
     level4.check_semantic_error(on_semantic_error)       # и у пакета, который до уровня 4 не дойдёт
     report = Report()
@@ -146,7 +154,7 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, prop
     # виды кристалла: разрешённые и личные (план 2026-12-14-amemo-team-work, решения c и d) — тот же отказ на сервере
     # и на устройстве без сети
     team_kinds.check(conn, batch, report, crystal=crystal, agent=agent)
-    checks = level2.check(conn, store, docs, batch, report, agent=agent)
+    checks = level2.check(conn, store, docs, batch, report, agent=agent, soft_quotes=quotes == "soft")
     if report.has_violations():
         return _reject(conn, report, batch, levels, degraded=[], agent=agent, activity=activity, reason=reason)
     conflicts = level3.check(conn, batch, report)
@@ -157,6 +165,8 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, prop
     if report.has_violations():                 # та же вещь уже есть (same_thing): записи нет
         return _reject(conn, report, batch, levels, degraded=degraded, agent=agent, activity=activity, reason=reason)
     plans = [_risk(item, report, conflicts, person=person) for item in batch.items]
+    for plan in plans:
+        plan.person_status = person_status
     try:
         with conn.transaction():
             from ..ontology import registry
@@ -248,7 +258,7 @@ def _decide(plan: _Plan, status: str | None) -> None:
         if status is not None and plan.owner is not None and not _is_person(plan.owner):
             plan.status, plan.kept = status, True
             return
-        plan.status = "verified"
+        plan.status = plan.person_status if status is None else "verified"
         return
     by_person = plan.owner is not None and _is_person(plan.owner) and status not in review.CLOSING_STATUSES
     if status == "verified" or by_person:
@@ -343,8 +353,10 @@ def _write(conn, batch: Batch, plans: list[_Plan], checks: dict[str, list[Source
 
 
 def _owner(conn, target: str, record_id: uuid.UUID) -> str | None:
-    """Агент текущей ревизии записи (под блокировкой записи: новой ревизии не появится)."""
-    row = conn.execute(f"SELECT c.agent FROM {target}_current r JOIN changeset c ON c.id = r.changeset_id "
+    """Агент текущей ревизии записи (под блокировкой записи: новой ревизии не появится); ревизию переименования тега
+    он не видит — агент ревизии текста (authorship.text_agent_sql)."""
+    row = conn.execute(f"SELECT coalesce({authorship.text_agent_sql(f'r.{target}_id', 'r.n')}, c.agent) "
+                       f"FROM {target}_current r JOIN changeset c ON c.id = r.changeset_id "
                        f"WHERE r.{target}_id = %s", (record_id,)).fetchone()
     return None if row is None else row[0]
 

@@ -7,13 +7,13 @@ import threading
 import uuid
 from dataclasses import dataclass
 
-import psycopg
 import pytest
 
 from maintenance_support import run_id
 
 from amemo import db, link_review, records
 from amemo.records import Item
+from conftest import app_connect
 
 OWNER = "person:owner"
 
@@ -418,7 +418,7 @@ def test_concurrent_sealing_publishes_exactly_once(kb, pg_dsn_two, staged_pair):
 
     def seal_in(dsn):
         try:
-            with psycopg.connect(dsn, autocommit=True) as conn:
+            with app_connect(dsn, autocommit=True) as conn:
                 barrier.wait()
                 link_review.complete_run(conn, final, read_run=link_review.sealed_evidence)
         except Exception as e:      # noqa: BLE001
@@ -437,7 +437,7 @@ def test_concurrent_identical_proposals_store_one(kb, pg_dsn_two, pair):
     results, barrier = [], threading.Barrier(2)
 
     def go():
-        with psycopg.connect(pg_dsn_two, autocommit=True) as conn:
+        with app_connect(pg_dsn_two, autocommit=True) as conn:
             barrier.wait()
             results.append(propose(conn, pair)["state"])
 

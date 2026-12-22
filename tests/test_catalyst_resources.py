@@ -45,43 +45,13 @@ def test_competing_reservations_and_billing_receipts(pg, dsn):
         resources.record(pg, attempt, "settled", choice, (6, 0, 0))
 
 
-def test_offer_bound_to_price_expiry_step_and_version(pg):
+def test_no_per_step_question_for_a_later_connection_without_payment(pg):
+    """The first connection has no known price under the budget; the next one in the owner's order needs no
+    payment per use and runs at once. The old one-step question is gone; only a paid key is ever asked about."""
     db.prepare(pg)
     reg = registry(dispatch.Connection(id="first", cost=None, tokens=0, calls=0), dispatch.Connection(id="second", cost=2, tokens=0, calls=0))
     resources.configure(pg, "base/person:ann", reg, {"cost": 2})
     job = jobs.create(pg, reg, "base/person:ann", {**BODY, "intent": "measure"})["id"]
-    assert jobs.claim(pg, reg, "base/person:ann", job, lambda: True) is None
-    status = jobs.inspect(pg, reg, "base/person:ann", job)
-    assert status["state"] == "waiting_user" and status["proposal"]["connection"]["cost"] == 2
-    accept = dict(action_key="decide", expected_version=status["version"], action="confirm")
-    with pytest.raises(jobs.Refused, match="proposal_expired"):
-        jobs.action(pg, reg, "base/person:ann", job, {**accept, "proposal_id": "wrong"})
-    pg.execute("UPDATE catalyst_job SET proposal=jsonb_set(proposal,'{expires}','0') WHERE id=%s", (job,))
-    with pytest.raises(jobs.Refused, match="proposal_expired"):
-        jobs.action(pg, reg, "base/person:ann", job, {**accept, "proposal_id": status["proposal"]["id"]})
-    assert not pg.execute("SELECT FROM catalyst_usage").fetchall()
-
-
-def test_approved_switch_rechecks_budget_and_wait_does_not_switch(pg):
-    db.prepare(pg)
-    choices = (dispatch.Connection(id="preferred", tokens=9, cost=0, calls=0), dispatch.Connection(id="alternate", tokens=3, cost=0, calls=0))
-    reg = registry(*choices)
-    owner = "base/person:ann"
-    resources.configure(pg, owner, reg, {"tokens": 7, "chat_reserve": 4})
-
-    def offer(key):
-        job = jobs.create(pg, reg, owner, {**BODY, "thread": key, "client_key": key, "intent": "measure"})["id"]
-        assert jobs.claim(pg, reg, owner, job, lambda: True) is None
-        row = jobs.inspect(pg, reg, owner, job)
-        return job, dict(action_key=key, expected_version=row["version"], proposal_id=row["proposal"]["id"])
-
-    job, decision = offer("wait")
-    jobs.action(pg, reg, owner, job, {**decision, "action": "wait"})
-    pg.execute("UPDATE catalyst_job SET retry_at=now() WHERE id=%s", (job,))
-    assert jobs.claim(pg, reg, owner, job, lambda: True) is None
-    assert jobs.inspect(pg, reg, owner, job)["state"] == "waiting_budget"
-    job, decision = offer("confirm")
-    jobs.action(pg, reg, owner, job, {**decision, "action": "confirm"})
-    resources.configure(pg, owner, reg, {"tokens": 5})
-    assert jobs.claim(pg, reg, owner, job, lambda: True) is None
-    assert jobs.inspect(pg, reg, owner, job)["state"] == "waiting_budget"
+    ticket = jobs.claim(pg, reg, "base/person:ann", job, lambda: True)
+    assert ticket["connection"].id == "second"
+    assert jobs.inspect(pg, reg, "base/person:ann", job)["proposal"] is None

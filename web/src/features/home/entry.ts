@@ -9,6 +9,7 @@ type MapSelection = {
   folder?: string;
   author?: string;
   molecule?: string;
+  atoms?: string[];
 };
 
 // Existing links can open a scoped or centred map without an explicit view parameter.
@@ -24,7 +25,8 @@ export function showsMap(s: MapSelection) {
       s.kind ||
       s.folder ||
       s.author ||
-      s.molecule
+      s.molecule ||
+      s.atoms?.length
     )
   );
 }

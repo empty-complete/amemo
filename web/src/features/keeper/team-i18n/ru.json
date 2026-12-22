@@ -106,6 +106,23 @@
     "matches": "Специалисты с похожими задачами",
     "before": "Прежнее содержимое",
     "confirm": "Подтвердить изменение",
-    "cancel": "Отменить"
+    "cancel": "Отменить",
+    "gh_missing": "Для публикации нужен GitHub CLI: установите gh.",
+    "gh_signed_out": "Для публикации войдите в GitHub: gh auth login в терминале.",
+    "compare": "Сравнить",
+    "compare_pick": "Выберите две версии",
+    "same": "Без различий",
+    "gh_unreachable": "GitHub сейчас не отвечает. Проверьте сеть или повторите позже.",
+    "gh_missing_private": "Для закрытого репозитория установите gh.",
+    "gh_signed_out_private": "Для закрытого репозитория выполните gh auth login в терминале.",
+    "added": "добавлено",
+    "removed": "удалено",
+    "changed": "изменено",
+    "renamed": "переименовано",
+    "section_roles": "Специалист",
+    "section_styles": "Характер",
+    "section_pins": "Пакет",
+    "section_preferences": "Настройка",
+    "model_policy": "Модель"
   }
 }

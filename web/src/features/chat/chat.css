@@ -620,3 +620,9 @@ fieldset.chat-thread__confirm {
   gap: var(--s-2xs) var(--s-sm);
   margin-top: var(--s-xs);
 }
+
+/* ответ, назвавший запись, которую читающий больше не видит (M14) */
+.chat-withheld {
+  margin: 0;
+  color: var(--muted);
+}

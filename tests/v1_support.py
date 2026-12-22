@@ -70,9 +70,9 @@ def schema_attrs(class_name: str) -> dict:
 
 def same_database(conn, **kwargs):
     """Ещё одно соединение к той же тестовой базе и схеме, что у conn (фикстура pg)."""
-    import psycopg
+    from conftest import app_connect
 
     schema = conn.execute("SELECT current_schema()").fetchone()[0]
     i = conn.info
-    return psycopg.connect(host=i.host, port=i.port, dbname=i.dbname, user=i.user, password=i.password,
+    return app_connect(host=i.host, port=i.port, dbname=i.dbname, user=i.user, password=i.password,
                            options=f"-c search_path={schema},public", **kwargs)

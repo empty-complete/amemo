@@ -1,15 +1,113 @@
-"""One text-only API request to a fixed provider. No tools, redirects, automatic retries or subprocess."""
+"""One text-only request: an API request to a fixed provider (no tools, redirects, automatic retries or
+subprocess), or one headless turn of the owner's own Claude Code or Codex.
+
+The sign-in turn reuses the keeper chat's command lines (agents.chat, maintenance.executors): documented options
+only, no tools, no MCP servers, no user settings, nothing saved. The child keeps the client's own login; the
+service never reads it. API keys of the service environment are removed, so a subscription is never billed to a key.
+"""
 from __future__ import annotations
 
 import hashlib
 import http.client
 import json
+import os
+import re
+import tempfile
 from contextlib import closing
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from ..maintenance.attest import ModelEvidence
 from .dispatch import Refused
 
 PROVIDERS = {"claude-api": "claude", "codex-api": "openai"}
+SIGNIN = ("claude-code", "codex")
+SIGNIN_TIMEOUT = 75   # inside the 90-second step lease
+API_KEYS = ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
+# A client turn that came back without an answer: the owner sees why. provider_refused only for no login or a missing
+# program; any other failure (network, overload, crash, an unknown exit) is provider_failed and can be tried again.
+TURN_CODES = {"timeout": "provider_timeout", "usage_limit": "provider_limit", "auth_required": "provider_refused",
+              "executor_missing": "provider_refused", "spawn_failed": "provider_refused"}
+REFUSED_TURN = ("provider_refused", "provider_limit", "provider_timeout", "provider_failed")
+TEMPORARY = ("provider_failed", "provider_timeout")
+
+
+RESET_MARGIN = timedelta(minutes=2)
+RECENT = timedelta(minutes=15)
+
+
+def reset_time(text, now=None):
+    """The moment a client says its limit resets («resets 3pm», «try again in 2 hours», «…|1767225600»), or None."""
+    now = now or datetime.now().astimezone()
+    if m := re.search(r"\|(\d{10})\b", text):
+        return datetime.fromtimestamp(int(m[1]), timezone.utc)
+    if (m := re.search(r"try again in\s+(?:(\d+)\s*d(?:ays?)?\s*)?(?:(\d+)\s*h(?:ours?)?\s*)?(?:(\d+)\s*m)?", text, re.I)
+            ) and any(m.groups()):
+        return now + timedelta(days=int(m[1] or 0), hours=int(m[2] or 0), minutes=int(m[3] or 0))
+    if m := re.search(r"(?:resets?|try again at)\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*([ap]\.?m\.?)?", text, re.I):
+        hour, minute = int(m[1]), int(m[2] or 0)
+        if m[3]:
+            hour = hour % 12 + (12 if m[3].lower().startswith("p") else 0)
+        if hour > 23 or minute > 59:
+            return None
+        # Clients name whole minutes: the real reset can be up to a minute later, so a margin follows the named
+        # time; a time a few minutes ago means «soon», not tomorrow.
+        at = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+        if at > now and now - (at - timedelta(days=1)) > RECENT:
+            return at + RESET_MARGIN
+        if at > now or now - at <= RECENT:     # also «11:59pm» read a minute after midnight
+            return now + RESET_MARGIN
+        return at + timedelta(days=1) + RESET_MARGIN
+    return None
+
+
+def _signin_command(spec, cwd, instruction, answer):
+    from ..agents import chat
+    from ..maintenance import executors
+    if spec.client == "codex":
+        return chat.codex_command(cwd, spec.model, answer, spec.effort, base=instruction)
+    return executors.claude_turn_argv("claude", model=spec.model, mcp_config=executors.empty_mcp_config(cwd),
+                                      effort=spec.effort)
+
+
+def signin_response(spec, instruction, inputs, parents, attempt, *, env=None, spawn=None):
+    """One headless turn of the owner's Claude Code or Codex. Model evidence: Claude Code names the serving model
+    (observed); Codex does not (unknown), which is enough for a run but never for an independence claim."""
+    from ..agents import accounts, chat
+    from ..maintenance import executors
+    if spec.client not in SIGNIN or spec.calls != 1:
+        raise Refused("adapter_unavailable")
+    user = json.dumps({"inputs": inputs, "dependencies": parents}, ensure_ascii=False)
+    base = accounts.drop_private(os.environ if env is None else env)
+    base = {k: v for k, v in base.items() if k.upper() not in API_KEYS}
+    with tempfile.TemporaryDirectory(prefix="amemo-catalyst-") as tmp:
+        cwd = Path(tmp)
+        answer = cwd / "answer.txt"
+        command = _signin_command(spec, cwd, instruction, answer)
+        prompt = user if spec.client == "codex" else instruction + "\n\n" + user
+        result = (spawn or executors.spawn)(command, env=chat.client_env(base, spec.client, spec.model),
+                                            timeout=SIGNIN_TIMEOUT, cwd=cwd, input_text=prompt)
+        if result.state != "done":
+            # A known outcome: no answer came back. "skipped" means nothing started (no run is counted).
+            refused = Refused(TURN_CODES.get(result.reason, "provider_failed"))
+            # no run is counted when nothing started, the client has no login or the subscription is at its limit
+            refused.runs = 0 if result.state == "skipped" or result.reason in ("auth_required", "usage_limit") else 1
+            refused.reset = reset_time(result.tail or "") if result.reason == "usage_limit" else None
+            raise refused
+        try:
+            if spec.client == "codex":
+                with answer.open(encoding="utf-8") as file:
+                    text = file.read(262145)
+            else:
+                text = json.loads(result.stdout)["result"]
+        except (OSError, ValueError, KeyError, TypeError):
+            raise Refused("incomplete_response") from None
+    if not isinstance(text, str) or not text.strip():
+        raise Refused("incomplete_response")
+    if len(text) > 262144:
+        raise Refused("output_limit")
+    evidence = executors.evidence(spec.client, spec.model, result.stdout, run_id=str(attempt))
+    return text.strip(), evidence, None
 
 
 def _request(spec, credentials, instruction, user, output_limit):
@@ -47,6 +145,8 @@ def _answer(client, reply):
 def text_response(spec, credentials, instruction, inputs, parents, attempt):
     # The registered adapter supplies a hard token bound and the corresponding
     # monetary upper bound. Reserve UTF-8 bytes plus protocol overhead for input.
+    if spec.client in SIGNIN:
+        return signin_response(spec, instruction, inputs, parents, attempt)
     if spec.client not in PROVIDERS or not spec.tokens or spec.calls != 1 or spec.cost is None:
         raise Refused("adapter_unavailable")
     user = json.dumps({"inputs": inputs, "dependencies": parents}, ensure_ascii=False)

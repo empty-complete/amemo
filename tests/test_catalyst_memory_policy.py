@@ -100,3 +100,20 @@ def test_revoking_consent_invalidates_only_this_owners_old_delegation(pg, store)
     assert runs.principal(pg, other_token).run_id == still_valid
     with scope.run_operation(pg, other, still_valid):
         assert scope.current_step().owner == other
+
+
+def test_a_tag_rename_of_a_source_keeps_the_memory_note(pg, store):
+    """A rename changes a label: the note built on the record stays recalled (tags._carry_pins), and back again."""
+    from amemo import tags
+    db.prepare(pg, owner=OWNER)
+    roles = destinations.assignments(pg, OWNER)
+    source = records.commit(pg, [records.Item("atom", {**note("Pump pressure"), "tags": ["pumps"]})], agent=OWNER,
+                            crystal=roles["inbox"]).revisions[0]
+    with scope.operation(pg, OWNER, granted=roles.values()):
+        policy.set_consent(pg, OWNER, True, 0)
+        obs = memory.write(pg, store, None, "Check the gauge regularly", owner=OWNER, sources=[source.revision_id])
+        assert [n["ref"] for n in memory.recall(pg, owner=OWNER)] == [obs["ref"]]
+    for old, new in (("pumps", "насосы"), ("насосы", "pumps")):
+        assert tags.rename(pg, old, new, agent=OWNER)["changed"] == 1
+        with scope.operation(pg, OWNER, granted=roles.values()):
+            assert [n["ref"] for n in memory.recall(pg, owner=OWNER)] == [obs["ref"]]

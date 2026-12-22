@@ -1,68 +1,97 @@
-// Облик состояний — одна таблица на оба вида (план, §3): упрощённый получает её как переменные CSS, полный — как
-// uniform-ы шейдера. Поэтому малый и большой кристалл в одном состоянии ведут себя одинаково.
+// Облик состояний контурного Каталиста: поза и глаза (видны и в неподвижном кадре) и периоды движения. Решение
+// владельца 22 декабря 2026: рисунок владельца контуром, цвет текста, только анимация; ни заливки, ни свечения,
+// ни цвета по состоянию. crystal.css рисует позы по data-state и берёт периоды из переменных --cr-*.
 import type { CrystalState } from "./state";
 
-export type Tone = "light" | "warm" | "fault" | "dim";
+/** Глаза: открыты, смотрят вверх, опущены (к тексту ответа), довольные дуги, широко, скошены друг к другу
+ * («брови»), закрыты (короткие черты). */
+export type Eyes = "open" | "up" | "low" | "happy" | "wide" | "slant" | "closed";
 
 export type Look = {
-  /** Яркость внутреннего света, 0…1. */
-  glow: number;
-  /** Цвет света: основной, тёплый («нужен человек»), приглушённо-красный (ошибка), серый (сон). */
-  tone: Tone;
-  /** Вращение вокруг вертикали, оборотов в секунду (в упрощённом виде — полоса света по граням). */
-  spin: number;
-  /** Постоянный наклон, градусы (по часовой — вправо). */
+  eyes: Eyes;
+  /** Постоянный наклон всего рисунка, градусы (по часовой — вправо). */
   tilt: number;
-  /** Покачивание, амплитуда в градусах. */
-  sway: number;
-  /** Парение: множитель амплитуды (1 — обычное, 0 — нет). */
+  /** Линии вполсилы (сон). */
+  dim: boolean;
+  /** Периоды движения, с; 0 — нет. */
   float: number;
-  /** Опускание, доля размера рамки. */
-  drop: number;
-  /** Свет внутри закручивается. */
-  swirl: boolean;
-  /** Биение света, период в секундах; 0 — нет. */
-  beat: number;
-  /** Одна вспышка при входе в состояние. */
-  flash: boolean;
+  blink: number;
+  glance: number;
+  /** Глаза ходят из стороны в сторону («думает»). */
+  scan: number;
+  /** Короткая черта света бежит по рёбрам («думает»). */
+  spark: number;
+  nod: number;
+  /** Глаза живые: лёгкое биение («отвечает»). */
+  pulse: number;
+  /** Медленное дыхание (сон). */
+  breathe: number;
 };
 
-const base: Look = {
-  glow: 0.72,
-  tone: "light",
-  spin: 0.05,
+const still: Look = {
+  eyes: "open",
   tilt: 0,
-  sway: 0,
-  float: 1,
-  drop: 0,
-  swirl: false,
-  beat: 0,
-  flash: false,
+  dim: false,
+  float: 0,
+  blink: 0,
+  glance: 0,
+  scan: 0,
+  spark: 0,
+  nod: 0,
+  pulse: 0,
+  breathe: 0,
 };
 
 export const LOOKS: Record<CrystalState, Look> = {
-  idle: base,
-  // наклон к полю ввода (оно ниже и левее панели), свет — по громкости
-  listening: { ...base, glow: 0.8, spin: 0.03, tilt: -7 },
-  thinking: { ...base, glow: 0.86, spin: 0.15, swirl: true },
-  // период 0,9 с — около 1,1 Гц, ниже порога мигания в 3 Гц
-  answering: { ...base, glow: 0.84, spin: 0.07, beat: 0.9 },
-  done: { ...base, glow: 0.9, flash: true },
-  attention: { ...base, glow: 0.8, tone: "warm", spin: 0.03, sway: 3 },
-  error: { ...base, glow: 0.32, tone: "fault", spin: 0, tilt: 11, float: 0.4 },
-  sleeping: { ...base, glow: 0.14, tone: "dim", spin: 0, float: 0, drop: 0.06 },
+  // медленное парение, моргание раз в 6 с, иногда взгляд в сторону
+  idle: { ...still, float: 4, blink: 6, glance: 13 },
+  // наклон к полю ввода (оно ниже и левее), глаза растут с громкостью голоса
+  listening: { ...still, tilt: -8, blink: 6 },
+  thinking: { ...still, eyes: "up", scan: 3.2, spark: 2.4, blink: 7 },
+  // глаза опущены к тексту ответа; лёгкий кивок
+  answering: { ...still, eyes: "low", nod: 1.2, pulse: 0.9, blink: 5 },
+  // довольные глаза-дуги; один подскок (HOP_S) при входе
+  done: { ...still, eyes: "happy" },
+  // прямо, глаза широко и на человека, короткий кивок раз в несколько секунд
+  attention: { ...still, eyes: "wide", nod: 3.5, blink: 6 },
+  // накренён, глаза скошены друг к другу, парения нет
+  error: { ...still, eyes: "slant", tilt: 10 },
+  sleeping: { ...still, eyes: "closed", dim: true, breathe: 6 },
 };
 
-/** Период вспышки «готово», с: одна вспышка, ни при каком ритме не чаще 3 раз в секунду. */
-export const FLASH_S = 0.7;
-/** Период парения, с. */
-export const FLOAT_S = 4;
+/** Длительность подскока «готово», с: одно движение, меньше времени самого состояния (1,2 с). */
+export const HOP_S = 0.7;
+/** Сколько длится одно моргание (закрыть и открыть), с. */
+export const BLINK_S = 0.24;
 
-/** Амплитуда парения в px по размеру рамки: в строке состояния кристалл не прыгает рядом с текстом. */
-export function floatPx(size: number) {
-  return size < 24 ? 0 : size < 64 ? 1 : size < 128 ? 2 : 3;
+/** Ход моргания для crystal.css (--cr-blink-ease): глаз открыт почти весь период и закрывается за последние
+ * BLINK_S секунд — функция linear() над ключевыми кадрами transform, без пересчёта стилей на каждом кадре. */
+export function blinkEase(period: number): string {
+  if (!period) return "linear";
+  const pct = (v: number) => `${+(v * 100).toFixed(3)}%`;
+  const share = BLINK_S / period;
+  return `linear(0 0%, 0 ${pct(1 - share)}, 1 ${pct(1 - share / 2)}, 0 100%)`;
 }
 
-/** Плоский значок, объёмный упрощённый или место под полный вид. */
-export type Tier = "flat" | "faceted" | "large";
-export const tierOf = (size: number): Tier => (size < 24 ? "flat" : size < 64 ? "faceted" : "large");
+/** Плоский значок (строка состояния) или полный рисунок с внутренними рёбрами. */
+export type Tier = "flat" | "full";
+export const tierOf = (size: number): Tier => (size < 24 ? "flat" : "full");
+
+/** Толщина линий в единицах рисунка (поле 128) по нарисованному размеру: как в файле владельца. В строке состояния
+ * — как у соседних значков (1,6 px при поле 16). */
+export function strokes(size: number): { edges: number; eyes: number } {
+  if (size < 24) {
+    const unit = 128 / size;
+    // глаза тоньше и дальше друг от друга (CrystalGlyph): при масштабе 1 они видны двумя, а не одной чертой
+    return { edges: +(1.6 * unit).toFixed(2), eyes: +(1.5 * unit).toFixed(2) };
+  }
+  if (size <= 32) return { edges: 4, eyes: 6 };
+  if (size <= 48) return { edges: 3, eyes: 5.5 };
+  return { edges: 2, eyes: 4.5 };
+}
+
+/** Амплитуда парения в единицах рисунка: 1–3 px на экране. */
+export function floatUnits(size: number) {
+  const px = size < 24 ? 0 : size < 64 ? 1 : size < 128 ? 2 : 3;
+  return +((px * 128) / size).toFixed(2);
+}

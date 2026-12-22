@@ -2,7 +2,7 @@
 // открытого чата, подсказки «что спросить» и поле вопроса. Чаты, вопросы и слова — в той же панели вместо переписки.
 import { Button } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { ApiError, errorText } from "../../api/errors";
@@ -31,6 +31,7 @@ import { DialogueHistory } from "./DialogueHistory";
 import { GroupingProposal } from "./GroupingProposal";
 import { langOf, starter, type Task } from "./glossary";
 import { PassButton, PassStatus } from "./Pass";
+import { PendingDecisions } from "./PendingDecisions";
 import { Questions } from "./Questions";
 import { ResearchOffer } from "./ResearchOffer";
 import { RevisionLibrary } from "./RevisionReport";
@@ -40,6 +41,9 @@ import { CatalystAvatar, CatalystHero, WaitingIndicator } from "./slots";
 import { Threads } from "./Threads";
 import "./i18n/load";
 import "./chat.css";
+
+// пары дубликатов с окном объединения грузятся, только когда Каталист их нашёл (бюджет size-limit)
+const DuplicatePairs = lazy(() => import("./DuplicatePairs").then((m) => ({ default: m.DuplicatePairs })));
 
 type Ask = { id: string; text: string; task: Task; thread: string | null };
 type History = { thread: unknown; turns: Turn[] };
@@ -76,8 +80,17 @@ function Exchange({
       <div className="chat-a">
         <CatalystAvatar size="message" />
         <div className="chat-a__body">
-          <Answer text={turn.answer} sources={turn.sources} />
+          {turn.withheld ? (
+            <p className="chat-withheld">{t("chat.withheld")}</p>
+          ) : (
+            <Answer text={turn.answer} sources={turn.sources} />
+          )}
           {turn.statistics && <StatsCard stats={turn.statistics} />}
+          {turn.duplicates && turn.duplicates.length > 0 && (
+            <Suspense fallback={null}>
+              <DuplicatePairs pairs={turn.duplicates} />
+            </Suspense>
+          )}
           <RecordCards items={cards} label={t("chat.cards")} />
           {turn.grouping && (
             <GroupingProposal
@@ -237,7 +250,9 @@ function Conversation({
   useEffect(() => {
     const el = log.current;
     if (!el || !(n || send.isPending)) return;
-    const turn = send.isPending ? null : el.querySelector<HTMLElement>(".chat-turns > .chat-turn:last-child");
+    const turn = send.isPending
+      ? null
+      : [...el.querySelectorAll<HTMLElement>(".chat-turns > .chat-turn:not(.chat-turn--pending)")].at(-1);
     el.scrollTop = turn ? turn.offsetTop - 4 : el.scrollHeight;
   }, [n, send.isPending]);
   const scrollKey = draftKey(owner, thread);
@@ -285,6 +300,7 @@ function Conversation({
             />
           ))}
           <DialogueHistory owner={owner} thread={thread} onItems={setDialogueItems} />
+          <PendingDecisions scope={scope} thread={thread} />
         </ol>
         {send.isPending && (
           <div className="chat-turn">
@@ -520,6 +536,7 @@ export function AgentChat({
           <p>{t("chat.empty")}</p>
           <ol className="chat-turns">
             <DialogueHistory owner={ownerId} thread={current} />
+            <PendingDecisions scope={scope} thread={current} />
           </ol>
           <DialogueComposer
             owner={ownerId}

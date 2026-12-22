@@ -105,7 +105,10 @@ test.describe("English memory map", () => {
   test("the author dropdown is as tall as the map header buttons", async ({ page, isMobile }) => {
     test.skip(isMobile, "touch screens use 44 px targets");
     await page.goto("./?view=map");
-    const select = await page.getByRole("combobox", { name: "Whose records" }).boundingBox();
+    const select = await page
+      .locator("main")
+      .getByRole("button", { name: /Whose records/ })
+      .boundingBox();
     const stats = await page.getByRole("button", { name: "Graph statistics" }).boundingBox();
     expect(Math.abs((select?.height ?? 0) - (stats?.height ?? 0))).toBeLessThanOrEqual(1);
   });

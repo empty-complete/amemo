@@ -37,6 +37,6 @@ def run_identity(ctx, args) -> int:
         if info is None:
             info = identity.show(conn, owner)
     except identity.IdentityError as e:
-        raise CliError(str(e), exit=CONFLICT if e.code == "identity_taken" else USAGE, code=e.code) from None
+        raise CliError(str(e), exit=CONFLICT if e.code in ("identity_taken", "identity_remote") else USAGE, code=e.code) from None
     ctx.emit(info, lambda i: f"{i['name']} ({i['agent']})\nid {i['uid']}")
     return 0

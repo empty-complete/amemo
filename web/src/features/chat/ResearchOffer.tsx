@@ -1,9 +1,10 @@
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
 import type { components } from "../../api/schema";
+import "../keeper/catalyst-ui.css";
 
 type S = components["schemas"];
 export function ResearchOffer({
@@ -29,6 +30,16 @@ export function ResearchOffer({
   const [offer, setOffer] = useState<S["ResearchOffer"] | null>(null);
   const [status, setStatus] = useState("");
   const [key, setKey] = useState("");
+  // whether this device can render dynamic pages, known before the person starts
+  const browser = useQuery({
+    queryKey: ["research-browser", "offer"],
+    queryFn: async () => data(await api.GET("/catalyst/research/browser")),
+    enabled: !!url,
+    // null: the trial render still runs; ask again until it says yes or no
+    refetchInterval: (query) => (query.state.data?.dynamic === null ? 2000 : false),
+  });
+  const known = browser.data?.dynamic;
+  const noDynamic = known !== true;
   const preview = useMutation({
     mutationFn: async (chosen: "develop" | "literature_review") =>
       data(
@@ -42,7 +53,7 @@ export function ResearchOffer({
             cost,
             action: chosen,
             url: url.trim(),
-            dynamic,
+            dynamic: dynamic && !noDynamic,
           },
         }),
       ),
@@ -92,7 +103,7 @@ export function ResearchOffer({
   const err = choose.error ?? preview.error ?? skip.error;
   if (status === "skipped" || status === "started") return <p>{t("research." + status)}</p>;
   return (
-    <section aria-label={t("research.title")}>
+    <section className="cat-ui cat-card" aria-label={t("research.title")}>
       {!action && (
         <>
           {(["develop", "literature_review"] as const).map((a) => (
@@ -121,12 +132,17 @@ export function ResearchOffer({
             {t("research.url")}
             <input value={url} type="url" onChange={(e) => setUrl(e.target.value)} />
           </label>
-          {url && (
-            <label>
-              <input type="checkbox" checked={dynamic} onChange={(e) => setDynamic(e.target.checked)} />
-              {t("research.dynamic")}
-            </label>
-          )}
+          {url &&
+            (known === false ? (
+              <p className="muted">{t("research.no_dynamic")}</p>
+            ) : (
+              known === true && (
+                <label>
+                  <input type="checkbox" checked={dynamic} onChange={(e) => setDynamic(e.target.checked)} />
+                  {t("research.dynamic")}
+                </label>
+              )
+            ))}
           <label>
             {t("research.cost")}
             <input

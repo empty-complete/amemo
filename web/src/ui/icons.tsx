@@ -50,6 +50,8 @@ const paths = {
     </>
   ),
   folder: <path d="M2 4.5a1 1 0 0 1 1-1h3.4l1.4 1.5H13a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1Z" />,
+  /** a filter (funnel): whose records the library shows */
+  funnel: <path d="M2.6 3.2h10.8L9.2 8.4v4.2l-2.4 1.2V8.4Z" />,
   stack: (
     <>
       <path d="M8 2 14 5 8 8 2 5Z" />

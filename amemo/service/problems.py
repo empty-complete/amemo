@@ -27,12 +27,13 @@ from starlette.exceptions import HTTPException
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from .. import api, bundle, db, embed, graph_roles, link_review, mine, objects, records, review, tasks, \
+from .. import api, binding, bundle, db, embed, graph_roles, link_review, mine, objects, records, review, tasks, \
     sync, sync_docs, team, updates, vocab
 from ..canon import CanonError
 from ..check import CheckError
 from ..crystals import CrystalError
 from ..merges import MergeError
+from ..tags import TagError
 from ..folders import FolderError
 from ..migrate import MigrationError
 from ..packs import PackError
@@ -53,6 +54,8 @@ CODE_TITLES = {"read_only": "Read only", "snapshot_stale": "The graph changed", 
                "folder_exists": "The folder already exists", "folder_not_empty": "The folder is not empty",
                "crystal_exists": "The crystal already exists", "crystal_retired": "The crystal was merged",
                "crystal_main": "The main crystal cannot be merged",
+               "tag_exists": "The tag already exists", "tag_not_found": "No such tag",
+               "tag_invalid": "The tag name is not allowed",
                "migration_invalid": "The notes cannot be migrated",
                "semantic_unavailable": "Semantic search is unavailable",
                "db_unavailable": "The database is unavailable",
@@ -65,6 +68,11 @@ CODE_TITLES = {"read_only": "Read only", "snapshot_stale": "The graph changed", 
                "no_update": "No updates", "update_busy": "An update is already being installed",
                "auto_update_off": "Automatic updates are switched off in the settings",
                "invitation_invalid": "The invitation is not valid", "identity_taken": "The id is already here",
+               "identity_remote": "A cloud crystal knows you under another id",
+               "crystal_service": "Catalyst's memory crystal takes no ordinary records",
+               "binding_exists": "The folder is bound to another crystal",
+               "binding_invalid": "The binding file cannot be read",
+               "folder_missing": "No such folder", "not_a_repository": "Not a git repository",
                "identity_mismatch": "The invitation is for another person",
                "last_admin": "The last administrator stays", "off_in_team": "Off on a team server",
                "too_many_requests": "Too many attempts", "team_restart": "Restart the service",
@@ -81,7 +89,10 @@ REVIEW = {"closed": (409, "review_closed"), "forbidden": (403, "review_forbidden
 FOLDER = {"exists": (409, "folder_exists"), "not_empty": (409, "folder_not_empty"),
           "not_found": (404, "folder_not_found")}
 CRYSTAL = {"destination": (409, "system_destination"), "exists": (409, "crystal_exists"), "not_found": (404, "crystal_not_found"),
-           "retired": (409, "crystal_retired"), "main": (409, "crystal_main"), "invalid": (422, "crystal_invalid")}
+           "retired": (409, "crystal_retired"), "main": (409, "crystal_main"), "invalid": (422, "crystal_invalid"),
+           "service": (409, "crystal_service")}
+TAG = {"not_found": (404, "tag_not_found"), "exists": (409, "tag_exists"), "invalid": (422, "tag_invalid"),
+       "unwritable": (409, "tag_unwritable")}
 MINE = {"exists": (409, "template_exists"), "in_use": (409, "template_in_use"), "invalid": (422, "template_invalid"),
         "not_found": (404, "not_found"), "forbidden": (403, "forbidden")}
 OBJECT = {"too_large": (413, "too_large"), "not_found": (404, "not_found"), "invalid": (400, "bad_request"),
@@ -135,7 +146,8 @@ def to_problem(exc: BaseException) -> Problem:
     if isinstance(exc, api.Conflict):
         return Problem(409, exc.code, message)
     if isinstance(exc, api.Rejected):
-        return Problem(422, exc.code, message)
+        # the codes of the broken rules (note_rules): the screen names them in its own language
+        return Problem(422, exc.code, message, **({"rules": exc.rules} if exc.rules else {}))
     if isinstance(exc, link_review.LinkReviewError):            # typed status and code of the review store
         return Problem(exc.status, exc.code, message)
     if isinstance(exc, api.ReadOnly):
@@ -159,9 +171,14 @@ def to_problem(exc: BaseException) -> Problem:
     if isinstance(exc, MergeError):
         return Problem(exc.status, exc.code, message, **({"why": exc.why} if exc.why else {}),
                        **({"conflicts": exc.conflicts} if exc.conflicts else {}))
+    if isinstance(exc, binding.Conflict):
+        return Problem(409, exc.code, message, **({"bound_to": exc.bound_to} if exc.bound_to else {}))
     if isinstance(exc, CrystalError):
         status, code = CRYSTAL.get(exc.code, (422, "crystal_invalid"))
         return Problem(status, code, message)
+    if isinstance(exc, TagError):
+        status, code = TAG.get(exc.code, (422, "tag_invalid"))
+        return Problem(status, code, message, **({"target": exc.target} if exc.target else {}))
     if isinstance(exc, MigrationError):
         status, code = MIGRATION.get(exc.code, (422, "migration_invalid"))
         return Problem(status, code, message)
@@ -229,8 +246,8 @@ async def handle(request: Request, exc: Exception) -> JSONResponse:
 # классы, которые ловит ExceptionMiddleware (поиск по MRO исключения); Exception — последний рубеж
 # (ServerErrorMiddleware): он отвечает 500 и передаёт исключение серверу дальше
 HANDLED = (Problem, api.CheckRejected, api.Ambiguous, api.Forbidden, api.ReadOnly, api.Missing, api.BadRequest,
-           api.RunCredentialRequired, api.Conflict, link_review.LinkReviewError,
-           records.RecordError, review.ReviewError, FolderError, MigrationError, mine.MineError, tasks.TaskError, bundle.BundleError,
+           api.RunCredentialRequired, api.Conflict, binding.Conflict, link_review.LinkReviewError,
+           records.RecordError, review.ReviewError, FolderError, TagError, MigrationError, mine.MineError, tasks.TaskError, bundle.BundleError,
            updates.UpdateError, team.TeamError, sync.SyncError, sync_docs.SyncError,
            objects.ObjectError, CheckError,
            db.BaseNameError, vocab.VocabError, CanonError, PackError, embed.EmbeddingError, api.StoreUnavailable,

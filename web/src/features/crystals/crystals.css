@@ -1,56 +1,3 @@
-/* Crystal switcher (CrystalSelect): the pill of the author filter with a crystal icon; 28 px, round */
-.crysel {
-  display: inline-flex;
-  align-self: center;
-  min-width: 0;
-  flex-shrink: 0;
-}
-.crysel__btn {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s-2xs);
-  min-width: 0;
-  /* as tall as the author filter beside it (ScopeSelect) */
-  height: 32px;
-  padding: 0 var(--s-xs);
-  border: 0;
-  border-radius: 999px;
-  background: var(--surface-secondary);
-  color: var(--ink-2);
-  font: inherit;
-  font-size: var(--t-meta);
-  line-height: 18px;
-  cursor: pointer;
-  outline: none;
-  transition: background-color var(--dur-micro) var(--ease);
-}
-.crysel__btn[data-hovered] {
-  background: var(--surface-tertiary);
-}
-.crysel__btn[data-pressed],
-.crysel[data-open] .crysel__btn {
-  background: var(--select);
-  color: var(--foreground);
-}
-/* the ring only for keyboard focus, as the other selects: none after a choice made with the pointer (the browser and
-   React Aria both call the focus given back by the closing list visible) */
-.crysel .crysel__btn:focus-visible {
-  outline: none;
-  box-shadow: inset 0 0 0 2px var(--focus);
-}
-.crysel .crysel__btn[data-pointer]:focus-visible {
-  box-shadow: none;
-}
-.crysel__value {
-  min-width: 0;
-  max-width: 176px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.crysel__chev {
-  color: var(--muted);
-}
 /* the exchange state of a team crystal (as in Settings → Кристаллы): an icon, its sentence for screen readers */
 .crysel__state {
   display: inline-grid;
@@ -291,6 +238,12 @@
   .cryrow:not(.cryrow--edit) .cryrow__main {
     flex: 1 1 auto;
     min-width: min(100%, max-content);
+  }
+  .cryrow:not(.cryrow--edit) .cryrow__acts {
+    flex-shrink: 1;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    min-width: 0;
   }
 }
 

@@ -84,25 +84,65 @@ def sql(alias: str, *, preserving: bool = False) -> str:
         return "TRUE"
     if not alias.replace("_", "").isalnum():
         raise ValueError(f"bad alias {alias!r}")
-    seen = _direct_sql(alias, allowed)
-    head = (f"SELECT vis_d.atom_id FROM atom_current vis_r JOIN atom_derived vis_d "
-            f"ON vis_d.revision_id=vis_r.id WHERE vis_r.atom_id={alias}.id")
-    seen = f"({seen} AND {_inputs_sql(head, allowed)})"
+    # NULL for a missing (outer-joined) row, as before
+    seen = f"(CASE WHEN {alias}.id IS NULL THEN NULL ELSE {_row_sql(alias, allowed)} END)"
     kept = _kept.get() if preserving else ()
     if not kept:
         return seen
     return f"({seen} OR {alias}.id = ANY('{{{','.join(sorted(kept))}}}'::uuid[]))"
 
 
-def _inputs_sql(first, allowed):
-    # Legacy derived_from identifies an atom, without pinning its revision. Check every possible input version.
-    return (f"NOT EXISTS (WITH RECURSIVE vis_deps(id) AS ({first} UNION "
-            "SELECT vis_d.atom_id FROM vis_deps vis_p JOIN atom_revision vis_r ON vis_r.atom_id=vis_p.id "
-            "JOIN atom_derived vis_d ON vis_d.revision_id=vis_r.id) "
-            "SELECT 1 FROM vis_deps vis_p LEFT JOIN atom vis_parent ON vis_parent.id=vis_p.id "
-            f"WHERE vis_parent.id IS NULL OR NOT {_direct_sql('vis_parent', allowed)} OR EXISTS "
-            "(SELECT 1 FROM atom_revision vis_old WHERE vis_old.atom_id=vis_p.id "
-            "AND NOT amemo_catalyst_public(vis_old.payload)))")
+# --- the rule ---------------------------------------------------------------------------------------------------
+# A record is seen when it is in a crystal of the call (and within the selected records, and not excluded Catalyst
+# memory), its current revision, if any, is public, and no input of that revision is tainted. An input is tainted
+# when it is missing, not seen by itself, has any non-public revision (legacy derived_from names an atom without
+# pinning its revision, so every version counts), or any revision of it has a tainted input.
+#
+# Each row is checked by itself: the current revision is a scalar subquery (ORDER BY ... LIMIT 1, the choice of the
+# view atom_current) that is always looked up through the index (atom_id, n); the view, once joined, made the planner
+# read every revision for one record. Only the tainted inputs are a set, computed once per statement: they are few
+# (the records that occur in atom_derived), each tested by its own id.
+
+def _direct_row_sql(alias, allowed, derived=""):
+    """The record alias is seen by itself; derived is a further condition on its current revision vis_c."""
+    listed = ",".join(str(uuid.UUID(str(c))) for c in sorted(allowed, key=str))
+    atoms = _atoms.get()
+    chosen = "" if atoms is None else \
+        f"AND {alias}.id = ANY('{{{','.join(str(a) for a in sorted(atoms))}}}'::uuid[]) "
+    return (f"({alias}.crystal = ANY('{{{listed}}}'::uuid[]) {chosen}"
+            f"AND NOT EXISTS (SELECT 1 FROM catalyst_agent_excluded vis_ex WHERE vis_ex.atom = {alias}.id) "
+            f"AND coalesce((SELECT {payload_sql('vis_c.payload')}{derived} FROM (SELECT vis_n.id, vis_n.payload "
+            f"FROM atom_revision vis_n WHERE vis_n.atom_id = {alias}.id AND vis_n.review_state <> 'declined' "
+            "ORDER BY (vis_n.review_state = 'pending'), vis_n.n DESC LIMIT 1) vis_c), TRUE))")
+
+
+def _row_sql(alias, allowed):
+    return _direct_row_sql(alias, allowed, " AND NOT EXISTS (SELECT 1 FROM atom_derived vis_vd "
+                           f"WHERE vis_vd.revision_id = vis_c.id AND vis_vd.atom_id IN ({tainted_inputs_sql(allowed)}))")
+
+
+def tainted_inputs_sql(allowed) -> str:
+    """SELECT of the tainted inputs (atom_derived.atom_id). Each input is checked by its id in scalar subqueries:
+    an EXISTS here was planned as a hashed set of every revision and every record of the crystal."""
+    return ("WITH RECURSIVE vis_bad(id) AS (SELECT vis_t.atom_id FROM (SELECT DISTINCT atom_id FROM atom_derived) vis_t "
+            f"WHERE NOT coalesce((SELECT {_direct_row_sql('vis_ok', allowed)} FROM atom vis_ok "
+            "WHERE vis_ok.id = vis_t.atom_id), FALSE) "
+            "OR coalesce((SELECT TRUE FROM atom_revision vis_old WHERE vis_old.atom_id = vis_t.atom_id "
+            "AND NOT amemo_catalyst_public(vis_old.payload) LIMIT 1), FALSE) "
+            "UNION SELECT vis_br.atom_id FROM vis_bad JOIN atom_derived vis_bd ON vis_bd.atom_id=vis_bad.id "
+            "JOIN atom_revision vis_br ON vis_br.id=vis_bd.revision_id) SELECT vis_bad.id FROM vis_bad")
+
+
+def unselected_sql(alias: str, crystals: Iterable[uuid.UUID]) -> str:
+    """Like sql(alias), over every record of the given crystals (all the reader's policy lets it read), not only the
+    selected records and crystals; a closed revocation still sees nothing."""
+    allowed = frozenset() if current() == frozenset() else frozenset(uuid.UUID(str(c)) for c in crystals)
+    atoms, granted = _atoms.set(None), _crystals.set(allowed)
+    try:
+        return sql(alias)
+    finally:
+        _atoms.reset(atoms)
+        _crystals.reset(granted)
 
 
 def revision_sql(alias):
@@ -111,27 +151,18 @@ def revision_sql(alias):
         return "TRUE"
     if not allowed:
         return "FALSE"
-    first = f"SELECT vis_d.atom_id FROM atom_derived vis_d WHERE vis_d.revision_id={alias}.id"
-    return f"({payload_sql(f'{alias}.payload')} AND {_inputs_sql(first, allowed)})"
-
-
-def _direct_sql(alias, allowed):
-    listed = ",".join(str(uuid.UUID(str(c))) for c in sorted(allowed, key=str))
-    seen = (f"({alias}.crystal = ANY('{{{listed}}}'::uuid[]) AND NOT EXISTS (SELECT 1 FROM atom_current vis_c "
-            f"WHERE vis_c.atom_id = {alias}.id AND NOT {payload_sql('vis_c.payload')}) "
-            f"AND NOT EXISTS (SELECT 1 FROM catalyst_agent_excluded vis_ex WHERE vis_ex.atom={alias}.id))")
-    atoms = _atoms.get()
-    if atoms is not None:
-        ids = ",".join(str(a) for a in sorted(atoms))
-        seen = f"({seen} AND {alias}.id = ANY('{{{ids}}}'::uuid[]))"
-    return seen
+    return (f"({payload_sql(f'{alias}.payload')} AND NOT EXISTS (SELECT 1 FROM atom_derived vis_d "
+            f"WHERE vis_d.revision_id={alias}.id AND vis_d.atom_id IN ({tainted_inputs_sql(allowed)})))")
 
 
 def record_sql(column: str) -> str:
     """Predicate for a trusted SQL expression naming an atom ID."""
-    if current() is None:
+    allowed = current()
+    if allowed is None:
         return "TRUE"
-    return f"EXISTS (SELECT 1 FROM atom vis_a WHERE vis_a.id = {column} AND {sql('vis_a')})"
+    if not allowed:
+        return "FALSE"
+    return f"coalesce((SELECT {_row_sql('vis_a', allowed)} FROM atom vis_a WHERE vis_a.id = {column}), FALSE)"
 
 
 def edge_sql(src: str, dst: str) -> str:

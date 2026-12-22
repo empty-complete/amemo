@@ -12,7 +12,7 @@ import { TagFilter } from "../records/RecordFilters";
 import { kindLabel } from "../records/RecordList";
 import "../records/records.css";
 import { CrystalSelect } from "../crystals/CrystalSelect";
-import { sortCrystals, useCrystal } from "../crystals/choice";
+import { rememberCrystal, sortCrystals, useCrystal } from "../crystals/choice";
 import { CrystalLegend } from "../map/CrystalLegend";
 import { type MapSummary, MemoryMap, useMapGraph } from "../map/MemoryMap";
 import type { Family, Filter } from "../map/model";
@@ -50,6 +50,7 @@ export function HomeMap({
   center,
   project,
   scope = {},
+  exact,
 }: {
   families?: string;
   pending: boolean;
@@ -57,6 +58,8 @@ export function HomeMap({
   project?: string;
   /** Фильтры обзора из адреса: теги, вид, папка. */
   scope?: MapScope;
+  /** Exactly these records at depth 0 (?atoms=…): every crystal, no saved filters. */
+  exact?: string[];
 }) {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
@@ -80,7 +83,8 @@ export function HomeMap({
     select: (s) => (s.location.search as { author?: AuthorScope }).author ?? "all",
   });
   const roles = useQuery({ ...q.graphRoles(authorScope), enabled: statsOpen });
-  const { id: crystal, crystal: chosen, crystals } = useCrystal();
+  const { id: chosenId, crystal: chosen, crystals } = useCrystal();
+  const crystal = exact ? null : chosenId;
   // every crystal on one map: shapes tell them apart, a legend names them
   const plan = useMemo(
     () => (!crystal && crystals.length > 1 ? crystalShapes(sortCrystals(crystals, i18n.language)) : null),
@@ -103,11 +107,24 @@ export function HomeMap({
   // biome-ignore lint/correctness/useExhaustiveDependencies: один раз при открытии главной
   useEffect(() => {
     const saved = savedScope();
-    if (!visit && !scoped && !center && hasScope(saved))
+    if (!visit && !scoped && !center && !exact && hasScope(saved))
       navigate({ to: "/", search: (s: object) => ({ ...s, view: "map", ...saved }) as never, replace: true });
   }, []);
-  const set = (patch: MapScope & { f?: string; pending?: boolean; center?: string; author?: AuthorScope }) =>
-    navigate({ to: "/", search: (s: object) => ({ ...s, view: "map", ...patch }) as never, replace: true });
+  const set = (
+    patch: MapScope & {
+      f?: string;
+      pending?: boolean;
+      center?: string;
+      author?: AuthorScope;
+      crystal?: undefined;
+    },
+  ) =>
+    // any other view of the map leaves a finding's exact graph
+    navigate({
+      to: "/",
+      search: (s: object) => ({ ...s, view: "map", atoms: undefined, ...patch }) as never,
+      replace: true,
+    });
   const setScope = (next: MapScope) => {
     const clean: MapScope = {
       tag: next.tag?.length ? next.tag : undefined,
@@ -311,7 +328,11 @@ export function HomeMap({
           card="floating"
           depth={depth}
           onDepthChange={setDepth}
-          onAround={(id) => set({ center: id })}
+          onAround={(id) => {
+            // the exact graph shows records of every crystal: «Вокруг» from it keeps all crystals
+            if (exact && chosenId) rememberCrystal(null);
+            set({ center: id, ...(exact ? { crystal: undefined } : {}) });
+          }}
           selected={selected}
           onSelect={setSelected}
           onSummary={setSummary}
@@ -320,6 +341,7 @@ export function HomeMap({
           crystal={crystal}
           shapes={plan?.shapes}
           group={group}
+          exact={exact}
         />
         {plan && <CrystalLegend plan={plan} />}
         <section

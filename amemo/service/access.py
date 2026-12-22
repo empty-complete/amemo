@@ -45,6 +45,8 @@ RUNS = ("one-run maintenance credentials exist only while maintenance runs, and 
 LOCAL = ("connecting a team crystal, its exchange and the team section of a connected crystal are done by the "
          "member's own amemo, not by the team server")
 HOOK = "the plugin hook reads files on the machine of the service: on a team server that is the server's disk"
+TAGS = ("renaming a tag rewrites every record that carries it; on a team server that is every member's records, "
+        "and it is not offered there")
 CLOUD = ("access from cloud chats (OAuth) is a feature of the person's local amemo: a team server is never a direct "
          "entry for chats")
 
@@ -69,7 +71,6 @@ CLD = _r(OFF, why=CLOUD)
 V = "/api/v1"
 
 HTTP: dict[tuple[str, str], Rule] = {
-    ("GET", f"{V}/crystals/{{id}}/ontology/original/{{base}}/{{revision}}"): A,
     ("GET", f"{V}/crystals/{{id}}/ontology"): A, ("GET", f"{V}/crystals/{{id}}/ontology/export"): A,
     ("POST", f"{V}/crystals/{{id}}/ontology/preview"): A, ("POST", f"{V}/crystals/{{id}}/ontology/apply"): A,
     # без входа: живость, статика интерфейса, страница и API приглашения
@@ -89,7 +90,7 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("GET", f"{V}/objects/{{id}}/versions/{{n}}/text"): R, ("GET", f"{V}/objects/{{id}}/versions/{{n}}/sheet"): R,
     ("GET", f"{V}/review/queue"): R, ("GET", f"{V}/review/items"): R, ("GET", f"{V}/review/items/{{id}}"): R,
     ("GET", f"{V}/review/stats"): R, ("GET", f"{V}/tasks"): R, ("GET", f"{V}/vocab/{{scheme}}"): R,
-    ("GET", f"{V}/tags"): R, ("GET", f"{V}/suggest"): R, ("GET", f"{V}/templates"): R, ("GET", f"{V}/base"): R,
+    ("GET", f"{V}/tags"): R, ("POST", f"{V}/tags/rename"): _r(OFF, why=TAGS), ("GET", f"{V}/suggest"): R, ("GET", f"{V}/templates"): R, ("GET", f"{V}/base"): R,
     ("GET", f"{V}/openapi.json"): R, ("GET", f"{V}/records/{{ref}}/derived"): R, ("GET", f"{V}/molecules/{{id}}"): R,
     ("GET", f"{V}/records/{{ref}}/kind"): R,
     # «Новое» командного кристалла — читатель (только то, что он и так может открыть); отметку «прочитано» двигает
@@ -118,6 +119,7 @@ HTTP: dict[tuple[str, str], Rule] = {
     # как отменить пакет: участник — своё, администратор — любое. Каталист на сервере выключен: сам не объединяет
     ("GET", f"{V}/duplicates/candidates"): R, ("GET", f"{V}/merges/preview"): R, ("GET", f"{V}/duplicates/clear"): R,
     ("POST", f"{V}/duplicates/clear/merge"): _r(MEMBER, person=True),
+    ("POST", f"{V}/duplicates/scan"): _r(MEMBER, person=True),
     ("POST", f"{V}/duplicates/distinct/{{id}}/withdraw"): _r(MEMBER, person=True),
     ("POST", f"{V}/merges"): _r(MEMBER, person=True), ("POST", f"{V}/duplicates/distinct"): _r(MEMBER, person=True),
     ("POST", f"{V}/merges/{{id}}/undo"): _r(MEMBER, person=True, scope="own_merge"),
@@ -142,6 +144,7 @@ HTTP: dict[tuple[str, str], Rule] = {
     # выключено: Каталист и обслуживание
     ("POST", f"{V}/catalyst/revision/preview"): CAT, ("GET", f"{V}/catalyst/reports"): CAT,
     ("GET", f"{V}/catalyst/reports/{{id:uuid}}"): CAT, ("DELETE", f"{V}/catalyst/reports/{{id:uuid}}"): CAT,
+    ("POST", f"{V}/catalyst/reports/{{id:uuid}}/declined"): CAT,
     ("POST", f"{V}/catalyst/research/offers"): CAT, ("POST", f"{V}/catalyst/research/decisions"): CAT,
     ("GET", f"{V}/catalyst/research/browser"): CAT, ("PUT", f"{V}/catalyst/research/browser"): CAT,
     ("GET", f"{V}/documents/{{id:uuid}}/graph"): OWN,
@@ -156,12 +159,14 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("POST", f"{V}/catalyst/dialogue/{{job:uuid}}/proposal"): CAT,
     ("POST", f"{V}/catalyst/dialogue/{{job:uuid}}/confirm"): CAT,
     ("GET", f"{V}/catalyst/team"): CAT, ("POST", f"{V}/catalyst/team/preview"): CAT,
-    ("POST", f"{V}/catalyst/team/apply"): CAT,
+    ("POST", f"{V}/catalyst/team/apply"): CAT, ("POST", f"{V}/catalyst/team/compare"): CAT,
+    ("GET", f"{V}/catalyst/team/github"): CAT,
     ("GET", f"{V}/catalyst/jobs"): CAT, ("POST", f"{V}/catalyst/jobs"): CAT,
     ("GET", f"{V}/catalyst/jobs/{{id:uuid}}"): CAT, ("POST", f"{V}/catalyst/jobs/{{id:uuid}}/actions"): CAT,
     ("GET", f"{V}/catalyst/settings"): CAT, ("PUT", f"{V}/catalyst/settings"): CAT,
     ("GET", f"{V}/catalyst/consent"): CAT, ("GET", f"{V}/catalyst/memory"): CAT, ("PUT", f"{V}/catalyst/memory"): CAT, ("POST", f"{V}/catalyst/memory"): CAT,
     ("POST", f"{V}/catalyst/memory/{{atom:uuid}}"): CAT,
+    ("GET", f"{V}/catalyst/destinations"): CAT, ("PUT", f"{V}/catalyst/destinations"): CAT,
     ("GET", f"{V}/chat/agents"): CAT, ("PUT", f"{V}/chat/agents"): CAT, ("GET", f"{V}/chat/providers"): CAT,
     ("GET", f"{V}/chat/usage"): CAT,
     ("GET", f"{V}/chat/providers/{{provider}}/models"): CAT, ("POST", f"{V}/chat/providers/{{provider}}/accounts"): CAT,
@@ -206,14 +211,19 @@ HTTP: dict[tuple[str, str], Rule] = {
     # предпросмотр публикации и раздел «Команда» подключённого кристалла — всё это делает amemo участника
     ("POST", f"{V}/remotes/preview"): LOC, ("POST", f"{V}/remotes"): LOC, ("POST", f"{V}/remotes/finish"): LOC, ("DELETE", f"{V}/crystals/{{id}}/remote"): LOC,
     ("GET", f"{V}/crystals/{{id}}/sync/plan"): LOC, ("GET", f"{V}/crystals/{{id}}/sync/records"): LOC,
-    ("POST", f"{V}/crystals/{{id}}/publish/preview"): LOC,
+    ("POST", f"{V}/crystals/{{id}}/publish/preview"): LOC, ("POST", f"{V}/records/{{ref}}/personal-copy"): LOC,
     ("GET", f"{V}/crystals/{{id}}/team/members"): LOC, ("PATCH", f"{V}/crystals/{{id}}/team/members/{{uid}}"): LOC,
     ("DELETE", f"{V}/crystals/{{id}}/team/members/{{uid}}"): LOC, ("GET", f"{V}/crystals/{{id}}/team/invitations"): LOC,
     ("POST", f"{V}/crystals/{{id}}/team/invitations"): LOC,
     ("DELETE", f"{V}/crystals/{{id}}/team/invitations/{{iid}}"): LOC, ("GET", f"{V}/crystals/{{id}}/team/tokens"): LOC,
     ("DELETE", f"{V}/crystals/{{id}}/team/tokens/{{tid}}"): LOC, ("GET", f"{V}/crystals/{{id}}/team/log"): LOC,
     # выключено: подтверждение привязки проекта — дело человека своего устройства, в его приложении
-    ("GET", f"{V}/projects"): DEV, ("POST", f"{V}/projects/decide"): DEV,
+    ("GET", f"{V}/projects"): DEV, ("POST", f"{V}/projects/decide"): DEV, ("POST", f"{V}/projects/bind"): DEV,
+    ("POST", f"{V}/projects/unbind"): DEV,
+    # выключено: человек своей службы — его имя и uid (на сервере команды их ведут приглашения)
+    ("GET", f"{V}/identity"): DEV, ("PATCH", f"{V}/identity"): DEV, ("POST", f"{V}/identity/adopt"): DEV,
+    # выключено: папка документов, смысловой поиск и распознавание сканов — настройки установки своего устройства
+    ("GET", f"{V}/settings/documents"): DEV, ("PUT", f"{V}/settings/documents"): DEV,
     # доступ из облачных чатов (http_cloud): только у личной службы
     **{key: CLD for key in (
         ("GET", "/.well-known/oauth-protected-resource"), ("GET", "/.well-known/oauth-protected-resource/mcp"),
@@ -242,7 +252,7 @@ FEATURES: dict[str, tuple[str, str]] = {
     "migrations": ("POST", f"{V}/migrations"), "updates": ("GET", f"{V}/updates"), "backups": ("GET", f"{V}/backups"),
     "team_admin": ("GET", f"{V}/team/members"), "team_log": ("GET", f"{V}/team/log"),
     "remotes": ("POST", f"{V}/remotes"), "sync": ("POST", f"{V}/crystals/{{id}}/sync"),
-    "publish": ("POST", f"{V}/crystals/{{id}}/publish"),
+    "publish": ("POST", f"{V}/crystals/{{id}}/publish"), "documents": ("GET", f"{V}/settings/documents"),
 }
 
 

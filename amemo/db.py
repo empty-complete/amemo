@@ -66,7 +66,17 @@ class BaseNameError(ValueError):
 
 def connect(dsn: str, **kwargs) -> psycopg.Connection:
     kwargs.setdefault("autocommit", True)
-    return psycopg.connect(dsn, **kwargs)
+    conn = psycopg.connect(dsn, **kwargs)
+    if conn.autocommit:
+        configure(conn)
+    return conn
+
+
+def configure(conn: psycopg.Connection) -> None:
+    """Session settings of every amemo connection (also the pools' configure=). JIT off: the access checks make
+    short queries whose estimated cost passes jit_above_cost, and compiling them took 0.5 s of a 0.7 s status query
+    (EXPLAIN, PR fix/slow-status); amemo's queries are short and gain nothing from JIT."""
+    conn.execute("SET jit = off")
 
 
 def require_autocommit(conn: psycopg.Connection) -> None:

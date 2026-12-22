@@ -31,11 +31,16 @@ log = logging.getLogger("amemo.service")
 
 class Runs:
     def __init__(self, state: Path, *, connect: Callable, store, docs):
-        self.state, self.connect, self.store, self.docs = Path(state), connect, store, docs
+        # docs — папка документов или функция, которая отдаёт её сейчас (служба меняет папку без перезапуска)
+        self.state, self.connect, self.store, self._docs = Path(state), connect, store, docs
         self.cancel = threading.Event()
         self.threads: dict[str, threading.Thread] = {}
         self.stops: dict[str, threading.Event] = {}
         self.lock = threading.Lock()
+
+    @property
+    def docs(self):
+        return self._docs() if callable(self._docs) else self._docs
 
     def _folder(self, run_id: str) -> Path:
         return self.state / MIGRATIONS / run_id
@@ -53,11 +58,14 @@ class Runs:
             return None
         return meta if isinstance(meta, dict) else None
 
-    def start(self, source: Source, *, crystal: dict, agent: str, owner: str) -> dict:
-        """Запустить перенос source в кристалл crystal ({id, name}) в потоке; ответ — вид запуска (view)."""
+    def start(self, source: Source, *, crystal: dict, agent: str, owner: str, existing: bool = False,
+              overwrite: bool = False, replace_other: bool = False) -> dict:
+        """Запустить перенос source в кристалл crystal ({id, name}) в потоке; ответ — вид запуска (view). existing —
+        кристалл был до запуска (повторный перенос), overwrite — writer.write(overwrite)."""
         run_id = str(uuid7())
         self._folder(run_id).mkdir(parents=True)
         meta = {"id": run_id, "owner": owner, "source": source.kind, "state": "running", "crystal": crystal,
+                "existing": existing, "overwrite": overwrite, "replace_other": replace_other,
                 "progress": {"phase": "files", "done": 0,
                              "total": len(source.attachments) + len(source.notes)},
                 "started_at": time.time()}
@@ -78,7 +86,9 @@ class Runs:
         try:
             with self.connect() as conn:
                 meta["report"] = writer.write(conn, self.store, self.docs, source, crystal=meta["crystal"]["id"],
-                                              agent=agent, progress=progress, cancel=cancel)
+                                              agent=agent, progress=progress, cancel=cancel,
+                                              overwrite=bool(meta.get("overwrite")),
+                                              replace_other=bool(meta.get("replace_other")))
             meta["state"] = "done"
         except writer.Interrupted as e:
             meta["state"], meta["error"] = "interrupted", str(e)
@@ -145,6 +155,8 @@ def view(meta: dict, *, alive: bool) -> dict:
     """Запуск в форме контракта (Migration): без владельца; running без живого потока — interrupted."""
     state = meta.get("state")
     out = {"id": meta["id"], "source": meta.get("source", "obsidian"), "crystal": meta["crystal"],
+           "existing": bool(meta.get("existing")), "overwrite": bool(meta.get("overwrite")),
+           "replace_other": bool(meta.get("replace_other")),
            "progress": meta.get("progress") or {"phase": "files", "done": 0, "total": 0},
            "started_at": _iso(meta.get("started_at"))}
     if state == "running" and not alive:

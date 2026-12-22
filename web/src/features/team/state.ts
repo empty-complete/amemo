@@ -24,6 +24,7 @@ export type LinkState =
   | "format_newer"
   | "conflict"
   | "detached"
+  | "ontology_changed"
   | "off";
 
 export function linkState(r: Remote): LinkState {
@@ -51,6 +52,7 @@ export const LOOK: Record<LinkState, [IconName, "ok" | "wait" | "bad" | "quiet"]
   format_newer: ["upload", "bad"],
   conflict: ["warn", "bad"],
   detached: ["unlink", "quiet"],
+  ontology_changed: ["warn", "wait"],
   off: ["pause", "quiet"],
 };
 

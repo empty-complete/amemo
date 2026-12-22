@@ -48,6 +48,27 @@ def start(conn, registry, owner, login, body, *, limits=None):
         return {**result, "thread": thread}
 
 
+def _stale(conn, registry, owner, job):
+    """When a visible source of the job has a newer revision than the one it read: every visible source of the job,
+    for the button to select again (the answer stays). A source no longer visible hides the whole item (inspect)."""
+    row = jobs._row(conn, owner, job)
+    sources = row["snapshot"].get("inputs", {}).get("sources", []) if row["intent"] != "deep_revision" else []
+    pinned = {s["atom"]: s["revision"] for s in sources if isinstance(s, dict) and "atom" in s and "revision" in s}
+    if not pinned:
+        return []
+    try:
+        with registry.boundary(conn, row["owner"], row["context"], row["snapshot"]["epoch"]):
+            current = conn.execute("SELECT a.id::text,c.id::text FROM atom a JOIN atom_current c ON c.atom_id=a.id "
+                                   "WHERE a.id=ANY(%s::uuid[]) AND " + visibility.sql("a"),
+                                   (list(pinned),)).fetchall()
+    except Refused:
+        return []
+    # the button selects again from every visible source of the question, not only the changed one
+    if not any(revision != pinned[atom] for atom, revision in current):
+        return []
+    return sorted(atom for atom, _ in current)
+
+
 def history(conn, registry, owner, login, thread, *, seen=False):
     with conn.transaction():
         chat._own_thread(conn, login, "linker", thread)
@@ -58,16 +79,20 @@ def history(conn, registry, owner, login, thread, *, seen=False):
             try:
                 item = jobs.inspect(conn, registry, owner, job)
             except Refused as exc:
-                if exc.code in ("selection_changed", "graph_changed"):
-                    # projection already checked every current atom under the original policy.
-                    # Never redisplay the old message or findings on an invalidated snapshot.
-                    row = jobs._row(conn, owner, job)
-                    items.append({"message": "", "stale_atoms": context["scope"]["atoms"],
-                                  "job": {**jobs.receipt(row), "steps": [], "proposal": None}})
+                row = jobs._row(conn, owner, job) if exc.code == "selection_changed" else None
+                if row and row["state"] in jobs.ACTIVE and jobs._renewed(conn, registry, row) is not None:
+                    # a whole record was edited: the job reads it again by itself once its running step ends
+                    items.append({"job": {**jobs.receipt(row), **jobs.about(row), "steps": [], "proposal": None},
+                                  "message": context["message"]})
+                    continue
                 if exc.status not in (403, 404, 409):
                     raise
                 continue
-            items.append({"job": item, "message": context["message"]})
+            # only below an answer, or for a job that waits for the person to select again; an open job that
+            # reads its edited note again by itself gets nothing
+            stale = (_stale(conn, registry, owner, job)
+                     if item["state"] in jobs.TERMINAL or item.get("held") == "selection_changed" else [])
+            items.append({"job": item, "message": context["message"], **({"stale_atoms": stale} if stale else {})})
             if seen and item["state"] in jobs.TERMINAL:
                 conn.execute("UPDATE catalyst_turn_job SET seen=true WHERE job=%s", (job,))
         return {"items": items}
@@ -108,6 +133,17 @@ def _finding(state, index):
     return finding, reviewer
 
 
+def _current(conn, cited):
+    """A finding is saved only from the revisions it read: an edit of any of its sources since then refuses."""
+    pinned = {(c["atom"], c["revision"]) for c in cited if isinstance(c, dict) and c.get("atom") and c.get("revision")}
+    if not pinned:
+        return
+    now = dict(conn.execute("SELECT atom_id::text,id::text FROM atom_current WHERE atom_id=ANY(%s::uuid[])",
+                            ([a for a, _ in pinned],)).fetchall())
+    if any(now.get(atom) != revision for atom, revision in pinned):
+        raise Refused("selection_changed", 409)
+
+
 def selected_finding(conn, registry, owner, login, job, index):
     """Handoff one verified finding and its original successful review attempt."""
     with conn.transaction():
@@ -126,6 +162,7 @@ def propose(conn, registry, owner, login, job, body):
         chat._own_thread(conn, login, "linker", row["thread"])
         state = jobs.inspect(conn, registry, owner, job)
         f, reviewer = _finding(state, body.get("finding"))
+        _current(conn, f["evidence"])
         literature = row["intent"] == "research"
         if literature and body["mode"] != "create":
             raise Refused("separate_decision_required")
@@ -162,6 +199,8 @@ def propose(conn, registry, owner, login, job, body):
                 if kind is None:
                     raise Refused("configure_ontology", 409)
         plan = {"mode": body["mode"], "source": src, "destination_rules": rules,
+                "cited": [{"atom": c["atom"], "revision": c["revision"]} for c in f["evidence"]
+                          if isinstance(c, dict) and c.get("atom") and c.get("revision")],
                 "before": src["quote"] if body["mode"] == "edit" else "",
                 "after": text, "destination": dest, "attempt": author["attempt_id"], "human": text != f["claim"]}
         if literature:
@@ -233,6 +272,7 @@ def confirm(conn, registry, owner, login, job, body, store, docs):
         # Serialize normal record writers with the source recheck.
         ids = row["context"]["scope"]["atoms"]
         conn.execute("SELECT id FROM atom WHERE id=ANY(%s::uuid[]) ORDER BY id FOR UPDATE", (ids,)).fetchall()
+        _current(conn, plan.get("cited", [plan["source"]]))
         with jobs.source_step(conn, registry, owner, job, plan["attempt"]) as author:
             src = plan["source"]
             if plan["mode"] == "edit":

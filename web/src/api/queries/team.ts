@@ -32,7 +32,7 @@ export const remoteApi = {
   sync: async (
     crystal: string,
     body: {
-      action: "now" | "enable" | "disable" | "resend" | "resend_lost";
+      action: "now" | "enable" | "disable" | "resend" | "resend_lost" | "adopt_ontology";
       confirm?: boolean;
       move_to?: string | null;
       refs?: string[];
