@@ -3,7 +3,7 @@ import { changeLocale } from "../../app/i18n";
 import { CatalystCrystal } from "./CatalystCrystal";
 import { OUTLINE } from "./CrystalGlyph";
 import { CrystalEnv } from "./effects";
-import { BLINK_S, blinkVars, HOP_S, LOOKS, strokes, tierOf } from "./look";
+import { BLINK_S, blinkEase, HOP_S, LOOKS, strokes, tierOf } from "./look";
 import { crystalSignals } from "./signals";
 import { CRYSTAL_STATES, crystalState, DONE_MS, nextChangeIn, SLEEP_AFTER_MS } from "./state";
 import { inputFromActivity } from "./useCatalystCrystalState";
@@ -113,19 +113,20 @@ describe("состояния", () => {
     }
     // одно моргание короче трети секунды, и именно эту длину crystal.css получает долей периода
     expect(BLINK_S).toBeLessThan(1 / 3);
-    const { center, half } = blinkVars(LOOKS.idle.blink);
-    expect(half * 2 * LOOKS.idle.blink).toBeCloseTo(BLINK_S, 3);
-    expect(center + half).toBeCloseTo(1, 4);
+    // linear(): открыт до 1 − BLINK_S/период, закрыт в середине моргания, открыт к концу периода
+    const ease = blinkEase(LOOKS.idle.blink);
+    const share = BLINK_S / LOOKS.idle.blink;
+    expect(ease).toBe(
+      `linear(0 0%, 0 ${+((1 - share) * 100).toFixed(3)}%, 1 ${+((1 - share / 2) * 100).toFixed(3)}%, 0 100%)`,
+    );
     expect(1 / HOP_S).toBeLessThan(3);
   });
 
   test("моргание в стиле — по длине из look.ts", () => {
     render(<CatalystCrystal state="idle" size={32} />);
     const img = screen.getByRole("img");
-    const { center, half } = blinkVars(LOOKS.idle.blink);
     expect(img.style.getPropertyValue("--cr-blink")).toBe(`${LOOKS.idle.blink}s`);
-    expect(img.style.getPropertyValue("--cr-blink-c")).toBe(String(center));
-    expect(img.style.getPropertyValue("--cr-blink-h")).toBe(String(half));
+    expect(img.style.getPropertyValue("--cr-blink-ease")).toBe(blinkEase(LOOKS.idle.blink));
   });
 
   test("каждое из восьми состояний узнаётся и стоя: глазами, наклоном или яркостью", () => {

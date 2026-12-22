@@ -3,14 +3,10 @@
    stroke-dashoffset. Слои: svg — наклон; __body — парение, кивок, подскок, дыхание; __eyes — поза глаз;
    __look — взгляд в сторону; __eye — моргание. */
 
-/* фаза моргания: 0…1 за период --cr-blink; глаз закрыт около --cr-blink-c (look.ts, BLINK_S) */
-@property --cr-phase {
-  syntax: "<number>";
-  inherits: false;
-  initial-value: 0;
-}
-
 .cr {
+  /* размах взгляда в сторону и из стороны в сторону, в единицах рисунка */
+  --cr-glance-x: 4px;
+  --cr-scan-x: 6px;
   position: relative;
   display: inline-block;
   flex: none;
@@ -74,9 +70,20 @@
 .cr[data-eyes="wide"] .cr__eyes {
   transform: scale(1.28);
 }
-/* в строке состояния широкие глаза не задевают контур */
+/* в строке состояния глаза не задевают контур: широкие и «слушает» растут только вверх-вниз, «думает» поднимает
+   их меньше, взгляд в сторону короче */
+.cr[data-tier="flat"] {
+  --cr-glance-x: 1.5px;
+  --cr-scan-x: 2px;
+}
 .cr[data-tier="flat"][data-eyes="wide"] .cr__eyes {
   transform: scaleY(1.15);
+}
+.cr[data-tier="flat"][data-eyes="up"] .cr__eyes {
+  transform: translateY(-4px);
+}
+.cr[data-tier="flat"][data-state="listening"] .cr__eyes {
+  transform: scaleY(calc(1 + var(--cr-level) * 0.35));
 }
 .cr[data-state="listening"] .cr__eyes {
   transform: scale(calc(1 + var(--cr-level) * 0.4));
@@ -93,18 +100,12 @@
   transform: rotate(90deg) scaleY(0.85);
 }
 
-/* ---- моргание: «спокойные» и «все». Длина моргания — BLINK_S из look.ts: глаз сжимается по расстоянию фазы
-   до середины моргания (--cr-blink-c) в долях его половины (--cr-blink-h) ---- */
-.cr:is([data-motion="all"], [data-motion="calm"]):not([data-eyes="slant"], [data-eyes="closed"]) .cr__eye {
-  transform: scaleY(
-    clamp(
-      0.12,
-      max(var(--cr-phase) - var(--cr-blink-c), var(--cr-blink-c) - var(--cr-phase)) /
-      var(--cr-blink-h),
-      1
-    )
-  );
-  animation: cr-blink var(--cr-blink) linear infinite;
+/* ---- моргание: «спокойные» и «все». Ключевые кадры transform, длина моргания — BLINK_S из look.ts через
+   функцию хода linear() (--cr-blink-ease); где linear() нет, глаза не моргают, а не сжимаются плавно ---- */
+@supports (animation-timing-function: linear(0, 1)) {
+  .cr:is([data-motion="all"], [data-motion="calm"]):not([data-eyes="slant"], [data-eyes="closed"]) .cr__eye {
+    animation: cr-blink var(--cr-blink) var(--cr-blink-ease) infinite;
+  }
 }
 .cr:is([data-motion="all"], [data-motion="calm"])[data-state="done"] .cr__eye {
   animation: cr-blink-once 0.5s var(--ease) 1 both;
@@ -120,8 +121,9 @@
 .cr[data-motion="all"][data-state="thinking"] .cr__look {
   animation: cr-scan var(--cr-scan) ease-in-out infinite alternate;
 }
-/* «думает»: черта той же толщины бежит по контуру, контур под ней приглушён до 45 % */
-.cr[data-motion="all"][data-state="thinking"] .cr__edges {
+/* «думает»: черта той же толщины бежит по контуру, контур под ней приглушён до 45 %; у знака строки состояния
+   черты нет — и контур не приглушается */
+.cr[data-tier="full"][data-motion="all"][data-state="thinking"] .cr__edges {
   opacity: 0.45;
 }
 .cr[data-motion="all"][data-state="thinking"] .cr__spark {
@@ -131,7 +133,8 @@
 .cr[data-motion="all"][data-state="answering"] .cr__body {
   animation: cr-nod-soft var(--cr-nod) ease-in-out infinite;
 }
-.cr[data-motion="all"][data-state="answering"] .cr__eyes {
+/* биение — на слое взгляда: опущенные глаза (поза на __eyes) остаются опущенными */
+.cr[data-motion="all"][data-state="answering"] .cr__look {
   animation: cr-pulse var(--cr-pulse) ease-in-out infinite alternate;
 }
 .cr[data-motion="all"][data-state="attention"] .cr__body {
@@ -166,10 +169,10 @@
 
 @keyframes cr-blink {
   from {
-    --cr-phase: 0;
+    transform: scaleY(1);
   }
   to {
-    --cr-phase: 1;
+    transform: scaleY(0.12);
   }
 }
 @keyframes cr-blink-once {
@@ -197,15 +200,15 @@
   }
   86%,
   94% {
-    transform: translateX(4px);
+    transform: translateX(var(--cr-glance-x));
   }
 }
 @keyframes cr-scan {
   from {
-    transform: translateX(-6px);
+    transform: translateX(calc(var(--cr-scan-x) * -1));
   }
   to {
-    transform: translateX(6px);
+    transform: translateX(var(--cr-scan-x));
   }
 }
 @keyframes cr-spark {

@@ -6,7 +6,7 @@ import type { CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import { CrystalGlyph } from "./CrystalGlyph";
 import { useCrystalMotion, useCrystalStill, useWindowVisible } from "./effects";
-import { blinkVars, floatUnits, HOP_S, LOOKS, strokes, tierOf } from "./look";
+import { blinkEase, floatUnits, HOP_S, LOOKS, strokes, tierOf } from "./look";
 import type { CrystalState } from "./state";
 import { useCatalystCrystalState } from "./useCatalystCrystalState";
 import "./crystal.css";
@@ -47,7 +47,6 @@ function CrystalView({
   const tier = tierOf(size);
   const stroke = strokes(size);
   const label = t("crystal.label", { state: t(`crystal.state.${state}`) });
-  const blink = blinkVars(look.blink);
   // без движения и глаза не меняются с голосом: постоянная громкость
   const voice = motion === "off" ? 0.5 : Math.max(0, Math.min(1, level));
   // состояние словами: для чтения с экрана и в подсказке; внутри подписанной кнопки его говорит кнопка
@@ -60,8 +59,7 @@ function CrystalView({
     "--cr-float": `${floatUnits(size)}px`,
     "--cr-level": voice,
     "--cr-blink": sec(look.blink),
-    "--cr-blink-c": blink.center,
-    "--cr-blink-h": blink.half,
+    "--cr-blink-ease": blinkEase(look.blink),
     "--cr-glance": sec(look.glance),
     "--cr-scan": sec(look.scan),
     "--cr-spark": sec(look.spark),

@@ -61,14 +61,16 @@ export const LOOKS: Record<CrystalState, Look> = {
 
 /** Длительность подскока «готово», с: одно движение, меньше времени самого состояния (1,2 с). */
 export const HOP_S = 0.7;
-/** Сколько длится одно моргание (закрыть и открыть), с. crystal.css берёт его долей периода (--cr-blink-h). */
+/** Сколько длится одно моргание (закрыть и открыть), с. */
 export const BLINK_S = 0.24;
 
-/** Переменные моргания для crystal.css: середина моргания и его половина в долях периода. */
-export function blinkVars(period: number): { center: number; half: number } {
-  if (!period) return { center: 2, half: 1 };
-  const half = BLINK_S / 2 / period;
-  return { center: +(1 - half).toFixed(4), half: +half.toFixed(4) };
+/** Ход моргания для crystal.css (--cr-blink-ease): глаз открыт почти весь период и закрывается за последние
+ * BLINK_S секунд — функция linear() над ключевыми кадрами transform, без пересчёта стилей на каждом кадре. */
+export function blinkEase(period: number): string {
+  if (!period) return "linear";
+  const pct = (v: number) => `${+(v * 100).toFixed(3)}%`;
+  const share = BLINK_S / period;
+  return `linear(0 0%, 0 ${pct(1 - share)}, 1 ${pct(1 - share / 2)}, 0 100%)`;
 }
 
 /** Плоский значок (строка состояния) или полный рисунок с внутренними рёбрами. */
