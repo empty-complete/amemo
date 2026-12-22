@@ -27,6 +27,9 @@ export const settingsWindow = {
 /** The page «Мои виды» inside «Виды атомов»: settingsWindow.open(MY_KINDS). */
 export const MY_KINDS = "kinds/mine";
 
+/** «Подключения» scrolled to the block «Облачные чаты» (the status-bar cloud icon). */
+export const CLOUD_CHATS = "connections/cloud";
+
 // ?settings=раздел — открыть окно на разделе (ссылка из amemo project trust); параметр не остаётся в адресе
 if (typeof window !== "undefined") {
   const url = new URL(window.location.href);

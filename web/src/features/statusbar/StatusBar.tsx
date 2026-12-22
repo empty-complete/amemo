@@ -14,9 +14,10 @@ import { Tip } from "../../ui/IconButton";
 import { Icon, type IconName } from "../../ui/icons";
 import { ProviderMark } from "../../ui/ProviderMark";
 import { keeperOf, useConnections } from "../chat/api";
+import { cloudAccess } from "../cloud/api";
 import { useSavedRunId } from "../crystals/savedRun";
 import { passRequest, useMaintenance, usePassRequested } from "../maintenance/api";
-import { settingsWindow } from "../settings/store";
+import { CLOUD_CHATS, settingsWindow } from "../settings/store";
 import { useUpdates } from "../updates/updates";
 import { fullest, type ProviderUsage, useUsage, windowShort, windowWords } from "./usage";
 import "./statusbar.css";
@@ -359,6 +360,34 @@ function Background() {
   );
 }
 
+/** Доступ облачным чатам включён: значок облака виден на любой ширине, пока доступ включён; адрес ещё не готов —
+ * акцентный тон, адрес не работает — тон тревоги. Открывает «Подключения» сразу на блоке «Облачные чаты». */
+function Cloud() {
+  const { t } = useTranslation();
+  // only the owner of the local service can have cloud access; elsewhere the route answers 404 — not asked at all
+  const local = !!useQuery(q.session()).data?.local;
+  const s = useQuery({
+    ...cloudAccess,
+    enabled: local,
+    staleTime: 60_000,
+    // not ready yet — often; on — calmly, so a lost address turns the icon to the danger tone (recheck N2)
+    refetchInterval: (query) =>
+      !query.state.data?.enabled ? false : query.state.data.state !== "on" ? 5_000 : 30_000,
+  }).data;
+  if (!s?.enabled) return null;
+  const ok = s.state === "on";
+  return (
+    <Item
+      label={t(ok ? "statusbar.cloud_on" : "statusbar.cloud_wait")}
+      onPress={() => settingsWindow.open(CLOUD_CHATS)}
+      attention
+      tone={ok ? undefined : s.state === "error" ? "danger" : "accent"}
+    >
+      <Icon name="cloud" />
+    </Item>
+  );
+}
+
 export function StatusBar({ onChat }: { onChat: () => void }) {
   const { owner, session, query } = useConnections();
   const paused = session.fetchStatus === "paused" || query.fetchStatus === "paused";
@@ -372,6 +401,7 @@ export function StatusBar({ onChat }: { onChat: () => void }) {
       {owner && (
         <div className="sbar__right">
           <Background />
+          <Cloud />
           <Crystals />
           <Review />
           <Projects />

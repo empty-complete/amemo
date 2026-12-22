@@ -17,6 +17,7 @@ on:
       - "amemo/cli/commands/setup.py"
       - "amemo/agents/**"
       - "pyproject.toml"
+      - "gate/**"
 
 # A newer push to a pull request cancels the run it replaces; runs on main, tags, schedules and manual runs each
 # get a group of their own and are never cancelled. The workflow name keeps a called run (workflow_call) apart from
@@ -29,6 +30,10 @@ permissions:
   contents: read
 
 jobs:
+  # amemo-gate for amemo[web] (gate.yml): the helper wheel of this branch, not from PyPI
+  gate:
+    uses: ./.github/workflows/gate.yml
+
   web-wheel:
     runs-on: ubuntu-latest
     steps:
@@ -52,7 +57,7 @@ jobs:
           retention-days: 7
 
   install:
-    needs: web-wheel
+    needs: [web-wheel, gate]
     name: install (${{ matrix.postgres }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
@@ -147,12 +152,16 @@ jobs:
         with:
           name: install-web-wheel
           path: ${{ runner.temp }}/dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: gate-wheels
+          path: ${{ runner.temp }}/gate
       - name: amemo and amemo-web from this branch
         run: |
           uv build --wheel --out-dir "$RUNNER_TEMP/dist"
           wheel=$(ls "$RUNNER_TEMP"/dist/amemo-*.whl)
           web_wheel=$(ls "$RUNNER_TEMP"/dist/amemo_web-*.whl)
-          uv tool install --python 3.12 --with "amemo-web @ file://$web_wheel" "amemo[web] @ file://$wheel"
+          uv tool install --python 3.12 --find-links "$RUNNER_TEMP/gate" --with "amemo-web @ file://$web_wheel" "amemo[web] @ file://$wheel"
           amemo --version
 
       - name: amemo init, documents folder

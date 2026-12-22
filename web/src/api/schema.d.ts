@@ -3554,7 +3554,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Open amemo to cloud chats and check the public address. Idempotent. Only the person signed in to the app */
+        /** Open amemo to cloud chats. With the person's own address: switch on and check it. Otherwise start the public address helper (state starting, needs_sign_in, needs_approval, then on). If it cannot start, access stays off and detail says why. Idempotent. Only the person signed in to the app */
         post: operations["startCloudAccess"];
         delete?: never;
         options?: never;
@@ -3587,7 +3587,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Set the public address by hand (https://name, port 443, no path) or clear it (null) and check it. A new address ends every granted token (another resource). Errors: bad_address (400). Only the person */
+        /** Set the public address by hand (https://name, port 443, no path) or clear it (null) and check it. Any value stops the public address helper and replaces its address; null also switches cloud access off. A new address ends every granted token (another resource). Errors: bad_address (400). Only the person */
         put: operations["putCloudAccessAddress"];
         post?: never;
         delete?: never;
@@ -4397,6 +4397,7 @@ export interface components {
             connector_url: string | null;
             /** @description A page to open in the browser (needs_sign_in, needs_approval) */
             action_url: string | null;
+            /** @description error or off: why, in one phrase. on: a neutral note (the address could not be checked from this computer); the helper's ready decides on */
             detail: string | null;
             /** @description Cloud chats with access */
             grants: number;
@@ -4405,6 +4406,10 @@ export interface components {
              * @description The «Connect a chat» window is open until then; null — closed
              */
             window_until: string | null;
+            /** @description This installation has the public address helper: start gives an address with no setup */
+            one_button: boolean;
+            /** @description address is the person's own (their tunnel), not one the helper gave */
+            own_address: boolean;
             /** @description The cloud port on 127.0.0.1 that the tunnel must lead to (AMEMO_CLOUD_PORT); null — not listened */
             cloud_port?: number | null;
         };
