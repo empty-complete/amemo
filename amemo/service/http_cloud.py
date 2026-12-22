@@ -789,7 +789,9 @@ async def recheck_own(app) -> None:
     since = _own(app, "own_since", dict).setdefault(address, now)
     last = _own(app, "own_last", dict).get(address)
     within = now - since <= CHECK_WINDOW
-    if last is not None and now - last < (CHECK_EVERY if within else OWN_RETRY):
+    # the slow pace only after «does not answer» is stored: the first check past the window decides at once
+    settled = address in _own(app, "own_checked", set)
+    if last is not None and now - last < (OWN_RETRY if settled and not within else CHECK_EVERY):
         return
     app.state.own_last[address] = now
     ok, _ = await anyio.to_thread.run_sync(lambda: oauth.check_address(cloud))

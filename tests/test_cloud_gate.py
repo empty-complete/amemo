@@ -440,6 +440,7 @@ def test_a_helper_address_without_its_file_is_not_shown_as_on_until_checked_here
     monkeypatch.setattr(oauth, "check_address", lambda cloud, **kw: (False, "the address does not answer"))
     monkeypatch.setattr(http_cloud, "CHECK_WINDOW", 0.3)
     monkeypatch.setattr(http_cloud, "CHECK_EVERY", 0.0)
+    monkeypatch.setattr(http_cloud, "OWN_RETRY", 600.0)           # the first check past the window must not wait
     svc.portal.call(http_cloud.resume, svc.app)
     body = svc.get(API).json()
     assert body["state"] != "on", body                            # no helper runs: nothing answers there
