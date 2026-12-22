@@ -34,7 +34,8 @@ export function mayDeviate(o: {
 /** Разрешённые виды данного кристалла; undefined — любые. */
 export function useKindsOf(crystal: string | null | undefined): string[] | undefined {
   const kinds = useQuery({ ...tw.kinds(crystal ?? ""), enabled: !!crystal });
-  const vocab = useQuery({ ...q.vocab("kind"), enabled: !!kinds.data?.restricted });
+  // object kinds of this crystal's own ontology (a cloud crystal may have kinds the main crystal lacks)
+  const vocab = useQuery({ ...q.vocab("kind", crystal), enabled: !!kinds.data?.restricted });
   if (!kinds.data?.restricted || !kinds.data.allowed) return undefined;
   const objects = (vocab.data ?? []).filter((v) => v.family === "object").map((v) => v.code);
   return [...new Set([...kinds.data.allowed, ...objects])];

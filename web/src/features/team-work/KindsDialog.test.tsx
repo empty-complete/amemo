@@ -2,11 +2,14 @@
 // администратора, список без них у участника, подтверждение при выключении вида с записями, отбор видов в поле записи.
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { HttpResponse, http } from "msw";
 import { MAIN_CRYSTAL } from "../../mocks/db";
+import vocabKind from "../../mocks/fixtures/vocab-kind.json";
+import { server } from "../../mocks/node";
 import { teamWorkMock } from "../../mocks/teamWork";
 import { renderWithApp } from "../../test/render";
 import type { Crystal } from "../crystals/choice";
-import { mayDeviate, useAllowedKinds } from "./allowed";
+import { mayDeviate, useAllowedKinds, useKindsOf } from "./allowed";
 import { mayEditKinds } from "./KindsButton";
 import { KindsDialog } from "./KindsDialog";
 
@@ -88,6 +91,26 @@ test("поле записи: только разрешённые виды кри
   teamWorkMock.state.kinds.clear();
   await renderWithApp(<Allowed />, "/");
   expect(await screen.findByText("все")).toBeInTheDocument();
+});
+
+test("a cloud crystal's own object kind comes from that crystal's vocabulary", async () => {
+  teamWorkMock.state.kinds.set(TEAM, { allowed: ["decision", "note"], team: true });
+  const asked: (string | null)[] = [];
+  server.use(
+    http.get("/api/v1/vocab/kind", ({ request }) => {
+      const crystal = new URL(request.url).searchParams.get("crystal");
+      asked.push(crystal);
+      const own = crystal === TEAM ? [{ ...vocabKind.find((k) => k.code === "person"), code: "rig" }] : [];
+      return HttpResponse.json([...vocabKind, ...own]);
+    }),
+  );
+  function Of() {
+    const kinds = useKindsOf(TEAM);
+    return <p>{kinds ? kinds.join(",") : "все"}</p>;
+  }
+  await renderWithApp(<Of />, "/");
+  expect(await screen.findByText(/^decision,note,.*rig/)).toBeInTheDocument();
+  expect(asked).toContain(TEAM);
 });
 
 test("«Записать отклонение» — только когда в кристалл записи можно писать новое", () => {
