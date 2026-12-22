@@ -109,6 +109,8 @@
     "destination_catalyst_hint": "What Catalyst remembers about you and your agreements.",
     "resource_inherit": "Inherit",
     "resource_mode": "Spending mode",
+    "resource_order": "Connection order",
+    "resource_order_up": "Move up: {{name}}",
     "resource_report": "Usage by role over the last 24 hours",
     "resource_trial": "The librarian has completed several paid tasks. The app reports {{threads}} logical processors and about {{memory}} GiB of memory. Consider trying a small local model through Ollama on a few approved records and comparing speed and quality.",
     "resource_meaning": "Only jobs started under the current access policy are shown. A result counts as accepted if you saved at least one finding unchanged.",

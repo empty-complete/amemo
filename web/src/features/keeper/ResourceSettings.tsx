@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
 import type { components } from "../../api/schema";
+import { Icon } from "../../ui/icons";
 import { ResourceDecision } from "../chat/ResourceDecision";
 import { Row, Switch } from "../settings/Row";
 
@@ -83,6 +84,35 @@ export function ResourceSettings({ scope }: { scope: unknown[] }) {
                 </option>
               ))}
             </select>
+          </Row>
+          {/* the owner's order of connections: the first free one that can do a step runs it */}
+          <Row label={t("keeper.resource_order")}>
+            <ol className="kcard__order">
+              {current.order.map((client, i) => {
+                const name = t(`dialogue.resource.via_${client}`, { defaultValue: client });
+                return (
+                  <li key={client}>
+                    {name}
+                    {i > 0 && (
+                      <button
+                        type="button"
+                        className="chat-textbtn"
+                        aria-label={t("keeper.resource_order_up", { name })}
+                        title={t("keeper.resource_order_up", { name })}
+                        disabled={save.isPending}
+                        onClick={() => {
+                          const order = current.order.filter((c) => c !== client);
+                          order.splice(i - 1, 0, client);
+                          save.mutate({ order });
+                        }}
+                      >
+                        <Icon name="sendUp" />
+                      </button>
+                    )}
+                  </li>
+                );
+              })}
+            </ol>
           </Row>
           {Object.entries(current.choices).map(([role, options]) => {
             if (options.every((c) => c.client === "local")) return null;

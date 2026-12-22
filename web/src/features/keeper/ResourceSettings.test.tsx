@@ -45,3 +45,40 @@ test("строки ролей: имя роли и подключение сло�
   const section = dialectician.closest("section");
   expect(section?.textContent).not.toMatch(/signin|dialectician|reviewer|claude-code ·|0193b7c2| low/);
 });
+
+test("порядок подключений меняется стрелкой «выше» и сохраняется", async () => {
+  const saved: unknown[] = [];
+  let order = ["claude-code", "codex", "opencode", "claude-api", "codex-api"];
+  const settings = () => ({
+    usage: [],
+    parallel: 2,
+    cost: 0,
+    tokens: 0,
+    calls: 0,
+    runs: 40,
+    enabled: true,
+    chat_reserve: 0,
+    mode: "balanced",
+    currency: "USD",
+    order,
+    roles: {},
+    choices: {},
+    tariff: { version: "v", checked: "2026-12-21", review_by: "2027-03-21", stale: false },
+  });
+  server.use(
+    http.get("/api/v1/session", () => HttpResponse.json({ ...session, owner: true })),
+    http.get("*/api/v1/catalyst/settings", () => HttpResponse.json(settings())),
+    http.put("*/api/v1/catalyst/settings", async ({ request }) => {
+      const body = (await request.json()) as { order: string[] };
+      saved.push(body);
+      order = body.order;
+      return HttpResponse.json(settings());
+    }),
+  );
+  await renderWithApp(<ResourceSettings scope={["order-test"]} />);
+  (await screen.findByRole("button", { name: "Выше: Ваш Codex" })).click();
+  await screen.findByRole("button", { name: "Выше: Ваш Claude Code" });
+  expect(saved).toEqual([{ order: ["codex", "claude-code", "opencode", "claude-api", "codex-api"] }]);
+  // the first one has nothing above it
+  expect(screen.queryByRole("button", { name: "Выше: Ваш Codex" })).toBeNull();
+});

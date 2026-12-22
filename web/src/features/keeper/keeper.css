@@ -309,3 +309,18 @@
   color: var(--foreground);
   box-shadow: inset 0 0 0 1px var(--separator);
 }
+
+/* Settings → Каталист: the order of connections, each with a move-up icon */
+.kcard__order {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.kcard__order li {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
