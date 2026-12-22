@@ -38,6 +38,7 @@ import { CrystalsSection } from "./CrystalsSection";
 import { useProfileName } from "./profile";
 import { Row, Switch } from "./Row";
 import {
+  CLOUD_CHATS,
   CORE_PLUGINS,
   type CorePlugin,
   MY_KINDS,
@@ -588,7 +589,13 @@ export function SettingsView({ initial = "profile", titleId }: { initial?: strin
   const sections = useSections(() => setMine(true));
   const [current, setCurrent] = useState(() => {
     const start =
-      initial === "agents" || initial === "linking" ? "keeper" : initial === MY_KINDS ? "kinds" : initial; // прежние разделы
+      initial === "agents" || initial === "linking"
+        ? "keeper"
+        : initial === MY_KINDS
+          ? "kinds"
+          : initial === CLOUD_CHATS
+            ? "connections"
+            : initial; // прежние разделы
     return sections.some((x) => x.id === start) ? start : "profile";
   });
   const [query, setQuery] = useState("");

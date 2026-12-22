@@ -4,6 +4,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useProfileConsent } from "../keeper/profile";
 import {
+  cloudStep,
   toConnect,
   useCanConnect,
   useCloudAccess,
@@ -32,9 +33,10 @@ export function ConnectionWizardGate() {
     !manual &&
     !!list.data &&
     toConnect(list.data.programs).length === 0 &&
-    cloud.data === null &&
+    cloud.data !== undefined &&
+    !cloudStep(cloud.data) &&
     !!consent.data &&
-    consent.data.epoch !== 0; // 404: no cloud step. A failed check is not «no step»: it marks nothing
+    consent.data.epoch !== 0; // 404, or no helper and no own address: no cloud step. A failed check marks nothing
   useEffect(() => {
     if (!nothing || marked.current) return;
     marked.current = true;
