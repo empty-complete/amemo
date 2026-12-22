@@ -35,7 +35,7 @@ jobs:
           python-version: "3.12"
       - run: |
           python -m venv /tmp/amemo
-          /tmp/amemo/bin/pip install -q . && (/tmp/amemo/bin/pip install -q ./web/python || true)
+          /tmp/amemo/bin/pip install -q . pytest && (/tmp/amemo/bin/pip install -q ./web/python || true)
       - run: /tmp/amemo/bin/python tools/seed_review_queue.py
       - run: |
           mkdir -p "$AMEMO_DOCS" "$AMEMO_DATA" "$AMEMO_STATE"
