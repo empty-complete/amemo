@@ -249,8 +249,7 @@ def what_changed(conn: psycopg.Connection, *, ref: str | None = None,
 
     def in_crystal(column: str) -> str:
         """Условие «запись column — в кристалле crystal» (пусто без фильтра)."""
-        # the whole history is a scan; one record's history keeps the row-wise form
-        seen = f"AND {visibility.record_sql(column, whole=record_id is None)} " if visibility.current() is not None else ""
+        seen = f"AND {visibility.record_sql(column)} " if visibility.current() is not None else ""
         if crystal is None:
             return seen
         return seen + f"AND EXISTS (SELECT 1 FROM atom x WHERE x.id = {column} AND x.crystal = %(crystal)s) "
@@ -909,7 +908,7 @@ def overview(conn: psycopg.Connection, *, limit: int | None = GRAPH_LIMIT, proje
     degree_sql = _OVERVIEW_DEGREE
     if visibility.current() is not None:
         # All overview CTEs (degrees, project members, hubs and neighbours) share these relations.
-        degree_sql = (f"visible AS MATERIALIZED (SELECT a.id FROM atom a WHERE {visibility.sql('a', whole=True)}), "
+        degree_sql = (f"visible AS MATERIALIZED (SELECT a.id FROM atom a WHERE {visibility.sql('a')}), "
                       "link AS (SELECT l.* FROM link l JOIN visible s ON s.id=l.src_atom JOIN visible d ON d.id=l.dst_atom), "
                       "atom_about AS (SELECT f.* FROM atom_about f JOIN visible v ON v.id=f.about_id), "
                       "atom_derived AS (SELECT f.* FROM atom_derived f JOIN visible v ON v.id=f.atom_id), "
@@ -952,7 +951,7 @@ def _role_projection(conn: psycopg.Connection, scope, owner: str | None, statuse
     params: dict = {"statuses": list(search._channel_statuses(statuses))}
     authorship.scope_condition(conn, "atom", "a.id", scope, owner, conditions, params)
     from . import visibility
-    conditions.append(visibility.sql("a", whole=True))     # облачный вызов: скрытые записи не входят в расчёт ролей (NEW-5)
+    conditions.append(visibility.sql("a"))     # облачный вызов: скрытые записи не входят в расчёт ролей (NEW-5)
     ids = [row[0] for row in conn.execute(
         "SELECT a.id FROM atom a JOIN atom_current c ON c.atom_id = a.id "
         f"WHERE {' AND '.join(conditions)} ORDER BY a.id", params).fetchall()]

@@ -76,7 +76,7 @@ def _queries(mode: str, topic: str | None, everything: bool) -> list[str]:
     from . import visibility
 
     # облачный вызов: события скрытых записей не попадают ни в список, ни в число (повтор ревью NEW-9)
-    where_topic = _topic(topic) + f" AND {visibility.sql('a', whole=True)}"
+    where_topic = _topic(topic) + f" AND {visibility.sql('a')}"
     kinds = "" if everything else " AND a.kind = ANY(%(kinds)s)"
     return [
         "SELECT 'created', a.id, a.kind, cs.person, cs.agent, r.recorded_at FROM atom_revision r "
@@ -95,7 +95,7 @@ def _queries(mode: str, topic: str | None, everything: bool) -> list[str]:
         "JOIN atom a ON a.id = l.dst_atom JOIN atom d ON d.id = l.src_atom JOIN changeset cs ON cs.id = l.changeset_id "
         "WHERE l.rel = 'answers' AND l.retired_at IS NULL AND a.kind = 'question' AND d.kind = 'decision' "
         f"AND a.crystal = %(crystal)s AND {_since(mode, 'l.id', 'l.created_at')}{where_topic} "
-        f"AND {visibility.sql('d', whole=True)} AND {_others('cs.person')}",
+        f"AND {visibility.sql('d')} AND {_others('cs.person')}",
     ]
 
 
@@ -157,7 +157,7 @@ def _related(conn, crystal: uuid.UUID, shown: list[tuple]) -> dict[tuple, uuid.U
     # облачный вызов: скрытая запись второй строкой не становится — строки нет, а не событие пропадает целиком
     pick = ("SELECT %s::text, l.{atom}, l.{other}, l.created_at FROM link l JOIN atom o ON o.id = l.{other} "
             "WHERE l.rel = %s AND l.retired_at IS NULL AND l.{atom} = ANY(%s) AND o.crystal = %s")
-    seen = f" AND {visibility.sql('o', whole=True)}"          # после format: в условии есть фигурные скобки литерала массива
+    seen = f" AND {visibility.sql('o')}"          # после format: в условии есть фигурные скобки литерала массива
     sql = " UNION ALL ".join([
         pick.format(atom="src_atom", other="dst_atom") + seen,
         pick.format(atom="dst_atom", other="src_atom") + seen + " AND o.kind = 'deviation'",

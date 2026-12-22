@@ -67,7 +67,7 @@ def changed(conn, principal, *, cursor: str | None = None, limit: int = 50) -> d
         rows = conn.execute(
             "SELECT c.atom_id, c.n, a.kind, greatest(c.recorded_at, coalesce(c.reviewed_at, c.recorded_at)) AS t "
             "FROM atom_current c JOIN atom a ON a.id = c.atom_id "
-            f"WHERE {visibility.sql('a', whole=True)} AND a.status <> ALL(%s) "
+            f"WHERE {visibility.sql('a')} AND a.status <> ALL(%s) "
             "  AND greatest(c.recorded_at, coalesce(c.reviewed_at, c.recorded_at)) <= %s "
             "  AND (%s::timestamptz IS NULL OR greatest(c.recorded_at, coalesce(c.reviewed_at, c.recorded_at)) > %s) "
             "  AND (%s::timestamptz IS NULL "

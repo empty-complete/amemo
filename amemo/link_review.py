@@ -162,17 +162,15 @@ def _atom_id(ref) -> uuid.UUID:
         raise Invalid("end_not_atom", f"{ref!r}: not an atom id") from None
 
 
-def visible_proposal(alias="p", *, whole: bool = False) -> str:
-    """The proposal is visible to the call; whole — the set form for scans and counts (visibility.sql)."""
+def visible_proposal(alias="p") -> str:
     ends = f"ARRAY[{alias}.src_atom, {alias}.dst_atom]"
     pins = " AND ".join(access.revision_sql(f"(SELECT ar.id FROM atom_revision ar WHERE "
-                                           f"ar.atom_id={alias}.{side}_atom AND ar.n={alias}.{side}_revision)",
-                                           whole=whole)
+                                           f"ar.atom_id={alias}.{side}_atom AND ar.n={alias}.{side}_revision)")
                         for side in ("src", "dst"))
-    refs = " AND ".join(access.references_sql(f"{alias}.{field}", whole=whole)
-                        for field in ("reason", "src_quote", "dst_quote"))
-    return (f"({visibility.edge_sql(alias + '.src_atom', alias + '.dst_atom', whole=whole)} AND "
-            f"{pins} AND {runs.delegated_sql(alias + '.proposer_run_id', ends)} AND {refs})")
+    return (f"({visibility.edge_sql(alias + '.src_atom', alias + '.dst_atom')} AND "
+            f"{pins} AND {runs.delegated_sql(alias + '.proposer_run_id', ends)} AND "
+            f"{access.references_sql(alias + '.reason')} AND {access.references_sql(alias + '.src_quote')} AND "
+            f"{access.references_sql(alias + '.dst_quote')})")
 
 
 def _current(conn, atom: uuid.UUID) -> tuple[int, str, dict] | None:

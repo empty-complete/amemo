@@ -346,7 +346,7 @@ def _batch_query(conn, checkpoint) -> str:
     """Words of this pass's batch for recalling the keeper's notes: labels of the newest atoms changed since the
     checkpoint (all atoms on a backfill)."""
     rows = conn.execute("SELECT c.payload->'label' FROM atom_current c JOIN atom a ON a.id=c.atom_id "
-                        f"WHERE {visibility.sql('a', whole=True)} AND (%s::timestamptz IS NULL "
+                        f"WHERE {visibility.sql('a')} AND (%s::timestamptz IS NULL "
                         "OR c.recorded_at > %s) ORDER BY c.recorded_at DESC LIMIT 5", (checkpoint, checkpoint)).fetchall()
     from .. import lang, private
     return " ".join(private.strip(lang.pick(r[0]) or "") for r in rows if r[0])[:400]

@@ -29,7 +29,7 @@ def _legacy(conn, owner, atom=None):
         "AND c.payload #>> '{scope,visibility}' IS DISTINCT FROM 'private' "
         "AND NOT EXISTS (SELECT FROM catalyst_memory_item i WHERE i.atom=a.id) "
         "AND NOT EXISTS (SELECT FROM remote t WHERE t.crystal=a.crystal) "
-        f"AND {visibility.sql('a', whole=atom is None)} AND {authorship.origin_sql('atom', 'a.id')}=%s "
+        f"AND {visibility.sql('a')} AND {authorship.origin_sql('atom', 'a.id')}=%s "
         "AND NOT EXISTS (SELECT FROM catalyst_dependency d JOIN catalyst_memory_item i ON i.atom=d.result_id "
         "JOIN atom_revision r ON r.id=d.source_revision WHERE r.atom_id=a.id AND i.owner=%s) "
         "ORDER BY c.recorded_at DESC,a.id LIMIT 50", (list(policy.ACTIVE), atom, atom, authorship.KEEPER_AGENT, owner))
