@@ -91,9 +91,24 @@ def test_parse_front_matter_title_and_generated_sections():
     assert note["title"] == "Своё" and note["tags"] == ["Работа", "наука"] and note["body"].startswith("# Не")
     assert notes_md.parse("# Заголовок\n\nТекст", "f")["title"] == "Заголовок"
     assert notes_md.parse("Просто текст", "Имя файла")["title"] == "Имя файла"
-    assert notes_md.parse("---\n: : кривая\n---\nТекст", "f") == {"meta": {}, "title": "f", "body": "Текст", "tags": []}
+    assert notes_md.parse("---\n: : кривая\n---\nТекст", "f") == {"meta": {}, "title": "f", "body": "Текст", "tags": [],
+                                                                 "cut": None}
     exported = '---\namemo_id: "atm:x"\n---\n\nТело.\n\n## Источники\n\n- [[Источники/a.md]]\n'
     assert notes_md.parse(exported, "f")["body"] == "Тело."
+
+
+def test_a_persons_own_sources_section_survives_the_marker():
+    """Выгрузка ставит метку перед тем, что дописала сама: повторная загрузка режет только по ней, и свой раздел
+    «## Источники» в тексте остаётся. У старой выгрузки без метки режет первый такой заголовок, а хвост текста
+    записи сохраняет split_generated."""
+    own = "Вывод.\n\n## Источники\n\n- Иванов, 2019\n\n## Дальше\n\nМысль."
+    exported = f'---\namemo_id: "atm:x"\n---\n\n{own}\n\n{notes_md.MARK}\n\n## Связи\n\n- see_also: [[Другая]]\n'
+    note = notes_md.parse(exported, "f")
+    assert note["body"] == own and note["cut"] == "marker"
+    old = notes_md.parse(f'---\namemo_id: "atm:x"\n---\n\n{own}\n', "f")
+    assert old["body"] == "Вывод." and old["cut"] == "heading"
+    head, tail = notes_md.split_generated(own)
+    assert head.strip() == "Вывод." and tail.startswith("## Источники")
 
 
 def test_round_trip_and_obsidian_vault(world, store, docs, tmp_path):

@@ -110,7 +110,9 @@ export function MigrationFlow({ onExit }: { onExit: () => void }) {
   };
   const start = async (
     picked: Picked,
-    target: { name: string } | { crystal: string; overwrite?: boolean; again_of?: string },
+    target:
+      | { name: string }
+      | { crystal: string; overwrite?: boolean; replace_other?: boolean; again_of?: string },
   ) => {
     setStep({ kind: "busy", picked });
     try {
@@ -412,7 +414,9 @@ function PreviewStep({
   local: boolean;
   onChange: () => void;
   onFiles: (files: File[]) => void;
-  onStart: (target: { name: string } | { crystal: string; overwrite?: boolean }) => Promise<void>;
+  onStart: (
+    target: { name: string } | { crystal: string; overwrite?: boolean; replace_other?: boolean },
+  ) => Promise<void>;
 }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
@@ -478,8 +482,11 @@ function PreviewStep({
     : undefined;
   const error = taken ? t("crystals.taken", { name: taken.name }) : failure;
   const atoms = c.atoms ?? 0;
-  /** Notes with amemo_id that change records of other crystals, not of the new one. */
+  /** Notes with amemo_id that change records of other crystals (counted by the crystal of the record). */
   const elsewhere = c.elsewhere ?? 0;
+  /** Notes whose records were made or edited in amemo: they stay as they are. */
+  const stays = preview.edited_list ?? [];
+  const cloud = preview.cloud_list ?? [];
   const unsupported = preview.unsupported.filter((u) => u.count > 0);
   const rejected = preview.rejected.map((r) => `${r.path} — ${r.reason}`);
   const dangling = preview.dangling.map((d) => t("migrate.dangling_example", { text: d.text, path: d.path }));
@@ -493,10 +500,7 @@ function PreviewStep({
     <div className="migr__body">
       <SourceLine picked={picked} onChange={onChange} />
       <h4 className="migr__sub">{t(into === null ? "migrate.taken" : "migrate.in_source")}</h4>
-      <Line
-        name={t("migrate.notes")}
-        value={atoms < (c.notes ?? 0) ? t("migrate.of", { done: n(atoms), total: n(c.notes) }) : n(c.notes)}
-      />
+      <Line name={t("migrate.notes")} value={into === null ? n(atoms) : n(c.notes)} />
       <Line name={t("migrate.folders")} value={n(c.folders)} />
       <Line name={t("migrate.tags")} value={n(c.tags)} />
       <Line name={t("migrate.links")} value={n(c.links)} />
@@ -513,7 +517,7 @@ function PreviewStep({
           ))}
         </>
       )}
-      {(rejected.length > 0 || dangling.length > 0 || preview.warnings.length > 0) && (
+      {((into === null && rejected.length > 0) || dangling.length > 0 || preview.warnings.length > 0) && (
         <>
           <h4 className="migr__sub">{t("migrate.attention")}</h4>
           {(c.rejected ?? 0) > 0 && into === null && (
@@ -559,7 +563,9 @@ function PreviewStep({
           crystals={own}
           onCrystal={setInto}
           onBack={onChange}
-          onStart={(crystal, overwrite) => onStart({ crystal, overwrite })}
+          onStart={(crystal, overwrite, replaceOther) =>
+            onStart({ crystal, overwrite, replace_other: replaceOther })
+          }
         />
       ) : (
         <>
@@ -572,6 +578,19 @@ function PreviewStep({
                 all={preview.elsewhere_list ?? []}
               />
             </>
+          )}
+          {stays.length > 0 && (
+            <>
+              <Line name={t("migrate.edited_stay")} value={n(stays.length)} />
+              <Warning text={t("migrate.edited_stay_list")} example={stays[0]} all={stays} />
+            </>
+          )}
+          {cloud.length > 0 && (
+            <Warning
+              text={t("migrate.into_cloud", { count: cloud.length })}
+              example={cloud[0]?.path}
+              all={cloud.map((x) => x.path)}
+            />
           )}
           <h4 className="migr__sub">
             <label htmlFor="migr-name">{t("migrate.name")}</label>
@@ -606,10 +625,8 @@ function PreviewStep({
               <Button size="sm" variant="ghost" onPress={onChange}>
                 {t("migrate.back")}
               </Button>
-              <Button type="submit" size="sm" isDisabled={!trimmed || !!taken || !atoms}>
-                {elsewhere && atoms === elsewhere
-                  ? t("migrate.into_start", { count: elsewhere })
-                  : t("migrate.start", { count: atoms - elsewhere })}
+              <Button type="submit" size="sm" isDisabled={!trimmed || !!taken || (!atoms && !elsewhere)}>
+                {atoms ? t("migrate.start", { count: atoms }) : t("migrate.into_start", { count: elsewhere })}
               </Button>
             </span>
           </form>
@@ -652,12 +669,13 @@ function IntoStep({
   crystals: Crystal[];
   onCrystal: (id: string) => void;
   onBack: () => void;
-  onStart: (crystal: string, overwrite: boolean) => Promise<void>;
+  onStart: (crystal: string, overwrite: boolean, replaceOther: boolean) => Promise<void>;
 }) {
   const { t, i18n } = useTranslation();
   const n = (x: number | undefined) => (x ?? 0).toLocaleString(i18n.language);
   const [failure, setFailure] = useState("");
   const [overwrite, setOverwrite] = useState(false);
+  const [replaceOther, setReplaceOther] = useState(false);
   const against = useQuery({
     queryKey: ["migration-into", kindOf(picked), picked.source, crystal],
     queryFn: () => migrationApi.inspect(kindOf(picked), picked.source, crystal),
@@ -668,22 +686,33 @@ function IntoStep({
     gcTime: 0,
   });
   const into = crystal ? against.data?.into : undefined;
-  // edited ones stay, notes of another vault come in as new records: the box replaces both
-  const kept = (into?.edited ?? 0) + (into?.other ?? 0);
+  // notes of another vault are written either way: apart (new records) or in place of those
+  const apart = replaceOther ? 0 : (into?.other ?? 0);
   const work =
     (into?.new ?? 0) +
     (into?.changed ?? 0) +
+    (into?.moved ?? 0) +
     (into?.elsewhere ?? 0) +
     (into?.other ?? 0) +
     (overwrite ? (into?.edited ?? 0) : 0);
-  // nothing of this source in the crystal yet: the run moves the notes, it does not pull changes
+  // nothing of this source in the crystal yet: the run moves the notes (also those written apart)
   const first =
-    !!into && !into.changed && !into.same && !into.missing && !kept && !into.retired && !into.elsewhere;
-  const refused = crystal ? (against.data?.rejected ?? []) : [];
+    !!into &&
+    !into.changed &&
+    !into.moved &&
+    !into.same &&
+    !into.missing &&
+    !into.edited &&
+    !into.retired &&
+    !into.elsewhere &&
+    !(replaceOther && into.other);
+  // cloud notes are skipped before the check: listed once, under their own line
+  const cloudPaths = new Set((into?.cloud_list ?? []).map((x) => x.path));
+  const refused = crystal ? (against.data?.rejected ?? []).filter((r) => !cloudPaths.has(r.path)) : [];
   const label = !into
     ? t("migrate.into_choose")
     : first
-      ? t("migrate.start", { count: into.new })
+      ? t("migrate.start", { count: into.new + apart })
       : work
         ? t("migrate.into_start", { count: work })
         : into.links
@@ -701,6 +730,7 @@ function IntoStep({
         onChange={(e) => {
           setFailure("");
           setOverwrite(false);
+          setReplaceOther(false);
           onCrystal(e.target.value);
         }}
       >
@@ -751,25 +781,48 @@ function IntoStep({
                 />
               </>
             )}
-            {into.edited > 0 && (
+            {into.edited > 0 && !overwrite && (
               <Warning
                 text={t("migrate.into_edited", { count: into.edited })}
                 example={into.edited_list[0]}
                 all={into.edited_list}
               />
             )}
-            {into.other > 0 && (
+            {into.edited > 0 && (
+              <label className="chk migr__overwrite">
+                <input type="checkbox" checked={overwrite} onChange={(e) => setOverwrite(e.target.checked)} />
+                {t("migrate.into_overwrite")}
+              </label>
+            )}
+            {into.other > 0 && !replaceOther && (
               <Warning
                 text={t("migrate.into_other", { count: into.other })}
                 example={into.other_list[0]}
                 all={into.other_list}
               />
             )}
+            {into.other > 0 && (
+              <label className="chk migr__overwrite">
+                <input
+                  type="checkbox"
+                  checked={replaceOther}
+                  onChange={(e) => setReplaceOther(e.target.checked)}
+                />
+                {t("migrate.into_replace_other")}
+              </label>
+            )}
             {into.cloud > 0 && (
               <Warning
                 text={t("migrate.into_cloud", { count: into.cloud })}
-                example={into.cloud_list[0]}
-                all={into.cloud_list}
+                example={into.cloud_list[0]?.path}
+                all={into.cloud_list.map((x) => x.path)}
+              />
+            )}
+            {into.away > 0 && (
+              <Warning
+                text={t("migrate.into_away", { count: into.away })}
+                example={into.away_list[0] && `${into.away_list[0].path} — ${into.away_list[0].crystal}`}
+                all={into.away_list.map((x) => `${x.path} — ${x.crystal}`)}
               />
             )}
             {refused.length > 0 && (
@@ -778,12 +831,6 @@ function IntoStep({
                 example={`${refused[0]?.path} — ${refused[0]?.reason}`}
                 all={refused.map((r) => `${r.path} — ${r.reason}`)}
               />
-            )}
-            {kept > 0 && (
-              <label className="chk migr__overwrite">
-                <input type="checkbox" checked={overwrite} onChange={(e) => setOverwrite(e.target.checked)} />
-                {t("migrate.into_overwrite")}
-              </label>
             )}
             {into.retired > 0 && <Line name={t("migrate.into_retired")} value={n(into.retired)} quiet />}
             <Line name={t("migrate.into_missing")} value={n(into.missing)} quiet={!into.missing} />
@@ -805,7 +852,9 @@ function IntoStep({
           size="sm"
           isDisabled={!into || against.isFetching || (!work && !into.links)}
           onPress={() =>
-            onStart(crystal, overwrite).catch((e) => setFailure(errorText(e, t("region.offline"))))
+            onStart(crystal, overwrite, replaceOther).catch((e) =>
+              setFailure(errorText(e, t("region.offline"))),
+            )
           }
         >
           {label}
@@ -990,19 +1039,27 @@ function RunStep({
           <Line name={t("migrate.into_new")} value={n(c.atoms)} quiet={!c.atoms} />
           <Line name={t("migrate.into_changed")} value={n(c.revised)} quiet={!c.revised} />
           <Line name={t("migrate.into_same")} value={n(c.same)} quiet />
-          {(c.kept ?? 0) > 0 && (
-            <Warning
-              text={t("migrate.kept", { count: c.kept })}
-              example={report?.kept?.[0]}
-              all={report?.kept ?? []}
-            />
-          )}
         </>
       ) : (
         <Line
           name={t("migrate.notes")}
           hint={c.notes ? t("migrate.of_hint", { total: n(c.notes) }) : undefined}
           value={n((c.atoms ?? 0) + (c.revised ?? 0) + (c.same ?? 0))}
+        />
+      )}
+      {/* why a note was not written: with a new crystal too */}
+      {(c.kept ?? 0) > 0 && (
+        <Warning
+          text={t("migrate.kept", { count: c.kept })}
+          example={report?.kept?.[0]}
+          all={report?.kept ?? []}
+        />
+      )}
+      {(report?.skipped?.length ?? 0) > 0 && (
+        <Warning
+          text={t("migrate.skipped_list")}
+          example={report?.skipped?.[0] && `${report.skipped[0].path} — ${report.skipped[0].reason}`}
+          all={(report?.skipped ?? []).map((x) => `${x.path} — ${x.reason}`)}
         />
       )}
       <Line

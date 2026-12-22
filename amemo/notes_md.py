@@ -175,6 +175,7 @@ def export(conn: psycopg.Connection, *, store, out: Path, selection: bundle.Sele
             if text:
                 lines += [text.rstrip(), ""]
             content = p.get("content") or {}
+            generated = len(lines)
             lines += _values(content.get("values") or [], lang, head)
             if (formula := content.get("formula")) and formula.get("latex"):
                 lines += [f"## {head[1]}", "", "$$", formula["latex"], "$$", ""]
@@ -201,6 +202,10 @@ def export(conn: psycopg.Connection, *, store, out: Path, selection: bundle.Sele
                     quote = f" — «{s['quote']}»" if s.get("quote") else ""
                     lines.append(f"- {ref}{where}{quote}")
                 lines.append("")
+            if len(lines) > generated:
+                # what the export wrote itself (values, formula, table, links, sources) stands under a marker: a
+                # repeated import cuts only there, so a person's own «## Источники» in the text stays theirs
+                lines[generated:generated] = [MARK, ""]
             file = work / path_of[rid]
             file.parent.mkdir(parents=True, exist_ok=True)
             file.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
@@ -229,6 +234,16 @@ def export(conn: psycopg.Connection, *, store, out: Path, selection: bundle.Sele
 _FRONT = re.compile(r"\A---\r?\n(.*?)\r?\n---\r?\n?", re.S)
 _H1 = re.compile(r"^#\s+(.+?)\s*$", re.M)
 _GENERATED = re.compile(r"^## (?:" + "|".join(re.escape(h) for hs in HEAD.values() for h in hs[:5]) + r")\s*$", re.M)
+# the export puts it before the parts it writes itself; older exports have no marker
+MARK = "<!-- amemo: generated below -->"
+_MARK = re.compile(r"^" + re.escape(MARK) + r"\s*$", re.M)
+
+
+def split_generated(text: str) -> tuple[str, str]:
+    """A text of an older export cut by the rule it was read with: the part before the first heading that looks
+    generated, and the rest (a person's own «## Источники» cannot be told apart there)."""
+    cut = _GENERATED.search(text or "")
+    return ((text[:cut.start()], text[cut.start():]) if cut else (text or "", ""))
 SKIP_DIRS = {".obsidian", ".trash", ".git"}
 
 
@@ -307,14 +322,16 @@ def parse(text: str, stem: str) -> dict:
         except yaml.YAMLError:
             meta = {}
         text = text[m.end():]
+    cut_by = None
     if meta.get("amemo_id"):
-        cut = _GENERATED.search(text)
+        mark = _MARK.search(text)
+        cut = mark or _GENERATED.search(text)
         if cut:
-            text = text[:cut.start()]
+            text, cut_by = text[:cut.start()], "marker" if mark else "heading"
     title = str(meta.get("title") or "").strip()
     if not title and (h1 := _H1.search(text)) and not text[:h1.start()].strip():
         title, text = h1.group(1), text[h1.end():]
-    return {"meta": meta, "title": title or stem, "body": text.strip(), "tags": _tags(meta.get("tags"))}
+    return {"meta": meta, "title": title or stem, "body": text.strip(), "tags": _tags(meta.get("tags")), "cut": cut_by}
 
 
 def summary(given: str, body: str, title: str) -> str:
@@ -360,19 +377,26 @@ def import_(conn: psycopg.Connection, store, docs, root: Path, *, agent: str, dr
             p = dict(current["payload"])
             # текст заметки объекта без body — его описание (как в выгрузке): тот же текст — не правка
             shown = _text(p.get("body"), lang) or _text(p.get("description"), lang)
+            # an older export cut at the first heading that looked generated: compare with the record cut the same
+            # way, and keep its tail when writing, so a person's own section after such a heading stays
+            tail = ""
+            if note.get("cut") == "heading":
+                shown, tail = split_generated(shown)
+                shown = shown.strip()
             # #теги текста — только те, которых в тексте записи не было: выгрузка обратно без правок — не правка
             had = {t.lower() for t in body_tags(shown or "")}
             # теги, что уже стоят на записи, — как стоят: пул без выведенных записей переписал бы их без правки
             own = set(p.get("tags") or [])
             tags = merge(note["tags"], [t for t in body_tags(note["body"]) if t.lower() not in had])
             note["tags"] = merge([], [t if t in own else spell([t])[0] for t in tags])
-            before = (_text(p.get("label"), lang), shown, p.get("tags") or [])
-            if before == (note["title"], note["body"], note["tags"]):
+            before = (_text(p.get("label"), lang).strip(), shown.strip(), p.get("tags") or [])
+            if before == (note["title"].strip(), note["body"].strip(), note["tags"]):
                 counts["same"] += 1
                 continue
             p["label"] = {**(p.get("label") or {}), lang: note["title"]}
             if note["body"] != shown or p.get("body"):
-                p["body"] = {**(p.get("body") or {}), lang: note["body"]} if note["body"] else p.get("body")
+                text = note["body"] + (f"\n\n{tail.strip()}" if tail.strip() else "")
+                p["body"] = {**(p.get("body") or {}), lang: text} if text else p.get("body")
             p["tags"] = note["tags"] or None
             proposals.append(Proposal("atom", {k: v for k, v in p.items() if v is not None}, current["record_id"]))
             counts["changed"] += 1

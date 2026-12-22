@@ -3627,12 +3627,14 @@ def _migration_target(conn: psycopg.Connection, *, agent: str, can_write: bool, 
 
 def migration_start(conn: psycopg.Connection, runs, state: Path, *, agent: str, owner: str, local_owner: bool,
                     can_write: bool = True, source=None, path=None, upload_id=None, name=None, crystal=None,
-                    overwrite=None, again_of=None) -> dict:
+                    overwrite=None, again_of=None, replace_other=None) -> dict:
     """Migration: источник читается сразу (ошибка — ответом), кристалл создаётся, перенос идёт в фоне (runs).
     overwrite — взять текст источника и для записей, правленных в amemo (writer.write). again_of — продолжение
     своего запуска: его выбор (был ли кристалл до него, overwrite) переходит к новому, если не задан заново."""
     if overwrite is not None and not isinstance(overwrite, bool):
         raise BadRequest("overwrite: true or false")
+    if replace_other is not None and not isinstance(replace_other, bool):
+        raise BadRequest("replace_other: true or false")
     before = runs.get(again_of, owner=owner) if isinstance(again_of, str) and again_of else None
     if again_of and before is None:
         raise Missing(f"no migration {str(again_of)[:80]!r} to continue")
@@ -3644,7 +3646,10 @@ def migration_start(conn: psycopg.Connection, runs, state: Path, *, agent: str, 
         existing = bool(before.get("existing"))
         if overwrite is None:
             overwrite = bool(before.get("overwrite"))
-    return runs.start(read, crystal=target, agent=agent, owner=owner, existing=existing, overwrite=bool(overwrite))
+        if replace_other is None:
+            replace_other = bool(before.get("replace_other"))
+    return runs.start(read, crystal=target, agent=agent, owner=owner, existing=existing, overwrite=bool(overwrite),
+                      replace_other=bool(replace_other))
 
 
 def migration_get(runs, run_id, *, owner: str) -> dict:
@@ -3665,11 +3670,11 @@ def migration_stop(runs, run_id, *, owner: str) -> dict:
 
 def migration_run(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, agent: str, path=None,
                   name=None, crystal=None, source=None, paths=None, work: Path | None = None,
-                  overwrite: bool = False) -> dict:
+                  overwrite: bool = False, replace_other: bool = False) -> dict:
     """Перенос с этой машины сразу, без фона (CLI amemo migrate): папка path (Obsidian) или файлы и папки paths с
     рабочей папкой work (Notion, Evernote); ответ — итоговый отчёт writer.write."""
     read = _migration_source(Path("."), source=source, path=path, upload_id=None, owner=agent, local_owner=True,
                              paths=paths, work=work)
     target = _migration_target(conn, agent=agent, can_write=True, name=name, crystal=crystal)
     return _jsonable(migrate_writer.write(conn, store, docs, read, crystal=target["id"], agent=agent,
-                                          overwrite=overwrite))
+                                          overwrite=overwrite, replace_other=replace_other))

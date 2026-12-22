@@ -28,8 +28,6 @@ import { BundleTabs } from "../bundles/BundlesPage";
 import { ConnectionsSection } from "../connections/ConnectionsSection";
 import { useCanConnect } from "../connections/connections";
 import { useMigrationOpen } from "../crystals/migrationView";
-// strings of the identity and project rows: a small bundle of the lazy settings chunk
-import "./i18n/load";
 import { personKinds, sentence } from "../kinds/shown";
 import { SpeechSection } from "../speech/SpeechSection";
 import { usagePolling, useUsagePolling } from "../statusbar/usage";
@@ -52,6 +50,7 @@ import {
 } from "./store";
 import { TagsSection } from "./TagsSection";
 import "./settings.css";
+// strings of the identity and project rows: a small bundle of the lazy settings chunk
 import "./i18n/load";
 
 const KindDrawer = lazy(() => import("../kinds/KindDrawer").then((m) => ({ default: m.KindDrawer })));

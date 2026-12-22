@@ -25,7 +25,7 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import unquote
 
 from .. import notes_md
-from . import Attachment, Link, MigrationError, Note, Source, digest, posix_parent, read_bytes, walk
+from . import Attachment, Link, MigrationError, Note, Source, digest, nfc, posix_parent, read_bytes, walk
 
 KIND = "obsidian"
 UNSUPPORTED_FILES = {".canvas": "canvas", ".base": "base"}
@@ -261,15 +261,16 @@ def read(root: Path, *, name: str | None = None) -> Source:
         links, attached, dangling = _links(rel, body, index, source.unsupported)
         used.update(attached)
         source.dangling += [(rel, text) for text in dangling]
-        tags = notes_md.merge(notes_md._tags(meta.get("tags")) + notes_md._tags(meta.get("tag")),
-                              notes_md._tags(notes_md.body_tags(body)))
+        header = notes_md._tags(meta.get("tags")) + notes_md._tags(meta.get("tag"))
+        tags = notes_md.merge(header, notes_md._tags(notes_md.body_tags(body)))
         source.notes.append(Note(
             path=rel, title=note["title"], body=body, tags=tags, aliases=item["aliases"], links=links,
             attachments=attached, created=_date(meta.get("created", meta.get("date"))),
             updated=_date(meta.get("updated", meta.get("modified"))), hash=item["hash"], folder=posix_parent(rel),
             kind=str(meta["kind"]) if meta.get("kind") else None,
             summary=str(meta.get("summary") or meta.get("description") or "").strip() or None,
-            amemo_id=str(meta["amemo_id"]) if meta.get("amemo_id") else None))
+            amemo_id=str(meta["amemo_id"]) if meta.get("amemo_id") else None, header_tags=header,
+            cut=note.get("cut")))
     source.attachments = [Attachment(rel, size, file) for rel, (file, size) in files.items()]
     source.unused = [rel for rel in files if rel not in used]
-    return source
+    return nfc(source)

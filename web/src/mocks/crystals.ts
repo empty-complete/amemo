@@ -55,6 +55,8 @@ type Run = {
   error?: string;
   /** Again into an existing crystal: the report counts changed, unchanged and gone notes. */
   again?: boolean;
+  overwrite: boolean;
+  replace_other: boolean;
 };
 const runs = new Map<string, Run>();
 const VAULT = { notes: 212, atoms: 208, folders: 14, tags: 37, links: 640, dangling: 12, files: 48 };
@@ -234,8 +236,29 @@ export const handlersCrystals = [
       source,
       name,
       counts: empty
-        ? { notes: 0, atoms: 0, folders: 0, tags: 0, links: 0, dangling: 0, files: 0, unused: 0, rejected: 0 }
-        : { ...VAULT, files_size: 18_400_000, unused: 5, rejected: 2 },
+        ? {
+            notes: 0,
+            atoms: 0,
+            folders: 0,
+            tags: 0,
+            links: 0,
+            dangling: 0,
+            files: 0,
+            unused: 0,
+            rejected: 0,
+            elsewhere: 0,
+            edited: 0,
+            same_elsewhere: 0,
+          }
+        : {
+            ...VAULT,
+            files_size: 18_400_000,
+            unused: 5,
+            rejected: 2,
+            elsewhere: 0,
+            edited: 0,
+            same_elsewhere: 0,
+          },
       dangling: empty ? [] : [{ path: "Проекты/Мачта.md", text: "[[Растяжки]]" }],
       unused: empty ? [] : ["Вложения/скан-01.png"],
       unsupported: empty ? [] : (UNSUPPORTED[source] ?? []),
@@ -246,6 +269,10 @@ export const handlersCrystals = [
             { path: "Шаблоны/Ежедневная.md", reason: "template" },
           ],
       warnings: [],
+      elsewhere_list: [],
+      edited_list: [],
+      cloud_list: [],
+      away_list: [],
       // the crystal named like the source holds its notes; another crystal holds nothing of it yet
       holders: active()
         .filter((c) => c.name === name)
@@ -263,6 +290,8 @@ export const handlersCrystals = [
                     other: 0,
                     cloud: 0,
                     retired: 0,
+                    moved: 0,
+                    away: 0,
                     elsewhere: 0,
                     links: 4,
                     missing: 2,
@@ -278,8 +307,10 @@ export const handlersCrystals = [
                       "Обходы/Март.md",
                     ],
                     edited_list: ["Проекты/Растяжки.md"],
+                    edited_elsewhere_list: [],
                     other_list: [],
                     cloud_list: [],
+                    away_list: [],
                     elsewhere_list: [],
                     foreign: false,
                   }
@@ -292,14 +323,18 @@ export const handlersCrystals = [
                     other: 0,
                     cloud: 0,
                     retired: 0,
+                    moved: 0,
+                    away: 0,
                     elsewhere: 0,
                     links: VAULT.links,
                     missing: 0,
                     missing_list: [],
                     changed_list: [],
                     edited_list: [],
+                    edited_elsewhere_list: [],
                     other_list: [],
                     cloud_list: [],
+                    away_list: [],
                     elsewhere_list: [],
                     foreign: false,
                   },
@@ -313,7 +348,13 @@ export const handlersCrystals = [
       name?: string;
       crystal?: string;
       path?: string;
+      overwrite?: boolean;
+      replace_other?: boolean;
+      again_of?: string;
     };
+    // like the service: a continued run keeps the choice of the run it continues
+    const before = body.again_of ? runs.get(body.again_of) : undefined;
+    if (body.again_of && !before) return problem(404, "not_found", "no such migration");
     let crystal = body.crystal ? db.crystals.find((c) => c.id === body.crystal) : undefined;
     if (!crystal) {
       const name = (body.name ?? "").trim();
@@ -333,7 +374,9 @@ export const handlersCrystals = [
       finished_at: null,
       polls: 0,
       error: (body.path ?? "").includes("сбой") ? "the vault folder could not be read" : undefined,
-      again: !!body.crystal,
+      again: before ? before.again : !!body.crystal,
+      overwrite: body.overwrite ?? before?.overwrite ?? false,
+      replace_other: body.replace_other ?? before?.replace_other ?? false,
     };
     runs.set(run.id, run);
     db.save();
@@ -383,19 +426,42 @@ const UNSUPPORTED: Record<string, { kind: string; count: number }[]> = {
 };
 
 function publicRun(run: Run) {
-  const { polls: _p, error, again, ...rest } = run;
+  const { polls: _p, error, again, overwrite: _o, replace_other: _r, ...rest } = run;
   const done = run.state === "done";
   return {
     ...rest,
     existing: !!again,
+    overwrite: run.overwrite,
+    replace_other: run.replace_other,
     ...(run.state === "failed" ? { error } : {}),
     ...(done
       ? {
           report: {
             crystal: run.crystal,
             counts: again
-              ? { ...VAULT, atoms: 3, revised: 5, same: VAULT.atoms - 9, kept: 1, unused: 5, rejected: 2 }
-              : { ...VAULT, revised: 0, same: 0, unused: 5, rejected: 2 },
+              ? {
+                  ...VAULT,
+                  atoms: 3,
+                  revised: 5,
+                  same: VAULT.atoms - 9,
+                  kept: run.overwrite ? 0 : 1,
+                  elsewhere: 0,
+                  same_elsewhere: 0,
+                  retired: 0,
+                  unused: 5,
+                  rejected: 2,
+                }
+              : {
+                  ...VAULT,
+                  revised: 0,
+                  same: 0,
+                  kept: 0,
+                  elsewhere: 0,
+                  same_elsewhere: 0,
+                  retired: 0,
+                  unused: 5,
+                  rejected: 2,
+                },
             rejected: [
               { path: "Входящие/Без названия.md", reason: "empty note" },
               { path: "Шаблоны/Ежедневная.md", reason: "template" },
@@ -407,7 +473,10 @@ function publicRun(run: Run) {
                   { path: "Входящие/Черновик.md", ref: "atm:0193b7c2-5e1a-7d40-9f2e-0000000000f2" },
                 ]
               : [],
-            kept: again ? ["Проекты/Растяжки.md"] : [],
+            kept: again && !run.overwrite ? ["Проекты/Растяжки.md"] : [],
+            kept_during: [],
+            elsewhere: [],
+            skipped: [],
             unsupported: [{ kind: "canvas", count: 3 }],
             warnings: [],
           },

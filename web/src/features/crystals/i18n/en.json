@@ -166,7 +166,7 @@
     "into_edited_few": "{{count}} notes were edited in amemo and stay as they are",
     "into_edited_many": "{{count}} notes were edited in amemo and stay as they are",
     "into_edited_other": "{{count}} notes were edited in amemo and stay as they are",
-    "into_overwrite": "Take the source text for them too",
+    "into_overwrite": "Replace the ones edited in amemo too",
     "into_retired": "Merged or retired — skipped",
     "kept_one": "{{count}} record stayed as it is: edited in amemo",
     "kept_few": "{{count}} records stayed as they are: edited in amemo",
@@ -180,6 +180,14 @@
     "into_cloud_few": "{{count}} notes belong to a cloud crystal: skipped, change them there",
     "into_cloud_many": "{{count}} notes belong to a cloud crystal: skipped, change them there",
     "into_cloud_other": "{{count}} notes belong to a cloud crystal: skipped, change them there",
-    "changed_elsewhere": "Changed in other crystals"
+    "changed_elsewhere": "Changed in other crystals",
+    "edited_stay": "Stay as they are",
+    "edited_stay_list": "Made or edited in amemo",
+    "into_replace_other": "Replace the notes of the other vault",
+    "into_away_one": "{{count}} note already lies in another crystal: skipped",
+    "into_away_few": "{{count}} notes already lie in another crystal: skipped",
+    "into_away_many": "{{count}} notes already lie in another crystal: skipped",
+    "into_away_other": "{{count}} notes already lie in another crystal: skipped",
+    "skipped_list": "Skipped"
   }
 }

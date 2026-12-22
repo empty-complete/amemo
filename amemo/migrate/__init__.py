@@ -20,6 +20,7 @@ from __future__ import annotations
 import hashlib
 import os
 import stat
+import unicodedata
 import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
@@ -73,6 +74,8 @@ class Note:
     kind: str | None = None                 # вид атома из шапки (kind), иначе note
     summary: str | None = None              # «простыми словами» из шапки (summary, description)
     amemo_id: str | None = None             # заметка, выгруженная из amemo: та же запись
+    header_tags: list[str] | None = None    # теги шапки (без #тегов текста); None — источник их не различает
+    cut: str | None = None                  # выгрузка amemo обрезана: marker — по метке, heading — по заголовку
     origin: dict[str, str] = field(default_factory=dict)    # ещё поля происхождения: import_url, import_author
 
 
@@ -88,6 +91,27 @@ class Source:
     unused: list[str] = field(default_factory=list)          # вложения, на которые не ссылается ни одна заметка
     unsupported: dict[str, int] = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
+
+
+def _nfc(text):
+    return unicodedata.normalize("NFC", text) if isinstance(text, str) else text
+
+
+def nfc(source: Source) -> Source:
+    """Пути источника — в NFC: имена файлов на диске бывают разложенными (macOS, «й», «ё»), а записи хранят пути в
+    NFC (canon), и повторный перенос иначе не находил бы ни одной такой заметки. Пути заметок, цели ссылок, пути
+    вложений, ссылки в никуда и неиспользуемые файлы; сами файлы читаются по своим именам на диске."""
+    for note in source.notes:
+        note.path = _nfc(note.path)
+        note.folder = _nfc(note.folder)
+        note.attachments = [_nfc(a) for a in note.attachments]
+        for link in note.links:
+            link.target = _nfc(link.target)
+    for item in source.attachments:
+        item.path = _nfc(item.path)
+    source.dangling = [(_nfc(p), t) for p, t in source.dangling]
+    source.unused = [_nfc(p) for p in source.unused]
+    return source
 
 
 def walk(root: Path) -> tuple[list[tuple[str, Path, int]], list[str], dict[str, int]]:

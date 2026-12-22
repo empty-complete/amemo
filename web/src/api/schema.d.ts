@@ -7110,6 +7110,10 @@ export interface components {
             kept?: number;
             /** @description Preview: notes that change records of other crystals; report: records of other crystals changed */
             elsewhere?: number;
+            /** @description Preview: notes whose record was made or edited in amemo; they stay as they are without overwrite */
+            edited?: number;
+            /** @description Unchanged notes whose record lies in another crystal */
+            same_elsewhere?: number;
             /** @description Report: notes of merged or retired records — skipped */
             retired?: number;
             folders?: number;
@@ -7159,9 +7163,21 @@ export interface components {
                 name: string;
                 notes: number;
             }[];
-            /** @description Notes with amemo_id that change records of other crystals, with a new crystal too; their count is counts.elsewhere */
+            /** @description Notes that change records of other crystals (counted by the crystal of the record), with a new crystal too; their count is counts.elsewhere */
             elsewhere_list?: string[];
-            /** @description Only with crystal: the same source moved again into that crystal, by the rules of the run. Obsidian: a vault of the crystal is the same as the source when at least half of the paths of the smaller of the two coincide (the folder name proves nothing); Notion and Evernote paths name the page or notebook, so they match by path alone. A note with the same text is skipped (same), another text makes a new revision (changed), a note without a record makes a new one (new). edited — the record was edited in amemo after the import (or made in amemo and exported): it stays as it is unless the run is started with overwrite. other — another vault of the crystal has a note at the same path: without overwrite the note comes in as a new record, with it that record is replaced. retired — merged or retired record: skipped. elsewhere — a note with amemo_id changes a record of another crystal. cloud — a note with amemo_id of a connected cloud crystal: skipped with a reason. links — links the run adds, without those the person removed. missing — records of this vault whose note is gone: they stay. foreign — the crystal holds notes of another vault */
+            /** @description Notes whose record was made or edited in amemo: they stay as they are without overwrite; counts.edited */
+            edited_list?: string[];
+            /** @description Notes of a cloud crystal, skipped with the reason */
+            cloud_list?: {
+                path: string;
+                reason: string;
+            }[];
+            /** @description Notes whose record was moved out of the crystal (also by publishing): skipped, the record lies there */
+            away_list?: {
+                path: string;
+                crystal: string;
+            }[];
+            /** @description Only with crystal: the same source moved again into that crystal, by the rules of the run. A note whose path and content equal a record of the crystal is unchanged (same), whatever vault the record belongs to. Obsidian: a vault of the crystal is the same as the source when at least half of the paths of the smaller set coincide and either one coinciding path has the same content or at least 10 paths coincide (a note moved in the source counts as coinciding); its new records keep the stored vault name. Notion: the 32-hex page id of the file name is the key when both sides have one. Another text makes a new revision (changed); a note moved or renamed in the source whose content one record of the vault has without a note is that record (moved, counted as changed). edited — made or edited in amemo: stays without overwrite. other — another vault of the crystal has a note at the same path: without replace_other the note comes in as a new record, with it that record is replaced. retired — skipped. elsewhere — changes a record of another crystal. cloud, away — skipped with a reason. links — links the run adds, without those a person removed. missing — records of this vault whose note is gone: they stay. foreign — the crystal holds notes of another vault */
             into?: {
                 crystal: components["schemas"]["CrystalRef"];
                 new: number;
@@ -7170,8 +7186,10 @@ export interface components {
                 edited: number;
                 other: number;
                 retired: number;
+                moved: number;
                 elsewhere: number;
                 cloud: number;
+                away: number;
                 links: number;
                 missing: number;
                 /** @description Records gone from the source, all of them */
@@ -7179,16 +7197,24 @@ export interface components {
                     path: string;
                     ref: string;
                 }[];
-                /** @description Paths of the changed notes */
+                /** @description Paths of the changed and moved notes */
                 changed_list: string[];
-                /** @description Paths of the notes edited in amemo */
+                /** @description Paths of the notes made or edited in amemo */
                 edited_list: string[];
+                /** @description Of those, the ones whose record lies in another crystal: with overwrite they change there */
+                edited_elsewhere_list: string[];
                 /** @description Paths that exist in this source and in another vault of the crystal */
                 other_list: string[];
                 /** @description Paths of the notes that change records of other crystals */
                 elsewhere_list: string[];
-                /** @description Paths of the notes of a connected cloud crystal */
-                cloud_list: string[];
+                cloud_list: {
+                    path: string;
+                    reason: string;
+                }[];
+                away_list: {
+                    path: string;
+                    crystal: string;
+                }[];
                 foreign: boolean;
             };
         };
@@ -7208,6 +7234,13 @@ export interface components {
             kept?: string[];
             /** @description Paths of the notes that changed records of other crystals */
             elsewhere?: string[];
+            /** @description Of the kept, those edited in amemo while the run went on */
+            kept_during?: string[];
+            /** @description Notes not written for a reason: a cloud crystal, a record that lies in another crystal */
+            skipped?: {
+                path: string;
+                reason: string;
+            }[];
         };
         Migration: {
             /** Format: uuid */
@@ -7221,8 +7254,10 @@ export interface components {
             crystal: components["schemas"]["CrystalRef"];
             /** @description The crystal existed before the run (a migration again); false — the run made it, also when it is continued */
             existing?: boolean;
-            /** @description The run takes the source text also for records edited in amemo and replaces those of another vault */
+            /** @description The run takes the source text also for records made or edited in amemo */
             overwrite?: boolean;
+            /** @description The run replaces records of another vault with the same paths */
+            replace_other?: boolean;
             progress: {
                 /** @enum {string} */
                 phase: "files" | "notes" | "links";
@@ -13033,10 +13068,15 @@ export interface operations {
                      */
                     crystal?: string;
                     /**
-                     * @description Take the source text also for records edited in amemo (into.edited) and replace those of another vault with the same paths (into.other); without it the first stay as they are and the notes of the second come in as new records
+                     * @description Take the source text also for records made or edited in amemo (edited); without it they stay as they are
                      * @default false
                      */
                     overwrite?: boolean;
+                    /**
+                     * @description Replace the records of another vault with the same paths (into.other); without it the notes come in as new records
+                     * @default false
+                     */
+                    replace_other?: boolean;
                     /**
                      * Format: uuid
                      * @description Continue this own run: whether its crystal existed and its overwrite carry over unless given again. Unknown run — 404

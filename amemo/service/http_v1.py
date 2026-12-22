@@ -1360,7 +1360,7 @@ async def start_migration(request: Request) -> JSONResponse:
         conn, state.migrations, state.settings.state, agent=request.state.agent, owner=session.owner(request),
         local_owner=_local_owner(request), can_write=request.state.can_write, source=body.get("source"),
         path=body.get("path"), upload_id=body.get("upload_id"), name=body.get("name"), crystal=body.get("crystal"),
-        overwrite=body.get("overwrite"), again_of=body.get("again_of")))
+        overwrite=body.get("overwrite"), again_of=body.get("again_of"), replace_other=body.get("replace_other")))
     return JSONResponse(started, status_code=202)
 
 
