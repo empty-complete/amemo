@@ -22,6 +22,7 @@
     "allow-app-start",
     "allow-app-resume",
     "allow-app-status",
+    "allow-app-update",
     "allow-drafts-list",
     "allow-drafts-save"
   ]

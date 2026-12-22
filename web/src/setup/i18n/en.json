@@ -129,6 +129,11 @@
     "s": "{{n}} s",
     "m": "{{n}} min"
   },
+  "update": {
+    "checking": "Checking for an update…",
+    "updating": "Updating amemo…",
+    "bytes": "{{done}} of {{total}}"
+  },
   "start": {
     "starting": {
       "title": "amemo is starting",

@@ -231,6 +231,12 @@ struct AppStatus {
     version: String,
 }
 
+/// Обновление до мастера (первый запуск): окно показывает его, пока ответ не None, и потом мастер.
+#[tauri::command]
+fn app_update() -> Option<update::Progress> {
+    update::progress()
+}
+
 /// Состояние фона для экрана запуска: он показывает шаги обновления комплекта.
 #[tauri::command]
 fn app_status(app: AppHandle) -> AppStatus {
@@ -488,6 +494,7 @@ fn main() {
             app_start,
             app_resume,
             app_status,
+            app_update,
             drafts_list,
             drafts_save,
             open_document,
@@ -506,10 +513,12 @@ fn main() {
             }
             watch_claude(handle.clone());
             if !background && !configured(&handle) {
-                // первый запуск: сначала обновление (нашлось — ставится, мастер покажет новая версия), затем мастер
+                // первый запуск: окно сразу — оно говорит, что проверяется и ставится обновление (нашлось — ставится,
+                // мастер покажет новая версия), затем открывает мастер
+                update::checking();
+                show_main(&handle);
                 tauri::async_runtime::spawn(async move {
                     update::before_wizard(&handle).await;
-                    show_main(&handle);
                     update::schedule(handle, true);
                 });
                 return Ok(());

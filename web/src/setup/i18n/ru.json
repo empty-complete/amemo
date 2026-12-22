@@ -129,6 +129,11 @@
     "s": "{{n}} с",
     "m": "{{n}} мин"
   },
+  "update": {
+    "checking": "Проверяем обновление…",
+    "updating": "Обновляем amemo…",
+    "bytes": "{{done}} из {{total}}"
+  },
   "start": {
     "starting": {
       "title": "amemo запускается",
