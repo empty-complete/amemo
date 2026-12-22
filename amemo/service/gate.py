@@ -164,8 +164,11 @@ class Gate:
             return None
 
     def _remember(self, address: str) -> None:
+        # через временный файл: обрыв питания не оставляет обрезанный address.json (recheck M3)
         self.state_dir.mkdir(parents=True, exist_ok=True)
-        (self.state_dir / "address.json").write_text(json.dumps({"address": address}), encoding="utf-8")
+        part = self.state_dir / "address.json.part"
+        part.write_text(json.dumps({"address": address}), encoding="utf-8")
+        os.replace(part, self.state_dir / "address.json")
 
     def verified(self) -> Path:
         """Копия помощника в AMEMO_STATE/gate/bin, сверенная с закреплённой суммой; иначе GateError."""

@@ -402,7 +402,8 @@ li[data-state="done"] .wz__num-dot {
     transform: rotate(1turn);
   }
 }
-.wz__stage progress {
+.wz__stage progress,
+.st__progress progress {
   display: block;
   width: 100%;
   height: 4px;
@@ -412,15 +413,18 @@ li[data-state="done"] .wz__num-dot {
   background: var(--surface-tertiary);
   appearance: none;
 }
-.wz__stage progress::-webkit-progress-bar {
+.wz__stage progress::-webkit-progress-bar,
+.st__progress progress::-webkit-progress-bar {
   border-radius: 999px;
   background: var(--surface-tertiary);
 }
-.wz__stage progress::-webkit-progress-value {
+.wz__stage progress::-webkit-progress-value,
+.st__progress progress::-webkit-progress-value {
   border-radius: 999px;
   background: var(--press);
 }
-.wz__stage progress::-moz-progress-bar {
+.wz__stage progress::-moz-progress-bar,
+.st__progress progress::-moz-progress-bar {
   border-radius: 999px;
   background: var(--press);
 }
@@ -601,6 +605,10 @@ li[data-state="done"] .wz__num-dot {
 }
 .st__brand {
   margin-bottom: var(--s-lg);
+}
+/* окно до мастера: ход загрузки обновления на всю ширину карточки, числа под полосой */
+.st__progress {
+  width: 100%;
 }
 .st__spin {
   display: inline-block;

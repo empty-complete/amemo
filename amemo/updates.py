@@ -557,7 +557,7 @@ class Updater:
             f.write(json.dumps(data, ensure_ascii=False, indent=1).encode("utf-8"))
             f.flush()
             os.fsync(f.fileno())
-        os.replace(tmp, self.path)
+        portable.shared(os.replace, tmp, self.path)      # GET /updates reads it without the lock
         with contextlib.suppress(OSError):
             portable.fsync_dir(self.root)
 

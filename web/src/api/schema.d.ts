@@ -244,6 +244,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/documents/{id}/reveal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Prepare a file for Show in folder in the desktop app: the documents-folder file with the size and SHA-256 of this edition (409 edition_not_in_documents when there is none; the object store is never shown) */
+        post: operations["documentReveal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/documents/{id}/revisions/{revision}/candidates": {
         parameters: {
             query?: never;
@@ -6434,7 +6451,7 @@ export interface components {
         ChatAgents: {
             activity: {
                 /** @enum {string} */
-                state: "disconnected" | "offline" | "idle" | "working" | "searching" | "organizing" | "reviewing" | "statistics" | "error" | "background_error";
+                state: "disconnected" | "offline" | "idle" | "working" | "searching" | "organizing" | "reviewing" | "statistics" | "answering" | "error" | "background_error";
                 reason: string | null;
             };
             enabled: boolean;
@@ -7564,6 +7581,38 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    documentReveal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    version: number;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        ticket: string;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     documentCandidates: {
         parameters: {
             query?: never;
@@ -7878,6 +7927,10 @@ export interface operations {
                 content: {
                     "application/json": {
                         jobs: components["schemas"]["CatalystJob"][];
+                        /** @description Jobs of this owner that are queued or running now; 0 while no desktop session can run them. */
+                        active: number;
+                        /** @description Ids of this owner's queued or running jobs (at most 64), empty while no desktop session can run them. A job that leaves the list is read by its id to see how it ended. */
+                        running?: string[];
                     };
                 };
             };

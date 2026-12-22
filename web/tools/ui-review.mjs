@@ -2675,6 +2675,12 @@ const scenes = {
       await gpuBrowser.close();
     }
   },
+  // 70. кристалл Каталиста в настоящем приложении: каждое состояние от своего источника (стадия хранителя, задания
+  // Каталиста, диктовка, нет подключения), большой кристалл пустого чата и «не подключён», знак в шапке панели и
+  // в строке состояния. Неподвижный кадр (amemo.effects.still); без WebGL — упрощённый вид, стекло снимает сцена 45
+  async "70-crystal-states"(page) {
+    await crystalStates(page);
+  },
   // 40–46. командный кристалл. Служба образца — не участник команды: ответы маршрутов подключённого кристалла
   // подменяются (форма — по контракту: CrystalRemote, RemotePreview, CrystalSyncPlan, SyncRecordState,
   // PublishPreview, ReviewItemView, Team*)
@@ -3951,6 +3957,148 @@ async function fxCatalyst(page) {
   );
 }
 
+/** Сцена 70: подмены /chat/* и /catalyst/jobs по контракту (ChatAgents, CatalystJob); остальное — настоящая служба. */
+async function crystalStates(page) {
+  await fxSpeech(page);
+  await page.route(
+    (url) => url.pathname.endsWith("/api/v1/session"),
+    async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...(await response.json()), owner: true } });
+    },
+  );
+  const agent = {
+    slot: "linker",
+    connected: true,
+    client: "claude-code",
+    model: "opus",
+    effort: null,
+    source: "settings",
+    available: true,
+    reason: null,
+  };
+  const waiting = {
+    id: "01938a4c-0000-7000-8000-0000000000e1",
+    version: 2,
+    state: "waiting_user",
+    proposal: null,
+    steps: [],
+  };
+  // что сейчас отвечает служба: стадия хранителя, подключён ли он, задания
+  const s = { activity: "idle", connected: true, jobs: [], running: [], model: null };
+  await page.route(
+    (url) => url.pathname.endsWith("/api/v1/chat/agents"),
+    (route) =>
+      routeJson({
+        enabled: true,
+        paused: false,
+        independent_review: false,
+        activity: { state: s.connected ? s.activity : "disconnected", reason: null },
+        agents: s.connected
+          ? [s.model ? { ...agent, client: "opencode", model: s.model } : agent]
+          : [{ ...agent, connected: false, available: false, reason: "agent_not_connected" }],
+      })(route),
+  );
+  await page.route(
+    (url) => url.pathname.endsWith("/api/v1/catalyst/jobs"),
+    (route) => routeJson({ jobs: s.jobs, active: s.running.length, running: s.running })(route),
+  );
+  // a job that left the running list is read by its id: it completed
+  await page.route(
+    (url) => /\/api\/v1\/catalyst\/jobs\/[0-9a-f-]+$/.test(url.pathname),
+    (route) =>
+      routeJson({
+        id: route.request().url().split("/").pop(),
+        version: 3,
+        state: "completed",
+        proposal: null,
+        steps: [],
+      })(route),
+  );
+  await page.route((url) => url.pathname.endsWith("/api/v1/chat/threads/linker"), routeJson({ threads: [] }));
+  await page.route((url) => url.pathname.endsWith("/api/v1/chat/starters"), routeJson({ starters: [] }));
+  await page.route(
+    (url) => url.pathname.includes("/api/v1/chat/conversations/"),
+    routeJson({ thread: null, turns: [] }),
+  );
+  const hero = (state) => page.locator(`#agent-chat-panel .chat-hero .cr[data-state="${state}"]`);
+  const openPanel = async () => {
+    if (phone) await openMenu(page);
+    await page.locator(".sidebar__keeper").click();
+    await page.locator("#agent-chat-panel").waitFor();
+  };
+  const take = async (state) => {
+    await hero(state).waitFor({ timeout: 20_000 });
+    // the panel title never touches the first tool (phone: «Каталист» against the pencil)
+    const gap = await page.evaluate(() => {
+      const title = document.querySelector("#agent-chat-panel .chat-header h2");
+      const tool = document.querySelector("#agent-chat-panel .chat-header__tools > *");
+      if (!title || !tool) return null;
+      const range = document.createRange();
+      range.selectNodeContents(title);
+      const text = range.getBoundingClientRect();
+      const box = tool.getBoundingClientRect();
+      // the tool on the same line as the title
+      if (box.top >= text.bottom || box.bottom <= text.top) return Number.POSITIVE_INFINITY;
+      return box.left - text.right;
+    });
+    if (gap != null && gap < 4)
+      throw new Error(`заголовок панели касается кнопки: зазор ${gap.toFixed(1)} px`);
+    // at the default panel width (400 px on the desktop) the tools stay in one row, even with a long model name
+    const rows = await page.evaluate(() => {
+      const tools = [...document.querySelectorAll("#agent-chat-panel .chat-header__tools > *")]
+        .map((e) => e.getBoundingClientRect())
+        .filter((r) => r.width > 0 && r.height > 0)
+        .sort((a, b) => a.top - b.top);
+      let n = 0;
+      let bottom = -1;
+      for (const r of tools) {
+        if (r.top >= bottom - 1) n += 1;
+        bottom = Math.max(bottom, r.bottom);
+      }
+      return n;
+    });
+    if (!phone && rows > 1)
+      throw new Error(`кнопки шапки панели в ${rows} ряда при ширине панели по умолчанию`);
+    await shot(page, `70-crystal-${state}`, {
+      state,
+      head: await page
+        .locator("#agent-chat-panel .fx-avatar .cr")
+        .first()
+        .getAttribute("data-state")
+        .catch(() => null),
+      statusbar: await page
+        .locator(".sbar__catalyst .cr")
+        .getAttribute("data-state", { timeout: 1000 })
+        .catch(() => null),
+    });
+  };
+  const fresh = async (patch, state) => {
+    Object.assign(s, { activity: "idle", connected: true, jobs: [], running: [], model: null }, patch);
+    await open(page, "/ui/", 600);
+    await openPanel();
+    await take(state);
+  };
+  await fresh({}, "idle");
+  // a long OpenCode model name: the model line ellipsizes, the header tools keep one row
+  await fresh({ activity: "answering", model: "openrouter/anthropic/claude-sonnet-4.5" }, "answering");
+  await fresh({ jobs: [waiting] }, "attention");
+  await fresh({ activity: "error" }, "error");
+  await fresh({ connected: false }, "sleeping");
+  // задание идёт — «думает»; закончилось — одна вспышка «готово» (1,2 с), снимок сразу
+  await fresh({ running: ["01938a4c-0000-7000-8000-0000000000e2"] }, "thinking");
+  // «готово» only after a completed job (a failed or cancelled one ends without the flash)
+  s.running = [];
+  await take("done");
+  // диктовка в поле записи: кристалл слушает; панель открывается поверх, запись идёт
+  Object.assign(s, { activity: "idle", connected: true, jobs: [], running: [], model: null });
+  await open(page, "/ui/", 600);
+  await page.getByRole("button", { name: t("speech.idle") }).click();
+  await page.getByRole("button", { name: t("speech.recording") }).waitFor();
+  await openPanel();
+  await take("listening");
+}
+
 // место поля записи до и после появления эффекта: эффект не сдвигает разметку
 async function fxSteady(step, locator, act, keys = ["x", "y", "width", "height"]) {
   const before = await box(locator);
@@ -4045,6 +4193,7 @@ const STORAGE = {
     ),
   ),
   "41-fx-dictation-calm": FX("calm"),
+  "70-crystal-states": FX("all"),
   ...Object.fromEntries(
     Object.entries(VOICE).map(([name, v]) => [
       `41-fx-dictation-voice-${name}`,

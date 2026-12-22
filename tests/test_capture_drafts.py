@@ -1,13 +1,14 @@
 """Offline capture and recovery: idempotent /submit (client_key), durable draft files shared by the service and the
 Windows shell, delivery of pending drafts at service start (plan 2026-12-04-amemo-offline-capture)."""
 import json
+import os
 import threading
 import unicodedata
 
 import psycopg
 import pytest
 
-from amemo import api, crystals, db, drafts, titles
+from amemo import api, crystals, db, drafts, portable, titles
 
 OWNER, MODEL = "person:ann", "model:writer"
 TEXT = "Первая строка мысли\n\n  второй абзац с отступом, #тег, @кто и https://example.org/a?b=1  \n"
@@ -465,3 +466,35 @@ def test_held_token_of_another_vault_is_not_deletable(serve, pg, tmp_path):
                                                        "held": {"reason": "conflict"}}), "utf-8")
     assert client.delete(f"/api/v1/drafts/{ID1}?file={token}").status_code == 404
     assert (state / "drafts" / token).exists()
+
+
+def _sharing_violation(monkeypatch, times):
+    """os.replace as on Windows while GET /drafts reads the same file: PermissionError [WinError 32] `times` times."""
+    real, calls = os.replace, []
+
+    def replace(src, dst):
+        calls.append(src)
+        if len(calls) <= times:
+            raise PermissionError(13, "The process cannot access the file because it is being used by another process")
+        return real(src, dst)
+
+    monkeypatch.setattr(portable, "WINDOWS", True)
+    monkeypatch.setattr(portable.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(os, "replace", replace)
+    return calls
+
+
+def test_delete_waits_out_a_reader_of_the_draft_file(tmp_path, monkeypatch):
+    saved = save(tmp_path, ID1)
+    calls = _sharing_violation(monkeypatch, 2)
+    drafts.remove_owned(tmp_path, ID1, vault=VAULT, updated=saved["updated"])
+    assert len(calls) == 3 and pending(tmp_path) == []
+
+
+def test_a_lasting_sharing_violation_still_surfaces(tmp_path, monkeypatch):
+    saved = save(tmp_path, ID1)
+    calls = _sharing_violation(monkeypatch, 1000)
+    with pytest.raises(PermissionError):
+        drafts.remove_owned(tmp_path, ID1, vault=VAULT, updated=saved["updated"])
+    assert len(calls) == len(portable.SHARING_PAUSES) + 1
+    assert [d["id"] for d in pending(tmp_path)] == [ID1]

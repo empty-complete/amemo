@@ -6,6 +6,7 @@ import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
 import type { Preview } from "../../api/queries/ontology";
 import type { components } from "../../api/schema";
+import { useCrystalAttention } from "../../ui/crystal/signals";
 import { langOf } from "../../ui/lang";
 import { OntologyImpact } from "../crystals/OntologyImpact";
 import { TeamBuilder } from "../keeper/TeamEntry";
@@ -107,6 +108,8 @@ export function DialogueComposer({
   const revisionKey = JSON.stringify([key, state.text, entries, revisionMode, i18n.language]);
   const activeOffer = offer?.key === revisionKey ? offer.value : null;
   const send = useMutation({
+    // a Catalyst request: the crystal thinks while it is sent, then follows the job it queued
+    mutationKey: ["keeper-work", "dialogue", owner],
     mutationFn: async (confirmed: boolean) => {
       const text = state.text.trim();
       if (/^\/team(?:\s|$)/.test(text)) {
@@ -206,6 +209,8 @@ export function DialogueComposer({
       ]);
     },
   });
+  // the estimate waits for the person to start or cancel the revision; once it is sent it no longer does
+  useCrystalAttention(!!activeOffer && !send.isPending);
   const lastKey = useRef(key);
   const resetSend = send.reset,
     resetPick = pick.reset;

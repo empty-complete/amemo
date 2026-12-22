@@ -23,6 +23,7 @@ import logging
 import os
 from pathlib import Path
 
+from ... import portable
 from ...portable import O_BINARY, home
 from .. import common
 from ..errors import ENV, USAGE, CliError
@@ -111,7 +112,7 @@ def run_init(ctx, args) -> int:
                else f"the settings file {_config_path(ctx)} already exists")
         ctx.note(f"amemo: --dsn was not saved ({why}). Set dsn in amemo.toml or set AMEMO_DSN.")
     result = {"base_id": base["base_id"], "name": base["name"], "migrations_applied": applied,
-              "store": str(root), "state": str(ctx.settings.state), "config_saved": saved,
+              "store": portable.shown(root), "state": str(ctx.settings.state), "config_saved": saved,
               "ocr": _init_ocr(ctx, args)}
 
     def text(r):
@@ -351,12 +352,12 @@ def run_doctor(ctx, args) -> int:
         if ready:
             files = conn.execute("SELECT count(*) FROM object_version WHERE digest IS NOT NULL").fetchone()[0]
         if (root / api.STORE_MARK).is_file():
-            check("file_store", "ok", str(root))
+            check("file_store", "ok", portable.shown(root))
         elif files:
-            check("file_store", "fail", f"{root}: missing OCFL root for {files} tracked files — mount the data volume "
+            check("file_store", "fail", f"{portable.shown(root)}: missing OCFL root for {files} tracked files — mount the data volume "
                                        "or restore the store")
         else:
-            check("file_store", "warn", f"{root}: amemo init or the first file write will create the OCFL root")
+            check("file_store", "warn", f"{portable.shown(root)}: amemo init or the first file write will create the OCFL root")
         if ready:
             from . import embed
 
@@ -364,9 +365,9 @@ def run_doctor(ctx, args) -> int:
         if settings.docs is None:
             check("documents", "warn", "AMEMO_DOCS is unset — sources with a path will receive a source_unresolved warning")
         elif Path(settings.docs).is_dir():
-            check("documents", "ok", str(settings.docs))
+            check("documents", "ok", portable.shown(settings.docs))
         else:
-            check("documents", "fail", f"{settings.docs}: directory missing — check AMEMO_DOCS or mount the volume")
+            check("documents", "fail", f"{portable.shown(settings.docs)}: directory missing — check AMEMO_DOCS or mount the volume")
         _check_ocr(settings, check)
         if settings.tokens is not None:
             try:
