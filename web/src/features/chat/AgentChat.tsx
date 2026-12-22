@@ -227,8 +227,10 @@ function Conversation({
     );
   // неудачный вопрос остаётся на месте, с ошибкой под ним; первые вопросы тогда не показываются
   const failed = send.isError && last && last.thread === thread ? last : null;
-  // a new chat only: a thread started by a Catalyst request has no legacy turns, yet it is a conversation
-  const empty = !thread && !turns.length && !send.isPending && !failed;
+  // empty: no legacy turns and no Catalyst requests in this thread. A thread started by a Catalyst request has no
+  // legacy turns, yet it is a conversation; a thread whose turns a policy change hid is empty again.
+  const [dialogueItems, setDialogueItems] = useState<number | null>(null);
+  const empty = !turns.length && !send.isPending && !failed && (!thread || dialogueItems === 0);
   const starters = useStarters(scope, empty && !!history.data);
   const n = turns.length;
   // новый ответ читается с начала: переписка прокручивается к последнему вопросу; во время ответа — вниз
@@ -282,7 +284,7 @@ function Conversation({
               onRetry={() => submit(turn.question, turn.task)}
             />
           ))}
-          <DialogueHistory owner={owner} thread={thread} />
+          <DialogueHistory owner={owner} thread={thread} onItems={setDialogueItems} />
         </ol>
         {send.isPending && (
           <div className="chat-turn">

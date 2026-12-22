@@ -165,24 +165,42 @@ describe("где стоит большой кристалл", () => {
     expect(hero).toHaveAttribute("data-state", "idle");
   });
 
-  test("чат, начатый запросом Каталисту, уже не пустой: большого кристалла нет", async () => {
+  // a saved chat whose legacy turns come back empty: a Catalyst request thread, or turns hidden by a policy change
+  const savedChat = (items: components["schemas"]["DialogueHistory"]["items"]) => {
     const thread = "0193b7c2-5e1a-7d40-9f2e-000000000001";
     const at = "2026-12-21T10:00:00Z";
+    const meta = { id: thread, title: "Catalyst", created_at: at, updated_at: at };
     server.use(
-      http.get("/api/v1/chat/threads/:slot", () =>
-        HttpResponse.json({ threads: [{ id: thread, title: "Catalyst", created_at: at, updated_at: at }] }),
-      ),
-      http.get("/api/v1/chat/conversations/:slot", () =>
-        HttpResponse.json({
-          thread: { id: thread, title: "Catalyst", created_at: at, updated_at: at },
-          turns: [],
-        }),
-      ),
+      http.get("/api/v1/chat/threads/:slot", () => HttpResponse.json({ threads: [meta] })),
+      http.get("/api/v1/chat/conversations/:slot", () => HttpResponse.json({ thread: meta, turns: [] })),
+      http.post("/api/v1/catalyst/dialogue/threads/:thread", () => HttpResponse.json({ items })),
     );
+  };
+
+  test("чат, начатый запросом Каталисту, уже не пустой: большого кристалла нет", async () => {
+    savedChat([
+      {
+        message: "compare these",
+        job: {
+          id: "0193b000-0000-7000-8000-0000000000c1",
+          version: 1,
+          state: "running",
+          proposal: null,
+          steps: [],
+        },
+      },
+    ]);
     await renderWithApp(<AgentChat />);
-    await screen.findByRole("textbox", { name: "Ask about your records" });
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await screen.findByText("compare these");
     expect(document.querySelector(".chat-hero")).toBeNull();
+    expect(document.querySelector(".chat-start")).toBeNull();
+  });
+
+  test("ходы чата скрыты сменой доступа, запросов нет: чат снова пустой, с кристаллом и приветствием", async () => {
+    savedChat([]);
+    await renderWithApp(<AgentChat />);
+    await waitFor(() => expect(document.querySelector(".chat-start .chat-hero .cr")).not.toBeNull());
+    expect(document.querySelector(".chat-greeting")).not.toBeNull();
   });
 
   test("идёт обход: большой кристалл уступает сцене обхода, но держит место", async () => {
