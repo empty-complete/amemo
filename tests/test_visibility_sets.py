@@ -19,12 +19,24 @@ OWNER = "person:ann"
 
 # --- the row-wise predicates as they were -------------------------------------------------------------------
 
+def _old_direct_sql(alias, allowed):
+    listed = ",".join(str(uuid.UUID(str(c))) for c in sorted(allowed, key=str))
+    seen = (f"({alias}.crystal = ANY('{{{listed}}}'::uuid[]) AND NOT EXISTS (SELECT 1 FROM atom_current vis_c "
+            f"WHERE vis_c.atom_id = {alias}.id AND NOT {visibility.payload_sql('vis_c.payload')}) "
+            f"AND NOT EXISTS (SELECT 1 FROM catalyst_agent_excluded vis_ex WHERE vis_ex.atom={alias}.id))")
+    atoms = visibility._atoms.get()
+    if atoms is not None:
+        ids = ",".join(str(a) for a in sorted(atoms))
+        seen = f"({seen} AND {alias}.id = ANY('{{{ids}}}'::uuid[]))"
+    return seen
+
+
 def _old_inputs_sql(first, allowed):
     return (f"NOT EXISTS (WITH RECURSIVE vis_deps(id) AS ({first} UNION "
             "SELECT vis_d.atom_id FROM vis_deps vis_p JOIN atom_revision vis_r ON vis_r.atom_id=vis_p.id "
             "JOIN atom_derived vis_d ON vis_d.revision_id=vis_r.id) "
             "SELECT 1 FROM vis_deps vis_p LEFT JOIN atom vis_parent ON vis_parent.id=vis_p.id "
-            f"WHERE vis_parent.id IS NULL OR NOT {visibility._direct_sql('vis_parent', allowed)} OR EXISTS "
+            f"WHERE vis_parent.id IS NULL OR NOT {_old_direct_sql('vis_parent', allowed)} OR EXISTS "
             "(SELECT 1 FROM atom_revision vis_old WHERE vis_old.atom_id=vis_p.id "
             "AND NOT amemo_catalyst_public(vis_old.payload)))")
 
@@ -35,7 +47,7 @@ def old_sql(alias, *, preserving=False):
         return "FALSE"
     if allowed is None:
         return "TRUE"
-    seen = visibility._direct_sql(alias, allowed)
+    seen = _old_direct_sql(alias, allowed)
     head = (f"SELECT vis_d.atom_id FROM atom_current vis_r JOIN atom_derived vis_d "
             f"ON vis_d.revision_id=vis_r.id WHERE vis_r.atom_id={alias}.id")
     seen = f"({seen} AND {_old_inputs_sql(head, allowed)})"

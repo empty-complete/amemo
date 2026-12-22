@@ -93,21 +93,37 @@ def sql(alias: str, *, preserving: bool = False) -> str:
 
 
 def visible_atoms_sql(allowed) -> str:
-    """SELECT of the ids of every record the call sees: the set is computed once per statement (an uncorrelated
-    subquery), not once per row. A record is seen when it passes _direct_sql and no input of its current revision is
-    in tainted_inputs_sql."""
-    return (f"SELECT vis_va.id FROM atom vis_va WHERE {_direct_sql('vis_va', allowed)} AND NOT EXISTS "
-            "(SELECT 1 FROM atom_current vis_vr JOIN atom_derived vis_vd ON vis_vd.revision_id=vis_vr.id "
-            f"WHERE vis_vr.atom_id=vis_va.id AND vis_vd.atom_id IN ({tainted_inputs_sql(allowed)}))")
+    """SELECT of the ids of every record the call sees: the records of _direct_set_sql none of whose current inputs
+    is tainted. An uncorrelated subquery, so the set is computed once per statement, not once per row; the row-wise
+    form it replaces is kept in tests/test_visibility_sets.py, which compares the two."""
+    return (f"SELECT vis_va.id FROM ({_direct_set_sql(allowed)}) vis_va WHERE NOT EXISTS "
+            "(SELECT 1 FROM atom_derived vis_vd WHERE vis_vd.revision_id=vis_va.current "
+            f"AND vis_vd.atom_id IN ({tainted_inputs_sql(allowed)}))")
+
+
+def _direct_set_sql(allowed) -> str:
+    """SELECT id, current of the records the call may see by themselves: a crystal of the call, no non-public
+    current revision, not excluded, within the selected records. current is NULL for a record without a current
+    revision. The current revisions come from one pass (DISTINCT ON, as the view atom_current): a correlated lookup
+    of the view made the planner sort every revision once per record."""
+    listed = ",".join(str(uuid.UUID(str(c))) for c in sorted(allowed, key=str))
+    atoms = _atoms.get()
+    chosen = "" if atoms is None else \
+        f"AND vis_da.id = ANY('{{{','.join(str(a) for a in sorted(atoms))}}}'::uuid[]) "
+    return ("SELECT vis_da.id, vis_dc.id AS current FROM atom vis_da LEFT JOIN "
+            "(SELECT DISTINCT ON (atom_id) atom_id, id, payload FROM atom_revision WHERE review_state <> 'declined' "
+            "ORDER BY atom_id, (review_state = 'pending'), n DESC) vis_dc ON vis_dc.atom_id = vis_da.id "
+            f"WHERE vis_da.crystal = ANY('{{{listed}}}'::uuid[]) {chosen}"
+            f"AND (vis_dc.id IS NULL OR {payload_sql('vis_dc.payload')}) "
+            "AND NOT EXISTS (SELECT 1 FROM catalyst_agent_excluded vis_ex WHERE vis_ex.atom = vis_da.id)")
 
 
 def tainted_inputs_sql(allowed) -> str:
     """SELECT of the inputs (atom_derived.atom_id) that hide whatever derives from them. Legacy derived_from names an
-    atom without pinning its revision, so every version counts: an input is tainted when it is missing, fails
-    _direct_sql or has any non-public revision, and so is an input any revision of which derives from a tainted one."""
+    atom without pinning its revision, so every version counts: an input is tainted when it is missing, is not in
+    _direct_set_sql or has any non-public revision, and so is an input any revision of which derives from a tainted one."""
     return ("WITH RECURSIVE vis_bad(id) AS (SELECT vis_t.atom_id FROM (SELECT DISTINCT atom_id FROM atom_derived) vis_t "
-            "LEFT JOIN atom vis_parent ON vis_parent.id=vis_t.atom_id "
-            f"WHERE vis_parent.id IS NULL OR NOT {_direct_sql('vis_parent', allowed)} OR EXISTS "
+            f"WHERE vis_t.atom_id NOT IN (SELECT vis_ok.id FROM ({_direct_set_sql(allowed)}) vis_ok) OR EXISTS "
             "(SELECT 1 FROM atom_revision vis_old WHERE vis_old.atom_id=vis_t.atom_id "
             "AND NOT amemo_catalyst_public(vis_old.payload)) "
             "UNION SELECT vis_br.atom_id FROM vis_bad JOIN atom_derived vis_bd ON vis_bd.atom_id=vis_bad.id "
@@ -122,18 +138,6 @@ def revision_sql(alias):
         return "FALSE"
     return (f"({payload_sql(f'{alias}.payload')} AND NOT EXISTS (SELECT 1 FROM atom_derived vis_d "
             f"WHERE vis_d.revision_id={alias}.id AND vis_d.atom_id IN ({tainted_inputs_sql(allowed)})))")
-
-
-def _direct_sql(alias, allowed):
-    listed = ",".join(str(uuid.UUID(str(c))) for c in sorted(allowed, key=str))
-    seen = (f"({alias}.crystal = ANY('{{{listed}}}'::uuid[]) AND NOT EXISTS (SELECT 1 FROM atom_current vis_c "
-            f"WHERE vis_c.atom_id = {alias}.id AND NOT {payload_sql('vis_c.payload')}) "
-            f"AND NOT EXISTS (SELECT 1 FROM catalyst_agent_excluded vis_ex WHERE vis_ex.atom={alias}.id))")
-    atoms = _atoms.get()
-    if atoms is not None:
-        ids = ",".join(str(a) for a in sorted(atoms))
-        seen = f"({seen} AND {alias}.id = ANY('{{{ids}}}'::uuid[]))"
-    return seen
 
 
 def record_sql(column: str) -> str:
