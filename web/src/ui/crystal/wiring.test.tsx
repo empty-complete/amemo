@@ -11,6 +11,7 @@ import { draftKey, updateDraft } from "../../features/chat/context";
 import { DialogueComposer } from "../../features/chat/DialogueComposer";
 import { ResourceDecision } from "../../features/chat/ResourceDecision";
 import { RevisionReport } from "../../features/chat/RevisionReport";
+import { CatalystHero } from "../../features/chat/slots";
 import { StatusBar } from "../../features/statusbar/StatusBar";
 import session from "../../mocks/fixtures/session.json";
 import { chatHandlers } from "../../mocks/handlers-chat";
@@ -226,7 +227,6 @@ describe("где стоит большой кристалл", () => {
   });
 
   test("не подключён и идёт обход: сцены обхода тут нет, кристалл остаётся на месте", async () => {
-    let asked = 0;
     const running: components["schemas"]["MaintenanceProgress"] = {
       running: true,
       run: null,
@@ -239,10 +239,7 @@ describe("где стоит большой кристалл", () => {
       last: null,
     };
     server.use(
-      http.get("/api/v1/maintenance/progress", () => {
-        asked += 1;
-        return HttpResponse.json(running);
-      }),
+      http.get("/api/v1/maintenance/progress", () => HttpResponse.json(running)),
       http.get("/api/v1/chat/agents", () =>
         HttpResponse.json({
           enabled: false,
@@ -255,8 +252,7 @@ describe("где стоит большой кристалл", () => {
     );
     await renderWithApp(<AgentChat />);
     await waitFor(() => expect(document.querySelector(".chat-empty .chat-hero")).not.toBeNull());
-    await waitFor(() => expect(asked).toBeGreaterThan(0));
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await new Promise((resolve) => setTimeout(resolve, 300));
     expect(document.querySelector(".chat-hero__room")).toBeNull();
     expect(document.querySelector(".chat-empty .chat-hero .cr")).not.toBeNull();
   });
@@ -544,6 +540,32 @@ describe("пауза и продолжение ревизии", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Resume revision" }));
     // опрос в покое — раз в 10 с; ждём заметно меньше
     await waitFor(() => expect(crystal()).toHaveAttribute("data-state", "thinking"), { timeout: 2_000 });
+  });
+});
+
+describe("большой кристалл не опрашивает ход обхода сам", () => {
+  test("большой кристалл один, без сцены обхода: ни одного запроса хода обхода", async () => {
+    let asked = 0;
+    server.use(
+      http.get("/api/v1/maintenance/progress", () => {
+        asked += 1;
+        return HttpResponse.json({
+          running: false,
+          run: null,
+          phase: null,
+          total: null,
+          seen: 0,
+          recent: [],
+          events: [],
+          proposed: null,
+          last: null,
+        } satisfies components["schemas"]["MaintenanceProgress"]);
+      }),
+    );
+    await renderWithApp(<CatalystHero withPass />);
+    await waitFor(() => expect(document.querySelector(".chat-hero .cr")).not.toBeNull());
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(asked).toBe(0);
   });
 });
 

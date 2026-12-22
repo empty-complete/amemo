@@ -8,7 +8,6 @@ import { useCrystalMotion } from "../../ui/crystal/effects";
 import { DONE_MS } from "../../ui/crystal/state";
 import { type AvatarState, CatalystAvatar as Face } from "../../ui/motion/CatalystAvatar";
 import { ThinkingMark, type ThinkingWhat } from "../../ui/motion/ThinkingMark";
-import { useConnections } from "./api";
 
 const SLEEP_AFTER = 10 * 60_000;
 
@@ -58,9 +57,10 @@ export function WaitingIndicator({ stage }: { stage?: string | null }) {
  * (обход и его «готово» после), этот уступает, но держит место — чат не прыгает. При «Эффекты: выключены» у сцены
  * обхода кристалла нет, и этот остаётся. */
 export function CatalystHero({ withPass = false }: { withPass?: boolean }) {
-  const { owner } = useConnections();
   const motion = useCrystalMotion();
-  const pass = useQuery({ ...q.maintenanceProgress(), enabled: owner });
+  // reads the pass scene's own answer from the cache and never asks the service itself: the scene and the pass
+  // status already poll it, and a mount here (each new or emptied chat) must not add a request during a pass
+  const pass = useQuery({ ...q.maintenanceProgress(), enabled: false });
   const running = !!pass.data?.running;
   const [endedAt, setEndedAt] = useState<number | null>(null);
   const was = useRef(running);
