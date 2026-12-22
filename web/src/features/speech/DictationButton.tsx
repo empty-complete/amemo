@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { crystalSignals } from "../../ui/crystal/signals";
 import { Icon } from "../../ui/icons";
 import { DictationEffect } from "../../ui/motion/DictationEffect";
 import { EffectBoundary } from "../../ui/motion/EffectBoundary";
@@ -44,6 +45,13 @@ export function DictationButton({
     const id = setTimeout(() => setClosing(false), 380);
     return () => clearTimeout(id);
   }, [phase]);
+  // while the microphone records, the Catalyst crystal listens (its level comes from the dictation effect)
+  const recording = phase === "recording";
+  useEffect(() => {
+    if (!recording) return;
+    crystalSignals.set({ dictating: true });
+    return () => crystalSignals.set({ dictating: false, level: 0 });
+  }, [recording]);
   const mic = useRef<HTMLButtonElement>(null);
   const session = useRef<AbortController | null>(null);
   const recorder = useRef<MediaRecorder | null>(null);

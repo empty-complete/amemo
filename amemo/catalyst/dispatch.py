@@ -33,7 +33,7 @@ class Connection:
         if any(v is not None and (type(v) is not int or not 0 <= v <= 10**12)
                for v in (self.cost, self.tokens, self.calls)):
             raise ValueError("invalid_bounds")
-        if self.client not in ("local", "codex-api", "claude-api"):
+        if self.client not in ("local", "codex-api", "claude-api", "claude-code", "codex"):
             raise ValueError("adapter_unavailable")
         if self.client != "local":
             from ..maintenance.attest import pin

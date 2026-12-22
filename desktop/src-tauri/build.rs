@@ -14,9 +14,11 @@ const COMMANDS: &[&str] = &[
     "app_start",
     "app_resume",
     "app_status",
+    "app_update",
     "drafts_list",
     "drafts_save",
     "open_document",
+    "show_document",
     "open_link",
     "pick_folder",
 ];

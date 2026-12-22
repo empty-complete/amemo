@@ -59,8 +59,45 @@ type Run = {
 const runs = new Map<string, Run>();
 const VAULT = { notes: 212, atoms: 208, folders: 14, tags: 37, links: 640, dangling: 12, files: 48 };
 
+const PURPOSES = ["inbox", "agent_inbox", "catalyst"] as const;
+const NAMES = { inbox: "Входящие", agent_inbox: "От агентов", catalyst: "Каталист" } as const;
+// like destinations.ensure: the first read creates every missing destination crystal, so all three are listed
+const destinations = () => {
+  for (const purpose of PURPOSES)
+    if (!active().some((x) => x.purpose === purpose))
+      db.crystals.push({
+        id: uuid(),
+        name: NAMES[purpose],
+        main: false,
+        purpose,
+        created_at: new Date().toISOString(),
+      });
+  return {
+    destinations: PURPOSES.flatMap((purpose) => {
+      const c = active().find((x) => x.purpose === purpose);
+      return c ? [{ purpose, crystal: c.id, name: c.name }] : [];
+    }),
+  };
+};
+
 export const handlersCrystals = [
   http.get("/api/v1/crystals", () => HttpResponse.json({ crystals: active().map(view) })),
+  // where new notes go (plan 01): one crystal per purpose, a crystal serves one purpose
+  http.get("*/api/v1/catalyst/destinations", () => HttpResponse.json(destinations())),
+  http.put("*/api/v1/catalyst/destinations", async ({ request }) => {
+    const { purpose, crystal } = (await request.json()) as {
+      purpose: (typeof PURPOSES)[number];
+      crystal: string;
+    };
+    const target = active().find((c) => c.id === crystal);
+    if (!target) return problem(404, "crystal_not_found", `no crystal ${crystal}`);
+    if (target.purpose && target.purpose !== purpose)
+      return problem(409, "destination_taken", "this crystal already serves another destination");
+    if (purpose === "catalyst") return problem(409, "catalyst_memory_fixed", "catalyst memory fixed");
+    for (const c of db.crystals) if (c.purpose === purpose) c.purpose = undefined;
+    target.purpose = purpose;
+    return HttpResponse.json(destinations());
+  }),
   // projects: none wait in the mocks; a test sets its own list with server.use
   http.get("/api/v1/projects", () => HttpResponse.json({ projects: db.projects })),
   http.post("/api/v1/projects/decide", () => problem(404, "not_found", "no such project request")),

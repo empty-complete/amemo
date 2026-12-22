@@ -36,7 +36,7 @@
     "space": "{{free}} free, about {{need}} needed",
     "low": "Not enough space: {{free}} free, about {{need}} needed. Choose a folder on another drive.",
     "notEmpty": "The folder already has files. amemo puts its own next to them, but an empty folder is better.",
-    "ansi": "PostgreSQL cannot open this path: it has characters outside the Windows code page. Choose a folder with Latin letters.",
+    "ansi": "PostgreSQL cannot open this path: it is too long or has characters outside the Windows code page. Choose a shorter folder with Latin letters.",
     "useFallback": "Use {{path}}"
   },
   "docs": {
@@ -128,6 +128,11 @@
   "time": {
     "s": "{{n}} s",
     "m": "{{n}} min"
+  },
+  "update": {
+    "checking": "Checking for an update…",
+    "updating": "Updating amemo…",
+    "bytes": "{{done}} of {{total}}"
   },
   "start": {
     "starting": {

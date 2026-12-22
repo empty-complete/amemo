@@ -128,10 +128,11 @@ def _sheet_page(pages: list[str], sheet: str) -> int | None:
 
 
 def check(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, batch: Batch, report: Report, *,
-          agent: str) -> dict[str, list[SourceCheck]]:
+          agent: str, soft_quotes: bool = False) -> dict[str, list[SourceCheck]]:
     """Уровень 2 над разобранной пачкой: замечания — в report, итоги — по меткам записей. StoreError — наружу.
     docs None — папка документов не настроена: источник с path — source_unresolved (спецификация 4, разд. 2)."""
     run = _Level2(conn, store, docs, report, agent)
+    run.soft_quotes = soft_quotes
     results: dict[str, list[SourceCheck]] = {}
     for item in batch.items:
         if not item.ok:
@@ -172,6 +173,7 @@ class _Level2:
         # путь → поля разобранного источника (object, object_version, digest) или текст ошибки разбора — на пакет:
         # иначе sha256 файла считался бы заново для каждого источника с этим путём
         self.paths: dict[str, dict | str] = {}
+        self.soft_quotes = False       # цитата уже сверена в другом месте (личная копия): несовпадение — предупреждение
 
     def add(self, severity: str, code: str, where: str, message: str, **details) -> None:
         self.report.add(LEVEL, severity, code, where, message, **details)
@@ -291,7 +293,7 @@ class _Level2:
     def judge(self, i: int, src: dict, info, where: str, is_atom: bool) -> SourceCheck:
         kind, name, media_type = info
         p = place(src.get("selectors"), src.get("quote"))
-        quote_sev = "violation" if is_atom else "warning"
+        quote_sev = "violation" if is_atom and not self.soft_quotes else "warning"
         if kind not in FILE_KINDS:
             self.add("warning", "external_source", where,
                      "The source is a web page or a message: the place is not checked")
@@ -389,7 +391,9 @@ class _Level2:
         derived = any(s.get("role") == "derived" for s in resolved)
         groups: dict[str, list] = {}
         for path, d, cond in lost:
-            groups.setdefault("warning" if cond or derived else "violation", []).append({"path": path, "value": str(d)})
+            # soft_quotes (личная копия): места и числа источников уже сверил сервер — здесь только предупреждение (D2)
+            groups.setdefault("warning" if cond or derived or self.soft_quotes else "violation", []).append(
+                {"path": path, "value": str(d)})
         for severity in ("violation", "warning"):
             if severity in groups:
                 listed = ", ".join(n["value"] for n in groups[severity])

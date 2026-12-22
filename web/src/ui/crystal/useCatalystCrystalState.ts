@@ -1,13 +1,18 @@
-// Состояние кристалла из данных приложения (план, §2): подключения и работа хранителя, запрос в чате, сигналы
-// диктовки и чата. Само время тоже вход: «готово» гаснет через 1,2 с, долгий покой переходит в сон.
+// Состояние кристалла из данных приложения (план, §2) — единственное место, где оно решается. Входы: подключения и
+// стадия хранителя («answering» — модель пишет ответ), запросы Каталисту (ключ мутации `keeper-work`, в том числе
+// новые запросы команды), задания Каталиста (`GET /catalyst/jobs`: идущие — «думает», ждущие решения — «нужен
+// человек»), сигналы диктовки с громкостью и предложений, ждущих подтверждения. Порядок важности — в `crystalState`.
+// Само время тоже вход: «готово» гаснет через 1,2 с, долгий покой переходит в сон.
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
+import { api } from "../../api/client";
 import { ApiError } from "../../api/errors";
 import { keeperOf, useConnections } from "../../features/chat/api";
+import { CRYSTAL_JOBS, useCrystalJobs } from "./jobs";
 import { crystalSignals, useCrystalSignals } from "./signals";
 import { type CrystalInput, type CrystalState, crystalState, nextChangeIn } from "./state";
 
-const BUSY = new Set(["working", "searching", "organizing", "statistics", "reviewing"]);
+const BUSY = new Set(["working", "searching", "organizing", "statistics", "reviewing", "answering"]);
 const FAULT = new Set(["error", "background_error"]);
 
 /** Входы из ответа о подключениях — отдельно от хука, чтобы проверять без сети. */
@@ -17,24 +22,62 @@ export function inputFromActivity(a: {
   offline?: boolean;
   failed?: boolean;
   sending?: boolean;
-}): Pick<CrystalInput, "connected" | "error" | "running"> {
+  /** Задания Каталиста этого человека в очереди или в работе. */
+  jobs?: number;
+  /** Задания, которые ждут решения человека. */
+  waiting?: number;
+}): Pick<CrystalInput, "connected" | "error" | "running" | "streaming" | "attention"> {
   const activity = a.activity ?? (a.keeper ? "idle" : "disconnected");
   return {
     connected: a.keeper && activity !== "disconnected",
     error: !!a.offline || !!a.failed || FAULT.has(activity),
-    running: !!a.sending || BUSY.has(activity),
+    running: !!a.sending || BUSY.has(activity) || (a.jobs ?? 0) > 0,
+    streaming: activity === "answering",
+    attention: (a.waiting ?? 0) > 0,
   };
 }
 
 export function useCatalystCrystalState(): { state: CrystalState; level: number } {
-  const { query, session } = useConnections();
+  const { query, session, scope, owner } = useConnections();
   const signals = useCrystalSignals();
   const client = useQueryClient();
   const paused = session.fetchStatus === "paused" || query.fetchStatus === "paused";
   const error = query.error ?? session.error;
   const [sending, setSending] = useState(false);
 
-  // запрос Каталисту: идёт — «думает», закончился удачно — одна вспышка «готово»
+  // задания Каталиста (команда, обход по запросу): идут — «думает» и без открытого чата, ждут решения — «нужен человек»
+  const { leader, active, waiting, running } = useCrystalJobs(scope, owner);
+  const jobsKey = [CRYSTAL_JOBS, ...scope];
+  // задания ушли из списка идущих: ведущий кристалл спрашивает каждое, чем оно кончилось, и даёт одну вспышку
+  // «готово», только если все выполнены. Сбой, отмена, остановка по бюджету, ожидание решения или пропавший сеанс
+  // приложения (задание ещё в очереди) — без вспышки.
+  const runningKey = running.join(",");
+  const seen = useRef(new Set(running));
+  useEffect(() => {
+    const now = runningKey ? runningKey.split(",") : [];
+    const gone = [...seen.current].filter((id) => !now.includes(id));
+    seen.current = new Set(now);
+    if (!leader || !gone.length) return;
+    let stale = false;
+    void Promise.all(
+      gone.map((id) =>
+        api
+          .GET("/catalyst/jobs/{id}", { params: { path: { id } } })
+          .then((r) => r.data?.state ?? null)
+          .catch(() => null),
+      ),
+    ).then((states) => {
+      if (!stale && states.every((s) => s === "completed")) crystalSignals.done();
+    });
+    return () => {
+      stale = true;
+    };
+  }, [leader, runningKey]);
+
+  // запрос Каталисту: идёт — «думает», закончился удачно — одна вспышка «готово»; запрос в новый диалог только
+  // ставит задание, поэтому после него не вспышка, а свежий список заданий
+  const jobsRef = useRef(jobsKey);
+  jobsRef.current = jobsKey;
   useEffect(() => {
     const cache = client.getMutationCache();
     const mine = (key: unknown) => Array.isArray(key) && key[0] === "keeper-work";
@@ -42,9 +85,12 @@ export function useCatalystCrystalState(): { state: CrystalState; level: number 
       setSending(cache.getAll().some((m) => mine(m.options.mutationKey) && m.state.status === "pending"));
     sync();
     return cache.subscribe((e) => {
-      if (!mine(e.mutation?.options.mutationKey)) return;
+      const key = e.mutation?.options.mutationKey;
+      if (!mine(key)) return;
       sync();
-      if (e.type === "updated" && e.action.type === "success") crystalSignals.done();
+      if (e.type !== "updated" || e.action.type !== "success") return;
+      if ((key as unknown[])[1] === "dialogue") void client.invalidateQueries({ queryKey: jobsRef.current });
+      else crystalSignals.done();
     });
   }, [client]);
 
@@ -54,11 +100,13 @@ export function useCatalystCrystalState(): { state: CrystalState; level: number 
     offline: paused || (error instanceof ApiError && error.status === 0),
     failed: !!error,
     sending,
+    jobs: active,
+    waiting,
   });
   const input: CrystalInput = {
     ...fromApp,
-    streaming: signals.streaming,
-    attention: signals.attention,
+    streaming: fromApp.streaming || signals.streaming,
+    attention: fromApp.attention || signals.attention,
     dictating: signals.dictating,
     doneAt: signals.doneAt,
   };

@@ -47,6 +47,22 @@ def test_person_merges_previews_undoes_and_marks_different(start, kb):
     assert distinct.status_code == 201 and distinct.json()["reason"] == "Father and son."
 
 
+def test_person_scans_for_duplicates_on_demand(start, kb):
+    """G20: кнопка «Найти дубликаты» в очереди проверки — POST /duplicates/scan: пара встаёт в очередь, второй
+    запуск ничего не добавляет; модель обход не запускает."""
+    a, b = owner_pair(kb)
+    assert start().post(f"{V1}/duplicates/scan", json={}).status_code == 403
+    client = start(person=True)
+    first = client.post(f"{V1}/duplicates/scan", json={})
+    assert first.status_code == 200, first.text
+    body = first.json()
+    assert body["pairs"] == 1 and body["merged"] == [] and body["stopped"] is False
+    [queued] = body["queued"]
+    assert {queued["record"], queued["pair"]} == {f"atm:{a}", f"atm:{b}"}
+    again = client.post(f"{V1}/duplicates/scan", json={}).json()
+    assert again["pairs"] == 0 and again["queued"] == []
+
+
 def test_a_model_does_not_merge(start, kb):
     a, b = owner_pair(kb)
     client = start()
@@ -109,7 +125,7 @@ def test_team_member_undoes_only_their_own_merge(server_, world, kb):  # noqa: F
                        headers=auth(world, "admin", **ORIGIN)).status_code == 200
 
 
-@pytest.mark.parametrize("path", [f"{V1}/duplicates/clear/merge", f"{V1}/merges/{UID}/undo",
+@pytest.mark.parametrize("path", [f"{V1}/duplicates/clear/merge", f"{V1}/duplicates/scan", f"{V1}/merges/{UID}/undo",
                                   f"{V1}/records/atm:{UID}/merge/undo", f"{V1}/duplicates/distinct/{UID}/withdraw"])
 def test_only_the_person_of_the_app_merges_the_group_undoes_and_withdraws(start, kb, path):
     """session.person_only (PR #188): с cookie человека, но с заголовком агента — отказ person_required."""

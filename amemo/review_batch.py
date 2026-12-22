@@ -16,7 +16,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, timezone
 
-from . import api, lang, private, records, review
+from . import api, authorship, lang, private, records, review
 from .ids import uuid7
 
 NOT_BATCH = ("semantic", "high_risk", "edit", "imported", "divergence", "audit", "calibration", "duplicate")
@@ -165,9 +165,17 @@ def undo(conn, batch_id, *, agent: str) -> dict:
             status, changed_at = conn.execute("SELECT status, status_changed_at FROM atom WHERE id = %s",
                                               (record_id,)).fetchone()
             current = conn.execute("SELECT id FROM atom_current WHERE atom_id = %s", (record_id,)).fetchone()
-            if status != after or (changed_at and changed_at > at) or current is None or current[0] != revision_id:
+            # a tag rename, before the decision or after it, is not a change of the record: the text revision under
+            # the current head must be the text revision under the item's revision
+            text = authorship.text_head(conn, record_id)
+            decided = conn.execute(
+                f"SELECT {authorship.text_revision_sql('r.atom_id', 'r.n')} FROM atom_revision r WHERE r.id = %s",
+                (revision_id,)).fetchone()
+            if status != after or (changed_at and changed_at > at) or current is None or text is None \
+                    or decided is None or text[0] != decided[0]:
                 skipped.append({"item": str(item), "code": "changed_since"})
                 continue
+            revision_id = current[0]                        # the items come back on the current revision
             records.set_status_locked(conn, "atom", record_id, before, agent=agent, reason="review:undo", at=now)
             again = review.insert_item(conn, "atom", record_id, revision_id, reason, changeset_id=changeset,
                                        details={**(details or {}), "undo_of": str(verification)}, agent=agent, at=now)
@@ -187,6 +195,8 @@ def undo(conn, batch_id, *, agent: str) -> dict:
                     "reason, place, 'published', now() FROM catalyst_verdict WHERE review_item_id = %s "
                     "AND kind = 'recommendation' AND state = 'published' ORDER BY created_at DESC LIMIT 1",
                     (uuid7(), again["id"], item))
+                conn.execute("UPDATE catalyst_verdict SET revision_id = %s WHERE review_item_id = %s",
+                             (revision_id, again["id"]))
                 conn.execute("UPDATE review_batch_item SET reopened_item = %s WHERE batch_id = %s "
                              "AND review_item_id = %s", (again["id"], batch, item))
             undone.append({"item": str(item), "ref": f"atm:{record_id}", "reopened": [str(i) for i in reopened]})

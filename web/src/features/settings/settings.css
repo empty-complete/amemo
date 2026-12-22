@@ -87,6 +87,14 @@
   display: grid;
   gap: var(--s-3xs);
 }
+/* длинное значение (путь к папке): поле — бо́льшая часть строки, путь виден целиком (M14) */
+.settings__row--wide {
+  grid-template-columns: minmax(10rem, 1fr) minmax(12rem, 2fr);
+}
+/* ячейка поля — сетка (.settings__row > span), и её колонка без этой строки по ширине самого поля (M21) */
+.settings__row--wide > .settings__ctl {
+  grid-template-columns: minmax(0, 1fr);
+}
 .settings__about {
   display: grid;
   grid-template-columns: max-content 1fr;
@@ -451,4 +459,71 @@
 }
 .projbind__status:empty {
   display: none;
+}
+/* «Теги» (TagsSection): the crystal rows; a long tag wraps and keeps its count and pencil on the right */
+.tags-set .cryrow__name {
+  max-width: none;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.tags-set__head {
+  --pad: 0px;
+  position: sticky;
+  top: calc(-1 * var(--pad));
+  z-index: 1;
+  display: grid;
+  gap: var(--s-xs);
+  padding: var(--s-xs) 0;
+  border-bottom: 1px solid var(--separator);
+  background: var(--background);
+}
+/* in the window the pane scrolls inside its padding: the head sticks to the pane's edge and its colour fills the
+   padding above it, so no row shows through there */
+.setwin .tags-set__head {
+  --pad: var(--s-lg);
+  background: var(--overlay);
+  box-shadow: 0 calc(-1 * var(--pad)) 0 var(--overlay);
+}
+@media (max-width: 40rem) {
+  .setwin .tags-set__head {
+    --pad: var(--s-md);
+  }
+}
+/* a tag row has only a count and a pencil: they stay on the right of a wrapped name, on a phone too */
+.tags-set .cryrow:not(.cryrow--edit) {
+  flex-wrap: nowrap;
+}
+.tags-set__outcome {
+  display: grid;
+  gap: var(--s-2xs);
+}
+.tags-set__skip,
+.tags-set__note {
+  margin: 0;
+  padding-left: calc(16px + var(--s-xs));
+  color: var(--ink-2);
+  font-size: var(--t-meta);
+  line-height: 18px;
+}
+.tags-set__skip {
+  justify-self: start;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.tags-set__busy {
+  display: inline-grid;
+  place-items: center;
+}
+
+/* «Документы и поиск»: режим распознавания и языки — одной строкой, с переносом на узком экране */
+.docset__ocr {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-xs);
+}
+.docset__lang {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2xs);
 }

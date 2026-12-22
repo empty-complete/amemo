@@ -43,12 +43,14 @@
       "!python/amemo_web/dist/assets/ReviewPage-*.js",
       "!python/amemo_web/dist/assets/MergeDialog-*.js",
       "!python/amemo_web/dist/assets/DuplicatePair-*.js",
+      "!python/amemo_web/dist/assets/DuplicatePairs-*.js",
       "!python/amemo_web/dist/assets/DuplicateDecide-*.js",
       "!python/amemo_web/dist/assets/ClearPairs-*.js",
       "!python/amemo_web/dist/assets/news-*.js",
       "!python/amemo_web/dist/assets/DeviationForm-*.js",
       "!python/amemo_web/dist/assets/KindsDialog-*.js",
-      "!python/amemo_web/dist/assets/ConnectionWizard-*.js"
+      "!python/amemo_web/dist/assets/ConnectionWizard-*.js",
+      "!python/amemo_web/dist/assets/CatalystTexts-*.js"
     ],
     "limit": "530 kB",
     "gzip": true
@@ -83,6 +85,12 @@
       "python/amemo_web/dist/assets/team-work-*.css"
     ],
     "limit": "20 kB",
+    "gzip": true
+  },
+  {
+    "name": "Лениво: тексты Каталиста на двух языках (диалог, отказы и состояния маршрутов, вопрос «ключ API или подождать» и названия подключений) — чат, настройки, онтология",
+    "path": "python/amemo_web/dist/assets/CatalystTexts-*.js",
+    "limit": "13.1 kB",
     "gzip": true
   },
   {
@@ -125,9 +133,10 @@
       "python/amemo_web/dist/assets/AgentChat-*.css",
       "python/amemo_web/dist/assets/CatalystPass-*.js",
       "python/amemo_web/dist/assets/DocumentsPanel-*.js",
-      "python/amemo_web/dist/assets/ResourceDecision-*.js"
+      "python/amemo_web/dist/assets/ResourceDecision-*.js",
+      "python/amemo_web/dist/assets/DuplicatePairs-*.js"
     ],
-    "limit": "40 kB",
+    "limit": "42 kB",
     "gzip": true
   },
   {
@@ -169,7 +178,7 @@
   {
     "name": "Настройки Каталиста и переводы при открытии раздела",
     "path": "python/amemo_web/dist/assets/KeeperSettings-*.js",
-    "limit": "20 kB",
+    "limit": "22 kB",
     "gzip": true
   },
   {
@@ -178,7 +187,7 @@
       "python/amemo_web/dist/assets/TeamDialogs-*.js",
       "python/amemo_web/dist/assets/TeamDialogs-*.css"
     ],
-    "limit": "19 kB",
+    "limit": "21 kB",
     "gzip": true
   },
   {
@@ -247,7 +256,7 @@
       "!python/amemo_web/dist/assets/shell-demo-*.css",
       "!python/amemo_web/dist/assets/team-work-*.css"
     ],
-    "limit": "53.5 kB",
+    "limit": "55 kB",
     "gzip": true
   }
 ]

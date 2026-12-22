@@ -275,6 +275,67 @@ def test_m4_the_scan_stops_after_its_limit_and_says_so(kb, monkeypatch):
     assert second["pairs"] == 1 and second["stopped"] is False
 
 
+# --- D0, D1 третьей перепроверки: кнопка и чат — один поиск, кандидаты пачками, срок ---
+
+def _namesakes_then_a_pair(kb):
+    """Семь «Иван …» дают 21 кандидата с общим словом и без признака; настоящая пара записана после них."""
+    for surname in ("Абрамов", "Белов", "Волков", "Глебов", "Демин", "Ершов", "Жуков"):
+        put(kb, {"kind": "person", "label": {"ru": f"Иван {surname}"}})
+    a = put(kb, {"kind": "person", "label": {"ru": "Пальчиковский Виктор Викторович"}})
+    b = put(kb, {"kind": "person", "label": {"ru": "Пальчиковский Виктор Викторович"}})
+    return a, b
+
+
+def test_d0_the_scan_finds_a_real_pair_behind_its_limit_of_candidates(kb, monkeypatch):
+    """D0: «Найти дубликаты» проверяет признак у кандидатов пачками, пока не наберёт пары или кандидаты не кончатся;
+    пара за первыми PAIRS_MAX + 1 кандидатами находится, а не «Новых дубликатов нет»."""
+    monkeypatch.setattr(duplicates, "PAIRS_MAX", 3)
+    monkeypatch.setattr(duplicates, "SEARCH_BATCH", 4)
+    a, b = _namesakes_then_a_pair(kb)
+    done = duplicates.scan(kb, auto=False)
+    assert done["pairs"] == 1 and done["stopped"] is False
+    assert [(q["pair"], q["record"]) for q in done["queued"]] == [(f"atm:{a}", f"atm:{b}")]
+
+
+def test_d1_a_search_cut_by_time_says_it_checked_only_part(kb, monkeypatch):
+    """D1: поиск не дольше срока; прерванный — «проверена часть записей» (stopped), а не «дубликатов нет»."""
+    monkeypatch.setattr(duplicates, "SEARCH_BATCH", 4)
+    monkeypatch.setattr(duplicates, "SEARCH_SECONDS", 0)
+    _namesakes_then_a_pair(kb)
+    found, cut = duplicates.find(kb)
+    assert found == [] and cut is True
+    done = duplicates.scan(kb, auto=False)
+    assert done["pairs"] == 0 and done["stopped"] is True
+    assert kb.execute("SELECT current_setting('statement_timeout')").fetchone()[0] == "0"
+
+
+def test_e1_a_search_cut_by_time_goes_on_where_it_stopped(kb, monkeypatch):
+    """E1: прерванный по сроку поиск запоминает последнюю проверенную пару кандидатов, и следующий (кнопка или обход
+    Каталиста) начинает после неё: пара за местом остановки находится, а «найдите снова» не проверяет одно и то же.
+    Дойдя до конца, поиск начинает круг с начала."""
+    monkeypatch.setattr(duplicates, "SEARCH_BATCH", 4)
+    monkeypatch.setattr(duplicates, "SEARCH_SECONDS", 0)          # каждый поиск успевает одну пачку
+    a, b = _namesakes_then_a_pair(kb)
+    total = kb.execute(f"SELECT count(*) FROM ({duplicates._candidates_sql()}) c",
+                       {"live": list(duplicates.LIVE)}).fetchone()[0]
+    assert total > duplicates.SEARCH_BATCH                         # одной пачкой пару не достать
+    queued, positions = [], []
+    for _ in range(-(-total // duplicates.SEARCH_BATCH)):
+        done = duplicates.scan(kb, auto=False)
+        queued += [(q["pair"], q["record"]) for q in done["queued"]]
+        positions.append(duplicates._position(kb))
+        if queued:
+            break
+    assert queued == [(f"atm:{a}", f"atm:{b}")]
+    assert len(set(positions[:-1])) == len(positions) - 1          # каждый поиск шёл дальше прошлого
+    # пара в очереди, круг пройден: следующий поиск снова с начала, а не после конца
+    duplicates.scan(kb, auto=False)
+    start = duplicates._position(kb)
+    first = kb.execute(f"SELECT * FROM ({duplicates._candidates_sql()}) c",
+                       {"live": list(duplicates.LIVE)}).fetchall()[duplicates.SEARCH_BATCH - 1]
+    assert start == (str(first[0]), str(first[1]))
+
+
 # --- D1 перепроверки: разные файлы и одна папка ---
 
 def _in_folder(kb, record_id, folder="Встречи"):

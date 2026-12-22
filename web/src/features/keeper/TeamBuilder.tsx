@@ -9,7 +9,7 @@ import { StylePicker } from "./StylePicker";
 import { TeamHistory } from "./TeamHistory";
 import type { Change } from "./teamTypes";
 import "./team-i18n/load";
-import "./team.css";
+import "./catalyst-ui.css";
 
 export function TeamBuilder({ scope, initial = "" }: { scope: unknown[]; initial?: string }) {
   const { t } = useTranslation();
@@ -58,7 +58,7 @@ export function TeamBuilder({ scope, initial = "" }: { scope: unknown[]; initial
     preview.mutate(change);
   };
   return (
-    <section className="kcard team-builder" aria-label={t("teamBuilder.title")}>
+    <section className="team-builder cat-ui cat-card" aria-label={t("teamBuilder.title")}>
       {error && (
         <p role="alert">
           {errorText(error, t("chat.offline"))}{" "}

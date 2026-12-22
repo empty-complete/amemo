@@ -2,13 +2,12 @@
 
 import hashlib
 import json
-from datetime import date
 
 import pytest
 
 from amemo import crystals, records
 from amemo.agents import accounts
-from amemo.catalyst import recovery, tariffs
+from amemo.catalyst import recovery
 from amemo.catalyst.revision import findings, reports
 from amemo.maintenance.attest import ModelEvidence
 from merge_support import link
@@ -117,7 +116,6 @@ def audit(serve, pg, monkeypatch):
     assert client.post(PREVIEW, json={}).status_code == 403
     client.get("/api/v1/session", headers={"Sec-Fetch-Site": "same-origin"})
     accounts.add(pg, "openai", "Revision account", "fixture-key")
-    monkeypatch.setattr(tariffs, "VALID_THROUGH", date.max)
     client.put(API + "/settings", json={"cost": 100000, "calls": 1000, "tokens": 10000000}).raise_for_status()
     return Audit(client, pg)
 
@@ -223,10 +221,14 @@ def test_changed_edge_and_new_candidate_reopen_prior_topics_while_unrelated_is_r
     audit.start(first)
     baseline = audit.finish(first)
     assert baseline["state"] == "completed"
+    # the baseline's reviewer ran on the same model: a report made of its reused pages says so too
+    pg.execute("UPDATE catalyst_step SET result = result || '{\"independent\": false}'::jsonb "
+               "WHERE role='reviewer' AND status='completed'")
     count = len(audit.calls)
     unchanged = audit.preview()
     audit.start(unchanged)
     reused = audit.finish(unchanged)
+    assert reused["independent"] is False
     assert len(audit.calls) == count and reused["coverage"]["model"] == 0
     assert reused["findings"] == baseline["findings"] and reused["coverage"]["reused"] == first["atoms"]
 
@@ -247,6 +249,9 @@ def test_changed_edge_and_new_candidate_reopen_prior_topics_while_unrelated_is_r
         "comparison"
     ]
     assert {c["change"] for c in compared} >= {"new", "persistent"}
+    # the reused pages keep their same-model note after the earlier report is deleted
+    audit.client.delete(REPORTS + "/" + first["report"]).raise_for_status()
+    assert audit.client.get(REPORTS + "/" + unchanged["report"]).json()["independent"] is False
 
 
 def test_revoked_pages_disappear_from_both_sides_and_job_respects_budget(audit, pg):
@@ -479,3 +484,19 @@ def test_independent_reviewer_reopens_unverified_evidence_once_and_reports_parti
     refined = next(f for f in result["findings"] if f["kind"] == "refinement")
     assert len(refined["evidence"]) == 2 and refined["status"] == "refined"
     assert all(f["unverified"] for f in result["findings"] if f["kind"] == "contradiction")
+    assert result["independent"] is True
+    pg.execute("UPDATE catalyst_step SET result = result || '{\"independent\": false}'::jsonb "
+               "WHERE role='reviewer' AND status='completed'")
+    same = audit.client.get(REPORTS + "/" + offer["report"]).json()
+    assert same["independent"] is False
+    assert same["stopped"] is None or same["state"] == "partial"
+    pg.execute("UPDATE catalyst_step SET status='failed', reason='provider_limit' "
+               "WHERE attempt_id=(SELECT attempt_id FROM catalyst_step WHERE role='reviewer' ORDER BY attempt_id DESC LIMIT 1)")
+    stopped = audit.client.get(REPORTS + "/" + offer["report"]).json()
+    # every page was reached: a refusal on the way is not why the revision stopped
+    assert stopped["state"] == "partial" and stopped["stopped"] is None
+    step, = pg.execute("SELECT step FROM catalyst_step WHERE role='reviewer' ORDER BY attempt_id DESC LIMIT 1").fetchone()
+    pg.execute("DELETE FROM catalyst_revision_unit WHERE report=%s AND atom::text=split_part(%s,'/',1)",
+               (offer["report"], step))
+    pending = audit.client.get(REPORTS + "/" + offer["report"]).json()
+    assert pending["coverage"]["pending"] == 1 and pending["stopped"] == "provider_limit"

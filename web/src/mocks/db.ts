@@ -88,6 +88,8 @@ function fresh() {
     }[],
     /** The person of this service (GET /identity): the display name signs their records. */
     person: { uid: "0193b000-0000-7000-8000-0000000000a0", name: "anna", agent: "person:anna" },
+    /** Fields over the session fixture (an e2e run seeds { local: true } for the person of the local app). */
+    session: {} as { local?: boolean },
   };
 }
 

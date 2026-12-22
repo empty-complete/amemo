@@ -1,5 +1,6 @@
 import { lazy, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { crystalSignals } from "../crystal/signals";
 import { EffectBoundary } from "./EffectBoundary";
 import {
   effectsStill,
@@ -79,8 +80,18 @@ export function DictationEffect({
     const gate = speakingGate();
     let raf = 0;
     let shown = false;
+    let sent = -1;
+    let sentAt = 0;
     const tick = (now: number) => {
-      const next = gate(meter.read(), now);
+      const read = meter.read();
+      // the Catalyst crystal pulses with the same voice: ten steps, at most ten updates a second
+      const step = Math.round(read * 10) / 10;
+      if (step !== sent && now - sentAt >= 100) {
+        sent = step;
+        sentAt = now;
+        crystalSignals.set({ level: step });
+      }
+      const next = gate(read, now);
       if (next !== shown) {
         shown = next;
         setSpeaking(next);
@@ -91,6 +102,7 @@ export function DictationEffect({
     return () => {
       cancelAnimationFrame(raf);
       setSpeaking(false);
+      crystalSignals.set({ level: 0 });
     };
   }, [phase, visible, meter]);
   const stop = useRef(onStop);

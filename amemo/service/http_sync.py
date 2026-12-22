@@ -164,6 +164,17 @@ async def crystal_publish(request: Request) -> JSONResponse:
         with_links=body.get("with_links", False))))
 
 
+async def personal_copy(request: Request) -> JSONResponse:
+    """Личная копия записи облачного кристалла (G16): только человек своего приложения; на сервере команды выключено."""
+    session.person_only(request, "making a personal copy")
+    from .http_v1 import _body
+    body = await _body(request)
+    state = request.app.state
+    return JSONResponse(await _call(request, lambda conn: api.personal_copy(
+        conn, state.store, state.settings.docs, request.path_params["ref"], agent=request.state.agent,
+        crystal=body.get("crystal"))))
+
+
 async def remote_preview(request: Request) -> JSONResponse:
     """Что даст приглашение сервера, не тратя код. Код — только в теле, в ответе его нет; в журнал он не пишется."""
     session.person_only(request, "connecting a team crystal")
@@ -281,6 +292,7 @@ ROUTES = [
     Route(f"{API}/sync/push", sync_push, methods=["POST"]),
     Route(f"{API}/crystals/{{id}}/sync", crystal_sync, methods=["POST"]),
     Route(f"{API}/crystals/{{id}}/publish", crystal_publish, methods=["POST"]),
+    Route(f"{API}/records/{{ref}}/personal-copy", personal_copy, methods=["POST"]),
 ]
 
 __all__ = ["ROUTES", "connection"]

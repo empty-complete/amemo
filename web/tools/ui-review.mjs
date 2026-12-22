@@ -34,12 +34,16 @@ const merge = (a, b) => {
     a[k] = v && typeof v === "object" && a[k] && typeof a[k] === "object" ? merge(a[k], v) : v;
   return a;
 };
-for (const feature of ["team", "keeper", "chat", "crystals", "settings"]) {
+for (const feature of ["team", "keeper", "chat", "crystals", "settings", "review"]) {
   merge(
     dict,
     JSON.parse(readFileSync(join(here, "..", "src", "features", feature, "i18n", "ru.json"), "utf8")),
   );
 }
+// the Catalyst dialogue texts (chat, refusals and command hints) load with the chat; their file has no namespace
+dict.dialogue = JSON.parse(
+  readFileSync(join(here, "..", "src", "features", "chat", "dialogue-i18n", "ru.json"), "utf8"),
+);
 const t = (key) => {
   const s = key.split(".").reduce((o, k) => o?.[k], dict);
   if (typeof s !== "string") throw new Error(`нет перевода ${key}`);
@@ -87,13 +91,43 @@ async function newPage(storage = {}) {
   );
   const page = await ctx.newPage();
   page.setDefaultTimeout(TIMEOUT);
+  track(page);
   return page;
+}
+
+/** Requests of a page that have no answer yet, with the time they started. */
+const pending = new WeakMap();
+function track(page) {
+  const requests = new Map();
+  pending.set(page, requests);
+  page.on("request", (r) => requests.set(r, Date.now()));
+  for (const end of ["requestfinished", "requestfailed"]) page.on(end, (r) => requests.delete(r));
+}
+
+const slow = new Map();
+/** The page has its data: no request without an answer for half a second. A request that takes longer than `limit` is
+ * not waited for (networkidle waited 15 s for it on every page); its address goes to scenes.json, `slow`. */
+async function idle(page, limit = 4000) {
+  if (!pending.has(page)) track(page);
+  const requests = pending.get(page);
+  const start = Date.now();
+  let quiet = start;
+  while (Date.now() - quiet < 500) {
+    await page.waitForTimeout(50);
+    if (requests.size) quiet = Date.now();
+    if (Date.now() - start < limit) continue;
+    for (const r of requests.keys()) {
+      const key = `${r.method()} ${new URL(r.url()).pathname}`;
+      slow.set(key, (slow.get(key) ?? 0) + 1);
+    }
+    return;
+  }
 }
 
 async function open(page, path, settle = 1200) {
   await page.goto(base + path);
   await page.locator(".shell").waitFor();
-  await page.waitForLoadState("networkidle").catch(() => {});
+  await idle(page);
   await page.waitForTimeout(settle);
   await skipWizard(page);
 }
@@ -194,7 +228,7 @@ async function openKeeper(page) {
     .first()
     .click();
   await page.locator(".keeper-set .kprov").first().waitFor();
-  await page.waitForLoadState("networkidle").catch(() => {});
+  await idle(page);
   await page.waitForTimeout(600);
 }
 
@@ -451,7 +485,7 @@ async function storageShift(page) {
   if (!(await summary.count())) return;
   const before = await measure();
   await summary.click();
-  await page.waitForLoadState("networkidle").catch(() => {});
+  await idle(page);
   await page.waitForTimeout(1000);
   const after = await measure();
   layoutShift.push({
@@ -574,6 +608,89 @@ function remoteOf(s) {
 
 const json = (route, body, status = 200) =>
   route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+
+/** Tags of scene 50: Cyrillic and Latin, two spellings of one name, a long name and one with a slash. */
+const TAG_LIST = [
+  ["yfxer", 7],
+  ["Научка", 12],
+  ["научка", 2],
+  ["метрология", 31],
+  ["зима", 9],
+  ["зимние-замеры", 4],
+  ["проект/кампус", 3],
+  ["очень-длинное-имя-тега-про-сравнение-датчиков-влажности-зимой", 1],
+  ...[
+    "ветер",
+    "мачта",
+    "иней",
+    "обогрев",
+    "журнал",
+    "калибровка",
+    "psychrometer",
+    "station",
+    "sensor",
+    "wind",
+  ].map((tag, i) => [tag, i + 1]),
+  ...Array.from({ length: 22 }, (_, i) => [`тема-${i + 1}`, (i % 5) + 1]),
+].map(([tag, count]) => ({ tag, count }));
+
+/** GET /tags?all=true, POST /tags/rename (a merge of #yfxer into #Научка: 409 without merge, then a result with
+ * skipped records and removed links, and the list as it is after it: 4 records moved, 3 kept #yfxer) and the
+ * session of the person of the local app. */
+async function tagMocks(page, tags) {
+  let merged = false;
+  const after = (list) =>
+    list.map((x) =>
+      x.tag === "yfxer" ? { ...x, count: 3 } : x.tag === "Научка" ? { ...x, count: x.count + 4 } : x,
+    );
+  await page.route(
+    (u) => u.pathname.endsWith("/api/v1/tags") && u.searchParams.get("all") === "true",
+    (route) => json(route, merged ? after(tags()) : tags()),
+  );
+  await page.route(
+    (u) => u.pathname.endsWith("/api/v1/tags/rename"),
+    (route) => {
+      const body = route.request().postDataJSON();
+      if (!body.merge)
+        return json(
+          route,
+          {
+            type: "about:blank",
+            title: "tag_exists",
+            status: 409,
+            code: "tag_exists",
+            detail: "the tag #Научка already exists",
+            target: { tag: "Научка", count: 12, change: 4, stay: 3 },
+          },
+          409,
+        );
+      merged = true;
+      return json(route, {
+        from: body.from,
+        to: body.to,
+        merged: true,
+        changed: 4,
+        links_retired: 2,
+        skipped: [
+          { why: "pending", count: 2 },
+          {
+            why: "team",
+            count: 1,
+            crystal: "Метеостанция",
+            crystal_id: "0190a000-0000-7000-8000-00000000c0de",
+          },
+        ],
+      });
+    },
+  );
+  await page.route(
+    (u) => u.pathname.endsWith("/api/v1/session"),
+    async (route) => {
+      const real = await route.fetch();
+      return json(route, { ...(await real.json()), local: true });
+    },
+  );
+}
 
 async function fakeTeam(page, { states, records = [], teamRefs = [], publish = false, diverge = null }) {
   const teams = states.map((s, i) => ({
@@ -1191,7 +1308,7 @@ const scenes = {
   async "00-connection-wizard-quiet"(page) {
     await page.goto(`${base}/ui/`);
     await page.locator(".shell").waitFor();
-    await page.waitForLoadState("networkidle").catch(() => {});
+    await idle(page);
     await page.waitForTimeout(3000);
     const opened = await page.getByRole("dialog", { name: t("connections.wizard.title") }).count();
     await shot(page, "00-connection-wizard-quiet", { wizardOpened: opened > 0 });
@@ -1743,6 +1860,7 @@ const scenes = {
       [t("settings.s_appearance")]: "appearance",
       [t("settings.s_files")]: "files",
       [t("catalogue.title")]: "kinds",
+      [t("tags.title")]: "tags",
       [t("settings.s_storage")]: "storage",
       [t("connections.title")]: "connections",
       [t("keeper.title")]: "keeper",
@@ -1805,7 +1923,7 @@ const scenes = {
       const label = ((await toggle.textContent()) ?? "").trim();
       const before = await measure();
       await toggle.click();
-      await page.waitForLoadState("networkidle").catch(() => {});
+      await idle(page);
       await page.waitForTimeout(1000);
       const after = await measure();
       layoutShift.push({
@@ -1829,7 +1947,7 @@ const scenes = {
     if (phone) await openMenu(page);
     await page.locator(".sidebar__keeper").click();
     await page.locator("#agent-chat-panel .agent-chat").waitFor();
-    await page.waitForLoadState("networkidle").catch(() => {});
+    await idle(page);
     await page.waitForTimeout(1200);
     anchors.keeper = await page.evaluate(() => {
       const r = (sel) => {
@@ -1991,7 +2109,7 @@ const scenes = {
       if (phone) await openMenu(page);
       await page.locator(".sidebar__keeper").click();
       await panel.waitFor();
-      await page.waitForLoadState("networkidle").catch(() => {});
+      await idle(page);
       await page.waitForTimeout(600);
     };
     await openPanel();
@@ -2124,7 +2242,7 @@ const scenes = {
     await open(page, `/ui/search?q=${encodeURIComponent("датчик")}`);
     await pick().waitFor();
     await pick().selectOption("agents");
-    await page.waitForLoadState("networkidle").catch(() => {});
+    await idle(page);
     await page.waitForTimeout(600);
     await shot(page, "16-scope-search-agents", { select: await box(pick()) });
   },
@@ -2289,7 +2407,7 @@ const scenes = {
       options: await page.locator(".crymenu [role=option]").allTextContents(),
     });
     await page.locator(".crymenu [role=option]").filter({ hasText: "Obsidian" }).click();
-    await page.waitForLoadState("networkidle").catch(() => {});
+    await idle(page);
     await page.waitForTimeout(600);
     // a choice made with the mouse leaves no focus ring on the trigger
     await shot(page, "30-crystal-search-one", {
@@ -2332,7 +2450,7 @@ const scenes = {
     await shot(page, "31-crystal-home-all");
     await openCrystalMenu(page);
     await page.locator(".crymenu [role=option]").filter({ hasText: "Obsidian" }).click();
-    await page.waitForLoadState("networkidle").catch(() => {});
+    await idle(page);
     await page.waitForTimeout(600);
     // K-08: one crystal chosen — the composer names where the note goes
     await page.locator("textarea[data-home-input]").fill(lines[0]);
@@ -2639,6 +2757,12 @@ const scenes = {
       await gpuBrowser.close();
     }
   },
+  // 70. кристалл Каталиста в настоящем приложении: каждое состояние от своего источника (стадия хранителя, задания
+  // Каталиста, диктовка, нет подключения), большой кристалл пустого чата и «не подключён», знак в шапке панели и
+  // в строке состояния. Неподвижный кадр (amemo.effects.still); без WebGL — упрощённый вид, стекло снимает сцена 45
+  async "70-crystal-states"(page) {
+    await crystalStates(page);
+  },
   // 40–46. командный кристалл. Служба образца — не участник команды: ответы маршрутов подключённого кристалла
   // подменяются (форма — по контракту: CrystalRemote, RemotePreview, CrystalSyncPlan, SyncRecordState,
   // PublishPreview, ReviewItemView, Team*)
@@ -2769,6 +2893,35 @@ const scenes = {
     await dialog.getByRole("button", { name: `${t("team.publish.do")}…` }).click();
     await dialog.locator(".teamdlg__confirm").waitFor();
     await shot(page, "44-team-publish-confirm");
+  },
+  // 52. «Сделать личную копию» записи облачного кристалла (G16): пункт меню «Ещё», затем открытая копия; запись
+  // облачная только для приложения (fakeTeam), поэтому ответ копирования подменён ссылкой на настоящую запись образца
+  async "52-team-personal-copy"(page) {
+    const ref = await find("Проверить крепление мачты");
+    const copy = await find("Погрешность влажности В-2");
+    const crystals = await (await api.request.get(`${base}/api/v1/crystals`)).json();
+    const main = crystals.crystals.find((c) => c.main).id;
+    await fakeTeam(page, { states: [{ state: "in_sync", role: "reader" }], teamRefs: [ref] });
+    await page.route(
+      (url) => url.pathname.endsWith("/personal-copy"),
+      (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ ref: copy, origin: ref, crystal: main, created: true }),
+        }),
+    );
+    await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`);
+    await page.getByRole("button", { name: t("record.more") }).click();
+    const item = page.getByRole("menuitem", { name: t("team.record.copy_menu") });
+    await item.waitFor();
+    await item.hover();
+    await shot(page, "52-team-personal-copy-menu");
+    await item.click();
+    await page.waitForURL((url) => url.pathname.includes(copy.slice(4)));
+    await page.locator("h1").first().waitFor();
+    await page.waitForTimeout(400);
+    await shot(page, "52-team-personal-copy-open");
   },
   async "45-team-divergence"(page) {
     const ref = await find("Проверить крепление мачты");
@@ -3304,7 +3457,7 @@ const scenes = {
       .locator("#sidebar")
       .getByRole("combobox", { name: t("library.author") })
       .selectOption("agents");
-    await page.waitForLoadState("networkidle").catch(() => {});
+    await idle(page);
     await page.waitForTimeout(600);
     await shot(page, "40-library-crystals-agents");
   },
@@ -3366,6 +3519,92 @@ const scenes = {
     await page.waitForTimeout(300);
     await shot(page, "49-clear-pairs", { group: await box(group) });
   },
+  // 50. «Настройки → Теги» (спецификация 2026-12-21-amemo-tag-management-design): список, поиск, «такого тега нет»,
+  // правка в строке, неподходящее имя, окно объединения, итог со строками причин, пустой список, подсказка карандаша.
+  async "50-tag-settings"(page) {
+    await tagMocks(page, () => TAG_LIST);
+    await open(page, "/ui/");
+    await openSettings(page);
+    await page
+      .locator(".setview__sec")
+      .filter({ hasText: t("tags.title") })
+      .click();
+    const region = page.locator(".setwin").getByRole("region", { name: t("tags.title"), exact: true });
+    const rows = region.getByRole("list", { name: t("tags.title") });
+    await rows.getByRole("listitem").first().waitFor();
+    await page.waitForTimeout(400);
+    await shot(page, "50-tags-list", { list: await box(rows) });
+    const search = region.getByRole("searchbox", { name: t("tags.search") });
+    await search.fill("зим");
+    await shot(page, "50-tags-search", { search: await box(search) });
+    await search.fill("нет-такого");
+    await region.getByText(t("tags.no_match")).waitFor();
+    await shot(page, "50-tags-no-match");
+    await search.fill("");
+    const pencil = region.getByRole("button", { name: t("tags.rename").replace("{{tag}}", "yfxer") });
+    if (!phone) {
+      // the tip from the keyboard, as in scene 31: a key press, then the focus on the pencil
+      // the tip can close again while the list settles: focus once more until it holds still for the shot
+      const tip = page.locator(".icontip");
+      let place = null;
+      for (let i = 0; i < 4 && !place; i++) {
+        await page.keyboard.press("Shift");
+        await pencil.blur();
+        await pencil.focus();
+        place = await tip
+          .waitFor({ timeout: 3000 })
+          .then(() => tip.boundingBox({ timeout: 2000 }))
+          .catch(() => null);
+      }
+      if (!place) throw new Error("the pencil tip did not stay open");
+      await shot(page, "50-tags-tip", {
+        tip: {
+          x: Math.round(place.x * 10) / 10,
+          y: Math.round(place.y * 10) / 10,
+          width: place.width,
+          height: place.height,
+        },
+      });
+    }
+    await pencil.click();
+    // the pointer leaves the row: the tip of the cross that took the pencil's place would cover the error line
+    await page.mouse.move(0, 0);
+    await page.locator(".icontip").waitFor({ state: "detached" });
+    const field = region.getByRole("textbox");
+    await shot(page, "50-tags-rename", { field: await box(field) });
+    await field.fill("два слова");
+    await region.getByRole("alert").waitFor();
+    await shot(page, "50-tags-invalid", { field: await box(field) });
+    await field.fill("научка");
+    await field.press("Enter");
+    const dialog = page.getByRole("alertdialog");
+    await dialog.waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, "50-tags-merge-dialog", { dialog: await box(dialog) });
+    await dialog.getByRole("button", { name: t("tags.merge_do") }).click();
+    const status = region.getByRole("status");
+    await status.waitFor();
+    // the list read again after the merge: #yfxer keeps the 3 records that were not changed
+    await rows
+      .getByRole("listitem")
+      .filter({ hasText: "#yfxer" })
+      .filter({ hasText: t("records.count_few").replace("{{count}}", "3") })
+      .waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, "50-tags-result", { status: await box(status) });
+    await page.close();
+    const empty = await newPage();
+    await tagMocks(empty, () => []);
+    await open(empty, "/ui/");
+    await openSettings(empty);
+    await empty
+      .locator(".setview__sec")
+      .filter({ hasText: t("tags.title") })
+      .click();
+    await empty.getByText(t("tags.empty")).waitFor();
+    await shot(empty, "50-tags-empty");
+    await empty.context().close();
+  },
   // 48. похожие записи под полем записи при создании человека
   async "48-capture-same-name"(page) {
     await open(page, "/ui/new?kind=person");
@@ -3374,6 +3613,204 @@ const scenes = {
     await title.fill("В.В. Пальчиковский");
     await page.locator(".samename").waitFor();
     await shot(page, "48-capture-same-name", { hint: await box(page.locator(".samename")) });
+  },
+  // 50. «Найти дубликаты» в строке заголовка очереди: значок, затем итог обхода (пара Лебедева из образца)
+  async "50-duplicate-scan"(page) {
+    await open(page, "/ui/review");
+    const button = page.getByRole("button", { name: t("dup.scan") });
+    await button.waitFor();
+    await button.hover();
+    await page.waitForTimeout(300);
+    await shot(page, "50-duplicate-scan-button", { row: await box(page.locator(".review__top")) });
+    await button.click();
+    const status = page.locator(".dupscan__text");
+    await status.waitFor();
+    await page.waitForFunction(() => !document.querySelector(".dupscan button[disabled]"));
+    await page.waitForLoadState("networkidle").catch(() => {});
+    await page.waitForTimeout(400);
+    await shot(page, "50-duplicate-scan-result", { text: await status.textContent() });
+  },
+
+  // 51. Каталист в чате на «найди дубликаты» (G19): ответ и пары карточками с «Объединить» и «Это разные»;
+  // модели в CI нет — ответ подменён, записи пар настоящие (Пальчиковский и Лебедев из образца)
+  async "51-catalyst-duplicates"(page) {
+    const json = (body) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+    const agent = (slot, source) => ({
+      slot,
+      client: "claude-code",
+      model: "claude-opus-5-5",
+      effort: "high",
+      connected: true,
+      available: true,
+      source,
+      reason: null,
+    });
+    const state = {
+      activity: { state: "idle", reason: null },
+      enabled: false,
+      paused: false,
+      independent_review: false,
+      agents: [agent("linker", "settings"), agent("reviewer", "keeper")],
+    };
+    const refs = async (q) => {
+      const r = await api.request.get(`${base}/api/v1/search?q=${encodeURIComponent(q)}`);
+      const hits = (await r.json()).items.filter((x) => (x.label ?? "").startsWith(q));
+      const unique = hits
+        .filter((h, i, all) => all.findIndex((x) => x.ref === h.ref) === i)
+        .map((h) => h.ref);
+      if (unique.length < 2) throw new Error(`образец: нет двух записей «${q}»`);
+      return unique.slice(0, 2).sort();
+    };
+    const side = (ref, label) => ({ ref, revision: 1, label, kind: "person" });
+    const [p1, p2] = await refs("Пальчиковский");
+    const queue = await (
+      await api.request.get(`${base}/api/v1/review/items?reason=duplicate&state=queued`)
+    ).json();
+    const queued = queue.find((i) => (i.label ?? "").startsWith("Пальчиковский"));
+    const [l1, l2] = await refs("Лебедев");
+    const thread = "0193b7c2-5e1a-7d40-9f2e-000000000051";
+    const turn = {
+      id: "0193b7c2-5e1a-7d40-9f2e-000000000151",
+      thread,
+      task: "ask",
+      created_at: new Date().toISOString(),
+      question: "Найди дубликаты",
+      answer:
+        "Нашёл две пары: обе — люди с одинаковым названием. Объедините их или отметьте, что это разные.",
+      sources: [],
+      followups: [],
+      duplicates: [
+        // пара из очереди проверки — с «Сравнить», третьим действием (C22: ряд действий переносится)
+        {
+          a: side(p1, "Пальчиковский В.В."),
+          b: side(p2, "Пальчиковский В.В."),
+          rule: "same_name",
+          item: queued?.id ?? null,
+          clear: true,
+          state: "open",
+          claim: null,
+        },
+        {
+          a: side(l1, "Лебедев К.Н."),
+          b: side(l2, "Лебедев К.Н."),
+          rule: "same_name",
+          item: null,
+          clear: false,
+          state: "different",
+          claim: null,
+        },
+        // длинное название документа переносится внутри панели (C22)
+        {
+          a: {
+            ...side(
+              l1,
+              "СП 20.13330.2016 Нагрузки и воздействия. Актуализированная редакция СНиП 2.01.07-85*",
+            ),
+            kind: "document",
+          },
+          b: {
+            ...side(
+              l2,
+              "СП 20.13330.2016 Нагрузки и воздействия. Актуализированная редакция СНиП 2.01.07-85*",
+            ),
+            kind: "document",
+          },
+          rule: "same_name",
+          item: null,
+          clear: false,
+          state: "open",
+          claim: { agent: "model:claude", reason: "Разные редакции: 2016 и 2011 годов." },
+        },
+      ],
+    };
+    const threads = [
+      { id: thread, title: "Найди дубликаты", created_at: turn.created_at, updated_at: turn.created_at },
+    ];
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/chat/agents"),
+      (route) => route.fulfill(json(state)),
+    );
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/chat/threads/linker"),
+      (route) => route.fulfill(json({ threads })),
+    );
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/chat/conversations/linker"),
+      (route) => route.fulfill(json({ thread: threads[0], turns: [turn] })),
+    );
+    // разговор с заданиями Каталиста у этого чата пуст: служба образца такого чата не знает
+    await page.route(
+      (url) => url.pathname.includes("/api/v1/catalyst/dialogue/threads/"),
+      (route) => route.fulfill(json({ items: [] })),
+    );
+    const panel = page.locator("#agent-chat-panel .agent-chat");
+    await open(page, "/ui/");
+    if (phone) await openMenu(page);
+    await page.locator(".sidebar__keeper").click();
+    await panel.waitFor();
+    const list = panel.locator(".chatdups");
+    await list.waitFor();
+    await page.waitForLoadState("networkidle").catch(() => {});
+    await page.waitForTimeout(600);
+    await shot(page, "51-catalyst-duplicates", { pairs: await list.locator("li").count() });
+    await list
+      .getByRole("button", { name: t("dup.merge") })
+      .first()
+      .click();
+    await page.locator(".merge__keep").waitFor();
+    await page.waitForTimeout(400);
+    await shot(page, "51-catalyst-duplicates-merge", { dialog: await box(page.locator(".merge")) });
+    await page.keyboard.press("Escape");
+  },
+
+  // 53. «Документы и поиск» в настройках (G25): папка документов, смысловой поиск, распознавание сканов. У службы
+  // образца папка и поиск заданы окружением (AMEMO_DOCS, AMEMO_BACKEND=none) — первый снимок так и подписан; второй —
+  // те же строки, когда окружение их не задаёт (ответ подменён)
+  async "53-documents-settings"(page) {
+    const section = async () => {
+      await open(page, "/ui/");
+      await openSettings(page);
+      await page
+        .locator(".setview__sec")
+        .filter({ hasText: t("docset.title") })
+        .first()
+        .click();
+      await page.getByRole("textbox", { name: t("docset.docs") }).waitFor();
+      await page.waitForTimeout(400);
+    };
+    await section();
+    await shot(page, "53-documents-settings-env");
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/settings/documents"),
+      (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            docs: { path: "C:\\Users\\anna\\Documents\\Метеостанция", exists: true, locked: false },
+            search: {
+              semantic: "used",
+              reason: null,
+              on: true,
+              locked: false,
+              state: "works",
+              why: null,
+              missing: null,
+            },
+            ocr: {
+              mode: "auto",
+              languages: ["rus", "eng", "deu"],
+              choices: ["rus", "eng", "deu"],
+              installed: ["deu", "eng", "rus"],
+              working: ["rus", "eng", "deu"],
+              locked: false,
+            },
+            config: "C:\\Users\\anna\\.config\\amemo\\amemo.toml",
+          }),
+        }),
+    );
+    await section();
+    await shot(page, "53-documents-settings");
   },
   // 48. the full editor names what @ marks: the kind chosen in Settings, a person by default (as the quick capture)
   async "48-editor-mention"(page) {
@@ -3395,6 +3832,219 @@ const scenes = {
   ...fxScenes("all"),
   "41-fx-dictation-calm": fxScenes("calm")["41-fx-dictation-calm"],
   ...fxScenes("off"),
+
+  // 70–77. Каталист (спецификация 2026-12-21-amemo-catalyst-design): подсказка команд в чате, исследование, отказ
+  // с текстом на языке интерфейса, конструктор команды, отчёт ревизии, пределы задач и куда идут записи, личная
+  // память, настройки браузера, мастер онтологии. Модели в CI нет: ответы Каталиста подставлены, остальное — служба.
+  async "70-catalyst-commands"(page) {
+    const panel = await catalystChat(page);
+    const field = panel.getByRole("textbox").last();
+    await field.fill("/");
+    const hints = panel.getByRole("list", { name: t("dialogue.commands.title") });
+    await hints.waitFor();
+    await shot(page, "70-catalyst-commands", { hints: await box(hints) });
+    await field.fill("/re");
+    await page.waitForTimeout(200);
+    await shot(page, "70-catalyst-commands-prefix", { hints: await box(hints) });
+  },
+  async "71-catalyst-research"(page) {
+    const panel = await catalystChat(page);
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/catalyst/research/offers"),
+      // тема без слов, адреса и источников: настоящий предпросмотр отвечает clarify_scope
+      (route) => route.fulfill(problemJson(400, "clarify_scope")),
+    );
+    await panel.getByRole("textbox").last().fill("/research обогрев датчика осадков зимой");
+    const offer = panel.getByRole("region", { name: t("research.title") });
+    await offer.waitFor();
+    await shot(page, "71-catalyst-research", { offer: await box(offer) });
+    await offer.getByRole("button", { name: t("research.develop") }).click();
+    await offer.getByRole("button", { name: t("research.preview") }).waitFor();
+    await shot(page, "71-catalyst-research-form", { offer: await box(offer) });
+    // 72. отказ предпросмотра — текст говорит, что уточнить, на языке интерфейса
+    await offer.getByRole("button", { name: t("research.preview") }).click();
+    const alert = offer.getByRole("alert");
+    await alert.waitFor();
+    const text = await alert.innerText();
+    if (!text.includes(t("dialogue.codes.clarify_scope")))
+      throw new Error(`отказ без русского текста: ${text}`);
+    await shot(page, "72-catalyst-refusal", { alert: await box(alert) });
+  },
+  async "73-catalyst-team"(page) {
+    const panel = await catalystChat(page);
+    const field = panel.getByRole("textbox").last();
+    await field.fill("/team");
+    await field.press("Enter");
+    const close = panel.getByRole("button", { name: t("teamBuilder.close") });
+    await close.waitFor();
+    await page.waitForLoadState("networkidle").catch(() => {});
+    await page.waitForTimeout(800);
+    await shot(page, "73-catalyst-team");
+  },
+  async "74-catalyst-revision"(page) {
+    const panel = await catalystChat(page, { reports: true });
+    await panel.getByRole("button", { name: t("chat.threads") }).click();
+    await panel
+      .locator("summary")
+      .filter({ hasText: t("dialogue.revision_history") })
+      .click();
+    await panel.locator(`[data-report="${REPORT.id}"]`).click();
+    const report = panel.locator("article").filter({ hasText: t("dialogue.revision_title") });
+    await report.waitFor();
+    await report.scrollIntoViewIfNeeded();
+    await shot(page, "74-catalyst-revision", { report: await box(report) });
+  },
+  async "75-catalyst-resources"(page) {
+    await keeperMocks(page);
+    let settings = { ...CATALYST_SETTINGS };
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/catalyst/settings"),
+      async (route) => {
+        if (route.request().method() === "PUT") settings = { ...settings, ...route.request().postDataJSON() };
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify(settings),
+        });
+      },
+    );
+    await openKeeper(page);
+    const resources = page.locator("section", { has: page.locator("#job-resources") }).last();
+    await resources.scrollIntoViewIfNeeded();
+    await resources.getByRole("switch").waitFor();
+    await shot(page, "75-catalyst-resources", { card: await box(resources) });
+    await resources.getByRole("switch").click();
+    await page.waitForTimeout(300);
+    await shot(page, "75-catalyst-resources-off", { card: await box(resources) });
+    // куда идут записи: три назначения настоящей службы
+    const places = page.locator("section", { has: page.locator("#catalyst-destinations") }).last();
+    await places.locator("select").first().waitFor();
+    await places.scrollIntoViewIfNeeded();
+    await shot(page, "75-catalyst-destinations", { card: await box(places) });
+    // 77. настройки браузера исследования
+    const browserCard = page
+      .locator(".kcard")
+      .filter({ hasText: t("research.browser") })
+      .first();
+    await browserCard.scrollIntoViewIfNeeded();
+    await shot(page, "77-catalyst-browser", { card: await box(browserCard) });
+  },
+  async "76-catalyst-memory"(page) {
+    await keeperMocks(page);
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/catalyst/memory") && url.search === "",
+      (route) =>
+        route.request().method() === "GET"
+          ? route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(MEMORY) })
+          : route.continue(),
+    );
+    await openKeeper(page);
+    const memory = page.locator("details.kmem").first();
+    await memory.waitFor();
+    await memory.scrollIntoViewIfNeeded();
+    await memory.locator("summary").first().click();
+    await page.waitForTimeout(300);
+    await shot(page, "76-catalyst-memory", { memory: await box(memory) });
+  },
+  async "78-ontology-wizard"(page) {
+    await open(page, "/ui/");
+    await openSettings(page);
+    await page
+      .locator(".setview__sec")
+      .filter({ hasText: t("settings.s_storage") })
+      .first()
+      .click();
+    await page.locator(".crylist").waitFor();
+    await page
+      .locator(".cryrow__item")
+      .first()
+      .getByRole("button", { name: t("ontology.title") })
+      .click();
+    await page.waitForLoadState("networkidle").catch(() => {});
+    await page.waitForTimeout(800);
+    await shot(page, "78-ontology-wizard");
+  },
+  // 79. Один вопрос на задачу «ключ API или подождать»: по каждой причине, ожидание подписки со временем следующей
+  // попытки, тихая строка повторённой попытки в истории и причина, по которой ревизия остановилась.
+  async "79-catalyst-question"(page) {
+    for (const reason of SWITCH_REASONS) {
+      const panel = await catalystChat(page, { items: [questionItem(reason)] });
+      const question = panel.locator(".resource-decision");
+      await question.waitFor();
+      await question.scrollIntoViewIfNeeded();
+      await shot(page, `79-catalyst-question-${reason.replaceAll("_", "-")}`, {
+        question: await box(question),
+      });
+    }
+    // the wait in its forms: the subscription today, tomorrow, after the job's deadline; a retry of its own;
+    // amemo's own runs of the day
+    for (const [name, item] of WAITS()) {
+      const waiting = await catalystChat(page, { items: [item] });
+      const wait = waiting.locator(".resource-decision");
+      await wait.waitFor();
+      await wait.scrollIntoViewIfNeeded();
+      const turn = waiting.locator("[role=status]").last();
+      await shot(page, `79-catalyst-${name}`, { question: await box(wait), state: await box(turn) });
+    }
+    const done = await catalystChat(page, { items: [replacedItem()] });
+    const quiet = done.locator(".muted").filter({ hasText: t("dialogue.attempt_replaced") });
+    await quiet.waitFor();
+    await quiet.scrollIntoViewIfNeeded();
+    await shot(page, "79-catalyst-replaced", { line: await box(quiet) });
+    const panel = await catalystChat(page, { reports: true, stopped: true });
+    await panel.getByRole("button", { name: t("chat.threads") }).click();
+    await panel
+      .locator("summary")
+      .filter({ hasText: t("dialogue.revision_history") })
+      .click();
+    await panel.locator(`[data-report="${REPORT_STOPPED.id}"]`).click();
+    const report = panel.locator("article").filter({ hasText: t("dialogue.revision_title") });
+    await report.waitFor();
+    await report.scrollIntoViewIfNeeded();
+    await shot(page, "79-catalyst-revision-stopped", { report: await box(report) });
+    // a revision that waits for the subscription says so, not «Ожидает бюджета»
+    const waits = await catalystChat(page, { reports: true, waiting: true });
+    await waits.getByRole("button", { name: t("chat.threads") }).click();
+    await waits
+      .locator("summary")
+      .filter({ hasText: t("dialogue.revision_history") })
+      .click();
+    await waits.locator(`[data-report="${REPORT_WAITING.id}"]`).click();
+    const waitingReport = waits.locator("article").filter({ hasText: t("dialogue.revision_title") });
+    await waitingReport.waitFor();
+    await waitingReport.scrollIntoViewIfNeeded();
+    if (((await waitingReport.textContent()) ?? "").includes(t("dialogue.states.waiting_budget")))
+      throw new Error("ревизия, которая ждёт подписку, говорит «Ожидает бюджета»");
+    await shot(page, "79-catalyst-revision-waiting", { report: await box(waitingReport) });
+    // Settings: several waiting jobs, each block says which job it is
+    await keeperMocks(page);
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/catalyst/settings"),
+      (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify(CATALYST_SETTINGS),
+        }),
+    );
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/catalyst/jobs"),
+      (route) =>
+        route.request().method() === "GET"
+          ? route.fulfill({
+              status: 200,
+              contentType: "application/json",
+              body: JSON.stringify({ jobs: SETTINGS_JOBS() }),
+            })
+          : route.continue(),
+    );
+    await openKeeper(page);
+    const listed = page.locator(".resource-decision").first();
+    await listed.waitFor();
+    const section = page.locator("section", { has: page.locator("#job-resources") }).last();
+    await listed.scrollIntoViewIfNeeded();
+    await shot(page, "79-catalyst-settings-jobs", { card: await box(section) });
+  },
 
   // 60–69. работа команды (спецификация 2026-12-14-amemo-team-screens-design): «Новое» с событиями всех видов,
   // пустое и без связи; форма отклонения пустая, с ошибкой и заполненная; страница отклонения; заменённая запись
@@ -3774,6 +4424,339 @@ const scenes = {
   ),
 };
 
+const problemJson = (status, code) => ({
+  status,
+  contentType: "application/problem+json",
+  body: JSON.stringify({ type: "about:blank", title: code, status, code, detail: code.replaceAll("_", " ") }),
+});
+const CATALYST_CHOICES = [
+  { id: "signin", client: "claude-code", model: "claude-opus-5-5", effort: "high" },
+  {
+    id: "0193b7c2-0000-7000-8000-00000000c001",
+    client: "claude-api",
+    model: "claude-sonnet-5-5",
+    effort: "low",
+  },
+];
+// пределы задач: свой Claude Code и ключ API Claude, таблица цен устарела (предупреждение, не отказ)
+const CATALYST_SETTINGS = {
+  usage: [
+    {
+      role: "dialectician",
+      attempts: 4,
+      completed: 3,
+      failed: 1,
+      refused: 0,
+      cost: 0,
+      cost_ceiling: 0,
+      tokens: null,
+      calls: 4,
+      accepted_fraction: 0.5,
+    },
+    {
+      role: "reviewer",
+      attempts: 3,
+      completed: 3,
+      failed: 0,
+      refused: 0,
+      cost: 0,
+      cost_ceiling: 0,
+      tokens: null,
+      calls: 3,
+      accepted_fraction: null,
+    },
+  ],
+  parallel: 2,
+  cost: 500,
+  tokens: 200000,
+  calls: 20,
+  runs: 40,
+  enabled: true,
+  chat_reserve: 0,
+  mode: "balanced",
+  currency: "USD",
+  order: ["claude-code", "codex", "opencode", "claude-api", "codex-api"],
+  roles: {},
+  choices: { dialectician: CATALYST_CHOICES, reviewer: CATALYST_CHOICES },
+  tariff: { version: "standard-2026-12-21", checked: "2026-12-21", review_by: "2027-03-21", stale: true },
+};
+const REPORT_JOB = {
+  id: "0193b7c2-0000-7000-8000-00000000d002",
+  state: "completed",
+  version: 4,
+  steps: [],
+  proposal: null,
+};
+const REPORT = {
+  id: "0193b7c2-0000-7000-8000-00000000d001",
+  created: new Date(Date.now() - 3 * 3600_000).toISOString(),
+  finished: new Date(Date.now() - 2.5 * 3600_000).toISOString(),
+  mode: "full",
+  state: "completed",
+  coverage: {
+    atoms: 214,
+    structural: 214,
+    model: 38,
+    reused: 0,
+    skipped: 2,
+    pending: 0,
+    uncertain: 3,
+    completed_checks: 412,
+  },
+  skip_reasons: { input_limit: 1, source_unavailable: 1 },
+};
+const REPORT_FULL = {
+  ...REPORT,
+  method: "structural+models",
+  job: REPORT_JOB,
+  findings: [
+    {
+      topic: "t1",
+      kind: "contradiction",
+      claim: "Высота мачты в двух записях разная: 2 м и 1,5 м.",
+      status: "needs_context",
+      alternative: "Мачту переставили после ветра.",
+      limitations: "Две записи, без акта.",
+      action: "compare_revisions",
+      evidence: [],
+      unverified: true,
+      primary_count: 0,
+      edges: [],
+      documents: [],
+    },
+    {
+      topic: "t2",
+      kind: "gap",
+      claim: "У датчика осадков нет записи об обогреве зимой.",
+      status: "open",
+      alternative: "Обогрев не нужен при штатном корпусе.",
+      limitations: "Паспорт датчика не загружен.",
+      action: "research",
+      evidence: [],
+      unverified: false,
+      primary_count: 1,
+      edges: [],
+      documents: [],
+    },
+  ],
+};
+const REPORT_STOPPED = {
+  ...REPORT_FULL,
+  id: "0193b7c2-0000-7000-8000-00000000d003",
+  state: "partial",
+  coverage: { ...REPORT.coverage, model: 21, pending: 17 },
+  stopped: "provider_limit",
+  job: { ...REPORT_JOB, id: "0193b7c2-0000-7000-8000-00000000d004", state: "partial" },
+};
+const QUESTION_THREAD = "0193b7c2-0000-7000-8000-00000000f000";
+const SWITCH_REASONS = [
+  "provider_limit",
+  "provider_refused",
+  "provider_failed",
+  "provider_timeout",
+  "runs_limit",
+  "independent_review",
+];
+/** A moment counted from now: minutes ahead, or a day ahead at a given hour. */
+const ahead = (minutes) => Math.floor((Date.now() + minutes * 60_000) / 1000);
+const dayAt = (days, hour) => {
+  const at = new Date();
+  at.setDate(at.getDate() + days);
+  at.setHours(hour, 0, 0, 0);
+  return Math.floor(at.getTime() / 1000);
+};
+const REPORT_WAITING = {
+  ...REPORT_FULL,
+  id: "0193b7c2-0000-7000-8000-00000000d005",
+  state: "waiting_budget",
+  waiting: "subscription",
+  cause: "provider_limit",
+  coverage: { ...REPORT.coverage, model: 21, pending: 17 },
+  job: {
+    ...REPORT_JOB,
+    id: "0193b7c2-0000-7000-8000-00000000d006",
+    state: "waiting_budget",
+    proposal: {
+      id: "0193b7c2-0000-7000-8000-00000000f309",
+      step: "reviewer",
+      switch: "provider_limit",
+      clients: ["codex-api"],
+      cost: 28,
+      waiting: "subscription",
+      retry: ahead(90),
+    },
+  },
+};
+/** Шаг задачи в истории чата: отказ подписки, ответ ключа API или Claude Code. */
+const dialogueStep = (n, role, state, reason, client = "claude-code") => ({
+  step: role,
+  attempt_id: `0193b7c2-0000-7000-8000-00000000f${role === "reviewer" ? 2 : 1}0${n}`,
+  attempt: n,
+  role,
+  label: role,
+  state,
+  result: state === "completed" ? { findings: [] } : null,
+  reason,
+  connection: {
+    id: client === "claude-code" ? "signin" : "0193b7c2-0000-7000-8000-00000000a11a",
+    client,
+    model: client === "claude-code" ? "claude-opus-5-5" : "gpt-5.4-mini-2026-03-17",
+    effort: null,
+  },
+  observed_model: null,
+  usage: { cost: 0, tokens: null, calls: client === "claude-code" ? 0 : 1 },
+});
+const dialogueJob = (n, state, steps, proposal) => ({
+  message: "Сравни две позиции о высоте мачты.",
+  job: { id: `0193b7c2-0000-7000-8000-00000000f1${n}0`, state, version: 3, steps, proposal },
+});
+const questionItem = (reason) =>
+  dialogueJob(1, "waiting_user", [dialogueStep(1, "dialectician", "failed", reason)], {
+    id: "0193b7c2-0000-7000-8000-00000000f301",
+    step: "dialectician",
+    switch: reason,
+    clients: ["codex-api"],
+    cost: 28,
+  });
+const waitingItem = (extra = {}, reason = "provider_limit", clients = ["codex-api"]) =>
+  dialogueJob(2, "waiting_budget", [dialogueStep(1, "dialectician", "failed", reason)], {
+    id: "0193b7c2-0000-7000-8000-00000000f302",
+    step: "dialectician",
+    switch: reason,
+    clients,
+    cost: clients.length ? 28 : null,
+    waiting: "subscription",
+    retry: ahead(90),
+    ...extra,
+  });
+const WAITS = () => [
+  ["waiting", waitingItem()],
+  ["waiting-tomorrow", waitingItem({ retry: dayAt(1, 9) })],
+  ["waiting-late", waitingItem({ retry: dayAt(3, 9), late: true })],
+  ["retry", waitingItem({ waiting: "retry", retry: ahead(3) }, "provider_failed", [])],
+  ["runs", waitingItem({}, "runs_limit")],
+  ["waiting-signin", waitingItem({}, "provider_refused")],
+];
+const SETTINGS_JOBS = () => [
+  {
+    ...waitingItem().job,
+    intent: "compare",
+    created: ahead(-40),
+    message: "Сравни две позиции о высоте мачты.",
+  },
+  {
+    ...REPORT_WAITING.job,
+    steps: [],
+    intent: "deep_revision",
+    message: "/deep_revision",
+    created: ahead(-300),
+  },
+];
+const replacedItem = () =>
+  dialogueJob(
+    3,
+    "completed",
+    [
+      dialogueStep(1, "dialectician", "failed", "provider_limit"),
+      dialogueStep(2, "dialectician", "completed", null, "codex-api"),
+      dialogueStep(1, "reviewer", "completed", null, "codex-api"),
+    ],
+    null,
+  );
+const MEMORY = {
+  profile: true,
+  epoch: 2,
+  legacy: [],
+  items: [
+    {
+      ref: "atm:0193b7c2-0000-7000-8000-00000000e101",
+      revision: 1,
+      label: "Отвечать коротко, по-русски",
+      note: "Владелец просит отвечать коротко и по-русски.",
+      purpose: "agreement",
+      partition: "linker",
+      sources: [],
+    },
+    {
+      ref: "atm:0193b7c2-0000-7000-8000-00000000e102",
+      revision: 2,
+      label: "Ведёт метеоплощадку",
+      note: "Владелец ведёт любительскую метеоплощадку.",
+      purpose: "profile",
+      partition: "linker",
+      sources: [],
+    },
+  ],
+};
+
+/** Панель Каталиста с доступным Claude Code (в CI клиента нет: /chat/* подменены). reports — библиотека ревизий
+ * с одним отчётом. Возвращает панель. */
+async function catalystChat(page, { reports = false, stopped = false, waiting = false, items = null } = {}) {
+  const json = (body) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+  const agent = (slot, source) => ({
+    slot,
+    client: "claude-code",
+    model: "claude-opus-5-5",
+    effort: "high",
+    connected: true,
+    available: true,
+    source,
+    reason: null,
+  });
+  const state = {
+    activity: { state: "idle", reason: null },
+    enabled: false,
+    paused: false,
+    independent_review: false,
+    agents: [agent("linker", "settings"), agent("reviewer", "keeper")],
+  };
+  await page.route(
+    (url) => url.pathname.endsWith("/api/v1/chat/agents"),
+    (route) => route.fulfill(json(state)),
+  );
+  await page.route(
+    (url) => url.pathname.endsWith("/api/v1/chat/starters"),
+    (route) => route.fulfill(json({ starters: ["review", "recent", "stats"] })),
+  );
+  // items — история Каталиста в одной беседе (задачи с вопросом, ожиданием, повторённой попыткой)
+  const now = new Date().toISOString();
+  const threads = items ? [{ id: QUESTION_THREAD, title: "Каталист", created_at: now, updated_at: now }] : [];
+  // a later route wins over an earlier one: called again on the same page, the new history is shown
+  await page.route(
+    (url) => url.pathname.endsWith("/api/v1/chat/threads/linker"),
+    (route) => route.fulfill(json({ threads })),
+  );
+  await page.route(
+    (url) => url.pathname.endsWith("/api/v1/chat/conversations/linker"),
+    (route) => route.fulfill(json({ thread: items ? QUESTION_THREAD : null, turns: [] })),
+  );
+  if (items) {
+    await page.route(
+      (url) => url.pathname.endsWith(`/api/v1/catalyst/dialogue/threads/${QUESTION_THREAD}`),
+      (route) => route.fulfill(json({ items })),
+    );
+  }
+  if (reports) {
+    const shown = stopped ? REPORT_STOPPED : waiting ? REPORT_WAITING : REPORT_FULL;
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/catalyst/reports"),
+      (route) => route.fulfill(json({ reports: [shown] })),
+    );
+    await page.route(
+      (url) => url.pathname.endsWith(`/api/v1/catalyst/reports/${shown.id}`),
+      (route) => route.fulfill(json(shown)),
+    );
+  }
+  await open(page, "/ui/");
+  if (phone) await openMenu(page);
+  await page.locator(".sidebar__keeper").click();
+  const panel = page.locator("#agent-chat-panel .agent-chat");
+  await panel.waitFor();
+  await page.waitForLoadState("networkidle").catch(() => {});
+  await page.waitForTimeout(600);
+  return panel;
+}
+
 const NEWS_BY = { uid: "0193b7c2-0000-7000-8000-00000000b001", name: "Борис Ким", agent: "person:boris" };
 const NEWS_MODEL = {
   uid: "0193b7c2-0000-7000-8000-00000000b002",
@@ -4146,6 +5129,148 @@ async function fxCatalyst(page) {
   );
 }
 
+/** Сцена 70: подмены /chat/* и /catalyst/jobs по контракту (ChatAgents, CatalystJob); остальное — настоящая служба. */
+async function crystalStates(page) {
+  await fxSpeech(page);
+  await page.route(
+    (url) => url.pathname.endsWith("/api/v1/session"),
+    async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...(await response.json()), owner: true } });
+    },
+  );
+  const agent = {
+    slot: "linker",
+    connected: true,
+    client: "claude-code",
+    model: "opus",
+    effort: null,
+    source: "settings",
+    available: true,
+    reason: null,
+  };
+  const waiting = {
+    id: "01938a4c-0000-7000-8000-0000000000e1",
+    version: 2,
+    state: "waiting_user",
+    proposal: null,
+    steps: [],
+  };
+  // что сейчас отвечает служба: стадия хранителя, подключён ли он, задания
+  const s = { activity: "idle", connected: true, jobs: [], running: [], model: null };
+  await page.route(
+    (url) => url.pathname.endsWith("/api/v1/chat/agents"),
+    (route) =>
+      routeJson({
+        enabled: true,
+        paused: false,
+        independent_review: false,
+        activity: { state: s.connected ? s.activity : "disconnected", reason: null },
+        agents: s.connected
+          ? [s.model ? { ...agent, client: "opencode", model: s.model } : agent]
+          : [{ ...agent, connected: false, available: false, reason: "agent_not_connected" }],
+      })(route),
+  );
+  await page.route(
+    (url) => url.pathname.endsWith("/api/v1/catalyst/jobs"),
+    (route) => routeJson({ jobs: s.jobs, active: s.running.length, running: s.running })(route),
+  );
+  // a job that left the running list is read by its id: it completed
+  await page.route(
+    (url) => /\/api\/v1\/catalyst\/jobs\/[0-9a-f-]+$/.test(url.pathname),
+    (route) =>
+      routeJson({
+        id: route.request().url().split("/").pop(),
+        version: 3,
+        state: "completed",
+        proposal: null,
+        steps: [],
+      })(route),
+  );
+  await page.route((url) => url.pathname.endsWith("/api/v1/chat/threads/linker"), routeJson({ threads: [] }));
+  await page.route((url) => url.pathname.endsWith("/api/v1/chat/starters"), routeJson({ starters: [] }));
+  await page.route(
+    (url) => url.pathname.includes("/api/v1/chat/conversations/"),
+    routeJson({ thread: null, turns: [] }),
+  );
+  const hero = (state) => page.locator(`#agent-chat-panel .chat-hero .cr[data-state="${state}"]`);
+  const openPanel = async () => {
+    if (phone) await openMenu(page);
+    await page.locator(".sidebar__keeper").click();
+    await page.locator("#agent-chat-panel").waitFor();
+  };
+  const take = async (state) => {
+    await hero(state).waitFor({ timeout: 20_000 });
+    // the panel title never touches the first tool (phone: «Каталист» against the pencil)
+    const gap = await page.evaluate(() => {
+      const title = document.querySelector("#agent-chat-panel .chat-header h2");
+      const tool = document.querySelector("#agent-chat-panel .chat-header__tools > *");
+      if (!title || !tool) return null;
+      const range = document.createRange();
+      range.selectNodeContents(title);
+      const text = range.getBoundingClientRect();
+      const box = tool.getBoundingClientRect();
+      // the tool on the same line as the title
+      if (box.top >= text.bottom || box.bottom <= text.top) return Number.POSITIVE_INFINITY;
+      return box.left - text.right;
+    });
+    if (gap != null && gap < 4)
+      throw new Error(`заголовок панели касается кнопки: зазор ${gap.toFixed(1)} px`);
+    // at the default panel width (400 px on the desktop) the tools stay in one row, even with a long model name
+    const rows = await page.evaluate(() => {
+      const tools = [...document.querySelectorAll("#agent-chat-panel .chat-header__tools > *")]
+        .map((e) => e.getBoundingClientRect())
+        .filter((r) => r.width > 0 && r.height > 0)
+        .sort((a, b) => a.top - b.top);
+      let n = 0;
+      let bottom = -1;
+      for (const r of tools) {
+        if (r.top >= bottom - 1) n += 1;
+        bottom = Math.max(bottom, r.bottom);
+      }
+      return n;
+    });
+    if (!phone && rows > 1)
+      throw new Error(`кнопки шапки панели в ${rows} ряда при ширине панели по умолчанию`);
+    await shot(page, `70-crystal-${state}`, {
+      state,
+      head: await page
+        .locator("#agent-chat-panel .fx-avatar .cr")
+        .first()
+        .getAttribute("data-state")
+        .catch(() => null),
+      statusbar: await page
+        .locator(".sbar__catalyst .cr")
+        .getAttribute("data-state", { timeout: 1000 })
+        .catch(() => null),
+    });
+  };
+  const fresh = async (patch, state) => {
+    Object.assign(s, { activity: "idle", connected: true, jobs: [], running: [], model: null }, patch);
+    await open(page, "/ui/", 600);
+    await openPanel();
+    await take(state);
+  };
+  await fresh({}, "idle");
+  // a long OpenCode model name: the model line ellipsizes, the header tools keep one row
+  await fresh({ activity: "answering", model: "openrouter/anthropic/claude-sonnet-4.5" }, "answering");
+  await fresh({ jobs: [waiting] }, "attention");
+  await fresh({ activity: "error" }, "error");
+  await fresh({ connected: false }, "sleeping");
+  // задание идёт — «думает»; закончилось — одна вспышка «готово» (1,2 с), снимок сразу
+  await fresh({ running: ["01938a4c-0000-7000-8000-0000000000e2"] }, "thinking");
+  // «готово» only after a completed job (a failed or cancelled one ends without the flash)
+  s.running = [];
+  await take("done");
+  // диктовка в поле записи: кристалл слушает; панель открывается поверх, запись идёт
+  Object.assign(s, { activity: "idle", connected: true, jobs: [], running: [], model: null });
+  await open(page, "/ui/", 600);
+  await page.getByRole("button", { name: t("speech.idle") }).click();
+  await page.getByRole("button", { name: t("speech.recording") }).waitFor();
+  await openPanel();
+  await take("listening");
+}
+
 // место поля записи до и после появления эффекта: эффект не сдвигает разметку
 async function fxSteady(step, locator, act, keys = ["x", "y", "width", "height"]) {
   const before = await box(locator);
@@ -4240,6 +5365,7 @@ const STORAGE = {
     ),
   ),
   "41-fx-dictation-calm": FX("calm"),
+  "70-crystal-states": FX("all"),
   ...Object.fromEntries(
     Object.entries(VOICE).map(([name, v]) => [
       `41-fx-dictation-voice-${name}`,
@@ -4267,6 +5393,8 @@ await browser.close();
 
 const write = (file, data) => writeFileSync(join(out, file), `${JSON.stringify(data, null, 2)}\n`);
 report.shots = counter;
+report.slow = Object.fromEntries(slow);
+if (slow.size) console.log(`без ответа дольше 4 с: ${JSON.stringify(report.slow)}`);
 write("scenes.json", report);
 write("backgrounds.json", { theme, viewport: viewportName, scenes: backgrounds });
 write("anchors.json", { theme, viewport: viewportName, size: device.viewport, ...anchors });

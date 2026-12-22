@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
 import type { components } from "../../api/schema";
+import "../keeper/catalyst-ui.css";
 
 type S = components["schemas"];
 export function ResearchOffer({
@@ -74,6 +75,8 @@ export function ResearchOffer({
     onSuccess: () => setStatus("skipped"),
   });
   const choose = useMutation({
+    // starting research queues a Catalyst job: the crystal thinks and then follows it
+    mutationKey: ["keeper-work", "dialogue"],
     mutationFn: async (decision: S["ResearchDecision"]["decision"]) => {
       if (!offer) throw Error();
       return data(
@@ -90,7 +93,7 @@ export function ResearchOffer({
   const err = choose.error ?? preview.error ?? skip.error;
   if (status === "skipped" || status === "started") return <p>{t("research." + status)}</p>;
   return (
-    <section aria-label={t("research.title")}>
+    <section className="cat-ui cat-card" aria-label={t("research.title")}>
       {!action && (
         <>
           {(["develop", "literature_review"] as const).map((a) => (
