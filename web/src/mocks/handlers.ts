@@ -101,6 +101,8 @@ export const handlers = [
       detail: null,
       grants: 0,
       window_until: null,
+      one_button: true,
+      own_address: false,
     }),
   ),
   http.get("/api/v1/cloud-access/grants", () => HttpResponse.json({ grants: [] })),
