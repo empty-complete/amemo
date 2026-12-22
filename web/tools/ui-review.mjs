@@ -6,7 +6,7 @@
 // Визуальные различия не роняют прогон; падает он, если сцена не нашла свой элемент (тогда рядом
 // failed-<сцена>.png, а остальные сцены всё равно снимаются) или если ширина содержимого изменилась, когда страница
 // стала прокручиваться (layout-shift.json, failures): место под полосу прокрутки должно быть зарезервировано.
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -34,7 +34,7 @@ const merge = (a, b) => {
     a[k] = v && typeof v === "object" && a[k] && typeof a[k] === "object" ? merge(a[k], v) : v;
   return a;
 };
-for (const feature of ["team", "keeper", "chat", "crystals"]) {
+for (const feature of ["team", "keeper", "chat", "crystals", "settings"]) {
   merge(
     dict,
     JSON.parse(readFileSync(join(here, "..", "src", "features", feature, "i18n", "ru.json"), "utf8")),
@@ -3402,6 +3402,236 @@ const scenes = {
   async "69-kinds-personal"(page) {
     await openKinds(page, null);
     await shot(page, "69-kinds-personal");
+  },
+  // 70. «Имя» в профиле пишет имя человека в службу (PATCH /identity): им подписана история его записи; в конце
+  // сцены имя возвращается прежним, чтобы другие сцены видели образец как есть
+  async "70-profile-name"(page) {
+    await open(page, "/ui/");
+    await openSettings(page);
+    const field = page
+      .locator(".setwin")
+      .getByRole("textbox", { name: t("settings.displayName"), exact: true });
+    await field.waitFor();
+    const before = await field.inputValue();
+    await field.fill("Анна Белова");
+    await field.press("Enter");
+    await page.locator(".setwin .settings__about").getByText("Анна Белова").waitFor();
+    await shot(page, "70-profile-name");
+    // a record of the person: «Записал» and the line under it show the new name
+    const { items } = await (await page.request.get(`${base}/api/v1/records?author=mine&limit=1`)).json();
+    if (items?.[0]) {
+      await open(page, `/ui/atom/${encodeURIComponent(items[0].ref)}`, 2000);
+      const line = page.locator(".props").getByText("Анна Белова").first();
+      await line.waitFor();
+      await shot(page, "70-profile-name-record", { line: await box(line) });
+      await openSettings(page);
+    }
+    await field.fill(before);
+    await field.press("Enter");
+    await page.locator(".setwin .settings__about").getByText(before).waitFor();
+  },
+  // 75. импорт в выбранный кристалл (POST /bundles/import с crystal): заметка Markdown, выбор кристалла, пробный
+  // импорт и итог с именем кристалла
+  async "75-bundle-import-crystal"(page) {
+    const made = await ensureCrystals(page);
+    const target = Object.keys(made)[0];
+    const note = join(mkdtempSync(join(tmpdir(), "amemo-import-")), "Обход мачты.md");
+    writeFileSync(note, "# Обход мачты\n\nРастяжки подтянуты после ветра, крепления целы.\n");
+    await open(page, "/ui/");
+    await openSettings(page);
+    await page
+      .locator(".setview__sec")
+      .filter({ hasText: t("settings.s_storage") })
+      .first()
+      .click();
+    await page.getByRole("tab", { name: t("bundles.tab_import") }).click();
+    const flow = page.locator(".bimport");
+    await flow.locator("input[type=file]").setInputFiles(note);
+    const select = flow.getByRole("combobox", { name: t("bundles.crystal") });
+    await select.waitFor();
+    await select.selectOption({ label: target });
+    await select.scrollIntoViewIfNeeded();
+    await shot(page, "75-bundle-import-crystal", { flow: await box(flow) });
+    await flow.getByRole("button", { name: t("bundles.dry") }).click();
+    await flow.getByRole("button", { name: t("bundles.import") }).click();
+    const done = flow.locator(".bdone");
+    await done.waitFor();
+    await done.scrollIntoViewIfNeeded();
+    await shot(page, "75-bundle-import-done", { done: await box(done) });
+  },
+  // 74. снова в существующий кристалл (сцена 36 перенесла образец в «Хранилище»): копия хранилища с одной
+  // изменённой, одной удалённой и одной новой заметкой — просмотр «Что изменится», затем итог с пропавшими
+  async "74-migration-again"(page) {
+    // the same vault folder as scene 36 (its source is the folder name), with one changed, one gone and one new note
+    const vault = join(mkdtempSync(join(tmpdir(), "amemo-vault-")), "obsidian-vault");
+    cpSync(join(here, "..", "..", "tests", "fixtures", "obsidian-vault"), vault, { recursive: true });
+    writeFileSync(join(vault, "Входящие", "Идея.md"), "# Идея\n\nДругой текст идеи.\n");
+    rmSync(join(vault, "Справочник.md"));
+    writeFileSync(join(vault, "Новое.md"), "# Новое\n\nЗаметка после первого переноса.\n");
+    // a note edited in amemo since the import is shown as the service would list it (the sample has none)
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/migrations/inspect"),
+      async (route) => {
+        const response = await route.fetch();
+        const body = await response.json();
+        if (body.into) {
+          body.into.edited = 1;
+          body.into.edited_list = ["Проекты/Кампус/Снег.md"];
+        }
+        await route.fulfill({ response, json: body });
+      },
+    );
+    await open(page, "/ui/");
+    await openSettings(page);
+    await page
+      .locator(".setview__sec")
+      .filter({ hasText: t("settings.s_storage") })
+      .first()
+      .click();
+    await page.getByRole("button", { name: t("migrate.entry") }).click();
+    await page.locator("#migr-path").fill(vault);
+    await page.locator("#migr-path").press("Enter");
+    await page.locator("#migr-name").waitFor();
+    // «В существующий» takes the crystal that already holds this vault (scene 36 moved it into «Хранилище»)
+    await page.getByRole("radio", { name: t("migrate.target_into") }).click();
+    const changes = page.getByRole("region", { name: t("migrate.into_title") });
+    await changes.waitFor();
+    await page.waitForTimeout(300);
+    await changes.scrollIntoViewIfNeeded();
+    await shot(page, "74-migration-into-preview", { changes: await box(changes) });
+    await page.locator(".migr__into .migr__buttons button").last().click();
+    await page.locator(".migr__done").waitFor({ timeout: 60_000 });
+    await page.waitForTimeout(400);
+    await shot(page, "74-migration-into-result");
+  },
+  // 73. «Проекты»: привязать папку к кристаллу из настроек (POST /projects/bind), другая привязка — только явно,
+  // отвязать (POST /projects/unbind). Папка — временный репозиторий на машине службы: .amemo.toml пишется туда
+  async "73-projects-bind"(page) {
+    const folder = mkdtempSync(join(tmpdir(), "amemo-project-"));
+    mkdirSync(join(folder, ".git"));
+    const made = await ensureCrystals(page);
+    await open(page, "/ui/");
+    await openSettings(page);
+    await page
+      .locator(".setview__sec")
+      .filter({ hasText: t("settings.s_storage") })
+      .first()
+      .click();
+    const block = page.locator(".crystals-set__projects");
+    await block.waitFor();
+    await block.getByRole("button", { name: t("crystals.project_bind") }).click();
+    const form = block.getByRole("form", { name: t("crystals.project_bind") });
+    await form.waitFor();
+    await form.scrollIntoViewIfNeeded();
+    await shot(page, "73-projects-bind-form", { form: await box(form) });
+    await form.getByRole("textbox", { name: t("crystals.project_folder") }).fill(folder);
+    const [first, second] = Object.values(made);
+    await form.getByRole("combobox", { name: t("crystals.project_crystal") }).selectOption(first.id);
+    await form.getByRole("button", { name: t("crystals.project_bind_do") }).click();
+    const row = block.locator(".cryrow__item", { hasText: folder });
+    await row.waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, "73-projects-bound", { block: await box(block) });
+    await block.getByRole("button", { name: t("crystals.project_bind") }).click();
+    await form.getByRole("textbox", { name: t("crystals.project_folder") }).fill(folder);
+    await form.getByRole("combobox", { name: t("crystals.project_crystal") }).selectOption(second.id);
+    await form.getByRole("button", { name: t("crystals.project_bind_do") }).click();
+    await form.locator(".projbind__confirm").waitFor();
+    await shot(page, "73-projects-bind-replace", { form: await box(form) });
+    await form.getByRole("button", { name: t("crystals.project_cancel") }).click();
+    await row.getByRole("button", { name: t("crystals.project_unbind") }).click();
+    await row.getByText(t("crystals.project_unbind_confirm")).waitFor();
+    await shot(page, "73-projects-unbind-confirm", { row: await box(row) });
+    await row
+      .getByRole("alert")
+      .getByRole("button", { name: t("crystals.project_unbind") })
+      .click();
+    await block.getByText(t("crystals.project_unbound")).waitFor();
+    await shot(page, "73-projects-unbound", { block: await box(block) });
+  },
+  // 72. переезд в приложении для компьютера: рядом с путём — системное окно выбора папки (pick_folder). Окна здесь
+  // нет, поэтому __TAURI__ подменяется: «окно» сразу отвечает папкой образца, и перенос показывает просмотр
+  async "72-migration-folder-dialog"(page) {
+    const vault = join(here, "..", "..", "tests", "fixtures", "obsidian-vault");
+    await page.addInitScript((folder) => {
+      window.__TAURI__ = {
+        core: { invoke: async (cmd) => (cmd === "pick_folder" ? folder : null) },
+      };
+    }, vault);
+    await ensureCrystals(page);
+    await open(page, "/ui/");
+    await openSettings(page);
+    await page
+      .locator(".setview__sec")
+      .filter({ hasText: t("settings.s_storage") })
+      .first()
+      .click();
+    await page.getByRole("button", { name: t("migrate.entry") }).click();
+    const browse = page
+      .locator(".migr__tile")
+      .first()
+      .getByRole("button", { name: t("migrate.folder_pick") });
+    await browse.waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, "72-migration-folder-dialog", { tile: await box(page.locator(".migr__tile").first()) });
+    await browse.click();
+    await page.locator("#migr-name").waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, "72-migration-folder-picked");
+    await page.locator(".migr__back").click();
+  },
+  // 71. «Это я на другой машине» (POST /identity/adopt): объяснение, неверный id, подтверждение, отказ «id другого
+  // человека», готово; в конце сцены прежний id возвращается тем же путём
+  async "71-profile-adopt"(page) {
+    await open(page, "/ui/");
+    await openSettings(page);
+    const win = page.locator(".setwin");
+    const id = win.locator(".settings__id code");
+    await id.waitFor();
+    const mine = (await id.textContent()).trim();
+    await shot(page, "71-profile-id", { id: await box(id) });
+    const adopt = async (uid, { taken = false, keep = false } = {}) => {
+      await win.getByRole("button", { name: t("settings.adopt"), exact: true }).click();
+      const form = win.getByRole("form", { name: t("settings.adopt") });
+      await form.waitFor();
+      const field = form.getByRole("textbox", { name: t("settings.adopt_field") });
+      await field.fill(uid);
+      await form.getByRole("button", { name: t("settings.adopt_next") }).click();
+      await form.locator(".settings__confirm").waitFor();
+      if (keep) await shot(page, "71-profile-adopt-confirm", { form: await box(form) });
+      if (taken)
+        await page.route(
+          (url) => url.pathname.endsWith("/api/v1/identity/adopt"),
+          (route) =>
+            route.fulfill({
+              status: 409,
+              contentType: "application/problem+json",
+              body: JSON.stringify({ title: "The id is already here", status: 409, code: "identity_taken" }),
+            }),
+          { times: 1 },
+        );
+      await form.getByRole("button", { name: t("settings.adopt_do") }).click();
+      if (taken) {
+        await form.getByText(t("settings.adopt_taken")).waitFor();
+        await shot(page, "71-profile-adopt-taken", { form: await box(form) });
+        await form.getByRole("button", { name: t("settings.adopt_cancel") }).click();
+        return;
+      }
+      await win.getByText(t("settings.adopt_done")).waitFor();
+    };
+    await win.getByRole("button", { name: t("settings.adopt"), exact: true }).click();
+    const form = win.getByRole("form", { name: t("settings.adopt") });
+    await form.getByRole("textbox", { name: t("settings.adopt_field") }).fill("anna");
+    await form.getByText(t("settings.adopt_invalid")).waitFor();
+    await shot(page, "71-profile-adopt-invalid", { form: await box(form) });
+    await form.getByRole("button", { name: t("settings.adopt_cancel") }).click();
+    await adopt("0193b000-0000-7000-8000-0000000000b0", { taken: true, keep: true });
+    const other = "0193c111-0000-7000-8000-0000000000c1";
+    await adopt(other);
+    await win.locator(".settings__id code", { hasText: other }).waitFor();
+    await shot(page, "71-profile-adopt-done");
+    await adopt(mine);
+    await win.locator(".settings__id code", { hasText: mine }).waitFor();
   },
   // 41. сцена диктовки с постоянной громкостью: тишина, тихий голос, громкий — тяга к ядру видна на одном кадре
   ...Object.fromEntries(

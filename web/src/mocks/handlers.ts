@@ -88,7 +88,33 @@ function folders(url: URL) {
 
 /** Обработчики контракта v1 на образцах (метеостанция МС-1). Особые запросы: «ошибка» — 503, «без смысла» — смысловой канал выключен. */
 export const handlers = [
-  http.get("/api/v1/session", () => HttpResponse.json(session)),
+  http.get("/api/v1/session", () =>
+    HttpResponse.json({ ...session, person: { uid: db.person.uid, name: db.person.name } }),
+  ),
+  // the person of this service: their name signs their records (amemo identity)
+  http.get("/api/v1/identity", () => HttpResponse.json(db.person)),
+  http.post("/api/v1/identity/adopt", async ({ request }) => {
+    const { uid } = (await request.json()) as { uid?: string };
+    if (!uid || !/^[0-9a-f-]{36}$/i.test(uid)) return problem(400, "bad_request", "not a UUID");
+    // the id of another person of this base (bob in the sample)
+    if (uid === "0193b000-0000-7000-8000-0000000000b0")
+      return HttpResponse.json(
+        { type: "about:blank", title: "The id is already here", status: 409, code: "identity_taken" },
+        { status: 409, headers: { "content-type": "application/problem+json" } },
+      );
+    db.person.uid = uid;
+    db.save();
+    return HttpResponse.json(db.person);
+  }),
+  http.patch("/api/v1/identity", async ({ request }) => {
+    const { name } = (await request.json()) as { name?: string };
+    const text = typeof name === "string" ? name.trim() : "";
+    if (!text || text.length > 200)
+      return problem(400, "bad_request", "the name: 1 to 200 printable characters are required");
+    db.person.name = text;
+    db.save();
+    return HttpResponse.json(db.person);
+  }),
   // доступ из облачных чатов: выключен, как по умолчанию
   http.get("/api/v1/cloud-access", () =>
     HttpResponse.json({
