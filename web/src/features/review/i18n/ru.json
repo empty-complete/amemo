@@ -1,0 +1,13 @@
+{
+  "dup": {
+    "scan": "Найти дубликаты",
+    "scan_busy": "Ищу дубликаты…",
+    "scan_none": "Новых дубликатов нет",
+    "scan_found_one": "Новая пара: {{count}}",
+    "scan_found_few": "Новые пары: {{count}}",
+    "scan_found_many": "Новых пар: {{count}}",
+    "scan_found_other": "Новых пар: {{count}}",
+    "scan_merged": "объединено: {{count}}",
+    "scan_more": "есть ещё — найдите снова"
+  }
+}

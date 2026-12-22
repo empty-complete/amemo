@@ -48,6 +48,7 @@ import {
   useCorePlugin,
 } from "./store";
 import "./settings.css";
+import "./i18n/load";
 
 const KindDrawer = lazy(() => import("../kinds/KindDrawer").then((m) => ({ default: m.KindDrawer })));
 const KeeperSettings = lazy(() =>

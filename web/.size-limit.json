@@ -43,6 +43,7 @@
       "!python/amemo_web/dist/assets/ReviewPage-*.js",
       "!python/amemo_web/dist/assets/MergeDialog-*.js",
       "!python/amemo_web/dist/assets/DuplicatePair-*.js",
+      "!python/amemo_web/dist/assets/DuplicatePairs-*.js",
       "!python/amemo_web/dist/assets/DuplicateDecide-*.js",
       "!python/amemo_web/dist/assets/ClearPairs-*.js",
       "!python/amemo_web/dist/assets/news-*.js",
@@ -125,7 +126,8 @@
       "python/amemo_web/dist/assets/AgentChat-*.css",
       "python/amemo_web/dist/assets/CatalystPass-*.js",
       "python/amemo_web/dist/assets/DocumentsPanel-*.js",
-      "python/amemo_web/dist/assets/ResourceDecision-*.js"
+      "python/amemo_web/dist/assets/ResourceDecision-*.js",
+      "python/amemo_web/dist/assets/DuplicatePairs-*.js"
     ],
     "limit": "40 kB",
     "gzip": true

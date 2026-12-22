@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { refreshAfterMerge, scanDuplicates } from "../../api/queries/duplicates";
 import { IconButton } from "../../ui/IconButton";
+import "./i18n/load";
 
 type Done = Awaited<ReturnType<typeof scanDuplicates>>;
 

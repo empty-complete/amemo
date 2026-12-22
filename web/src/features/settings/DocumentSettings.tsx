@@ -11,6 +11,7 @@ import { PillSelect } from "../../ui/PillSelect";
 import { RegionState } from "../../ui/RegionState";
 import { Row, Switch } from "./Row";
 import "./settings.css";
+import "./i18n/load";
 
 type View = components["schemas"]["DocumentSettings"];
 type Change = {

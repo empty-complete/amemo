@@ -14,6 +14,7 @@ import { Icon } from "../../ui/icons";
 import { MergeDialog } from "../record/MergeDialog";
 import { kindLabel } from "../records/RecordList";
 import "../review/duplicate.css";
+import "./i18n/load";
 
 type Pair = NonNullable<components["schemas"]["ChatTurn"]["duplicates"]>[number];
 
