@@ -3449,11 +3449,16 @@ const scenes = {
         question: await box(question),
       });
     }
-    const waiting = await catalystChat(page, { items: [waitingItem()] });
-    const wait = waiting.locator(".resource-decision");
-    await wait.waitFor();
-    await wait.scrollIntoViewIfNeeded();
-    await shot(page, "79-catalyst-waiting", { question: await box(wait) });
+    // the wait in its forms: the subscription today, tomorrow, after the job's deadline; a retry of its own;
+    // amemo's own runs of the day
+    for (const [name, item] of WAITS()) {
+      const waiting = await catalystChat(page, { items: [item] });
+      const wait = waiting.locator(".resource-decision");
+      await wait.waitFor();
+      await wait.scrollIntoViewIfNeeded();
+      const turn = waiting.locator("[role=status]").last();
+      await shot(page, `79-catalyst-${name}`, { question: await box(wait), state: await box(turn) });
+    }
     const done = await catalystChat(page, { items: [replacedItem()] });
     const quiet = done.locator(".muted").filter({ hasText: t("dialogue.attempt_replaced") });
     await quiet.waitFor();
@@ -3470,6 +3475,48 @@ const scenes = {
     await report.waitFor();
     await report.scrollIntoViewIfNeeded();
     await shot(page, "79-catalyst-revision-stopped", { report: await box(report) });
+    // a revision that waits for the subscription says so, not «Ожидает бюджета»
+    const waits = await catalystChat(page, { reports: true, waiting: true });
+    await waits.getByRole("button", { name: t("chat.threads") }).click();
+    await waits
+      .locator("summary")
+      .filter({ hasText: t("dialogue.revision_history") })
+      .click();
+    await waits.locator(`[data-report="${REPORT_WAITING.id}"]`).click();
+    const waitingReport = waits.locator("article").filter({ hasText: t("dialogue.revision_title") });
+    await waitingReport.waitFor();
+    await waitingReport.scrollIntoViewIfNeeded();
+    if (((await waitingReport.textContent()) ?? "").includes(t("dialogue.states.waiting_budget")))
+      throw new Error("ревизия, которая ждёт подписку, говорит «Ожидает бюджета»");
+    await shot(page, "79-catalyst-revision-waiting", { report: await box(waitingReport) });
+    // Settings: several waiting jobs, each block says which job it is
+    await keeperMocks(page);
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/catalyst/settings"),
+      (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify(CATALYST_SETTINGS),
+        }),
+    );
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/catalyst/jobs"),
+      (route) =>
+        route.request().method() === "GET"
+          ? route.fulfill({
+              status: 200,
+              contentType: "application/json",
+              body: JSON.stringify({ jobs: SETTINGS_JOBS() }),
+            })
+          : route.continue(),
+    );
+    await openKeeper(page);
+    const listed = page.locator(".resource-decision").first();
+    await listed.waitFor();
+    const section = page.locator("section", { has: page.locator("#job-resources") }).last();
+    await listed.scrollIntoViewIfNeeded();
+    await shot(page, "79-catalyst-settings-jobs", { card: await box(section) });
   },
 
   // 60–69. работа команды (спецификация 2026-12-14-amemo-team-screens-design): «Новое» с событиями всех видов,
@@ -3740,7 +3787,38 @@ const SWITCH_REASONS = [
   "provider_failed",
   "provider_timeout",
   "runs_limit",
+  "independent_review",
 ];
+/** A moment counted from now: minutes ahead, or a day ahead at a given hour. */
+const ahead = (minutes) => Math.floor((Date.now() + minutes * 60_000) / 1000);
+const dayAt = (days, hour) => {
+  const at = new Date();
+  at.setDate(at.getDate() + days);
+  at.setHours(hour, 0, 0, 0);
+  return Math.floor(at.getTime() / 1000);
+};
+const REPORT_WAITING = {
+  ...REPORT_FULL,
+  id: "0193b7c2-0000-7000-8000-00000000d005",
+  state: "waiting_budget",
+  waiting: "subscription",
+  cause: "provider_limit",
+  coverage: { ...REPORT.coverage, model: 21, pending: 17 },
+  job: {
+    ...REPORT_JOB,
+    id: "0193b7c2-0000-7000-8000-00000000d006",
+    state: "waiting_budget",
+    proposal: {
+      id: "0193b7c2-0000-7000-8000-00000000f309",
+      step: "reviewer",
+      switch: "provider_limit",
+      clients: ["codex-api"],
+      cost: 28,
+      waiting: "subscription",
+      retry: ahead(90),
+    },
+  },
+};
 /** Шаг задачи в истории чата: отказ подписки, ответ ключа API или Claude Code. */
 const dialogueStep = (n, role, state, reason, client = "claude-code") => ({
   step: role,
@@ -3772,19 +3850,38 @@ const questionItem = (reason) =>
     clients: ["codex-api"],
     cost: 28,
   });
-const waitingItem = () => {
-  const retry = new Date();
-  retry.setHours(14, 30, 0, 0);
-  return dialogueJob(2, "waiting_budget", [dialogueStep(1, "dialectician", "failed", "provider_limit")], {
+const waitingItem = (extra = {}, reason = "provider_limit", clients = ["codex-api"]) =>
+  dialogueJob(2, "waiting_budget", [dialogueStep(1, "dialectician", "failed", reason)], {
     id: "0193b7c2-0000-7000-8000-00000000f302",
     step: "dialectician",
-    switch: "provider_limit",
-    clients: ["codex-api"],
-    cost: 28,
+    switch: reason,
+    clients,
+    cost: clients.length ? 28 : null,
     waiting: "subscription",
-    retry: Math.floor(retry.getTime() / 1000),
+    retry: ahead(90),
+    ...extra,
   });
-};
+const WAITS = () => [
+  ["waiting", waitingItem()],
+  ["waiting-tomorrow", waitingItem({ retry: dayAt(1, 9) })],
+  ["waiting-late", waitingItem({ retry: dayAt(3, 9), late: true })],
+  ["retry", waitingItem({ waiting: "retry", retry: ahead(3) }, "provider_failed", [])],
+  ["runs", waitingItem({}, "runs_limit")],
+];
+const SETTINGS_JOBS = () => [
+  {
+    ...waitingItem().job,
+    intent: "compare",
+    created: ahead(-40),
+    message: "Сравни две позиции о высоте мачты.",
+  },
+  {
+    ...REPORT_WAITING.job,
+    steps: [],
+    intent: "deep_revision",
+    created: ahead(-300),
+  },
+];
 const replacedItem = () =>
   dialogueJob(
     3,
@@ -3824,7 +3921,7 @@ const MEMORY = {
 
 /** Панель Каталиста с доступным Claude Code (в CI клиента нет: /chat/* подменены). reports — библиотека ревизий
  * с одним отчётом. Возвращает панель. */
-async function catalystChat(page, { reports = false, stopped = false, items = null } = {}) {
+async function catalystChat(page, { reports = false, stopped = false, waiting = false, items = null } = {}) {
   const json = (body) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
   const agent = (slot, source) => ({
     slot,
@@ -3870,7 +3967,7 @@ async function catalystChat(page, { reports = false, stopped = false, items = nu
     );
   }
   if (reports) {
-    const shown = stopped ? REPORT_STOPPED : REPORT_FULL;
+    const shown = stopped ? REPORT_STOPPED : waiting ? REPORT_WAITING : REPORT_FULL;
     await page.route(
       (url) => url.pathname.endsWith("/api/v1/catalyst/reports"),
       (route) => route.fulfill(json({ reports: [shown] })),
