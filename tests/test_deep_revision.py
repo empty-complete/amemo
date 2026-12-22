@@ -864,3 +864,52 @@ def test_a_note_citing_a_hidden_record_skips_only_its_own_unit(audit, pg):
     assert reply.status_code == 200, reply.text
     result = audit.finish(offer)
     assert [f["kind"] for f in result["findings"] if f["kind"] == "duplicate"] == ["duplicate"]
+
+
+
+def test_probe_the_start_of_an_incremental_repeat_with_2000_records(audit, pg):
+    """A probe on Actions: the start (snapshot, dependencies, reuse) of a repeat over 2000 unchanged records."""
+    import time
+
+    items = [records.Item("atom", {"kind": "note", "label": {"en": f"Note {n}"}, "body": {"en": f"Body {n}"},
+                                   "summary_plain": {"en": f"Note {n}"}, "tags": [f"t{n % 40}", f"u{n % 7}"],
+                                   "basis": "assumed"}) for n in range(2000)]
+    for at in range(0, 2000, 500):
+        records.commit(pg, items[at:at + 500], agent="person:ann")
+    audit.answer = lambda inputs: []
+    first = audit.preview(mode="full")
+    audit.start(first)
+    audit.finish(first)
+    offer = audit.client.post(PREVIEW, json={"prior": first["report"], "mode": "incremental"}).json()
+    started = time.perf_counter()
+    audit.start(offer)
+    took = time.perf_counter() - started
+    deps, = pg.execute("SELECT count(*) FROM catalyst_report_dependency WHERE report=%s",
+                       (offer["report"],)).fetchone()
+    print(f"start of an incremental repeat over 2000 records: {took:.2f} s, {deps} dependencies")
+    assert deps >= 2000
+    assert took < 4, f"the start took {took:.2f} s"
+
+
+def test_a_revision_closed_during_a_page_goes_on_next_session(audit, pg):
+    for n in range(6):
+        note(pg, f"Page {n}", body=f"Text of page {n}.", tags=[f"p{n}"])
+    offer = audit.preview(mode="full")
+    reply = audit.start(offer)
+    assert audit.tick()
+    closed, send = [], audit.state.catalyst_registry.complete
+
+    def closing(*args):
+        answer = send(*args)
+        closed.append(True)   # the app closes while this page's answer arrives
+        return answer
+    audit.state.catalyst_registry.complete = closing
+    recovery.tick(audit.state.pool.connection, audit.state.catalyst_registry, audit.state.catalyst_owner,
+                  lambda: not closed)
+    audit.state.catalyst_registry.complete = send
+    assert pg.execute("SELECT state FROM catalyst_job WHERE id=%s", (reply["id"],)).fetchone() == ("queued",)
+    report = audit.finish(offer)
+    assert report["job"]["state"] in ("completed", "partial") and not report["coverage"]["pending"]
+    # the page whose answer arrived as the app closed is replayed, not sent again
+    sent = [json.dumps(inputs, sort_keys=True) for inputs, _, _ in audit.calls]
+    assert len(sent) == len(set(sent))

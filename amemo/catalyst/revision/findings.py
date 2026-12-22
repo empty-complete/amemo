@@ -62,7 +62,7 @@ def structural(anchor, items, sources, distinct=frozenset(), members=None):
         members = members if len(members) >= 2 else []
     if body and anchor in members:
         shown = members[:CITED]
-        found.append(("duplicate", body, shown, shown, {"members": len(members)}))
+        found.append(("duplicate", body, shown, shown, {"members": len(members), "body_key": body}))
     if meta.get("kind_known") is False:
         found.append(("unknown_kind", [anchor], [anchor], [anchor], {}))
     edges = meta.get("edges", [])

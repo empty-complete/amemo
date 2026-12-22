@@ -105,6 +105,8 @@ function RevisionFinding({
   );
 }
 
+const OPEN_STATES = ["queued", "running", "paused", "waiting_user", "waiting_budget"];
+
 export function RevisionReport({
   id,
   owner,
@@ -134,7 +136,8 @@ export function RevisionReport({
       ),
     gcTime: 0,
     retry: false,
-    refetchInterval: 5000,
+    // read again only while the job of the revision is open
+    refetchInterval: (q) => (OPEN_STATES.includes(q.state.data?.job?.state ?? "") ? 5000 : false),
   });
   const refresh = () => {
     void report.refetch();
@@ -221,7 +224,7 @@ export function RevisionReport({
     );
   const r = report.data;
   if (!r) return null;
-  const active = ["queued", "running", "paused", "waiting_user", "waiting_budget"].includes(r.job.state);
+  const active = OPEN_STATES.includes(r.job.state);
   const error = action.error ?? remove.error ?? repeat.error ?? start.error;
   return (
     <article className="cat-ui cat-card">
@@ -362,7 +365,8 @@ export function RevisionLibrary({
     enabled: open,
     gcTime: 0,
     retry: false,
-    refetchInterval: 5000,
+    refetchInterval: (q) =>
+      (q.state.data?.reports ?? []).some((r) => OPEN_STATES.includes(r.state)) ? 5000 : false,
     queryFn: async () => data(await api.GET("/catalyst/reports")),
   });
   return (

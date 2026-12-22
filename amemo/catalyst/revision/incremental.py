@@ -7,6 +7,9 @@ def dependencies(conn, report, selected):
         "catalyst_snapshot_item i CROSS JOIN LATERAL unnest(i.topics || %s::text[]) t WHERE report=%s",
         (["selection"] if selected["atoms"] is not None else [], report),
     )
+    # fresh statistics after the bulk inserts of the snapshot and topics: the planner otherwise reads the tables as
+    # nearly empty and nests the topic probes over thousands of rows
+    conn.execute("ANALYZE catalyst_snapshot_item, catalyst_revision_topic")
     # Three indexed probes per topic. Large topic buckets and explicit selections
     # never materialize the Cartesian product. Prefer neighbours across crystals.
     conn.execute(

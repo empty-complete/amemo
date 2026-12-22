@@ -256,21 +256,31 @@ def structural(conn, rid, units):
             belongs[key] = set(kept)
     wanted = sorted({*units, *(a for p in pages.values() for a in p),
                      *(a for g in members.values() for a in g[:findings.CITED])})
-    rows = conn.execute(
-        "SELECT i.atom,i.crystal,i.revision,r.n,r.payload,r.recorded_at,i.metadata,i.fragments,p.language "
-        "FROM catalyst_snapshot_item i JOIN atom_revision r ON r.id=i.revision JOIN catalyst_report p ON p.id=i.report "
-        "WHERE i.report=%s AND i.atom=ANY(%s::uuid[])",
-        (rid, wanted),
-    ).fetchall()
-    exact = verbatim.load(conn, "atom", [r[2] for r in rows])
     items, cites = {}, {}
-    for aid, crystal, rev, n, payload, at, meta, parts, lang in rows:
-        items[str(aid)] = (str(crystal), meta)
-        try:
-            cites[str(aid)] = excerpts(str(aid), crystal, rev, n, verbatim.apply(payload, exact.get(rev)), at,
-                                       parts, lang)
-        except Refused:
-            cites[str(aid)] = []
+
+    def load(ids):
+        rows = conn.execute(
+            "SELECT i.atom,i.crystal,i.revision,r.n,r.payload,r.recorded_at,i.metadata,i.fragments,p.language "
+            "FROM catalyst_snapshot_item i JOIN atom_revision r ON r.id=i.revision "
+            "JOIN catalyst_report p ON p.id=i.report WHERE i.report=%s AND i.atom=ANY(%s::uuid[])",
+            (rid, ids),
+        ).fetchall()
+        exact = verbatim.load(conn, "atom", [r[2] for r in rows])
+        for aid, crystal, rev, n, payload, at, meta, parts, lang in rows:
+            items[str(aid)] = (str(crystal), meta)
+            try:
+                cites[str(aid)] = excerpts(str(aid), crystal, rev, n, verbatim.apply(payload, exact.get(rev)), at,
+                                           parts, lang)
+            except Refused:
+                cites[str(aid)] = []
+
+    def broken(unit):
+        """The far ends of the unit's invalid links: the topic names them, so evidence and about cite them."""
+        edges = items.get(unit, (None, {}))[1].get("edges", [])
+        return {e["dst"] if e["src"] == unit else e["src"] for e in edges if not e.get("valid", True)}
+
+    load(wanted)
+    load(sorted({a for unit in units for a in broken(unit)} - items.keys()))
     # one check of every excerpt: a unit that cites a record the reader may no longer see is skipped. Each excerpt
     # sits in a list of its own, so a foreign one leaves an empty list in its place instead of a refusal
     flat = [(a, c) for a, cs in cites.items() for c in cs]
@@ -280,7 +290,7 @@ def structural(conn, rid, units):
     for unit in units:
         key = items.get(unit, (None, {}))[1].get("body_key")
         group = members[key] if unit in belongs.get(key, ()) else []
-        near = {unit, *pages.get(unit, ()), *group[:findings.CITED]}
+        near = {unit, *pages.get(unit, ()), *group[:findings.CITED], *broken(unit)}
         if near & hidden:
             continue
         page = {a: items[a] for a in near if a in items}
@@ -289,7 +299,32 @@ def structural(conn, rid, units):
     return out
 
 
+def group(conn, rid, key):
+    """A duplicate as the reader may see it now: the excerpts of the first members of its text that are still visible
+    and not retired, and how many there are."""
+    rows = conn.execute(
+        "SELECT i.atom,i.crystal,i.revision,r.n,r.payload,r.recorded_at,i.fragments,p.language "
+        "FROM catalyst_snapshot_item i JOIN atom a ON a.id=i.atom JOIN atom_revision r ON r.id=i.revision "
+        "JOIN catalyst_report p ON p.id=i.report WHERE i.report=%s AND i.metadata->>'body_key'=%s "
+        "AND coalesce(i.metadata->>'status','') <> ALL(%s) AND " + visibility.sql("a") + " ORDER BY i.atom",
+        (rid, key, list(findings.RETIRED)),
+    ).fetchall()
+    shown = rows[:findings.CITED]
+    exact = verbatim.load(conn, "atom", [r[2] for r in shown])
+    cites = []
+    for aid, crystal, rev, n, payload, at, parts, lang in shown:
+        try:
+            cites += excerpts(str(aid), crystal, rev, n, verbatim.apply(payload, exact.get(rev)), at, parts, lang)[:1]
+        except Refused:
+            continue
+    return cites, len(rows)
+
+
 def store(conn, rid, atom, values, *, carry=True):
+    # a decline is carried only for a topic this report meets for the first time: a finding the person opened
+    # again during the run is not folded again by the next page that names it
+    known = {t for (t,) in conn.execute("SELECT DISTINCT topic FROM catalyst_finding WHERE report=%s AND topic=ANY(%s)",
+                                         (rid, [topic for topic, _ in values]))} if values else set()
     for topic, body in values:
         ids = sorted({s["atom"] for s in body["evidence"]})
         body["edges"] = [
@@ -305,8 +340,9 @@ def store(conn, rid, atom, values, *, carry=True):
             "INSERT INTO catalyst_finding VALUES (%s,%s,%s,%s) ON CONFLICT DO NOTHING",
             (rid, atom, topic, Jsonb(body)),
         )
-    if carry and values:
-        carry_declines(conn, rid, [topic for topic, _ in values])
+    first = [topic for topic, _ in values if topic not in known]
+    if carry and first:
+        carry_declines(conn, rid, first)
 
 
 def carry_declines(conn, rid, topics=None):

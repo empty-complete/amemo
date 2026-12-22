@@ -103,9 +103,16 @@ def projection(conn, owner, report, *, detail=True):
         )
         values = []
         for topic, body in rows:
+            if body.get("kind") == "duplicate" and body.get("body_key"):
+                # a member that is hidden now leaves the group, it does not hide the finding (only fewer than two)
+                cited, count = runtime.group(conn, report, body["body_key"])
+                if count < 2:
+                    continue
+                body = {**body, "evidence": cited, "members": count}
             try:
                 if visibility.clean(conn, body) == body:
-                    shown = {k: v for k, v in body.items() if k != "about"}     # what a decline holds for: inside
+                    # what a decline holds for and the text key stay inside
+                    shown = {k: v for k, v in body.items() if k not in ("about", "body_key")}
                     values.append({"topic": topic, **shown, "declined": topic in declined})
             except cloud_scope.OutsideGrant:
                 continue
@@ -251,7 +258,12 @@ def selected_finding(conn, owner, report, topic):
                 + runtime.visible_unit("f.report", "f.unit")
                 + " AND NOT EXISTS (SELECT FROM catalyst_report_dependency dep "
                 "LEFT JOIN current_inputs live ON live.atom=dep.input_id WHERE dep.report=f.report AND dep.unit=f.unit "
-                "AND dep.version IS DISTINCT FROM live.input_hash) ORDER BY f.unit LIMIT 1",
+                "AND dep.version IS DISTINCT FROM live.input_hash) "
+                # link_crystals is outside input_hash: a placement also needs the same links per crystal as pinned
+                "AND NOT (f.body->>'kind'='placement' AND EXISTS (SELECT FROM catalyst_snapshot_item pin "
+                "LEFT JOIN current_inputs live ON live.atom=pin.atom WHERE pin.report=f.report AND pin.atom=f.unit "
+                "AND pin.metadata->'link_crystals' IS DISTINCT FROM live.meta->'link_crystals')) "
+                "ORDER BY f.unit LIMIT 1",
                 (Jsonb(slices), Jsonb(slices), report, topic),
             ).fetchone()
             if not row or row[1]["unverified"] or not row[1]["evidence"]:
