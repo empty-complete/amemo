@@ -3394,10 +3394,27 @@ const scenes = {
     const pencil = region.getByRole("button", { name: t("tags.rename").replace("{{tag}}", "yfxer") });
     if (!phone) {
       // the tip from the keyboard, as in scene 31: a key press, then the focus on the pencil
-      await page.keyboard.press("Shift");
-      await pencil.focus();
-      await page.locator(".icontip").waitFor();
-      await shot(page, "50-tags-tip", { tip: await box(page.locator(".icontip")) });
+      // the tip can close again while the list settles: focus once more until it holds still for the shot
+      const tip = page.locator(".icontip");
+      let place = null;
+      for (let i = 0; i < 4 && !place; i++) {
+        await page.keyboard.press("Shift");
+        await pencil.blur();
+        await pencil.focus();
+        place = await tip
+          .waitFor({ timeout: 3000 })
+          .then(() => tip.boundingBox({ timeout: 2000 }))
+          .catch(() => null);
+      }
+      if (!place) throw new Error("the pencil tip did not stay open");
+      await shot(page, "50-tags-tip", {
+        tip: {
+          x: Math.round(place.x * 10) / 10,
+          y: Math.round(place.y * 10) / 10,
+          width: place.width,
+          height: place.height,
+        },
+      });
     }
     await pencil.click();
     // the pointer leaves the row: the tip of the cross that took the pencil's place would cover the error line
