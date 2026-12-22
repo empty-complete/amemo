@@ -253,7 +253,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Prepare a file for Show in folder in the desktop app */
+        /** Prepare a file for Show in folder in the desktop app: the documents-folder file with the size and SHA-256 of this edition (409 edition_not_in_documents when there is none; the object store is never shown) */
         post: operations["documentReveal"];
         delete?: never;
         options?: never;

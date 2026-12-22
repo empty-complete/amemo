@@ -1,5 +1,6 @@
 """Owner-only, ID-based document actions. No request accepts a local path."""
 
+import hashlib
 import os
 import shutil
 import time
@@ -52,30 +53,47 @@ def _ticket_root(state, name):
     return root
 
 
-def reveal_ticket(conn, state, store, docs, oid, version, item):
-    """«Show in folder»: the service itself resolves the file — the document in the documents folder, else the
-    edition's copy in the store — and leaves its path for the desktop app under a single-use ticket. The page never
-    sends a path."""
+def reveal_ticket(conn, state, docs, oid, version, item):
+    """«Show in folder»: the service itself finds the file of this edition in the documents folder — same size and
+    SHA-256 as the edition — and leaves its path for the desktop app under a single-use ticket. The page never sends
+    a path, and the object store is never shown: without such a file the answer is edition_not_in_documents."""
     if item["kind"] != "file" or type(version) is not int or version < 1:
         raise Refused("invalid_version")
     if version != item["version"]:
         api._check_object_version(conn, oid, version)
     if version > item["version"]:
         raise Refused("version_conflict", 409)
-    file = None
-    if docs is not None:
-        rows = conn.execute("SELECT path FROM object_path WHERE object_id=%s ORDER BY added_at DESC", (oid,))
-        for (rel,) in rows.fetchall():
-            file = objects._locate(Path(docs).resolve(), rel)
-            if file is not None:
-                break
+    file = _edition_file(conn, docs, oid, version)
     if file is None:
-        file = api._copy(store, oid, version)
+        raise Refused("edition_not_in_documents", 409)
     root = _ticket_root(state, "document-reveal")
     token = str(uuid7())
     (root / (token + ".part")).write_text(str(file), encoding="utf-8")
     os.replace(root / (token + ".part"), root / (token + ".ready"))
     return {"ticket": token}
+
+
+def _edition_file(conn, docs, oid, version):
+    """The documents-folder file with the content of edition `version` (size, then SHA-256), or None."""
+    if docs is None:
+        return None
+    digest, size = conn.execute("SELECT digest, size FROM object_version WHERE object_id=%s AND n=%s",
+                                (oid, version)).fetchone()
+    rows = conn.execute("SELECT path FROM object_path WHERE object_id=%s ORDER BY added_at DESC", (oid,)).fetchall()
+    for (rel,) in rows:
+        file = objects._locate(Path(docs).resolve(), rel)
+        try:
+            if file is None or file.stat().st_size != size:
+                continue
+            sha = hashlib.sha256()
+            with file.open("rb") as f:
+                while chunk := f.read(1 << 20):
+                    sha.update(chunk)
+        except OSError:
+            continue
+        if "sha256:" + sha.hexdigest() == digest:
+            return file
+    return None
 
 
 async def endpoint(request):
@@ -136,7 +154,6 @@ async def endpoint(request):
                 return reveal_ticket(
                     conn,
                     state.settings.state,
-                    state.store,
                     state.settings.docs,
                     oid,
                     body["version"],
