@@ -522,7 +522,8 @@ DUPLICATES_ASK = re.compile(
     r"(?:duplicates|duplicate\s+records|dupes)"
     r"|дубликаты|duplicates)\W*$", re.IGNORECASE)
 DUPLICATES_SHOWN = 20
-DUPLICATES_PAGE = duplicates.PAIRS_MAX        # кандидатов за один запрос поиска пар в чате (M17)
+CUT_NOTE = {"ru": "Проверена часть записей: поиск дубликатов занял слишком много времени.",
+            "en": "Only part of the records was checked: the duplicate search took too long."}
 
 
 def wants_duplicates(question: str) -> bool:
@@ -569,7 +570,7 @@ def pair_state(conn, a, b) -> dict:
 
 
 def _duplicate_pairs(conn, owner):
-    """Пары дубликатов для ответа в чате — тем же поиском, что очередь проверки (duplicates.pairs, признаки 1–3), без
+    """(пары, cut): cut — поиск прерван по сроку, проверена часть записей (duplicates.find). Пары дубликатов для ответа в чате — тем же поиском, что очередь проверки (duplicates.pairs, признаки 1–3), без
     второго детектора и без записи: сначала открытые пункты «дубликат» очереди, затем ещё не предложенные пары.
     [{a, b, rule, item, clear, state, claim}], a — старшая запись (по умолчанию остаётся), b — более новая; стороны
     {ref, revision, label, kind}. Сначала ищутся настоящие пары (признак проверен, обе записи видны и действуют), и
@@ -610,16 +611,17 @@ def _duplicate_pairs(conn, owner):
 
     take([{"item": str(r[0]), "a": str(r[1]).removeprefix("atm:"), "b": str(r[2]), "rule": r[3],
            "clear": bool(r[4])} for r in rows if r[1]])
-    # кандидаты — постранично, пока не наберётся DUPLICATES_SHOWN настоящих пар или кандидаты не кончатся (M17):
-    # признак проверяется после LIMIT, и в большой базе настоящая пара может лежать за первой страницей
-    after = None
-    while len(shown) < DUPLICATES_SHOWN:
-        page, after = duplicates.pairs_page(conn, limit=DUPLICATES_PAGE, after=after)
-        take([{"item": None, "a": str(p["older"]), "b": str(p["newer"]), "rule": p["rule"], "clear": False}
-              for p in page])
-        if after is None:
-            break
-    return shown
+    # кандидаты — тем же поиском, что у кнопки «Найти дубликаты» (duplicates.find, D0), пока не наберётся
+    # DUPLICATES_SHOWN настоящих пар, кандидаты не кончатся или не выйдет срок поиска (D1)
+    cut = False
+    if len(shown) < DUPLICATES_SHOWN:
+        def accept(p):
+            before = len(shown)
+            take([{"item": None, "a": str(p["older"]), "b": str(p["newer"]), "rule": p["rule"], "clear": False}])
+            return len(shown) > before
+
+        _, cut = duplicates.find(conn, want=DUPLICATES_SHOWN - len(shown), accept=accept)
+    return shown, cut
 
 
 def _unlinked(conn):
@@ -753,15 +755,22 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
         return reply, [], totals, None
     if task == "duplicates":
         stage("searching")
-        pairs[:] = _duplicate_pairs(conn, owner)
+        found, cut = _duplicate_pairs(conn, owner)
+        pairs[:] = found
         payload["duplicate_pairs"] = [{"older": p["a"]["label"], "newer": p["b"]["label"], "kind": p["a"]["kind"],
                                        "rule": p["rule"], "clear": p["clear"]} for p in pairs]
+        payload["search_cut"] = cut
         reply = ask("The application shows duplicate_pairs next to your answer as cards: each pair with Merge (one "
                     "record stays, the other becomes superseded; undoable) and Different (the pair is not proposed "
                     "again). Say in one or two sentences how many pairs there are and what most of them are; rule "
                     "same_name is an equal name, other_name is one name equal to the other's alias, initials is one "
                     f"surname with compatible initials. At most {DUPLICATES_SHOWN} pairs are shown at once. Use only "
-                    "these pairs and do not list them again. If there are none, say that no duplicates were found.")
+                    "these pairs and do not list them again. If search_cut is true, the search ran out of time and "
+                    "only part of the records was checked: say so and never say that there are no duplicates. "
+                    "If there are none and search_cut is false, say that no duplicates were found.")
+        if cut:
+            # человеку — и без модели: проверена часть записей (D1)
+            reply = f"{reply}\n\n{CUT_NOTE['en' if lang.current() == 'en' else 'ru']}"
         return reply, [], None, None
     if task == "organize":
         stage("organizing")

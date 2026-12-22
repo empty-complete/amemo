@@ -33,15 +33,17 @@ export function DuplicateScan() {
   const merged = done ? done.merged.length : 0;
   const text = busy
     ? t("dup.scan_busy")
-    : done
-      ? [
-          found || !merged ? (found ? t("dup.scan_found", { count: found }) : t("dup.scan_none")) : null,
-          merged ? t("dup.scan_merged", { count: merged }) : null,
-          done.stopped ? t("dup.scan_more") : null,
-        ]
-          .filter(Boolean)
-          .join(" · ")
-      : null;
+    : done && done.stopped && !found && !merged
+      ? t("dup.scan_partial") // поиск прерван по сроку: проверена часть записей, а не «дубликатов нет» (D1)
+      : done
+        ? [
+            found || !merged ? (found ? t("dup.scan_found", { count: found }) : t("dup.scan_none")) : null,
+            merged ? t("dup.scan_merged", { count: merged }) : null,
+            done.stopped ? t("dup.scan_more") : null,
+          ]
+            .filter(Boolean)
+            .join(" · ")
+        : null;
   return (
     <span className="dupscan">
       <IconButton icon="merge" label={t("dup.scan")} isDisabled={busy} onPress={run} />

@@ -575,18 +575,45 @@ def test_namesakes_without_a_rule_do_not_hide_a_real_pair(client, pg):
 
 
 def test_a_real_pair_behind_the_first_page_of_candidates_is_found(client, pg, monkeypatch):
-    """M17: кандидаты читаются страницами (в службе — по 2000), признак проверяется после LIMIT; настоящая пара за
-    первой страницей всё равно находится, а не «дубликатов нет»."""
+    """M17, D0: кандидаты читаются одним запросом пачками (в службе — по 2000), признак проверяется у каждой пачки;
+    настоящая пара за первой пачкой всё равно находится, а не «дубликатов нет»."""
     from merge_support import owner_pair, put
 
     start(client)
     for surname in ("Абрамов", "Белов", "Волков", "Глебов", "Демин", "Ершов", "Жуков"):
         put(pg, {"kind": "person", "label": {"ru": f"Иван {surname}"}})
     a, b = owner_pair(pg)
-    monkeypatch.setattr(chat, "DUPLICATES_PAGE", 3)
+    from amemo import duplicates
+
+    monkeypatch.setattr(duplicates, "SEARCH_BATCH", 3)
     found = chat.respond(pg, key=uuid.uuid4(), question="Найди дубликаты", login="test", owner="person:ann",
                          slot="linker", profile=PROFILE, complete=_pairs_reply)
     assert [(p["a"]["ref"], p["b"]["ref"]) for p in found["duplicates"]] == [(f"atm:{a}", f"atm:{b}")]
+
+
+def test_a_search_cut_by_time_tells_the_model_and_the_person(client, pg, monkeypatch):
+    """D1: поиск в чате не дольше срока; прерванный — модель знает об этом (search_cut), а человек читает, что
+    проверена часть записей, и никогда — что дубликатов нет."""
+    import json
+
+    from amemo import duplicates
+    from merge_support import put
+
+    start(client)
+    for surname in ("Абрамов", "Белов", "Волков", "Глебов", "Демин", "Ершов", "Жуков"):
+        put(pg, {"kind": "person", "label": {"ru": f"Иван {surname}"}})
+    monkeypatch.setattr(duplicates, "SEARCH_BATCH", 3)
+    monkeypatch.setattr(duplicates, "SEARCH_SECONDS", 0)
+    seen = []
+
+    def complete(_client, _model, prompt, env):
+        seen.append(json.loads(prompt.split("\n", 1)[1]))
+        return "Пар нет."
+
+    turn = chat.respond(pg, key=uuid.uuid4(), question="Найди дубликаты", login="test", owner="person:ann",
+                        slot="linker", profile=PROFILE, complete=complete)
+    assert seen[-1]["search_cut"] is True and seen[-1]["duplicate_pairs"] == []
+    assert turn["answer"].endswith(chat.CUT_NOTE["ru"])
 
 
 @pytest.mark.parametrize("question,wanted", [

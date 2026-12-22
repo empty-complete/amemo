@@ -28,6 +28,19 @@ test("«Найти дубликаты» запускает обход и пиш�
   expect(calls).toBe(2);
 });
 
+test("a scan cut by time says part of the records was checked, never that there are no duplicates", async () => {
+  server.use(
+    http.post("*/api/v1/duplicates/scan", () =>
+      HttpResponse.json({ pairs: 0, merged: [], queued: [], clear: 0, skipped: 0, stopped: true }),
+    ),
+  );
+  const user = userEvent.setup();
+  await renderWithApp(<DuplicateScan />);
+  await user.click(screen.getByRole("button", { name: "Найти дубликаты" }));
+  expect(await screen.findByText("Проверена часть записей — найдите снова")).toBeInTheDocument();
+  expect(screen.queryByText(/Новых дубликатов нет/)).toBeNull();
+});
+
 test("ошибка обхода видна у кнопки", async () => {
   server.use(
     http.post("*/api/v1/duplicates/scan", () =>

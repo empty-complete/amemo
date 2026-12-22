@@ -8,6 +8,7 @@
     "scan_found_many": "New pairs: {{count}}",
     "scan_found_other": "New pairs: {{count}}",
     "scan_merged": "merged: {{count}}",
-    "scan_more": "more left — search again"
+    "scan_more": "more left — search again",
+    "scan_partial": "Only part of the records was checked — search again"
   }
 }

@@ -10804,7 +10804,7 @@ export interface operations {
                         /** @description Queued pairs that are clear */
                         clear: number;
                         skipped: number;
-                        /** @description The scan stopped at its pair limit; run it again for the rest */
+                        /** @description The scan stopped at its pair limit or ran out of time (about 20 s) with part of the records unchecked; run it again for the rest. Never read it as no duplicates */
                         stopped: boolean;
                     };
                 };

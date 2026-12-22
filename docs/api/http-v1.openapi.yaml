@@ -2188,7 +2188,7 @@ paths:
                         clear: { type: boolean }
                   clear: { type: integer, description: "Queued pairs that are clear" }
                   skipped: { type: integer }
-                  stopped: { type: boolean, description: "The scan stopped at its pair limit; run it again for the rest" }
+                  stopped: { type: boolean, description: "The scan stopped at its pair limit or ran out of time (about 20 s) with part of the records unchecked; run it again for the rest. Never read it as no duplicates" }
         "403": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
