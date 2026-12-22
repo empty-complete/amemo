@@ -313,7 +313,7 @@ test("Esc on the edit buttons cancels the edit only, and does nothing while the 
   await user.click(screen.getByRole("button", { name: "Переименовать #метрология" }));
   await user.type(screen.getByRole("textbox"), "x{Enter}");
   // the check turns into a spinner; Esc while it runs keeps the edit
-  expect(await screen.findByRole("status", { name: "Загрузка" })).toBeInTheDocument();
+  expect(await screen.findByRole("img", { name: "Загрузка" })).toBeInTheDocument();
   await user.keyboard("{Escape}");
   expect(screen.getByRole("textbox")).toBeInTheDocument();
   expect(escaped).not.toHaveBeenCalled();

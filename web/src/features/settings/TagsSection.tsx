@@ -231,7 +231,7 @@ export function TagsSection() {
                   />
                   {busy ? (
                     // the check turns into a spinner while the records are rewritten
-                    <span className="iconbtn tags-set__busy" role="status" aria-label={t("region.loading")}>
+                    <span className="iconbtn tags-set__busy" role="img" aria-label={t("region.loading")}>
                       <Spinner size="sm" />
                     </span>
                   ) : (
