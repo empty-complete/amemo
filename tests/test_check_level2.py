@@ -234,6 +234,15 @@ def test_number_not_found_violation(kb, store, docs):
                                                                      "value": "0.3"}]
 
 
+def test_a_number_checked_elsewhere_is_only_a_warning(kb, store, docs):
+    """D2: личная копия — числа источника уже сверил сервер (там, например, распознан скан); здесь их несовпадение
+    с прочитанным фрагментом — предупреждение, а не отказ копии."""
+    report = Report()
+    batch = level1.check(kb, [proposal(numbered(3, PAGE3))], [], report)
+    level2.check(kb, store, docs, batch, report, agent=AGENT, soft_quotes=True)
+    assert [(i.code, i.severity) for i in report.issues if i.level == 2] == [("number_not_found", "warning")]
+
+
 def test_number_not_found_derived_warning(kb, store, docs):
     _, issues, _, _ = one(kb, store, docs, numbered(3, PAGE3, role="derived"))
     assert issues == [("number_not_found", "warning", "@a")]

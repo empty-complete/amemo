@@ -391,7 +391,9 @@ class _Level2:
         derived = any(s.get("role") == "derived" for s in resolved)
         groups: dict[str, list] = {}
         for path, d, cond in lost:
-            groups.setdefault("warning" if cond or derived else "violation", []).append({"path": path, "value": str(d)})
+            # soft_quotes (личная копия): места и числа источников уже сверил сервер — здесь только предупреждение (D2)
+            groups.setdefault("warning" if cond or derived or self.soft_quotes else "violation", []).append(
+                {"path": path, "value": str(d)})
         for severity in ("violation", "warning"):
             if severity in groups:
                 listed = ", ".join(n["value"] for n in groups[severity])
