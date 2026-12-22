@@ -12,6 +12,7 @@ import { formatDate } from "../../ui/format";
 import { recordPath } from "../records/RecordList";
 import { parts as makeParts, type Part, requestKey, segments } from "./segments";
 import "./derived.css";
+import { Check } from "../../ui/Check";
 
 type S = components["schemas"];
 type Derived = S["RecordDerived"];
@@ -344,20 +345,19 @@ function SplitDialog({ view, onClose, onDone }: { view: Derived; onClose: () => 
                         }}
                       />
                     </label>
-                    <label className="derived__skip">
-                      <input
-                        type="checkbox"
-                        checked={!skipped.has(i)}
-                        onChange={() => {
-                          const next = new Set(skipped);
-                          if (next.has(i)) next.delete(i);
-                          else next.add(i);
-                          setSkipped(next);
-                          reset();
-                        }}
-                      />
+                    <Check
+                      className="derived__skip"
+                      checked={!skipped.has(i)}
+                      onChange={() => {
+                        const next = new Set(skipped);
+                        if (next.has(i)) next.delete(i);
+                        else next.add(i);
+                        setSkipped(next);
+                        reset();
+                      }}
+                    >
                       {t("derived.keep_part")}
-                    </label>
+                    </Check>
                   </li>
                 ))}
               </ol>
@@ -485,19 +485,19 @@ function GroupDialog({
             <legend>{t("derived.pick")}</legend>
             {candidates.length === 0 && <p className="muted">{t("derived.no_candidates")}</p>}
             {candidates.map((c) => (
-              <label key={c.ref} className="derived__skip">
-                <input
-                  type="checkbox"
-                  checked={picked.has(c.ref)}
-                  onChange={() => {
-                    const next = new Set(picked);
-                    if (next.has(c.ref)) next.delete(c.ref);
-                    else next.add(c.ref);
-                    setPicked(next);
-                  }}
-                />
+              <Check
+                key={c.ref}
+                className="derived__skip"
+                checked={picked.has(c.ref)}
+                onChange={() => {
+                  const next = new Set(picked);
+                  if (next.has(c.ref)) next.delete(c.ref);
+                  else next.add(c.ref);
+                  setPicked(next);
+                }}
+              >
                 {c.label}
-              </label>
+              </Check>
             ))}
           </fieldset>
           <span role="status" aria-live="polite" className={error ? "derived__error" : "sr-only"}>

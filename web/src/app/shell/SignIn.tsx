@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { auth, useAuthNeeded } from "../../api/auth";
+import { Check } from "../../ui/Check";
 
 /** Вход в общую службу: служба ответила 401 — нужен токен владельца (amemo token create). Поверх интерфейса,
  * пока не войдёте; после входа запросы повторяются. */
@@ -51,10 +52,9 @@ export function SignIn() {
             onChange={(e) => setValue(e.target.value)}
           />
         </label>
-        <label className="chk">
-          <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+        <Check className="chk" checked={remember} onChange={(on) => setRemember(on)}>
           {t("signin.remember")}
-        </label>
+        </Check>
         <Button type="submit" className="pillbtn" isDisabled={!value.trim()}>
           {t("signin.enter")}
         </Button>
