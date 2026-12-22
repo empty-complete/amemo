@@ -45,3 +45,36 @@ test("строки ролей: имя роли и подключение сло�
   const section = dialectician.closest("section");
   expect(section?.textContent).not.toMatch(/signin|dialectician|reviewer|claude-code ·|0193b7c2| low/);
 });
+
+test("два Claude Code: роль показывает именно выбранную модель, а не первую того же входа", async () => {
+  const two = [
+    { id: "signin", client: "claude-code", model: "claude-opus-5-5", effort: "low" },
+    { id: "signin", client: "claude-code", model: "claude-sonnet-5-5", effort: "low" },
+  ];
+  server.use(
+    http.get("/api/v1/session", () => HttpResponse.json({ ...session, owner: true })),
+    http.get("*/api/v1/catalyst/settings", () =>
+      HttpResponse.json({
+        usage: [],
+        parallel: 2,
+        cost: 0,
+        tokens: 0,
+        calls: 0,
+        runs: 40,
+        enabled: true,
+        chat_reserve: 0,
+        mode: "balanced",
+        currency: "USD",
+        order: ["claude-code", "codex", "opencode", "claude-api", "codex-api"],
+        roles: { dialectician: two[1], reviewer: { ...two[0], model: "claude-opus-4-1" } },
+        choices: { dialectician: two, reviewer: two },
+        tariff: { version: "v", checked: "2026-12-21", review_by: "2027-03-21", stale: false },
+      }),
+    ),
+  );
+  await renderWithApp(<ResourceSettings scope={["two-claude"]} />);
+  const dialectician = await screen.findByRole("combobox", { name: "Диалектик" });
+  expect(dialectician).toHaveValue("1");
+  // a sign-in whose model changed since follows by its client
+  expect(screen.getByRole("combobox", { name: "Рецензент" })).toHaveValue("0");
+});

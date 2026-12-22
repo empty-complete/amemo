@@ -1,5 +1,9 @@
-import { act, screen } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { HttpResponse, http } from "msw";
+import { useState } from "react";
 import type { components } from "../../api/schema";
+import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import { ResourceDecision } from "./ResourceDecision";
 
@@ -229,4 +233,56 @@ test("время на открытой странице идёт: прошедш
     vi.advanceTimersByTime(21_000);
   });
   expect(screen.getByText("Ждёт подписку, попытка вот-вот начнётся")).toBeInTheDocument();
+});
+
+test("ответ с клавиатуры убрал задачу из списка: фокус на следующей задаче или заголовке, а не на странице", async () => {
+  server.use(
+    http.post("*/api/v1/catalyst/jobs/:id/actions", () =>
+      HttpResponse.json({ id: "0193b7c2-0000-7000-8000-0000000000c1", state: "queued", version: 5 }),
+    ),
+  );
+  function Host() {
+    const [jobs, setJobs] = useState([job(question)]);
+    return (
+      <section>
+        <h3 id="jobs-heading">Задачи</h3>
+        {jobs.map((j) => (
+          <ResourceDecision
+            key={j.id}
+            job={j}
+            refresh={() => setJobs([])}
+            after={() => document.getElementById("jobs-heading")}
+          />
+        ))}
+      </section>
+    );
+  }
+  await renderWithApp(<Host />);
+  (await screen.findByRole("button", { name: "Продолжить на ключе API" })).focus();
+  await userEvent.keyboard("{Enter}");
+  await waitFor(() => expect(document.activeElement).toBe(document.getElementById("jobs-heading")));
+});
+
+test("неудачный ответ забыт: позже сменившаяся задача не забирает фокус из поля, где человек пишет", async () => {
+  server.use(http.post("*/api/v1/catalyst/jobs/:id/actions", () => new HttpResponse(null, { status: 503 })));
+  let next = () => {};
+  function Host() {
+    const [version, setVersion] = useState(4);
+    next = () => setVersion(5);
+    return (
+      <div>
+        <ResourceDecision job={job(question, "waiting_user", { version })} refresh={() => {}} />
+        <input aria-label="Сообщение" />
+      </div>
+    );
+  }
+  await renderWithApp(<Host />);
+  (await screen.findByRole("button", { name: "Продолжить на ключе API" })).focus();
+  await userEvent.keyboard("{Enter}");
+  expect(await screen.findByRole("alert")).toBeInTheDocument();
+  const field = screen.getByRole("textbox", { name: "Сообщение" });
+  field.focus();
+  act(() => next());
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(document.activeElement).toBe(field);
 });
