@@ -316,6 +316,14 @@ export const q = {
         ),
       staleTime: 30_000,
     }),
+  /** Every tag by name with its record count (Settings → Tags). Under ["tags"], so whatever refreshes the tag pool
+   * after a write refreshes this list too. */
+  tagsAll: () =>
+    queryOptions({
+      queryKey: ["tags", { all: true }],
+      queryFn: async () => data(await api.GET("/tags", { params: { query: { all: true } } })),
+      staleTime: 30_000,
+    }),
   objects: (text: string) =>
     queryOptions({
       queryKey: ["objects", text],

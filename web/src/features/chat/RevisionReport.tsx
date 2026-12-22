@@ -1,14 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
 import type { components } from "../../api/schema";
 import { CRYSTAL_JOBS } from "../../ui/crystal/jobs";
 import { useCrystalAttention } from "../../ui/crystal/signals";
+import { stateText } from "./jobState";
 import { ResourceDecision } from "./ResourceDecision";
 import type { RevisionOffer } from "./revision";
+import "../keeper/catalyst-ui.css";
 
 type Finding = components["schemas"]["RevisionFinding"];
 
@@ -35,7 +37,8 @@ function RevisionFinding({
     <section>
       <p>{item.claim}</p>
       <p>
-        {item.kind} · {item.status}
+        {t(`dialogue.finding_kind.${item.kind}`, { defaultValue: item.kind.replaceAll("_", " ") })} ·{" "}
+        {t(`dialogue.finding_status.${item.status}`, { defaultValue: item.status.replaceAll("_", " ") })}
       </p>
       <p>{item.alternative}</p>
       <p>{item.limitations}</p>
@@ -173,6 +176,8 @@ export function RevisionReport({
   });
   // the estimate waits for the person to start or cancel the revision; once Start is pressed it no longer does
   useCrystalAttention(!!offer && !start.isPending);
+  // an answer from the keyboard that takes the question away leaves the focus on the report's state line
+  const stateLine = useRef<HTMLParagraphElement>(null);
   if (next)
     return (
       <RevisionReport
@@ -186,7 +191,7 @@ export function RevisionReport({
     );
   if (report.error)
     return (
-      <div>
+      <div className="cat-ui">
         <p role="alert">{errorText(report.error, t("chat.offline"))}</p>
         {against && (
           <button type="button" onClick={() => setAgainst("")}>
@@ -200,14 +205,14 @@ export function RevisionReport({
   const active = ["queued", "running", "paused", "waiting_user", "waiting_budget"].includes(r.job.state);
   const error = action.error ?? remove.error ?? repeat.error ?? start.error;
   return (
-    <article>
+    <article className="cat-ui cat-card">
       <h4>
         {t("dialogue.revision_title")} · {new Date(r.created).toLocaleString()}
       </h4>
-      <p>
-        {t("dialogue.states." + r.state)} · {t("dialogue.revision_" + r.mode)}
+      <p ref={stateLine} role="status">
+        {stateText(t, r.state, { waiting: r.waiting, switch: r.cause })} · {t("dialogue.revision_" + r.mode)}
       </p>
-      <p>{t("dialogue.revision_method")}</p>
+      <p>{t(r.independent === false ? "dialogue.revision_method_same_model" : "dialogue.revision_method")}</p>
       <dl>
         {Object.entries(r.coverage).map(([field, count]) => (
           <div key={field}>
@@ -221,8 +226,20 @@ export function RevisionReport({
           {t("dialogue." + reason)} · {count}
         </p>
       ))}
+      {r.stopped && (
+        <p>
+          {((r.job.switch || r.job.offered || r.job.ended === "key_budget") &&
+            t(`dialogue.refused.${r.stopped}`, { defaultValue: "" })) ||
+            t(`dialogue.codes.${r.stopped}`, { defaultValue: t("dialogue.states.failed") })}
+        </p>
+      )}
+      {r.ended && <p>{t(`dialogue.codes.${r.ended}`)}</p>}
       {r.coverage.pending > 0 && (
-        <p>{t("dialogue.revision_pending_reason", { state: t("dialogue.states." + r.job.state) })}</p>
+        <p>
+          {t("dialogue.revision_pending_reason", {
+            state: stateText(t, r.job.state, r.job.proposal),
+          })}
+        </p>
       )}
       {active && (
         <div>
@@ -236,12 +253,12 @@ export function RevisionReport({
               {t("dialogue.revision_resume")}
             </button>
           )}
-          {r.job.state !== "waiting_user" && (
+          {r.job.state !== "waiting_user" && !r.job.proposal && (
             <button type="button" onClick={() => action.mutate("cancel")}>
               {t("dialogue.revision_stop")}
             </button>
           )}
-          <ResourceDecision job={r.job} refresh={refresh} />
+          <ResourceDecision job={r.job} refresh={refresh} after={() => stateLine.current} />
         </div>
       )}
       {others.length > 0 && (
@@ -328,12 +345,13 @@ export function RevisionLibrary({
     <details onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>{t("dialogue.revision_history")}</summary>
       {open && !library.error && (
-        <>
+        <div className="cat-ui">
           <ul>
             {library.data?.reports.map((r) => (
               <li key={r.id}>
                 <button type="button" data-report={r.id} onClick={() => setId(r.id)}>
-                  {new Date(r.created).toLocaleString()} · {t("dialogue.states." + r.state)}
+                  {new Date(r.created).toLocaleString()} ·{" "}
+                  {stateText(t, r.state, { waiting: r.waiting, switch: r.cause })}
                 </button>
               </li>
             ))}
@@ -348,7 +366,7 @@ export function RevisionLibrary({
               onDeleted={() => setId("")}
             />
           )}
-        </>
+        </div>
       )}
       {library.error && <p role="alert">{errorText(library.error, t("chat.offline"))}</p>}
     </details>

@@ -1,13 +1,12 @@
 """The production consent, queue, evidence and confirmation paths with an offline provider."""
 
 import json
-from datetime import date
 
 import pytest
 
 from amemo import records
 from amemo.agents import accounts
-from amemo.catalyst import browser, credits, recovery, tariffs
+from amemo.catalyst import browser, credits, recovery
 from amemo.catalyst.dispatch import Refused
 from amemo.catalyst.research import research_allowed
 from amemo.maintenance.attest import ModelEvidence
@@ -62,7 +61,6 @@ def case(serve, pg, monkeypatch):
         },
     }
     accounts.add(pg, "openai", "test", "fixture-only")
-    monkeypatch.setattr(tariffs, "VALID_THROUGH", date.max)
     client.put(BASE + "settings", json={"cost": 1000, "tokens": 100000, "calls": 8}).raise_for_status()
     calls = []
 

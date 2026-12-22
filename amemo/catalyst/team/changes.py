@@ -189,7 +189,11 @@ def prepare(conn, owner, runtime, repo, body, remote_factory):
     elif op in ("reset", "restore", "import"):
         if op == "import":
             fields(data, ("url",))
-            current = packages.inspect_remote(remote_factory(), data["url"])
+            remote = remote_factory()
+            current = packages.inspect_remote(remote, data["url"])
+            if current is None and getattr(remote, "token", "") is None:
+                # without a GitHub sign-in a private repository reads as missing
+                raise Refused("github_signin_required", 409)
             if current is None or current["config"] is None:
                 raise Refused("remote_unavailable", 404)
             target = current["config"]

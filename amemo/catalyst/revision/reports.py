@@ -22,13 +22,13 @@ def compare(previous, present, checked_resolution):
 def projection(conn, owner, report, *, detail=True):
     header = conn.execute(
         "SELECT r.selection,r.created_at,r.finished_at,r.mode,r.method,r.scope_key,j.id,j.state,"
-        "j.version,j.proposal FROM catalyst_report r JOIN catalyst_job j ON j.id=r.job "
+        "j.version,j.proposal,j.ended,j.switch,j.offered FROM catalyst_report r JOIN catalyst_job j ON j.id=r.job "
         "WHERE r.id=%s AND r.owner=%s",
         (report, owner),
     ).fetchone()
     if not header:
         raise Refused("not_found", 404)
-    selected, created, finished, mode, method, key, job, state, version, proposal = header
+    selected, created, finished, mode, method, key, job, state, version, proposal, ended, switch, offered = header
     granted = frozenset(UUID(c) for c in selected["crystals"])
     with scope.operation(
         conn,
@@ -70,6 +70,10 @@ def projection(conn, owner, report, *, detail=True):
             "finished": finished.isoformat() if finished else None,
             "mode": mode,
             "state": state,
+            # what the revision waits for (the subscription, a retry of its own, amemo's runs) and why it closed
+            "waiting": proposal.get("waiting") if proposal and state == "waiting_budget" else None,
+            "cause": proposal.get("switch") if proposal and state == "waiting_budget" else None,
+            "ended": ended,
             "skip_reasons": reasons,
             "coverage": {
                 "atoms": total,
@@ -101,12 +105,24 @@ def projection(conn, owner, report, *, detail=True):
                 continue
         if proposal:
             proposal = {**proposal, "step": proposal["step"].rsplit("/", 1)[-1]}
+        independent = _independent(conn, report, job)
+        # Why the revision stopped before its last page: the last attempt of a step that failed and was never
+        # repeated, on a page that was not skipped, and only while pages are still pending.
+        stopped = pending and conn.execute(
+            "SELECT s.reason FROM catalyst_step s WHERE s.job=%s AND s.status='failed' AND s.reason IS NOT NULL "
+            "AND NOT EXISTS (SELECT FROM catalyst_step l WHERE l.job=s.job AND l.step=s.step AND l.attempt>s.attempt) "
+            "AND NOT EXISTS (SELECT FROM catalyst_revision_unit u WHERE u.report=%s "
+            "AND u.atom::text=split_part(s.step,'/',1) AND u.outcome='skipped') "
+            "ORDER BY s.attempt_id DESC LIMIT 1", (job, report)).fetchone()
         return {
             **summary,
+            "independent": independent,
+            "stopped": stopped[0] if stopped and state in ("partial", "failed") else None,
             "method": method,
             "findings": values,
             "scope_key": key,
-            "job": {"id": str(job), "state": state, "version": version, "proposal": proposal, "steps": []},
+            "job": {"id": str(job), "state": state, "version": version, "proposal": proposal, "steps": [],
+                    "switch": switch, "offered": offered, "ended": ended},
         }
 
 
@@ -122,6 +138,16 @@ def history(conn, owner):
             if exc.status != 404:
                 raise
     return {"reports": items}
+
+
+def _independent(conn, report, job):
+    """False when a reviewer of this report ran on the same model as the steps it checked (a separate run, not an
+    independent review), or when the pages it reused carried that note (kept with the report: the earlier report
+    may be deleted)."""
+    if conn.execute("SELECT 1 FROM catalyst_step WHERE job=%s AND status='completed' "
+                    "AND result->>'independent'='false' LIMIT 1", (job,)).fetchone():
+        return False
+    return not conn.execute("SELECT reused_same_model FROM catalyst_report WHERE id=%s", (report,)).fetchone()[0]
 
 
 def read(conn, owner, report, against=None):

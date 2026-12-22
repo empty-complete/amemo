@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
 import type { components } from "../../api/schema";
+import { Row } from "../settings/Row";
 
 type Change = components["schemas"]["CatalystPolicyChange"];
 const modes = ["deny", "read", "service"] as const;
@@ -34,13 +35,22 @@ export function CrystalPolicy({ scope }: { scope: unknown[] }) {
         <p role="alert">{errorText(query.error ?? save.error, t("chat.offline"))}</p>
       )}
       {query.isPending && <p role="status">{t("region.loading")}</p>}
-      {policy?.crystals.map(({ crystal, name, mode, priority, server }) => (
-        <fieldset key={crystal} disabled={save.isPending || server === "deny"}>
-          <legend>{name}</legend>
-          <label>
-            {t("crystalPolicy.mode")}
+      {policy?.crystals.map(({ crystal, name, mode, priority, server }) => {
+        const off = save.isPending || server === "deny";
+        return (
+          <Row
+            key={crystal}
+            label={name}
+            hint={
+              server !== "service"
+                ? `${t("crystalPolicy.server")} · ${t(`crystalPolicy.${server}`)}`
+                : undefined
+            }
+          >
             <select
+              aria-label={`${name} · ${t("crystalPolicy.mode")}`}
               value={mode}
+              disabled={off}
               onChange={(e) =>
                 save.mutate({
                   version: policy.version,
@@ -56,11 +66,11 @@ export function CrystalPolicy({ scope }: { scope: unknown[] }) {
                 </option>
               ))}
             </select>
-          </label>
-          <label>
-            {t("crystalPolicy.priority")}
             <select
+              aria-label={`${name} · ${t("crystalPolicy.priority")}`}
+              title={t("crystalPolicy.priority")}
               value={priority}
+              disabled={off}
               onChange={(e) =>
                 save.mutate({
                   version: policy.version,
@@ -76,14 +86,9 @@ export function CrystalPolicy({ scope }: { scope: unknown[] }) {
                 </option>
               ))}
             </select>
-          </label>
-          {server !== "service" && (
-            <span>
-              {t("crystalPolicy.server")} · {t(`crystalPolicy.${server}`)}
-            </span>
-          )}
-        </fieldset>
-      ))}
+          </Row>
+        );
+      })}
     </section>
   );
 }

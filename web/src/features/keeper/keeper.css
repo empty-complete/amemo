@@ -1,10 +1,14 @@
 /* «Настройки → Каталист» по образцу Orca: карточки с теми же строками settings__row */
 .keeper-set {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s-md);
 }
 .kcard {
   display: grid;
+  /* one column that never grows past the card, so a wide control cannot push the settings sideways */
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   padding: var(--s-sm) var(--s-md) var(--s-2xs);
   border: 1px solid var(--separator);
   border-radius: 12px;
@@ -41,11 +45,18 @@
 }
 /* строки выбора (провайдер, модель, усилие) — широкое поле; строки-переключатели — обычная ширина */
 .kcard > .settings__row:has(.agentsel, select) {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 30rem);
+  grid-template-columns: minmax(min(8rem, 40%), 1fr) minmax(0, 30rem);
 }
 .keeper-set .settings__ctl > .agentsel,
 .keeper-set .settings__ctl > select {
   flex: 1 1 0;
+  /* a select is as wide as its longest option; without this a long model name pushes the row past a phone */
+  min-width: 0;
+  max-width: 100%;
+}
+.keeper-set .settings__row,
+.keeper-set .settings__ctl {
+  min-width: 0;
 }
 .keeper-set__stale {
   grid-column: 1 / -1;

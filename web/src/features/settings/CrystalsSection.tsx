@@ -172,15 +172,19 @@ function CrystalList() {
                     {c.name}
                   </span>
                   {c.main && <span className="cryrow__badge">{t("crystals.main_badge")}</span>}
+                  {c.purpose && <span className="cryrow__badge">{t(`crystals.purpose_${c.purpose}`)}</span>}
                 </span>
                 <span className="cryrow__acts">
                   <span className="cryrow__count">{t("crystals.atoms", { count: c.atoms })}</span>
                   <KindsButton crystal={c} person={editable} />
                   {editable && (
                     <>
-                      <Button size="sm" variant="ghost" onPress={() => setOntologyId(c.id)}>
-                        {t("ontology.title")}
-                      </Button>
+                      <IconButton
+                        icon="stack"
+                        label={t("ontology.title")}
+                        aria-expanded={ontologyId === c.id}
+                        onPress={() => setOntologyId(ontologyId === c.id ? null : c.id)}
+                      />
                       <IconButton
                         icon="pencil"
                         label={t("crystals.rename")}

@@ -315,13 +315,18 @@ def hashtags(text: str) -> list[str]:
     return out
 
 
+def known(found: list[str], tag: str) -> str | None:
+    """The spelling tag already has among found (tags of the pool, most frequent first), as tagPool.ts knownSpelling:
+    the same tag if it is there, else the first one that differs only in case; None — a new tag."""
+    return tag if tag in found else next((t for t in found if t.lower() == tag.lower()), None)
+
+
 def spelling(conn, tags: list[str]) -> list[str]:
     """The spelling each tag already has in the pool, once each, as the editor takes it at save (tagPool.ts,
     poolSpelling): the same tag if it is there, else the most frequent one that differs only in case, else as written."""
     out: list[str] = []
     for tag in tags:
-        found = [t["tag"] for t in api.tag_counts(conn, q=tag, limit=200)]
-        tag = tag if tag in found else next((t for t in found if t.lower() == tag.lower()), tag)
+        tag = known([t["tag"] for t in api.tag_counts(conn, q=tag, limit=200)], tag) or tag
         if tag not in out:
             out.append(tag)
     return out

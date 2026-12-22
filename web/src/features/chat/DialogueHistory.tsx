@@ -10,8 +10,9 @@ import { langOf } from "../../ui/lang";
 import { BrowserPanel, type Citation } from "./BrowserPanel";
 import { launchContext, type Source } from "./context";
 import type { DialogueJob } from "./DialogueComposer";
+import { stateText } from "./jobState";
 import { ResearchOffer } from "./ResearchOffer";
-import { ResourceDecision } from "./ResourceDecision";
+import { ResourceDecision, stepName } from "./ResourceDecision";
 import { RevisionReport } from "./RevisionReport";
 
 type Finding = {
@@ -173,7 +174,28 @@ function FindingCard({
     </section>
   );
 }
-function Result({ job, thread, refresh }: { job: DialogueJob; thread: string; refresh: () => void }) {
+type JobStep = DialogueJob["steps"][number];
+
+/** At most one line per step about its refusals: the last refused attempt, or a quiet note when a later attempt
+ *  finished it. Nothing while a later attempt runs or while the key question (or the wait) is open: it says why. */
+function refusals(job: DialogueJob): { shown: JobStep; done?: JobStep }[] {
+  const out: { shown: JobStep; done?: JobStep }[] = [];
+  for (const name of new Set(job.steps.filter((s) => s.reason).map((s) => s.step))) {
+    const attempts = job.steps.filter((s) => s.step === name);
+    const refused = attempts.filter((s) => s.reason);
+    const [first] = refused;
+    const lastRefused = refused.at(-1);
+    if (!first || !lastRefused) continue;
+    const later = attempts.filter((d) => d.attempt > lastRefused.attempt);
+    const done = later.find((d) => d.state === "completed");
+    if (done) out.push({ shown: first, done });
+    else if (!later.some((d) => d.state === "running") && !job.proposal?.switch)
+      out.push({ shown: lastRefused });
+  }
+  return out;
+}
+
+export function Result({ job, thread, refresh }: { job: DialogueJob; thread: string; refresh: () => void }) {
   const { t } = useTranslation();
   const reviewed = job.steps.find(
     (s) => s.state === "completed" && (s.role === "reviewer" || s.step === "open"),
@@ -184,16 +206,33 @@ function Result({ job, thread, refresh }: { job: DialogueJob; thread: string; re
   const result = last?.result as { findings?: Finding[]; sources?: Source[] } | undefined;
   return (
     <>
-      <p role="status">{t(`dialogue.states.${job.state}`)}</p>
-      {last?.label && <p>{last.label}</p>}
-      {job.steps
-        .filter((s) => s.reason)
-        .map((s) => (
-          <p key={s.attempt_id}>
-            {s.label || s.role} ·{" "}
-            {s.reason === "browser_isolation_unavailable" ? t("research.isolation") : s.reason}
+      <p role="status">{stateText(t, job.state, job.proposal)}</p>
+      {job.ended && <p>{t(`error.code.${job.ended}`)}</p>}
+      {last && <p>{stepName(t, last)}</p>}
+      {refusals(job).map(({ shown, done }) => {
+        if (done) {
+          // the step was tried again and finished: one quiet note
+          const same =
+            done.connection.client === shown.connection.client && done.connection.id === shown.connection.id;
+          return (
+            <p key={shown.attempt_id} className="muted">
+              {stepName(t, shown)} · {t(same ? "dialogue.attempt_repeated" : "dialogue.attempt_replaced")}
+            </p>
+          );
+        }
+        // once a key was offered or chosen in this job, the advice to connect a key is left out
+        const short =
+          (job.switch || job.offered || job.ended === "key_budget") &&
+          t(`dialogue.refused.${shown.reason}`, { defaultValue: "" });
+        return (
+          <p key={shown.attempt_id}>
+            {stepName(t, shown)} ·{" "}
+            {shown.reason === "browser_isolation_unavailable"
+              ? t("research.isolation")
+              : short || t(`error.code.${shown.reason}`, { defaultValue: shown.reason ?? "" })}
           </p>
-        ))}
+        );
+      })}
       {job.steps
         .filter((s) => s.step === "literature" && s.state === "completed")
         .map((s) => (

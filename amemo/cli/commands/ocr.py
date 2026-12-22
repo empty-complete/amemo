@@ -16,15 +16,12 @@ ocr = "tesseract" и ocr_languages — языки, которые есть в oc
 """
 from __future__ import annotations
 
-import json
 import os
-import re
 import secrets
 import struct
-import tomllib
 from pathlib import Path
 
-from ...portable import O_BINARY, home as home_
+from ...portable import home as home_
 from ..errors import ENV, NOT_FOUND, USAGE, CliError
 from . import add, group
 
@@ -167,60 +164,14 @@ def config_path(ctx) -> Path:
     return settings._expand(explicit, home) if explicit else home / ".config" / "amemo" / "amemo.toml"
 
 
-_KEY = re.compile(r"\s*(ocr|ocr_languages)\s*=")
-
-
 def set_config(path: Path, values: dict) -> None:
-    """Задать (значение) или убрать (None) ключи верхнего уровня amemo.toml, не трогая остального: строки этих
-    ключей заменяются, чужие ключи и комментарии остаются; запись — временный файл рядом и переименование.
-    Файл-симлинк правится в своей цели."""
-    target = Path(os.path.realpath(path)) if path.is_symlink() else path
-    if not target.exists() and all(v is None for v in values.values()):
-        return                                     # убирать нечего: файла настроек нет
-    text = target.read_text(encoding="utf-8") if target.exists() else ""
+    """Задать или убрать ocr и ocr_languages в amemo.toml (settings.write_config), не трогая остального."""
+    from ... import settings
+
     try:
-        before = tomllib.loads(text)
-    except tomllib.TOMLDecodeError as e:
-        raise CliError(f"{target}: not readable as TOML ({e}) — fix the file by hand", exit=USAGE,
-                       code="settings") from None
-    lines, skip = [], False
-    for line in text.splitlines():
-        if skip:                                   # продолжение многострочного списка ocr_languages = [
-            skip = "]" not in line
-            continue
-        if (m := _KEY.match(line)) and m[1] in values:
-            skip = line.count("[") > line.count("]")
-            continue
-        lines.append(line)
-    while lines and not lines[-1].strip():
-        lines.pop()
-    if not lines:
-        lines.append("# amemo settings")
-    for key, value in values.items():
-        if value is not None:
-            lines.append(f"{key} = {json.dumps(value, ensure_ascii=False)}")
-    result = "\n".join(lines) + "\n"
-    after = tomllib.loads(result)
-    expected = {k: v for k, v in before.items() if k not in values}
-    expected.update({k: v for k, v in values.items() if v is not None})
-    if after != expected:                         # правка строк задела чужое — не пишем
-        raise CliError(f"{target}: ocr and ocr_languages could not be edited without touching the rest — write "
-                       f"them by hand: {', '.join(f'{k} = {json.dumps(v, ensure_ascii=False)}' for k, v in values.items() if v is not None)}",
-                       exit=USAGE, code="settings")
-    target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    mode = (target.stat().st_mode & 0o777) if target.exists() else 0o600   # в amemo.toml бывает пароль DSN
-    tmp = target.with_name(f".{target.name}.{secrets.token_hex(6)}.tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | O_BINARY, 0o600)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
-            f.write(result)
-            f.flush()
-            os.fsync(f.fileno())
-        os.chmod(tmp, mode)
-        os.replace(tmp, target)
-    except BaseException:
-        tmp.unlink(missing_ok=True)
-        raise
+        settings.write_config(path, values)
+    except settings.SettingsError as e:
+        raise CliError(str(e), exit=USAGE, code="settings") from None
 
 
 def _configure(ctx, folder: Path, args, asked=()) -> str | None:

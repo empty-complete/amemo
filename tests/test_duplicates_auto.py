@@ -5,6 +5,8 @@
 независимое свидетельство, одни и те же ссылки из записей человека, без противоречия. Явные пары человек объединяет
 одним действием; Каталист сам — только при включённой настройке (выключена сразу) и только уже проверенные записи
 без пунктов очереди (C1)."""
+import uuid
+
 import pytest
 from psycopg.types.json import Jsonb
 
@@ -273,6 +275,84 @@ def test_m4_the_scan_stops_after_its_limit_and_says_so(kb, monkeypatch):
     assert first["pairs"] == 2 and first["stopped"] is True
     second = duplicates.scan(kb)
     assert second["pairs"] == 1 and second["stopped"] is False
+
+
+# --- D0, D1 третьей перепроверки: кнопка и чат — один поиск, кандидаты пачками, срок ---
+
+def _namesakes_then_a_pair(kb):
+    """Семь «Иван …» дают 21 кандидата с общим словом и без признака; настоящая пара записана после них."""
+    for surname in ("Абрамов", "Белов", "Волков", "Глебов", "Демин", "Ершов", "Жуков"):
+        put(kb, {"kind": "person", "label": {"ru": f"Иван {surname}"}})
+    a = put(kb, {"kind": "person", "label": {"ru": "Пальчиковский Виктор Викторович"}})
+    b = put(kb, {"kind": "person", "label": {"ru": "Пальчиковский Виктор Викторович"}})
+    return a, b
+
+
+def test_d0_the_scan_finds_a_real_pair_behind_its_limit_of_candidates(kb, monkeypatch):
+    """D0: «Найти дубликаты» проверяет признак у кандидатов пачками, пока не наберёт пары или кандидаты не кончатся;
+    пара за первыми PAIRS_MAX + 1 кандидатами находится, а не «Новых дубликатов нет»."""
+    monkeypatch.setattr(duplicates, "PAIRS_MAX", 3)
+    monkeypatch.setattr(duplicates, "SEARCH_BATCH", 4)
+    a, b = _namesakes_then_a_pair(kb)
+    done = duplicates.scan(kb, auto=False)
+    assert done["pairs"] == 1 and done["stopped"] is False
+    assert [(q["pair"], q["record"]) for q in done["queued"]] == [(f"atm:{a}", f"atm:{b}")]
+
+
+def test_d1_a_search_cut_by_time_says_it_checked_only_part(kb, monkeypatch):
+    """D1: поиск не дольше срока; прерванный — «проверена часть записей» (stopped), а не «дубликатов нет»."""
+    monkeypatch.setattr(duplicates, "SEARCH_BATCH", 4)
+    monkeypatch.setattr(duplicates, "SEARCH_SECONDS", 0)
+    _namesakes_then_a_pair(kb)
+    found, cut = duplicates.find(kb)
+    assert found == [] and cut is True
+    done = duplicates.scan(kb, auto=False)
+    assert done["pairs"] == 0 and done["stopped"] is True
+    assert kb.execute("SELECT current_setting('statement_timeout')").fetchone()[0] == "0"
+
+
+def test_e1_a_search_cut_by_time_goes_on_where_it_stopped(kb, monkeypatch):
+    """E1: прерванный по сроку поиск запоминает последнюю проверенную пару кандидатов, и следующий (кнопка или обход
+    Каталиста) начинает после неё: пара за местом остановки находится, а «найдите снова» не проверяет одно и то же.
+    Дошедший до конца списка поиск закончил круг: место забывается, и он говорит, что проверено всё (stopped false),
+    а не «проверена часть записей» без конца."""
+    monkeypatch.setattr(duplicates, "SEARCH_BATCH", 4)
+    monkeypatch.setattr(duplicates, "SEARCH_SECONDS", 0)          # каждый поиск успевает одну пачку
+    a, b = _namesakes_then_a_pair(kb)
+    total = kb.execute(f"SELECT count(*) FROM ({duplicates._candidates_sql()}) c",
+                       {"live": list(duplicates.LIVE)}).fetchone()[0]
+    assert total > duplicates.SEARCH_BATCH                         # одной пачкой пару не достать
+    queued, positions, stopped = [], [], []
+    for _ in range(-(-total // duplicates.SEARCH_BATCH) + 1):      # пачки круга и ещё один поиск: кандидаты кончились
+        done = duplicates.scan(kb, auto=False)
+        queued += [(q["pair"], q["record"]) for q in done["queued"]]
+        positions.append(duplicates._position(kb))
+        stopped.append(done["stopped"])
+    assert queued == [(f"atm:{a}", f"atm:{b}")]
+    assert len(set(positions[:-1])) == len(positions) - 1          # каждый поиск шёл дальше прошлого
+    assert stopped[-1] is False and positions[-1] is None and all(stopped[:-1])
+    again = duplicates.scan(kb, auto=False)                         # новый круг — с начала
+    first = kb.execute(f"SELECT * FROM ({duplicates._candidates_sql()}) c",
+                       {"live": list(duplicates.LIVE)}).fetchall()[duplicates.SEARCH_BATCH - 1]
+    assert again["stopped"] is True and duplicates._position(kb) == (str(first[0]), str(first[1]))
+
+
+def test_e1_a_narrower_catalyst_pass_keeps_the_buttons_position(kb, monkeypatch):
+    """Обход Каталиста видит меньше кристаллов, чем кнопка: у него своё место, и его конец круга не стирает место
+    кнопки, а кнопка продолжает с того места, где остановилась."""
+    from amemo import visibility
+
+    monkeypatch.setattr(duplicates, "SEARCH_BATCH", 4)
+    monkeypatch.setattr(duplicates, "SEARCH_SECONDS", 0)
+    _namesakes_then_a_pair(kb)
+    duplicates.scan(kb, auto=False)
+    button = duplicates._position(kb)
+    assert button is not None
+    with visibility.using([uuid.uuid4()]):                          # кристалл, где записей нет: круг кончается сразу
+        assert duplicates._position(kb) is None
+        narrow = duplicates.scan(kb, auto=False)
+        assert narrow["stopped"] is False
+    assert duplicates._position(kb) == button
 
 
 # --- D1 перепроверки: разные файлы и одна папка ---

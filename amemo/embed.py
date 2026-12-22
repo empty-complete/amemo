@@ -40,11 +40,23 @@ class EmbeddingProvider:
     version: str
     dims: int
     backend: str
+    # последний расчёт не удался (поиск или досчёт), и с тех пор ни один не прошёл: смысловой поиск не работает,
+    # даже если файлы модели на месте — пока следующий расчёт не удастся
+    failed: bool = False
 
     def embed(self, texts) -> list[list[float]]:
         values = list(texts)
         if not values:
             return []
+        try:
+            checked = self._checked(values)
+        except EmbeddingError:
+            self.failed = True
+            raise
+        self.failed = False
+        return checked
+
+    def _checked(self, values: list[str]) -> list[list[float]]:
         vectors = list(self._embed(values))
         if len(vectors) != len(values):
             raise EmbeddingError(f"the provider returned {len(vectors)} vectors, {len(values)} were expected")
@@ -67,6 +79,10 @@ class EmbeddingProvider:
 
     def _embed(self, texts: list[str]):
         raise NotImplementedError
+
+    def files_present(self) -> bool | None:
+        """Лежат ли файлы модели на этом устройстве — без загрузки модели (D5); None — provider этого не знает."""
+        return None
 
 
 DEFAULT_MODEL = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
@@ -113,7 +129,31 @@ class FastembedProvider(EmbeddingProvider):
         except ModuleNotFoundError:
             raise
         except Exception as e:              # lazy_load: файлы модели читаются при первом embed
+            # не удавшийся объект модели не держать: следующий расчёт прочтёт файлы заново, а files_present смотрит
+            # на диск, а не на этот объект
+            self._model = None
             raise EmbeddingError(f"fastembed: the model {self.name} does not compute vectors: {type(e).__name__}: {e}") from e
+
+    def files_present(self) -> bool:
+        """Модель уже загружена или её файлы (.onnx) лежат в папке кэша под каталогом с её именем
+        (models--qdrant--paraphrase-multilingual-MiniLM-L12-v2-onnx-Q/…): без загрузки ONNX в память (D5).
+        Считается только настоящий непустой файл: пустой и ссылка в никуда (папка моделей скопирована без blobs) —
+        не файлы модели (E0)."""
+        if self._model is not None:
+            return True
+        short = self.name.rsplit("/", 1)[-1].lower()
+
+        def real(path: Path) -> bool:
+            try:
+                return path.is_file() and path.stat().st_size > 0
+            except OSError:
+                return False
+
+        try:
+            return any(folder.is_dir() and short in folder.name.lower() and any(real(f) for f in folder.rglob("*.onnx"))
+                       for folder in Path(self.cache_dir).iterdir())
+        except OSError:
+            return False
 
     def _load(self):
         """Модуль fastembed и модель; ошибка не запоминается — следующий вызов попробует снова."""
@@ -136,9 +176,18 @@ class FastembedProvider(EmbeddingProvider):
             raise EmbeddingError(f"fastembed: the model {self.name} cannot be created: {type(e).__name__}: {e}") from e
 
 
+def _configured_backend() -> str:
+    """backend из amemo.toml: только none что-то меняет, иное и отсутствие — fastembed (по умолчанию)."""
+    from . import settings
+
+    value = settings.file_value("backend")
+    return "none" if isinstance(value, str) and value.strip().lower() == "none" else "fastembed"
+
+
 def get_provider(explicit: EmbeddingProvider | None = None) -> EmbeddingProvider | None:
-    """Выбрать provider по AMEMO_BACKEND; none имеет приоритет даже над явным аргументом."""
-    backend = os.environ.get("AMEMO_BACKEND", "fastembed").strip().lower()
+    """Выбрать provider по AMEMO_BACKEND, затем по backend в amemo.toml (выключатель «Смысловой поиск» в настройках
+    приложения, doc_settings); none имеет приоритет даже над явным аргументом."""
+    backend = os.environ.get("AMEMO_BACKEND", "").strip().lower() or _configured_backend()
     if backend == "none":
         return None
     if explicit is not None:
@@ -340,8 +389,13 @@ def _stale_count(conn: psycopg.Connection, model) -> int:
     return conn.execute(f"SELECT count(*) {_STALE_FROM}", _stale_params(model)).fetchone()[0]
 
 
-def _kept(state: str, embedded: int = 0, missing: int = 0) -> dict:
-    return {"state": state, "embedded": embedded, "missing": missing}
+def _kept(state: str, embedded: int = 0, missing: int = 0, why: str | None = None) -> dict:
+    """why — только у unavailable: no_files (файлов модели нет) или failed (файлы есть, модель не считает), E0."""
+    return {"state": state, "embedded": embedded, "missing": missing, **({"why": why} if why else {})}
+
+
+def _unavailable(selected: EmbeddingProvider, missing: int = 0) -> dict:
+    return _kept("unavailable", missing=missing, why="no_files" if selected.files_present() is False else "failed")
 
 
 def keep(conn: psycopg.Connection, provider: EmbeddingProvider | None = None, *, batch: int = KEEP_BATCH) -> dict:
@@ -375,14 +429,22 @@ def keep(conn: psycopg.Connection, provider: EmbeddingProvider | None = None, *,
             try:
                 selected.embed(["amemo"])                  # считает ли модель на месте; нет — канал остаётся выключен
             except EmbeddingError:
-                return _kept("unavailable")
+                return _unavailable(selected)
             model = _model_row(conn, register_model(conn, selected)["id"])
         stale = _stale_documents(conn, model, batch)
+        # модель в базе активна, а на месте ли её файлы (M15): по папке, без загрузки модели — служба без дела не
+        # держит модель в памяти и не считает её каждые 30 секунд (D5)
+        if not stale and model[5] and selected.files_present() is False:
+            return _kept("unavailable", why="no_files")
+        if not stale and model[5] and selected.failed:
+            # поиск по смыслу или прошлый досчёт не посчитали, и с тех пор ни один расчёт не удался (файл повреждён):
+            # тихий проход модель не запускает (D5), но и «Работает» не говорит
+            return _kept("unavailable", why="failed")
         if stale:
             try:
                 vectors = selected.embed([row[3] for row in stale])
             except EmbeddingError:
-                return _kept("unavailable", missing=_stale_count(conn, model))
+                return _unavailable(selected, _stale_count(conn, model))
             _write_embeddings(conn, model, stale, vectors)
         missing = _stale_count(conn, model)
         active = model[5]
