@@ -15,6 +15,10 @@
   только администратор) не откроет документ глубоко в папке документов и копию в хранилище. settings.load даёт эту
   форму корням data и docs — все пути документов, источников и копий строятся от них. Только им: программы
   PostgreSQL, git и текущая папка процесса расширенную форму не понимают (pg_data, state, backups — обычные).
+- shared(op, *args) — переименовать или удалить файл, который другой запрос службы может в этот миг читать. Python
+  открывает файлы на Windows без FILE_SHARE_DELETE, и os.replace или unlink такого файла несколько миллисекунд
+  падает с PermissionError [WinError 32]: на Windows ждём короткими паузами около секунды, потом ошибка выходит
+  наружу. На POSIX — один вызов.
 """
 from __future__ import annotations
 
@@ -24,9 +28,11 @@ import os
 import time
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Iterator, Mapping
+from typing import Callable, Iterator, Mapping, TypeVar
 
 WINDOWS = os.name == "nt"
+SHARING_PAUSES = (0.01, 0.02, 0.05, 0.1, 0.15, 0.2, 0.25, 0.25)     # секунды; всего около одной
+T = TypeVar("T")
 O_BINARY = getattr(os, "O_BINARY", 0)
 LOCK_RETRY = 0.05                       # с между попытками взять занятый замок (Windows)
 
@@ -146,3 +152,14 @@ def long_path(path: Path | None, *, windows: bool = WINDOWS) -> Path | None:
     if text.startswith("\\\\"):
         return Path("\\\\?\\UNC\\" + text[2:])
     return Path("\\\\?\\" + text)
+
+
+def shared(op: Callable[..., T], *args, **kwargs) -> T:
+    """op(*args, **kwargs); на Windows PermissionError (файл открыт другим читателем) повторяется после пауз
+    SHARING_PAUSES, последняя — выходит наружу."""
+    for pause in SHARING_PAUSES if WINDOWS else ():
+        try:
+            return op(*args, **kwargs)
+        except PermissionError:
+            time.sleep(pause)
+    return op(*args, **kwargs)
