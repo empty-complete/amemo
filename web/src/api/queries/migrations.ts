@@ -39,7 +39,7 @@ export const migrationApi = {
   start: async (
     kind: MigrationKind,
     source: MigrationSource,
-    target: { name: string } | { crystal: string },
+    target: { name: string } | { crystal: string; overwrite?: boolean },
   ) => data(await api.POST("/migrations", { body: { source: kind, ...source, ...target } })),
   stop: async (id: string) => data(await api.POST("/migrations/{id}/stop", { params: { path: { id } } })),
 };

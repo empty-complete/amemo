@@ -335,3 +335,10 @@
 .migr__into > .fld {
   max-width: 24rem;
 }
+.migr__overwrite {
+  display: flex;
+  align-items: center;
+  gap: var(--s-xs);
+  margin: var(--s-xs) 0;
+  font-size: var(--t-label);
+}

@@ -209,20 +209,59 @@ export const handlersCrystals = [
             { path: "Шаблоны/Ежедневная.md", reason: "template" },
           ],
       warnings: [],
-      // again into a crystal: what the crystal already holds from this source
+      // the crystal named like the source holds its notes; another crystal holds nothing of it yet
+      holders: active()
+        .filter((c) => c.name === name)
+        .map((c) => ({ id: c.id, name: c.name, notes: VAULT.atoms })),
       ...(into
         ? {
-            into: {
-              crystal: { id: into.id, name: into.name },
-              new: 3,
-              changed: 5,
-              same: VAULT.atoms - 8,
-              missing: 2,
-              missing_list: [
-                { path: "Проекты/Старая мачта.md", ref: "atm:0193b7c2-5e1a-7d40-9f2e-0000000000f1" },
-                { path: "Входящие/Черновик.md", ref: "atm:0193b7c2-5e1a-7d40-9f2e-0000000000f2" },
-              ],
-            },
+            into:
+              into.name === name
+                ? {
+                    crystal: { id: into.id, name: into.name },
+                    new: 3,
+                    changed: 5,
+                    same: VAULT.atoms - 9,
+                    edited: 1,
+                    unknown: 0,
+                    retired: 0,
+                    elsewhere: 0,
+                    links: 4,
+                    missing: 2,
+                    missing_list: [
+                      { path: "Проекты/Старая мачта.md", ref: "atm:0193b7c2-5e1a-7d40-9f2e-0000000000f1" },
+                      { path: "Входящие/Черновик.md", ref: "atm:0193b7c2-5e1a-7d40-9f2e-0000000000f2" },
+                    ],
+                    changed_list: [
+                      "Проекты/Мачта.md",
+                      "Входящие/Ветер.md",
+                      "Датчики/В-2.md",
+                      "Датчики/П-1.md",
+                      "Обходы/Март.md",
+                    ],
+                    edited_list: ["Проекты/Растяжки.md"],
+                    unknown_list: [],
+                    elsewhere_list: [],
+                    foreign: false,
+                  }
+                : {
+                    crystal: { id: into.id, name: into.name },
+                    new: VAULT.atoms,
+                    changed: 0,
+                    same: 0,
+                    edited: 0,
+                    unknown: 0,
+                    retired: 0,
+                    elsewhere: 0,
+                    links: VAULT.links,
+                    missing: 0,
+                    missing_list: [],
+                    changed_list: [],
+                    edited_list: [],
+                    unknown_list: [],
+                    elsewhere_list: [],
+                    foreign: false,
+                  },
           }
         : {}),
     });
@@ -307,13 +346,14 @@ function publicRun(run: Run) {
   const done = run.state === "done";
   return {
     ...rest,
+    existing: !!again,
     ...(run.state === "failed" ? { error } : {}),
     ...(done
       ? {
           report: {
             crystal: run.crystal,
             counts: again
-              ? { ...VAULT, atoms: 3, revised: 5, same: VAULT.atoms - 8, unused: 5, rejected: 2 }
+              ? { ...VAULT, atoms: 3, revised: 5, same: VAULT.atoms - 9, kept: 1, unused: 5, rejected: 2 }
               : { ...VAULT, revised: 0, same: 0, unused: 5, rejected: 2 },
             rejected: [
               { path: "Входящие/Без названия.md", reason: "empty note" },
@@ -326,6 +366,7 @@ function publicRun(run: Run) {
                   { path: "Входящие/Черновик.md", ref: "atm:0193b7c2-5e1a-7d40-9f2e-0000000000f2" },
                 ]
               : [],
+            kept: again ? ["Проекты/Растяжки.md"] : [],
             unsupported: [{ kind: "canvas", count: 3 }],
             warnings: [],
           },

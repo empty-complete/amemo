@@ -174,7 +174,8 @@ test("in the desktop app the folder dialog picks the folder and previews it; the
   vi.stubGlobal("__TAURI__", { core: { invoke } });
   try {
     const user = await openFlow();
-    await user.click(await screen.findByRole("button", { name: "Найти папку на компьютере" }));
+    // in the desktop app «Выбрать папку» itself opens the system dialog
+    await user.click(await screen.findByRole("button", { name: "Выбрать папку" }));
     expect(invoke).toHaveBeenCalledWith("pick_folder", { initial: null });
     await waitFor(() =>
       expect(sent).toEqual([{ source: "obsidian", path: "C:\\Users\\anna\\Obsidian\\Vault" }]),
@@ -188,10 +189,93 @@ test("a browser has no folder dialog: only the typed path", async () => {
   asLocalOwner();
   await openFlow();
   expect(await screen.findByLabelText("Папка на этом компьютере")).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Найти папку на компьютере" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Выбрать папку" })).toBeDisabled();
 });
 
-test("again into an existing crystal: a taken name leads there, the preview tells new, changed and gone", async () => {
+test("again into an existing crystal: a taken name leads there; changed and edited notes are listed, edits stay unless ticked", async () => {
+  asLocalOwner();
+  const { db } = await import("../../mocks/db");
+  db.crystals.push({
+    id: "0193b7c2-0000-7000-8000-00000000c0f1",
+    name: "Vault",
+    main: false,
+    created_at: "2026-12-01T10:00:00Z",
+  });
+  const sent: unknown[] = [];
+  const listen = ({ request }: { request: Request }) => {
+    if (request.method === "POST" && new URL(request.url).pathname === "/api/v1/migrations")
+      void request
+        .clone()
+        .json()
+        .then((b) => sent.push(b));
+  };
+  server.events.on("request:start", listen);
+  try {
+    const user = await openFlow();
+    await user.type(await screen.findByLabelText("Папка на этом компьютере"), "/home/sample/Vault");
+    await user.click(screen.getByRole("button", { name: "Выбрать папку" }));
+    expect(await screen.findByText("Шаг 2 из 3 · Просмотр")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Кристалл «Vault» уже есть.");
+    await user.click(screen.getByRole("button", { name: "Подтянуть изменения в «Vault»" }));
+    expect(screen.getByRole("radio", { name: "В существующий" })).toBeChecked();
+    expect(screen.getByRole("combobox", { name: "Кристалл" })).toHaveDisplayValue("Vault");
+    expect(screen.getByRole("heading", { name: "В источнике" })).toBeInTheDocument();
+    const changes = await screen.findByRole("region", { name: "Что изменится" });
+    const line = (name: string) => within(changes).getByText(name).closest(".migr__line") as HTMLElement;
+    expect(line("Новые")).toHaveTextContent("3");
+    expect(line("Изменённые")).toHaveTextContent("5");
+    expect(line("Нет в источнике")).toHaveTextContent("2");
+    expect(within(changes).getByText("Проекты/Мачта.md")).toBeInTheDocument();
+    expect(within(changes).getByText("1 заметка изменена в amemo — останется как есть")).toBeInTheDocument();
+    expect(
+      within(changes).getByText("2 записей больше нет в источнике: они останутся в кристалле"),
+    ).toBeInTheDocument();
+    expect(within(changes).queryByText("Эти записи остаются в кристалле")).not.toBeInTheDocument();
+    const box = within(changes).getByRole("checkbox", { name: "Взять текст из источника и для них" });
+    expect(box).not.toBeChecked();
+    expect(screen.getByRole("button", { name: "Подтянуть 8 изменений" })).toBeEnabled();
+    await user.click(box);
+    await user.click(screen.getByRole("button", { name: "Подтянуть 9 изменений" }));
+    expect(await screen.findByText("Переносим в кристалл «Vault»")).toBeInTheDocument();
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({ crystal: "0193b7c2-0000-7000-8000-00000000c0f1", overwrite: true });
+  } finally {
+    server.events.removeListener("request:start", listen);
+  }
+});
+
+test("«В существующий» chooses nothing by itself; a crystal without this source moves the notes", async () => {
+  asLocalOwner();
+  const { db } = await import("../../mocks/db");
+  db.crystals.push(
+    {
+      id: "0193b7c2-0000-7000-8000-00000000c0f2",
+      name: "Работа",
+      main: false,
+      created_at: "2026-12-01T10:00:00Z",
+    },
+    {
+      id: "0193b7c2-0000-7000-8000-00000000c0f3",
+      name: "Каталист",
+      main: false,
+      purpose: "catalyst",
+      created_at: "2026-12-01T10:00:00Z",
+    },
+  );
+  const user = await openFlow();
+  await user.type(await screen.findByLabelText("Папка на этом компьютере"), "/home/sample/Сад");
+  await user.click(screen.getByRole("button", { name: "Выбрать папку" }));
+  await user.click(await screen.findByRole("radio", { name: "В существующий" }));
+  const select = screen.getByRole("combobox", { name: "Кристалл" });
+  expect(select).toHaveDisplayValue("Выберите кристалл");
+  expect(within(select).queryByRole("option", { name: "Каталист" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Выберите кристалл" })).toBeDisabled();
+  await user.selectOptions(select, "Работа");
+  expect(await screen.findByText("В этом кристалле ещё нет заметок из этого источника.")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Перенести 208 заметок" })).toBeEnabled();
+});
+
+test("the result of a run into an existing crystal says the changes were moved and what stayed", async () => {
   asLocalOwner();
   const { db } = await import("../../mocks/db");
   db.crystals.push({
@@ -203,25 +287,16 @@ test("again into an existing crystal: a taken name leads there, the preview tell
   const user = await openFlow();
   await user.type(await screen.findByLabelText("Папка на этом компьютере"), "/home/sample/Vault");
   await user.click(screen.getByRole("button", { name: "Выбрать папку" }));
-  expect(await screen.findByText("Шаг 2 из 3 · Просмотр")).toBeInTheDocument();
-  expect(screen.getByRole("alert")).toHaveTextContent("Кристалл «Vault» уже есть.");
-  await user.click(screen.getByRole("button", { name: "Подтянуть изменения в «Vault»" }));
-  expect(screen.getByRole("radio", { name: "В существующий" })).toBeChecked();
-  expect(screen.getByRole("combobox", { name: "Кристалл" })).toHaveDisplayValue("Vault");
-  const changes = await screen.findByRole("region", { name: "Что изменится" });
-  const line = (name: string) => within(changes).getByText(name).closest(".migr__line") as HTMLElement;
-  expect(line("Новые")).toHaveTextContent("3");
-  expect(line("Изменённые")).toHaveTextContent("5");
-  expect(line("Без изменений")).toHaveTextContent("200");
-  expect(line("Нет в источнике")).toHaveTextContent("2");
+  await user.click(await screen.findByRole("button", { name: "Подтянуть изменения в «Vault»" }));
+  await user.click(await screen.findByRole("button", { name: "Подтянуть 8 изменений" }));
   expect(
-    within(changes).getByText("2 записей больше нет в источнике: они останутся в кристалле"),
+    await screen.findByText("Изменения перенесены в «Vault»", {}, { timeout: 8000 }),
   ).toBeInTheDocument();
-  expect(within(changes).getByText("Проекты/Старая мачта.md")).toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Подтянуть 8 изменений" }));
-  // the name is taken: only a run into the existing crystal starts
-  expect(await screen.findByText("Переносим в кристалл «Vault»")).toBeInTheDocument();
-});
+  expect(
+    screen.getByText("1 запись осталась как есть: изменена в amemo или её источник неизвестен"),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(/Позже его можно влить/)).not.toBeInTheDocument();
+}, 15_000);
 
 test("«Новый кристалл» goes back to the name", async () => {
   asLocalOwner();
@@ -229,8 +304,27 @@ test("«Новый кристалл» goes back to the name", async () => {
   await user.type(await screen.findByLabelText("Папка на этом компьютере"), "/home/sample/Сад");
   await user.click(screen.getByRole("button", { name: "Выбрать папку" }));
   await user.click(await screen.findByRole("radio", { name: "В существующий" }));
+  await user.selectOptions(screen.getByRole("combobox", { name: "Кристалл" }), "Основной");
   expect(await screen.findByRole("region", { name: "Что изменится" })).toBeInTheDocument();
   expect(screen.queryByLabelText("Имя нового кристалла")).not.toBeInTheDocument();
   await user.click(screen.getByRole("radio", { name: "Новый кристалл" }));
   expect(screen.getByLabelText("Имя нового кристалла")).toHaveValue("Сад");
+});
+
+test("a desktop shell that refuses the dialog hides it and asks to type the path", async () => {
+  asLocalOwner();
+  const invoke = vi.fn(async () => {
+    throw new Error("unavailable");
+  });
+  vi.stubGlobal("__TAURI__", { core: { invoke } });
+  try {
+    const user = await openFlow();
+    await user.click(await screen.findByRole("button", { name: "Выбрать папку" }));
+    expect(await screen.findByText("Окно выбора не открылось: впишите путь.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Выбрать папку" })).toBeDisabled();
+    await user.type(screen.getByLabelText("Папка на этом компьютере"), "/home/sample/Vault");
+    expect(screen.getByRole("button", { name: "Выбрать папку" })).toBeEnabled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

@@ -3298,11 +3298,25 @@ const scenes = {
   // 74. снова в существующий кристалл (сцена 36 перенесла образец в «Хранилище»): копия хранилища с одной
   // изменённой, одной удалённой и одной новой заметкой — просмотр «Что изменится», затем итог с пропавшими
   async "74-migration-again"(page) {
-    const vault = join(mkdtempSync(join(tmpdir(), "amemo-vault-")), "Хранилище");
+    // the same vault folder as scene 36 (its source is the folder name), with one changed, one gone and one new note
+    const vault = join(mkdtempSync(join(tmpdir(), "amemo-vault-")), "obsidian-vault");
     cpSync(join(here, "..", "..", "tests", "fixtures", "obsidian-vault"), vault, { recursive: true });
     writeFileSync(join(vault, "Входящие", "Идея.md"), "# Идея\n\nДругой текст идеи.\n");
     rmSync(join(vault, "Справочник.md"));
     writeFileSync(join(vault, "Новое.md"), "# Новое\n\nЗаметка после первого переноса.\n");
+    // a note edited in amemo since the import is shown as the service would list it (the sample has none)
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/migrations/inspect"),
+      async (route) => {
+        const response = await route.fetch();
+        const body = await response.json();
+        if (body.into) {
+          body.into.edited = 1;
+          body.into.edited_list = ["Проекты/Кампус/Снег.md"];
+        }
+        await route.fulfill({ response, json: body });
+      },
+    );
     await open(page, "/ui/");
     await openSettings(page);
     await page
@@ -3312,11 +3326,10 @@ const scenes = {
       .click();
     await page.getByRole("button", { name: t("migrate.entry") }).click();
     await page.locator("#migr-path").fill(vault);
-    await page.getByRole("button", { name: t("migrate.folder_pick") }).click();
+    await page.locator("#migr-path").press("Enter");
     await page.locator("#migr-name").waitFor();
-    await page.locator(".migr .cryrow__error").waitFor();
-    await shot(page, "74-migration-name-taken-into");
-    await page.getByRole("button", { name: /^Подтянуть изменения в/ }).click();
+    // «В существующий» takes the crystal that already holds this vault (scene 36 moved it into «Хранилище»)
+    await page.getByRole("radio", { name: t("migrate.target_into") }).click();
     const changes = page.getByRole("region", { name: t("migrate.into_title") });
     await changes.waitFor();
     await page.waitForTimeout(300);
@@ -3390,7 +3403,10 @@ const scenes = {
       .first()
       .click();
     await page.getByRole("button", { name: t("migrate.entry") }).click();
-    const browse = page.getByRole("button", { name: t("migrate.folder_browse") });
+    const browse = page
+      .locator(".migr__tile")
+      .first()
+      .getByRole("button", { name: t("migrate.folder_pick") });
     await browse.waitFor();
     await page.waitForTimeout(300);
     await shot(page, "72-migration-folder-dialog", { tile: await box(page.locator(".migr__tile").first()) });
