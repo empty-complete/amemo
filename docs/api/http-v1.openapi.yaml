@@ -4641,6 +4641,9 @@ components:
                 type:
                 - integer
                 - 'null'
+        document_changed:
+          type: boolean
+          description: A document pinned for the finding's own evidence now has a newer edition the reader can see; computed on read.
     RevisionReportSummary:
       type: object
       additionalProperties: false
@@ -4846,7 +4849,7 @@ components:
     ResearchOffer: {"type": "object", "additionalProperties": false, "required": ["id", "fingerprint", "status", "topic", "words", "url", "dynamic", "cost", "action", "sources", "documents"], "properties": {"id": {"type": "string", "format": "uuid"}, "fingerprint": {"type": "string"}, "status": {"type": "string"}, "topic": {"type": "string"}, "words": {"type": "string"}, "url": {"type": "string"}, "dynamic": {"type": "boolean"}, "cost": {"type": "integer"}, "action": {"type": "string"}, "sources": {"type": "array", "items": {"$ref": "#/components/schemas/DialogueSource"}}, "documents": {"type": "array", "items": {"type": "object", "required": ["object", "version"], "properties": {"object": {"type": "string", "format": "uuid"}, "version": {"type": "integer"}}}}}}
     ResearchDecision: {"type": "object", "additionalProperties": false, "required": ["id", "fingerprint", "decision", "client_key"], "properties": {"id": {"type": "string", "format": "uuid"}, "fingerprint": {"type": "string"}, "decision": {"type": "string", "enum": ["once", "skip", "permit_day", "revoke", "auto"]}, "client_key": {"type": "string"}}}
     ResearchDecisionResult: {"type": "object", "additionalProperties": false, "required": [], "properties": {"id": {"type": "string", "format": "uuid"}, "thread": {"type": "string", "format": "uuid"}, "state": {"type": "string"}, "version": {"type": "integer"}, "status": {"type": "string"}}}
-    BrowserPolicy: {"type": "object", "additionalProperties": false, "required": ["enabled", "allowed", "denied", "generation"], "properties": {"enabled": {"type": "boolean"}, "allowed": {"type": "array", "items": {"type": "string"}}, "denied": {"type": "array", "items": {"type": "string"}}, "generation": {"type": "integer"}}}
+    BrowserPolicy: {"type": "object", "additionalProperties": false, "required": ["enabled", "allowed", "denied", "generation"], "properties": {"enabled": {"type": "boolean"}, "allowed": {"type": "array", "items": {"type": "string"}}, "denied": {"type": "array", "items": {"type": "string"}}, "generation": {"type": "integer"}, "dynamic": {"type": ["boolean", "null"], "readOnly": true, "description": "Whether a trial render of a constant page in the isolated browser succeeded on this device; null while the trial runs"}}}
     DocumentEntry: {"type": "object", "additionalProperties": false, "required": ["id", "kind", "name", "url", "version", "size", "count", "manage", "archived"], "properties": {"id": {"type": "string", "format": "uuid"}, "kind": {"type": "string", "enum": ["file", "web", "message"]}, "name": {"type": "string"}, "url": {"type": ["string", "null"]}, "version": {"type": "integer"}, "size": {"type": ["integer", "null"]}, "count": {"type": "integer"}, "manage": {"type": "boolean"}, "archived": {"type": "boolean"}}}
     DocumentList: {"type": "object", "additionalProperties": false, "required": ["items", "next"], "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/DocumentEntry"}}, "next": {"type": ["integer", "null"]}}}
     DocumentGraph:

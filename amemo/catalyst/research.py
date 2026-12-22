@@ -26,6 +26,8 @@ def policy(conn, owner):
 
 
 def configure(conn, owner, body):
+    # "dynamic" only reports what this device can do; a client may send it back unchanged
+    body = {k: v for k, v in body.items() if k != "dynamic"}
     if set(body) != {"enabled", "allowed", "denied", "generation"} or type(body["enabled"]) is not bool:
         raise Refused("invalid_policy")
     lists = []
@@ -134,6 +136,8 @@ def prepare(conn, registry, owner, login, body):
         url, dynamic = body.get("url", ""), body.get("dynamic", False)
         if not isinstance(url, str) or type(dynamic) is not bool or (dynamic and not url):
             raise Refused("invalid_url")
+        if dynamic and browser.isolation_available() is not True:
+            raise Refused("browser_isolation_unavailable", 409)
         settings = policy(conn, owner)
         if url:
             browser.origin(url, settings)

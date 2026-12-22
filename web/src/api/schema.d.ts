@@ -4047,6 +4047,8 @@ export interface components {
                 edition: number;
                 page: number | null;
             }[];
+            /** @description A document pinned for the finding's own evidence now has a newer edition the reader can see; computed on read. */
+            document_changed?: boolean;
         };
         RevisionReportSummary: {
             /** Format: uuid */
@@ -4183,6 +4185,8 @@ export interface components {
             allowed: string[];
             denied: string[];
             generation: number;
+            /** @description Whether a trial render of a constant page in the isolated browser succeeded on this device; null while the trial runs */
+            readonly dynamic?: boolean | null;
         };
         DocumentEntry: {
             /** Format: uuid */

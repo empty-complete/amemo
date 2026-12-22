@@ -45,6 +45,7 @@
   "revision_estimate": "{{atoms}} atoms in {{crystals}} crystals. Up to {{calls}} model calls and {{cost}} US cents.",
   "revision_start": "Confirm revision",
   "revision_show": "Show dismissed finding",
+  "revision_document_changed": "A document has a newer edition · check again",
   "revision_primary": "Verified primary sources · {{count}}",
   "revision_graph": "Exact evidence graph",
   "revision_decline": "Dismiss finding",

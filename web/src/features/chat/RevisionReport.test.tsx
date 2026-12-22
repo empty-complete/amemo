@@ -82,3 +82,14 @@ test("ревизия остановилась: отчёт говорит поч�
   await show(true, "provider_limit");
   expect(await screen.findByText(/Claude Code или Codex исчерпал лимит подписки/)).toBeInTheDocument();
 });
+
+test("новая редакция документа: находка просит проверить заново", async () => {
+  const value = report(true);
+  value.findings = value.findings.map((f) => ({ ...f, document_changed: true }));
+  server.use(
+    http.get("/api/v1/session", () => HttpResponse.json({ ...session, owner: true })),
+    http.get(`*/api/v1/catalyst/reports/${ID}`, () => HttpResponse.json(value)),
+  );
+  renderWithApp(<RevisionReport id={ID} owner="owner-changed" />);
+  expect(await screen.findByText(/Есть новая редакция документа/)).toBeInTheDocument();
+});
