@@ -287,5 +287,29 @@
     "code": "it contains code or backticks",
     "about_tools": "it is about tools and formats, not the owner's knowledge",
     "title_long": "the title is longer than 80 characters"
+  },
+  "resource": {
+    "unknown": "unknown",
+    "cancel": "Stop",
+    "interrupted": "Step «{{step}}» lost its response from {{model}}. The provider may have charged for the request. Catalyst will not send it again.",
+    "blocked": "The job has no connection that can run. Check Settings → Catalyst before starting a new one.",
+    "switch_provider_limit": "The subscription limit is reached. Continue on the API key or wait?",
+    "switch_provider_timeout": "The subscription did not answer in time. Continue on the API key or wait?",
+    "switch_provider_refused": "Claude Code or Codex is not signed in or not installed. Continue on the API key or wait?",
+    "switch_provider_failed": "Claude Code or Codex is not answering right now. Continue on the API key or wait?",
+    "switch_runs_limit": "Catalyst has no runs left for today. Continue on the API key or wait?",
+    "switch_detail": "{{clients}} · up to {{cost}} US cents per step, never more than the key's daily budget. The answer covers the whole job.",
+    "switch_detail_unknown": "{{clients}} · step price unknown, never more than the key's daily budget. The answer covers the whole job.",
+    "switch_waiting": "Waiting for the subscription, next try at {{time}}",
+    "switch_retry": "Claude Code or Codex did not answer, trying again at {{time}}",
+    "question": "How to continue the job",
+    "switch_confirm": "Continue on the API key",
+    "switch_wait": "Wait",
+    "via_claude-code": "Your Claude Code",
+    "via_codex": "Your Codex",
+    "via_claude-api": "Claude API key",
+    "via_codex-api": "OpenAI API key",
+    "via_opencode": "OpenCode",
+    "via_local": "On this computer"
   }
 }

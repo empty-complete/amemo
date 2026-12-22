@@ -7,6 +7,7 @@ import { errorText } from "../../api/errors";
 import type { components } from "../../api/schema";
 import { Icon } from "../../ui/icons";
 import "./ResourceDecision.css";
+import "./dialogue-i18n/CatalystTexts";
 
 type Job = components["schemas"]["CatalystJob"];
 type Action = "confirm" | "wait" | "cancel";
@@ -57,37 +58,39 @@ export function ResourceDecision({ job, refresh }: { job: Job; refresh: () => vo
         ? ["confirm", "cancel"]
         : ["cancel"]
       : ["wait", "confirm", "cancel"];
-  const names = (p?.clients ?? []).map((c) => t(`keeper.resource_via_${c}`, { defaultValue: c })).join(", ");
+  const names = (p?.clients ?? [])
+    .map((c) => t(`dialogue.resource.via_${c}`, { defaultValue: c }))
+    .join(", ");
   const time = p?.retry
     ? new Date(p.retry * 1000).toLocaleTimeString(i18n.language, { hour: "2-digit", minute: "2-digit" })
     : "";
   return (
-    <fieldset className="resource-decision" aria-label={t("keeper.resource_question")}>
+    <fieldset className="resource-decision" aria-label={t("dialogue.resource.question")}>
       {waiting ? (
         <p>
-          {t(waiting === "retry" ? "keeper.resource_switch_retry" : "keeper.resource_switch_waiting", {
+          {t(waiting === "retry" ? "dialogue.resource.switch_retry" : "dialogue.resource.switch_waiting", {
             time,
           })}
         </p>
       ) : p ? (
-        <p>{t(`keeper.resource_switch_${p.switch}`)}</p>
+        <p>{t(`dialogue.resource.switch_${p.switch}`)}</p>
       ) : interrupted.length ? (
         interrupted.map((step) => (
           <p key={step.attempt_id}>
-            {t("keeper.resource_interrupted", {
+            {t("dialogue.resource.interrupted", {
               step: stepName(t, step),
               model: step.connection.model ?? step.connection.client,
             })}
           </p>
         ))
       ) : (
-        <p>{t("keeper.resource_blocked")}</p>
+        <p>{t("dialogue.resource.blocked")}</p>
       )}
       {p && paid && (
         <p className="muted">
           {p.cost == null
-            ? t("keeper.resource_switch_detail_unknown", { clients: names })
-            : t("keeper.resource_switch_detail", { clients: names, cost: p.cost })}
+            ? t("dialogue.resource.switch_detail_unknown", { clients: names })
+            : t("dialogue.resource.switch_detail", { clients: names, cost: p.cost })}
         </p>
       )}
       <div className="resource-decision__acts">
@@ -100,7 +103,7 @@ export function ResourceDecision({ job, refresh }: { job: Job; refresh: () => vo
             onPress={() => decide.mutate(action)}
           >
             {action === "wait" && <Icon name="clock" />}
-            {t(p && action !== "cancel" ? `keeper.resource_switch_${action}` : "keeper.resource_cancel")}
+            {t(p && action !== "cancel" ? `dialogue.resource.switch_${action}` : "dialogue.resource.cancel")}
           </Button>
         ))}
       </div>
