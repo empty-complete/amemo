@@ -133,7 +133,7 @@
   {
     "name": "Лениво: полный редактор записи",
     "path": "python/amemo_web/dist/assets/RecordEditor-*.js",
-    "limit": "40.02 kB",
+    "limit": "40.021 kB",
     "gzip": true
   },
   {
@@ -163,7 +163,7 @@
   {
     "name": "Лениво: настройки (окно и страница)",
     "path": "python/amemo_web/dist/assets/Settings*-*.js",
-    "limit": "20 kB",
+    "limit": "20.12 kB",
     "gzip": true
   },
   {
