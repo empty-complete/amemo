@@ -901,8 +901,18 @@ async def decide_project(request: Request) -> JSONResponse:
         crystal_id = uuid.UUID(str(crystal))
     except ValueError:
         raise api.BadRequest("crystal: the UUID of a crystal is required") from None
-    return JSONResponse(await _call(request, lambda conn: binding.decide(
-        conn, root, crystal_id, body.get("decision"), agent=request.state.agent)))
+    decided = await _call(request, lambda conn: binding.decide(
+        conn, root, crystal_id, body.get("decision"), agent=request.state.agent))
+    _forget_sessions(request, decided["root"])
+    return JSONResponse(decided)
+
+
+def _forget_sessions(request: Request, root: str) -> None:
+    """Открытые сессии агентов в этой папке забывают привязку, которую запомнила служба: следующая запись без
+    crystal идёт, как без привязки, пока хук начала сессии не прочтёт её заново."""
+    endpoint = getattr(request.app.state, "mcp", None)
+    if endpoint is not None:
+        endpoint.runtime.forget(root)
 
 
 async def bind_project(request: Request) -> JSONResponse:
@@ -912,8 +922,10 @@ async def bind_project(request: Request) -> JSONResponse:
     if not _local_owner(request):
         raise api.Forbidden("a folder on this computer is bound only by the person of the local service")
     body = await _body(request)
-    return JSONResponse(await _call(request, lambda conn: binding.bind(
-        conn, body.get("path"), body.get("crystal"), agent=request.state.agent, force=body.get("force") is True)))
+    bound = await _call(request, lambda conn: binding.bind(
+        conn, body.get("path"), body.get("crystal"), agent=request.state.agent, force=body.get("force") is True))
+    _forget_sessions(request, bound["root"])
+    return JSONResponse(bound)
 
 
 async def unbind_project(request: Request) -> JSONResponse:
@@ -923,8 +935,10 @@ async def unbind_project(request: Request) -> JSONResponse:
     if not _local_owner(request):
         raise api.Forbidden("a folder on this computer is unbound only by the person of the local service")
     body = await _body(request)
-    return JSONResponse(await _call(request, lambda conn: binding.unbind(
-        conn, body.get("root"), body.get("crystal"), agent=request.state.agent)))
+    gone = await _call(request, lambda conn: binding.unbind(
+        conn, body.get("root"), body.get("crystal"), agent=request.state.agent))
+    _forget_sessions(request, gone["root"])
+    return JSONResponse(gone)
 
 
 # --- папки ---

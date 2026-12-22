@@ -36,13 +36,13 @@ def register(sub, shared) -> None:
 
 
 def _root(args) -> Path:
-    from ... import api
-    from ...agents import hooks
+    """Корень репозитория в той форме, в какой его видит хук (binding.typed_root, как в приложении)."""
+    from ... import api, binding
 
-    root = hooks.project_root(os.path.abspath(args.dir or os.getcwd()))
-    if root is None:
-        raise api.BadRequest("not inside a git repository: the binding lives at the git root (a folder with .git)")
-    return root
+    try:
+        return binding.typed_root(os.path.abspath(args.dir or os.getcwd()))
+    except binding.BindingError as e:
+        raise api.BadRequest(str(e)) from None
 
 
 def run_bind(ctx, args) -> int:
@@ -53,6 +53,8 @@ def run_bind(ctx, args) -> int:
         raise api.Forbidden(f"only a person (person:) binds a repository, not {ctx.agent}")
     found = crystals.get(conn, args.crystal)
     crystals.require_active(conn, found["id"])
+    if binding.service_crystal(conn, crystals.as_id(found["id"])):
+        raise api.Forbidden("Catalyst's memory crystal takes no project records")
     why = binding.refusal(conn, crystals.as_id(found["id"]))
     if why is not None:
         raise api.Forbidden(why)

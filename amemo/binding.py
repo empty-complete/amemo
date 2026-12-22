@@ -39,7 +39,21 @@ _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 
 
 class BindingError(ValueError):
-    """Файл привязки не по правилам: что не так — в тексте (агенту не показывается)."""
+    """Файл привязки не по правилам (что не так — в тексте; агенту не показывается) или папка не подходит для
+    привязки (code folder_missing, not_a_repository)."""
+
+    def __init__(self, message: str, *, code: str | None = None):
+        super().__init__(message)
+        self.code = code
+
+
+class Conflict(Exception):
+    """409 привязки: binding_exists (файл другого кристалла; bound_to — его имя) или binding_invalid."""
+
+    def __init__(self, message: str, *, code: str, bound_to: str | None = None):
+        super().__init__(message)
+        self.code = code
+        self.bound_to = bound_to
 
 
 @dataclass(frozen=True)
@@ -215,42 +229,89 @@ def decide(conn: psycopg.Connection, root, crystal: uuid.UUID, decision: str, *,
     return {"root": key, "crystal": str(crystal), "state": row[0]}
 
 
+_WSL_DOLLAR = re.compile(r"^[\\/]{2}wsl\$[\\/]", re.I)
+
+
+def _wsl(path: str) -> str:
+    """\\\\wsl$\\… → \\\\wsl.localhost\\… — форма, которую даёт hostpath.local хуку."""
+    return _WSL_DOLLAR.sub(lambda _: "\\\\wsl.localhost\\", path, count=1)
+
+
+def typed_root(folder) -> Path:
+    """Папка, которую человек вписал или выбрал (приложение, amemo project), → корень репозитория в той форме, в
+    какой его видит хук (ключ доверия): путь клиента — как hostpath.local (путь WSL в Windows, C:\\ в WSL),
+    \\\\wsl$\\ → \\\\wsl.localhost\\, полный путь без «..», ссылки раскрыты (у агента рабочая папка — настоящая),
+    на Windows — настоящий регистр букв. Не папка — BindingError folder_missing, не в репозитории git —
+    not_a_repository."""
+    from .agents import hooks, hostpath
+
+    text = folder.strip() if isinstance(folder, str) else ""
+    local = hostpath.local(text) if text else None
+    if local is None:
+        raise BindingError(f"{text[:200]}: no such folder on this computer", code="folder_missing")
+    local = os.path.expanduser(_wsl(local))
+    if not os.path.isabs(local):
+        raise BindingError(f"{text[:200]}: a full path is required", code="folder_missing")
+    real = _wsl(os.path.realpath(local))
+    if not os.path.isdir(real):
+        raise BindingError(f"{text[:200]}: no such folder on this computer", code="folder_missing")
+    root = hooks.project_root(real)
+    if root is None:
+        raise BindingError(f"{text[:200]} is not inside a git repository: the binding lives at the git root "
+                           "(the folder with .git)", code="not_a_repository")
+    return root
+
+
+def service_crystal(conn: psycopg.Connection, crystal: uuid.UUID) -> bool:
+    """Кристалл памяти Каталиста (catalyst_destination purpose='catalyst'): обычные записи туда не пишутся."""
+    if not _has(conn, "catalyst_destination"):
+        return False
+    return conn.execute("SELECT 1 FROM catalyst_destination WHERE crystal = %s AND purpose = 'catalyst'",
+                        (crystal,)).fetchone() is not None
+
+
 def bind(conn: psycopg.Connection, folder, crystal, *, agent: str, force: bool = False) -> dict:
     """Привязать из приложения (как amemo project bind, спецификация 2026-12-14-amemo-team-work-design): папка folder
-    на машине службы — внутри репозитория git; в его корень пишется .amemo.toml, и привязка сразу доверена: её
-    делает человек в своём окне. Кристалл — действующий и такой, куда человек пишет; файл с другим кристаллом
-    заменяется только с force (иначе Conflict binding_exists)."""
+    на машине службы — внутри репозитория git (typed_root); в его корень пишется .amemo.toml, и привязка сразу
+    доверена: её делает человек в своём окне. Кристалл — действующий, куда человек пишет, и не память Каталиста.
+    Файл, который уже привязывает к этому кристаллу, не переписывается (только доверие). Файл другого кристалла и
+    файл, который не прочесть, заменяются только с force (иначе Conflict binding_exists или binding_invalid; в
+    bound_to — имя прежнего кристалла)."""
     from . import api, crystals
-    from .agents import hooks
 
     if not isinstance(agent, str) or not agent.startswith("person:"):
         raise api.Forbidden(f"only the person signed in to the amemo app binds a project, not {agent}")
     if not isinstance(folder, str) or not folder.strip() or len(folder) > 4096:
         raise api.BadRequest("path: a folder on this computer is required")
-    path = Path(folder.strip()).expanduser()
-    if not path.is_absolute() or not path.is_dir():
-        raise api.BadRequest(f"{folder[:200]}: not a folder on this computer (a full path is required)")
-    root = hooks.project_root(str(path))
-    if root is None:
-        raise api.BadRequest(f"{folder[:200]} is not inside a git repository: the binding lives at the git root "
-                             "(the folder with .git)")
+    try:
+        root = typed_root(folder)
+    except BindingError as e:
+        raise api.Rejected(str(e), code=e.code or "folder_missing") from None
     crystal_id = crystals.as_id(crystal)
     name = crystals.require_active(conn, crystal_id)
+    if service_crystal(conn, crystal_id):
+        raise crystals.CrystalError("Catalyst's memory crystal takes no project records", code="service")
     why = refusal(conn, crystal_id)
     if why is not None:
         raise api.Forbidden(why)
+    unreadable = None
     try:
         current = read(root)
-    except BindingError:
-        current = None                    # кривой файл заменяется: его и так никто не читает
+    except BindingError as e:
+        current, unreadable = None, str(e)
+    if unreadable is not None and not force:
+        raise Conflict(f"{root / FILE} cannot be read ({unreadable}): replace it explicitly", code="binding_invalid")
     if current is not None and current.crystal != crystal_id and not force:
         other = conn.execute("SELECT name FROM crystal WHERE id = %s", (current.crystal,)).fetchone()
-        raise api.Conflict(f"{root} is bound to {other[0] if other else current.crystal}: replace it explicitly",
-                           code="binding_exists")
-    try:
-        written = write(root, crystal_id, name, force=True)
-    except (BindingError, OSError) as e:
-        raise api.BadRequest(f"{FILE} cannot be written in {root}: {e}") from None
+        shown = other[0] if other else (current.name or str(current.crystal))
+        raise Conflict(f"{root} is bound to {shown}: replace it explicitly", code="binding_exists", bound_to=shown)
+    if current is not None and current.crystal == crystal_id:
+        written = root / FILE                      # тот же кристалл: общий файл остаётся как есть
+    else:
+        try:
+            written = write(root, crystal_id, name, force=True)
+        except (BindingError, OSError) as e:
+            raise api.BadRequest(f"{FILE} cannot be written in {root}: {e}") from None
     with conn.transaction():
         if current is not None and current.crystal != crystal_id:
             conn.execute("DELETE FROM project_trust WHERE root = %s AND crystal = %s", (_key(root), current.crystal))
@@ -263,8 +324,8 @@ def bind(conn: psycopg.Connection, folder, crystal, *, agent: str, force: bool =
 
 def unbind(conn: psycopg.Connection, root, crystal, *, agent: str) -> dict:
     """Отвязать из приложения: доверие на этом устройстве снимается, а .amemo.toml в корне root удаляется, если он
-    привязывает к этому кристаллу (файл другого кристалла не трогается). Удаление файла — изменение репозитория:
-    его коммитит человек."""
+    привязывает к этому кристаллу. file — что стало с файлом: removed (удалён; удаление коммитит человек), absent
+    (файла или папки уже нет), other (файл другого кристалла остался), unreadable (файл не прочесть — остался)."""
     from . import api, crystals
 
     if not isinstance(agent, str) or not agent.startswith("person:"):
@@ -272,20 +333,19 @@ def unbind(conn: psycopg.Connection, root, crystal, *, agent: str) -> dict:
     if not isinstance(root, str) or not root or len(root) > 4096:
         raise api.BadRequest("root: the repository root from GET /projects is required")
     crystal_id = crystals.as_id(crystal)
-    removed = False
     try:
         found = read(Path(root))
+        state = "absent" if found is None else "other" if found.crystal != crystal_id else "removed"
     except BindingError:
-        found = None
-    if found is not None and found.crystal == crystal_id:
+        found, state = None, "unreadable"
+    if state == "removed":
         try:
             (Path(root) / FILE).unlink()
-            removed = True
         except OSError as e:
             raise api.BadRequest(f"{FILE} cannot be removed from {root}: {e}") from None
     if _has(conn, "project_trust"):
         conn.execute("DELETE FROM project_trust WHERE root = %s AND crystal = %s", (_key(root), crystal_id))
-    return {"root": _key(root), "crystal": str(crystal_id), "removed": removed}
+    return {"root": _key(root), "crystal": str(crystal_id), "removed": state == "removed", "file": state}
 
 
 def withdraw(conn: psycopg.Connection, crystal: uuid.UUID, root=None) -> int:

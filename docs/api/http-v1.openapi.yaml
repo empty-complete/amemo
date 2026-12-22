@@ -1525,7 +1525,7 @@ paths:
     post:
       tags: [write]
       operationId: bindProject
-      summary: "Bind a folder of this computer to a crystal (amemo project bind): the folder lies inside a git repository, .amemo.toml is written at its root and the binding is trusted at once — the person does it in the app. The crystal is an active one the person writes to (else 403 or 404). A file that binds the repository to another crystal is replaced only with force (else 409 binding_exists); not a folder or not inside git — 400. Only the person of the local service signed in to the app (no tokens) — otherwise 403. Off on a team server"
+      summary: "Bind a folder of this computer to a crystal (amemo project bind): the typed folder takes the form the hook sees (a path of the other system as hostpath gives it, \\\\wsl$\\ as \\\\wsl.localhost\\, full, links resolved), it lies inside a git repository, .amemo.toml is written at its root and the binding is trusted at once — the person does it in the app; a file that already binds to this crystal is kept as it is. The crystal is an active one the person writes to (else 403 or 404) and not Catalyst's memory (409 crystal_service). A file that binds the repository to another crystal (409 binding_exists, bound_to — its name) or a file that cannot be read (409 binding_invalid) is replaced only with force; no such folder — 422 folder_missing, not inside git — 422 not_a_repository. Open agent sessions of the folder forget the binding they remembered. Only the person of the local service signed in to the app (no tokens) — otherwise 403. Off on a team server"
       requestBody:
         required: true
         content:
@@ -1543,13 +1543,14 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
   /projects/unbind:
     post:
       tags: [write]
       operationId: unbindProject
-      summary: "Unbind a project: the trust on this device is dropped, and .amemo.toml at the root is removed when it binds the repository to this crystal (the person commits the removal); a file of another crystal is left. Only the person of the local service signed in to the app — otherwise 403. Off on a team server"
+      summary: "Unbind a project: the trust on this device is dropped, and .amemo.toml at the root is removed when it binds the repository to this crystal (the person commits the removal); a file of another crystal is left; open agent sessions of the folder forget the binding. Only the person of the local service signed in to the app — otherwise 403. Off on a team server"
       requestBody:
         required: true
         content:
@@ -1561,7 +1562,7 @@ paths:
                 root: { type: string, description: "The repository root exactly as GET /projects gives it" }
                 crystal: { type: string, format: uuid }
       responses:
-        "200": { description: OK, content: { application/json: { schema: { type: object, required: [root, crystal, removed], properties: { root: { type: string }, crystal: { type: string, format: uuid }, removed: { type: boolean, description: "The file was removed" } } } } } }
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [root, crystal, removed, file], properties: { root: { type: string }, crystal: { type: string, format: uuid }, removed: { type: boolean, description: "The file was removed" }, file: { type: string, enum: [removed, absent, other, unreadable], description: "What became of .amemo.toml: removed; absent — no file or folder any more; other — a file of another crystal, left; unreadable — left" } } } } } }
         "400": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }

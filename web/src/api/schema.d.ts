@@ -708,7 +708,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «This is me on another machine» (amemo identity adopt): the person of this service takes the id they already have in another crystal; the changesets they made here follow it. An id known here only from moved records becomes theirs. The id of another person of this crystal — 409 identity_taken; not a UUID — 400. Only the person signed in to the app — otherwise 403 person_required. Off on a team server */
+        /** «This is me on another machine» (amemo identity adopt): the person of this service takes the id they already have in another crystal; the changesets they made here follow it. An id known here only from moved or synced records becomes theirs: every reference to it moves to their row and the read marks join, the later one kept. The id of another person of this crystal — 409 identity_taken; a connected cloud crystal where this person is a member under another id — 409 identity_remote with the names in crystals (disconnect it, change the id, connect again by a new invitation); not a UUID — 400. Only the person signed in to the app — otherwise 403 person_required. Off on a team server */
         post: operations["adoptIdentity"];
         delete?: never;
         options?: never;
@@ -1356,7 +1356,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Bind a folder of this computer to a crystal (amemo project bind): the folder lies inside a git repository, .amemo.toml is written at its root and the binding is trusted at once — the person does it in the app. The crystal is an active one the person writes to (else 403 or 404). A file that binds the repository to another crystal is replaced only with force (else 409 binding_exists); not a folder or not inside git — 400. Only the person of the local service signed in to the app (no tokens) — otherwise 403. Off on a team server */
+        /** Bind a folder of this computer to a crystal (amemo project bind): the typed folder takes the form the hook sees (a path of the other system as hostpath gives it, \\wsl$\ as \\wsl.localhost\, full, links resolved), it lies inside a git repository, .amemo.toml is written at its root and the binding is trusted at once — the person does it in the app; a file that already binds to this crystal is kept as it is. The crystal is an active one the person writes to (else 403 or 404) and not Catalyst's memory (409 crystal_service). A file that binds the repository to another crystal (409 binding_exists, bound_to — its name) or a file that cannot be read (409 binding_invalid) is replaced only with force; no such folder — 422 folder_missing, not inside git — 422 not_a_repository. Open agent sessions of the folder forget the binding they remembered. Only the person of the local service signed in to the app (no tokens) — otherwise 403. Off on a team server */
         post: operations["bindProject"];
         delete?: never;
         options?: never;
@@ -1373,7 +1373,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Unbind a project: the trust on this device is dropped, and .amemo.toml at the root is removed when it binds the repository to this crystal (the person commits the removal); a file of another crystal is left. Only the person of the local service signed in to the app — otherwise 403. Off on a team server */
+        /** Unbind a project: the trust on this device is dropped, and .amemo.toml at the root is removed when it binds the repository to this crystal (the person commits the removal); a file of another crystal is left; open agent sessions of the folder forget the binding. Only the person of the local service signed in to the app — otherwise 403. Off on a team server */
         post: operations["unbindProject"];
         delete?: never;
         options?: never;
@@ -9829,6 +9829,7 @@ export interface operations {
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };
@@ -9862,6 +9863,11 @@ export interface operations {
                         crystal: string;
                         /** @description The file was removed */
                         removed: boolean;
+                        /**
+                         * @description What became of .amemo.toml: removed; absent — no file or folder any more; other — a file of another crystal, left; unreadable — left
+                         * @enum {string}
+                         */
+                        file: "removed" | "absent" | "other" | "unreadable";
                     };
                 };
             };
