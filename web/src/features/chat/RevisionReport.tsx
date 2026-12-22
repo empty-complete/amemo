@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
 import type { components } from "../../api/schema";
+import { stateText } from "./jobState";
 import { ResourceDecision } from "./ResourceDecision";
 import type { RevisionOffer } from "./revision";
 import "../keeper/catalyst-ui.css";
@@ -197,7 +198,7 @@ export function RevisionReport({
         {t("dialogue.revision_title")} · {new Date(r.created).toLocaleString()}
       </h4>
       <p>
-        {t("dialogue.states." + r.state)} · {t("dialogue.revision_" + r.mode)}
+        {stateText(t, r.state, { waiting: r.waiting, switch: r.cause })} · {t("dialogue.revision_" + r.mode)}
       </p>
       <p>{t(r.independent === false ? "dialogue.revision_method_same_model" : "dialogue.revision_method")}</p>
       <dl>
@@ -214,8 +215,13 @@ export function RevisionReport({
         </p>
       ))}
       {r.stopped && <p>{t(`dialogue.codes.${r.stopped}`, { defaultValue: t("dialogue.states.failed") })}</p>}
+      {r.ended && <p>{t(`dialogue.codes.${r.ended}`)}</p>}
       {r.coverage.pending > 0 && (
-        <p>{t("dialogue.revision_pending_reason", { state: t("dialogue.states." + r.job.state) })}</p>
+        <p>
+          {t("dialogue.revision_pending_reason", {
+            state: stateText(t, r.job.state, r.job.proposal),
+          })}
+        </p>
       )}
       {active && (
         <div>
@@ -326,7 +332,8 @@ export function RevisionLibrary({
             {library.data?.reports.map((r) => (
               <li key={r.id}>
                 <button type="button" data-report={r.id} onClick={() => setId(r.id)}>
-                  {new Date(r.created).toLocaleString()} · {t("dialogue.states." + r.state)}
+                  {new Date(r.created).toLocaleString()} ·{" "}
+                  {stateText(t, r.state, { waiting: r.waiting, switch: r.cause })}
                 </button>
               </li>
             ))}

@@ -83,3 +83,47 @@ test("готовый шаг назван ролью словами, а не ко
   expect(await screen.findByText("Диалектик")).toBeInTheDocument();
   expect(document.body.textContent).not.toMatch(/dialectician/);
 });
+
+test("задача остановлена после пяти отказов: одна строка на шаг, и без совета подключить уже выбранный ключ", async () => {
+  const job = {
+    id: "0193b7c2-0000-7000-8000-0000000000e5",
+    state: "cancelled",
+    version: 12,
+    proposal: null,
+    switch: "wait",
+    steps: [1, 2, 3, 4, 5].map((n) => step(n, "failed", "provider_limit")),
+  };
+  // biome-ignore lint/suspicious/noExplicitAny: the history job is assembled by hand for this test
+  await renderWithApp(<Result job={job as any} thread="t" refresh={() => {}} />);
+  expect(await screen.findAllByText(/Лимит подписки исчерпан/)).toHaveLength(1);
+  expect(document.body.textContent).not.toMatch(/ключ API/);
+});
+
+test("задача закрыта сроком: так и сказано", async () => {
+  const job = {
+    id: "0193b7c2-0000-7000-8000-0000000000e6",
+    state: "failed",
+    version: 9,
+    proposal: null,
+    ended: "job_deadline",
+    steps: [],
+  };
+  // biome-ignore lint/suspicious/noExplicitAny: the history job is assembled by hand for this test
+  await renderWithApp(<Result job={job as any} thread="t" refresh={() => {}} />);
+  expect(
+    await screen.findByText("Задача закрыта: за сутки для неё не нашлось подключения."),
+  ).toBeInTheDocument();
+});
+
+test.each([
+  ["subscription", "provider_limit", "Ждёт подписку"],
+  ["retry", "provider_failed", "Повторит сам"],
+  ["subscription", "runs_limit", "Ждёт новых запусков"],
+] as const)("состояние ожидания по причине: %s / %s", async (waiting, reason, text) => {
+  const { stateText } = await import("./jobState");
+  const t = (await import("i18next")).default.t;
+  await renderWithApp(<p>{stateText(t, "waiting_budget", { waiting, switch: reason })}</p>);
+  expect(await screen.findByText(text)).toBeInTheDocument();
+  await renderWithApp(<p>{stateText(t, "waiting_budget", null)}</p>);
+  expect(await screen.findByText("Ожидает бюджета")).toBeInTheDocument();
+});

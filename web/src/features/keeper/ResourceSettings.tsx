@@ -32,7 +32,7 @@ export function localTrial(
 }
 
 export function ResourceSettings({ scope }: { scope: unknown[] }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const client = useQueryClient();
   const key = ["catalyst-resources", ...scope];
   const query = useQuery({ queryKey: key, queryFn: async () => data(await api.GET("/catalyst/settings")) });
@@ -177,7 +177,24 @@ export function ResourceSettings({ scope }: { scope: unknown[] }) {
         </>
       )}
       {pending.data?.jobs.map((job) => (
-        <ResourceDecision key={job.id} job={job} refresh={() => void pending.refetch()} />
+        <ResourceDecision
+          key={job.id}
+          job={job}
+          title={[
+            job.message ||
+              t(`dialogue.job_kind.${job.intent}`, { defaultValue: t("dialogue.job_kind.chat") }),
+            job.created &&
+              new Date(job.created * 1000).toLocaleString(i18n.language, {
+                day: "numeric",
+                month: "short",
+                hour: "2-digit",
+                minute: "2-digit",
+              }),
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+          refresh={() => void pending.refetch()}
+        />
       ))}
     </section>
   );

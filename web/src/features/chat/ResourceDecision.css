@@ -16,3 +16,11 @@
   flex-wrap: wrap;
   gap: var(--s-xs);
 }
+/* In Settings several jobs can wait at once: each block starts with which job it is. */
+.resource-decision__job {
+  font-weight: 600;
+}
+.resource-decision + .resource-decision {
+  border-top: 1px solid var(--border);
+  padding-top: var(--s-xs);
+}

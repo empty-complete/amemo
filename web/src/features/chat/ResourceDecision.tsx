@@ -8,6 +8,7 @@ import type { components } from "../../api/schema";
 import { Icon } from "../../ui/icons";
 import "./ResourceDecision.css";
 import "./dialogue-i18n/CatalystTexts";
+import { when } from "./jobState";
 
 type Job = components["schemas"]["CatalystJob"];
 type Action = "confirm" | "wait" | "cancel";
@@ -21,12 +22,13 @@ export function stepName(
 }
 
 /** One question per job: continue on the paid key or wait for the subscription; and the wait itself, with the time
- *  of the next try. The free answer and the paid one are separate buttons, apart from each other. */
-export function ResourceDecision({ job, refresh }: { job: Job; refresh: () => void }) {
+ *  of the next try. The free answer and the paid one are separate buttons, apart from each other. `title` names the
+ *  job when several are listed together (Settings). */
+export function ResourceDecision({ job, refresh, title }: { job: Job; refresh: () => void; title?: string }) {
   const { t, i18n } = useTranslation();
   const [keys] = useState(() => new Map<string, string>());
   const decide = useMutation({
-    mutationFn: async (action: Action) => {
+    mutationFn: async ({ action }: { action: Action; version: number }) => {
       const offer = job.proposal;
       if (!offer && action !== "cancel") return;
       const key = [job.id, job.version, offer?.id, action].join("/");
@@ -50,30 +52,50 @@ export function ResourceDecision({ job, refresh }: { job: Job; refresh: () => vo
   const waiting = job.state === "waiting_budget" && p?.waiting ? p.waiting : null;
   if (job.state !== "waiting_user" && !waiting) return null;
   const interrupted = job.steps.filter((step) => step.reason === "unconfirmed_dispatch");
-  const paid = (p?.clients ?? []).length > 0;
+  // the key is offered while it can still change something: not after the person already chose it for this job
+  const paid = (p?.clients ?? []).length > 0 && job.switch !== "paid";
   const actions: Action[] = !p
     ? ["cancel"]
     : waiting
       ? paid
         ? ["confirm", "cancel"]
         : ["cancel"]
-      : ["wait", "confirm", "cancel"];
+      : p.switch === "independent_review"
+        ? ["confirm", "cancel"]
+        : ["wait", "confirm", "cancel"];
   const names = (p?.clients ?? [])
     .map((c) => t(`dialogue.resource.via_${c}`, { defaultValue: c }))
     .join(", ");
-  const time = p?.retry
-    ? new Date(p.retry * 1000).toLocaleTimeString(i18n.language, { hour: "2-digit", minute: "2-digit" })
-    : "";
+  const soon = !p?.retry || p.retry * 1000 <= Date.now();
+  const at = p?.retry && !soon ? when(t, i18n.language, p.retry) : "";
+  const heading = !waiting
+    ? null
+    : p?.late
+      ? p.retry
+        ? t("dialogue.resource.switch_late", {
+            date: new Date(p.retry * 1000).toLocaleDateString(i18n.language, {
+              day: "numeric",
+              month: "long",
+            }),
+          })
+        : t("dialogue.resource.switch_late_unknown")
+      : waiting === "retry"
+        ? t(soon ? "dialogue.resource.switch_retry_soon" : "dialogue.resource.switch_retry", { when: at })
+        : p?.switch === "runs_limit"
+          ? t(soon ? "dialogue.resource.switch_runs_soon" : "dialogue.resource.switch_runs_waiting", {
+              when: at,
+            })
+          : t(soon ? "dialogue.resource.switch_waiting_soon" : "dialogue.resource.switch_waiting", {
+              when: at,
+            });
+  const name = title ?? t("dialogue.resource.question");
   return (
-    <fieldset className="resource-decision" aria-label={t("dialogue.resource.question")}>
-      {waiting ? (
-        <p>
-          {t(waiting === "retry" ? "dialogue.resource.switch_retry" : "dialogue.resource.switch_waiting", {
-            time,
-          })}
-        </p>
+    <fieldset className="resource-decision" aria-label={name}>
+      {title && <p className="resource-decision__job">{title}</p>}
+      {heading ? (
+        <p>{heading}</p>
       ) : p ? (
-        <p>{t(`dialogue.resource.switch_${p.switch}`)}</p>
+        <p>{t(`dialogue.resource.switch_${p.switch}`, { clients: names })}</p>
       ) : interrupted.length ? (
         interrupted.map((step) => (
           <p key={step.attempt_id}>
@@ -100,14 +122,17 @@ export function ResourceDecision({ job, refresh }: { job: Job; refresh: () => vo
             size="sm"
             variant={action === "wait" ? "secondary" : action === "confirm" ? "outline" : "ghost"}
             isDisabled={decide.isPending}
-            onPress={() => decide.mutate(action)}
+            onPress={() => decide.mutate({ action, version: job.version })}
           >
             {action === "wait" && <Icon name="clock" />}
             {t(p && action !== "cancel" ? `dialogue.resource.switch_${action}` : "dialogue.resource.cancel")}
           </Button>
         ))}
       </div>
-      {decide.error && <p role="alert">{errorText(decide.error, t("chat.offline"))}</p>}
+      {/* an answer refused for an older version of the job says nothing once the job has moved on */}
+      {decide.error && decide.variables?.version === job.version && (
+        <p role="alert">{errorText(decide.error, t("chat.offline"))}</p>
+      )}
     </fieldset>
   );
 }

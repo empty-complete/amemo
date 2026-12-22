@@ -27,7 +27,9 @@
     "interrupted": "Interrupted",
     "failed": "Analysis failed",
     "cancelled": "Cancelled",
-    "waiting_subscription": "Waiting for the subscription"
+    "waiting_subscription": "Waiting for the subscription",
+    "waiting_retry": "Will try again",
+    "waiting_runs": "Waiting for new runs"
   },
   "center": "Center chat",
   "side": "Side panel",
@@ -107,8 +109,8 @@
     "immutable_preset": "A built-in preset cannot be changed. Make a copy.",
     "incompatible_reports": "These reports cannot be compared.",
     "incomplete_response": "The model did not finish its answer.",
-    "independence_unverified": "Independent review is on, but the reviewer ran on the same model as the step it checks. Connect a second model or turn independent review off.",
-    "input_limit": "The context is larger than the limit.",
+    "independence_unverified": "The check ran on the same model as the step it checks, so it is not independent. Connect a second model or turn independent review off.",
+    "input_limit": "Too much text for one request.",
     "insufficient_evidence": "Not enough evidence for this finding.",
     "invalid_action": "This action is not possible now.",
     "invalid_alias": "Invalid name.",
@@ -187,7 +189,7 @@
     "package_digest_mismatch": "The package does not match its checksum.",
     "package_unavailable": "The package is not available.",
     "plan_changed": "The job plan changed. The job is paused.",
-    "plan_limit": "The plan is larger than the limit.",
+    "plan_limit": "The job is too large for one run.",
     "policy_changed": "Access rules changed. Try again.",
     "portable_english_text_required": "Shared team settings need English texts.",
     "preview_changed": "The preview changed. Look at it again.",
@@ -251,10 +253,12 @@
     "provider_timeout": "The model did not answer in time (75 seconds for one step). Try again, or choose a faster model for Catalyst in Settings → Catalyst.",
     "provider_limit": "Claude Code or Codex has reached its subscription limit. Wait for the limit to reset, or connect an API key in Settings → Catalyst.",
     "catalyst_memory_fixed": "In this version Catalyst's memory stays in its own crystal.",
-    "independence_unprovable": "Independent review cannot be proven: the checked step's model is not confirmed (Codex, for example, does not report it). Give that step a model that names itself in Settings → Catalyst, or turn independent review off.",
+    "independence_unprovable": "Independent review cannot be proven: it is not known which model made the checked step. Choose Claude Code or an API key for it in Settings → Catalyst, or turn independent review off.",
     "github_signin_required": "Repository not found or private. Check the address; for a private repository and publishing, sign in to GitHub: gh auth login in a terminal.",
     "provider_failed": "Claude Code or Codex failed (network, overload or a crash). Try again later.",
-    "independence_unavailable": "Independent review needs a model other than the checked step's, and there is none. Connect a second model or turn independent review off."
+    "independence_unavailable": "Independent review needs a second model, not the one of the checked step, and there is none. Connect another model in Settings → Catalyst, or turn independent review off.",
+    "independence_codex": "Codex does not say which model answered, so it cannot do an independent review. Connect an API key or turn independent review off.",
+    "job_deadline": "The job was closed: no connection could take it within a day."
   },
   "commands": {
     "title": "Commands",
@@ -300,8 +304,8 @@
     "switch_runs_limit": "Catalyst has no runs left for today. Continue on the API key or wait?",
     "switch_detail": "{{clients}} · up to {{cost}} US cents per step, never more than the key's daily budget. The answer covers the whole job.",
     "switch_detail_unknown": "{{clients}} · step price unknown, never more than the key's daily budget. The answer covers the whole job.",
-    "switch_waiting": "Waiting for the subscription, next try at {{time}}",
-    "switch_retry": "Claude Code or Codex did not answer, trying again at {{time}}",
+    "switch_waiting": "Waiting for the subscription, next try {{when}}",
+    "switch_retry": "Claude Code or Codex did not answer, trying again {{when}}",
     "question": "How to continue the job",
     "switch_confirm": "Continue on the API key",
     "switch_wait": "Wait",
@@ -310,6 +314,31 @@
     "via_claude-api": "Claude API key",
     "via_codex-api": "OpenAI API key",
     "via_opencode": "OpenCode",
-    "via_local": "On this computer"
+    "via_local": "On this computer",
+    "switch_independent_review": "Independent review needs another model. Right now that is only {{clients}}.",
+    "switch_waiting_soon": "Waiting for the subscription, the next try starts soon",
+    "switch_retry_soon": "Claude Code or Codex did not answer, trying again now",
+    "switch_runs_waiting": "Waiting for new Catalyst runs of the day, next check {{when}}",
+    "switch_runs_soon": "Waiting for new Catalyst runs of the day, the check starts soon",
+    "switch_late": "The limit resets on {{date}}, the job does not wait that long",
+    "switch_late_unknown": "The subscription will not be free before the job's time runs out",
+    "when_today": "at {{time}}",
+    "when_tomorrow": "tomorrow at {{time}}",
+    "when_date": "on {{date}} at {{time}}"
+  },
+  "refused": {
+    "provider_limit": "The subscription limit is reached.",
+    "provider_refused": "Claude Code or Codex is not signed in or not installed.",
+    "provider_failed": "Claude Code or Codex ended with an error.",
+    "provider_timeout": "Claude Code or Codex did not answer in time."
+  },
+  "job_kind": {
+    "chat": "Question",
+    "compare": "Comparison",
+    "open": "Open question",
+    "specialist": "Question to a specialist",
+    "research": "Research",
+    "literature_review": "Literature review",
+    "deep_revision": "Deep revision"
   }
 }

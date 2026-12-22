@@ -3,16 +3,26 @@ import type { components } from "../../api/schema";
 import { renderWithApp } from "../../test/render";
 import { ResourceDecision } from "./ResourceDecision";
 
+// the page reads the time of the next try against the clock: the tests run at 10:00 on 22 December 2026
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(2026, 11, 22, 10, 0));
+});
+afterEach(() => vi.useRealTimers());
+
 type Proposal = components["schemas"]["CatalystJob"]["proposal"];
 
-const job = (proposal: Proposal, state = "waiting_user") =>
+const job = (proposal: Proposal, state = "waiting_user", extra = {}) =>
   ({
     id: "0193b7c2-0000-7000-8000-0000000000c1",
     state,
     version: 4,
     steps: [],
     proposal,
+    ...extra,
   }) as unknown as components["schemas"]["CatalystJob"];
+const at = (...parts: [number, number, number, number]) =>
+  Math.floor(new Date(2026, 11, parts[0], parts[1], parts[2] ?? 0).getTime() / 1000) + parts[3];
 
 const question = {
   id: "0193b7c2-0000-7000-8000-0000000000d1",
@@ -71,7 +81,7 @@ test("ожидание подписки: время следующей попы�
 });
 
 test("временный сбой повторяется сам: ключ API не предлагается", async () => {
-  const retry = Math.floor(new Date(2026, 11, 22, 9, 5).getTime() / 1000);
+  const retry = Math.floor(new Date(2026, 11, 22, 10, 5).getTime() / 1000);
   await renderWithApp(
     <ResourceDecision
       job={job(
@@ -81,6 +91,88 @@ test("временный сбой повторяется сам: ключ API н
       refresh={() => {}}
     />,
   );
-  expect(await screen.findByText(/повторю в 09:05/)).toBeInTheDocument();
+  expect(await screen.findByText(/повторю в 10:05/)).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Продолжить на ключе API" })).toBeNull();
+});
+
+test.each([
+  ["завтра", at(23, 9, 0, 0), "Ждёт подписку, следующая попытка завтра в 09:00"],
+  ["дата", at(25, 9, 0, 0), "Ждёт подписку, следующая попытка 25 декабря в 09:00"],
+  ["уже прошло", at(22, 9, 30, 0), "Ждёт подписку, попытка вот-вот начнётся"],
+] as const)(
+  "время следующей попытки говорит день (%s) и никогда не стоит в прошлом",
+  async (_, retry, text) => {
+    await renderWithApp(
+      <ResourceDecision
+        job={job({ ...question, waiting: "subscription", retry }, "waiting_budget")}
+        refresh={() => {}}
+      />,
+    );
+    expect(await screen.findByText(text)).toBeInTheDocument();
+  },
+);
+
+test("лимит сбросится позже срока задачи: так и сказано, остаются только ключ и остановка", async () => {
+  await renderWithApp(
+    <ResourceDecision
+      job={job(
+        { ...question, waiting: "subscription", retry: at(25, 9, 0, 0), late: true },
+        "waiting_budget",
+      )}
+      refresh={() => {}}
+    />,
+  );
+  expect(await screen.findByText("Лимит сбросится 25 декабря, задача столько не ждёт")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Продолжить на ключе API" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Остановить" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Подождать" })).toBeNull();
+});
+
+test("свои запуски Каталиста кончились: заголовок про запуски, а не про подписку", async () => {
+  await renderWithApp(
+    <ResourceDecision
+      job={job(
+        { ...question, switch: "runs_limit", waiting: "subscription", retry: at(22, 14, 30, 0) },
+        "waiting_budget",
+      )}
+      refresh={() => {}}
+    />,
+  );
+  expect(
+    await screen.findByText("Ждёт новых запусков Каталиста за сутки, следующая проверка в 14:30"),
+  ).toBeInTheDocument();
+  expect(document.body.textContent).not.toMatch(/подписк/);
+});
+
+test("независимой проверке остался только ключ: свой вопрос, без «Подождать»", async () => {
+  await renderWithApp(
+    <ResourceDecision job={job({ ...question, switch: "independent_review" })} refresh={() => {}} />,
+  );
+  expect(
+    await screen.findByText("Независимой проверке нужна другая модель. Сейчас это только Ключ API OpenAI."),
+  ).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Продолжить на ключе API" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Подождать" })).toBeNull();
+});
+
+test("ключ уже выбран для задачи: ожидание не предлагает его снова", async () => {
+  await renderWithApp(
+    <ResourceDecision
+      job={job({ ...question, waiting: "subscription", retry: at(22, 14, 30, 0) }, "waiting_budget", {
+        switch: "paid",
+      })}
+      refresh={() => {}}
+    />,
+  );
+  expect(await screen.findByRole("button", { name: "Остановить" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Продолжить на ключе API" })).toBeNull();
+  expect(document.body.textContent).not.toMatch(/центов/);
+});
+
+test("в списке настроек каждый блок говорит, какая это задача", async () => {
+  await renderWithApp(
+    <ResourceDecision job={job(question)} title="Сравнение · 22 дек., 09:12" refresh={() => {}} />,
+  );
+  expect(await screen.findByRole("group", { name: "Сравнение · 22 дек., 09:12" })).toBeInTheDocument();
+  expect(screen.getByText("Сравнение · 22 дек., 09:12")).toBeInTheDocument();
 });
