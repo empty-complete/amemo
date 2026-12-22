@@ -1,40 +1,54 @@
-// The author scope as one dropdown «Все / Мои / Агентов / Каталиста» (spec 2026-12-10, item 14): the map header and
-// search results use the same control. A chosen scope other than «Все» is highlighted like an active filter.
+// The author scope «Все / Мои / Агентов / Каталиста» (spec 2026-12-10, item 14): one control for the map header,
+// the search results and the side panel's foot, the same React Aria menu as the crystal switcher (ui/PillMenu). A
+// chosen scope other than «Все» is marked like an active filter. In the side panel it is an icon button whose name
+// and tooltip say the choice («Чьи записи: Все»); its menu opens upwards.
+import { SelectValue } from "react-aria-components";
 import { useTranslation } from "react-i18next";
-import { PillSelect } from "../../ui/PillSelect";
+import { Icon } from "../../ui/icons";
+import { PillMenu } from "../../ui/PillMenu";
 import { SCOPE_CHOICES, type Scope } from "./scope";
-
-const HEIGHT = { height: 32, flexShrink: 0 };
 
 export function ScopeSelect({
   value,
   onChange,
   className,
   label,
+  icon = false,
 }: {
   value: Scope;
   onChange: (scope: Scope) => void;
   className?: string;
-  /** The accessible name where another author choice is on the same screen (the library tree). */
+  /** The accessible name where another author choice is on the same screen. */
   label?: string;
+  /** The icon button of the side panel's foot (the menu opens upwards). */
+  icon?: boolean;
 }) {
   const { t } = useTranslation();
   // «ИИ» from an older address stays readable until another scope is chosen
   const choices: readonly Scope[] = value === "ai" ? [...SCOPE_CHOICES, "ai"] : SCOPE_CHOICES;
+  const items = choices.map((scope) => ({ id: scope, name: t(`search.scope_${scope}`) }));
+  const current = t(`search.scope_${value}`);
+  const whose = t("library.whose", { who: current });
   return (
-    <PillSelect
-      label={label ?? t("search.scope")}
+    <PillMenu
+      label={icon ? whose : (label ?? t("search.scope"))}
       className={className ? `scopesel ${className}` : "scopesel"}
-      // as tall as the buttons beside it (the map header), without another stylesheet
-      style={HEIGHT}
-      value={value === "all" ? "" : value}
-      onChange={(v) => onChange((v || "all") as Scope)}
+      buttonClassName={icon ? "crysel__btn--icon" : undefined}
+      items={items}
+      selectedKey={value}
+      onSelect={(v) => onChange(v as Scope)}
+      active={value !== "all"}
+      tip={icon ? whose : undefined}
+      placement={icon ? "top end" : "bottom start"}
     >
-      {choices.map((scope) => (
-        <option key={scope} value={scope === "all" ? "" : scope}>
-          {t(`search.scope_${scope}`)}
-        </option>
-      ))}
-    </PillSelect>
+      {icon ? (
+        <Icon name="user" />
+      ) : (
+        <>
+          <SelectValue className="crysel__value" />
+          <Icon name="down" className="crysel__chev" />
+        </>
+      )}
+    </PillMenu>
   );
 }

@@ -39,16 +39,54 @@
   gap: var(--s-3xs);
   min-height: 11rem;
 }
-.library__title {
+.library__head {
+  display: flex;
+  align-items: center;
+  gap: var(--s-xs);
   margin: 0 var(--s-sm) var(--s-2xs);
+}
+.library__title {
+  margin: 0;
   font-size: var(--t-meta);
   font-weight: 550;
   color: var(--muted);
 }
+/* the author filter chosen in the foot: a small removable mark, so nobody wonders where the records went */
+.library__filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 20px;
+  padding: 0 4px 0 8px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--select);
+  color: var(--foreground);
+  font: inherit;
+  font-size: var(--t-meta);
+  cursor: pointer;
+}
+.library__filter:hover {
+  background: var(--surface-tertiary);
+}
+.library__filter svg {
+  color: var(--muted);
+}
 .sidebar__foot {
   flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--s-2xs);
   padding-top: var(--s-xs);
   border-top: 1px solid var(--separator);
+}
+/* the author filter at the right end of the profile row */
+.sidebar__foot .profile-link {
+  flex: 1;
+  min-width: 0;
+}
+.sidebar__author {
+  order: 1;
 }
 .profile-link {
   display: flex;
@@ -187,6 +225,13 @@
   }
   .sidebar[data-rail] .sidebar__foot {
     margin-top: auto;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  /* collapsed: the author filter stands above the profile icon */
+  .sidebar[data-rail] .sidebar__author {
+    order: -1;
+    align-self: center;
   }
   .sidebar[data-rail] :is(.sidebar__main a, .sidebar__main .frow-btn, .profile-link) {
     position: relative;
@@ -241,10 +286,6 @@
   .sidebargrip {
     display: none;
   }
-}
-/* the author choice above the tree (the same control as on the other screens) */
-.library__author {
-  margin: var(--s-2xs) var(--s-sm);
 }
 /* Catalyst's own notes: one node under the tree, never inside the owner's folders */
 .library__keeper {

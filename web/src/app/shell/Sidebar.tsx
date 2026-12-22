@@ -6,12 +6,14 @@ import { auth } from "../../api/auth";
 import { api, data } from "../../api/client";
 import { q } from "../../api/queries";
 import { showsMap } from "../../features/home/entry";
+import { ScopeSelect } from "../../features/search/ScopeSelect";
 import { useProfileName } from "../../features/settings/profile";
 import { settingsWindow, useCorePlugin } from "../../features/settings/store";
 import { useOff } from "../../features/team/off";
 import { ColumnGrip } from "../../ui/ColumnGrip";
 import { Icon } from "../../ui/icons";
 import { applyTheme, readTheme, resolveTheme } from "../theme";
+import { useLibraryAuthor } from "./folderTree";
 import { Library } from "./Library";
 import { menuStore, useMenuOpen } from "./menu";
 import { sidebarStore, useSidebarRail } from "./sidebarRail";
@@ -172,6 +174,7 @@ export function Sidebar({ chatOpen, onChat }: { chatOpen: boolean; onChat: () =>
         </ul>
       </div>
       <div className="sidebar__foot">
+        <AuthorFilter />
         <button
           className="profile-link"
           type="button"
@@ -197,5 +200,18 @@ export function Sidebar({ chatOpen, onChat }: { chatOpen: boolean; onChat: () =>
         />
       )}
     </nav>
+  );
+}
+
+/** The library's author filter at the right end of the profile row: an icon button, its menu opens upwards. */
+export function AuthorFilter() {
+  const [author, setAuthor] = useLibraryAuthor();
+  return (
+    <ScopeSelect
+      icon
+      className="sidebar__author"
+      value={author}
+      onChange={(v) => setAuthor(v === "ai" ? "all" : v)}
+    />
   );
 }
