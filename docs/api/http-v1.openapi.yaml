@@ -572,6 +572,40 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/TeamState' }
         default: { $ref: '#/components/responses/Problem' }
+  /catalyst/team/compare:
+    post:
+      tags: [maintenance]
+      operationId: compareCatalystTeam
+      summary: Files that differ between two saved settings versions
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TeamCompare' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TeamComparison' }
+        default: { $ref: '#/components/responses/Problem' }
+  /catalyst/team/github:
+    get:
+      tags: [maintenance]
+      operationId: getCatalystTeamGithub
+      summary: Whether the GitHub CLI is installed and signed in, from the exit code of gh auth status only
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [cli]
+                properties:
+                  cli: { type: string, enum: [missing, signed_out, ready] }
+        default: { $ref: '#/components/responses/Problem' }
   /catalyst/settings:
     get:
       tags:
@@ -1426,19 +1460,6 @@ paths:
         content: { application/json: { schema: { type: object, required: [preview], properties: { preview: { type: string, format: uuid } } } } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/OntologyState" } } } }
-        default: { $ref: "#/components/responses/Problem" }
-
-  /crystals/{id}/ontology/original/{base}/{revision}:
-    parameters:
-      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
-      - { name: base, in: path, required: true, schema: { type: string, format: uuid } }
-      - { name: revision, in: path, required: true, schema: { type: string, format: uuid } }
-    get:
-      operationId: getOriginalCrystalRevision
-      tags: [read]
-      summary: Read an imported original revision and its verified historical ontology offline
-      responses:
-        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/OriginalCrystalRevision" } } } }
         default: { $ref: "#/components/responses/Problem" }
 
   /crystals/{id}/ontology/export:
@@ -3642,7 +3663,7 @@ paths:
               type: object
               required: [action]
               properties:
-                action: { type: string, enum: [now, enable, disable, resend, resend_lost], description: "resend — send the refused records refs again (a new unit) and exchange; resend_lost — send again the revisions the server lost (only a person)" }
+                action: { type: string, enum: [now, enable, disable, resend, resend_lost, adopt_ontology], description: "resend — send the refused records refs again (a new unit) and exchange; resend_lost — send again the revisions the server lost (only a person); adopt_ontology — after a stop on ontology_changed take the server's schema, unsent changes keep their own and go to the server's check (only a person)" }
                 confirm: { type: boolean, default: false }
                 move_to: { type: [string, "null"], format: uuid }
                 refs: { type: array, items: { type: string }, minItems: 1, description: "resend: the refused records" }
@@ -4419,6 +4440,26 @@ components:
         id: {"type":"string"}
         fingerprint: {"type":"string"}
         confirm: {"type":"boolean","const":true}
+    TeamCompare:
+      type: object
+      additionalProperties: false
+      required: [from, to]
+      properties:
+        from: { type: string, description: "Saved settings commit" }
+        to: { type: string, description: "Saved settings commit" }
+    TeamComparison:
+      type: object
+      required: [changed]
+      properties:
+        changed:
+          type: array
+          items:
+            type: object
+            required: [path, before, after]
+            properties:
+              path: { type: string }
+              before: { type: [string, "null"] }
+              after: { type: [string, "null"] }
     RevisionSelection:
       type: object
       additionalProperties: false
@@ -5493,22 +5534,6 @@ components:
         text: { type: string }
         problems: { type: array, items: { type: string, enum: [tool_name, record_id, escape, code, about_tools, title_long] } }
         found_at: { type: string, format: date-time }
-    OriginalCrystalRevision:
-      type: object
-      required: [record, base, revision, n, content_hash, payload, recorded_at, agent, person, credit, digest, definitions]
-      properties:
-        record: { type: string, format: uuid }
-        base: { type: string, format: uuid }
-        revision: { type: string, format: uuid }
-        n: { type: integer, minimum: 1 }
-        content_hash: { type: string }
-        payload: { type: object, additionalProperties: true }
-        recorded_at: { type: string, format: date-time }
-        agent: { type: [string, "null"] }
-        person: { type: [string, "null"] }
-        credit: { type: [object, "null"], additionalProperties: true }
-        digest: { type: [string, "null"] }
-        definitions: { type: [object, "null"], additionalProperties: true }
     OntologyState:
       type: object
       required: [generation, digest, lock]
@@ -5547,11 +5572,23 @@ components:
         ancestor: { type: string, description: "Common ancestor digest for a three-way merge" }
         renames: { type: object, additionalProperties: { type: string }, description: Explicit mapping from removed kinds to new kinds }
         folder: { type: string, description: "Explicitly selected main-crystal folder to move after approval" }
+        git:
+          type: object
+          additionalProperties: false
+          required: [url, ref, path]
+          description: "A public github.com repository; the branch, tag or commit is resolved to the exact commit, and only the commit is stored"
+          properties:
+            url: { type: string }
+            ref: { type: string }
+            path: { type: string }
+        upload: { type: string, description: "upload_id from POST /bundles/inspect of a clean template or a full copy archive; crystal.lock and its schema are read from it, then the upload is removed" }
       oneOf:
         - required: [builtin]
         - required: [library]
         - required: [lock]
         - required: [rollback]
+        - required: [git]
+        - required: [upload]
     OntologyPreview:
       type: object
       required: [preview, digest, generation, source, diff, conflicts, records, links, move, definitions]
@@ -6015,7 +6052,7 @@ components:
         url: { type: string }
         role: { type: [string, "null"], enum: [reader, member, admin, null] }
         sync: { type: boolean, description: "Synchronisation is on: the records of the crystal are in this base and follow the server" }
-        state: { type: [string, "null"], enum: [in_sync, partial, offline, revoked, other_server, history_changed, format_newer, conflict, detached, null], description: "partial — everything is received but the copy is incomplete (documents set aside); the reason is in error" }
+        state: { type: [string, "null"], enum: [in_sync, partial, offline, revoked, other_server, history_changed, format_newer, conflict, detached, ontology_changed, null], description: "partial — everything is received but the copy is incomplete (documents set aside); the reason is in error. ontology_changed — the server's schema changed while this device has unsent changes: the person takes it (action adopt_ontology)" }
         error: { type: [string, "null"] }
         unsent: { type: integer, description: "Records written here that the server does not have yet" }
         rejected: { type: integer, description: "Unsent records the server refused, with the reason in the outbox" }

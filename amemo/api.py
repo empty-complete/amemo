@@ -1624,11 +1624,15 @@ def crystal_sync(conn: psycopg.Connection, crystal_id, *, agent: str, action, co
     """Синхронизация подключённого кристалла: now — обменяться сейчас; enable — включить (копия скачивается);
     disable — выключить и удалить копию (только с confirm; неотправленные — в личный кристалл move_to);
     resend — отправить снова отклонённые записи refs (новой единицей) и обменяться; resend_lost — отправить снова
-    ревизии, которых у сервера больше нет (sync.resend_lost)."""
+    ревизии, которых у сервера больше нет (sync.resend_lost); adopt_ontology — после остановки ontology_changed
+    взять схему сервера (sync.adopt_ontology)."""
     from . import sync
 
-    if action not in ("now", "enable", "disable", "resend", "resend_lost"):
-        raise BadRequest("action: now, enable, disable, resend or resend_lost")
+    if action not in ("now", "enable", "disable", "resend", "resend_lost", "adopt_ontology"):
+        raise BadRequest("action: now, enable, disable, resend, resend_lost or adopt_ontology")
+    if action == "adopt_ontology":
+        _person_crystals(agent, "takes the server's ontology")
+        return sync.adopt_ontology(conn, _remote_of(conn, crystal_id).name, store=store)
     if action == "resend":
         _person_crystals(agent, "sends records again")
         if not isinstance(refs, list) or not refs or len(refs) > MOVE_LIMIT:
@@ -3424,13 +3428,35 @@ def upload_finish(state: Path, upload_id: str, part: Path, *, owner: str, quota:
             root = bundle.unpack(part, folder / UPLOAD_DIR)
             Path(part).unlink()
         _within_quota(state, owner, quota, folder, "bundle upload")
-        report = notes_md.inspect(root) if notes_md.is_notes(root) else _export_report(root) or bundle.inspect(root)
+        report = (notes_md.inspect(root) if notes_md.is_notes(root)
+                  else _export_report(root) or _ontology_report(root) or bundle.inspect(root))
         _write_meta(folder, {"owner": owner, "created_at": _now()})
     except BaseException:
         _remove(folder)
         Path(part).unlink(missing_ok=True)
         raise
     return {"upload_id": upload_id, "report": _jsonable(report)}
+
+
+def _ontology_report(root: Path) -> dict | None:
+    """Отчёт загрузки чистого шаблона онтологии (crystal.lock и схема, без манифеста); иначе None. Читает его
+    POST /crystals/{id}/ontology/preview с полем upload."""
+    if (root / "manifest.json").exists() or not (root / "crystal.lock").is_file():
+        return None
+    files = sum(1 for f in root.rglob("*") if f.is_file())
+    return {"format": "ontology", "counts": {"files": files}, "ok": True, "damaged": [], "unexpected": []}
+
+
+def ontology_upload(state: Path, upload_id, owner: str) -> tuple[str, str]:
+    """crystal.lock и схема из своей загрузки (шаблон или полная копия, распакованные bundle.unpack); загрузка
+    после чтения удаляется."""
+    from .ontology import portable
+
+    folder, _ = _stored(state, UPLOADS, upload_id, owner)
+    try:
+        return portable.from_folder(folder / UPLOAD_DIR)
+    finally:
+        _remove(folder)
 
 
 def _export_report(root: Path) -> dict | None:

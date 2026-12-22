@@ -11,6 +11,7 @@ import ssl
 import stat
 from contextlib import ExitStack, closing
 from pathlib import Path
+from urllib.parse import quote
 
 from .. import packs
 from ..model_v1 import Concept, Template
@@ -75,7 +76,7 @@ def local_blob(root, path):
             return stream.read(ARTIFACT_LIMIT + 1)
 
 
-def _github(path):
+def _github(path, accept="application/vnd.github+json"):
     host = "api.github.com"
     addresses = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
     if not addresses or any(not ipaddress.ip_address(row[4][0]).is_global for row in addresses):
@@ -87,11 +88,31 @@ def _github(path):
         with ssl.create_default_context().wrap_socket(sock, server_hostname=host) as tls:
             with closing(http.client.HTTPSConnection(host, timeout=10)) as client:
                 client.sock = tls
-                client.request("GET", path, headers={"User-Agent": "amemo", "Accept": "application/vnd.github+json"})
+                client.request("GET", path, headers={"User-Agent": "amemo", "Accept": accept})
                 response = client.getresponse()
                 if response.status != 200:
                     raise ValueError("Git object unavailable")
+                if accept == SHA_ONLY:
+                    return response.read(41).decode("ascii", "replace").strip()
                 return decode(response.read(2 * ARTIFACT_LIMIT + 1), 2 * ARTIFACT_LIMIT)
+
+
+SHA_ONLY = "application/vnd.github.sha"
+REF = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._/-]{0,199}")
+
+
+def resolve_ref(url, ref):
+    """A branch, tag or commit to the exact commit it names now; only the commit is stored."""
+    repo = isinstance(url, str) and REPOSITORY.fullmatch(url)
+    if not repo or repo[2] in {".", ".."}:
+        raise ValueError("unsupported Git repository")
+    if not isinstance(ref, str) or not REF.fullmatch(ref) or ".." in ref or "//" in ref or ref.endswith(("/", ".lock")):
+        raise ValueError("invalid Git branch or tag")
+    owner, name = repo.groups()
+    commit = _github(f"/repos/{owner}/{name.removesuffix('.git')}/commits/{quote(ref, safe='')}", SHA_ONLY)
+    if not re.fullmatch("[0-9a-f]{40}", commit):
+        raise ValueError("Git ref did not resolve to a commit")
+    return commit
 
 
 def git_blob(source):

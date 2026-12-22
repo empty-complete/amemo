@@ -9,7 +9,7 @@ from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
 from .. import api
-from ..ontology import changes, exchange, history, portable, registry
+from ..ontology import changes, exchange, history, registry
 from ..ontology.lock import encode
 from . import session
 from .app import API
@@ -36,10 +36,16 @@ async def ontology(request):
 
             if home != sync_docs.team_crystal(conn):
                 raise api.Forbidden("only the team crystal is available")
-        if "revision" in request.path_params:
-            return portable.original_revision(conn, home, request.path_params["base"], request.path_params["revision"])
         try:
             if action == "preview":
+                if isinstance(body, dict) and "upload" in body:
+                    if {"lock", "artifact"} & body.keys():
+                        raise ValueError("select one source")
+                    lock, raw = api.ontology_upload(
+                        request.app.state.settings.state, body["upload"], session.owner(request)
+                    )
+                    body.pop("upload")
+                    body.update(lock=lock, artifact=raw)
                 return changes.preview(conn, home, body, owner=owner)
             if action == "apply":
                 if set(body) != {"preview"}:
@@ -88,7 +94,6 @@ async def ontology(request):
 
 
 ROUTES = [
-    Route(ROOT + "/original/{base}/{revision}", ontology, methods=["GET"]),
     Route(ROOT, ontology, methods=["GET"]),
     Route(ROOT + "/preview", ontology, methods=["POST"]),
     Route(ROOT + "/apply", ontology, methods=["POST"]),

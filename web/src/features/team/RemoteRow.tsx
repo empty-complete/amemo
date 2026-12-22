@@ -172,6 +172,17 @@ export function RemoteRow({
               {t("team.do.resend_lost")}
             </Button>
           )}
+          {person && state === "ontology_changed" && (
+            <Button
+              size="sm"
+              variant="ghost"
+              isPending={busy}
+              onPress={() => void run({ action: "adopt_ontology" }, t("team.do.adopted"))}
+            >
+              <Icon name="check" />
+              {t("team.do.adopt_ontology")}
+            </Button>
+          )}
           {person && ["other_server", "history_changed", "revoked", "detached"].includes(state) && (
             <Button size="sm" variant="ghost" onPress={() => setReconnecting(true)}>
               <Icon name="link" />

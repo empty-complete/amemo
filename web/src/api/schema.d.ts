@@ -525,6 +525,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/catalyst/team/compare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Files that differ between two saved settings versions */
+        post: operations["compareCatalystTeam"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalyst/team/github": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether the GitHub CLI is installed and signed in, from the exit code of gh auth status only */
+        get: operations["getCatalystTeamGithub"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/catalyst/settings": {
         parameters: {
             query?: never;
@@ -1227,27 +1261,6 @@ export interface paths {
         put?: never;
         /** Apply a confirmed ontology preview */
         post: operations["applyCrystalOntology"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/crystals/{id}/ontology/original/{base}/{revision}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-                base: string;
-                revision: string;
-            };
-            cookie?: never;
-        };
-        /** Read an imported original revision and its verified historical ontology offline */
-        get: operations["getOriginalCrystalRevision"];
-        put?: never;
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3975,6 +3988,19 @@ export interface components {
             /** @constant */
             confirm: true;
         };
+        TeamCompare: {
+            /** @description Saved settings commit */
+            from: string;
+            /** @description Saved settings commit */
+            to: string;
+        };
+        TeamComparison: {
+            changed: {
+                path: string;
+                before: string | null;
+                after: string | null;
+            }[];
+        };
         RevisionSelection: {
             atoms: string[] | null;
             crystals: string[];
@@ -4684,30 +4710,6 @@ export interface components {
             /** Format: date-time */
             found_at: string;
         };
-        OriginalCrystalRevision: {
-            /** Format: uuid */
-            record: string;
-            /** Format: uuid */
-            base: string;
-            /** Format: uuid */
-            revision: string;
-            n: number;
-            content_hash: string;
-            payload: {
-                [key: string]: unknown;
-            };
-            /** Format: date-time */
-            recorded_at: string;
-            agent: string | null;
-            person: string | null;
-            credit: {
-                [key: string]: unknown;
-            } | null;
-            digest: string | null;
-            definitions: {
-                [key: string]: unknown;
-            } | null;
-        };
         OntologyState: {
             generation: number;
             digest: string;
@@ -4752,7 +4754,15 @@ export interface components {
             };
             /** @description Explicitly selected main-crystal folder to move after approval */
             folder?: string;
-        } & (unknown | unknown | unknown | unknown);
+            /** @description A public github.com repository; the branch, tag or commit is resolved to the exact commit, and only the commit is stored */
+            git?: {
+                url: string;
+                ref: string;
+                path: string;
+            };
+            /** @description upload_id from POST /bundles/inspect of a clean template or a full copy archive; crystal.lock and its schema are read from it, then the upload is removed */
+            upload?: string;
+        } & (unknown | unknown | unknown | unknown | unknown | unknown);
         OntologyPreview: {
             /** Format: uuid */
             preview: string | null;
@@ -5256,10 +5266,10 @@ export interface components {
             /** @description Synchronisation is on: the records of the crystal are in this base and follow the server */
             sync: boolean;
             /**
-             * @description partial — everything is received but the copy is incomplete (documents set aside); the reason is in error
+             * @description partial — everything is received but the copy is incomplete (documents set aside); the reason is in error. ontology_changed — the server's schema changed while this device has unsent changes: the person takes it (action adopt_ontology)
              * @enum {string|null}
              */
-            state: "in_sync" | "partial" | "offline" | "revoked" | "other_server" | "history_changed" | "format_newer" | "conflict" | "detached" | null;
+            state: "in_sync" | "partial" | "offline" | "revoked" | "other_server" | "history_changed" | "format_newer" | "conflict" | "detached" | "ontology_changed" | null;
             error: string | null;
             /** @description Records written here that the server does not have yet */
             unsent: number;
@@ -8303,6 +8313,55 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    compareCatalystTeam: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamCompare"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamComparison"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getCatalystTeamGithub: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        cli: "missing" | "signed_out" | "ready";
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     getCatalystSettings: {
         parameters: {
             query?: never;
@@ -9748,31 +9807,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OntologyState"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    getOriginalCrystalRevision: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-                base: string;
-                revision: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["OriginalCrystalRevision"];
                 };
             };
             default: components["responses"]["Problem"];
@@ -13516,10 +13550,10 @@ export interface operations {
             content: {
                 "application/json": {
                     /**
-                     * @description resend — send the refused records refs again (a new unit) and exchange; resend_lost — send again the revisions the server lost (only a person)
+                     * @description resend — send the refused records refs again (a new unit) and exchange; resend_lost — send again the revisions the server lost (only a person); adopt_ontology — after a stop on ontology_changed take the server's schema, unsent changes keep their own and go to the server's check (only a person)
                      * @enum {string}
                      */
-                    action: "now" | "enable" | "disable" | "resend" | "resend_lost";
+                    action: "now" | "enable" | "disable" | "resend" | "resend_lost" | "adopt_ontology";
                     /** @default false */
                     confirm?: boolean;
                     /** Format: uuid */

@@ -677,8 +677,11 @@ def _check_zip(path: Path, members: list[zipfile.ZipInfo]) -> None:
         if (not name or "\\" in name or "\0" in name or name.startswith("/") or ".." in parts
                 or (len(name) > 1 and name[1] == ":")):
             raise BundleError(f"{path.name}: a name that is not allowed in the archive {name!r}")
-        if (m.external_attr >> 16) & 0o170000 == 0o120000:
+        kind = (m.external_attr >> 16) & 0o170000
+        if kind == 0o120000:
             raise BundleError(f"{path.name}: {name} is a symbolic link, a bundle has none")
+        if kind not in (0, 0o100000, 0o040000):
+            raise BundleError(f"{path.name}: {name} is a special file, a bundle has none")
         total += m.file_size
         if total > MAX_UNPACKED:
             raise BundleError(f"{path.name}: the unpacked size is over the limit of {MAX_UNPACKED} bytes")

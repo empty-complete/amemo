@@ -1,6 +1,8 @@
 """One active lock and the exact schema bytes needed by the exported revisions."""
 
+import os
 import re
+import stat
 
 from . import artifact, registry
 from .lock import ARTIFACT_LIMIT, LOCK_LIMIT, decode, encode, make_lock, parse_lock
@@ -82,3 +84,27 @@ def original_revision(conn, crystal, base, revision):
         "digest": schema,
         "definitions": registry.document(conn, schema) if schema else None,
     }
+
+
+def _lock_file(root):
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    if (root / "crystal.lock").is_symlink():
+        raise ValueError("crystal.lock must be a regular file")
+    fd = os.open(root / "crystal.lock", flags)
+    with os.fdopen(fd, "rb") as stream:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError("crystal.lock must be a regular file")
+        return stream.read(LOCK_LIMIT + 1)
+
+
+def from_folder(root):
+    """crystal.lock and its schema from an unpacked template (its source path) or full copy (ontology/<digest>.json)."""
+    raw = _lock_file(root)
+    pin = parse_lock(raw)
+    copy = f"ontology/{pin['sha256']}.json"
+    path = copy if (root / copy).is_file() else pin["source"].get("path", "ontology.json")
+    try:
+        body = artifact.local_blob(root, path)
+    except FileNotFoundError as exc:
+        raise ValueError("the archive lacks the schema named in crystal.lock") from exc
+    return raw.decode("utf-8"), body.decode("utf-8")

@@ -69,7 +69,6 @@ CLD = _r(OFF, why=CLOUD)
 V = "/api/v1"
 
 HTTP: dict[tuple[str, str], Rule] = {
-    ("GET", f"{V}/crystals/{{id}}/ontology/original/{{base}}/{{revision}}"): A,
     ("GET", f"{V}/crystals/{{id}}/ontology"): A, ("GET", f"{V}/crystals/{{id}}/ontology/export"): A,
     ("POST", f"{V}/crystals/{{id}}/ontology/preview"): A, ("POST", f"{V}/crystals/{{id}}/ontology/apply"): A,
     # без входа: живость, статика интерфейса, страница и API приглашения
@@ -157,7 +156,8 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("POST", f"{V}/catalyst/dialogue/{{job:uuid}}/proposal"): CAT,
     ("POST", f"{V}/catalyst/dialogue/{{job:uuid}}/confirm"): CAT,
     ("GET", f"{V}/catalyst/team"): CAT, ("POST", f"{V}/catalyst/team/preview"): CAT,
-    ("POST", f"{V}/catalyst/team/apply"): CAT,
+    ("POST", f"{V}/catalyst/team/apply"): CAT, ("POST", f"{V}/catalyst/team/compare"): CAT,
+    ("GET", f"{V}/catalyst/team/github"): CAT,
     ("GET", f"{V}/catalyst/jobs"): CAT, ("POST", f"{V}/catalyst/jobs"): CAT,
     ("GET", f"{V}/catalyst/jobs/{{id:uuid}}"): CAT, ("POST", f"{V}/catalyst/jobs/{{id:uuid}}/actions"): CAT,
     ("GET", f"{V}/catalyst/settings"): CAT, ("PUT", f"{V}/catalyst/settings"): CAT,

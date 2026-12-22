@@ -79,3 +79,69 @@ def test_full_copy_preserves_original_revision_and_schema_offline(pg, pg2, store
     assert original["digest"] == source["digest"]
     assert original["definitions"]["id"] == "research"
     assert pg2.execute("SELECT count(*) FROM import_history WHERE record_id=%s", (first.record_id,)).fetchone() == (2,)
+
+
+def _upload(state, archive, owner="person:owner"):
+    from amemo import api
+
+    upload_id, part = api.upload_begin(state)
+    part.write_bytes(archive.read_bytes())
+    return api.upload_finish(state, upload_id, part, owner=owner, filename=archive.name)
+
+
+def test_template_and_full_copy_archives_are_read_without_unpacking_by_hand(pg, pg2, store, tmp_path):
+    import zipfile
+
+    from amemo import api, bundle
+    from amemo.ontology import changes
+    from amemo.ontology.lock import encode
+
+    db.prepare(pg)
+    db.prepare(pg2)
+    home, dest = crystals.main_id(pg), crystals.main_id(pg2)
+    state = install(pg, home, local_request())
+    pkg = exchange.package(pg, home, history=False)
+    template = tmp_path / "ontology.zip"
+    with zipfile.ZipFile(template, "w") as archive:
+        archive.writestr("crystal.lock", encode(pkg["lock"]))
+        archive.writestr(pkg["lock"]["ontology"]["source"].get("path", "ontology.json"), pkg["artifacts"][pkg["digest"]])
+    full = tmp_path / "copy.zip"
+    bundle.export(pg, store=store, folder=full, selection=bundle.Selection(), agent="person:owner", crystal=home)
+    uploads = tmp_path / "state"
+    for path in (template, full):
+        report = _upload(uploads, path)
+        if path is template:
+            assert report["report"]["format"] == "ontology"
+        with pytest.raises(api.Missing):
+            api.ontology_upload(uploads, report["upload_id"], "person:other")
+        lock, raw = api.ontology_upload(uploads, report["upload_id"], "person:owner")
+        assert not (uploads / "uploads" / report["upload_id"]).exists()
+        proposal = changes.preview(pg2, dest, {"lock": lock, "artifact": raw}, owner="person:owner")
+        assert proposal["digest"] == state["digest"] and proposal["preview"], proposal
+
+
+@pytest.mark.parametrize("bad", ["/abs.json", "../up.json", "link", "fifo", "many", "bomb"])
+def test_harmful_archives_are_refused_before_anything_is_written(tmp_path, monkeypatch, bad):
+    import zipfile
+
+    from amemo import bundle
+
+    archive = tmp_path / "bad.zip"
+    with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("crystal.lock", "{}")
+        if bad in ("/abs.json", "../up.json"):
+            z.writestr(zipfile.ZipInfo(bad), "{}")
+        elif bad in ("link", "fifo"):
+            entry = zipfile.ZipInfo("ontology.json")
+            entry.external_attr = (0o120777 if bad == "link" else 0o010644) << 16
+            z.writestr(entry, "target")
+        elif bad == "many":
+            monkeypatch.setattr(bundle, "MAX_MEMBERS", 3)
+            for i in range(3):
+                z.writestr(f"f{i}.json", "{}")
+        else:
+            z.writestr("ontology.json", b"0" * (bundle.RATIO_FROM * 2))
+    dest = tmp_path / "out"
+    with pytest.raises(bundle.BundleError):
+        bundle.unpack(archive, dest)
+    assert not dest.exists()
