@@ -220,9 +220,9 @@ def publish(conn, ticket, result, page):
 
 
 def structural(conn, rid, units):
-    """The deterministic pass of many pages at once (it reads no model): each unit's page and its twins anywhere in
-    the snapshot, their excerpts, and the person's own 'these are different' decisions, in a few queries.
-    Returns unit → findings."""
+    """The deterministic pass of many pages at once (it reads no model): each unit's page, the group of records with
+    the same text anywhere in the snapshot, their excerpts, and the person's own 'these are different' decisions,
+    in a few queries whose rows grow with the number of records. Returns unit → findings."""
     if not units:
         return {}
     pages = {}
@@ -231,15 +231,29 @@ def structural(conn, rid, units):
         (rid, list(units)),
     ):
         pages.setdefault(unit, set()).add(atom)
-    twins = {}
-    for unit, atom in conn.execute(
-        "SELECT u.atom::text,t.atom::text FROM catalyst_snapshot_item u JOIN catalyst_snapshot_item t "
-        "ON t.report=u.report AND t.metadata->>'body_key'=u.metadata->>'body_key' AND t.atom<>u.atom "
-        "WHERE u.report=%s AND u.atom=ANY(%s::uuid[])",
-        (rid, list(units)),
+    # every group of the same text that one of the units belongs to, once
+    groups = {key: [(str(a), st) for a, st in zip(atoms, statuses, strict=True)] for key, atoms, statuses in conn.execute(
+        "SELECT metadata->>'body_key',array_agg(atom ORDER BY atom),array_agg(metadata->>'status' ORDER BY atom) "
+        "FROM catalyst_snapshot_item WHERE report=%s AND metadata->>'body_key' IN (SELECT metadata->>'body_key' "
+        "FROM catalyst_snapshot_item WHERE report=%s AND atom=ANY(%s::uuid[])) GROUP BY 1 HAVING count(*)>1",
+        (rid, rid, list(units)),
+    )}
+    alive = {key: [a for a, st in group if st not in findings.RETIRED] for key, group in groups.items()}
+    apart = {}
+    for a, b in conn.execute(
+        "SELECT a::text,b::text FROM distinct_pair WHERE withdrawn_at IS NULL AND a=ANY(%s::uuid[]) "
+        "AND b=ANY(%s::uuid[])", ([x for g in alive.values() for x in g],) * 2,
     ):
-        twins.setdefault(unit, set()).add(atom)
-    wanted = sorted({*units, *(a for p in pages.values() for a in p), *(a for t in twins.values() for a in t)})
+        apart.setdefault(a, set()).add(b)
+        apart.setdefault(b, set()).add(a)
+    members = {}
+    for key, group in alive.items():
+        # a member has at least one other member that nobody marked as a different thing
+        kept = [a for a in group if len(group) - 1 - len(apart.get(a, set()) & set(group)) > 0]
+        if len(kept) >= 2:
+            members[key] = kept
+    wanted = sorted({*units, *(a for p in pages.values() for a in p),
+                     *(a for g in members.values() for a in g[:findings.CITED])})
     rows = conn.execute(
         "SELECT i.atom,i.crystal,i.revision,r.n,r.payload,r.recorded_at,i.metadata,i.fragments,p.language "
         "FROM catalyst_snapshot_item i JOIN atom_revision r ON r.id=i.revision JOIN catalyst_report p ON p.id=i.report "
@@ -255,21 +269,20 @@ def structural(conn, rid, units):
                                        parts, lang)
         except Refused:
             cites[str(aid)] = []
-    distinct = frozenset(
-        frozenset((str(a), str(b)))
-        for a, b in conn.execute(
-            "SELECT a,b FROM distinct_pair WHERE withdrawn_at IS NULL AND a=ANY(%s::uuid[]) AND b=ANY(%s::uuid[])",
-            (wanted, wanted),
-        )
-    )
+    # one check of every excerpt: a unit that cites a record the reader may no longer see is skipped
+    flat = {f"{a}/{i}": c for a, cs in cites.items() for i, c in enumerate(cs)}
+    seen = visibility.clean(conn, {"excerpts": flat})["excerpts"]
+    hidden = {key.split("/")[0] for key, c in flat.items() if seen.get(key) != c}
     out = {}
     for unit in units:
-        near = {unit, *pages.get(unit, ()), *twins.get(unit, ())}
+        key = items.get(unit, (None, {}))[1].get("body_key")
+        group = members.get(key, []) if unit in members.get(key, []) else []
+        near = {unit, *pages.get(unit, ()), *group[:findings.CITED]}
+        if near & hidden:
+            continue
         page = {a: items[a] for a in near if a in items}
         sources = [c for a in sorted(near) for c in cites.get(a, [])]
-        if visibility.clean(conn, {"sources": sources}) != {"sources": sources}:
-            continue
-        out[unit] = findings.structural(unit, page, sources, distinct)
+        out[unit] = findings.structural(unit, page, sources, members=group)
     return out
 
 
@@ -309,9 +322,9 @@ def carry_declines(conn, rid, topics=None):
             ORDER BY b.created_at DESC,b.id DESC LIMIT 1) prior
           WHERE f.topic=ANY(prior.declined)
             AND (SELECT array_agg(DISTINCT (e->>'atom')||'@'||(e->>'revision') ORDER BY (e->>'atom')||'@'||(e->>'revision'))
-                 FROM jsonb_array_elements(f.body->'evidence') e)
+                 FROM jsonb_array_elements(coalesce(f.body->'about',f.body->'evidence')) e)
               = (SELECT array_agg(DISTINCT (e->>'atom')||'@'||(e->>'revision') ORDER BY (e->>'atom')||'@'||(e->>'revision'))
-                 FROM jsonb_array_elements(prior.body->'evidence') e))) t)
+                 FROM jsonb_array_elements(coalesce(prior.body->'about',prior.body->'evidence')) e))) t)
         WHERE r.id=%s
         """,
         (topics, topics, rid),

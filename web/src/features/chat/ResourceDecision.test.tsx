@@ -238,9 +238,7 @@ test("подключения изменились после ответа: во�
       refresh={() => {}}
     />,
   );
-  expect(
-    await screen.findByText("Подключения изменились. Продолжить на ключе API?"),
-  ).toBeInTheDocument();
+  expect(await screen.findByText("Подключения изменились. Продолжить на ключе API?")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Продолжить на ключе API" })).toBeInTheDocument();
   // nothing is left to wait for
   expect(screen.queryByRole("button", { name: "Подождать" })).toBeNull();

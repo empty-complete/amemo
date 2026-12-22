@@ -76,6 +76,12 @@ function RevisionFinding({
             </Link>
           </li>
         ))}
+        {/* a duplicate group larger than the cited records */}
+        {(item.members ?? 0) > item.evidence.length && (
+          <li className="muted">
+            {t("dialogue.revision_more", { count: (item.members ?? 0) - item.evidence.length })}
+          </li>
+        )}
       </ul>
       {item.evidence.length > 0 && (
         // exactly the finding's records on the map, at depth 0, with the links between them

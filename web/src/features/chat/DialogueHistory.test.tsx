@@ -33,3 +33,24 @@ test("источник изменился после ответа: ответ о
   expect(screen.getByText(/Источник изменился после этого ответа/)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Показать актуальные фрагменты" })).toBeInTheDocument();
 });
+
+test("задача ждёт нового выбора фрагмента: только кнопка выбора, без строки об ответе", async () => {
+  saved([
+    {
+      message: "Сравни выбранный фрагмент",
+      stale_atoms: [atom],
+      job: {
+        id: "0193b000-0000-7000-8000-0000000000c2",
+        version: 5,
+        state: "paused",
+        held: "selection_changed",
+        proposal: null,
+        steps: [],
+      },
+    },
+  ]);
+  await renderWithApp(<DialogueHistory owner="base/person:ann" thread={thread} />);
+  expect(await screen.findByText("Сравни выбранный фрагмент")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Показать актуальные фрагменты" })).toBeInTheDocument();
+  expect(screen.queryByText(/после этого ответа/)).toBeNull();
+});

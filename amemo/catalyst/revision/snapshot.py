@@ -148,7 +148,11 @@ def metadata_sql(crystals):
                    ts_filter(sd.search_vector, ARRAY['A','B']::"char"[]))) word
                    WHERE word ~ '^[[:alpha:]]{{4,}}$' ORDER BY length(word) DESC,word LIMIT 8) lexemes,
                  md5(nullif(lower(trim(coalesce(r.payload->'label'->>'en',r.payload->'label'->>'ru'))),'')) label_key,
-                 CASE WHEN NOT (%s::jsonb ? a.id::text) THEN md5(nullif((r.payload->'body')::text,'')) END body_key,
+                 -- an empty body (only blank strings) is no text to be a duplicate of
+                 CASE WHEN NOT (%s::jsonb ? a.id::text) AND jsonb_typeof(r.payload->'body')='object'
+                      AND EXISTS (SELECT FROM jsonb_each(r.payload->'body') b
+                                  WHERE jsonb_typeof(b.value)='string' AND btrim(b.value #>> '{{}}')<>'')
+                      THEN md5((r.payload->'body')::text) END body_key,
                  o.snapshot,o.generation,coalesce(%s::jsonb->a.id::text,'[]') AS fragments,
                  EXISTS (SELECT FROM ontology_code oc WHERE oc.snapshot=o.snapshot
                          AND oc.scheme=a.kind_scheme AND oc.internal=a.kind_reference) AS kind_known
@@ -172,22 +176,25 @@ def metadata_sql(crystals):
           SELECT end_id,jsonb_agg(jsonb_build_object('id',id,'src',src_atom,'dst',dst_atom,'rel',rel,
                     'valid',valid,'cross_crystal',crosses) ORDER BY id) data
           FROM endpoints CROSS JOIN LATERAL unnest(ARRAY[src_atom,dst_atom]) end_id GROUP BY end_id
+        ), pairs AS (
+          -- every link a record has, both ways, as (record, far end): plain links, and what a current revision is
+          -- about or derived from
+          SELECT l.src_atom id,l.dst_atom far_id FROM link l JOIN visible v ON v.id=l.src_atom WHERE l.retired_at IS NULL
+          UNION ALL SELECT l.dst_atom,l.src_atom FROM link l JOIN visible v ON v.id=l.dst_atom WHERE l.retired_at IS NULL
+          UNION ALL SELECT v.id,x.target FROM visible v JOIN (
+            SELECT revision_id,about_id target FROM atom_about UNION ALL SELECT revision_id,atom_id FROM atom_derived
+          ) x ON x.revision_id=v.revision
+          UNION ALL SELECT x.target,cur.atom_id FROM (
+            SELECT revision_id,about_id target FROM atom_about UNION ALL SELECT revision_id,atom_id FROM atom_derived
+          ) x JOIN atom_current cur ON cur.id=x.revision_id JOIN visible v ON v.id=x.target
         ), reach AS (
           -- links of each record per crystal of the far end, over every record the reader may see in any crystal
-          -- its policy allows: plain links, and what the current revision is about or derived from, both ways
-          SELECT v.id,jsonb_object_agg(k.crystal,k.n) data FROM visible v CROSS JOIN LATERAL (
-            SELECT far.crystal::text crystal,count(*) n FROM (
-              SELECT dst_atom far_id FROM link WHERE src_atom=v.id AND retired_at IS NULL
-              UNION ALL SELECT src_atom FROM link WHERE dst_atom=v.id AND retired_at IS NULL
-              UNION ALL SELECT about_id FROM atom_about WHERE revision_id=v.revision
-              UNION ALL SELECT atom_id FROM atom_derived WHERE revision_id=v.revision
-              UNION ALL SELECT cur.atom_id FROM atom_about ab JOIN atom_current cur ON cur.id=ab.revision_id
-                WHERE ab.about_id=v.id
-              UNION ALL SELECT cur.atom_id FROM atom_derived dv JOIN atom_current cur ON cur.id=dv.revision_id
-                WHERE dv.atom_id=v.id
-            ) l JOIN atom far ON far.id=l.far_id WHERE far.id<>v.id AND {visibility.unselected_sql("far", crystals)}
-            GROUP BY far.crystal
-          ) k WHERE v.fragments='[]' GROUP BY v.id
+          -- its policy allows
+          SELECT id,jsonb_object_agg(crystal,n) data FROM (
+            SELECT p.id,far.crystal::text crystal,count(*) n FROM pairs p
+            JOIN visible v ON v.id=p.id AND v.fragments='[]' JOIN atom far ON far.id=p.far_id
+            WHERE far.id<>p.id AND {visibility.unselected_sql("far", crystals)} GROUP BY p.id,far.crystal
+          ) k GROUP BY id
         ), inputs AS (
           SELECT v.*, CASE WHEN fragments='[]' THEN jsonb_build_object(
             'kind',kind,'kind_known',kind_known,'status',status,'edges',coalesce(edges.data,'[]'),
@@ -221,6 +228,7 @@ def metadata_sql(crystals):
           ) attached ON v.fragments='[]'
         )
         SELECT id atom,revision,crystal,snapshot,generation,
+               -- link_crystals stays out: no model reads it, and the structural pass of reused pages runs again
                encode(sha256(convert_to(jsonb_build_array(revision,content_hash,crystal,snapshot,generation,
-                   meta,topics,fragments)::text,'UTF8')),'hex') input_hash,topics,meta,fragments FROM inputs
+                   meta-'link_crystals',topics,fragments)::text,'UTF8')),'hex') input_hash,topics,meta,fragments FROM inputs
     """

@@ -4033,6 +4033,8 @@ export interface components {
             unverified: boolean;
             /** @description Found by the deterministic structural pass, without a model */
             structural?: boolean;
+            /** @description A duplicate — how many records share this text; evidence cites the first five */
+            members?: number;
             /** @description The owner folded this finding away */
             declined?: boolean;
             primary_count: number;

@@ -46,6 +46,7 @@
   "revision_estimate": "{{atoms}} атомов в выбранных кристаллах ({{crystals}}). До {{calls}} обращений к моделям и {{cost}} центов США.",
   "revision_start": "Подтвердить ревизию",
   "revision_show": "Показать отклонённую находку",
+  "revision_more": "ещё {{count}}",
   "revision_primary": "Проверенные первоисточники · {{count}}",
   "revision_graph": "Точный граф оснований",
   "revision_decline": "Отклонить находку",

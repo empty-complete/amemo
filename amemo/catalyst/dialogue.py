@@ -91,7 +91,10 @@ def history(conn, registry, owner, login, thread, *, seen=False):
                 if exc.status not in (403, 404, 409):
                     raise
                 continue
-            stale = _stale(conn, registry, owner, job)
+            # only below an answer, or for a job that waits for the person to select again; an open job that
+            # reads its edited note again by itself gets nothing
+            stale = (_stale(conn, registry, owner, job)
+                     if item["state"] in jobs.TERMINAL or item.get("held") == "selection_changed" else [])
             items.append({"job": item, "message": context["message"], **({"stale_atoms": stale} if stale else {})})
             if seen and item["state"] in jobs.TERMINAL:
                 conn.execute("UPDATE catalyst_turn_job SET seen=true WHERE job=%s", (job,))

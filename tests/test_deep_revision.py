@@ -667,23 +667,117 @@ def test_placement_counts_every_link_the_reader_may_see(audit, pg):
     for far in elsewhere:
         link(pg, "see_also", conclusion, far)
 
-    def placed(offer):
+    def placed(offer, record):
         audit.start(offer)
         reach, = pg.execute("SELECT metadata->'link_crystals' FROM catalyst_snapshot_item WHERE report=%s AND atom=%s",
-                            (offer["report"], conclusion)).fetchone()
-        return reach, [f for f in audit.finish(offer)["findings"] if f["kind"] == "placement"]
+                            (offer["report"], record)).fetchone()
+        own = [f for f in audit.finish(offer)["findings"]
+               if f["kind"] == "placement" and f["evidence"][0]["atom"] == str(record)]
+        return reach, own
 
     # derived_from inside its own crystal counts: three links stay at home
-    reach, found = placed(audit.preview([conclusion]))
+    first = audit.preview([conclusion, *basis])
+    reach, found = placed(first, conclusion)
     assert reach == {audit.crystal: 3, str(work): 2} and found == []
+    # the set-based count gives what a count per record gives
+    assert dict(pg.execute("SELECT atom::text,metadata->'link_crystals' FROM catalyst_snapshot_item WHERE report=%s",
+                           (first["report"],)).fetchall()) == dict(pg.execute(REACH_PER_RECORD, (first["report"],)))
     # links into a crystal outside this revision count too
     lone = note(pg, "Lone")
     for far in elsewhere:
         link(pg, "see_also", lone, far)
     for n in range(5):
         link(pg, "see_also", lone, note(pg, f"Home {n}", crystal=home))
-    reach, found = placed(audit.preview([lone, *elsewhere], crystals=[audit.crystal, str(work)]))
+    reach, found = placed(audit.preview([lone, *elsewhere], crystals=[audit.crystal, str(work)]), lone)
     assert reach == {str(work): 2, str(home): 5} and found == []
+
+
+# the count of 0057 before it was set-based: one lateral query per record (no private records in these tests)
+REACH_PER_RECORD = """
+    SELECT i.atom::text,coalesce((SELECT jsonb_object_agg(k.crystal,k.n) FROM (
+      SELECT far.crystal::text crystal,count(*) n FROM (
+        SELECT dst_atom far_id FROM link WHERE src_atom=i.atom AND retired_at IS NULL
+        UNION ALL SELECT src_atom FROM link WHERE dst_atom=i.atom AND retired_at IS NULL
+        UNION ALL SELECT about_id FROM atom_about WHERE revision_id=i.revision
+        UNION ALL SELECT atom_id FROM atom_derived WHERE revision_id=i.revision
+        UNION ALL SELECT cur.atom_id FROM atom_about ab JOIN atom_current cur ON cur.id=ab.revision_id
+          WHERE ab.about_id=i.atom
+        UNION ALL SELECT cur.atom_id FROM atom_derived dv JOIN atom_current cur ON cur.id=dv.revision_id
+          WHERE dv.atom_id=i.atom
+      ) l JOIN atom far ON far.id=l.far_id WHERE far.id<>i.atom GROUP BY far.crystal) k),'{}'::jsonb)
+    FROM catalyst_snapshot_item i WHERE i.report=%s
+"""
+
+
+def misplaced(audit, pg):
+    """A note in main whose two links lead into Work, reviewed with the two Work notes: one placement finding."""
+    audit.answer = lambda inputs: []
+    work = crystals.create(pg, "Work", agent="person:ann")["id"]
+    lone = note(pg, "Misplaced")
+    far = [note(pg, f"Work note {n}", crystal=work) for n in range(2)]
+    for other in far:
+        link(pg, "see_also", lone, other)
+    first = audit.preview([lone, *far], crystals=[audit.crystal, str(work)], mode="full")
+    audit.start(first)
+    (finding,) = [f for f in audit.finish(first)["findings"]
+                  if f["kind"] == "placement" and f["evidence"][0]["atom"] == str(lone)]
+    return work, lone, far, first, finding
+
+
+def test_a_note_outside_the_revision_reuses_every_page_and_still_moves_placement(audit, pg):
+    work, lone, far, first, finding = misplaced(audit, pg)
+    # a new note in a crystal outside the revision links to the misplaced one: no model reads link_crystals, so
+    # every page is reused, and the structural pass sees the new link
+    home = crystals.create(pg, "Home", agent="person:ann")["id"]
+    link(pg, "see_also", lone, note(pg, "Home note", crystal=home))
+    count = len(audit.calls)
+    offer = audit.client.post(PREVIEW, json={"prior": first["report"], "mode": "incremental"}).json()
+    audit.start(offer)
+    result = audit.finish(offer)
+    assert result["coverage"]["reused"] == 3 and len(audit.calls) == count
+    assert not [f for f in result["findings"] if f["topic"] == finding["topic"]]
+
+
+def test_a_declined_placement_stays_declined_when_only_its_neighbours_change(audit, pg):
+    work, lone, far, first, finding = misplaced(audit, pg)
+    audit.client.post(REPORTS + "/" + first["report"] + "/declined",
+                      json={"topic": finding["topic"], "declined": True}).raise_for_status()
+    note(pg, "Work note 0", body="Work note 0, edited", old=far[0])
+    link(pg, "see_also", lone, note(pg, "Work note 2", crystal=work))
+    offer = audit.client.post(PREVIEW, json={"prior": first["report"], "mode": "full"}).json()
+    audit.start(offer)
+    (again,) = [f for f in audit.finish(offer)["findings"] if f["topic"] == finding["topic"]]
+    assert again["declined"] is True
+
+
+def test_one_duplicate_finding_per_group_of_the_same_text(audit, pg):
+    from amemo.catalyst.revision import runtime
+
+    same = [note(pg, f"Copy {n}", body="The same sentence in every note.") for n in range(60)]
+    blank = [note(pg, f"Blank {n}", body="   ") for n in range(2)]
+    offer = audit.preview([*same, *blank])
+    units = [str(a) for a in [*same, *blank]]
+    found = runtime.structural(pg, offer["report"], units)
+    duplicates = {topic: body for unit in units for topic, body in found.get(unit, []) if body["kind"] == "duplicate"}
+    (body,) = duplicates.values()
+    # the group is one finding; it cites the first five members by id and counts all of them
+    assert body["members"] == 60 and [s["atom"] for s in body["evidence"]] == sorted(map(str, same))[:5]
+    # each member's page stores the same finding, blank notes are no duplicates
+    assert sum(1 for unit in units for _, b in found.get(unit, []) if b["kind"] == "duplicate") == 60
+    assert pg.execute("SELECT count(*) FROM catalyst_snapshot_item WHERE report=%s AND atom=ANY(%s) "
+                      "AND metadata->>'body_key' IS NOT NULL", (offer["report"], blank)).fetchone() == (0,)
+
+
+def test_the_map_reads_a_derived_note_and_a_note_that_mentions_another_alone(audit, pg):
+    basis = note(pg, "Basis")
+    payload = {"kind": "note", "label": {"en": "Derived"}, "body": {"en": "Derived"}, "basis": "assumed",
+               "derived_from": [f"atm:{basis}"]}
+    derived = records.commit(pg, [records.Item("atom", payload)], agent="person:ann").revisions[0].record_id
+    mentions = note(pg, "Mentions", body=f"See [[atm:{basis}|Basis]] for the ground.")
+    for record in (derived, mentions):
+        reply = audit.client.post(DIALOGUE + "/context", json={"atoms": [str(record)], "language": "en", "map": True})
+        assert reply.status_code == 200, reply.text
+        assert reply.json()["missing"] == 0 and [n["atom"] for n in reply.json()["nodes"]] == [str(record)]
 
 
 def test_a_decline_survives_a_stopped_report_and_a_new_connection(audit, pg):

@@ -89,7 +89,9 @@ async def endpoint(request):
             if set(body) - {"map"} != {"atoms", "language"} or body.get("map", False) not in (True, False):
                 raise Refused("invalid_context")
             ids = orchestrator.atom_ids(body.get("atoms"))
-            selection = scope.Selection(atoms=frozenset(map(UUID, ids)))
+            # The map reads the requested records in every crystal the policy allows (a derived note's basis or a
+            # mentioned record need not be in the set); the chat keeps the ceiling of exactly these records.
+            selection = scope.Selection() if body.get("map") else scope.Selection(atoms=frozenset(map(UUID, ids)))
             with conn.transaction(), scope.operation(conn, principal, selection=selection):
                 return orchestrator.preview(conn, ids, body.get("language"), partial=body.get("map", False))
         if path.endswith("/badge"):

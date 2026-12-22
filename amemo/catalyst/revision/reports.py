@@ -105,7 +105,8 @@ def projection(conn, owner, report, *, detail=True):
         for topic, body in rows:
             try:
                 if visibility.clean(conn, body) == body:
-                    values.append({"topic": topic, **body, "declined": topic in declined})
+                    shown = {k: v for k, v in body.items() if k != "about"}     # what a decline holds for: inside
+                    values.append({"topic": topic, **shown, "declined": topic in declined})
             except cloud_scope.OutsideGrant:
                 continue
         if proposal:

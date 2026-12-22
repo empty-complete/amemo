@@ -4620,6 +4620,10 @@ components:
         structural:
           type: boolean
           description: Found by the deterministic structural pass, without a model
+        members:
+          type: integer
+          minimum: 2
+          description: A duplicate — how many records share this text; evidence cites the first five
         declined:
           type: boolean
           description: The owner folded this finding away
