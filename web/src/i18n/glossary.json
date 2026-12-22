@@ -1,0 +1,47 @@
+{
+  "about": "Words of the interface: what to write and, in do_not_write, what never to write in a text a person sees. do_not_write holds regular expressions (case-insensitive, Unicode); i18n/strings.test.ts checks every string bundle against them. The words of Catalyst's chat (what a term means, its forms) live in amemo/agents/glossary.json.",
+  "terms": [
+    {
+      "id": "crystal",
+      "ru": "кристалл",
+      "en": "crystal",
+      "note": "Where records are kept. A vault of Obsidian is «папка Obsidian».",
+      "do_not_write": { "ru": ["хранилищ"], "en": [] }
+    },
+    {
+      "id": "cloud_crystal",
+      "ru": "облачный кристалл",
+      "en": "cloud crystal",
+      "note": "A crystal kept on a server; other people write into it too.",
+      "do_not_write": { "ru": ["командн"], "en": ["team crystal"] }
+    },
+    {
+      "id": "catalyst",
+      "ru": "Каталист",
+      "en": "Catalyst",
+      "note": "The assistant that keeps the crystals in order.",
+      "do_not_write": { "ru": ["хранител", "катализ"], "en": ["\\bkeeper"] }
+    },
+    {
+      "id": "check",
+      "ru": "проверка",
+      "en": "review",
+      "note": "The queue of records waiting for a person's decision.",
+      "do_not_write": { "ru": ["(?<![\\p{L}])ревью"], "en": [] }
+    },
+    {
+      "id": "account",
+      "ru": "аккаунт",
+      "en": "account",
+      "note": "A sign-in at another service.",
+      "do_not_write": { "ru": ["учётн"], "en": [] }
+    },
+    {
+      "id": "address",
+      "ru": "адрес",
+      "en": "address",
+      "note": "The way cloud chats reach amemo; how it is made stays behind the scenes.",
+      "do_not_write": { "ru": ["туннел", "воронк"], "en": ["tunnel", "funnel"] }
+    }
+  ]
+}
