@@ -15,6 +15,7 @@
   только администратор) не откроет документ глубоко в папке документов и копию в хранилище. settings.load даёт эту
   форму корням data и docs — все пути документов, источников и копий строятся от них. Только им: программы
   PostgreSQL, git и текущая папка процесса расширенную форму не понимают (pg_data, state, backups — обычные).
+  shown(path) — обратно: путь без префикса для вывода человеку, JSON и окружения других программ;
 - shared(op, *args) — переименовать или удалить файл, который другой запрос службы может в этот миг читать. Python
   открывает файлы на Windows без FILE_SHARE_DELETE, и os.replace или unlink такого файла несколько миллисекунд
   падает с PermissionError [WinError 32]: на Windows ждём короткими паузами около секунды, потом ошибка выходит
@@ -152,6 +153,19 @@ def long_path(path: Path | None, *, windows: bool = WINDOWS) -> Path | None:
     if text.startswith("\\\\"):
         return Path("\\\\?\\UNC\\" + text[2:])
     return Path("\\\\?\\" + text)
+
+
+def shown(path: Path | str | None) -> str | None:
+    """Путь для человека и для других программ: long_path наоборот, без \\\\?\\ (его не примут Проводник и
+    командная строка, и человек его не вводил)."""
+    if path is None:
+        return None
+    text = os.fspath(path)
+    if text.startswith("\\\\?\\UNC\\"):
+        return "\\\\" + text[8:]
+    if text.startswith("\\\\?\\"):
+        return text[4:]
+    return text
 
 
 def shared(op: Callable[..., T], *args, **kwargs) -> T:

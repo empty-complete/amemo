@@ -62,6 +62,15 @@ def test_long_path_is_the_extended_windows_form():
     assert str(portable.long_path(Path(r"\\?\C:\docs"), windows=True)) == r"\\?\C:\docs"
 
 
+def test_shown_paths_have_no_extended_prefix():
+    assert portable.shown(None) is None
+    assert portable.shown(r"\\?\C:\Users\Ivan\Documents") == r"C:\Users\Ivan\Documents"
+    assert portable.shown(Path(r"\\?\UNC\server\share\docs")) == r"\\server\share\docs"
+    assert portable.shown(r"C:\docs") == r"C:\docs" and portable.shown("/home/ivan/docs") == "/home/ivan/docs"
+    for path in (r"C:\docs", r"\\server\share\docs"):
+        assert portable.shown(portable.long_path(Path(path), windows=True)) == path
+
+
 @pytest.mark.skipif(not portable.WINDOWS, reason="MAX_PATH is a Windows limit")
 def test_documents_and_store_copies_past_260_characters(tmp_path):
     from amemo import objects, settings
@@ -82,3 +91,4 @@ def test_documents_and_store_copies_past_260_characters(tmp_path):
     digest = "sha256:" + hashlib.sha256(b"long path").hexdigest()
     store.add_version(OID, 1, found, found.name, digest, user="person:ann", message="long path")
     assert store.content(OID, 1).read_bytes() == b"long path"
+

@@ -8,7 +8,7 @@ from datetime import timedelta
 from functools import partial
 from threading import Event, Thread
 
-from .. import visibility
+from .. import portable, visibility
 from ..catalyst import recovery, scope
 from ..maintenance import executors, runner, runs, scan
 
@@ -59,8 +59,8 @@ class CaptureWork:
         # The target write already committed. window_end still fences off every older open transaction.
         settings = self.app.state.settings
         env = {**os.environ, "AMEMO_MAINTAIN_WINDOW_LAG": "0", "AMEMO_DSN": settings.dsn,
-               "AMEMO_URL": service_url(settings), "AMEMO_DATA": str(settings.data),
-               "AMEMO_DOCS": str(settings.docs), "AMEMO_STATE": str(settings.state)}
+               "AMEMO_URL": service_url(settings), "AMEMO_DATA": portable.shown(settings.data),
+               "AMEMO_DOCS": str(portable.shown(settings.docs)), "AMEMO_STATE": str(settings.state)}
         if settings.config:
             env["AMEMO_CONFIG"] = str(settings.config)
         return runner.run_once(conn, env, amemo=amemo_command(env)[0], scheduled=True, owner=settings.agent,
