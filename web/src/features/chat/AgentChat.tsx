@@ -534,6 +534,7 @@ export function AgentChat({
           <p>{t("chat.empty")}</p>
           <ol className="chat-turns">
             <DialogueHistory owner={ownerId} thread={current} />
+            <PendingDecisions scope={scope} thread={current} />
           </ol>
           <DialogueComposer
             owner={ownerId}
