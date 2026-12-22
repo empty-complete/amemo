@@ -326,6 +326,8 @@ test("вход чата ждёт решения: кристалл на серв�
     ),
   );
   await renderWithApp(<CloudSection />);
-  expect(await screen.findByText("Облачный кристалл: в нём могут быть записи других людей.")).toBeInTheDocument();
+  expect(
+    await screen.findByText("Облачный кристалл: в нём могут быть записи других людей."),
+  ).toBeInTheDocument();
   expect(screen.queryByText(/Командный/)).toBeNull();
 });
