@@ -1,6 +1,15 @@
 import { expect, type Page, test } from "@playwright/test";
 import type { components } from "../../src/api/schema";
 
+/** The author filter of the page (the side panel has a second one): a React Aria button with a list of options. */
+async function pickAuthor(page: import("@playwright/test").Page, name: string) {
+  await page
+    .locator("main")
+    .getByRole("button", { name: /Чьи записи/ })
+    .click();
+  await page.getByRole("option", { name, exact: true }).click();
+}
+
 // The author scope (All / Mine / Agents / Keeper) on the real service and sample filters by current writer. Hidden records and
 // their links are neither drawn, picked nor reached from the keyboard; visible nodes keep their exact All positions.
 // Needs the e2e build (VITE_E2E_HANDLE=1) for window.__amemoMap: screen geometry of the real canvas.
@@ -73,8 +82,8 @@ for (const scheme of ["light", "dark"] as const) {
       (e) => own.has(e.src) && own.has(e.dst),
     ).length;
 
-    const author = page.getByRole("combobox", { name: "Чьи записи" });
-    await author.selectOption("mine");
+    const author = page.locator("main").getByRole("button", { name: /Чьи записи/ });
+    await pickAuthor(page, "Мои");
     await expect(page).toHaveURL(/author=mine/);
     expect(await hidden(page)).toEqual(others.map((n) => n.ref).sort());
     await expect(map).toHaveAccessibleName(new RegExp(`${owner.length} .*${linksMine} `));
@@ -140,7 +149,7 @@ for (const scheme of ["light", "dark"] as const) {
       page,
       nodes.map((n) => n.ref),
     );
-    await author.selectOption("agents");
+    await pickAuthor(page, "Агентов");
     await expect(page).toHaveURL(/author=agents/);
     expect(await hidden(page)).toEqual(
       nodes
@@ -148,7 +157,7 @@ for (const scheme of ["light", "dark"] as const) {
         .map((n) => n.ref)
         .sort(),
     );
-    await author.selectOption("");
+    await pickAuthor(page, "Все");
     expect(await hidden(page)).toEqual([]);
     const back = await screens(
       page,
@@ -177,7 +186,7 @@ test("3D keeps the same world positions for visible nodes in Mine", async ({ pag
     page.evaluate((ids) => (window as unknown as { __amemoMap: Handle }).__amemoMap.positions(ids), ownerIds);
   const all = await read();
   expect(Object.keys(all).length).toBeGreaterThan(0);
-  await page.getByRole("combobox", { name: "Чьи записи" }).selectOption("mine");
+  await pickAuthor(page, "Мои");
   expect((await hidden(page)).length).toBe(nodes.length - ownerIds.length);
   const mine = await read();
   for (const id of Object.keys(all)) {
@@ -193,7 +202,7 @@ for (const width of [390, 412]) {
     await page.setViewportSize({ width, height: 844 });
     await page.goto("./?author=mine");
     const name = page.locator(".home__intro h1");
-    const author = page.getByRole("combobox", { name: "Чьи записи" });
+    const author = page.locator("main").getByRole("button", { name: /Чьи записи/ });
     await expect(author).toBeVisible();
     const n = await name.boundingBox();
     const a = await author.boundingBox();

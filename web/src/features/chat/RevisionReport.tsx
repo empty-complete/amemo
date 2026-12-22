@@ -7,6 +7,7 @@ import { errorText } from "../../api/errors";
 import type { components } from "../../api/schema";
 import { CRYSTAL_JOBS } from "../../ui/crystal/jobs";
 import { useCrystalAttention } from "../../ui/crystal/signals";
+import { Icon } from "../../ui/icons";
 import { stateText } from "./jobState";
 import { ResourceDecision } from "./ResourceDecision";
 import type { RevisionOffer } from "./revision";
@@ -43,6 +44,12 @@ function RevisionFinding({
       <p>{item.alternative}</p>
       <p>{item.limitations}</p>
       <p>{item.action}</p>
+      {item.document_changed && (
+        <p className="muted">
+          <Icon name="refresh" aria-hidden style={{ display: "inline", verticalAlign: "-3px" }} />{" "}
+          {t("dialogue.revision_document_changed")}
+        </p>
+      )}
       <p>{t("dialogue.revision_primary", { count: item.primary_count })}</p>
       <ul>
         {item.documents.map((d) => (

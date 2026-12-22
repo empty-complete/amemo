@@ -91,7 +91,6 @@ class Registry:
         self.steps, self.intents, self.resolvers = {}, {}, {}
         self.dynamic_connections = {}
         self.previews = {}
-        self.document_changed = None
         self.report_finding = None
         self.verify_research_source = None
         self.dialogue_intents = set()
@@ -203,9 +202,10 @@ def default_registry(*, store=None):
     from . import orchestrator
     from ..ontology.changes import preview_for_ontologist
     orchestrator.register(registry)
-    from .revision import passes, reports
+    from .revision import findings, passes, reports
     passes.register(registry)
     registry.report_finding = reports.selected_finding
+    registry.verify_research_source = findings.located
     from . import research
     research.register(registry, store=store)
     registry.register_preview("ontology", preview_for_ontologist)

@@ -449,6 +449,70 @@ def test_replacing_shared_document_and_activating_schema_invalidates_verified_un
     assert audit.finish(new_schema)["coverage"]["reused"] == 0 and len(audit.calls) == count + 12
 
 
+def _cited_document(pg, store, tmp_path):
+    from amemo import objects
+
+    file = tmp_path / "source.txt"
+    file.write_text("First edition.")
+    doc = objects.ingest(pg, store, tmp_path, file.name, agent="person:ann")
+    source = {"object": doc.ref, "digest": doc.digest, "object_version": 1, "role": "primary", "quote": "First edition."}
+    payload = {"kind": "note", "label": {"en": "Document"}, "summary_plain": {"en": "First edition."},
+               "body": {"en": "First edition."}, "sources": [source]}
+    cited = records.commit(pg, [records.Item("atom", payload)], agent="person:ann").revisions[0].record_id
+    return file, doc, cited
+
+
+def _marks(audit, offer):
+    findings = audit.client.get(REPORTS + "/" + offer["report"]).json()["findings"]
+    return {f["evidence"][0]["atom"]: f["document_changed"] for f in findings}
+
+
+def _revise(audit, atoms):
+    offer = audit.preview(atoms)
+    audit.start(offer)
+    audit.finish(offer)
+    return offer
+
+
+def _replace(audit, doc, expected, content):
+    path = f"/api/v1/documents/{doc.object_id}"
+    staged = audit.client.post(path + "/attachments", content=content,
+                               headers={"Content-Type": "application/octet-stream"})
+    staged.raise_for_status()
+    audit.client.post(path + "/versions", json={"expected_version": expected, "attachment": staged.json()["attachment"]}
+                      ).raise_for_status()
+
+
+def test_a_panel_edition_marks_only_findings_whose_own_evidence_read_it(audit, pg, tmp_path, store):
+    file, doc, cited = _cited_document(pg, store, tmp_path)
+    # selected together, each atom is the other's neighbour: the neighbour's document does not mark this finding
+    other = note(pg, "Unrelated")
+    offer = _revise(audit, [cited, other])
+    assert _marks(audit, offer) == {str(cited): False, str(other): False}
+    _replace(audit, doc, 1, b"Second edition.")
+    assert _marks(audit, offer) == {str(cited): True, str(other): False}
+    # editions A, B, A: the newest content is the one the finding read
+    _replace(audit, doc, 2, file.read_bytes())
+    assert _marks(audit, offer) == {str(cited): False, str(other): False}
+
+
+def test_an_edition_from_the_documents_folder_marks_until_a_revision_sees_it(audit, pg, tmp_path, store):
+    from amemo import objects
+
+    file, doc, cited = _cited_document(pg, store, tmp_path)
+    first = _revise(audit, [cited])
+    assert _marks(audit, first) == {str(cited): False}
+    file.write_text("Revised edition.")
+    assert objects.ingest(pg, store, tmp_path, file.name, agent="person:ann").n == 2
+    assert _marks(audit, first) == {str(cited): True}
+    # a repeated revision saw edition 2: it is not marked, until edition 3 arrives
+    again = _revise(audit, [cited])
+    assert _marks(audit, again) == {str(cited): False}
+    file.write_text("Third edition.")
+    assert objects.ingest(pg, store, tmp_path, file.name, agent="person:ann").n == 3
+    assert _marks(audit, again) == {str(cited): True} and _marks(audit, first) == {str(cited): True}
+
+
 def test_independent_reviewer_reopens_unverified_evidence_once_and_reports_partial(audit, pg):
     a = note(pg, "Early thesis", body="Originally all observations fit the rule.")
     b = note(pg, "Refinement", body="The later edition explicitly limits the rule to dry samples.")

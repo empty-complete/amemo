@@ -845,7 +845,8 @@
     "tooLarge": "Each file must be 4 GiB or smaller."
   },
   "library": {
-    "author": "Library filter by author",
+    "whose": "Whose records: {{who}}",
+    "clear_author": "Clear the «{{who}}» filter",
     "catalyst": "Catalyst",
     "sync": {
       "in_sync": "Exchange with the server: in sync",
@@ -2500,6 +2501,7 @@
     "rule": "Site rule",
     "add": "Add rule",
     "sources": "Research source preview",
+    "no_dynamic": "Dynamic pages are not available on this device.",
     "isolation": "Dynamic preview is unavailable because this device cannot isolate the browser. Choose static reading to continue."
   },
   "documents": {

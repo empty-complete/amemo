@@ -1,49 +1,56 @@
 import { act, render, screen } from "@testing-library/react";
 import { changeLocale } from "../../app/i18n";
 import { CatalystCrystal } from "./CatalystCrystal";
-import { CrystalEnv, resetWebGL2Probe } from "./effects";
-import { CRYSTAL, dot, faces, GIRDLE_Y, planeArray, silhouette, vertices, visibleFaces } from "./geometry";
-import { LOOKS, tierOf } from "./look";
+import { OUTLINE } from "./CrystalGlyph";
+import { CrystalEnv } from "./effects";
+import { BLINK_S, blinkEase, HOP_S, LOOKS, strokes, tierOf } from "./look";
 import { crystalSignals } from "./signals";
 import { CRYSTAL_STATES, crystalState, DONE_MS, nextChangeIn, SLEEP_AFTER_MS } from "./state";
 import { inputFromActivity } from "./useCatalystCrystalState";
 
 afterEach(() => {
-  resetWebGL2Probe();
   crystalSignals.reset();
 });
 
-describe("геометрия", () => {
-  test("корона к павильону 3 к 2, ширина к высоте 10 к 12, как у значка кристалла", () => {
-    expect(CRYSTAL.crown / CRYSTAL.pavilion).toBeCloseTo(1.5);
-    expect(CRYSTAL.crown + CRYSTAL.pavilion).toBeCloseTo(1);
-    expect(2 * CRYSTAL.radius).toBeCloseTo(10 / 12);
-    expect(GIRDLE_Y).toBeCloseTo(-0.1);
+describe("рисунок", () => {
+  test("контур и глаза владельца: поле 128, круглые концы, цвет текста, без заливки", () => {
+    const { container } = render(<CatalystCrystal state="idle" size={128} />);
+    const svg = container.querySelector("svg.cr__svg");
+    expect(svg).toHaveAttribute("viewBox", "0 0 128 128");
+    expect(svg).toHaveAttribute("fill", "none");
+    expect(svg).toHaveAttribute("stroke", "currentColor");
+    expect(svg).toHaveAttribute("stroke-linecap", "round");
+    expect(svg).toHaveAttribute("stroke-linejoin", "round");
+    expect(container.querySelector(".cr__edges")?.getAttribute("d")).toContain("M64 11 91 80 64 118 37 80 Z");
+    expect(container.querySelector(".cr__eye--l")).toHaveAttribute("d", "M58 60 V66");
+    expect(container.querySelector(".cr__eye--r")).toHaveAttribute("d", "M70 60 V66");
+    // ни градиентов, ни заливок, ни свечения
+    expect(
+      container.querySelectorAll("linearGradient, radialGradient, polygon, ellipse, canvas"),
+    ).toHaveLength(0);
   });
 
-  test("12 плоскостей: центр внутри, каждая вершина на своих гранях и не снаружи остальных", () => {
-    const fs = faces();
-    expect(fs).toHaveLength(12);
-    expect(planeArray()).toHaveLength(48);
-    const { top, bottom, girdle } = vertices();
-    for (const f of fs) {
-      expect(dot(f.n, [0, 0, 0]) - f.h).toBeLessThan(0);
-      for (const p of f.points) expect(dot(f.n, p) - f.h).toBeCloseTo(0);
-      for (const p of [top, bottom, ...girdle]) expect(dot(f.n, p) - f.h).toBeLessThanOrEqual(1e-9);
-    }
+  test("толщина линий по нарисованному размеру, как в файле; в строке состояния — как у соседних значков", () => {
+    expect(strokes(128)).toEqual({ edges: 2, eyes: 4.5 });
+    expect(strokes(48)).toEqual({ edges: 3, eyes: 5.5 });
+    expect(strokes(32)).toEqual({ edges: 4, eyes: 6 });
+    // 1,6 px при 16 px — как у значков рядом
+    expect(strokes(16).edges).toBeCloseTo(12.8);
   });
 
-  test("в проекции значка видны три грани короны и три павильона, силуэт — шестиугольник по крайним точкам", () => {
-    const vis = visibleFaces();
-    expect(vis.filter((f) => f.kind === "crown")).toHaveLength(3);
-    expect(vis.filter((f) => f.kind === "pavilion")).toHaveLength(3);
-    const s = silhouette();
-    const xs = s.map((p) => p[0]);
-    const ys = s.map((p) => p[1]);
-    // ширина силуэта — диаметр пояса, высота — почти вся (наклон камеры 8°)
-    expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(2 * CRYSTAL.radius * 0.78, 3);
-    expect(Math.min(...ys)).toBeLessThan(-0.38);
-    expect(Math.max(...ys)).toBeGreaterThan(0.38);
+  test("меньше 24 px — только внешний контур и глаза", () => {
+    const { container } = render(
+      <>
+        <CatalystCrystal state="idle" size={16} />
+        <CatalystCrystal state="idle" size={32} />
+      </>,
+    );
+    const [flat, full] = [...container.querySelectorAll<HTMLElement>(".cr")];
+    expect(tierOf(20)).toBe("flat");
+    expect(flat?.querySelector(".cr__edges")).toHaveAttribute("d", OUTLINE);
+    expect(flat?.querySelector(".cr__spark")).toBeNull();
+    expect(flat?.querySelectorAll(".cr__eye")).toHaveLength(2);
+    expect(full?.querySelector(".cr__edges")?.getAttribute("d")).not.toBe(OUTLINE);
   });
 });
 
@@ -87,12 +94,58 @@ describe("состояния", () => {
     expect(inputFromActivity({ keeper: true, sending: true }).running).toBe(true);
   });
 
-  test("ничто не мигает чаще трёх раз в секунду", () => {
+  test("ничто не мигает чаще трёх раз в секунду; моргание — раз в 5–7 с", () => {
     for (const look of Object.values(LOOKS)) {
-      if (look.beat) expect(1 / look.beat).toBeLessThan(3);
-      // полоса света проходит грань не чаще 3 раз в секунду
-      expect(look.spin * 6).toBeLessThan(3);
+      for (const period of [
+        look.blink,
+        look.glance,
+        look.scan,
+        look.spark,
+        look.nod,
+        look.pulse,
+        look.breathe,
+      ])
+        if (period) expect(1 / period).toBeLessThan(3);
+      if (look.blink) {
+        expect(look.blink).toBeGreaterThanOrEqual(5);
+        expect(look.blink).toBeLessThanOrEqual(7);
+      }
     }
+    // одно моргание короче трети секунды, и именно эту длину crystal.css получает долей периода
+    expect(BLINK_S).toBeLessThan(1 / 3);
+    // linear(): открыт до 1 − BLINK_S/период, закрыт в середине моргания, открыт к концу периода
+    const ease = blinkEase(LOOKS.idle.blink);
+    const share = BLINK_S / LOOKS.idle.blink;
+    expect(ease).toBe(
+      `linear(0 0%, 0 ${+((1 - share) * 100).toFixed(3)}%, 1 ${+((1 - share / 2) * 100).toFixed(3)}%, 0 100%)`,
+    );
+    expect(1 / HOP_S).toBeLessThan(3);
+  });
+
+  test("моргание в стиле — по длине из look.ts", () => {
+    render(<CatalystCrystal state="idle" size={32} />);
+    const img = screen.getByRole("img");
+    expect(img.style.getPropertyValue("--cr-blink")).toBe(`${LOOKS.idle.blink}s`);
+    expect(img.style.getPropertyValue("--cr-blink-ease")).toBe(blinkEase(LOOKS.idle.blink));
+  });
+
+  test("каждое из восьми состояний узнаётся и стоя: глазами, наклоном или яркостью", () => {
+    // только то, что нарисовано без движения
+    const poses = Object.values(LOOKS).map((l) => `${l.eyes}|${l.tilt}|${l.dim}`);
+    expect(new Set(poses).size).toBe(8);
+    expect(LOOKS.sleeping.eyes).toBe("closed");
+    expect(LOOKS.error.eyes).toBe("slant");
+    expect(LOOKS.error.float).toBe(0);
+    expect(LOOKS.attention.eyes).toBe("wide");
+    expect(LOOKS.thinking.eyes).toBe("up");
+    expect(LOOKS.answering.eyes).toBe("low");
+    expect(LOOKS.done.eyes).toBe("happy");
+    expect(LOOKS.listening.tilt).toBeLessThan(0);
+  });
+
+  test("«готово» — довольные глаза-дуги", () => {
+    const { container } = render(<CatalystCrystal state="done" size={128} />);
+    expect(container.querySelector(".cr__eye--l")?.getAttribute("d")).toMatch(/Q/);
   });
 });
 
@@ -112,27 +165,7 @@ describe("кристалл", () => {
     await act(() => changeLocale("ru"));
   });
 
-  test("размеры: 16–20 плоский значок, 28–32 с гранями, большой без WebGL2 — упрощённый того же размера", () => {
-    expect(tierOf(16)).toBe("flat");
-    expect(tierOf(20)).toBe("flat");
-    expect(tierOf(32)).toBe("faceted");
-    const { container } = render(
-      <>
-        <CatalystCrystal state="idle" size={16} />
-        <CatalystCrystal state="idle" size={32} />
-        <CatalystCrystal state="idle" size={128} />
-      </>,
-    );
-    const [flat, faceted, large] = [...container.querySelectorAll<HTMLElement>(".cr")];
-    expect(flat?.querySelectorAll(".cr__face")).toHaveLength(0);
-    expect(flat?.querySelector(".cr__half--crown")).not.toBeNull();
-    expect(faceted?.querySelectorAll(".cr__face")).toHaveLength(6);
-    expect(large).toHaveAttribute("data-view", "simple");
-    expect(large?.style.getPropertyValue("--cr-size")).toBe("128px");
-    expect(large?.querySelector("svg.cr__svg")).not.toBeNull();
-  });
-
-  test("«выключены» — неподвижный значок; цвет и слова на месте", () => {
+  test("«выключены» — без движения, поза и слова на месте", () => {
     render(
       <CrystalEnv.Provider value={{ motion: "off" }}>
         <CatalystCrystal state="attention" size={32} />
@@ -140,23 +173,52 @@ describe("кристалл", () => {
     );
     const img = screen.getByRole("img", { name: "Каталист: ждёт вашего решения" });
     expect(img).toHaveAttribute("data-motion", "off");
-    expect(img).toHaveAttribute("data-tone", "warm");
+    expect(img).toHaveAttribute("data-eyes", "wide");
   });
 
-  test("системное «уменьшить движение» выбирает «спокойные»: без полного вида", () => {
+  test("«выключены»: глаза не следуют за голосом — громкость постоянная", () => {
+    const { rerender } = render(
+      <CrystalEnv.Provider value={{ motion: "off" }}>
+        <CatalystCrystal state="listening" size={32} level={0.1} />
+      </CrystalEnv.Provider>,
+    );
+    const before = screen.getByRole("img").style.getPropertyValue("--cr-level");
+    rerender(
+      <CrystalEnv.Provider value={{ motion: "off" }}>
+        <CatalystCrystal state="listening" size={32} level={0.9} />
+      </CrystalEnv.Provider>,
+    );
+    expect(screen.getByRole("img").style.getPropertyValue("--cr-level")).toBe(before);
+  });
+
+  test("системное «уменьшить движение» — без движения вовсе", () => {
     const original = window.matchMedia;
     window.matchMedia = ((q: string) => ({
       ...original(q),
       matches: q.includes("reduce"),
     })) as typeof window.matchMedia;
-    resetWebGL2Probe(true);
     try {
       render(<CatalystCrystal state="idle" size={128} />);
-      const img = screen.getByRole("img");
-      expect(img).toHaveAttribute("data-motion", "calm");
-      expect(img).toHaveAttribute("data-view", "simple");
+      expect(screen.getByRole("img")).toHaveAttribute("data-motion", "off");
     } finally {
       window.matchMedia = original;
+    }
+  });
+
+  test("сон: глаза закрыты, линии вполсилы", () => {
+    render(<CatalystCrystal state="sleeping" size={32} />);
+    const img = screen.getByRole("img");
+    expect(img).toHaveAttribute("data-eyes", "closed");
+    expect(img).toHaveAttribute("data-dim");
+  });
+
+  test("скрытое окно — движение стоит", () => {
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    try {
+      render(<CatalystCrystal state="idle" size={32} />);
+      expect(screen.getByRole("img")).toHaveAttribute("data-hidden");
+    } finally {
+      visibility.mockRestore();
     }
   });
 

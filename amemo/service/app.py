@@ -39,7 +39,7 @@ from starlette.responses import PlainTextResponse
 from starlette.routing import Route
 
 from .. import api, db, drafts, embed, identity, lang, speech, team, updates
-from ..catalyst import dispatch as catalyst_dispatch, recovery as catalyst_recovery
+from ..catalyst import browser as catalyst_browser, dispatch as catalyst_dispatch, recovery as catalyst_recovery
 from ..migrate import runs as migrate_runs
 from ..ocfl_store import ObjectStore
 from ..settings import Settings, SettingsError, load_tokens
@@ -76,7 +76,7 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
     async def lifespan(app: Starlette):
         pool = ConnectionPool(settings.dsn, kwargs={"autocommit": True}, min_size=POOL_MIN, max_size=POOL_MAX,
                               open=False, timeout=POOL_TIMEOUT, check=ConnectionPool.check_connection,
-                              name="amemo")
+                              name="amemo", configure=db.configure)
         app.state.base_id = await anyio.to_thread.run_sync(_open, pool, settings.agent)
         try:
             await anyio.to_thread.run_sync(_access_mode, app, pool)
@@ -98,6 +98,7 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
         updater.free = lambda: activity.inflight == 0 and updates.pool_idle(pool)
         updater.before_install = lambda: _snapshot_ui(app, updater)
         catalyst_recovery.start_session()
+        catalyst_browser.start_trial()          # dynamic pages: known before the first research form
         capture_work = CaptureWork(app)
         app.state.capture_work = capture_work
         try:
