@@ -246,11 +246,18 @@ def _implicit():
     return embed.get_provider()
 
 
+def _switched_off() -> bool:
+    """Смысловой поиск выключен сейчас: AMEMO_BACKEND, затем backend в amemo.toml — выключатель «Смысловой поиск» в
+    настройках приложения (C19); проверяется при каждом вызове, мимо кэша."""
+    chosen = os.environ.get("AMEMO_BACKEND", "").strip().lower() or embed._configured_backend()
+    return chosen == "none"
+
+
 def _provider(explicit):
     if explicit is not None:
         return embed.get_provider(explicit)
-    if os.environ.get("AMEMO_BACKEND", "fastembed").strip().lower() == "none":
-        return None                           # none проверяется при каждом вызове, мимо кэша
+    if _switched_off():
+        return None                           # выключенный поиск не держит модель и не считает векторов
     return _implicit()
 
 

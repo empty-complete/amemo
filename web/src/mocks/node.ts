@@ -14,6 +14,7 @@ import { handlersF } from "./handlers-f";
 import { handlersLinking } from "./handlers-linking";
 import { handlersRoles } from "./handlers-roles";
 import { handlersU } from "./handlers-u";
+import { handlersTags } from "./tags";
 import { handlersTeam } from "./team";
 import { handlersTeamWork } from "./teamWork";
 
@@ -32,6 +33,7 @@ export const server = setupServer(
   ...handlersTeam,
   ...handlersTeamWork,
   ...handlersCrystals,
+  ...handlersTags,
   ...chatHandlers(),
   ...handlersLinking,
   ...handlersE,

@@ -4,7 +4,7 @@ from threading import Event
 
 from amemo import api, db, records
 from amemo.maintenance import runs, scan
-from amemo.service.capture_work import next_capture
+from amemo.service.capture_work import child_env, next_capture
 
 
 def note(text):
@@ -75,3 +75,16 @@ def test_http_capture_wakes_after_commit_without_waiting_for_timer(serve, pg, mo
     assert replay.json()["replayed"] and checked.wait(5)
     assert real_next(pg) is None
     assert len(calls) == 1
+
+
+def test_the_pass_gets_documents_only_when_the_service_has_a_folder(tmp_path):
+    from amemo import settings as settings_
+
+    base = {"HOME": str(tmp_path), "AMEMO_DSN": "postgresql://x@localhost/x", "AMEMO_DATA": str(tmp_path / "objects")}
+    without = settings_.load(base)
+    assert without.docs is None
+    env = child_env(without, {"AMEMO_DOCS": "/somewhere/else", "PATH": "/bin"}, "http://127.0.0.1:8767")
+    assert "AMEMO_DOCS" not in env and env["PATH"] == "/bin"
+    docs = tmp_path / "docs"
+    env = child_env(settings_.load({**base, "AMEMO_DOCS": str(docs)}), {}, "http://127.0.0.1:8767")
+    assert env["AMEMO_DOCS"] == str(docs) and env["AMEMO_DATA"] == str(tmp_path / "objects")

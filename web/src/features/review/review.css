@@ -515,3 +515,22 @@
 .verifyoffer--chat {
   margin: var(--s-xs) 0 0;
 }
+/* заголовок очереди и «Найти дубликаты» справа — в одной строке: значок не занимает строки списка */
+.review__top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-xs);
+}
+/* «Найти дубликаты»: значок и итог одной строкой */
+.dupscan {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-xs);
+  min-width: 0;
+  font-size: var(--t-label);
+}
+.dupscan__text {
+  overflow-wrap: anywhere;
+}

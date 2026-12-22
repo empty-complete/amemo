@@ -451,9 +451,9 @@ test("после сохранения запрет загружается зан
     }),
   );
   const first = await renderWithApp(<KeeperSettings />);
-  await user.selectOptions(await screen.findByRole("combobox", { name: "Доступ" }), "deny");
+  await user.selectOptions(await screen.findByRole("combobox", { name: "Личный · Доступ" }), "deny");
   await waitFor(() => expect(epoch).toBe(1));
   first.unmount();
   await renderWithApp(<KeeperSettings />);
-  expect(await screen.findByRole("combobox", { name: "Доступ" })).toHaveValue("deny");
+  expect(await screen.findByRole("combobox", { name: "Личный · Доступ" })).toHaveValue("deny");
 });

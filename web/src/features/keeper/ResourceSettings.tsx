@@ -4,10 +4,10 @@ import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
 import type { components } from "../../api/schema";
 import { ResourceDecision } from "../chat/ResourceDecision";
-import { Row } from "../settings/Row";
+import { Row, Switch } from "../settings/Row";
 
 type Update = components["schemas"]["CatalystSettingsUpdate"];
-const numbers = ["cost", "tokens", "calls", "chat_reserve", "parallel"] as const;
+const numbers = ["runs", "cost", "tokens", "calls", "chat_reserve", "parallel"] as const;
 
 type Usage = components["schemas"]["CatalystSettings"]["usage"][number];
 
@@ -32,7 +32,7 @@ export function localTrial(
 }
 
 export function ResourceSettings({ scope }: { scope: unknown[] }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const client = useQueryClient();
   const key = ["catalyst-resources", ...scope];
   const query = useQuery({ queryKey: key, queryFn: async () => data(await api.GET("/catalyst/settings")) });
@@ -57,6 +57,19 @@ export function ResourceSettings({ scope }: { scope: unknown[] }) {
       )}
       {current && (
         <>
+          <Row label={t("keeper.resource_enabled")} info={t("keeper.resource_enabled_info")}>
+            <Switch
+              label={t("keeper.resource_enabled")}
+              checked={current.enabled}
+              disabled={save.isPending}
+              onChange={(enabled) => save.mutate({ enabled })}
+            />
+          </Row>
+          {current.tariff.stale && (
+            <p className="muted" role="status">
+              {t("keeper.resource_tariff_stale", { checked: current.tariff.checked })}
+            </p>
+          )}
           <Row label={t("keeper.resource_mode")}>
             <select
               aria-label={t("keeper.resource_mode")}
@@ -75,6 +88,9 @@ export function ResourceSettings({ scope }: { scope: unknown[] }) {
             if (options.every((c) => c.client === "local")) return null;
             const selected = options.findIndex((c) => {
               const assignment = current.roles[role];
+              // a sign-in follows the keeper's model, so it is matched by its client (as the service does)
+              if (assignment && (assignment.client === "claude-code" || assignment.client === "codex"))
+                return c.client === assignment.client;
               return (
                 assignment &&
                 c.id === assignment.id &&
@@ -84,9 +100,9 @@ export function ResourceSettings({ scope }: { scope: unknown[] }) {
               );
             });
             return (
-              <Row key={role} label={role}>
+              <Row key={role} label={t(`search.writerRole.${role}`, { defaultValue: role })}>
                 <select
-                  aria-label={role}
+                  aria-label={t(`search.writerRole.${role}`, { defaultValue: role })}
                   value={selected}
                   disabled={save.isPending}
                   onChange={(e) => {
@@ -100,7 +116,13 @@ export function ResourceSettings({ scope }: { scope: unknown[] }) {
                   <option value={-1}>{t("keeper.resource_inherit")}</option>
                   {options.map((c, i) => (
                     <option value={i} key={[c.id, c.client, c.model, c.effort].join("/")}>
-                      {[c.client, c.id, c.model, c.effort].filter(Boolean).join(" · ")}
+                      {[
+                        t(`dialogue.resource.via_${c.client}`, { defaultValue: c.client }),
+                        c.model,
+                        c.effort && t(`keeper.effort_level.${c.effort}`, { defaultValue: c.effort }),
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
                     </option>
                   ))}
                 </select>
@@ -112,6 +134,7 @@ export function ResourceSettings({ scope }: { scope: unknown[] }) {
               <input
                 key={current[name]}
                 type="number"
+                className="fld num"
                 aria-label={t(`keeper.resource_${name}`)}
                 min={name === "parallel" ? 1 : 0}
                 max={name === "parallel" ? 4 : 1_000_000_000_000}
@@ -157,7 +180,25 @@ export function ResourceSettings({ scope }: { scope: unknown[] }) {
         </>
       )}
       {pending.data?.jobs.map((job) => (
-        <ResourceDecision key={job.id} job={job} refresh={() => void pending.refetch()} />
+        <ResourceDecision
+          key={job.id}
+          job={job}
+          title={[
+            // a command («/deep_revision») is no title: the job's kind names it
+            (job.message && !job.message.startsWith("/") ? job.message : null) ||
+              t(`dialogue.job_kind.${job.intent}`, { defaultValue: t("dialogue.job_kind.chat") }),
+            job.created &&
+              new Date(job.created * 1000).toLocaleString(i18n.language, {
+                day: "numeric",
+                month: "short",
+                hour: "2-digit",
+                minute: "2-digit",
+              }),
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+          refresh={() => void pending.refetch()}
+        />
       ))}
     </section>
   );

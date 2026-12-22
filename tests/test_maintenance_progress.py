@@ -114,3 +114,21 @@ def test_only_the_owner_sees_titles(serve, tmp_path, monkeypatch):
     assert c.get(f"{V1}/session", headers=SAME).status_code == 200
     r = c.get(f"{V1}/maintenance/progress", headers=SAME)
     assert r.status_code == 200 and r.json()["running"] is False
+
+
+def test_the_window_total_skips_records_whose_tag_was_renamed(kb):
+    """scan.TEXT_TIME: a tag rename is not a change of the record, for the page, the total and the recall words."""
+    from amemo import tags
+    from amemo.maintenance import runner
+
+    done = records.commit(kb, [Item("atom", {"kind": "fact", "label": {"ru": f"Запись {i}"}, "tags": ["t"],
+                                             "summary_plain": {"ru": f"Текст {i}"}, "body": {"ru": f"Текст {i}"},
+                                             "codes": []}) for i in range(3)], agent=OWNER)
+    assert len(done.revisions) == 3
+    kb.execute("UPDATE maintenance_state SET checkpoint = clock_timestamp() WHERE id = 1")
+    assert tags.rename(kb, "t", "u", agent="person:ann")["changed"] == 3
+    run, p = linker(kb)
+    out = progress.progress(kb)
+    assert out["total"] == 0
+    assert scan.changed(kb, p, limit=10)["items"] == []
+    assert runner._batch_query(kb, runs.state(kb)["checkpoint"]) == ""

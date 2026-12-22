@@ -414,3 +414,230 @@ def test_chat_rechecks_policy_before_history_replay_and_statistics(client, pg):
     assert history.json()["turns"] == []
     assert client.post(SLOT, json=msg).status_code == 409
     assert client.get(V1 + "/chat/starters").json()["starters"][0] == "start"
+
+
+def test_catalyst_answers_find_duplicates_with_the_pairs_and_their_review_items(client, pg):
+    """G19: «найди дубликаты» — пары тем же поиском, что очередь проверки (duplicates.pairs и открытые пункты
+    «дубликат»), без второго детектора; ответ хранит пары для карточек с «Объединить» и «Это разные»."""
+    import json
+
+    from amemo import duplicates
+    from merge_support import owner_pair
+
+    start(client)
+    a, b = owner_pair(pg)
+    prompts = []
+
+    def complete(_client, _model, prompt, env):
+        payload = json.loads(prompt.split("\n", 1)[1])
+        prompts.append(payload)
+        if "duplicate_pairs" in payload:
+            return f"Found {len(payload['duplicate_pairs'])} pair."
+        return json.dumps({"action": "duplicates"})
+
+    args = dict(login="test", owner="person:ann", slot="linker", profile=PROFILE, complete=complete)
+    first = chat.respond(pg, key=uuid.uuid4(), question="Найди дубликаты", **args)
+    assert len(prompts) == 1                    # явная просьба — без вызова модели для выбора задачи
+    assert first["answer"] == "Found 1 pair." and first["task"] == "ask"
+    [pair] = first["duplicates"]
+    assert (pair["a"]["ref"], pair["b"]["ref"], pair["item"]) == (f"atm:{a}", f"atm:{b}", None)
+    assert pair["rule"] == "same_name" and pair["a"]["label"] == "Пальчиковский В.В." and pair["a"]["kind"] == "person"
+    assert pg.execute("SELECT count(*) FROM review_item WHERE reason = 'duplicate'").fetchone()[0] == 0  # не пишет
+
+    duplicates.scan(pg)
+    [item] = [str(r[0]) for r in pg.execute("SELECT id FROM review_item WHERE reason = 'duplicate'")]
+    worded = chat.respond(pg, key=uuid.uuid4(), question="Are some records here twice?", thread=first["thread"],
+                          **args)
+    assert worded["duplicates"][0]["item"] == item and len(worded["duplicates"]) == 1
+    direct = chat.respond(pg, key=uuid.uuid4(), question="Check", task="duplicates", thread=first["thread"], **args)
+    assert direct["task"] == "duplicates" and direct["duplicates"] == worded["duplicates"]
+    turns = chat.history(pg, "test", "linker", PROFILE, os.environ, thread=first["thread"], owner="person:ann")["turns"]
+    assert [t["duplicates"] for t in turns] == [first["duplicates"], worded["duplicates"], direct["duplicates"]]
+
+
+def test_no_duplicates_is_said_without_cards(client, pg):
+    import json
+
+    start(client)
+    records.commit(pg, [Item("atom", {"kind": "note", "label": {"en": "One"}, "body": {"en": "One"},
+                                     "basis": "author"})], agent="person:ann")
+    def complete(_client, _model, prompt, env):
+        payload = json.loads(prompt.split("\n", 1)[1])
+        assert payload["duplicate_pairs"] == []
+        return "No duplicates were found."
+    turn = chat.respond(pg, key=uuid.uuid4(), question="find duplicates", login="test", owner="person:ann",
+                        slot="linker", profile=PROFILE, complete=complete)
+    assert turn["answer"] == "No duplicates were found." and turn["duplicates"] is None
+
+
+def _two_pairs(pg):
+    """Две пары дубликатов: Пальчиковский (люди, одно название) и Лебедев."""
+    from merge_support import owner_pair, put
+
+    a, b = owner_pair(pg)
+    c = put(pg, {"kind": "person", "label": {"ru": "Лебедев К.Н."}, "summary_plain": {"ru": "Мачта."}})
+    d = put(pg, {"kind": "person", "label": {"ru": "Лебедев К.Н."}, "summary_plain": {"ru": "Датчики."}})
+    return a, b, c, d
+
+
+def _pairs_reply(_client, _model, prompt, env):
+    import json
+
+    payload = json.loads(prompt.split("\n", 1)[1])
+    if "duplicate_pairs" in payload:
+        return f"Found {len(payload['duplicate_pairs'])} pairs."
+    return "Noted."
+
+
+def test_merging_one_pair_keeps_the_answer_the_other_pair_and_the_later_turns(client, pg):
+    """C1: записи пар не закрепляются в memory_context обмена — объединение одной пары из карточки не прячет ни
+    ответ, ни вторую пару, ни следующие обмены этого чата."""
+    from amemo import merges
+
+    start(client)
+    a, b, c, d = _two_pairs(pg)
+    args = dict(login="test", owner="person:ann", slot="linker", profile=PROFILE, complete=_pairs_reply)
+    found = chat.respond(pg, key=uuid.uuid4(), question="Найди дубликаты", **args)
+    assert len(found["duplicates"]) == 2
+    later = chat.respond(pg, key=uuid.uuid4(), question="Thanks", thread=found["thread"], **args)
+    merges.merge(pg, a, b, agent="person:ann")
+    turns = chat.history(pg, "test", "linker", PROFILE, os.environ, thread=found["thread"], owner="person:ann")["turns"]
+    assert [t["id"] for t in turns] == [found["id"], later["id"]]
+    assert turns[0]["answer"] == "Found 2 pairs."
+    assert {p["a"]["ref"] for p in turns[0]["duplicates"]} == {f"atm:{a}", f"atm:{c}"}
+    assert {p["a"]["ref"]: p["state"] for p in turns[0]["duplicates"]} == {f"atm:{a}": "merged", f"atm:{c}": "open"}
+
+
+def test_a_forgotten_record_drops_only_its_own_pair(client, pg):
+    """C5: запись, исключённая «забыть», не роняет «найди дубликаты» с 409 и убирает только свою пару."""
+    start(client)
+    a, b, c, d = _two_pairs(pg)
+    args = dict(login="test", owner="person:ann", slot="linker", profile=PROFILE, complete=_pairs_reply)
+    before = chat.respond(pg, key=uuid.uuid4(), question="Найди дубликаты", **args)
+    pg.execute("INSERT INTO catalyst_exclusion (owner, source_atom) VALUES (%s, %s)", ("person:ann", d))
+    found = chat.respond(pg, key=uuid.uuid4(), question="Найди дубликаты", thread=before["thread"], **args)
+    assert [p["a"]["ref"] for p in found["duplicates"]] == [f"atm:{a}"]
+    turns = chat.history(pg, "test", "linker", PROFILE, os.environ, thread=before["thread"], owner="person:ann")["turns"]
+    assert [[p["a"]["ref"] for p in t["duplicates"]] for t in turns] == [[f"atm:{a}"], [f"atm:{a}"]]
+
+
+def test_an_answer_naming_a_forgotten_record_is_hidden_and_not_sent_again(client, pg):
+    """M14: модель могла назвать запись пары в словах ответа. Когда читающий эту запись больше не видит, текст
+    такого ответа скрыт в истории и не уходит в следующие запросы к модели; пары, которые он видит, остаются."""
+    import json
+
+    start(client)
+    a, b, c, d = _two_pairs(pg)
+    prompts = []
+
+    def complete(_client, _model, prompt, env):
+        payload = json.loads(prompt.split("\n", 1)[1])
+        prompts.append(payload)
+        if "duplicate_pairs" in payload:
+            return "Пары: Пальчиковский В.В. и Лебедев К.Н.\n<followups>\nЧто известно о Лебедеве К.Н.?\n</followups>"
+        return "Noted."
+
+    args = dict(login="test", owner="person:ann", slot="linker", profile=PROFILE, complete=complete)
+    found = chat.respond(pg, key=uuid.uuid4(), question="Найди дубликаты", **args)
+    assert found["followups"] == ["Что известно о Лебедеве К.Н.?"]
+    chat.respond(pg, key=uuid.uuid4(), question="Thanks", thread=found["thread"], **args)
+    assert any(h["assistant"].startswith("Пары:") for h in prompts[-1]["history"])
+    pg.execute("INSERT INTO catalyst_exclusion (owner, source_atom) VALUES (%s, %s)", ("person:ann", d))
+    chat.respond(pg, key=uuid.uuid4(), question="And now?", thread=found["thread"], **args)
+    assert all("Лебедев" not in h["assistant"] for h in prompts[-1]["history"])
+    turns = chat.history(pg, "test", "linker", PROFILE, os.environ, thread=found["thread"], owner="person:ann")["turns"]
+    assert turns[0]["withheld"] is True and turns[0]["answer"] == "" and turns[0]["followups"] == []  # D3
+    assert [p["a"]["ref"] for p in turns[0]["duplicates"]] == [f"atm:{a}"]
+    assert "withheld" not in turns[1] and turns[1]["answer"] == "Noted."
+
+
+def test_a_decided_pair_keeps_its_outcome_from_the_server_and_is_not_offered_again(client, pg):
+    """C4, C21: «это разные» человека — исход пары с сервера, после перечитывания истории тоже; новый поиск пару
+    не предлагает. M1: утверждение модели «это разные» идёт с парой вместе с её причиной."""
+    from amemo import duplicates
+
+    start(client)
+    a, b, c, d = _two_pairs(pg)
+    args = dict(login="test", owner="person:ann", slot="linker", profile=PROFILE, complete=_pairs_reply)
+    found = chat.respond(pg, key=uuid.uuid4(), question="Найди дубликаты", **args)
+    assert [p["state"] for p in found["duplicates"]] == ["open", "open"]
+    duplicates.mark_distinct(pg, c, d, agent="person:ann", reason="Отец и сын.")
+    turns = chat.history(pg, "test", "linker", PROFILE, os.environ, thread=found["thread"], owner="person:ann")["turns"]
+    assert {p["a"]["ref"]: p["state"] for p in turns[0]["duplicates"]} == {f"atm:{a}": "open", f"atm:{c}": "different"}
+    again = chat.respond(pg, key=uuid.uuid4(), question="Найди дубликаты", thread=found["thread"], **args)
+    assert [p["a"]["ref"] for p in again["duplicates"]] == [f"atm:{a}"]
+    duplicates.mark_distinct(pg, a, b, agent="model:claude", reason="Разные отчества в источниках.")
+    [claimed] = chat.history(pg, "test", "linker", PROFILE, os.environ, thread=found["thread"],
+                             owner="person:ann")["turns"][-1]["duplicates"]
+    assert claimed["state"] == "open" and claimed["claim"] == {"agent": "model:claude",
+                                                               "reason": "Разные отчества в источниках."}
+
+
+def test_namesakes_without_a_rule_do_not_hide_a_real_pair(client, pg):
+    """C2: семь «Иван …» с разными фамилиями дают 21 кандидата с общим словом и без признака; настоящая пара,
+    записанная позже, всё равно находится: число режется после проверки признака."""
+    from merge_support import owner_pair, put
+
+    start(client)
+    for surname in ("Абрамов", "Белов", "Волков", "Глебов", "Демин", "Ершов", "Жуков"):
+        put(pg, {"kind": "person", "label": {"ru": f"Иван {surname}"}})
+    a, b = owner_pair(pg)
+    found = chat.respond(pg, key=uuid.uuid4(), question="Найди дубликаты", login="test", owner="person:ann",
+                         slot="linker", profile=PROFILE, complete=_pairs_reply)
+    assert [(p["a"]["ref"], p["b"]["ref"]) for p in found["duplicates"]] == [(f"atm:{a}", f"atm:{b}")]
+
+
+def test_a_real_pair_behind_the_first_page_of_candidates_is_found(client, pg, monkeypatch):
+    """M17, D0: кандидаты читаются одним запросом пачками (в службе — по 2000), признак проверяется у каждой пачки;
+    настоящая пара за первой пачкой всё равно находится, а не «дубликатов нет»."""
+    from merge_support import owner_pair, put
+
+    start(client)
+    for surname in ("Абрамов", "Белов", "Волков", "Глебов", "Демин", "Ершов", "Жуков"):
+        put(pg, {"kind": "person", "label": {"ru": f"Иван {surname}"}})
+    a, b = owner_pair(pg)
+    from amemo import duplicates
+
+    monkeypatch.setattr(duplicates, "SEARCH_BATCH", 3)
+    found = chat.respond(pg, key=uuid.uuid4(), question="Найди дубликаты", login="test", owner="person:ann",
+                         slot="linker", profile=PROFILE, complete=_pairs_reply)
+    # пустой ответ с пометкой «проверена часть записей» — поиск прерван по сроку, а не пара потеряна
+    assert [(p["a"]["ref"], p["b"]["ref"]) for p in found["duplicates"] or []] == [(f"atm:{a}", f"atm:{b}")], \
+        found["answer"]
+
+
+def test_a_search_cut_by_time_tells_the_model_and_the_person(client, pg, monkeypatch):
+    """D1: поиск в чате не дольше срока; прерванный — модель знает об этом (search_cut), а человек читает, что
+    проверена часть записей, и никогда — что дубликатов нет."""
+    import json
+
+    from amemo import duplicates
+    from merge_support import put
+
+    start(client)
+    for surname in ("Абрамов", "Белов", "Волков", "Глебов", "Демин", "Ершов", "Жуков"):
+        put(pg, {"kind": "person", "label": {"ru": f"Иван {surname}"}})
+    monkeypatch.setattr(duplicates, "SEARCH_BATCH", 3)
+    monkeypatch.setattr(duplicates, "SEARCH_SECONDS", 0)
+    seen = []
+
+    def complete(_client, _model, prompt, env):
+        seen.append(json.loads(prompt.split("\n", 1)[1]))
+        return "Пар нет."
+
+    turn = chat.respond(pg, key=uuid.uuid4(), question="Найди дубликаты", login="test", owner="person:ann",
+                        slot="linker", profile=PROFILE, complete=complete)
+    assert seen[-1]["search_cut"] is True and seen[-1]["duplicate_pairs"] == []
+    assert turn["answer"].startswith("Пар нет.") and turn["answer"].endswith(tuple(chat.CUT_NOTE.values()))
+
+
+@pytest.mark.parametrize("question,wanted", [
+    ("Найди дубликаты", True), ("Покажи все дубликаты!", True), ("дубликаты?", True), ("find duplicates", True),
+    ("Are there any duplicates?", True),
+    ("Что я писал про поездку в Дублин?", False), ("Кто дублёр Иванова на проекте?", False),
+    ("Что решили про дублирование каналов связи?", False), ("Запомни: счета дублируем бухгалтеру", False),
+    ("Не ищи дубликаты, а найди заметку про X", False), ("why did we duplicate the payment service?", False),
+])
+def test_only_a_clear_request_goes_straight_to_the_duplicate_search(question, wanted):
+    """C3: сразу к поиску дубликатов ведёт только явная просьба; остальное решает модель."""
+    assert chat.wants_duplicates(question) is wanted

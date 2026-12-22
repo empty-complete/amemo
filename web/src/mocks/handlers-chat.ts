@@ -137,12 +137,20 @@ export function chatHandlers() {
     cost: 0,
     tokens: 0,
     calls: 0,
+    runs: 40,
+    enabled: true,
     chat_reserve: 0,
     mode: "balanced",
     currency: "USD",
     order: ["claude-code", "codex", "opencode", "claude-api", "codex-api"],
     roles: {},
     choices: {},
+    tariff: {
+      version: "openai-standard-2026-12-21",
+      checked: "2026-12-21",
+      review_by: "2027-03-21",
+      stale: false,
+    },
   };
   const crystalPolicy: components["schemas"]["CatalystPolicy"] = {
     epoch: 0,
@@ -219,7 +227,7 @@ export function chatHandlers() {
     }),
     http.post("/api/v1/catalyst/dialogue", async ({ request }) => {
       const b = (await request.json()) as components["schemas"]["DialogueStart"];
-      if (b.intent !== "open") return problem(409, "api_account_required");
+      if (b.intent !== "open") return problem(409, "connection_required");
       const id = crypto.randomUUID(),
         thread = b.thread ?? crypto.randomUUID(),
         now = new Date().toISOString();

@@ -119,3 +119,44 @@
   align-items: center;
   gap: var(--s-2xs);
 }
+
+/* пары дубликатов в ответе Каталиста: имена, вид и признак, действия — столбиком; всё переносится внутри панели
+   чата на телефоне и на компьютере (C22) */
+.chatdups {
+  margin-top: var(--s-xs);
+  min-width: 0;
+}
+.chatdup {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  min-width: 0;
+}
+.chatdup__names {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.chatdup__side {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.chatdup__name {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--border);
+  text-underline-offset: 2px;
+}
+.chatdup__name:hover {
+  text-decoration-color: currentColor;
+}
+.chatdup__acts {
+  flex-wrap: wrap;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.chatdup__acts .navlink {
+  white-space: normal;
+}

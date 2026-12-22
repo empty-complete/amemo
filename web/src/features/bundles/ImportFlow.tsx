@@ -5,7 +5,7 @@ import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiFetch } from "../../api/auth";
 import { api, langHeaders } from "../../api/client";
-import { type ApiError, problemFromResponse } from "../../api/errors";
+import { ApiError, problemFromResponse, problemText } from "../../api/errors";
 import type { components } from "../../api/schema";
 import { Icon } from "../../ui/icons";
 
@@ -38,7 +38,7 @@ export function ImportFlow() {
   const [busy, setBusy] = useState(false);
   const fail = (e: unknown) => {
     const a = e as ApiError;
-    setErr(a.detail ? `${a.title}: ${a.detail}` : (a.title ?? String(e)));
+    setErr(a instanceof ApiError ? problemText(a) : String(e));
   };
   // новый файл — новая проверка; поле файла очищаем, только когда человек выбирает «Другой файл»
   const reset = (clearFile = true) => {

@@ -32,7 +32,7 @@ from urllib.parse import urlencode
 import psycopg
 from psycopg.types.json import Jsonb
 
-from . import canon, records
+from . import authorship, canon, records
 from .catalyst import credits
 from .ids import uuid7
 
@@ -1028,7 +1028,8 @@ def queue_units(conn: psycopg.Connection, remote: Remote) -> int:
                 if state in ("unsent", "sent"):
                     open_of[atom_id] = (unit_id, state, revs[i], unit_agent)
         revs = conn.execute(
-            "SELECT c.atom_id, c.id, c.changeset_id, cs.agent FROM atom a JOIN atom_current c ON c.atom_id = a.id "
+            f"SELECT c.atom_id, c.id, c.changeset_id, coalesce({authorship.text_agent_sql('c.atom_id', 'c.n')}, "
+            "cs.agent) FROM atom a JOIN atom_current c ON c.atom_id = a.id "
             "JOIN changeset cs ON cs.id = c.changeset_id WHERE a.crystal = %s AND NOT EXISTS "
             "(SELECT 1 FROM sync_known k WHERE k.ref = a.id AND k.confirmed) ORDER BY cs.created_at, c.id",
             (remote.crystal,)).fetchall()
@@ -1144,7 +1145,8 @@ def _in_reference_order(conn, units: list[dict]) -> list[dict]:
 def resend(conn: psycopg.Connection, name: str, atom_id) -> uuid.UUID:
     """«Отправить снова» отклонённую запись: новая единица с её текущей ревизией и новым id (сервер проверит заново)."""
     remote = get(conn, name)
-    row = conn.execute("SELECT c.id, c.changeset_id, cs.agent FROM atom a JOIN atom_current c ON c.atom_id = a.id "
+    row = conn.execute(f"SELECT c.id, c.changeset_id, coalesce({authorship.text_agent_sql('c.atom_id', 'c.n')}, "
+                       "cs.agent) FROM atom a JOIN atom_current c ON c.atom_id = a.id "
                        "JOIN changeset cs ON cs.id = c.changeset_id WHERE a.id = %s AND a.crystal = %s AND NOT EXISTS "
                        "(SELECT 1 FROM sync_known k WHERE k.ref = a.id AND k.confirmed)",
                        (atom_id, remote.crystal)).fetchone()

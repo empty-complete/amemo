@@ -367,7 +367,17 @@ def get_vocab(request: Request) -> JSONResponse:
 def get_tags(request: Request) -> JSONResponse:
     with connection(request) as conn:
         return JSONResponse(api.tag_counts(conn, q=_q(request, "q"), limit=_q(request, "limit"),
-                                           order=_q(request, "order"), crystal=_q(request, "crystal")))
+                                           order=_q(request, "order"), crystal=_q(request, "crystal"),
+                                           all=_q(request, "all")))
+
+
+async def rename_tag(request: Request) -> JSONResponse:
+    """Переименовать или объединить тег во всех записях личных кристаллов (amemo/tags.py): только человек в своей
+    сессии приложения (session.person_only)."""
+    session.person_only(request, "renaming a tag")
+    body = await _body(request)
+    return JSONResponse(await _call(request, lambda conn: api.tags_rename(
+        conn, body.get("from"), body.get("to"), agent=request.state.agent, merge=body.get("merge"))))
 
 
 def get_suggest(request: Request) -> JSONResponse:
@@ -646,6 +656,43 @@ async def merge_clear_duplicates(request: Request) -> JSONResponse:
     body = await _body(request)
     return JSONResponse(await _call(request, lambda conn: api.duplicates_merge_clear(
         conn, agent=request.state.agent, items=body.get("items"))))
+
+
+async def scan_duplicates(request: Request) -> JSONResponse:
+    """Найти дубликаты по кнопке в очереди проверки: тот же обход, что `amemo duplicates scan` и Каталист."""
+    _person_of_the_app(request, "starting the duplicate scan")
+    return JSONResponse(await _call(request, lambda conn: api.duplicates_scan(conn, agent=request.state.agent)))
+
+
+# --- документы, поиск и распознавание сканов (G25, amemo/doc_settings.py) ---
+
+async def document_settings(request: Request) -> JSONResponse:
+    """GET — что действует; PUT — записать в amemo.toml (только человек своего приложения). Папка документов и
+    выключатель смыслового поиска действуют сразу, распознавание — со следующего скана."""
+    from .. import doc_settings
+
+    state = request.app.state
+    if request.method == "PUT":
+        session.person_only(request, "changing the documents, search and recognition settings")
+        body = await _body(request)
+        def run():
+            # недостающие языки — до блокировки (загрузка долгая); само изменение — под LOCK и к настройкам, какие
+            # они сейчас: параллельное сохранение из другого окна не теряется (M6)
+            doc_settings.fetch(state.settings, body)
+            with doc_settings.LOCK:
+                state.settings = doc_settings.change(state.settings, body)
+        try:
+            await run_in_threadpool(run)
+        except doc_settings.DocSettingsError as e:
+            raise problems.Problem(e.status, e.code, str(e)) from None
+        if "semantic" in body:
+            state.provider_chosen = False         # выбрать provider заново: смысловой канал включили или выключили
+            wake = getattr(state, "embed_wake", None)
+            if body["semantic"] and wake is not None:
+                wake.set()                        # досчитать вектора записей, сделанных без поиска, сразу (M8)
+    return JSONResponse(await _call(request, lambda conn: doc_settings.view(
+                            conn, state.settings, provider=provider(request), kept=getattr(state, "embed_kept", None))),
+                        headers={"Cache-Control": "no-store"})
 
 
 def merge_preview(request: Request) -> JSONResponse:
@@ -1355,6 +1402,8 @@ ROUTES = [
     Route(f"{API}/duplicates/distinct/{{id}}/withdraw", withdraw_distinct, methods=["POST"]),
     Route(f"{API}/duplicates/clear", clear_duplicates, methods=["GET"]),
     Route(f"{API}/duplicates/clear/merge", merge_clear_duplicates, methods=["POST"]),
+    Route(f"{API}/duplicates/scan", scan_duplicates, methods=["POST"]),
+    Route(f"{API}/settings/documents", document_settings, methods=["GET", "PUT"]),
     Route(f"{API}/merges/preview", merge_preview, methods=["GET"]),
     Route(f"{API}/merges", merge_records, methods=["POST"]),
     Route(f"{API}/merges/{{id}}/undo", undo_merge, methods=["POST"]),
@@ -1368,6 +1417,7 @@ ROUTES = [
     Route(f"{API}/drafts/{{id}}", delete_draft, methods=["DELETE"]),
     Route(f"{API}/vocab/{{scheme}}", get_vocab, methods=["GET"]),
     Route(f"{API}/tags", get_tags, methods=["GET"]),
+    Route(f"{API}/tags/rename", rename_tag, methods=["POST"]),
     Route(f"{API}/suggest", get_suggest, methods=["GET"]),
     Route(f"{API}/templates", get_templates, methods=["GET"]),
     Route(f"{API}/packs/mine/templates/{{code}}", put_my_template, methods=["PUT"]),

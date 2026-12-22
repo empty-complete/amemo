@@ -5,6 +5,7 @@ import "./setup.css";
 import { bridge } from "./bridge";
 import { setupI18n } from "./i18n";
 import { Start } from "./Start";
+import { UpdateGate } from "./UpdateGate";
 import { Wizard } from "./Wizard";
 
 /** Мастер первого запуска приложения amemo для Windows (setup.html); когда мастер пройден — экран запуска. */
@@ -20,7 +21,9 @@ async function boot() {
         {defaults.mode === "start" ? (
           <Start bridge={b} defaults={defaults} />
         ) : (
-          <Wizard bridge={b} defaults={defaults} />
+          <UpdateGate bridge={b} defaults={defaults}>
+            <Wizard bridge={b} defaults={defaults} />
+          </UpdateGate>
         )}
       </StrictMode>,
     );

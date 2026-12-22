@@ -12,6 +12,9 @@ from amemo.agents import connections
 from amemo.service import gate as gate_
 from amemo.service import http_cloud
 from amemo.service.gate import Gate
+
+pytest_plugins = ["test_service_write"]     # fixture kb
+
 V1 = "/api/v1"
 API = f"{V1}/cloud-access"
 PUBLIC = "https://amemo.example.ts.net"

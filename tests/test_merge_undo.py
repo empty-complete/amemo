@@ -95,3 +95,21 @@ def test_m3_undo_brings_back_the_review_items_the_merge_closed(kb):
     reasons = sorted(r for (r,) in kb.execute("SELECT reason FROM review_item WHERE record_id = %s "
                                               "AND state IN ('queued', 'claimed')", (b,)))
     assert reasons == ["duplicate", "semantic"]
+
+
+@pytest.mark.parametrize("equal", [True, False])
+def test_tag_renames_before_and_after_the_merge_are_not_edits(kb, equal):
+    """A merge after a tag rename, and a rename after the merge, leave the merge undoable: both sides compare the
+    text revisions (authorship.text_revision_sql). With equal records the merge writes nothing and stores the
+    rename revision itself as survivor_after."""
+    from amemo import tags
+    body = {**OWNER, "summary_plain": {"ru": "Главный инженер проекта."}, "tags": ["t"]}
+    a = put(kb, body)
+    b = put(kb, body if equal else {**body, "summary_plain": {"ru": "Подписал акт приёмки."}})
+    assert tags.rename(kb, "t", "u", agent=PERSON)["changed"] == 2
+    done = merges.merge(kb, a, b, agent=PERSON)
+    assert merges.undoable(kb, done["id"]) == (True, None)
+    tags.rename(kb, "u", "v", agent=PERSON)
+    assert merges.undoable(kb, done["id"]) == (True, None)
+    edit(kb, a, {**body, "summary_plain": {"ru": "Новый текст."}, "tags": ["v"]}, agent=PERSON)
+    assert merges.undoable(kb, done["id"]) == (False, "edited_later")
