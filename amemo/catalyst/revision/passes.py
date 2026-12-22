@@ -29,7 +29,6 @@ def method(registry, settings, choices):
             choices,
             settings["mode"],
             settings["roles"],
-            settings["order"],
             [registry.steps["revision_" + r].instruction for r in CHECKS],
         ]
     )

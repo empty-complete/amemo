@@ -34,11 +34,15 @@ def reviewed(values, inputs):
 STRUCTURAL = ("duplicate", "unknown_kind", "invalid_link", "unconfirmed_source", "placement")
 
 
-def structural(anchor, items, sources):
+RETIRED = ("rejected", "deprecated", "superseded")
+
+
+def structural(anchor, items, sources, distinct=frozenset()):
     """Deterministic structural and distribution checks of one page.
 
-    items maps each atom of the page to (crystal, pinned metadata); sources are the page's exact excerpts. A finding
-    cites one excerpt of each atom it names that is on the page, so it opens like a model finding."""
+    items maps each atom of the page to (crystal, pinned metadata); sources are the page's exact excerpts; distinct
+    holds the pairs a person called different (frozensets of two atom ids). A finding cites one excerpt of each atom
+    it names that is on the page, so it opens like a model finding."""
     cite = {}
     for source in sources:
         cite.setdefault(source["atom"], source)
@@ -47,9 +51,15 @@ def structural(anchor, items, sources):
         return []
     found = []
     body = meta.get("body_key")
-    twins = sorted(a for a, (_, m) in items.items() if a != anchor and body and m.get("body_key") == body)
-    if twins:
-        found.append(("duplicate", [anchor, *twins]))
+    # a merged, rejected or deprecated copy is already resolved, and so is a pair the person called different
+    if meta.get("status") not in RETIRED:
+        twins = sorted(
+            a for a, (_, m) in items.items()
+            if a != anchor and body and m.get("body_key") == body and m.get("status") not in RETIRED
+            and frozenset((anchor, a)) not in distinct
+        )
+        if twins:
+            found.append(("duplicate", [anchor, *twins]))
     if meta.get("kind_known") is False:
         found.append(("unknown_kind", [anchor]))
     edges = meta.get("edges", [])
@@ -59,11 +69,12 @@ def structural(anchor, items, sources):
         found.append(("invalid_link", [anchor, *invalid]))
     if meta.get("unconfirmed_sources"):
         found.append(("unconfirmed_source", [anchor]))
-    # distribution: every link of the record leads into one other crystal
-    if len(edges) >= 2 and all(e.get("cross_crystal") for e in edges):
-        others = {items[end][0] for end in ends if end in items}
-        if len(others) == 1 and crystal not in others:
-            found.append(("placement", [anchor, *sorted({end for end in ends if end in items})]))
+    # distribution: every link the reader may see leads into one other crystal
+    reach = meta.get("link_crystals") or {}
+    if sum(reach.values()) >= 2 and len(reach) == 1 and crystal not in reach:
+        (other,) = reach
+        on_page = sorted({end for end in ends if end in items and items[end][0] == other})
+        found.append(("placement", [anchor, *on_page]))
     result = []
     for kind, atoms in found:
         evidence = [cite[a] for a in dict.fromkeys(atoms) if a in cite]

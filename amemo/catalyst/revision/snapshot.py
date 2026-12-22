@@ -164,13 +164,22 @@ def metadata_sql():
           SELECT end_id,jsonb_agg(jsonb_build_object('id',id,'src',src_atom,'dst',dst_atom,'rel',rel,
                     'valid',valid,'cross_crystal',crosses) ORDER BY id) data
           FROM endpoints CROSS JOIN LATERAL unnest(ARRAY[src_atom,dst_atom]) end_id GROUP BY end_id
+        ), reach AS (
+          -- links of each record per crystal of the far end, over every record the reader may see
+          SELECT v.id,jsonb_object_agg(k.crystal,k.n) data FROM visible v CROSS JOIN LATERAL (
+            SELECT far.crystal::text crystal,count(*) n FROM (
+              SELECT dst_atom far_id FROM link WHERE src_atom=v.id AND retired_at IS NULL
+              UNION ALL SELECT src_atom FROM link WHERE dst_atom=v.id AND retired_at IS NULL
+            ) l JOIN atom far ON far.id=l.far_id WHERE far.id<>v.id AND {visibility.unselected_sql("far")}
+            GROUP BY far.crystal
+          ) k WHERE v.fragments='[]' GROUP BY v.id
         ), inputs AS (
           SELECT v.*, CASE WHEN fragments='[]' THEN jsonb_build_object(
             'kind',kind,'kind_known',kind_known,'status',status,'edges',coalesce(edges.data,'[]'),
-            'body_key',v.body_key,
+            'body_key',v.body_key,'link_crystals',coalesce(reach.data,'{{}}'::jsonb),
             'provenance_missing',docs.data IS NULL,
             'unconfirmed_sources',EXISTS(SELECT FROM jsonb_array_elements(docs.data) d
-                                        WHERE coalesce(d->>'verdict','') NOT IN ('ok','moved')),
+                                        WHERE d->>'verdict' IN ('fuzzy','not_found','no_file','unresolved','error')),
             'documents',coalesce(docs.data,'[]') || coalesce(attached.data,'[]'::jsonb)) ELSE '{{}}'::jsonb END AS meta,
             CASE WHEN fragments='[]' THEN array_remove(ARRAY[
               'label:'||label_key,'body:'||body_key] || lexemes ||
@@ -179,6 +188,7 @@ def metadata_sql():
               ELSE ARRAY[]::text[] END AS topics
           FROM visible v
           LEFT JOIN edges ON edges.end_id=v.id
+          LEFT JOIN reach ON reach.id=v.id
           LEFT JOIN LATERAL (
             SELECT jsonb_agg(jsonb_build_object('object',s.object_id,'edition',s.object_version,'id',s.id,
                    'role',s.role,'verdict',s.verdict,'page',s.page,'digest',ov.digest,

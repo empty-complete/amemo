@@ -162,12 +162,14 @@ def read(conn, owner, report, against=None):
         base = projection(conn, owner, against)
         if base["scope_key"] != key or base["method"] != value["method"]:
             raise Refused("incompatible_reports", 409)
-        previous = {f["topic"]: f for f in base["findings"]}
-        present = {f["topic"]: f for f in value["findings"]}
+        # a decline folds a finding in one report; it does not change the finding itself
+        previous = {f["topic"]: {k: v for k, v in f.items() if k != "declined"} for f in base["findings"]}
+        present = {f["topic"]: {k: v for k, v in f.items() if k != "declined"} for f in value["findings"]}
+        shown = {f["topic"]: f for f in [*base["findings"], *value["findings"]]}
         value["comparison"] = [
             {
                 "topic": t,
-                "finding": present.get(t) or previous[t],
+                "finding": shown[t],
                 "change": compare(
                     previous.get(t),
                     present.get(t),
@@ -178,7 +180,7 @@ def read(conn, owner, report, against=None):
                         and present[t]["kind"] == "missing_primary"
                         and present[t]["primary_count"] > 0
                     )
-                    or (t not in present and _rechecked(conn, report, previous[t])),
+                    or (t not in present and _rechecked(conn, report, against, t, previous[t])),
                 ),
             }
             for t in sorted(previous.keys() | present.keys())
@@ -186,17 +188,25 @@ def read(conn, owner, report, against=None):
     return value
 
 
-def _rechecked(conn, report, finding):
-    """A topic that vanished is resolved only when this report reviewed every page it cited again, with every
-    check and without reuse: a skipped, uncertain or reused page, or a record that left the slice, proves nothing."""
+def _rechecked(conn, report, base, topic, finding):
+    """A topic that vanished is resolved only when this report reviewed the page where it was found again, with every
+    check and without reuse, and did not find it there at all (hidden findings count as found). A model finding also
+    needs a changed cited record: a model may name the same problem in other words. A structural finding reads
+    only the pinned metadata, so its absence alone is proof."""
     atoms = sorted({s["atom"] for s in finding["evidence"]})
     if not atoms:
         return False
-    (reviewed,) = conn.execute(
-        "SELECT count(*) FROM catalyst_revision_unit WHERE report=%s AND atom=ANY(%s::uuid[]) AND outcome='reviewed'",
-        (report, atoms),
-    ).fetchone()
-    return reviewed == len(atoms)
+    return bool(conn.execute(
+        """
+        SELECT EXISTS (SELECT FROM catalyst_finding f JOIN catalyst_revision_unit u ON u.report=%s
+                         AND u.atom=f.unit AND u.outcome='reviewed' WHERE f.report=%s AND f.topic=%s)
+           AND NOT EXISTS (SELECT FROM catalyst_finding WHERE report=%s AND topic=%s)
+           AND (%s OR EXISTS (SELECT FROM catalyst_snapshot_item n JOIN catalyst_snapshot_item o
+                  ON o.report=%s AND o.atom=n.atom
+                  WHERE n.report=%s AND n.atom=ANY(%s::uuid[]) AND n.input_hash<>o.input_hash))
+        """,
+        (report, base, topic, report, topic, bool(finding.get("structural")), base, report, atoms),
+    ).fetchone()[0])
 
 
 def selected_finding(conn, owner, report, topic):

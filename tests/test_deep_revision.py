@@ -507,9 +507,9 @@ def test_structural_pass_is_deterministic_and_needs_no_model():
         return {"atom": atom, "quote": atom.upper(), "field": "body", "language": "en", "start": 0, "end": 1}
 
     items = {
-        "a": ("m", {"body_key": "x", "kind_known": False, "unconfirmed_sources": True, "edges": [
-            {"src": "a", "dst": "b", "valid": False, "cross_crystal": True},
-            {"src": "c", "dst": "a", "valid": True, "cross_crystal": True}]}),
+        "a": ("m", {"body_key": "x", "kind_known": False, "unconfirmed_sources": True, "link_crystals": {"o": 3},
+                    "edges": [{"src": "a", "dst": "b", "valid": False, "cross_crystal": True},
+                              {"src": "c", "dst": "a", "valid": True, "cross_crystal": True}]}),
         "b": ("o", {"body_key": "x", "kind_known": True}),
         "c": ("o", {"body_key": "y", "kind_known": True}),
     }
@@ -525,6 +525,20 @@ def test_structural_pass_is_deterministic_and_needs_no_model():
         t for t, b in findings.structural("b", items, sources) if b["kind"] == "duplicate"}
     # a selected fragment carries no pinned metadata: nothing to check structurally
     assert findings.structural("a", {"a": ("m", {})}, [cite("a")]) == []
+
+    def kinds_of(found):
+        return {body["kind"] for _, body in found}
+    # a merged, rejected or deprecated copy is resolved already, and so is a pair the person called different
+    for status in findings.RETIRED:
+        retired = {**items, "b": ("o", {**items["b"][1], "status": status})}
+        assert "duplicate" not in kinds_of(findings.structural("a", retired, sources))
+        assert "duplicate" not in kinds_of(findings.structural("b", retired, sources))
+    assert "duplicate" not in kinds_of(findings.structural("a", items, sources, frozenset({frozenset("ab")})))
+    # links the page does not show count too: one link inside the record's own crystal keeps it in place
+    spread = {**items, "a": ("m", {**items["a"][1], "link_crystals": {"o": 3, "m": 1}})}
+    assert "placement" not in kinds_of(findings.structural("a", spread, sources))
+    assert "placement" not in kinds_of(findings.structural("a", {**items, "a": ("m", {**items["a"][1],
+                                                                 "link_crystals": {"o": 2, "n": 1}})}, sources))
 
 
 def test_structural_pass_reports_a_duplicate_the_models_did_not_name(audit, pg):
@@ -545,20 +559,27 @@ def test_vanished_topic_is_resolved_only_after_its_pages_were_reviewed_again(aud
     audit.start(first)
     (finding,) = audit.finish(first)["findings"]
     audit.answer = lambda inputs: []
-    again = audit.client.post(PREVIEW, json={"prior": first["report"], "mode": "full"}).json()
-    audit.start(again)
-    assert audit.finish(again)["findings"] == []
 
-    def change():
-        reply = audit.client.get(REPORTS + "/" + again["report"], params={"against": first["report"]})
+    def repeat():
+        offer = audit.client.post(PREVIEW, json={"prior": first["report"], "mode": "full"}).json()
+        audit.start(offer)
+        assert audit.finish(offer)["findings"] == []
+        return offer
+
+    def change(offer):
+        reply = audit.client.get(REPORTS + "/" + offer["report"], params={"against": first["report"]})
         (row,) = reply.json()["comparison"]
         assert row["topic"] == finding["topic"]
         return row["change"]
 
-    assert change() == "resolved"
+    # nothing changed: the model only stopped naming it
+    assert change(repeat()) == "unverified"
+    note(pg, "Claim to recheck", body="Claim to recheck, corrected", old=a)
+    again = repeat()
+    assert change(again) == "resolved"
     # a page that was skipped (or only reused) in the later report proves nothing
     pg.execute("UPDATE catalyst_revision_unit SET outcome='skipped' WHERE report=%s", (again["report"],))
-    assert change() == "unverified"
+    assert change(again) == "unverified"
 
 
 def test_declined_finding_stays_declined_after_reload(audit, pg):
@@ -578,3 +599,30 @@ def test_declined_finding_stays_declined_after_reload(audit, pg):
     assert audit.client.post(url, json={"topic": "0" * 64, "declined": True}).status_code == 404
     audit.client.post(url, json={"topic": finding["topic"], "declined": False}).raise_for_status()
     assert audit.client.get(REPORTS + "/" + offer["report"]).json()["findings"][0]["declined"] is False
+
+
+def test_declined_finding_stays_declined_in_the_next_report(audit, pg):
+    a = note(pg, "Finding to keep dismissed")
+    first = audit.preview([a])
+    audit.start(first)
+    (finding,) = audit.finish(first)["findings"]
+    audit.client.post(REPORTS + "/" + first["report"] + "/declined",
+                      json={"topic": finding["topic"], "declined": True}).raise_for_status()
+    # a reused page and a page reviewed again on the same revisions give the same finding: it stays declined
+    for mode in ("incremental", "full"):
+        offer = audit.client.post(PREVIEW, json={"prior": first["report"], "mode": mode}).json()
+        audit.start(offer)
+        (again,) = audit.finish(offer)["findings"]
+        assert again["topic"] == finding["topic"] and again["declined"] is True
+    # declining is not a change of the finding
+    url = REPORTS + "/" + offer["report"]
+    audit.client.post(url + "/declined", json={"topic": finding["topic"], "declined": False}).raise_for_status()
+    (row,) = audit.client.get(url, params={"against": first["report"]}).json()["comparison"]
+    assert row["change"] == "persistent"
+    audit.client.post(url + "/declined", json={"topic": finding["topic"], "declined": True}).raise_for_status()
+    # a new revision of the record is a new ground: the finding opens again
+    note(pg, "Finding to keep dismissed", body="Finding to keep dismissed, edited", old=a)
+    edited = audit.client.post(PREVIEW, json={"prior": first["report"], "mode": "full"}).json()
+    audit.start(edited)
+    (opened,) = audit.finish(edited)["findings"]
+    assert opened["declined"] is False

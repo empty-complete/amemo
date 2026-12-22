@@ -105,6 +105,15 @@ def _inputs_sql(first, allowed):
             "AND NOT amemo_catalyst_public(vis_old.payload)))")
 
 
+def unselected_sql(alias: str) -> str:
+    """Like sql(alias), but over every record of the granted crystals, not only the selected ones."""
+    token = _atoms.set(None)
+    try:
+        return sql(alias)
+    finally:
+        _atoms.reset(token)
+
+
 def revision_sql(alias):
     allowed = current()
     if allowed is None:

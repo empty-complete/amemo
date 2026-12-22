@@ -179,7 +179,7 @@ def inputs(conn, report, atom):
                 "recorded_at": at.isoformat(),
                 "schema": schema,
                 "generation": generation,
-                **{k: v for k, v in meta.items() if k not in ("edges", "documents", "body_key")},
+                **{k: v for k, v in meta.items() if k not in ("edges", "documents", "body_key", "link_crystals")},
                 "duplicate_body": bool(
                     meta.get("body_key") and sum(r[6].get("body_key") == meta["body_key"] for r in rows) > 1
                 ),
@@ -214,18 +214,34 @@ def publish(conn, ticket, result, page):
         return
     state = "uncertain" if result["partial"] else "reviewed"
     commit_unit(conn, rid, atom, crystal, state, passes.CHECKS)
+    store(conn, rid, atom, [
+        *structural(conn, rid, atom, page),
+        *findings.reviewed(result["value"]["findings"], page),
+    ])
+
+
+def structural(conn, rid, atom, page):
+    """The deterministic pass of one page: pinned metadata, the person's own 'these are different' decisions."""
+    ids = [o["atom"] for o in page["observations"]]
     items = {
         str(a): (str(c), meta)
         for a, c, meta in conn.execute(
             "SELECT atom,crystal,metadata FROM catalyst_snapshot_item WHERE report=%s AND atom=ANY(%s::uuid[])",
-            (rid, [o["atom"] for o in page["observations"]]),
+            (rid, ids),
         )
     }
-    reviewed = [
-        *findings.structural(atom, items, page["sources"]),
-        *findings.reviewed(result["value"]["findings"], page),
-    ]
-    for topic, body in reviewed:
+    distinct = frozenset(
+        frozenset((str(a), str(b)))
+        for a, b in conn.execute(
+            "SELECT a,b FROM distinct_pair WHERE withdrawn_at IS NULL AND a=ANY(%s::uuid[]) AND b=ANY(%s::uuid[])",
+            (ids, ids),
+        )
+    )
+    return findings.structural(atom, items, page["sources"], distinct)
+
+
+def store(conn, rid, atom, values):
+    for topic, body in values:
         ids = sorted({s["atom"] for s in body["evidence"]})
         body["edges"] = [
             dict(src=src, dst=dst, rel=rel)
@@ -240,3 +256,22 @@ def publish(conn, ticket, result, page):
             "INSERT INTO catalyst_finding VALUES (%s,%s,%s,%s) ON CONFLICT DO NOTHING",
             (rid, atom, topic, Jsonb(body)),
         )
+        keep_declined(conn, rid, topic, body)
+
+
+def cited(body):
+    return sorted({(s["atom"], s["revision"]) for s in body["evidence"]})
+
+
+def keep_declined(conn, rid, topic, body):
+    """A finding the person declined in the baseline stays declined when the same records at the same revisions
+    give the same topic again."""
+    for (prior,) in conn.execute(
+        "SELECT f.body FROM catalyst_report r JOIN catalyst_report b ON b.id=r.baseline "
+        "JOIN catalyst_finding f ON f.report=b.id AND f.topic=%s "
+        "WHERE r.id=%s AND %s=ANY(b.declined) AND NOT %s=ANY(r.declined)",
+        (topic, rid, topic, topic),
+    ).fetchall():
+        if cited(prior) == cited(body):
+            conn.execute("UPDATE catalyst_report SET declined=array_append(declined,%s) WHERE id=%s", (topic, rid))
+            return

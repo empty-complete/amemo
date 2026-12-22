@@ -70,6 +70,25 @@ def reuse(conn, report, baseline):
         "WHERE f.report=%s",
         (report, report, baseline),
     )
+    # A reused page gives the same findings, so a decline the person made there still holds.
+    conn.execute(
+        "UPDATE catalyst_report r SET declined=ARRAY(SELECT DISTINCT t FROM unnest(b.declined) t WHERE EXISTS "
+        "(SELECT FROM catalyst_finding f WHERE f.report=r.id AND f.topic=t)) "
+        "FROM catalyst_report b WHERE r.id=%s AND b.id=%s",
+        (report, baseline),
+    )
+    # The structural pass needs no model: reused pages get it too, also when the baseline was made without it.
+    from ..dispatch import Refused
+    from .runtime import inputs, store, structural
+
+    for (atom,) in conn.execute(
+        "SELECT atom FROM catalyst_revision_unit WHERE report=%s AND outcome='reused' ORDER BY atom", (report,)
+    ).fetchall():
+        try:
+            page = inputs(conn, report, str(atom))
+        except Refused:
+            continue
+        store(conn, report, str(atom), structural(conn, report, str(atom), page))
     # The reused pages keep the baseline's same-model note even if the baseline report is deleted later.
     if conn.execute("SELECT 1 FROM catalyst_revision_unit WHERE report=%s AND outcome='reused' LIMIT 1",
                     (report,)).fetchone():
