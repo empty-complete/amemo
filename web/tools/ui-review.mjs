@@ -3867,6 +3867,7 @@ const WAITS = () => [
   ["waiting-late", waitingItem({ retry: dayAt(3, 9), late: true })],
   ["retry", waitingItem({ waiting: "retry", retry: ahead(3) }, "provider_failed", [])],
   ["runs", waitingItem({}, "runs_limit")],
+  ["waiting-signin", waitingItem({}, "provider_refused")],
 ];
 const SETTINGS_JOBS = () => [
   {
@@ -3879,6 +3880,7 @@ const SETTINGS_JOBS = () => [
     ...REPORT_WAITING.job,
     steps: [],
     intent: "deep_revision",
+    message: "/deep_revision",
     created: ahead(-300),
   },
 ];
