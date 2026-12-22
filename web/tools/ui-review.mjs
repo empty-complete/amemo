@@ -2186,6 +2186,15 @@ const scenes = {
     await mark.waitFor();
     await page.waitForTimeout(500);
     await shot(page, "16-scope-side-mine", { mark: await box(mark) });
+    // свёрнутая колонка: фильтр над профилем, активный — с точкой
+    if (!phone) {
+      await page.locator(".sidebar__toggle").click();
+      await page.locator("#sidebar[data-rail]").waitFor();
+      await page.waitForTimeout(400);
+      await shot(page, "16-scope-side-rail-mine");
+      await page.locator(".sidebar__toggle").click();
+      await page.waitForTimeout(400);
+    }
     // назад ко «Все»: метка убирается
     await mark.click();
     await page.waitForTimeout(300);
@@ -4046,6 +4055,13 @@ async function crystalStates(page) {
     });
     if (!phone && rows > 1)
       throw new Error(`кнопки шапки панели в ${rows} ряда при ширине панели по умолчанию`);
+    // the status bar's mark at scale 1 (desktop): a real 16 px, two eyes, readable when asleep
+    if (!phone)
+      await clipShot(
+        page,
+        page.locator(".sbar__catalyst"),
+        `70-crystal-${state}-bar-${theme}-${viewportName}.png`,
+      );
     await shot(page, `70-crystal-${state}`, {
       state,
       head: await page
