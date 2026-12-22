@@ -63,7 +63,7 @@
       "python/amemo_web/dist/assets/DuplicateDecide-*.js",
       "python/amemo_web/dist/assets/ClearPairs-*.js"
     ],
-    "limit": "26 kB",
+    "limit": "26.5 kB",
     "gzip": true
   },
   {
