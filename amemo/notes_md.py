@@ -206,7 +206,7 @@ def export(conn: psycopg.Connection, *, store, out: Path, selection: bundle.Sele
             # what the export writes itself (values, formula, table, links, sources) stands under a marker, also
             # when there is none: a repeated import cuts only there, so a person's own «## Источники» stays theirs
             # with the number of non-empty lines it writes below: more lines there were typed by a person
-            lines[generated:generated] = [mark(sum(1 for x in lines[generated:] if x.strip())), ""]
+            lines[generated:generated] = [mark(sum(1 for x in "\n".join(lines[generated:]).splitlines() if x.strip())), ""]
             file = work / path_of[rid]
             file.parent.mkdir(parents=True, exist_ok=True)
             file.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")

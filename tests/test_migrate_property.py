@@ -1,7 +1,7 @@
 """Повторный перенос как свойство (проверка PR 236): правки, переносы и переименования с обеих сторон, затем два
 переноса подряд. Каждое зерно начинается с одного и того же списка, в котором есть все действия (правка в amemo и два
 переноса файла, выгрузка поверх заметки, распакованная выгрузка, новая заметка под старым именем, переименование
-папки, пустая заметка, объединение, перенос записи в другой кристалл, первый перенос без import_vault, дневные
+папки, в том числе на пути другого хранилища, пустая заметка, объединение, перенос записи в другой кристалл, первый перенос без import_vault, дневные
 заметки в обоих хранилищах), потом — случайные раунды; число раундов постоянное. Должно держаться:
 (a) второй перенос ничего не меняет;
 (b) текст, правленный в amemo, без галочки не заменяется;
@@ -109,7 +109,8 @@ class Garden:
 def test_two_pulls_after_changes_on_both_sides(kb, store, docs, tmp_path, seed, monkeypatch):
     rng = random.Random(seed)
     work = tmp_path / "Работа"
-    for path, text in {"README.md": "# README\n\nРабочее.\n",
+    for path, text in {"README.md": "# README\n\nРабочее.\n", "Проекты/План.md": "# План\n\nРабочий план.\n",
+                       "Проекты/Итоги.md": "# Итоги\n\nРабочие итоги.\n",
                        **{f"Дело {i}.md": f"# Дело {i}\n\nДело {i}.\n" for i in range(3)},
                        **{d: f"# {d}\n\nРабочий день.\n" for d in DAYS}}.items():
         (work / path).parent.mkdir(parents=True, exist_ok=True)
@@ -124,6 +125,8 @@ def test_two_pulls_after_changes_on_both_sides(kb, store, docs, tmp_path, seed, 
         garden.add(d, f"# {d}\n\nЛичный день {d}.\n")
     x = [garden.add(f"Папка 1/Заметка {garden.n + 1}.md" if i % 3 == 0 else None) for i in range(8)]
     garden.add("Пустая.md", "")
+    for name in ("План", "Итоги"):                            # «Папка 5» станет «Проекты» — путями «Работы»
+        garden.add(f"Папка 5/{name}.md", f"# {name}\n\nЛичное: {name}.\n")
     for name in ("Шаблон А", "Шаблон Б"):
         garden.add(f"Папка 1/{name}.md", "# Шаблон\n\nШаблон.\n")
     with monkeypatch.context() as old:                         # первый перенос — версией без import_vault
@@ -179,6 +182,13 @@ def test_two_pulls_after_changes_on_both_sides(kb, store, docs, tmp_path, seed, 
                 (garden.root / path).rename(garden.root / target)
                 garden.files[ident] = target
         yield "folder rename"
+        for ident, path in list(garden.files.items()):
+            if path.startswith("Папка 5/"):
+                target = path.replace("Папка 5/", "Проекты/", 1)
+                (garden.root / target).parent.mkdir(parents=True, exist_ok=True)
+                (garden.root / path).rename(garden.root / target)
+                garden.files[ident] = target
+        yield "folder rename onto paths of the other vault"
         garden.add("Пустая 2.md", "")
         created += 1
         yield "empty note"

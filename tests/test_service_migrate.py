@@ -914,13 +914,147 @@ def _copy_keeps_its_record_after_the_original_is_deleted(tmp_path, client, kb):
     return home, {"path": str(folder)}, check
 
 
+def _payload(kb, rid) -> dict:
+    return kb.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (rid,)).fetchone()[0]
+
+
+def _changed_in_amemo(change: str, then: str):
+    """В amemo меняют не текст (картинка, имя от объединения) или правят текст, а потом отклоняют предложение; затем
+    файл правят (edit) или переносят и правят (move): изменение в amemo остаётся без галочки."""
+    def case(tmp_path, client, kb):
+        from amemo import authorship, merges, records
+
+        vault = Path(shutil.copytree(VAULT, tmp_path / "Хранилище"))
+        crystal = _run(client, {"path": str(vault)}, {"name": "Сад"})["crystal"]["id"]
+        rid, body = _record(kb, crystal, "Справочник.md")
+        if change == "picture":
+            [picture] = [p["attachments"][0] for (p,) in kb.execute(
+                "SELECT r.payload FROM atom a JOIN atom_current r ON r.atom_id = a.id WHERE a.crystal = %s",
+                (crystal,)) if p.get("attachments")][:1]
+            records.commit(kb, [records.Item("atom", {**body, "attachments": [picture]}, rid)], agent=PERSON,
+                           reason="картинка")
+        elif change == "alias":
+            twin = _made_in_amemo(kb, "Глоссарий проекта", "Термины.")
+            kb.execute("UPDATE atom SET crystal = %s WHERE id = %s", (crystal, twin))
+            merges.merge(kb, rid, twin, agent=PERSON)
+        else:
+            records.commit(kb, [records.Item("atom", {**body, "body": {"ru": "Правка человека."}}, rid)],
+                           agent=PERSON, reason="правка в amemo")
+            pending = records.commit(kb, [records.Item("atom", {**body, "body": {"ru": "Предложение."}}, rid,
+                                                       review_state="pending", checkpoint=True)],
+                                     agent=authorship.KEEPER_AGENT).revisions[0]
+            records.decide(kb, "atom", pending.revision_id, False, agent=PERSON)
+        kept = {k: v for k, v in _payload(kb, rid).items() if k != "provenance"}
+        file = vault / "Справочник.md"
+        if then == "move":
+            (vault / "Архив").mkdir()
+            file = file.rename(vault / "Архив" / "Справочник.md")
+            moved = _run(client, {"path": str(vault)}, {"crystal": crystal})
+            assert moved["report"]["counts"]["atoms"] == 0, moved["report"]
+        file.write_text(file.read_text(encoding="utf-8") + "\nДописано в Obsidian.\n", encoding="utf-8")
+        run = _run(client, {"path": str(vault)}, {"crystal": crystal})
+        assert run["report"]["kept"] == [str(file.relative_to(vault))], run["report"]
+
+        def check():
+            assert {k: v for k, v in _payload(kb, rid).items() if k != "provenance"} == kept
+        return crystal, {"path": str(vault)}, check
+    case.__name__ = f"_{change}_in_amemo_then_{then}"
+    return case
+
+
+def _another_readme(away: str):
+    """«Проект А/README.md» удалён, его запись слита (merged), опубликована (published) или правлена в amemo
+    (edited); новый «Проект В/README.md» с другим текстом — новая запись, старая не меняется."""
+    def case(tmp_path, client, kb):
+        from amemo import crystals, merges, records
+
+        vault = _vault(tmp_path / "Проекты", {"Проект А/README.md": "# README\n\nПроект А: стены.\nСроки: март.\n",
+                                              "Проект А/План.md": "# План\n\nСтены и окна.\n",
+                                              "Общее.md": "# Общее\n\nОбо всём.\n"})
+        crystal = _run(client, {"path": str(vault)}, {"name": "Проекты"})["crystal"]["id"]
+        rid, body = _record(kb, crystal, "Проект А/README.md")
+        if away == "merged":
+            merges.merge(kb, _record(kb, crystal, "Общее.md")[0], rid, agent=PERSON)
+        elif away == "published":
+            team = crystals.create(kb, "Облачный", agent=PERSON)["id"]
+            crystals.move(kb, team, [f"atm:{rid}"], agent=PERSON)
+            kb.execute("INSERT INTO remote (id, name, url, token, crystal, crystal_name, role) "
+                       "VALUES (%s, 'team', 'https://team.example.org', 't', %s, 'Облачный', 'member')", (uuid7(), team))
+        else:
+            records.commit(kb, [records.Item("atom", {**body, "body": {"ru": "Проект А, правка."}}, rid)],
+                           agent=PERSON, reason="правка в amemo")
+        before = _payload(kb, rid)
+        (vault / "Проект А" / "README.md").unlink()
+        _vault(vault, {"Проект В/README.md": "# README\n\nСовсем новые В.\n"})
+        run = _run(client, {"path": str(vault)}, {"crystal": crystal})
+        assert run["report"]["counts"]["atoms"] == 1, run["report"]
+        assert _record(kb, crystal, "Проект В/README.md") is not None
+
+        def check():
+            assert _payload(kb, rid) == before
+        return crystal, {"path": str(vault)}, check
+    case.__name__ = f"_readme_of_another_project_{away}"
+    return case
+
+
+def _daily_notes_with_one_shared_template(tmp_path, client, kb):
+    """Личное и рабочее хранилища с дневными заметками тех же дат и одним общим шаблоном: рабочее — другое."""
+    days = [f"Дневник/2026-02-{d:02}.md" for d in range(1, 13)]
+    template = {"Шаблоны/Дневная.md": "# {{date}}\n\n## Дела\n"}
+    personal = _vault(tmp_path / "Личное", {**template, **{d: f"# {d}\n\nЛичный {d}.\n" for d in days}})
+    crystal = _run(client, {"path": str(personal)}, {"name": "Дневники"})["crystal"]["id"]
+    before = {p["provenance"]["import_path"]: p for (p,) in kb.execute(
+        "SELECT r.payload FROM atom a JOIN atom_current r ON r.atom_id = a.id WHERE a.crystal = %s", (crystal,))}
+    work = _vault(tmp_path / "Работа", {**template, **{d: f"# {d}\n\nРабочий {d}.\n" for d in days},
+                                       **{f"Рабочая {i}.md": f"# Рабочая {i}\n\nРабота {i}.\n" for i in range(8)}})
+    into = _into(client, {"path": str(work)}, crystal)["into"]
+    assert (into["known"], into["changed"], into["other"], into["new"]) == (False, 0, 12, 8), into
+    run = _run(client, {"path": str(work)}, {"crystal": crystal})
+    assert (run["report"]["counts"]["atoms"], run["report"]["counts"]["revised"]) == (20, 0), run["report"]
+
+    def check():
+        for (p,) in kb.execute("SELECT r.payload FROM atom a JOIN atom_current r ON r.atom_id = a.id "
+                               "WHERE a.crystal = %s AND r.payload->'provenance'->>'import_vault' = 'Личное'",
+                               (crystal,)):
+            assert p == before[p["provenance"]["import_path"]]
+    return crystal, {"path": str(work)}, check
+
+
+def _folder_renamed_onto_the_other_vault(tmp_path, client, kb):
+    """Папку «Daily» личного хранилища переименовали в «Дневник», а такая же есть у рабочего: те же записи."""
+    from amemo import records
+
+    dates = [f"2026-03-{d:02}.md" for d in range(1, 11)]
+    personal = _vault(tmp_path / "Личное", {f"Daily/{d}": f"# {d}\n\nЛичный {d}.\n" for d in dates})
+    crystal = _run(client, {"path": str(personal)}, {"name": "Дневники"})["crystal"]["id"]
+    work = _vault(tmp_path / "Работа", {f"Дневник/{d}": f"# {d}\n\nРабочий {d}.\n" for d in dates})
+    _run(client, {"path": str(work)}, {"crystal": crystal})
+    rid, body = _record(kb, crystal, f"Daily/{dates[0]}")
+    records.commit(kb, [records.Item("atom", {**body, "body": {"ru": "Дополнено в amemo."}}, rid)], agent=PERSON,
+                   reason="правка в amemo")
+    before = _atoms(kb, crystal)
+    (personal / "Daily").rename(personal / "Дневник")
+    into = _into(client, {"path": str(personal)}, crystal)["into"]
+    assert (into["other"], into["new"], into["missing"]) == (0, 0, 0), into
+    run = _run(client, {"path": str(personal)}, {"crystal": crystal})
+    assert (run["report"]["counts"]["atoms"], run["report"]["counts"]["revised"]) == (0, 10), run["report"]
+    assert _atoms(kb, crystal) == before
+    now = _payload(kb, rid)
+    assert now["body"] == {"ru": "Дополнено в amemo."} and now["provenance"]["import_path"] == f"Дневник/{dates[0]}"
+    return crystal, {"path": str(personal)}, None
+
+
 @pytest.mark.parametrize("case", [_plain, _decomposed, _renamed, _same_name, _small_next_to_large, _moved_to_folders,
                                   _notion_zip_then_folder, _notion_renamed_parent, _evernote,
                                   _exported_with_own_sources, _published_away, _renamed_tag, _a18_edited_twice,
                                   _moved_after_an_amemo_edit, _empty_notes_prove_nothing, _daily_notes_of_two_vaults,
                                   _edit_then_move_twice, _export_unpacked_in_the_vault,
                                   _exported_note_renamed_and_a_new_one_under_its_name,
-                                  _copy_keeps_its_record_after_the_original_is_deleted],
+                                  _copy_keeps_its_record_after_the_original_is_deleted,
+                                  *[_changed_in_amemo(c, t) for c in ("picture", "alias", "declined")
+                                    for t in ("edit", "move")],
+                                  *[_another_readme(a) for a in ("merged", "published", "edited")],
+                                  _daily_notes_with_one_shared_template, _folder_renamed_onto_the_other_vault],
                          ids=lambda f: f.__name__.strip("_"))
 def test_a_source_pulled_again_writes_nothing(start, kb, tmp_path, case):
     client = start(person=True)
