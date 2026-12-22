@@ -277,6 +277,8 @@ def _batch(conn, source, target, merged, after, agent, out, skipped) -> list[uui
             except _Unchanged:
                 del made[had:]                  # rolled back with the savepoint
                 why = ""
+            except psycopg.ProgrammingError:
+                raise                           # a broken statement is an error of the program, not of the record
             except (records.RecordError, psycopg.Error):
                 del made[had:]
                 why = "invalid"
@@ -328,9 +330,12 @@ def _one(conn, atom_id, source, target, changeset, agent, reason, at, out) -> st
         made = review.insert_item(conn, "atom", atom_id, new_id, reason_, changeset_id=changeset_id,
                                   details=details or {}, agent=created_by, at=created_at)
         if made:
-            # Catalyst's verdicts and advice on the item stay with it (a review item cannot change its revision)
+            # Catalyst's published advice on the item stays with it (a review item cannot change its revision); a
+            # verdict still staged in a running pass is voided, so a later pass takes the new item
             conn.execute("UPDATE catalyst_verdict SET review_item_id = %s, revision_id = %s "
-                         "WHERE review_item_id = %s AND state <> 'void'", (made["id"], new_id, item_id))
+                         "WHERE review_item_id = %s AND state = 'published'", (made["id"], new_id, item_id))
+            conn.execute("UPDATE catalyst_verdict SET state = 'void' WHERE review_item_id = %s AND state = 'staged'",
+                         (item_id,))
     review.close_stale(conn, "atom", atom_id, at=at)
     _carry_pins(conn, atom_id, old_id, old_n, new_id, rev.n)
     enrichment.carry(conn, atom_id, old_n=old_n, new_n=rev.n, old=payload,
@@ -351,13 +356,19 @@ def _carry_pins(conn, atom_id, old_id, old_n, new_id, new_n) -> None:
     would be hidden for good as built on an older text (memory_policy.eligible, chat._permitted)."""
     conn.execute("UPDATE catalyst_dependency SET source_revision = %s WHERE source_revision = %s", (new_id, old_id))
     ref = f"atm:{atom_id}"
+    # every parameter is cast: jsonb_build_object and to_jsonb take "any", so an untyped one cannot be planned
+    pin = "jsonb_build_object('ref', %(ref)s::text, 'revision', %(old_n)s::int)"
+    moved = ("(SELECT coalesce(jsonb_agg(CASE WHEN e.s @> " + pin + " "
+             "  THEN jsonb_set(e.s, '{revision}', to_jsonb(%(new_n)s::int)) ELSE e.s END ORDER BY e.i), '[]'::jsonb) "
+             "  FROM jsonb_array_elements({list}) WITH ORDINALITY e(s, i))")
     conn.execute(
-        "UPDATE agent_chat_turn SET memory_context = array_replace(memory_context, %(old)s, %(new)s), "
-        "  sources = (SELECT coalesce(jsonb_agg(CASE WHEN s->>'ref' = %(ref)s AND s->'revision' = to_jsonb(%(old_n)s) "
-        "    THEN jsonb_set(s, '{revision}', to_jsonb(%(new_n)s)) ELSE s END ORDER BY i), '[]'::jsonb) "
-        "    FROM jsonb_array_elements(sources) WITH ORDINALITY e(s, i)) "
-        "WHERE memory_context @> ARRAY[%(old)s]::uuid[] "
-        "   OR sources @> jsonb_build_array(jsonb_build_object('ref', %(ref)s, 'revision', %(old_n)s))",
+        "UPDATE agent_chat_turn SET memory_context = array_replace(memory_context, %(old)s::uuid, %(new)s::uuid), "
+        "  sources = " + moved.replace("{list}", "sources") + ", "
+        # a group proposed in the answer pins its members the same way (agents/grouping.proposal)
+        "  grouping = CASE WHEN jsonb_typeof(grouping->'members') = 'array' THEN jsonb_set(grouping, '{members}', "
+        + moved.replace("{list}", "grouping->'members'") + ") ELSE grouping END "
+        "WHERE memory_context @> ARRAY[%(old)s::uuid] OR sources @> jsonb_build_array(" + pin + ") "
+        "   OR grouping->'members' @> jsonb_build_array(" + pin + ")",
         {"old": old_id, "new": new_id, "ref": ref, "old_n": old_n, "new_n": new_n})
 
 

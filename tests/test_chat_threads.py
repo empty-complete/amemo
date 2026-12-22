@@ -214,9 +214,17 @@ def test_a_tag_rename_keeps_the_exchanges_that_cite_or_recall_the_record(connect
                                             "summary_plain": {"en": "Pump"}, "tags": ["pumps"]})],
                          agent="person:ann").revisions[0]
     ref = f"atm:{rec.record_id}"
-    pg.execute("UPDATE agent_chat_turn SET memory_context = %s, sources = %s WHERE client_key = %s",
+    other = records.commit(pg, [Item("atom", {"kind": "note", "label": {"en": "Valve"}, "body": {"en": "Valve"},
+                                              "summary_plain": {"en": "Valve"}})], agent="person:ann").revisions[0]
+    members = [{"ref": ref, "revision": rec.n}, {"ref": f"atm:{other.record_id}", "revision": other.n}]
+    pg.execute("UPDATE agent_chat_turn SET memory_context = %s, sources = %s, grouping = %s WHERE client_key = %s",
                ([rec.revision_id], Jsonb([{"ref": ref, "revision": rec.n, "label": "Pump", "snippet": ""}]),
+                Jsonb({"id": "g", "name": "Pumps", "rationale": "Both are pump parts.", "members": members}),
                 turn["id"]))
+
+    def members_now():
+        return pg.execute("SELECT grouping->'members' FROM agent_chat_turn WHERE client_key = %s",
+                          (turn["id"],)).fetchone()[0]
 
     def listed():
         response = connected.get(SLOT, params={"profile": PROFILE, "thread": turn["thread"]})
@@ -226,5 +234,7 @@ def test_a_tag_rename_keeps_the_exchanges_that_cite_or_recall_the_record(connect
     assert listed() == [[(ref, rec.n)]]
     assert tags.rename(pg, "pumps", "насосы", agent="person:ann")["changed"] == 1
     assert listed() == [[(ref, rec.n + 1)]]
+    # the group proposed in the answer keeps its members' pins (review T4); the other member is untouched
+    assert members_now() == [{"ref": ref, "revision": rec.n + 1}, members[1]]
     assert tags.rename(pg, "насосы", "pumps", agent="person:ann")["changed"] == 1
     assert listed() == [[(ref, rec.n + 2)]]
