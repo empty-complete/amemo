@@ -2358,6 +2358,7 @@ paths:
       parameters:
         - { name: q, in: query, schema: { type: string } }
         - { name: target, in: query, schema: { type: string, enum: [atom, entity] } }
+        - { name: kind, in: query, description: "Only records of this kind (reviewed kind aliases resolve)", schema: { type: string } }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 50, default: 8 } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/SuggestItem" } } } } }

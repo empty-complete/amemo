@@ -10966,6 +10966,8 @@ export interface operations {
             query?: {
                 q?: string;
                 target?: "atom" | "entity";
+                /** @description Only records of this kind (reviewed kind aliases resolve) */
+                kind?: string;
                 limit?: number;
             };
             header?: never;

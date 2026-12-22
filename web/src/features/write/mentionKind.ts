@@ -62,19 +62,17 @@ export function mentionMatches<T extends { ref: string; label: string }>(
 const KIND_PAGE = 200;
 
 /** What @ offers in the record editor: the matching atoms of the mention kind, asked for that kind only. When the
- * kind has more records than one page, the text typed is also searched on the server (/suggest, the widest page),
- * so an older person is still found. */
+ * kind has more records than one page, the text typed is also searched on the server within that kind (/suggest
+ * with kind), so an older person is still found and records of other kinds cannot crowd it out. */
 export async function fetchMentions(qc: QueryClient, typed: string) {
   const kind = mentionKind();
   const list = await qc.fetchQuery(q.ofKind(kind));
   if (!typed.trim() || list.length < KIND_PAGE) return mentionMatches(list, typed);
-  const found = (await qc.fetchQuery(q.pick("atom", typed, 50)).catch(() => ({ items: [] }))).items ?? [];
+  const found =
+    (await qc.fetchQuery(q.pick("atom", typed, 50, kind)).catch(() => ({ items: [] }))).items ?? [];
   const seen = new Set(list.map((h) => h.ref));
   const more = found
     .filter((h) => h.kind === kind && !seen.has(h.ref))
     .map((h) => ({ ref: h.ref, label: h.label ?? h.ref }));
-  // a server hit may match by an alias, not by its name: it still comes after the name matches
-  const named = mentionMatches([...list, ...more], typed);
-  const shown = new Set(named.map((h) => h.ref));
-  return [...named, ...more.filter((h) => !shown.has(h.ref))].slice(0, 8);
+  return mentionMatches([...list, ...more], typed);
 }

@@ -265,12 +265,19 @@ test("@ in the editor offers people of the mention kind, also beyond the newest 
     if (url.pathname === "/api/v1/records") kinds.push(url.searchParams.getAll("kind"));
   };
   server.events.on("request:start", seen);
+  // without a kind the server's page of 50 is all newer notes; with kind=person it is the older person
+  const notes = Array.from({ length: 50 }, (_, i) => ({
+    ...note,
+    ref: `atm:0193b7c2-0000-7000-8000-${String(800000000000 + i)}`,
+    kind_or_class: "note",
+  }));
   server.use(
-    http.get("/api/v1/suggest", () =>
-      HttpResponse.json([
-        { ...note, kind_or_class: "note" },
-        { ref: older.ref, label: older.label, target: "atom", kind_or_class: "person" },
-      ]),
+    http.get("/api/v1/suggest", ({ request }) =>
+      HttpResponse.json(
+        new URL(request.url).searchParams.get("kind") === "person"
+          ? [{ ref: older.ref, label: older.label, target: "atom", kind_or_class: "person" }]
+          : notes,
+      ),
     ),
   );
   setMentionKind("person");
