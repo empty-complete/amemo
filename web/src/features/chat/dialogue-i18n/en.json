@@ -263,7 +263,8 @@
     "job_deadline": "The job was closed: a day has passed since it started. Start it again.",
     "edition_not_in_documents": "This edition's file is not in the documents folder.",
     "github_cli_missing": "Repository not found or private. Check the address; for a private repository and publishing, install gh and run gh auth login.",
-    "github_unreachable": "GitHub does not answer now. Check the network or try again later."
+    "github_unreachable": "GitHub does not answer now. Check the network or try again later.",
+    "key_budget": "An API key is connected, but its budget is 0 or used up. Raise the budget in Settings → Catalyst."
   },
   "commands": {
     "title": "Commands",

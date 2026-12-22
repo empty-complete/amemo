@@ -40,11 +40,23 @@ class EmbeddingProvider:
     version: str
     dims: int
     backend: str
+    # последний расчёт не удался (поиск или досчёт), и с тех пор ни один не прошёл: смысловой поиск не работает,
+    # даже если файлы модели на месте — пока следующий расчёт не удастся
+    failed: bool = False
 
     def embed(self, texts) -> list[list[float]]:
         values = list(texts)
         if not values:
             return []
+        try:
+            checked = self._checked(values)
+        except EmbeddingError:
+            self.failed = True
+            raise
+        self.failed = False
+        return checked
+
+    def _checked(self, values: list[str]) -> list[list[float]]:
         vectors = list(self._embed(values))
         if len(vectors) != len(values):
             raise EmbeddingError(f"the provider returned {len(vectors)} vectors, {len(values)} were expected")
@@ -117,6 +129,9 @@ class FastembedProvider(EmbeddingProvider):
         except ModuleNotFoundError:
             raise
         except Exception as e:              # lazy_load: файлы модели читаются при первом embed
+            # не удавшийся объект модели не держать: следующий расчёт прочтёт файлы заново, а files_present смотрит
+            # на диск, а не на этот объект
+            self._model = None
             raise EmbeddingError(f"fastembed: the model {self.name} does not compute vectors: {type(e).__name__}: {e}") from e
 
     def files_present(self) -> bool:
@@ -421,6 +436,10 @@ def keep(conn: psycopg.Connection, provider: EmbeddingProvider | None = None, *,
         # держит модель в памяти и не считает её каждые 30 секунд (D5)
         if not stale and model[5] and selected.files_present() is False:
             return _kept("unavailable", why="no_files")
+        if not stale and model[5] and selected.failed:
+            # поиск по смыслу или прошлый досчёт не посчитали, и с тех пор ни один расчёт не удался (файл повреждён):
+            # тихий проход модель не запускает (D5), но и «Работает» не говорит
+            return _kept("unavailable", why="failed")
         if stale:
             try:
                 vectors = selected.embed([row[3] for row in stale])
