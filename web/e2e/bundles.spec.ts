@@ -29,7 +29,7 @@ test("импорт: проверка → пробный импорт → вли�
   );
   await page.getByRole("button", { name: "Влить в кристалл" }).click();
   await expect(page.getByText("Влито. Новых записей: 4")).toBeVisible();
-  await page.getByRole("link", { name: "Открыть пункты импорта в проверке" }).click();
+  await page.getByRole("link", { name: "Открыть в проверке" }).click();
   await expect(page).toHaveURL(/\/review/);
 });
 
