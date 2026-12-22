@@ -182,6 +182,21 @@ def test_a_refuted_record_counts_once_after_its_chunk_is_sealed(kb, store, docs)
     assert [r["ref"] for r in out["recent"]] == [f"atm:{a.records[0]['record_id']}"]
 
 
+def test_a_doubt_item_another_model_left_counts_as_stage_work(kb, store, docs):
+    s = send(kb, store, docs, 1)
+    out = review.resolve(kb, semantic(s), "doubt", confidence=0.4, agent="model:claude-code",
+                         note="Не уверен, что значение для района II.")
+    [doubt] = out["queued"]
+    assert doubt["reason"] == "semantic_doubt"
+    p = verifier(kb, 0, 1, stage=1)
+    verify.queue(kb, principal=p)
+    verify.recommend(kb, principal=p, item=str(doubt["id"]), recommendation="accept", sure=True,
+                     reason="Источник даёт значение для района II.")
+    got = progress.progress(kb)
+    assert (got["total"], got["seen"]) == (1, 1)
+    assert [r["ref"] for r in got["recent"]] == [f"atm:{s.records[0]['record_id']}"]
+
+
 def test_a_recommendation_changes_nothing(kb, store, docs):
     s = send(kb, store, docs, 1)
     warn = person_item(kb, s)

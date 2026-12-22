@@ -105,13 +105,18 @@ def _verified(conn, run: dict, binding: str) -> dict:
         if run["id"] not in ids:
             ids.append(run["id"])
         total = stage
-    # the items the stage was given: a refuted record also gets a published recommendation on its new
-    # semantic_doubt item when its chunk is sealed (verify._seal), and that follow-up is not one more answer
+    # the items the stage was given: a refuted record also gets a published recommendation on the semantic_doubt
+    # item the keeper itself creates when its chunk is sealed (verify._seal), and that follow-up is not one more
+    # answer. A doubt item another model left is real work of the stage (verify.NOT_OWN_CHECK issues it) and counts
+    from ..authorship import KEEPER_AGENT as KEEPER
+
     answered = (" FROM catalyst_verdict v JOIN review_item ri ON ri.id = v.review_item_id "
-                f"WHERE v.run_id = ANY(%s::uuid[]) AND ri.reason <> 'semantic_doubt' AND {review.visible_item()}")
-    seen = conn.execute("SELECT count(*)" + answered, (ids,)).fetchone()[0]
+                "WHERE v.run_id = ANY(%s::uuid[]) "
+                "AND NOT (ri.reason = 'semantic_doubt' AND ri.created_by IS NOT DISTINCT FROM %s) "
+                f"AND {review.visible_item()}")
+    seen = conn.execute("SELECT count(*)" + answered, (ids, KEEPER)).fetchone()[0]
     rows = conn.execute("SELECT ri.record_id" + answered + " ORDER BY v.created_at DESC, v.id DESC LIMIT %s",
-                        (ids, RECENT)).fetchall()
+                        (ids, KEEPER, RECENT)).fetchall()
     labels = _labels(conn, [r[0] for r in rows])
     if total is not None:
         seen = min(seen, total)
