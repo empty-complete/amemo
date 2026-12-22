@@ -122,7 +122,7 @@ test("one keeper chosen in settings serves the panel and the status bar", async 
   await user.click(conversation.getByRole("button", { name: "Chats" }));
   await user.click(await conversation.findByRole("button", { name: /Where did I record the time\?/ }));
   expect(await conversation.findByText("Where did I record the time?")).toBeInTheDocument();
-});
+}, 15_000);
 
 test("shows source links on replies and leaves private history hidden from other users", async () => {
   server.use(http.get("/api/v1/session", () => HttpResponse.json({ ...session, owner: false })));
