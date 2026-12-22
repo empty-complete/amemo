@@ -77,6 +77,8 @@ function fresh() {
       remote?: Record<string, unknown> | null;
     }[],
     placement: {} as Record<string, string>,
+    /** Fields over the session fixture (an e2e run seeds { local: true } for the person of the local app). */
+    session: {} as { local?: boolean },
   };
 }
 

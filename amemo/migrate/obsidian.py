@@ -74,15 +74,22 @@ def _date(value) -> str | None:
 
 def inline_tags(text: str) -> list[str]:
     """#теги текста вне кода, ссылок и адресов, в порядке появления; «# Заголовок» — не тег."""
-    text = _blank(_blank(text, _FENCE), _INLINE_CODE)
-    for pattern in (_WIKI, _MD_LINK, _URL):
-        text = _blank(text, pattern)
+    text = blanked(text)
     out = []
     for m in _TAG.finditer(text):
         tag = m.group(1).strip("/")
         if tag and not tag.replace("/", "").replace("-", "").replace("_", "").isdigit() and tag not in out:
             out.append(tag)
     return out
+
+
+def blanked(text: str) -> str:
+    """Текст той же длины, где блоки и встроенный код, [[…]], ссылки Markdown и адреса заменены пробелами: в нём
+    ищутся #теги (inline_tags, amemo/tags.py)."""
+    text = _blank(_blank(text, _FENCE), _INLINE_CODE)
+    for pattern in (_WIKI, _MD_LINK, _URL):
+        text = _blank(text, pattern)
+    return text
 
 
 def code_free(text: str) -> str:

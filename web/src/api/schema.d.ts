@@ -2030,10 +2030,27 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Теги на текущих ревизиях живых атомов (без rejected, deprecated, superseded) с числом атомов; crystal — только его записи; сначала частые (order=recent — сначала теги последних записей); q — начало тега без учёта регистра */
+        /** Теги на текущих ревизиях живых атомов (без rejected, deprecated, superseded) с числом атомов; crystal — только его записи; сначала частые (order=recent — сначала теги последних записей); q — начало тега без учёта регистра; all=true — все теги по имени, q, limit и order с ним не передаются (400); число — записей, а не упоминаний */
         get: operations["getTags"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tags/rename": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** tags.rename: rename a tag in the current revision of every record of the personal crystals, or merge it into the tag that already has that name (only with merge true and the exact spelling of the target the service named); records of a connected team crystal and records with a revision waiting for a decision are skipped and counted. Only the person in the session of the local app — a model, a token and a request without the app cookie get 403 person_required; a team server — 403 off_in_team; no tag — 404 tag_not_found; the name exists — 409 tag_exists with target {tag, count, change, stay}; the existing tag cannot be written after # (a space) — 409 tag_unwritable with target {tag, count}: rename that tag first; a name that is not a tag — 422 tag_invalid */
+        post: operations["renameTag"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5028,6 +5045,15 @@ export interface components {
             changeset_id?: string;
             /** @description у check_rejected — предупреждения службы (private_removed, secret_like) */
             warnings?: components["schemas"]["CheckIssue"][];
+            /** @description у tag_exists и tag_unwritable — тег, с которым объединится переименование, и число его записей */
+            target?: {
+                tag: string;
+                count: number;
+                /** @description у tag_exists — сколько записей объединение перепишет */
+                change?: number;
+                /** @description у tag_exists — сколько записей сохранят старый тег (облачный кристалл, правка ждёт решения) */
+                stay?: number;
+            };
         } & {
             [key: string]: unknown;
         };
@@ -6349,6 +6375,29 @@ export interface components {
         TagCount: {
             tag: string;
             count: number;
+        };
+        /** @description What a tag rename did: to — the name the records got (for a merge, the spelling of the target); changed — records with a new revision; links_retired — published Catalyst links whose quote held the tag */
+        TagRenameResult: {
+            from: string;
+            to: string;
+            merged: boolean;
+            changed: number;
+            links_retired: number;
+            skipped: {
+                /**
+                 * @description pending — a revision waits for the person's decision; invalid — the record could not be written; team — a record of a connected team crystal
+                 * @enum {string}
+                 */
+                why: "pending" | "invalid" | "team";
+                count: number;
+                /** @description The name of the team crystal (why team) */
+                crystal?: string;
+                /**
+                 * Format: uuid
+                 * @description The id of the team crystal (why team): the records the link opens are there
+                 */
+                crystal_id?: string;
+            }[];
         };
         VocabEntry: {
             code: string;
@@ -11413,6 +11462,7 @@ export interface operations {
                 limit?: number;
                 order?: "frequent" | "recent";
                 crystal?: string;
+                all?: boolean;
             };
             header?: never;
             path?: never;
@@ -11429,6 +11479,46 @@ export interface operations {
                     "application/json": components["schemas"]["TagCount"][];
                 };
             };
+            default: components["responses"]["Problem"];
+        };
+    };
+    renameTag: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The tag as it is stored */
+                    from: string;
+                    /** @description The new name; # at the start and spaces at the edges are ignored */
+                    to: string;
+                    /**
+                     * @description Confirm the merge into the tag named by to (the exact spelling of target from 409 tag_exists)
+                     * @default false
+                     */
+                    merge?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TagRenameResult"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };
