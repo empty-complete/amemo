@@ -257,6 +257,35 @@ def test_english_from_the_system_tesseract_keeps_working_when_russian_is_added(s
     assert body["working"] == ["eng", "rus"] and set(body["installed"]) >= {"eng", "rus"}
 
 
+def test_a_failed_second_download_leaves_the_language_folder_as_it_was(home, tmp_path, monkeypatch):
+    """D6: у системного tesseract только eng, ocr_data пуст. rus скачался, а eng — нет: в ocr_data ничего не
+    появляется, и английские сканы по-прежнему распознаются из системной папки."""
+    from amemo import doc_settings, sources
+
+    system = tmp_path / "system"
+    system.mkdir()
+    (system / "eng.traineddata").write_bytes(b"x")
+    monkeypatch.setattr(sources, "system_tessdata", lambda: system)
+    for lang in ("rus", "eng"):
+        (_tessdata(home) / f"{lang}.traineddata").unlink()
+    config = settings.load({"HOME": str(home)})
+
+    def download(lang, folder):
+        if lang == "eng":
+            raise OSError("the connection dropped")
+        (folder / f"{lang}.traineddata").write_bytes(b"x")
+
+    with pytest.raises(doc_settings.DocSettingsError) as failed:
+        doc_settings.fetch(config, {"ocr": "tesseract"}, download=download)
+    assert failed.value.code == "download_failed"
+    assert list(_tessdata(home).iterdir()) == []
+    assert sources.ocr_setup(config).languages == "eng"
+    got = doc_settings.fetch(config, {"ocr": "tesseract"},
+                             download=lambda lang, folder: (folder / f"{lang}.traineddata").write_bytes(b"x"))
+    assert got == ["rus", "eng"] and sorted(p.name for p in _tessdata(home).iterdir()) == [
+        "eng.traineddata", "rus.traineddata"]
+
+
 def test_tesseract_service_files_are_not_offered_as_languages(kb, home, tmp_path, monkeypatch):
     """M13, M20: osd (ориентация страницы), equ и snum лежат рядом с языками, но языками не являются."""
     from amemo import doc_settings, sources

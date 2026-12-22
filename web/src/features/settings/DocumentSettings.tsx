@@ -52,6 +52,8 @@ export function DocumentSettings() {
   const save = useMutation({
     mutationFn: async (body: Change) => data(await api.PUT("/settings/documents", { body: body as never })),
     onSuccess: (fresh) => qc.setQueryData(KEY, fresh),
+    // отказ (например, язык не скачался) — строка показывает то, что действует на самом деле (D6)
+    onError: () => void qc.invalidateQueries({ queryKey: KEY }),
   });
   const [path, setPath] = useState("");
   const shown = view.data?.docs.path ?? "";

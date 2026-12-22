@@ -12,6 +12,9 @@
 настройку, заданную окружением, отсюда не поменять (locked, отказ env_override)."""
 from __future__ import annotations
 
+import os
+import shutil
+import tempfile
 import threading
 from dataclasses import replace
 from pathlib import Path
@@ -166,15 +169,31 @@ def missing(config: settings.Settings, body) -> list[str]:
 
 def fetch(config: settings.Settings, body, *, download=None) -> list[str]:
     """Скачать недостающие языки изменения (missing) до записи настроек — как `amemo ocr install`; скачанные."""
-    got = []
-    for lang in missing(config, body):
-        try:
-            (download or _download)(lang, Path(config.ocr_data))
-        except Exception as e:                       # сеть, ответ не тот, место на диске, нет прав на папку
-            raise DocSettingsError(f"language {lang} could not be downloaded: {e}", code="download_failed",
-                                   status=502) from None
-        got.append(lang)
-    return got
+    wanted = missing(config, body)
+    if not wanted:
+        return []
+    # все языки — сначала во временную папку рядом, в ocr_data — только когда скачались все (D6): распознавание
+    # берёт данные из ocr_data, как только там есть хоть один нужный язык, и частичная загрузка выключила бы
+    # язык, который до отказа работал у системного tesseract
+    folder = Path(config.ocr_data)
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        staging = Path(tempfile.mkdtemp(prefix=".amemo-download-", dir=folder))
+    except OSError as e:
+        raise DocSettingsError(f"the language folder {folder} cannot be written: {e}", code="download_failed",
+                               status=502) from None
+    try:
+        for lang in wanted:
+            try:
+                (download or _download)(lang, staging)
+            except Exception as e:                   # сеть, ответ не тот, место на диске, нет прав на папку
+                raise DocSettingsError(f"language {lang} could not be downloaded: {e}", code="download_failed",
+                                       status=502) from None
+        for lang in wanted:
+            os.replace(staging / f"{lang}.traineddata", folder / f"{lang}.traineddata")
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+    return wanted
 
 
 def apply(config: settings.Settings, body, *, download=None) -> settings.Settings:
