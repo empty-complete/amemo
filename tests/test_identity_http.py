@@ -52,3 +52,13 @@ def test_this_is_me_on_another_machine_takes_the_id_from_the_app(start, kb):
     problem(model.post(f"{V1}/identity/adopt", json={"uid": str(ids.uuid7())}), 403, "person_required",
             "/identity/adopt", "post")
     assert identity.find(kb, PERSON)["uid"] == other
+
+
+def test_adopt_names_the_cloud_crystals_that_know_another_id(start, kb):
+    person = start(person=True)
+    person.get(f"{V1}/identity")
+    kb.execute("INSERT INTO remote (id, name, url, token, crystal_name, member) "
+               "VALUES (%s, 'team', 'https://team.example.org', 't', 'Проект', %s)", (ids.uuid7(), ids.uuid7()))
+    body = problem(person.post(f"{V1}/identity/adopt", json={"uid": str(ids.uuid7())}), 409, "identity_remote",
+                   "/identity/adopt", "post")
+    assert body["crystals"] == ["Проект"]

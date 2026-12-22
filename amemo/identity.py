@@ -37,12 +37,14 @@ _owner: ContextVar[str | None] = ContextVar("amemo_owner", default=None)
 
 
 class IdentityError(ValueError):
-    """Неверное имя или uid (code bad_request) или uid уже принадлежит другому человеку этого кристалла
-    (identity_taken)."""
+    """Неверное имя или uid (code bad_request), uid уже принадлежит другому человеку этого кристалла
+    (identity_taken) или подключённый облачный кристалл знает человека под другим uid (identity_remote; crystals —
+    их имена)."""
 
-    def __init__(self, message: str, *, code: str = "bad_request"):
+    def __init__(self, message: str, *, code: str = "bad_request", crystals: list[str] | None = None):
         super().__init__(message)
         self.code = code
+        self.crystals = crystals or []
 
 
 def current() -> str | None:
@@ -146,24 +148,68 @@ def rename(conn: psycopg.Connection, agent: str, name) -> dict:
     return show(conn, agent)
 
 
+def _references(conn) -> list[tuple[str, str]]:
+    """(таблица, колонка) всех внешних ключей на person (uid): changeset.person, crystal_log.person и таблицы
+    сервера команды — по каталогу, чтобы новая ссылка не потерялась."""
+    return [(table, column) for table, column in conn.execute(
+        "SELECT c.conrelid::regclass::text, a.attname FROM pg_constraint c "
+        "JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY(c.conkey) "
+        "WHERE c.contype = 'f' AND c.confrelid = 'person'::regclass ORDER BY 1, 2").fetchall()]
+
+
+def _remote_conflicts(conn, new: uuid.UUID) -> list[str]:
+    """Подключённые облачные кристаллы (не отключённые), где этот человек — участник под другим uid: после adopt их
+    записи пришли бы под старым uid и стали бы чужими."""
+    if conn.execute("SELECT to_regclass('remote')").fetchone()[0] is None:
+        return []
+    rows = conn.execute("SELECT coalesce(crystal_name, name) FROM remote WHERE member IS NOT NULL AND member <> %s "
+                        "AND coalesce(sync_state, '') <> 'detached' ORDER BY 1", (new,)).fetchall()
+    return [r[0] for r in rows]
+
+
 def adopt(conn: psycopg.Connection, agent: str, uid) -> dict:
     """uid человека agent — тот, что у него уже есть в другом кристалле; ссылки пакетов обновляются сами
-    (ON UPDATE CASCADE). uid, известный здесь только по перенесённым записям (строка без агента), — это и есть он:
-    та строка уступает место. uid другого человека этого кристалла — IdentityError identity_taken."""
+    (ON UPDATE CASCADE). uid, известный здесь только по перенесённым или полученным из облачного кристалла записям
+    (строка без агента), — это и есть он: все ссылки на ту строку (каждый внешний ключ на person) переходят на его
+    строку, та строка уступает место, отметки «прочитано» соединяются (остаётся более поздняя). uid другого
+    человека этого кристалла — IdentityError identity_taken; подключённый облачный кристалл, где он участник под
+    другим uid, — identity_remote (сначала отключить его, затем подключить заново по приглашению)."""
     try:
         new = uuid.UUID(str(uid).strip())
     except ValueError:
         raise IdentityError(f"{uid!r} is not a UUID") from None
     with conn.transaction():
         mine = ensure(conn, agent)
-        if mine != new:
-            row = conn.execute("SELECT agent FROM person WHERE uid = %s FOR UPDATE", (new,)).fetchone()
-            if row is not None and row[0] is not None:
-                raise IdentityError(f"the id {new} already belongs to {row[0]} in this crystal", code="identity_taken")
-            if row is not None:
-                conn.execute("DELETE FROM person WHERE uid = %s", (new,))
-            conn.execute("UPDATE person SET uid = %s WHERE uid = %s", (new, mine))
+        if mine == new:
+            return show(conn, agent)
+        row = conn.execute("SELECT agent FROM person WHERE uid = %s FOR UPDATE", (new,)).fetchone()
+        if row is not None and row[0] is not None:
+            raise IdentityError(f"the id {new} already belongs to {row[0]} in this crystal", code="identity_taken")
+        remotes = _remote_conflicts(conn, new)
+        if remotes:
+            raise IdentityError(f"the connected cloud crystals {', '.join(remotes)} know this person under another "
+                                "id: disconnect them, change the id, then connect again by a new invitation",
+                                code="identity_remote", crystals=remotes)
+        if row is not None:
+            for table, column in _references(conn):
+                conn.execute(f'UPDATE {table} SET "{column}" = %s WHERE "{column}" = %s', (mine, new))
+            conn.execute("DELETE FROM person WHERE uid = %s", (new,))
+        conn.execute("UPDATE person SET uid = %s WHERE uid = %s", (new, mine))
+        _move_read_marks(conn, mine, new)
     return show(conn, agent)
+
+
+def _move_read_marks(conn, old: uuid.UUID, new: uuid.UUID) -> None:
+    """Отметки «прочитано» (read_mark, без внешнего ключа) прежнего uid — к новому; где есть обе, остаётся более
+    поздняя."""
+    if conn.execute("SELECT to_regclass('read_mark')").fetchone()[0] is None:
+        return
+    conn.execute("INSERT INTO read_mark (crystal, person, seq, at) SELECT crystal, %s, seq, at FROM read_mark "
+                 "WHERE person = %s ON CONFLICT (crystal, person) DO UPDATE SET "
+                 "seq = greatest(read_mark.seq, EXCLUDED.seq), "
+                 "at = CASE WHEN read_mark.at IS NULL THEN EXCLUDED.at WHEN EXCLUDED.at IS NULL THEN read_mark.at "
+                 "ELSE greatest(read_mark.at, EXCLUDED.at) END", (new, old))
+    conn.execute("DELETE FROM read_mark WHERE person = %s", (old,))
 
 
 def register(conn: psycopg.Connection, people: Iterable[dict | None]) -> None:

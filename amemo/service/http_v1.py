@@ -229,13 +229,16 @@ async def adopt_identity(request: Request) -> JSONResponse:
 
 
 def _identity(request: Request, operation) -> dict:
-    """operation(conn, amemo.identity) с переводом отказа: identity_taken — 409, прочее — 400."""
+    """operation(conn, amemo.identity) с переводом отказа: identity_taken и identity_remote (с именами облачных
+    кристаллов в crystals) — 409, прочее — 400."""
     from .. import identity
 
     with connection(request) as conn:
         try:
             return operation(conn, identity)
         except identity.IdentityError as e:
+            if e.code == "identity_remote":
+                raise problems.Problem(409, e.code, str(e), crystals=e.crystals) from None
             raise problems.Problem(409 if e.code == "identity_taken" else 400, e.code, str(e)) from None
 
 

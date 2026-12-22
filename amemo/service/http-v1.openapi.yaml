@@ -757,7 +757,7 @@ paths:
     post:
       tags: [session]
       operationId: adoptIdentity
-      summary: "«This is me on another machine» (amemo identity adopt): the person of this service takes the id they already have in another crystal; the changesets they made here follow it. An id known here only from moved records becomes theirs. The id of another person of this crystal — 409 identity_taken; not a UUID — 400. Only the person signed in to the app — otherwise 403 person_required. Off on a team server"
+      summary: "«This is me on another machine» (amemo identity adopt): the person of this service takes the id they already have in another crystal; the changesets they made here follow it. An id known here only from moved or synced records becomes theirs: every reference to it moves to their row and the read marks join, the later one kept. The id of another person of this crystal — 409 identity_taken; a connected cloud crystal where this person is a member under another id — 409 identity_remote with the names in crystals (disconnect it, change the id, connect again by a new invitation); not a UUID — 400. Only the person signed in to the app — otherwise 403 person_required. Off on a team server"
       requestBody:
         required: true
         content:
