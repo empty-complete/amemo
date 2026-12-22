@@ -92,3 +92,28 @@ def test_documents_and_store_copies_past_260_characters(tmp_path):
     store.add_version(OID, 1, found, found.name, digest, user="person:ann", message="long path")
     assert store.content(OID, 1).read_bytes() == b"long path"
 
+
+@pytest.mark.skipif(not portable.WINDOWS, reason="MAX_PATH is a Windows limit")
+def test_a_snapshot_and_restore_copy_store_files_past_260_characters(pgdb, tmp_path):
+    """The store accepts a long document name thanks to long_path; its copy in a snapshot is longer still."""
+    from datetime import datetime, timezone
+
+    from amemo import backup, db, objects, settings
+    from amemo.ocfl_store import ObjectStore
+
+    rel = "очень-длинное-имя-документа-" * 5 + ".txt"
+    conf = settings.load({"HOME": str(tmp_path), "USERPROFILE": str(tmp_path),
+                          "AMEMO_DATA": str(tmp_path / "data" / "objects"), "AMEMO_DOCS": str(tmp_path / "docs")})
+    conf.docs.mkdir(parents=True)
+    (conf.docs / rel).write_bytes(b"long path")
+    src, dst = pgdb(), pgdb()
+    with db.connect(src) as conn:
+        db.prepare(conn)
+        version = objects.ingest(conn, ObjectStore(conf.data), conf.docs, rel, agent="person:ann")
+    snap = backup.snapshot(src, conf.data, tmp_path / "snap", now=datetime(2026, 12, 22, tzinfo=timezone.utc))
+    copies = [p for p in portable.long_path(Path(snap["path"])).rglob("*.txt")]
+    assert [c.read_bytes() for c in copies] == [b"long path"] and len(portable.shown(copies[0])) > 260
+    report = backup.restore(snap["path"], dst, objects_root=tmp_path / "restored" / "objects")
+    assert report["objects"]["file_versions"] == 1
+    restored = ObjectStore(portable.long_path(tmp_path / "restored" / "objects"))
+    assert restored.content(version.object_id, 1).read_bytes() == b"long path"
