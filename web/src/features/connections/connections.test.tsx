@@ -663,6 +663,42 @@ for (const [name, over] of [
   });
 }
 
+test("мастер, доступ был включён, но не работал: «Принять» не делает его открытым этим мастером", async () => {
+  let state: Record<string, unknown> = {
+    ...cloudOff,
+    enabled: true,
+    state: "error",
+    detail: "the cloud port 8768 is busy: free it and restart amemo",
+  };
+  let stopped = false;
+  server.use(
+    http.get("/api/v1/cloud-access", () => HttpResponse.json(state)),
+    http.post("/api/v1/cloud-access/start", () => {
+      state = {
+        ...cloudOff,
+        enabled: true,
+        state: "needs_sign_in",
+        action_url: "https://login.tailscale.com/a/x",
+      };
+      return HttpResponse.json(state);
+    }),
+    http.post("/api/v1/cloud-access/stop", () => {
+      stopped = true;
+      state = cloudOff;
+      return HttpResponse.json(state);
+    }),
+  );
+  const user = userEvent.setup();
+  await renderWithApp(<ConnectionWizard onClose={() => {}} />);
+  await skipPrograms(user);
+  await user.click(await screen.findByRole("button", { name: "Принять" }));
+  await screen.findByText("Войдите в Tailscale в браузере. Потом вернитесь сюда.");
+  expect(screen.getByRole("button", { name: "Дальше" })).toBeInTheDocument();
+  await user.keyboard("{Escape}");
+  await new Promise((r) => setTimeout(r, 100));
+  expect(stopped).toBe(false);
+});
+
 test("мастер, доступ открыт и адрес готов: Escape его не закрывает", async () => {
   let stopped = false;
   server.use(

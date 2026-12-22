@@ -100,7 +100,9 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
     !!s?.enabled && (s.state === "starting" || s.state === "needs_sign_in" || s.state === "needs_approval");
   const keep = waiting && !opened;
   const accept = () => {
-    setOpened(true);
+    // only access that was off at the press counts as opened here: enabled with an error (a busy port, a lost
+    // address) was on before the wizard, and Escape or «Пропустить» must not close it
+    if (!s?.enabled) setOpened(true);
     start.mutate();
   };
   // closed by Escape or a click outside while the address this wizard asked for is still being made: close access
