@@ -20,7 +20,6 @@ the caller has authenticated as the human owner.
 from __future__ import annotations
 
 import difflib
-import re
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
