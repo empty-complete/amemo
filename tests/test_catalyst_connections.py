@@ -153,18 +153,33 @@ def answer_offer(client, pg, action):
                         "proposal_id": row["proposal"]["id"]})
 
 
+def keyed(client, pg, cost=1000):
+    """An OpenAI key with a daily budget next to the keeper's Claude Code."""
+    accounts.add(pg, "openai", "Work key", "fake-openai-key")
+    client.put("/api/v1/catalyst/settings", json={"cost": cost, "tokens": 100000, "calls": 10}).raise_for_status()
+
+
+def due(pg):
+    """The time of the next try has come (the refusals lie a few minutes back)."""
+    pg.execute("UPDATE catalyst_usage SET recorded_at=recorded_at-interval '5 minutes'")
+    pg.execute("UPDATE catalyst_job SET retry_at=now()")
+
+
 def test_a_subscription_limit_offers_the_key_once_and_the_answer_covers_the_job(compare, pg, monkeypatch):
     """Claude Code reaches its limit: the turn settles at no cost and amemo asks once whether to continue on the
     paid OpenAI key; «continue» runs every remaining step on the key without asking again or retrying Claude."""
     client, body, calls = compare
     signin(monkeypatch)
-    accounts.add(pg, "openai", "Work key", "fake-openai-key")
-    client.put("/api/v1/catalyst/settings", json={"cost": 1000, "tokens": 100000, "calls": 10}).raise_for_status()
+    keyed(client, pg)
     limited(client, calls)
     client.post(URL, json=body).raise_for_status()
     run(client, rounds=3)
     _, row = the_job(client, pg)
     assert row["state"] == "waiting_user" and row["proposal"]["switch"] == "provider_limit"
+    # the question names the key and the dearest step left (the reviewer's model), never one model or a step code
+    assert row["proposal"]["clients"] == ["codex-api"]
+    assert row["proposal"]["cost"] == max(c.cost for c in tariffs.candidates(pg) if c.client == "codex-api")
+    assert "expires" not in row["proposal"] and "connection" not in row["proposal"]
     assert [c for c, _, _ in calls] == ["claude-code"]
     refused = pg.execute("SELECT s.status, s.reason, b.cost, b.calls FROM catalyst_step s "
                          "JOIN catalyst_usage b ON b.attempt_id=s.attempt_id AND b.billing_event='settled' "
@@ -179,8 +194,7 @@ def test_a_subscription_limit_offers_the_key_once_and_the_answer_covers_the_job(
 def test_the_next_connection_is_not_told_to_resume_a_run_it_never_saw(compare, pg, monkeypatch):
     client, body, calls = compare
     signin(monkeypatch)
-    accounts.add(pg, "openai", "Work key", "fake-openai-key")
-    client.put("/api/v1/catalyst/settings", json={"cost": 1000, "tokens": 100000, "calls": 10}).raise_for_status()
+    keyed(client, pg)
     limited(client, calls)
     registry = client.app.state.catalyst_registry
     answer, prompts = registry.complete, []
@@ -198,24 +212,210 @@ def test_the_next_connection_is_not_told_to_resume_a_run_it_never_saw(compare, p
     assert paid and not any(text.startswith(jobs.RESUME) for text in paid)
 
 
-def test_waiting_for_the_subscription_really_waits_and_tries_it_again(compare, pg, monkeypatch):
+def test_waiting_for_the_subscription_survives_four_refusals_and_then_finishes(compare, pg, monkeypatch):
+    """«Подождать»: only the subscription is used, the next try comes after 15, 30, then every 60 minutes, and a
+    refused try uses none of the step's three attempts, so the job finishes once the limit resets."""
     client, body, calls = compare
     signin(monkeypatch)
-    accounts.add(pg, "openai", "Work key", "fake-openai-key")
-    client.put("/api/v1/catalyst/settings", json={"cost": 1000, "tokens": 100000, "calls": 10}).raise_for_status()
+    keyed(client, pg)
     limit = limited(client, calls)
     client.post(URL, json=body).raise_for_status()
     run(client, rounds=2)
     answer_offer(client, pg, "wait")
-    _, row = the_job(client, pg)
-    assert row["state"] == "waiting_budget"
-    run(client, rounds=2)
-    assert [c for c, _, _ in calls] == ["claude-code"]            # nothing before the retry time
-    limit["limited"] = False                                       # the limit has reset
-    pg.execute("UPDATE catalyst_job SET retry_at=now()")
+    delays = []
+    for _ in range(4):
+        _, row = the_job(client, pg)
+        assert row["state"] == "waiting_budget" and row["proposal"]["waiting"] == "subscription"
+        assert row["proposal"]["clients"] == ["codex-api"]       # it can still be continued on the key
+        delay, = pg.execute("SELECT round(extract(epoch FROM retry_at-now())/60) FROM catalyst_job").fetchone()
+        delays.append(int(delay))
+        run(client, rounds=2)
+        assert len(calls) == 1 + len(delays) - 1                 # nothing before the time of the next try
+        due(pg)
+        run(client, rounds=2)
+    assert delays == [15, 30, 60, 60]
+    assert [c for c, _, _ in calls] == ["claude-code"] * 5
+    limit["limited"] = False                                     # the limit has reset
+    due(pg)
     run(client, rounds=4)
-    assert [c for c, _, _ in calls] == ["claude-code", "claude-code", "claude-code"]
+    assert [c for c, _, _ in calls] == ["claude-code"] * 7
     assert pg.execute("SELECT state FROM catalyst_job").fetchone()[0] in ("completed", "partial")
+
+
+def test_the_wait_follows_the_reset_time_the_client_names(compare, pg, monkeypatch):
+    client, body, calls = compare
+    signin(monkeypatch)
+    keyed(client, pg)
+    registry = client.app.state.catalyst_registry
+    answer = registry.complete
+
+    def reset_in_two_hours(choice, keys, instruction, inputs, parents, attempt):
+        if choice.client == "claude-code":
+            calls.append((choice.client, choice.model, keys))
+            refused = Refused("provider_limit")
+            refused.runs, refused.reset = 0, adapters.reset_time("You've hit your usage limit. Try again in 2 hours.")
+            raise refused
+        return answer(choice, keys, instruction, inputs, parents, attempt)
+
+    registry.complete = reset_in_two_hours
+    client.post(URL, json=body).raise_for_status()
+    run(client, rounds=2)
+    answer_offer(client, pg, "wait")
+    delay, = pg.execute("SELECT round(extract(epoch FROM retry_at-now())/60) FROM catalyst_job").fetchone()
+    assert delay == 120
+
+
+def test_continue_on_the_key_while_waiting(compare, pg, monkeypatch):
+    """The job waits for the subscription; the person changes their mind and continues on the key."""
+    client, body, calls = compare
+    signin(monkeypatch)
+    keyed(client, pg)
+    limited(client, calls)
+    client.post(URL, json=body).raise_for_status()
+    run(client, rounds=2)
+    answer_offer(client, pg, "wait")
+    answer_offer(client, pg, "confirm")
+    run(client, rounds=4)
+    assert [c for c, _, _ in calls] == ["claude-code", "codex-api", "codex-api"]
+    assert pg.execute("SELECT state FROM catalyst_job").fetchone()[0] in ("completed", "partial")
+
+
+def test_an_answer_after_thirteen_hours_still_counts_and_the_deadline_closes_the_job(compare, pg, monkeypatch):
+    client, body, calls = compare
+    signin(monkeypatch)
+    keyed(client, pg)
+    limited(client, calls)
+    client.post(URL, json=body).raise_for_status()
+    run(client, rounds=2)
+    pg.execute("UPDATE catalyst_job SET created_at=created_at-interval '13 hours', deadline=deadline-interval '13 hours'")
+    answer_offer(client, pg, "confirm")
+    run(client, rounds=4)
+    assert pg.execute("SELECT state FROM catalyst_job").fetchone()[0] in ("completed", "partial")
+    # a second job whose question is never answered ends at its own deadline
+    client.post(URL, json={**body, "client_key": "unanswered"}).raise_for_status()
+    run(client, rounds=2)
+    pg.execute("UPDATE catalyst_job SET deadline=now() WHERE state='waiting_user'")
+    run(client, rounds=1)
+    assert not pg.execute("SELECT FROM catalyst_job WHERE state='waiting_user'").fetchall()
+
+
+def test_the_question_survives_a_restart(compare, pg, monkeypatch, serve):
+    client, body, calls = compare
+    signin(monkeypatch)
+    keyed(client, pg)
+    limited(client, calls)
+    client.post(URL, json=body).raise_for_status()
+    run(client, rounds=2)
+    job, row = the_job(client, pg)
+    again = serve()                                               # the service started again
+    again.get("/api/v1/session", headers={"Sec-Fetch-Site": "same-origin"})
+    again.app.state.catalyst_registry.complete = client.app.state.catalyst_registry.complete
+    listed = again.get("/api/v1/catalyst/jobs").json()["jobs"]
+    assert [j["id"] for j in listed] == [str(job)] and listed[0]["proposal"]["id"] == row["proposal"]["id"]
+    again.post(f"/api/v1/catalyst/jobs/{job}/actions", json={
+        "action_key": "after-restart", "expected_version": row["version"], "action": "confirm",
+        "proposal_id": row["proposal"]["id"]}).raise_for_status()
+    run(again, rounds=4)
+    assert [c for c, _, _ in calls] == ["claude-code", "codex-api", "codex-api"]
+    assert pg.execute("SELECT state FROM catalyst_job").fetchone()[0] in ("completed", "partial")
+
+
+# reason × answer × key ready or not × role assigned to the key or not
+CASES = [
+    # reason            answer     key    role   → calls after the refusal,           end
+    ("provider_limit",   "confirm", True,  False, ["codex-api", "codex-api"],         "done"),
+    ("provider_limit",   "wait",    True,  False, [],                                 "waiting_budget"),
+    ("provider_limit",   None,      False, False, [],                                 "failed"),
+    ("provider_limit",   None,      True,  True,  None,                               "waiting_user"),
+    ("provider_refused", "confirm", True,  False, ["codex-api", "codex-api"],         "done"),
+    ("provider_refused", "wait",    True,  False, [],                                 "waiting_budget"),
+    ("provider_refused", None,      False, False, [],                                 "failed"),
+    ("provider_failed",  "confirm", True,  False, ["codex-api", "codex-api"],         "done"),
+    ("provider_failed",  None,      False, False, [],                                 "failed"),
+    ("provider_timeout", "wait",    True,  False, [],                                 "waiting_budget"),
+]
+
+
+@pytest.mark.parametrize("reason, answer, ready, assigned, after, end", CASES)
+def test_one_rule_for_the_paid_key_question(compare, pg, monkeypatch, reason, answer, ready, assigned, after, end):
+    client, body, calls = compare
+    signin(monkeypatch)
+    keyed(client, pg, cost=1000 if ready else 0)
+    if assigned:
+        # the owner assigned the reviewer to the key: that is the consent already, it is never asked about
+        choice = next(c for c in client.get("/api/v1/catalyst/settings").json()["choices"]["reviewer"]
+                      if c["client"] == "codex-api")
+        client.put("/api/v1/catalyst/settings", json={"roles": {"reviewer": choice}}).raise_for_status()
+    limited(client, calls, reason)
+    client.post(URL, json=body).raise_for_status()
+    run(client, rounds=2)
+    for _ in range(2 if reason in adapters.TEMPORARY else 0):
+        # a temporary failure is tried again by itself, twice, before anything is asked
+        assert the_job(client, pg)[1]["proposal"]["waiting"] == "retry"
+        due(pg)
+        run(client, rounds=2)
+    tried = len(calls)
+    assert tried == (3 if reason in adapters.TEMPORARY else 1)
+    _, row = the_job(client, pg)
+    if answer:
+        assert row["state"] == "waiting_user" and row["proposal"]["switch"] == reason
+        answer_offer(client, pg, answer)
+        run(client, rounds=4)
+    state, = pg.execute("SELECT state FROM catalyst_job").fetchone()
+    if after is not None:
+        assert [c for c, _, _ in calls][tried:] == after
+    assert (state in ("completed", "partial") if end == "done" else state == end)
+
+
+def test_with_a_role_assigned_to_the_key_waiting_still_finishes_the_job(compare, pg, monkeypatch):
+    """After «Подождать» the subscription finishes its step and the reviewer runs on the key the owner assigned to
+    it: no question, and the job does not fail."""
+    client, body, calls = compare
+    signin(monkeypatch)
+    keyed(client, pg)
+    choice = next(c for c in client.get("/api/v1/catalyst/settings").json()["choices"]["reviewer"]
+                  if c["client"] == "codex-api")
+    client.put("/api/v1/catalyst/settings", json={"roles": {"reviewer": choice}}).raise_for_status()
+    limit = limited(client, calls)
+    client.post(URL, json=body).raise_for_status()
+    run(client, rounds=2)
+    answer_offer(client, pg, "wait")
+    limit["limited"] = False
+    due(pg)
+    run(client, rounds=4)
+    assert [c for c, _, _ in calls] == ["claude-code", "claude-code", "codex-api"]
+    assert pg.execute("SELECT state FROM catalyst_job").fetchone()[0] in ("completed", "partial")
+
+
+def test_after_continue_on_the_key_a_cheaper_model_is_taken_without_another_question(compare, pg, monkeypatch):
+    """The key has 30 cents for the day: the reviewer's first model costs more than is left, so the next ready one
+    by the owner's order runs; no per-step question comes back."""
+    client, body, calls = compare
+    signin(monkeypatch)
+    keyed(client, pg, cost=30)
+    limited(client, calls)
+    client.post(URL, json=body).raise_for_status()
+    run(client, rounds=2)
+    answer_offer(client, pg, "confirm")
+    run(client, rounds=4)
+    mini = next(c.model for c in tariffs.candidates(pg) if c.client == "codex-api" and "mini" in c.model)
+    assert [(c, m) for c, m, _ in calls][1:] == [("codex-api", mini), ("codex-api", mini)]
+    assert pg.execute("SELECT state FROM catalyst_job").fetchone()[0] in ("completed", "partial")
+
+
+def test_amemos_own_runs_used_up_ask_the_same_one_question(compare, pg, monkeypatch):
+    client, body, calls = compare
+    signin(monkeypatch)
+    keyed(client, pg)
+    client.put("/api/v1/catalyst/settings", json={"runs": 1}).raise_for_status()
+    client.post(URL, json=body).raise_for_status()
+    run(client, rounds=3)
+    _, row = the_job(client, pg)
+    assert [c for c, _, _ in calls] == ["claude-code"]
+    assert row["state"] == "waiting_user" and row["proposal"]["switch"] == "runs_limit"
+    answer_offer(client, pg, "confirm")
+    run(client, rounds=3)
+    assert [c for c, _, _ in calls] == ["claude-code", "codex-api"]
 
 
 def test_a_refusal_with_nothing_else_that_can_run_stops_the_job_at_once(compare, pg, monkeypatch):
@@ -237,8 +437,7 @@ def test_a_client_without_a_login_is_tried_once_per_job(compare, pg, monkeypatch
     """Claude Code has no login: it is remembered for the whole job, not tried again on the reviewer step."""
     client, body, calls = compare
     signin(monkeypatch)
-    accounts.add(pg, "openai", "Work key", "fake-openai-key")
-    client.put("/api/v1/catalyst/settings", json={"cost": 1000, "tokens": 100000, "calls": 10}).raise_for_status()
+    keyed(client, pg)
     limited(client, calls, "provider_refused")
     client.post(URL, json=body).raise_for_status()
     run(client, rounds=2)
@@ -272,8 +471,9 @@ def test_independent_review_on_needs_a_second_model(compare, pg, monkeypatch):
     pg.execute("UPDATE maintenance_state SET independent_review=true WHERE id=1")
     client.post(URL, json=body).raise_for_status()
     run(client)
+    # no second model is connected: the reviewer is refused before its turn, not run and rejected afterwards
     reason, = pg.execute("SELECT reason FROM catalyst_step WHERE step='reviewer'").fetchone()
-    assert reason == "independence_unverified"
+    assert reason == "independence_unavailable" and [c for c, _, _ in calls] == ["claude-code"]
 
 
 def test_unconfirmable_step_is_refused_before_any_paid_review(compare, pg, monkeypatch):
@@ -322,6 +522,27 @@ def test_the_reviewer_takes_a_second_model_when_one_is_connected(compare, pg, mo
     reviewer, reason = pg.execute("SELECT status, reason FROM catalyst_step WHERE step='reviewer'").fetchone()
     assert (reviewer, reason) == ("completed", None)
     assert pg.execute("SELECT state FROM catalyst_job").fetchone()[0] in ("completed", "partial")
+
+
+def test_independent_review_never_sends_a_paid_review_on_the_checked_model(compare, pg, monkeypatch):
+    """Only an OpenAI key: the question ran on gpt-5.4-mini, the reviewer's other model has no budget left. The
+    review waits for the budget; it is never sent on the same mini model."""
+    client, body, calls = compare
+    monkeypatch.setattr(executors, "available", lambda client, env=None: "executor_missing")
+    keyed(client, pg, cost=30)
+    pg.execute("UPDATE maintenance_state SET independent_review=true WHERE id=1")
+    answer = client.app.state.catalyst_registry.complete
+
+    def observed(choice, keys, instruction, inputs, parents, attempt):
+        text, evidence, tokens = answer(choice, keys, instruction, inputs, parents, attempt)
+        return text, ModelEvidence(choice.client, choice.model, choice.model, "observed", evidence.evidence_sha256,
+                                   str(attempt), (choice.model,)), tokens
+
+    client.app.state.catalyst_registry.complete = observed
+    client.post(URL, json=body).raise_for_status()
+    run(client, rounds=3)
+    assert [c for c, _, _ in calls] == ["codex-api"]
+    assert pg.execute("SELECT state FROM catalyst_job").fetchone()[0] == "waiting_budget"
 
 
 def test_without_independent_review_the_reviewer_keeps_the_owners_order(compare, pg, monkeypatch):
@@ -387,7 +608,10 @@ def test_codex_turn_reads_its_answer_file_and_never_gets_a_key(monkeypatch):
 
 @pytest.mark.parametrize("reason, code, runs", [("auth_required", "provider_refused", 0),
                                                 ("timeout", "provider_timeout", 1),
-                                                ("usage_limit", "provider_limit", 0)])
+                                                ("usage_limit", "provider_limit", 0),
+                                                ("client_error", "provider_failed", 1),
+                                                ("exit_1", "provider_failed", 1),
+                                                ("killed", "provider_failed", 1)])
 def test_failed_client_turn_says_why_it_failed(reason, code, runs):
     """No login and a reached limit are not runs; a turn that ran out of time is."""
     spec = Connection("signin", "claude-code", "claude-opus-5-5", None, 0, 0, 1)
@@ -422,3 +646,21 @@ def test_switch_off_stops_new_jobs_and_lets_running_ones_finish(compare, pg, mon
     assert client.put("/api/v1/catalyst/settings", json={"enabled": "no"}).status_code == 400
     client.put("/api/v1/catalyst/settings", json={"enabled": True}).raise_for_status()
     assert client.post(URL, json={**body, "client_key": "after-switch"}).status_code == 200
+
+
+@pytest.mark.parametrize("text, minutes", [("5-hour limit reached ∙ resets 3pm", None),
+                                           ("You've hit your usage limit. Try again in 2 hours 30 min.", 150),
+                                           ("Claude AI usage limit reached|1767225600", None),
+                                           ("Something else went wrong", None)])
+def test_the_reset_time_a_client_names_is_read(text, minutes):
+    from datetime import datetime, timezone
+    now = datetime(2026, 12, 22, 10, 0, tzinfo=timezone.utc)
+    at = adapters.reset_time(text, now)
+    if minutes is not None:
+        assert at == now.replace(hour=12, minute=30)
+    elif "3pm" in text:
+        assert (at.hour, at.minute) == (15, 0) and at > now
+    elif "|" in text:
+        assert at == datetime.fromtimestamp(1767225600, timezone.utc)
+    else:
+        assert at is None

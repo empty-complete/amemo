@@ -4820,66 +4820,47 @@ components:
     CatalystProposal:
       type: object
       additionalProperties: false
+      description: >-
+        One question per job: the connections without payment per use (Claude Code, Codex) cannot run now and a
+        paid API key is ready. The answer (continue on the key, or wait for the subscription) covers every remaining
+        step and stays valid while the job lives. While the job waits, waiting and retry say until when.
       required:
       - id
       - step
-      - expires
-      - connection
+      - switch
+      - clients
+      - cost
       properties:
         id:
           type: string
           format: uuid
         step:
           type: string
-        expires:
+        switch:
+          type: string
+          enum: [provider_refused, provider_limit, provider_timeout, provider_failed, runs_limit]
+          description: Why the connections without payment per use cannot run now
+        clients:
+          type: array
+          description: The paid connections the remaining steps may use, in the owner's order (empty while a temporary failure is retried)
+          items:
+            type: string
+            enum: [claude-api, codex-api]
+        cost:
+          type:
+          - integer
+          - 'null'
+          minimum: 0
+          description: The highest price of one remaining step on those connections, in US cents (null when unknown)
+        waiting:
+          type: string
+          enum: [subscription, retry]
+          description: subscription — the owner chose to wait; retry — a temporary failure is tried again by itself
+        retry:
           type: integer
           minimum: 0
           maximum: 1000000000000
-        switch:
-          type: string
-          enum: [provider_refused, provider_limit, provider_timeout]
-          description: The subscription stopped for this reason; the answer (continue on the API key or wait) covers the whole job
-        connection:
-          type: object
-          additionalProperties: false
-          required:
-          - id
-          - client
-          - model
-          - effort
-          - cost
-          - tokens
-          - calls
-          properties:
-            id:
-              type: string
-            client:
-              type: string
-            model:
-              type:
-              - string
-              - 'null'
-            effort:
-              type:
-              - string
-              - 'null'
-            cost:
-              type:
-              - integer
-              - 'null'
-              minimum: 0
-            tokens:
-              type:
-              - integer
-              - 'null'
-              minimum: 0
-            calls:
-              type:
-              - integer
-              - 'null'
-              minimum: 0
-        approved:
-          type: boolean
+          description: When the next try comes (Unix seconds)
     CatalystJob:
       type: object
       additionalProperties: false

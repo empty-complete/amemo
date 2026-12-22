@@ -11,8 +11,10 @@ import hashlib
 import http.client
 import json
 import os
+import re
 import tempfile
 from contextlib import closing
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from ..maintenance.attest import ModelEvidence
@@ -22,9 +24,31 @@ PROVIDERS = {"claude-api": "claude", "codex-api": "openai"}
 SIGNIN = ("claude-code", "codex")
 SIGNIN_TIMEOUT = 75   # inside the 90-second step lease
 API_KEYS = ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
-# a client turn that came back without an answer: the owner sees why (a limit or the time, not the sign-in)
-TURN_CODES = {"timeout": "provider_timeout", "usage_limit": "provider_limit"}
-REFUSED_TURN = ("provider_refused", *TURN_CODES.values())
+# A client turn that came back without an answer: the owner sees why. provider_refused only for no login or a missing
+# program; any other failure (network, overload, crash, an unknown exit) is provider_failed and can be tried again.
+TURN_CODES = {"timeout": "provider_timeout", "usage_limit": "provider_limit", "auth_required": "provider_refused",
+              "executor_missing": "provider_refused", "spawn_failed": "provider_refused"}
+REFUSED_TURN = ("provider_refused", "provider_limit", "provider_timeout", "provider_failed")
+TEMPORARY = ("provider_failed", "provider_timeout")
+
+
+def reset_time(text, now=None):
+    """The moment a client says its limit resets («resets 3pm», «try again in 2 hours», «…|1767225600»), or None."""
+    now = now or datetime.now().astimezone()
+    if m := re.search(r"\|(\d{10})\b", text):
+        return datetime.fromtimestamp(int(m[1]), timezone.utc)
+    if (m := re.search(r"try again in\s+(?:(\d+)\s*d(?:ays?)?\s*)?(?:(\d+)\s*h(?:ours?)?\s*)?(?:(\d+)\s*m)?", text, re.I)
+            ) and any(m.groups()):
+        return now + timedelta(days=int(m[1] or 0), hours=int(m[2] or 0), minutes=int(m[3] or 0))
+    if m := re.search(r"(?:resets?|try again at)\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*([ap]\.?m\.?)?", text, re.I):
+        hour, minute = int(m[1]), int(m[2] or 0)
+        if m[3]:
+            hour = hour % 12 + (12 if m[3].lower().startswith("p") else 0)
+        if hour > 23 or minute > 59:
+            return None
+        at = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+        return at if at > now else at + timedelta(days=1)
+    return None
 
 
 def _signin_command(spec, cwd, instruction, answer):
@@ -55,9 +79,10 @@ def signin_response(spec, instruction, inputs, parents, attempt, *, env=None, sp
                                             timeout=SIGNIN_TIMEOUT, cwd=cwd, input_text=prompt)
         if result.state != "done":
             # A known outcome: no answer came back. "skipped" means nothing started (no run is counted).
-            refused = Refused(TURN_CODES.get(result.reason, "provider_refused"))
+            refused = Refused(TURN_CODES.get(result.reason, "provider_failed"))
             # no run is counted when nothing started, the client has no login or the subscription is at its limit
             refused.runs = 0 if result.state == "skipped" or result.reason in ("auth_required", "usage_limit") else 1
+            refused.reset = reset_time(result.tail or "") if result.reason == "usage_limit" else None
             raise refused
         try:
             if spec.client == "codex":

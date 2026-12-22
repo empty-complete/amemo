@@ -4258,26 +4258,27 @@ export interface components {
             model: string | null;
             effort: string | null;
         };
+        /** @description One question per job: the connections without payment per use (Claude Code, Codex) cannot run now and a paid API key is ready. The answer (continue on the key, or wait for the subscription) covers every remaining step and stays valid while the job lives. While the job waits, waiting and retry say until when. */
         CatalystProposal: {
             /** Format: uuid */
             id: string;
             step: string;
-            expires: number;
             /**
-             * @description The subscription stopped for this reason; the answer (continue on the API key or wait) covers the whole job
+             * @description Why the connections without payment per use cannot run now
              * @enum {string}
              */
-            switch?: "provider_refused" | "provider_limit" | "provider_timeout";
-            connection: {
-                id: string;
-                client: string;
-                model: string | null;
-                effort: string | null;
-                cost: number | null;
-                tokens: number | null;
-                calls: number | null;
-            };
-            approved?: boolean;
+            switch: "provider_refused" | "provider_limit" | "provider_timeout" | "provider_failed" | "runs_limit";
+            /** @description The paid connections the remaining steps may use, in the owner's order (empty while a temporary failure is retried) */
+            clients: ("claude-api" | "codex-api")[];
+            /** @description The highest price of one remaining step on those connections, in US cents (null when unknown) */
+            cost: number | null;
+            /**
+             * @description subscription — the owner chose to wait; retry — a temporary failure is tried again by itself
+             * @enum {string}
+             */
+            waiting?: "subscription" | "retry";
+            /** @description When the next try comes (Unix seconds) */
+            retry?: number;
         };
         CatalystJob: {
             /** Format: uuid */

@@ -142,7 +142,8 @@ def tick(connect, registry, owner, live_check):
         return False
     with connect() as conn:
         expired(conn, registry, owner, live_check)
-        queue = conn.execute("SELECT id FROM catalyst_job WHERE owner=%s AND (state IN ('queued','running') OR retry_at<=now()) "
+        queue = conn.execute("SELECT id FROM catalyst_job WHERE owner=%s AND (state IN ('queued','running') OR retry_at<=now() "
+                             "OR (state IN ('waiting_user','waiting_budget') AND deadline<=now())) "
                              "ORDER BY created_at", (owner,)).fetchall()
         for (job,) in queue:
             ticket = jobs.claim(conn, registry, owner, job, live_check)
