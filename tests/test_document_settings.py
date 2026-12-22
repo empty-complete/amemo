@@ -110,9 +110,14 @@ def test_a_missing_language_is_downloaded_before_it_is_written(kb, home, tmp_pat
     config = settings.load({"HOME": str(home)})
     (home / ".local" / "share" / "amemo" / "tessdata" / "eng.traineddata").unlink()
     got = []
-    changed = doc_settings.apply(config, {"ocr_languages": ["eng", "rus"]},
-                                  download=lambda lang, folder: got.append((lang, folder)))
-    assert got == [("eng", config.ocr_data)] and changed.ocr_languages == ("eng", "rus")
+
+    def download(lang, folder):
+        got.append(lang)
+        (folder / f"{lang}.traineddata").write_bytes(b"x")
+
+    changed = doc_settings.apply(config, {"ocr_languages": ["eng", "rus"]}, download=download)
+    assert got == ["eng"] and changed.ocr_languages == ("eng", "rus")
+    assert (config.ocr_data / "eng.traineddata").is_file()           # из временной папки — на место (D6)
 
     def broken(lang, folder):
         raise OSError("no network")
