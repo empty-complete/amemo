@@ -944,57 +944,85 @@ def paid(calls):
 
 # The CONSENT rule: a job spends on a key only after an answer that named this key and price, or without a question
 # when it never asked, never lost a sign-in, and the order puts the key first (or no sign-in is connected).
-# moment the connections change × what changes → the state the job reaches, its switch, the keys it paid
+# moment the connections change × what changes → the state the job reaches, its switch, the keys it paid for
+# (a number: so many paid calls on any key)
 CONSENT = [
-    # moment          event           state             switch    paid calls
-    ("question",     "add_key",      "waiting_user",   "ask",    []),
-    ("question",     "order",        "waiting_user",   None,     []),
-    ("after_paid",   "replace_key",  "waiting_user",   "ask",    []),
-    ("after_paid",   "price",        "waiting_user",   "ask",    []),
-    ("after_paid",   "add_key",      "done",           "paid",   ["codex-api", "codex-api"]),
-    ("after_wait",   "remove_key",   "waiting_budget", "wait",   []),
-    ("no_signin",    "none",         "done",           None,     ["codex-api", "codex-api"]),
-    ("during_step",  "limits",       "done",           None,     ["codex-api", "codex-api"]),
+    # moment           event            state             switch  paid calls
+    ("question",      "add_key",       "waiting_user",   "ask",  []),
+    ("question",      "order",         "waiting_user",   None,   []),
+    ("after_paid",    "replace_key",   "waiting_user",   "ask",  []),
+    ("after_paid",    "same_provider", "waiting_user",   "ask",  []),
+    ("after_paid",    "price",         "waiting_user",   "ask",  []),
+    ("after_paid",    "add_key",       "done",           "paid", ["codex-api", "codex-api"]),
+    ("after_wait",    "remove_key",    "waiting_budget", "wait", []),
+    # a Claude key hides the Claude Code sign-in: nothing is left to wait for, so the job asks again
+    ("after_wait",    "add_key",       "waiting_user",   "wait", []),
+    ("no_signin",     "none",          "done",           None,   ["codex-api", "codex-api"]),
+    ("between_steps", "add_key",       "done",           None,   2),
+    ("during_step",   "add_key",       "done",           None,   2),
+    ("during_step",   "limits",        "done",           None,   ["codex-api", "codex-api"]),
 ]
 
 
 @pytest.mark.parametrize("moment, event, end, switch, spent", CONSENT)
 def test_the_consent_rule_over_connection_changes(compare, pg, monkeypatch, moment, event, end, switch, spent):
     client, body, calls = compare
-    if moment not in ("no_signin", "during_step"):
+    signed = moment not in ("no_signin", "between_steps", "during_step")
+    if signed:
         signin(monkeypatch)
         limited(client, calls)
     key = accounts.add(pg, "openai", "Work key", "fake-openai-key")
     client.put("/api/v1/catalyst/settings", json={"cost": 1000, "tokens": 100000, "calls": 10}).raise_for_status()
+
+    def happen():
+        if event == "add_key":
+            accounts.add(pg, "claude", "Another key", "another-fixture-key")
+        elif event == "replace_key":
+            accounts.remove(pg, "openai", key)
+            accounts.add(pg, "claude", "Another key", "another-fixture-key")
+        elif event == "same_provider":
+            accounts.add(pg, "openai", "Second work key", "second-openai-key")
+        elif event == "remove_key":
+            accounts.remove(pg, "openai", key)
+        elif event == "price":
+            # the price table now asks ten times more than the answer named
+            for model, (given, made, url) in list(tariffs.OPENAI.items()):
+                monkeypatch.setitem(tariffs.OPENAI, model, (given * 10, made * 10, url))
+                monkeypatch.setitem(tariffs.RATES, model, (given * 10, made * 10, url))
+        elif event == "order":
+            order = client.get("/api/v1/catalyst/settings").json()["order"]
+            first = ["codex-api", *[c for c in order if c != "codex-api"]]
+            client.put("/api/v1/catalyst/settings", json={"order": first}).raise_for_status()
+        elif event == "limits":
+            client.put("/api/v1/catalyst/settings", json={"cost": 2000, "calls": 12}).raise_for_status()
+
     if moment == "during_step":
         registry = client.app.state.catalyst_registry
-        answer = registry.complete
+        answer, once = registry.complete, []
 
         def transport(choice, keys, instruction, inputs, parents, attempt):
-            # the limits move while the paid step runs: the step is not cut off and the job finishes
-            client.put("/api/v1/catalyst/settings", json={"cost": 2000, "calls": 12}).raise_for_status()
+            if not once:
+                once.append(True)
+                happen()        # while the paid step runs
             return answer(choice, keys, instruction, inputs, parents, attempt)
         registry.complete = transport
     client.post(URL, json=body).raise_for_status()
-    run(client, rounds=3)
+    run(client, rounds=1 if moment == "between_steps" else 3)
     if moment in ("after_paid", "after_wait"):
         answer_offer(client, pg, "confirm" if moment == "after_paid" else "wait")
-    if event == "add_key":
-        accounts.add(pg, "claude", "Another key", "another-fixture-key")
-    elif event == "replace_key":
-        accounts.remove(pg, "openai", key)
-        accounts.add(pg, "claude", "Another key", "another-fixture-key")
-    elif event == "remove_key":
-        accounts.remove(pg, "openai", key)
-    elif event == "price":
-        # the price table now asks more than the answer named
-        pg.execute("UPDATE catalyst_job SET consent=jsonb_set(consent,'{cost}','0')")
-    elif event == "order":
-        order = client.get("/api/v1/catalyst/settings").json()["order"]
-        first = ["codex-api", *[c for c in order if c != "codex-api"]]
-        client.put("/api/v1/catalyst/settings", json={"order": first}).raise_for_status()
+    if moment != "during_step":
+        happen()
+    the_job(client, pg)          # the page reads the job once after the change
+    if moment == "after_wait":
+        due(pg)
     run(client, rounds=4)
     state, now = pg.execute("SELECT state,switch FROM catalyst_job").fetchone()
     assert (state in ("completed", "partial") if end == "done" else state == end), state
     assert now == switch
-    assert paid(calls) == spent
+    if isinstance(spent, int):
+        assert len(paid(calls)) == spent
+    else:
+        assert paid(calls) == spent
+    if (moment, event) == ("after_wait", "add_key"):
+        question = the_job(client, pg)[1]["proposal"]
+        assert question["switch"] == "key_changed" and question["clients"]

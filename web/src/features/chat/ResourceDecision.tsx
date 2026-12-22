@@ -96,7 +96,8 @@ export function ResourceDecision({ job, refresh, title }: { job: Job; refresh: (
       ? paid
         ? ["confirm", "cancel"]
         : ["cancel"]
-      : p.switch === "independent_review"
+      : // only a key is left (independent review), or nothing to wait for (key_changed)
+        p.switch === "independent_review" || p.switch === "key_changed"
         ? ["confirm", "cancel"]
         : ["wait", "confirm", "cancel"];
   const names = (p?.clients ?? [])

@@ -159,21 +159,33 @@ def test_changed_input_plans_again_instead_of_pausing(pg, dsn):
     # the next claim builds a new plan from the edited input and starts again from its first step
     ticket = jobs.claim(pg, reg, owner, job, lambda: True)
     assert ticket["spec"]["key"] == "read" and ticket["row"]["snapshot"]["inputs"] == {"text": "edited"}
-    assert pg.execute("SELECT state,replans FROM catalyst_job WHERE id=%s", (job,)).fetchone() == ("running", 1)
+    assert pg.execute("SELECT state FROM catalyst_job WHERE id=%s", (job,)).fetchone() == ("running",)
     jobs.execute(connect, reg, ticket, lambda: True)
     jobs.execute(connect, reg, jobs.claim(pg, reg, owner, job, lambda: True), lambda: True)
     history = jobs.inspect(pg, reg, owner, job)
     assert history["state"] == "completed" and [s["step"] for s in history["steps"]] == ["read", "sum"]
     # the earlier plan keeps its attempt and charge under a renamed key
-    assert pg.execute("SELECT step FROM catalyst_step WHERE job=%s AND step LIKE '%%~%%'", (job,)).fetchall() == [
-        ("read~1",)]
+    renamed = pg.execute("SELECT step FROM catalyst_step WHERE job=%s AND step LIKE '%%~%%'", (job,)).fetchall()
+    assert [step.split("~")[0] for (step,) in renamed] == ["read"]
 
     # an input that keeps changing pauses the job for the owner, as before
     other = jobs.create(pg, reg, owner, {**BODY, "client_key": "other", "thread": "t2", "intent": "reread"})["id"]
     pg.execute("UPDATE catalyst_job SET replans=%s WHERE id=%s", (jobs.MAX_REPLANS, other))
     seen["text"] = "edited again"
     assert jobs.claim(pg, reg, owner, other, lambda: True) is None
-    assert pg.execute("SELECT state FROM catalyst_job WHERE id=%s", (other,)).fetchone() == ("paused",)
+    assert pg.execute("SELECT state,held FROM catalyst_job WHERE id=%s", (other,)).fetchone() == (
+        "paused", "replan_limit")
+    # a refused try of a held job moves only its next time, not its version
+    pg.execute("UPDATE catalyst_job SET retry_at=now() WHERE id=%s", (other,))
+    (version,) = pg.execute("SELECT version FROM catalyst_job WHERE id=%s", (other,)).fetchone()
+    assert jobs.claim(pg, reg, owner, other, lambda: True) is None
+    assert pg.execute("SELECT state,version,retry_at>now() FROM catalyst_job WHERE id=%s", (other,)).fetchone() == (
+        "paused", version, True)
+    # a held job ends at its deadline like a waiting one
+    pg.execute("UPDATE catalyst_job SET deadline=now()-interval '1 day',retry_at=now() WHERE id=%s", (other,))
+    assert jobs.claim(pg, reg, owner, other, lambda: True) is None
+    assert pg.execute("SELECT state,ended FROM catalyst_job WHERE id=%s", (other,)).fetchone() == (
+        "failed", "job_deadline")
 
 
 def test_moving_a_connection_does_not_fence_a_running_step(pg):

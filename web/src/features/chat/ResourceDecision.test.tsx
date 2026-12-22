@@ -239,9 +239,11 @@ test("подключения изменились после ответа: во�
     />,
   );
   expect(
-    await screen.findByText("Подключения изменились. Продолжить на ключе API или подождать?"),
+    await screen.findByText("Подключения изменились. Продолжить на ключе API?"),
   ).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Продолжить на ключе API" })).toBeInTheDocument();
+  // nothing is left to wait for
+  expect(screen.queryByRole("button", { name: "Подождать" })).toBeNull();
 });
 
 test("задачу держит сервис: причина и только остановка", async () => {

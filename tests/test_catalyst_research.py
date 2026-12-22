@@ -145,6 +145,11 @@ def test_research_is_separately_approved_and_signed_once(case, pg, monkeypatch):
     )
     assert pg.execute("SELECT count(*) FROM atom_revision").fetchone() == (n + 1,)
     assert ontology.state(pg, dest) == previous
+    # a blocked site added later does not hide the finished answer
+    rules = client.get(BASE + "research/browser").json()
+    client.put(BASE + "research/browser", json={**rules, "denied": ["blocked.example"]}).raise_for_status()
+    finished = client.get(BASE + "jobs/" + job.json()["id"])
+    assert finished.status_code == 200 and finished.json()["state"] in ("completed", "partial")
 
 
 def test_public_search_needs_consent_and_respects_the_current_domain_policy(case, pg):
