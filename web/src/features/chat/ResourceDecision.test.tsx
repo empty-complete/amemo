@@ -24,13 +24,13 @@ const job = (proposal: Proposal, state = "waiting_user", extra = {}) =>
 const at = (...parts: [number, number, number, number]) =>
   Math.floor(new Date(2026, 11, parts[0], parts[1], parts[2] ?? 0).getTime() / 1000) + parts[3];
 
-const question = {
+const question: NonNullable<Proposal> = {
   id: "0193b7c2-0000-7000-8000-0000000000d1",
   step: "dialectician",
   switch: "provider_limit",
   clients: ["codex-api"],
   cost: 28,
-} as const;
+};
 
 test("подписка упёрлась в лимит: один вопрос на задачу — ключ API или подождать, двумя отдельными кнопками", async () => {
   await renderWithApp(
@@ -171,7 +171,11 @@ test("ключ уже выбран для задачи: ожидание не п
 
 test("в списке настроек каждый блок говорит, какая это задача", async () => {
   await renderWithApp(
-    <ResourceDecision job={job(question)} title="Сравнение · 22 дек., 09:12" refresh={() => {}} />,
+    <ResourceDecision
+      job={job({ ...question, clients: ["codex-api"] })}
+      title="Сравнение · 22 дек., 09:12"
+      refresh={() => {}}
+    />,
   );
   expect(await screen.findByRole("group", { name: "Сравнение · 22 дек., 09:12" })).toBeInTheDocument();
   expect(screen.getByText("Сравнение · 22 дек., 09:12")).toBeInTheDocument();
