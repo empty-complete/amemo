@@ -3,7 +3,7 @@ import { changeLocale } from "../../app/i18n";
 import { CatalystCrystal } from "./CatalystCrystal";
 import { OUTLINE } from "./CrystalGlyph";
 import { CrystalEnv } from "./effects";
-import { BLINK_CLOSED_S, HOP_S, LOOKS, strokes, tierOf } from "./look";
+import { BLINK_S, blinkVars, HOP_S, LOOKS, strokes, tierOf } from "./look";
 import { crystalSignals } from "./signals";
 import { CRYSTAL_STATES, crystalState, DONE_MS, nextChangeIn, SLEEP_AFTER_MS } from "./state";
 import { inputFromActivity } from "./useCatalystCrystalState";
@@ -111,21 +111,40 @@ describe("состояния", () => {
         expect(look.blink).toBeLessThanOrEqual(7);
       }
     }
-    expect(BLINK_CLOSED_S).toBeLessThan(0.34);
+    // одно моргание короче трети секунды, и именно эту длину crystal.css получает долей периода
+    expect(BLINK_S).toBeLessThan(1 / 3);
+    const { center, half } = blinkVars(LOOKS.idle.blink);
+    expect(half * 2 * LOOKS.idle.blink).toBeCloseTo(BLINK_S, 3);
+    expect(center + half).toBeCloseTo(1, 4);
     expect(1 / HOP_S).toBeLessThan(3);
   });
 
-  test("каждое состояние узнаётся и стоя: позой или глазами", () => {
-    const poses = Object.entries(LOOKS).map(([s, l]) => `${l.eyes}|${l.tilt}|${l.dim}|${s === "done"}`);
-    // покой, «отвечает» и «готово» стоя совпадают глазами — отличаются движением; остальные — каждое своё
-    const distinct = new Set(poses);
-    expect(distinct.size).toBeGreaterThanOrEqual(6);
+  test("моргание в стиле — по длине из look.ts", () => {
+    render(<CatalystCrystal state="idle" size={32} />);
+    const img = screen.getByRole("img");
+    const { center, half } = blinkVars(LOOKS.idle.blink);
+    expect(img.style.getPropertyValue("--cr-blink")).toBe(`${LOOKS.idle.blink}s`);
+    expect(img.style.getPropertyValue("--cr-blink-c")).toBe(String(center));
+    expect(img.style.getPropertyValue("--cr-blink-h")).toBe(String(half));
+  });
+
+  test("каждое из восьми состояний узнаётся и стоя: глазами, наклоном или яркостью", () => {
+    // только то, что нарисовано без движения
+    const poses = Object.values(LOOKS).map((l) => `${l.eyes}|${l.tilt}|${l.dim}`);
+    expect(new Set(poses).size).toBe(8);
     expect(LOOKS.sleeping.eyes).toBe("closed");
     expect(LOOKS.error.eyes).toBe("slant");
     expect(LOOKS.error.float).toBe(0);
     expect(LOOKS.attention.eyes).toBe("wide");
     expect(LOOKS.thinking.eyes).toBe("up");
+    expect(LOOKS.answering.eyes).toBe("low");
+    expect(LOOKS.done.eyes).toBe("happy");
     expect(LOOKS.listening.tilt).toBeLessThan(0);
+  });
+
+  test("«готово» — довольные глаза-дуги", () => {
+    const { container } = render(<CatalystCrystal state="done" size={128} />);
+    expect(container.querySelector(".cr__eye--l")?.getAttribute("d")).toMatch(/Q/);
   });
 });
 
@@ -154,6 +173,21 @@ describe("кристалл", () => {
     const img = screen.getByRole("img", { name: "Каталист: ждёт вашего решения" });
     expect(img).toHaveAttribute("data-motion", "off");
     expect(img).toHaveAttribute("data-eyes", "wide");
+  });
+
+  test("«выключены»: глаза не следуют за голосом — громкость постоянная", () => {
+    const { rerender } = render(
+      <CrystalEnv.Provider value={{ motion: "off" }}>
+        <CatalystCrystal state="listening" size={32} level={0.1} />
+      </CrystalEnv.Provider>,
+    );
+    const before = screen.getByRole("img").style.getPropertyValue("--cr-level");
+    rerender(
+      <CrystalEnv.Provider value={{ motion: "off" }}>
+        <CatalystCrystal state="listening" size={32} level={0.9} />
+      </CrystalEnv.Provider>,
+    );
+    expect(screen.getByRole("img").style.getPropertyValue("--cr-level")).toBe(before);
   });
 
   test("системное «уменьшить движение» — без движения вовсе", () => {

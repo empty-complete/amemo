@@ -3,8 +3,9 @@
 // ни цвета по состоянию. crystal.css рисует позы по data-state и берёт периоды из переменных --cr-*.
 import type { CrystalState } from "./state";
 
-/** Глаза: открыты, смотрят вверх, широко, скошены друг к другу («брови»), закрыты (короткие черты). */
-export type Eyes = "open" | "up" | "wide" | "slant" | "closed";
+/** Глаза: открыты, смотрят вверх, опущены (к тексту ответа), довольные дуги, широко, скошены друг к другу
+ * («брови»), закрыты (короткие черты). */
+export type Eyes = "open" | "up" | "low" | "happy" | "wide" | "slant" | "closed";
 
 export type Look = {
   eyes: Eyes;
@@ -25,8 +26,6 @@ export type Look = {
   pulse: number;
   /** Медленное дыхание (сон). */
   breathe: number;
-  /** Один подскок с морганием при входе («готово»). */
-  hop: boolean;
 };
 
 const still: Look = {
@@ -41,7 +40,6 @@ const still: Look = {
   nod: 0,
   pulse: 0,
   breathe: 0,
-  hop: false,
 };
 
 export const LOOKS: Record<CrystalState, Look> = {
@@ -50,8 +48,10 @@ export const LOOKS: Record<CrystalState, Look> = {
   // наклон к полю ввода (оно ниже и левее), глаза растут с громкостью голоса
   listening: { ...still, tilt: -8, blink: 6 },
   thinking: { ...still, eyes: "up", scan: 3.2, spark: 2.4, blink: 7 },
-  answering: { ...still, nod: 1.2, pulse: 0.9, blink: 5 },
-  done: { ...still, hop: true },
+  // глаза опущены к тексту ответа; лёгкий кивок
+  answering: { ...still, eyes: "low", nod: 1.2, pulse: 0.9, blink: 5 },
+  // довольные глаза-дуги; один подскок (HOP_S) при входе
+  done: { ...still, eyes: "happy" },
   // прямо, глаза широко и на человека, короткий кивок раз в несколько секунд
   attention: { ...still, eyes: "wide", nod: 3.5, blink: 6 },
   // накренён, глаза скошены друг к другу, парения нет
@@ -61,8 +61,15 @@ export const LOOKS: Record<CrystalState, Look> = {
 
 /** Длительность подскока «готово», с: одно движение, меньше времени самого состояния (1,2 с). */
 export const HOP_S = 0.7;
-/** Сколько глаз закрыт за одно моргание, с. */
-export const BLINK_CLOSED_S = 0.16;
+/** Сколько длится одно моргание (закрыть и открыть), с. crystal.css берёт его долей периода (--cr-blink-h). */
+export const BLINK_S = 0.24;
+
+/** Переменные моргания для crystal.css: середина моргания и его половина в долях периода. */
+export function blinkVars(period: number): { center: number; half: number } {
+  if (!period) return { center: 2, half: 1 };
+  const half = BLINK_S / 2 / period;
+  return { center: +(1 - half).toFixed(4), half: +half.toFixed(4) };
+}
 
 /** Плоский значок (строка состояния) или полный рисунок с внутренними рёбрами. */
 export type Tier = "flat" | "full";
@@ -73,7 +80,8 @@ export const tierOf = (size: number): Tier => (size < 24 ? "flat" : "full");
 export function strokes(size: number): { edges: number; eyes: number } {
   if (size < 24) {
     const unit = 128 / size;
-    return { edges: +(1.6 * unit).toFixed(2), eyes: +(2 * unit).toFixed(2) };
+    // глаза тоньше и дальше друг от друга (CrystalGlyph): при масштабе 1 они видны двумя, а не одной чертой
+    return { edges: +(1.6 * unit).toFixed(2), eyes: +(1.5 * unit).toFixed(2) };
   }
   if (size <= 32) return { edges: 4, eyes: 6 };
   if (size <= 48) return { edges: 3, eyes: 5.5 };
