@@ -4907,6 +4907,7 @@ components:
           type: [string, "null"]
           enum: [paid, wait, null]
           description: The answer to the paid key question in this job
+        offered: { type: boolean, description: "A paid key was offered in this job" }
         ended:
           type: [string, "null"]
           enum: [job_deadline, null]

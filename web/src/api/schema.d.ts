@@ -4315,6 +4315,8 @@ export interface components {
              * @enum {string|null}
              */
             switch?: "paid" | "wait" | null;
+            /** @description A paid key was offered in this job */
+            offered?: boolean;
             /**
              * @description Why the job was closed without finishing, when it was not one of its steps
              * @enum {string|null}

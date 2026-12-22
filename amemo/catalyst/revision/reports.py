@@ -22,13 +22,13 @@ def compare(previous, present, checked_resolution):
 def projection(conn, owner, report, *, detail=True):
     header = conn.execute(
         "SELECT r.selection,r.created_at,r.finished_at,r.mode,r.method,r.scope_key,j.id,j.state,"
-        "j.version,j.proposal,j.ended,j.switch FROM catalyst_report r JOIN catalyst_job j ON j.id=r.job "
+        "j.version,j.proposal,j.ended,j.switch,j.offered FROM catalyst_report r JOIN catalyst_job j ON j.id=r.job "
         "WHERE r.id=%s AND r.owner=%s",
         (report, owner),
     ).fetchone()
     if not header:
         raise Refused("not_found", 404)
-    selected, created, finished, mode, method, key, job, state, version, proposal, ended, switch = header
+    selected, created, finished, mode, method, key, job, state, version, proposal, ended, switch, offered = header
     granted = frozenset(UUID(c) for c in selected["crystals"])
     with scope.operation(
         conn,
@@ -122,7 +122,7 @@ def projection(conn, owner, report, *, detail=True):
             "findings": values,
             "scope_key": key,
             "job": {"id": str(job), "state": state, "version": version, "proposal": proposal, "steps": [],
-                    "switch": switch, "ended": ended},
+                    "switch": switch, "offered": offered, "ended": ended},
         }
 
 

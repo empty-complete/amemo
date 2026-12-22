@@ -8,6 +8,9 @@ ALTER TABLE catalyst_job ADD COLUMN free_after timestamptz;
 ALTER TABLE catalyst_job ADD COLUMN waits integer NOT NULL DEFAULT 0 CHECK (waits >= 0);
 -- The earliest moment a refused client said its limit resets, when one said it.
 ALTER TABLE catalyst_job ADD COLUMN reset_at timestamptz;
+-- A paid key was offered in this job (the question or a wait with «continue on the key»): its refusal lines need no
+-- advice to connect a key.
+ALTER TABLE catalyst_job ADD COLUMN offered boolean NOT NULL DEFAULT false;
 -- Why the job was closed without finishing, when it was not one of its steps (job_deadline: a day passed).
 ALTER TABLE catalyst_job ADD COLUMN ended text CHECK (ended IN ('job_deadline'));
 -- A refused turn that cost nothing is not one of a step's three attempts, so the numbering goes on past 3.

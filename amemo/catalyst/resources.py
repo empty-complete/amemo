@@ -62,8 +62,21 @@ def configure(conn, owner, registry, body):
                 or len(order) != len(PRIORITY) or set(order) != set(PRIORITY)
                 or not isinstance(roles, dict)):
             raise Refused("invalid_settings")
-        for role, assignment in roles.items():
-            if assignment not in choices(registry, conn).get(role, []):
+        # Only the assignments this request changes are checked; a stored one that no longer names a connection
+        # (the keeper's model changed, a key was removed) is dropped instead of refusing every other change.
+        options = choices(registry, conn)
+        roles = result["roles"] = dict(roles)
+
+        def valid(role, assignment):
+            return isinstance(assignment, dict) and (assignment in options.get(role, []) or (
+                assignment.get("client") in SIGNIN
+                and any(c["client"] == assignment["client"] for c in options.get(role, []))))
+        for role, assignment in list(roles.items()):
+            if valid(role, assignment):
+                continue
+            if before["roles"].get(role) == assignment:
+                del roles[role]
+            else:
                 raise Refused("invalid_assignment")
         if result != before:
             # The stop switch refuses only new jobs: a step already running is fenced on the revision and must not
@@ -150,11 +163,27 @@ def choices(registry, conn=None):
     return out
 
 
+def matches(assignment, connection):
+    """A role assignment names this connection. A sign-in follows the keeper's model and effort, so it is matched
+    by its client; a key by its exact identity."""
+    if assignment.get("client") in SIGNIN:
+        return connection.client == assignment["client"]
+    return identity(asdict(connection)) == assignment
+
+
+def assigned(definition, policy):
+    """The connections the owner assigned to this role, or None when nothing is assigned or the assignment no longer
+    names any connection (then the owner's order counts and nothing is taken as consent for a key)."""
+    fixed = policy["roles"].get(definition.role)
+    found = [c for c in definition.connections if fixed is not None and matches(fixed, c)]
+    return found or None
+
+
 def ordered(definition, policy):
     options = list(definition.connections)
-    fixed = policy["roles"].get(definition.role)
+    fixed = assigned(definition, policy)
     if fixed is not None:
-        return [c for c in options if identity(asdict(c)) == fixed]
+        return fixed
     order = policy["order"]
     return sorted(options, key=lambda c: order.index(c.client) if c.client in order else len(order))
 

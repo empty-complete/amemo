@@ -97,9 +97,9 @@ def receipt(row):
 
 def about(row):
     """What the page needs to tell jobs apart and explain them: the kind, when it was made, the answer given to the
-    paid key question in this job (paid | wait) and why it was closed (job_deadline)."""
+    paid key question in this job (paid | wait), whether a paid key was offered and why it was closed (job_deadline)."""
     return {"intent": row["intent"], "created": int(row["created_at"].timestamp()), "switch": row["switch"],
-            "ended": row["ended"]}
+            "offered": row["offered"], "ended": row["ended"]}
 
 
 def normalized(context):
@@ -293,8 +293,8 @@ def _wait(conn, row, proposal):
     if late:
         extra["late"] = True
     change(conn, row["id"], "waiting_budget", {**proposal, "id": str(uuid7()), **extra})
-    conn.execute("UPDATE catalyst_job SET waits=waits+1, retry_at=%s WHERE id=%s",
-                 (deadline if late else retry, row["id"]))
+    conn.execute("UPDATE catalyst_job SET waits=waits+1, retry_at=%s, offered=offered OR %s WHERE id=%s",
+                 (deadline if late else retry, bool(proposal.get("clients")), row["id"]))
 
 
 def _free(conn, row, name):
@@ -314,7 +314,9 @@ def _free(conn, row, name):
         "AND b.billing_event='settled' WHERE s.job=%s AND s.status='completed'", (row["id"],)).fetchone()
     hard, temporary = {}, {}
     for *identity, reason, at, step in rows:
-        if reason not in adapters.TEMPORARY:
+        # After «continue on the key» the answer covers the whole job: a client that kept failing stays out until
+        # the next wait or resume, like a limit, instead of being tried again on every later step.
+        if reason not in adapters.TEMPORARY or row["switch"] == "paid":
             hard[tuple(identity)] = (reason, None)
         elif step == name and (done is None or at > done):
             n = temporary.get(tuple(identity), (0,))[0] + 1
@@ -330,8 +332,8 @@ def _free(conn, row, name):
 def _first(definition, policy, candidate, every):
     """The owner put this paid key first: the role is assigned to it, or the order puts it before every sign-in of
     the step (also when no sign-in was chosen at all)."""
-    if policy["roles"].get(definition.role) is not None:
-        return True
+    if resources.assigned(definition, policy) is not None:
+        return True     # an assignment that no longer names a connection is not consent
     order = policy["order"]
 
     def rank(client):
@@ -547,8 +549,10 @@ def claim(conn, registry, owner, job, live):
                                               "waiting": "retry", "retry": int(proposal["retry"].timestamp())})
                     conn.execute("UPDATE catalyst_job SET retry_at=%s WHERE id=%s", (proposal["retry"], job))
                 else:
-                    change(conn, job, state, proposal and _question(registry, row, snap, plan, complete, policy,
-                                                                     name, proposal))
+                    question = proposal and _question(registry, row, snap, plan, complete, policy, name, proposal)
+                    change(conn, job, state, question)
+                    if question and question["clients"]:
+                        conn.execute("UPDATE catalyst_job SET offered=true WHERE id=%s", (job,))
                 return None
             parents = {k: complete[k]["value"] for k in spec["after"]}
             attempt = uuid7()

@@ -680,6 +680,9 @@ def test_a_named_time_just_past_means_soon_not_tomorrow():
     assert adapters.reset_time("Try again at 3:45 PM.", now - timedelta(minutes=5)) == datetime(
         2026, 12, 22, 15, 47, tzinfo=timezone.utc)
     assert adapters.reset_time("resets 9am", now).day == 23
+    # «11:59pm» refused again a minute after midnight: soon, not the next night (H4)
+    after = datetime(2026, 12, 23, 0, 1, 5, tzinfo=timezone.utc)
+    assert adapters.reset_time("resets 11:59pm", after) == after + timedelta(minutes=2)
 
 
 def observing(client):
@@ -907,3 +910,25 @@ def test_a_chosen_claude_code_whose_program_is_missing_still_asks(compare, pg, m
     _, row = the_job(client, pg)
     assert row["state"] == "waiting_user" and row["proposal"]["switch"] == "provider_refused"
     assert [c for c, _, _ in calls] == ["claude-code"]
+
+
+def test_a_stored_role_assignment_that_went_stale_is_not_consent_and_does_not_block_settings(compare, pg, monkeypatch):
+    """The reviewer was assigned to Claude Code on an older keeper model and the dialectician to a key model that is
+    no longer offered: the sign-in assignment follows the keeper's model, the stale key assignment counts as not
+    assigned (the owner's order, no consent for the key), and other settings can still be saved (H1)."""
+    client, body, calls = compare
+    signin(monkeypatch)
+    keyed(client, pg)
+    stale = {"reviewer": {"id": tariffs.SIGNIN_ID, "client": "claude-code", "model": "claude-opus-4-1", "effort": None},
+             "dialectician": {"id": "gone", "client": "codex-api", "model": "gpt-4-old", "effort": None}}
+    pg.execute("UPDATE catalyst_settings SET policy=policy || jsonb_build_object('roles', %s::jsonb)",
+               (json.dumps(stale),))
+    saved = client.put("/api/v1/catalyst/settings", json={"cost": 500, "roles": stale})
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["roles"] == {"reviewer": stale["reviewer"]}     # the stale key assignment is dropped
+    pg.execute("UPDATE catalyst_settings SET policy=policy || jsonb_build_object('roles', %s::jsonb)",
+               (json.dumps(stale),))
+    client.post(URL, json=body).raise_for_status()
+    run(client, rounds=3)
+    assert [c for c, _, _ in calls] == ["claude-code", "claude-code"]
+    assert pg.execute("SELECT state FROM catalyst_job").fetchone()[0] in ("completed", "partial")

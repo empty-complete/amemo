@@ -53,9 +53,9 @@ def reset_time(text, now=None):
         # Clients name whole minutes: the real reset can be up to a minute later, so a margin follows the named
         # time; a time a few minutes ago means «soon», not tomorrow.
         at = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
-        if at > now:
+        if at > now and now - (at - timedelta(days=1)) > RECENT:
             return at + RESET_MARGIN
-        if now - at <= RECENT:
+        if at > now or now - at <= RECENT:     # also «11:59pm» read a minute after midnight
             return now + RESET_MARGIN
         return at + timedelta(days=1) + RESET_MARGIN
     return None
