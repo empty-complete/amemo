@@ -91,7 +91,6 @@ class Registry:
         self.steps, self.intents, self.resolvers = {}, {}, {}
         self.dynamic_connections = {}
         self.previews = {}
-        self.document_changed = None
         self.report_finding = None
         self.verify_research_source = None
         self.dialogue_intents = set()
@@ -206,7 +205,6 @@ def default_registry(*, store=None):
     from .revision import findings, passes, reports
     passes.register(registry)
     registry.report_finding = reports.selected_finding
-    registry.document_changed = reports.document_changed
     registry.verify_research_source = findings.located
     from . import research
     research.register(registry, store=store)

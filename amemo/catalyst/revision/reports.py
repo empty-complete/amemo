@@ -11,6 +11,18 @@ from . import runtime, snapshot
 from .scope import report_id
 
 
+# A finding read an older edition when a document pinned for its own evidence atoms (its unit when it has no
+# evidence) now has a newer edition the reader can see. Computed on every read, so editions from the documents
+# folder, sync or the Documents panel all count, also for findings published after the new edition.
+def _document_changed():
+    return f"""EXISTS (
+    SELECT FROM catalyst_snapshot_item own CROSS JOIN LATERAL jsonb_array_elements(own.metadata->'documents') doc
+    WHERE own.report=f.report AND (own.atom IN (SELECT (e->>'atom')::uuid FROM jsonb_array_elements(f.body->'evidence') e)
+          OR (jsonb_array_length(coalesce(f.body->'evidence','[]'))=0 AND own.atom=f.unit))
+      AND (doc->>'edition')::int < (SELECT max(ov.n) FROM object_version ov
+          WHERE ov.object_id=(doc->>'object')::uuid AND {visibility.object_sql("ov.object_id")}))"""
+
+
 def compare(previous, present, checked_resolution):
     if present:
         if checked_resolution and previous:
@@ -90,17 +102,18 @@ def projection(conn, owner, report, *, detail=True):
             return summary
         rows = conn.execute(
             f"""
-            SELECT DISTINCT ON (f.topic) f.topic,f.body FROM catalyst_finding f JOIN catalyst_snapshot_item item
-            ON item.report=f.report AND item.atom=f.unit WHERE item.report=%s AND {predicate}
+            SELECT DISTINCT ON (f.topic) f.topic,f.body,{_document_changed()} FROM catalyst_finding f
+            JOIN catalyst_snapshot_item item ON item.report=f.report AND item.atom=f.unit
+            WHERE item.report=%s AND {predicate}
             ORDER BY f.topic,f.unit
             """,
             (report,),
         )
         values = []
-        for topic, body in rows:
+        for topic, body, changed in rows:
             try:
                 if visibility.clean(conn, body) == body:
-                    values.append({"topic": topic, **body})
+                    values.append({"topic": topic, **body, "document_changed": changed})
             except cloud_scope.OutsideGrant:
                 continue
         if proposal:
@@ -227,21 +240,6 @@ def selected_finding(conn, owner, report, topic):
                 "finding": row[1],
                 "fingerprint": jobs.digest([str(report), topic, str(row[0]), epoch, row[1]]),
             }
-
-
-def document_changed(conn, owner, oid, version):
-    """A new edition of a document marks the owner's findings that read it, directly or through a neighbour, as
-    based on an older edition. The next revision checks them again; this one keeps what it found."""
-    conn.execute(
-        "UPDATE catalyst_finding f SET body=f.body||'{\"document_changed\":true}' FROM catalyst_report r "
-        "WHERE r.id=f.report AND substr(r.owner,strpos(r.owner,'/')+1)=%s AND EXISTS ("
-        "SELECT FROM catalyst_snapshot_item i WHERE i.report=f.report "
-        "AND (i.atom=f.unit OR EXISTS (SELECT FROM catalyst_report_dependency d "
-        "WHERE d.report=f.report AND d.unit=f.unit AND d.input_id=i.atom)) "
-        "AND EXISTS (SELECT FROM jsonb_array_elements(i.metadata->'documents') e "
-        "WHERE e->>'object'=%s AND (e->>'edition')::int<%s))",
-        (owner, str(oid), version),
-    )
 
 
 def delete(conn, owner, report):

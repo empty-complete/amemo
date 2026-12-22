@@ -449,7 +449,7 @@ def test_replacing_shared_document_and_activating_schema_invalidates_verified_un
     assert audit.finish(new_schema)["coverage"]["reused"] == 0 and len(audit.calls) == count + 12
 
 
-def test_a_new_document_edition_reaches_the_findings_that_read_it(audit, pg, tmp_path, store):
+def _cited_document(pg, store, tmp_path):
     from amemo import objects
 
     file = tmp_path / "source.txt"
@@ -459,20 +459,42 @@ def test_a_new_document_edition_reaches_the_findings_that_read_it(audit, pg, tmp
     payload = {"kind": "note", "label": {"en": "Document"}, "summary_plain": {"en": "First edition."},
                "body": {"en": "First edition."}, "sources": [source]}
     cited = records.commit(pg, [records.Item("atom", payload)], agent="person:ann").revisions[0].record_id
+    return file, doc, cited
+
+
+def _marks(audit, offer):
+    findings = audit.client.get(REPORTS + "/" + offer["report"]).json()["findings"]
+    return {f["evidence"][0]["atom"]: f["document_changed"] for f in findings}
+
+
+def test_a_panel_edition_marks_only_findings_whose_own_evidence_read_it(audit, pg, tmp_path, store):
+    _, doc, cited = _cited_document(pg, store, tmp_path)
+    # selected together, each atom is the other's neighbour: the neighbour's document does not mark this finding
     other = note(pg, "Unrelated")
     offer = audit.preview([cited, other])
     audit.start(offer)
-    before = audit.finish(offer)["findings"]
-    assert len(before) == 2 and not any(f.get("document_changed") for f in before)
+    audit.finish(offer)
+    assert _marks(audit, offer) == {str(cited): False, str(other): False}
     path = f"/api/v1/documents/{doc.object_id}"
     staged = audit.client.post(path + "/attachments", content=b"Second edition.",
                                headers={"Content-Type": "application/octet-stream"})
     staged.raise_for_status()
     audit.client.post(path + "/versions", json={"expected_version": 1, "attachment": staged.json()["attachment"]}
                       ).raise_for_status()
-    after = audit.client.get(REPORTS + "/" + offer["report"]).json()["findings"]
-    changed = {f["evidence"][0]["atom"]: f.get("document_changed", False) for f in after}
-    assert changed == {str(cited): True, str(other): False}
+    assert _marks(audit, offer) == {str(cited): True, str(other): False}
+
+
+def test_an_edition_from_the_documents_folder_marks_the_finding(audit, pg, tmp_path, store):
+    from amemo import objects
+
+    file, doc, cited = _cited_document(pg, store, tmp_path)
+    offer = audit.preview([cited])
+    audit.start(offer)
+    audit.finish(offer)
+    assert _marks(audit, offer) == {str(cited): False}
+    file.write_text("Revised edition.")
+    assert objects.ingest(pg, store, tmp_path, file.name, agent="person:ann").n == 2
+    assert _marks(audit, offer) == {str(cited): True}
 
 
 def test_independent_reviewer_reopens_unverified_evidence_once_and_reports_partial(audit, pg):
