@@ -12,7 +12,7 @@ ALTER TABLE catalyst_job ADD COLUMN reset_at timestamptz;
 -- advice to connect a key.
 ALTER TABLE catalyst_job ADD COLUMN offered boolean NOT NULL DEFAULT false;
 -- Why the job was closed without finishing, when it was not one of its steps (job_deadline: a day passed).
-ALTER TABLE catalyst_job ADD COLUMN ended text CHECK (ended IN ('job_deadline'));
+ALTER TABLE catalyst_job ADD COLUMN ended text;
 -- A refused turn that cost nothing is not one of a step's three attempts, so the numbering goes on past 3.
 ALTER TABLE catalyst_step DROP CONSTRAINT catalyst_step_attempt_check;
 ALTER TABLE catalyst_step ADD CONSTRAINT catalyst_step_attempt_check CHECK (attempt BETWEEN 1 AND 1000);

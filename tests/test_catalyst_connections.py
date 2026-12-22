@@ -789,7 +789,7 @@ def test_two_subscriptions_wait_for_the_earliest_reset(compare, pg, monkeypatch)
     """Claude Code resets in an hour, Codex in three days: «Подождать» tries again in an hour (S6)."""
     client, body, calls = compare
     both_signins(monkeypatch)
-    accounts.add(pg, "anthropic", "Work key", "fake-anthropic-key")
+    accounts.add(pg, "claude", "Work key", "fake-anthropic-key")
     client.put("/api/v1/catalyst/settings", json={"cost": 1000, "tokens": 100000, "calls": 10}).raise_for_status()
     registry = client.app.state.catalyst_registry
     answer = registry.complete
@@ -854,11 +854,13 @@ def test_temporary_failures_are_counted_per_step_and_a_success_starts_again(comp
     registry = client.app.state.catalyst_registry
     answer = registry.complete
     plan = {"dialectician": ["timeout", "timeout", "ok"], "reviewer": ["timeout", "ok"]}
+    steps = []
 
     def flaky(choice, keys, instruction, inputs, parents, attempt):
         step = "reviewer" if parents else "dialectician"
         calls.append((choice.client, choice.model, keys))
-        if plan[step].pop(0) == "timeout":
+        steps.append(step)
+        if (plan[step].pop(0) if plan[step] else "ok") == "timeout":
             refused = Refused("provider_timeout")
             refused.runs = 1
             raise refused
@@ -875,7 +877,7 @@ def test_temporary_failures_are_counted_per_step_and_a_success_starts_again(comp
         if row["state"] == "waiting_budget":
             assert row["proposal"]["waiting"] == "retry"
             due(pg)
-    assert len(calls) == 5
+    assert steps == ["dialectician"] * 3 + ["reviewer"] * 2
     assert pg.execute("SELECT state FROM catalyst_job").fetchone()[0] in ("completed", "partial")
 
 
