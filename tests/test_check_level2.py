@@ -165,6 +165,15 @@ def test_quote_not_found(kb, store, docs):
     assert issues == [("quote_not_found", "violation", "@a: sources[0].quote")]
 
 
+def test_a_quote_checked_elsewhere_is_only_a_warning(kb, store, docs):
+    """M19: личная копия записи облачного кристалла — цитату уже сверил сервер; на этом устройстве её несовпадение
+    (скан без распознавания, иное извлечение текста) — предупреждение, а не отказ."""
+    report = Report()
+    batch = level1.check(kb, [proposal(pdf_atom(2, "Этой фразы в нормативе нет совсем"))], [], report)
+    level2.check(kb, store, docs, batch, report, agent=AGENT, soft_quotes=True)
+    assert [(i.code, i.severity) for i in report.issues if i.level == 2] == [("quote_not_found", "warning")]
+
+
 # --- без цитаты ---
 
 def test_md_heading_without_quote(kb, store, docs):

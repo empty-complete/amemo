@@ -211,11 +211,15 @@ def test_a_deviation_is_copied_as_a_note_with_its_text(local, two):
 
 
 @pytest.mark.parametrize("status", ["draft", "needs_review", "auto_verified"])
-def test_a_copy_of_an_unverified_record_waits_for_review(local, two, status):
-    """C8: копия не повышает статус — непроверенная запись облака даёт копию на проверке, с пунктом очереди."""
+def test_a_copy_of_an_unverified_record_waits_for_review(local, two, status, monkeypatch):
+    """C8: копия не повышает статус — непроверенная запись облака даёт копию на проверке, с пунктом очереди.
+    M18: копия сразу пишется на проверке, а не проверенной с понижением после."""
+    from amemo import records
+
     a = two["a"]
     origin = _cloud_record(a, doc("Черновик модели"))
     a.conn.execute("UPDATE atom SET status = %s WHERE id = %s", (status, origin[4:]))
+    monkeypatch.setattr(records, "set_status", lambda *args, **kwargs: pytest.fail("the copy was lowered after"))
     made = local.post(f"{V1}/records/{origin}/personal-copy", json={}, headers=PERSON).json()
     assert made["status"] == "needs_review"
     assert a.conn.execute("SELECT status FROM atom WHERE id = %s", (made["ref"][4:],)).fetchone()[0] == "needs_review"

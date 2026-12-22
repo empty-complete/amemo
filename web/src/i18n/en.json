@@ -1480,6 +1480,7 @@
       "cloud_target": "A copy cannot go there",
       "copy_kind_missing": "The personal crystal has no such kind",
       "copy_not_live": "This record is not copied",
+      "copy_file_missing": "The source file has not come from the server yet: copy after the exchange",
       "settings": "The settings file cannot be changed"
     }
   },
