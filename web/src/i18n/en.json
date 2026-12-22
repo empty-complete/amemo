@@ -507,6 +507,7 @@
     },
     "open_page": "Source page",
     "open_file": "Open file",
+    "show_in_folder": "Show in folder",
     "quote_missing": "Could not find the quote on the page",
     "no_preview": "No preview for this file. Open it instead.",
     "which": "Source {{n}}",
@@ -1472,7 +1473,8 @@
       "agent_timeout": "The agent did not answer within 60 seconds. Try again.",
       "agent_bad_output": "The agent returned an unexpected result. Update the agent program, then try again.",
       "agent_failed": "The agent stopped with an error. Try again, or open the service log.",
-      "effort_unsupported": "This model does not accept this effort. Choose another level."
+      "effort_unsupported": "This model does not accept this effort. Choose another level.",
+      "edition_not_in_documents": "This edition's file is not in the documents folder"
     }
   },
   "roles": {
