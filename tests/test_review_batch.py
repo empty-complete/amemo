@@ -30,8 +30,8 @@ def run(kb):
     return runs.start(kb, role="verifier", client="claude-code", requested="claude-opus-5-5", interval_end=None)
 
 
-def item(conn, store, docs, n, reason="warning", folder=None):
-    body = distinct(n)
+def item(conn, store, docs, n, reason="warning", folder=None, **fields):
+    body = distinct(n, **fields)
     result = check.submit(conn, store, docs, [Proposal("atom", body, None)], agent="model:writer")
     rec = result.records[0]
     if folder:
@@ -180,3 +180,20 @@ def test_advice_changed_after_the_list_applies_nothing(kb, store, docs, run):
                            agent=PERSON)
     assert e.value.code == "recommendation_changed"
     assert status(kb, ra) == "draft" == status(kb, rb)
+
+
+def test_undo_looks_through_a_tag_rename(kb, store, docs, run):
+    """A tag rename since the group decision is not a change of the record: its status comes back, and the item
+    returns on the current revision."""
+    from amemo import tags
+    a, ra = item(kb, store, docs, 1, tags=["t"])
+    recommend(kb, run, a, ra)
+    before = status(kb, ra)
+    out = review_batch.apply(kb, pairs(kb, a), agent=PERSON, reason="warning")
+    assert tags.rename(kb, "t", "u", agent=PERSON)["changed"] == 1
+    undone = review_batch.undo(kb, out["batch"], agent=PERSON)
+    assert len(undone["undone"]) == 1 and undone["skipped"] == [] and status(kb, ra) == before
+    current = kb.execute("SELECT id FROM atom_current WHERE atom_id = %s", (ra["record_id"],)).fetchone()[0]
+    queued = {r[0] for r in kb.execute("SELECT atom_revision_id FROM review_item WHERE record_id = %s "
+                                       "AND state = 'queued'", (ra["record_id"],))}
+    assert queued == {current}

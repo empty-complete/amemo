@@ -29,7 +29,7 @@ import uuid
 import psycopg
 from psycopg.types.json import Jsonb
 
-from . import authorship, legacy_entities, link_review, objects, records, review, titles, verbatim
+from . import authorship, enrichment, legacy_entities, link_review, objects, records, review, titles, verbatim
 from .catalyst import credits
 from .migrate import obsidian
 
@@ -42,7 +42,9 @@ _SEGMENT = re.compile(r"[\w/-]")
 
 
 class TagError(ValueError):
-    """code: not_found, exists (target — {tag, count} of the tag that already has the name) or invalid."""
+    """code: not_found, exists (target — {tag, count, change, stay}: the tag that already has the name, its records,
+    and how many records the merge rewrites and leaves), unwritable (the existing target cannot stand after #) or
+    invalid."""
 
     def __init__(self, message: str, *, code: str, target: dict | None = None):
         super().__init__(message)
@@ -164,7 +166,7 @@ def _counts(conn) -> dict[str, int]:
 
 
 def _decide(conn, source: str, to, merge: bool) -> tuple[str, bool]:
-    """(target, merged) for renaming source to the typed name to; TagError not_found, invalid or exists. The target
+    """(target, merged) for renaming source to the typed name to; TagError not_found, invalid, unwritable or exists. The target
     is the spelling the pool has for to among the other tags (drafts.known, as the editor spells a typed tag): the
     same tag, else the most used one that differs only in case."""
     from . import drafts         # drafts imports api, which imports this module
@@ -182,10 +184,32 @@ def _decide(conn, source: str, to, merge: bool) -> tuple[str, bool]:
             raise TagError(f"#{to}: letters, digits, _ and - only, with at least one letter, at most {NAME_MAX} "
                            "characters", code="invalid")
         return to, False
+    if not writable(target):
+        # the text would get «#two words», which every reader takes as #two: the target is renamed first
+        raise TagError(f"#{target} cannot be written as a hashtag: rename it first, then merge into it",
+                       code="unwritable", target={"tag": target, "count": counts[target]})
     if not merge or to != target:
-        raise TagError(f"the tag #{target} already exists: confirm the merge into it",
-                       code="exists", target={"tag": target, "count": counts[target]})
+        change, stay = _plan(conn, source)
+        raise TagError(f"the tag #{target} already exists: confirm the merge into it", code="exists",
+                       target={"tag": target, "count": counts[target], "change": change, "stay": stay})
     return target, True
+
+
+def writable(name: str) -> bool:
+    """The name stands whole after # in a text (_hashtags): letters, digits, _, - and /."""
+    return bool(name) and all(_SEGMENT.match(c) or (i and unicodedata.combining(c)) for i, c in enumerate(name))
+
+
+def _plan(conn, source: str) -> tuple[int, int]:
+    """(records a rename of source will rewrite, records that keep it): the selection of _batch, less the records
+    with a revision waiting for a decision (_one), and the records of the connected team crystals (_team_counts)."""
+    change, pending = conn.execute(
+        "SELECT count(*) FILTER (WHERE NOT p), count(*) FILTER (WHERE p) FROM ("
+        "  SELECT EXISTS (SELECT 1 FROM atom_revision q WHERE q.atom_id = c.atom_id AND q.review_state = 'pending' "
+        "                 AND q.n >= c.n) AS p "
+        "  FROM atom_current c JOIN atom a ON a.id = c.atom_id WHERE c.payload->'tags' @> %s "
+        "  AND NOT EXISTS (SELECT 1 FROM remote t WHERE t.crystal = a.crystal)) x", (Jsonb([source]),)).fetchone()
+    return change, pending + sum(n for *_, n in _team_counts(conn, source))
 
 
 def rename(conn: psycopg.Connection, source, to, *, agent: str, merge: bool = False) -> dict:
@@ -212,7 +236,8 @@ def rename(conn: psycopg.Connection, source, to, *, agent: str, merge: bool = Fa
                     break
                 last = seen[-1]
         out["skipped"] = [{"why": why, "count": n} for why, n in sorted(skipped.items())] + \
-                         [{"why": "team", "count": n, "crystal": name} for name, n in _team_counts(conn, source)]
+                         [{"why": "team", "count": n, "crystal": name, "crystal_id": str(cid)}
+                          for cid, name, n in _team_counts(conn, source)]
         return out
     finally:
         conn.execute("SELECT pg_advisory_unlock(%s)", (TAGS_LOCK,))
@@ -296,13 +321,20 @@ def _one(conn, atom_id, source, target, changeset, agent, reason, at, out) -> st
                  "SELECT target, %(new)s, model_id, dims, text_hash, vec, %(at)s FROM embedding "
                  "WHERE target = 'atom' AND revision_id = %(old)s ON CONFLICT DO NOTHING",
                  {"new": new_id, "old": old_id, "at": at})
-    for reason_, details, changeset_id, created_by, created_at in conn.execute(
-            "SELECT reason, details, changeset_id, created_by, created_at FROM review_item "
+    for item_id, reason_, details, changeset_id, created_by, created_at in conn.execute(
+            "SELECT id, reason, details, changeset_id, created_by, created_at FROM review_item "
             "WHERE atom_revision_id = %s AND state IN ('queued', 'claimed') ORDER BY created_at, id",
             (old_id,)).fetchall():
-        review.insert_item(conn, "atom", atom_id, new_id, reason_, changeset_id=changeset_id, details=details or {},
-                           agent=created_by, at=created_at)
+        made = review.insert_item(conn, "atom", atom_id, new_id, reason_, changeset_id=changeset_id,
+                                  details=details or {}, agent=created_by, at=created_at)
+        if made:
+            # Catalyst's verdicts and advice on the item stay with it (a review item cannot change its revision)
+            conn.execute("UPDATE catalyst_verdict SET review_item_id = %s, revision_id = %s "
+                         "WHERE review_item_id = %s AND state <> 'void'", (made["id"], new_id, item_id))
     review.close_stale(conn, "atom", atom_id, at=at)
+    _carry_pins(conn, atom_id, old_id, old_n, new_id, rev.n)
+    enrichment.carry(conn, atom_id, old_n=old_n, new_n=rev.n, old=payload,
+                     new=conn.execute("SELECT payload FROM atom_revision WHERE id = %s", (new_id,)).fetchone()[0])
     written = conn.execute("SELECT payload FROM atom_revision WHERE id = %s", (new_id,)).fetchone()[0]
     link_review.carry(conn, atom_id, old_n=old_n, old_texts=old_texts, new_n=rev.n,
                       new_texts=[link_review.revision_text(p) for p in verbatim.payloads(conn, "atom", new_id,
@@ -312,10 +344,27 @@ def _one(conn, atom_id, source, target, changeset, agent, reason, at, out) -> st
     return None
 
 
-def _team_counts(conn, source: str) -> list[tuple[str, int]]:
-    """(crystal name, records) of the connected team crystals whose records carry source."""
-    return [(name, n) for name, n in conn.execute(
-        "SELECT coalesce(t.crystal_name, cr.name, ''), count(DISTINCT c.atom_id) FROM atom_current c "
+def _carry_pins(conn, atom_id, old_id, old_n, new_id, new_n) -> None:
+    """What Catalyst keeps about the text of the record follows it to the rename revision, since only a label
+    changed: memory notes built on it (catalyst_dependency) and chat exchanges that cited or recalled it
+    (agent_chat_turn: memory_context holds revision ids, sources the revision numbers by ref). Without this they
+    would be hidden for good as built on an older text (memory_policy.eligible, chat._permitted)."""
+    conn.execute("UPDATE catalyst_dependency SET source_revision = %s WHERE source_revision = %s", (new_id, old_id))
+    ref = f"atm:{atom_id}"
+    conn.execute(
+        "UPDATE agent_chat_turn SET memory_context = array_replace(memory_context, %(old)s, %(new)s), "
+        "  sources = (SELECT coalesce(jsonb_agg(CASE WHEN s->>'ref' = %(ref)s AND s->'revision' = to_jsonb(%(old_n)s) "
+        "    THEN jsonb_set(s, '{revision}', to_jsonb(%(new_n)s)) ELSE s END ORDER BY i), '[]'::jsonb) "
+        "    FROM jsonb_array_elements(sources) WITH ORDINALITY e(s, i)) "
+        "WHERE memory_context @> ARRAY[%(old)s]::uuid[] "
+        "   OR sources @> jsonb_build_array(jsonb_build_object('ref', %(ref)s, 'revision', %(old_n)s))",
+        {"old": old_id, "new": new_id, "ref": ref, "old_n": old_n, "new_n": new_n})
+
+
+def _team_counts(conn, source: str) -> list[tuple[uuid.UUID, str, int]]:
+    """(crystal id, name, records) of the connected team crystals whose records carry source."""
+    return [(cid, name, n) for cid, name, n in conn.execute(
+        "SELECT a.crystal, coalesce(t.crystal_name, cr.name, ''), count(DISTINCT c.atom_id) FROM atom_current c "
         "JOIN atom a ON a.id = c.atom_id JOIN remote t ON t.crystal = a.crystal "
         "LEFT JOIN crystal cr ON cr.id = a.crystal "
-        "WHERE c.payload->'tags' @> %s GROUP BY 1 ORDER BY 1", (Jsonb([source]),)).fetchall()]
+        "WHERE c.payload->'tags' @> %s GROUP BY 1, 2 ORDER BY 2, 1", (Jsonb([source]),)).fetchall()]

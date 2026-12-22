@@ -540,8 +540,12 @@ def _why_not(conn, m: dict) -> str | None:
     status_a = conn.execute("SELECT status FROM atom WHERE id = %s", (a,)).fetchone()[0]
     if status_a not in LIVE:
         return "merged_again" if records.merged_into(conn, a) is not None else "status_changed"
-    current = authorship.text_head(conn, a)          # a later tag rename is not an edit of the text
-    if current is None or current[1] != m["survivor_after"]:
+    # a tag rename is not an edit of the text, before the merge or after it: the text revision under the current
+    # one must be the text revision under survivor_after (an unchanged merge stores the rename revision itself)
+    current = authorship.text_head(conn, a)
+    after = conn.execute(f"SELECT n FROM atom_revision WHERE id = {authorship.text_revision_sql('%(a)s', '%(n)s')}",
+                         {"a": a, "n": m["survivor_after"]}).fetchone()
+    if current is None or after is None or current[1] != after[0]:
         return "edited_later"
     newer = conn.execute("SELECT 1 FROM atom_revision WHERE atom_id = %s AND n > %s AND review_state = 'pending'",
                          (a, m["survivor_after"])).fetchone()

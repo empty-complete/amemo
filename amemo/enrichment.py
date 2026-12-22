@@ -1187,3 +1187,54 @@ def define_rollback(conn: psycopg.Connection, proposal_id, *, agent: str, reason
 
 _APPLY = {"classify": _apply_classify, "split": _apply_split, "group": _apply_group,
           "clarify": _apply_clarify}
+
+
+def carry(conn, atom_id: uuid.UUID, *, old_n: int, new_n: int, old: dict, new: dict) -> int:
+    """Move the pending proposals pinned to revision old_n of the atom onto new_n, when a tag rename wrote new_n
+    (amemo/tags.py) and what each proposal rests on still stands: a title proposal while the title is the one it
+    would replace, a wording edit while its passage stands once in the text, a split while the text it cuts is the
+    same; a kind or a group rests on no text. What cannot move stays pinned and closes as stale when it is used.
+    old and new are the bodies of the two revisions; the atom is locked. Returns how many proposals moved."""
+    ref = _ref(atom_id)
+    moved = 0
+    for pid, op, inputs, body in conn.execute(
+            "SELECT id, op, inputs, body FROM enrich_proposal WHERE state = 'pending' AND atoms @> %s::uuid[] "
+            "ORDER BY id FOR UPDATE", ([atom_id],)).fetchall():
+        if not any(i.get("atom") == ref and i.get("revision") == old_n for i in inputs):
+            continue
+        body = json.loads(json.dumps(body))
+        if op == "clarify" and body.get("atom") == ref:
+            slot = body.get("lang")
+            if _is_title(body):
+                if (new.get("label") or {}).get(slot) != body.get("before"):
+                    continue
+            else:
+                text = (new.get("body") or {}).get(slot)
+                if not isinstance(text, str) or text.count(body.get("before") or "\x00") != 1:
+                    continue
+                body["source_hash"] = hashlib.sha256(text.encode()).hexdigest()
+        elif op == "split" and body.get("parent") == ref and \
+                link_review.revision_text(new) != link_review.revision_text(old):
+            continue                                    # its parts are offsets in that text
+        _repin(body, ref, old_n, new_n)
+        digest = _digest({"op": op, "body": body})
+        if conn.execute("SELECT 1 FROM enrich_proposal WHERE digest = %s", (digest,)).fetchone():
+            continue                                    # the same proposal already stands on the new revision
+        pins = [{**i, "revision": new_n} if i.get("atom") == ref and i.get("revision") == old_n else i
+                for i in inputs]
+        conn.execute("UPDATE enrich_proposal SET inputs = %s, body = %s, digest = %s WHERE id = %s",
+                     (Jsonb(pins), Jsonb(body), digest, pid))
+        moved += 1
+    return moved
+
+
+def _repin(value, ref: str, old_n: int, new_n: int) -> None:
+    """Every {atom|parent: ref, revision: old_n} inside a proposal body takes new_n, in place."""
+    if isinstance(value, dict):
+        if (value.get("atom") == ref or value.get("parent") == ref) and value.get("revision") == old_n:
+            value["revision"] = new_n
+        for v in value.values():
+            _repin(v, ref, old_n, new_n)
+    elif isinstance(value, list):
+        for v in value:
+            _repin(v, ref, old_n, new_n)

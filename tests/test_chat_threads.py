@@ -200,3 +200,31 @@ def test_scoped_jobs_share_the_thread_without_entering_legacy_history(connected,
     assert issued.status_code == 200 and issued.json()["thread"] == previous["thread"]
     assert connected.get(SLOT, params={"profile": PROFILE, "thread": previous["thread"]}).json()["turns"] == [previous]
     assert [i["message"] for i in connected.get(endpoint + "/threads/" + previous["thread"]).json()["items"]] == ["/open"]
+
+
+def test_a_tag_rename_keeps_the_exchanges_that_cite_or_recall_the_record(connected, pg):
+    """An exchange pins the revisions it read (memory_context, sources): a tag rename moves the pins with the text,
+    so the exchange stays listed (tags._carry_pins), and back again."""
+    from psycopg.types.json import Jsonb
+
+    from amemo import tags
+    login = _http_login(connected)
+    turn = ask(pg, "pins", login=login)
+    rec = records.commit(pg, [Item("atom", {"kind": "note", "label": {"en": "Pump"}, "body": {"en": "Pump #pumps"},
+                                            "summary_plain": {"en": "Pump"}, "tags": ["pumps"]})],
+                         agent="person:ann").revisions[0]
+    ref = f"atm:{rec.record_id}"
+    pg.execute("UPDATE agent_chat_turn SET memory_context = %s, sources = %s WHERE client_key = %s",
+               ([rec.revision_id], Jsonb([{"ref": ref, "revision": rec.n, "label": "Pump", "snippet": ""}]),
+                turn["id"]))
+
+    def listed():
+        response = connected.get(SLOT, params={"profile": PROFILE, "thread": turn["thread"]})
+        assert response.status_code == 200, response.text
+        return [[(s["ref"], s["revision"]) for s in t["sources"]] for t in response.json()["turns"]]
+
+    assert listed() == [[(ref, rec.n)]]
+    assert tags.rename(pg, "pumps", "насосы", agent="person:ann")["changed"] == 1
+    assert listed() == [[(ref, rec.n + 1)]]
+    assert tags.rename(pg, "насосы", "pumps", agent="person:ann")["changed"] == 1
+    assert listed() == [[(ref, rec.n + 2)]]
