@@ -122,12 +122,13 @@ def _row_sql(alias, allowed):
 
 
 def tainted_inputs_sql(allowed) -> str:
-    """SELECT of the tainted inputs (atom_derived.atom_id)."""
+    """SELECT of the tainted inputs (atom_derived.atom_id). Each input is checked by its id in scalar subqueries:
+    an EXISTS here was planned as a hashed set of every revision and every record of the crystal."""
     return ("WITH RECURSIVE vis_bad(id) AS (SELECT vis_t.atom_id FROM (SELECT DISTINCT atom_id FROM atom_derived) vis_t "
-            "WHERE NOT EXISTS (SELECT 1 FROM atom vis_ok WHERE vis_ok.id = vis_t.atom_id "
-            f"AND {_direct_row_sql('vis_ok', allowed)}) "
-            "OR EXISTS (SELECT 1 FROM atom_revision vis_old WHERE vis_old.atom_id = vis_t.atom_id "
-            "AND NOT amemo_catalyst_public(vis_old.payload)) "
+            f"WHERE NOT coalesce((SELECT {_direct_row_sql('vis_ok', allowed)} FROM atom vis_ok "
+            "WHERE vis_ok.id = vis_t.atom_id), FALSE) "
+            "OR coalesce((SELECT TRUE FROM atom_revision vis_old WHERE vis_old.atom_id = vis_t.atom_id "
+            "AND NOT amemo_catalyst_public(vis_old.payload) LIMIT 1), FALSE) "
             "UNION SELECT vis_br.atom_id FROM vis_bad JOIN atom_derived vis_bd ON vis_bd.atom_id=vis_bad.id "
             "JOIN atom_revision vis_br ON vis_br.id=vis_bd.revision_id) SELECT vis_bad.id FROM vis_bad")
 
