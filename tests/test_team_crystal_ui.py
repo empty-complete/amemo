@@ -172,7 +172,15 @@ def _cloud_record(a, body, agent="model:claude"):
     """Запись облачного кристалла мимо проверки: так её мог записать сервер команды (модель участника, импорт)."""
     from amemo import records
 
-    return f"atm:{records.commit(a.conn, [records.Item('atom', body)], agent=agent, crystal=a.crystal).revisions[0].record_id}"
+    with sync.local_writes(a.conn):              # сторож подключённого кристалла пускает только свою запись
+        made = records.commit(a.conn, [records.Item("atom", body)], agent=agent, crystal=a.crystal)
+    return f"atm:{made.revisions[0].record_id}"
+
+
+def _set_status(a, ref, status):
+    """Статус записи облачного кристалла, каким его прислал бы сервер (мимо сторожа подключённого кристалла)."""
+    with sync.local_writes(a.conn):
+        a.conn.execute("UPDATE atom SET status = %s WHERE id = %s", (status, ref[4:]))
 
 
 def _copied(a, ref):
@@ -218,7 +226,7 @@ def test_a_copy_of_an_unverified_record_waits_for_review(local, two, status, mon
 
     a = two["a"]
     origin = _cloud_record(a, doc("Черновик модели"))
-    a.conn.execute("UPDATE atom SET status = %s WHERE id = %s", (status, origin[4:]))
+    _set_status(a, origin, status)
     monkeypatch.setattr(records, "set_status", lambda *args, **kwargs: pytest.fail("the copy was lowered after"))
     made = local.post(f"{V1}/records/{origin}/personal-copy", json={}, headers=PERSON).json()
     assert made["status"] == "needs_review"
@@ -232,7 +240,7 @@ def test_a_rejected_or_replaced_record_is_not_copied(local, two, status):
     """C8: отклонённую, устаревшую или заменённую запись не копируют — копия вернула бы её текст в поиск."""
     a = two["a"]
     origin = a.write(doc("Старый регламент"))["records"][0]["ref"]
-    a.conn.execute("UPDATE atom SET status = %s WHERE id = %s", (status, origin[4:]))
+    _set_status(a, origin, status)
     refused = local.post(f"{V1}/records/{origin}/personal-copy", json={}, headers=PERSON)
     assert refused.status_code == 409 and refused.json()["code"] == "copy_not_live"
 
