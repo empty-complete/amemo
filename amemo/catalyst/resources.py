@@ -79,10 +79,12 @@ def configure(conn, owner, registry, body):
             else:
                 raise Refused("invalid_assignment")
         if result != before:
-            # The stop switch refuses only new jobs, and the order is read when the next step picks its connection:
-            # a step already running is fenced on the revision and must not end because either of them moved.
+            # The stop switch refuses only new jobs; the order and the limits are read again whenever the next step
+            # picks its connection: a step already running is fenced on the revision and must not end because one
+            # of them moved.
             def fenced(policy):
-                return {k: v for k, v in policy.items() if k not in ("enabled", "order")}
+                return {k: v for k, v in policy.items()
+                        if k not in ("enabled", "order", "cost", "tokens", "calls", "runs", "chat_reserve", "parallel")}
 
             bump = ", revision=revision+1" if fenced(result) != fenced(before) else ""
             conn.execute("UPDATE catalyst_settings SET policy=%s" + bump + " WHERE owner=%s", (Jsonb(result), owner))

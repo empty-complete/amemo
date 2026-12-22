@@ -58,6 +58,12 @@ def history(conn, registry, owner, login, thread, *, seen=False):
             try:
                 item = jobs.inspect(conn, registry, owner, job)
             except Refused as exc:
+                row = jobs._row(conn, owner, job) if exc.code == "selection_changed" else None
+                if row and row["state"] in jobs.ACTIVE and jobs._renewed(conn, registry, row) is not None:
+                    # a whole record was edited: the job reads it again by itself once its running step ends
+                    items.append({"job": {**jobs.receipt(row), **jobs.about(row), "steps": [], "proposal": None},
+                                  "message": context["message"]})
+                    continue
                 if exc.code in ("selection_changed", "graph_changed"):
                     # projection already checked every current atom under the original policy.
                     # Never redisplay the old message or findings on an invalidated snapshot.

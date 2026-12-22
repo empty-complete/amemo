@@ -25,6 +25,8 @@ export function stepName(
 /** One question per job: continue on the paid key or wait for the subscription; and the wait itself, with the time
  *  of the next try. The free answer and the paid one are separate buttons, apart from each other. `title` names the
  *  job when several are listed together (Settings). */
+const TERMINAL = ["completed", "partial", "failed", "cancelled"];
+
 export function ResourceDecision({ job, refresh, title }: { job: Job; refresh: () => void; title?: string }) {
   const { t, i18n } = useTranslation();
   const [keys] = useState(() => new Map<string, string>());
@@ -82,7 +84,9 @@ export function ResourceDecision({ job, refresh, title }: { job: Job; refresh: (
   }, [job.version]);
   const p = job.proposal;
   const waiting = job.state === "waiting_budget" && p?.waiting ? p.waiting : null;
-  if (job.state !== "waiting_user" && !waiting) return null;
+  // a job the service holds (its inputs or connections changed) can always be stopped
+  const held = job.state !== "waiting_user" && !waiting && !TERMINAL.includes(job.state) ? job.held : null;
+  if (job.state !== "waiting_user" && !waiting && !held) return null;
   const interrupted = job.steps.filter((step) => step.reason === "unconfirmed_dispatch");
   // the key is offered while it can still change something: not after the person already chose it for this job
   const paid = (p?.clients ?? []).length > 0 && job.switch !== "paid";
@@ -143,7 +147,11 @@ export function ResourceDecision({ job, refresh, title }: { job: Job; refresh: (
           </p>
         ))
       ) : (
-        <p>{t("dialogue.resource.blocked")}</p>
+        <p>
+          {held === "connection_required"
+            ? t("dialogue.codes.connection_required")
+            : t(held ? "dialogue.resource.held" : "dialogue.resource.blocked")}
+        </p>
       )}
       {p && paid && (
         <p className="muted">

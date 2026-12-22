@@ -312,6 +312,8 @@
     "switch_provider_refused": "Claude Code or Codex is not signed in or not installed. Continue on the API key or wait?",
     "switch_provider_failed": "Claude Code or Codex is not answering right now. Continue on the API key or wait?",
     "switch_runs_limit": "Catalyst has no runs left for today. Continue on the API key or wait?",
+    "switch_key_changed": "Connections changed. Continue on the API key or wait?",
+    "held": "Connections or sources changed. The job waits; you can stop it.",
     "switch_detail": "{{clients}} · up to {{cost}} US cents per step, never more than the key's daily budget. The answer covers the whole job.",
     "switch_detail_unknown": "{{clients}} · step price unknown, never more than the key's daily budget. The answer covers the whole job.",
     "switch_waiting": "Waiting for the subscription, next try {{when}}",

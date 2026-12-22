@@ -380,7 +380,7 @@ paths:
         required: true
         content:
           application/json:
-            schema: {"type": "object", "additionalProperties": false, "required": ["atoms", "language"], "properties": {"atoms": {"type": "array", "items": {"type": "string", "format": "uuid"}}, "language": {"type": "string"}}}
+            schema: {"type": "object", "additionalProperties": false, "required": ["atoms", "language"], "properties": {"atoms": {"type": "array", "items": {"type": "string", "format": "uuid"}}, "language": {"type": "string"}, "map": {"type": "boolean", "description": "For the map: answer with the readable records and the number of the others (missing) instead of refusing the set"}}}
       responses:
         "200":
           description: OK
@@ -4932,6 +4932,10 @@ components:
               number: {type: integer, minimum: 1}
               degree: {type: integer, minimum: 0}
               status: {$ref: '#/components/schemas/Status'}
+              title: {type: string}
+              kind: {type: [string, "null"]}
+              crystal: {anyOf: [{$ref: '#/components/schemas/CrystalRef'}, {type: "null"}]}
+        missing: {type: integer, minimum: 0, description: "With map: the requested records that are unknown or hidden"}
         sources: {"type": "array", "items": {"$ref": "#/components/schemas/DialogueSource"}}
         edges: {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["src", "dst", "rel"], "properties": {"src": {"type": "string"}, "dst": {"type": "string"}, "rel": {"type": "string"}}}}
     DialogueStart:
@@ -5031,7 +5035,8 @@ components:
           type: string
         switch:
           type: string
-          enum: [provider_refused, provider_limit, provider_timeout, provider_failed, runs_limit, independent_review]
+          enum: [provider_refused, provider_limit, provider_timeout, provider_failed, runs_limit, independent_review,
+                 key_changed]
           description: >-
             Why the connections without payment per use cannot run now; independent_review — independent review
             leaves only a paid key for the check (there is nothing to wait for)
@@ -5079,8 +5084,13 @@ components:
         thread: { type: string, description: "The job's conversation (the list of jobs that wait)" }
         switch:
           type: [string, "null"]
-          enum: [paid, wait, null]
-          description: The answer to the paid key question in this job
+          enum: [paid, wait, ask, null]
+          description: >-
+            The answer to the paid key question in this job; ask — the job asked, was answered or lost a sign-in,
+            so a paid turn needs a question that names its key first
+        held:
+          type: [string, "null"]
+          description: Why the service, not the person, holds the job (its input or connections changed)
         offered: { type: boolean, description: "A paid key was offered in this job" }
         ended:
           type: [string, "null"]

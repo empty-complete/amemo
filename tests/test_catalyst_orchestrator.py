@@ -188,13 +188,15 @@ def test_http_direct_open_and_scope_fences(dialogue_run, pg):
 
 
 def recording(state):
-    """A transport that answers every step with no findings and records the role and the sources it read."""
+    """A transport that answers every step with one valid finding on the first source it read, and records the
+    role and the sources."""
     seen = []
 
     def transport(choice, keys, instruction, inputs, parents, attempt):
         role = "reviewer" if parents else "dialectician"
         seen.append((role, inputs["sources"]))
-        return json.dumps({"findings": []}), ModelEvidence(choice.client, choice.model, choice.model, "observed",
+        answer = {"findings": [finding("Read", [inputs["sources"][0]])]}
+        return json.dumps(answer), ModelEvidence(choice.client, choice.model, choice.model, "observed",
                                                            role, str(attempt), (choice.model,)), 60
     state.catalyst_registry.complete = transport
     return seen
@@ -225,17 +227,20 @@ def test_edited_whole_record_is_read_again_and_a_chosen_fragment_pauses(dialogue
     ids = body["context"]["scope"]["atoms"]
     whole = client.post(URL + "/context", json={"atoms": ids, "language": "en"}).json()["sources"]
     job = client.post(URL, json={**body, "client_key": "whole", "context": {**body["context"], "sources": whole}}).json()
+    # the fragment job is made before the edit too: its chosen excerpt still matches
+    fragment = client.post(URL, json={**body, "client_key": "fragment"}).json()
+    pg.execute("UPDATE catalyst_job SET state='paused' WHERE id=%s", (fragment["id"],))
     records.commit(pg, [records.Item("atom", {"kind": "note", "label": {"en": "Evening"},
                    "body": {"en": "Evening, corrected"}}, record_id=ids[1])], agent="person:ann")
     while tick(state):
         pass
     assert pg.execute("SELECT state,replans FROM catalyst_job WHERE id=%s", (job["id"],)).fetchone() == (
         "completed", 1)
+    pg.execute("UPDATE catalyst_job SET state='queued' WHERE id=%s", (fragment["id"],))
     renewed = [s for role, s in seen if role == "dialectician"][0]
     assert renewed[0] == whole[0] and renewed[1]["quote"] == "Evening, corrected"
     assert renewed[1]["revision"] != whole[1]["revision"]
     # a fragment the person chose is never chosen again for them: the job pauses and the chat asks to reselect
-    fragment = client.post(URL, json={**body, "client_key": "fragment"}).json()
     records.commit(pg, [records.Item("atom", {"kind": "note", "label": {"en": "Morning"},
                    "body": {"en": "😀 other other"}}, record_id=ids[0])], agent="person:ann")
     count = len(seen)
@@ -251,15 +256,15 @@ def test_a_renewed_plan_asks_again_and_resumes_with_the_known_version(dialogue_r
     client, state, body, _, _ = dialogue_run
     recording(state)
     job = client.post(URL, json=body).json()["id"]
-    # a question about one key and price, and an answer given for it
-    pg.execute("UPDATE catalyst_job SET state='waiting_user',switch='paid',proposal=%s WHERE id=%s",
+    # an open question about one key and price
+    pg.execute("UPDATE catalyst_job SET state='waiting_user',proposal=%s WHERE id=%s",
                (json.dumps({"id": "q", "step": "dialectician", "switch": "provider_limit", "clients": ["codex-api"],
                             "cost": 28}), job))
     accounts.add(pg, "claude", "Another key", "another-fixture-key")
     listed = client.get("/api/v1/catalyst/jobs/" + job).json()
-    # the old question is gone; the next claim asks again with today's keys and prices
+    # the old question is gone; the next claim asks again with today's keys and prices, never spends without it
     assert listed["state"] == "queued" and listed["proposal"] is None
-    assert pg.execute("SELECT switch FROM catalyst_job WHERE id=%s", (job,)).fetchone() == (None,)
+    assert pg.execute("SELECT switch FROM catalyst_job WHERE id=%s", (job,)).fetchone() == ("ask",)
     # a resume with the version the page knew is not refused by the re-plan it causes
     version = listed["version"]
     paused = client.post(f"/api/v1/catalyst/jobs/{job}/actions",

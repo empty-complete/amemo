@@ -936,3 +936,65 @@ def test_a_stored_role_assignment_that_went_stale_is_not_consent_and_does_not_bl
     run(client, rounds=3)
     assert [c for c, _, _ in calls] == ["claude-code", "claude-code"]
     assert pg.execute("SELECT state FROM catalyst_job").fetchone()[0] in ("completed", "partial")
+
+
+def paid(calls):
+    return [c for c, _, _ in calls if c in ("codex-api", "claude-api")]
+
+
+# The CONSENT rule: a job spends on a key only after an answer that named this key and price, or without a question
+# when it never asked, never lost a sign-in, and the order puts the key first (or no sign-in is connected).
+# moment the connections change × what changes → the state the job reaches, its switch, the keys it paid
+CONSENT = [
+    # moment          event           state             switch    paid calls
+    ("question",     "add_key",      "waiting_user",   "ask",    []),
+    ("question",     "order",        "waiting_user",   None,     []),
+    ("after_paid",   "replace_key",  "waiting_user",   "ask",    []),
+    ("after_paid",   "price",        "waiting_user",   "ask",    []),
+    ("after_paid",   "add_key",      "done",           "paid",   ["codex-api", "codex-api"]),
+    ("after_wait",   "remove_key",   "waiting_budget", "wait",   []),
+    ("no_signin",    "none",         "done",           None,     ["codex-api", "codex-api"]),
+    ("during_step",  "limits",       "done",           None,     ["codex-api", "codex-api"]),
+]
+
+
+@pytest.mark.parametrize("moment, event, end, switch, spent", CONSENT)
+def test_the_consent_rule_over_connection_changes(compare, pg, monkeypatch, moment, event, end, switch, spent):
+    client, body, calls = compare
+    if moment not in ("no_signin", "during_step"):
+        signin(monkeypatch)
+        limited(client, calls)
+    key = accounts.add(pg, "openai", "Work key", "fake-openai-key")
+    client.put("/api/v1/catalyst/settings", json={"cost": 1000, "tokens": 100000, "calls": 10}).raise_for_status()
+    if moment == "during_step":
+        registry = client.app.state.catalyst_registry
+        answer = registry.complete
+
+        def transport(choice, keys, instruction, inputs, parents, attempt):
+            # the limits move while the paid step runs: the step is not cut off and the job finishes
+            client.put("/api/v1/catalyst/settings", json={"cost": 2000, "calls": 12}).raise_for_status()
+            return answer(choice, keys, instruction, inputs, parents, attempt)
+        registry.complete = transport
+    client.post(URL, json=body).raise_for_status()
+    run(client, rounds=3)
+    if moment in ("after_paid", "after_wait"):
+        answer_offer(client, pg, "confirm" if moment == "after_paid" else "wait")
+    if event == "add_key":
+        accounts.add(pg, "claude", "Another key", "another-fixture-key")
+    elif event == "replace_key":
+        accounts.remove(pg, "openai", key)
+        accounts.add(pg, "claude", "Another key", "another-fixture-key")
+    elif event == "remove_key":
+        accounts.remove(pg, "openai", key)
+    elif event == "price":
+        # the price table now asks more than the answer named
+        pg.execute("UPDATE catalyst_job SET consent=jsonb_set(consent,'{cost}','0')")
+    elif event == "order":
+        order = client.get("/api/v1/catalyst/settings").json()["order"]
+        first = ["codex-api", *[c for c in order if c != "codex-api"]]
+        client.put("/api/v1/catalyst/settings", json={"order": first}).raise_for_status()
+    run(client, rounds=4)
+    state, now = pg.execute("SELECT state,switch FROM catalyst_job").fetchone()
+    assert (state in ("completed", "partial") if end == "done" else state == end), state
+    assert now == switch
+    assert paid(calls) == spent

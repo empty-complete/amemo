@@ -184,7 +184,9 @@ def test_moving_a_connection_does_not_fence_a_running_step(pg):
     (before,) = pg.execute("SELECT revision FROM catalyst_settings WHERE owner=%s", (owner,)).fetchone()
     order = list(reversed(resources.PRIORITY))
     assert resources.configure(pg, owner, reg, {"order": order})["order"] == order
-    # the next step reads the new order; a step already running keeps its fence
+    # the next step reads the new order and limits; a step already running keeps its fence
+    assert pg.execute("SELECT revision FROM catalyst_settings WHERE owner=%s", (owner,)).fetchone() == (before,)
+    resources.configure(pg, owner, reg, {"cost": 20, "tokens": 5000, "calls": 4, "parallel": 1})
     assert pg.execute("SELECT revision FROM catalyst_settings WHERE owner=%s", (owner,)).fetchone() == (before,)
     resources.configure(pg, owner, reg, {"mode": "economy" if resources.settings(pg, owner)["mode"] != "economy"
                                          else "balanced"})

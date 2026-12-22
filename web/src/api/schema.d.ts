@@ -4315,7 +4315,12 @@ export interface components {
                 number: number;
                 degree: number;
                 status?: components["schemas"]["Status"];
+                title?: string;
+                kind?: string | null;
+                crystal?: components["schemas"]["CrystalRef"] | null;
             }[];
+            /** @description With map: the requested records that are unknown or hidden */
+            missing?: number;
             sources: components["schemas"]["DialogueSource"][];
             edges: {
                 src: string;
@@ -4378,7 +4383,7 @@ export interface components {
              * @description Why the connections without payment per use cannot run now; independent_review — independent review leaves only a paid key for the check (there is nothing to wait for)
              * @enum {string}
              */
-            switch: "provider_refused" | "provider_limit" | "provider_timeout" | "provider_failed" | "runs_limit" | "independent_review";
+            switch: "provider_refused" | "provider_limit" | "provider_timeout" | "provider_failed" | "runs_limit" | "independent_review" | "key_changed";
             /** @description The paid connections the remaining steps may use, in the owner's order (empty while a temporary failure is retried) */
             clients: ("claude-api" | "codex-api")[];
             /** @description The highest price of one remaining step on those connections, in US cents (null when unknown) */
@@ -4406,10 +4411,12 @@ export interface components {
             /** @description The job's conversation (the list of jobs that wait) */
             thread?: string;
             /**
-             * @description The answer to the paid key question in this job
+             * @description The answer to the paid key question in this job; ask — the job asked, was answered or lost a sign-in, so a paid turn needs a question that names its key first
              * @enum {string|null}
              */
-            switch?: "paid" | "wait" | null;
+            switch?: "paid" | "wait" | "ask" | null;
+            /** @description Why the service, not the person, holds the job (its input or connections changed) */
+            held?: string | null;
             /** @description A paid key was offered in this job */
             offered?: boolean;
             /**
@@ -7994,6 +8001,8 @@ export interface operations {
                 "application/json": {
                     atoms: string[];
                     language: string;
+                    /** @description For the map: answer with the readable records and the number of the others (missing) instead of refusing the set */
+                    map?: boolean;
                 };
             };
         };
