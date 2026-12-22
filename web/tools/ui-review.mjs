@@ -1086,9 +1086,39 @@ function connectionRows() {
   ];
 }
 
-async function connectionMocks(page, { due = false, programs = connectionRows(), cloud = null } = {}) {
+// as the service (connections.with_cloud): the cloud chat rows follow cloud access — off or not ready: «needs cloud»;
+// on: not connected until a grant for that chat's host exists, then connected with the last use
+const CLOUD_HOSTS = {
+  chatgpt: ["chatgpt.com", "openai.com"],
+  "claude-web": ["claude.ai", "claude.com"],
+  alice: ["yandex.ru", "yandex.com", "yandex.net", "ya.ru"],
+};
+function withCloud(programs, cloud, grants) {
+  if (cloud?.state !== "on") return programs;
+  return programs.map((p) => {
+    const hosts = CLOUD_HOSTS[p.id];
+    if (!hosts) return p;
+    const mine = grants.filter((g) => hosts.some((h) => g.host === h || g.host.endsWith(`.${h}`)));
+    const used = mine
+      .map((g) => g.last_used_at)
+      .filter(Boolean)
+      .sort();
+    return {
+      ...p,
+      state: mine.length ? "connected" : "not_connected",
+      reason: null,
+      way: "address",
+      last_seen: used.at(-1) ?? null,
+    };
+  });
+}
+
+async function connectionMocks(
+  page,
+  { due = false, programs = connectionRows(), cloud = null, grants = [] } = {},
+) {
   const json = (body) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
-  const state = { programs, due, cloud };
+  const state = { programs, due, cloud, grants };
   const summary = () => ({
     amemo_version: "0.1.0a19",
     plugin_api: 2,
@@ -1096,7 +1126,7 @@ async function connectionMocks(page, { due = false, programs = connectionRows(),
     wizard_due: state.due,
     autostart: false,
     checked_at: new Date().toISOString(),
-    programs: state.programs,
+    programs: withCloud(state.programs, state.cloud, state.grants),
   });
   await page.route(
     (url) => url.pathname.endsWith("/api/v1/connections"),
@@ -1147,6 +1177,7 @@ async function connectionMocks(page, { due = false, programs = connectionRows(),
     (route) => {
       state.cloud = {
         ...state.cloud,
+        enabled: true,
         state: "needs_sign_in",
         action_url: "https://login.tailscale.com/a/example",
         detail: null,
@@ -1189,9 +1220,10 @@ const scenes = {
     await page.waitForTimeout(400);
     await shot(page, "39-connections-end");
   },
-  // 39. мастер: найденные программы → облако «выключено» → «войдите в браузере» → итог
+  // 39. мастер: найденные программы → облако «выключено» → «войдите в браузере» → «разрешите» → адрес готов и
+  // «Подключить чат» → итог «облачным чатам открыт доступ»
   async "39-connection-wizard"(page) {
-    await connectionMocks(page, {
+    const state = await connectionMocks(page, {
       due: true,
       cloud: {
         enabled: false,
@@ -1201,6 +1233,10 @@ const scenes = {
         action_url: null,
         detail: null,
         grants: 0,
+        window_until: null,
+        one_button: true,
+        own_address: false,
+        cloud_port: 8768,
       },
     });
     await page.goto(`${base}/ui/`);
@@ -1217,10 +1253,29 @@ const scenes = {
     await wizard.getByText(t("connections.wizard.cloud_needs_sign_in")).waitFor();
     await page.waitForTimeout(400);
     await shot(page, "39-connection-wizard-3-cloud-sign-in");
-    await wizard.getByRole("button", { name: t("connections.wizard.skip"), exact: true }).click();
+    state.cloud = {
+      ...state.cloud,
+      state: "needs_approval",
+      action_url: "https://login.tailscale.com/f/funnel",
+    };
+    await wizard.getByText(t("connections.wizard.cloud_needs_approval")).waitFor();
+    await page.waitForTimeout(400);
+    await shot(page, "39-connection-wizard-4-cloud-approve");
+    const ready = "https://amemo.tail0c0ffee.ts.net";
+    state.cloud = {
+      ...state.cloud,
+      state: "on",
+      action_url: null,
+      address: ready,
+      connector_url: `${ready}/mcp`,
+    };
+    await wizard.getByText(t("connections.wizard.cloud_on")).waitFor();
+    await page.waitForTimeout(400);
+    await shot(page, "39-connection-wizard-5-cloud-ready");
+    await wizard.getByRole("button", { name: t("connections.wizard.next"), exact: true }).click();
     await wizard.getByRole("button", { name: t("connections.wizard.close"), exact: true }).waitFor();
     await page.waitForTimeout(400);
-    await shot(page, "39-connection-wizard-4-summary");
+    await shot(page, "39-connection-wizard-6-summary");
     await wizard.getByRole("button", { name: t("connections.wizard.close"), exact: true }).click();
     await wizard.waitFor({ state: "detached" });
   },
@@ -1240,7 +1295,11 @@ const scenes = {
         detail: null,
         grants: 1,
         window_until: soon,
+        one_button: true,
+        own_address: false,
+        cloud_port: 8768,
       },
+      grants: [{ host: "chatgpt.com", last_used_at: now }],
     });
     await page.route(
       (url) => url.pathname.endsWith("/api/v1/cloud-access/requests"),
@@ -1314,6 +1373,111 @@ const scenes = {
     await block.scrollIntoViewIfNeeded();
     await page.waitForTimeout(400);
     await shot(page, "40-connections-cloud-code");
+  },
+  // 50. «Облачные чаты» по шагам одной кнопки: выключено (одна кнопка и фраза о Tailscale) → получаем адрес → вход
+  // → разрешение → проверка из интернета → готово (адрес, «Подключить чат», значок облака в строке состояния) →
+  // отказ одной фразой → без помощника: «Свой адрес» раскрыт
+  async "50-cloud-one-button"(page) {
+    const off = {
+      enabled: false,
+      state: "off",
+      address: null,
+      connector_url: null,
+      action_url: null,
+      detail: null,
+      grants: 0,
+      window_until: null,
+      one_button: true,
+      own_address: false,
+      cloud_port: 8768,
+    };
+    const ready = "https://amemo.tail0c0ffee.ts.net";
+    const steps = [
+      ["1-off", off],
+      ["2-starting", { ...off, enabled: true, state: "starting" }],
+      [
+        "3-sign-in",
+        {
+          ...off,
+          enabled: true,
+          state: "needs_sign_in",
+          action_url: "https://login.tailscale.com/a/example",
+        },
+      ],
+      [
+        "4-approve",
+        {
+          ...off,
+          enabled: true,
+          state: "needs_approval",
+          action_url: "https://login.tailscale.com/f/funnel",
+        },
+      ],
+      [
+        "5-checking",
+        {
+          ...off,
+          enabled: true,
+          state: "starting",
+          address: ready,
+          connector_url: `${ready}/mcp`,
+          detail: "checking the address from the internet",
+        },
+      ],
+      ["6-on", { ...off, enabled: true, state: "on", address: ready, connector_url: `${ready}/mcp` }],
+      [
+        "7-failed",
+        { ...off, detail: "this tailnet does not allow public addresses: its admin must turn on Funnel" },
+      ],
+      ["8-no-helper", { ...off, one_button: false }],
+      [
+        "10-on-error",
+        {
+          ...off,
+          enabled: true,
+          state: "error",
+          address: ready,
+          connector_url: `${ready}/mcp`,
+          detail: "the public address stopped working: amemo is trying again",
+        },
+      ],
+      [
+        "11-own-address-saved",
+        {
+          ...off,
+          address: "https://amemo.example.org",
+          connector_url: "https://amemo.example.org/mcp",
+          own_address: true,
+        },
+      ],
+    ];
+    const state = await connectionMocks(page, { cloud: off });
+    for (const [name, cloud] of steps) {
+      state.cloud = cloud;
+      await open(page, "/ui/");
+      await openSettings(page);
+      await page
+        .locator(".setview__sec")
+        .filter({ hasText: t("connections.title") })
+        .click();
+      const block = page.locator(".cloud-set");
+      await block.waitFor();
+      await block.scrollIntoViewIfNeeded();
+      await page.waitForTimeout(400);
+      await shot(page, `50-cloud-${name}`);
+    }
+    // the status bar while access is on: a cloud icon
+    state.cloud = steps[5][1];
+    await open(page, "/ui/");
+    await page.locator(".sbar").waitFor();
+    await page.waitForTimeout(400);
+    await shot(page, "50-cloud-9-status-bar");
+    // the status bar while the address is not ready yet: the same icon with the accent tone
+    state.cloud = steps[2][1];
+    await open(page, "/ui/");
+    await page.locator(".sbar").waitFor();
+    await page.waitForTimeout(400);
+    await shot(page, "50-cloud-12-status-bar-waiting");
   },
   // 1. главная — пустое поле записи
   async "01-capture-empty"(page) {
