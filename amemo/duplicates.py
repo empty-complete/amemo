@@ -204,9 +204,8 @@ POSITION_KEY = "duplicates_position"     # meta: последняя провер
 def _candidates_sql(part: str | None = None) -> str:
     """Кандидаты в пары — записи одного вида и кристалла с общим ключом имени, по порядку id: один запрос на весь
     поиск, читается курсором на сервере (D1: страницы с LIMIT повторяли бы соединение целиком). part — продолжение
-    прерванного поиска (E1): after — после пары %(a)s, %(b)s, upto — с начала до неё включительно."""
-    bound = {None: "", "after": "AND (k1.record_id, k2.record_id) > (%(a)s::uuid, %(b)s::uuid) ",
-             "upto": "AND (k1.record_id, k2.record_id) <= (%(a)s::uuid, %(b)s::uuid) "}[part]
+    прерванного поиска (E1): after — после пары %(a)s, %(b)s."""
+    bound = {None: "", "after": "AND (k1.record_id, k2.record_id) > (%(a)s::uuid, %(b)s::uuid) "}[part]
     return (
         "SELECT DISTINCT k1.record_id, k2.record_id FROM atom a1 "
         "JOIN record_name k1 ON k1.record_id = a1.id "
@@ -266,17 +265,21 @@ def find(conn: psycopg.Connection, *, want: int = PAIRS_MAX, accept=None,
     Ответ — (пары, cut): cut — поиск прерван по времени (seconds), и часть записей не проверена; тогда нельзя
     говорить, что дубликатов нет.
 
-    resume — продолжить с места прошлого прерванного поиска (E1; кнопка и обход Каталиста делят это место): после
-    последней проверенной пары кандидатов, затем с начала до неё. Прерванный поиск запоминает, где остановился;
-    дошедший до конца круга или набравший want пар — забывает, и следующий начнёт с начала."""
+    resume — продолжить круг прерванного поиска (E1): круг начинается с первой пары кандидатов, прерванный поиск
+    запоминает последнюю проверенную пару, следующий читает только после неё. Дошедший до конца списка закончил круг:
+    место забывается, и cut — False, хотя начало круга проверили прошлые поиски (записи, изменённые за это время,
+    проверит следующий круг). Набравший want пар место не трогает: найденные пары уже в очереди и из кандидатов
+    выпали."""
     seconds = SEARCH_SECONDS if seconds is None else seconds
     started = time.monotonic()
     out: list[dict] = []
     namings: dict = {}
     cut = False
     last = None                                   # последняя пара кандидатов, у которой признак проверен
+    key = POSITION_KEY
     after = _position(conn) if resume else None
-    parts = [("after", after), ("upto", after)] if after else [(None, None)]
+    parts = [("after", after)] if after else [(None, None)]
+    finished = False                              # кандидаты кончились: круг пройден
     try:
         with conn.transaction():
             # запрос с сортировкой тоже не дольше срока: отмена — та же «проверена часть записей». Внутри чужой
@@ -290,6 +293,7 @@ def find(conn: psycopg.Connection, *, want: int = PAIRS_MAX, accept=None,
                     while len(out) < want:
                         rows = cursor.fetchmany(SEARCH_BATCH)
                         if not rows:
+                            finished = True
                             break
                         for pair in _ruled(conn, rows, namings):
                             if accept is None or accept(pair):
@@ -306,11 +310,11 @@ def find(conn: psycopg.Connection, *, want: int = PAIRS_MAX, accept=None,
     except psycopg.errors.QueryCanceled:
         cut = True
     if resume:
-        if not cut:
-            conn.execute("DELETE FROM meta WHERE key = %s", (POSITION_KEY,))
-        elif last is not None:                    # отменён до первой пачки — место прежнее
+        if finished and not cut:
+            conn.execute("DELETE FROM meta WHERE key = %s", (key,))
+        elif cut and last is not None:            # отменён до первой пачки — место прежнее
             conn.execute("INSERT INTO meta (key, value) VALUES (%s, %s) ON CONFLICT (key) DO UPDATE "
-                         "SET value = EXCLUDED.value", (POSITION_KEY, Jsonb({"after": [str(last[0]), str(last[1])]})))
+                         "SET value = EXCLUDED.value", (key, Jsonb({"after": [str(last[0]), str(last[1])]})))
     return out, cut
 
 

@@ -312,28 +312,27 @@ def test_d1_a_search_cut_by_time_says_it_checked_only_part(kb, monkeypatch):
 def test_e1_a_search_cut_by_time_goes_on_where_it_stopped(kb, monkeypatch):
     """E1: прерванный по сроку поиск запоминает последнюю проверенную пару кандидатов, и следующий (кнопка или обход
     Каталиста) начинает после неё: пара за местом остановки находится, а «найдите снова» не проверяет одно и то же.
-    Дойдя до конца, поиск начинает круг с начала."""
+    Дошедший до конца списка поиск закончил круг: место забывается, и он говорит, что проверено всё (stopped false),
+    а не «проверена часть записей» без конца."""
     monkeypatch.setattr(duplicates, "SEARCH_BATCH", 4)
     monkeypatch.setattr(duplicates, "SEARCH_SECONDS", 0)          # каждый поиск успевает одну пачку
     a, b = _namesakes_then_a_pair(kb)
     total = kb.execute(f"SELECT count(*) FROM ({duplicates._candidates_sql()}) c",
                        {"live": list(duplicates.LIVE)}).fetchone()[0]
     assert total > duplicates.SEARCH_BATCH                         # одной пачкой пару не достать
-    queued, positions = [], []
-    for _ in range(-(-total // duplicates.SEARCH_BATCH)):
+    queued, positions, stopped = [], [], []
+    for _ in range(-(-total // duplicates.SEARCH_BATCH) + 1):      # пачки круга и ещё один поиск: кандидаты кончились
         done = duplicates.scan(kb, auto=False)
         queued += [(q["pair"], q["record"]) for q in done["queued"]]
         positions.append(duplicates._position(kb))
-        if queued:
-            break
+        stopped.append(done["stopped"])
     assert queued == [(f"atm:{a}", f"atm:{b}")]
     assert len(set(positions[:-1])) == len(positions) - 1          # каждый поиск шёл дальше прошлого
-    # пара в очереди, круг пройден: следующий поиск снова с начала, а не после конца
-    duplicates.scan(kb, auto=False)
-    start = duplicates._position(kb)
+    assert stopped[-1] is False and positions[-1] is None and all(stopped[:-1])
+    again = duplicates.scan(kb, auto=False)                         # новый круг — с начала
     first = kb.execute(f"SELECT * FROM ({duplicates._candidates_sql()}) c",
                        {"live": list(duplicates.LIVE)}).fetchall()[duplicates.SEARCH_BATCH - 1]
-    assert start == (str(first[0]), str(first[1]))
+    assert again["stopped"] is True and duplicates._position(kb) == (str(first[0]), str(first[1]))
 
 
 # --- D1 перепроверки: разные файлы и одна папка ---
