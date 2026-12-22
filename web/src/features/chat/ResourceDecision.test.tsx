@@ -260,3 +260,11 @@ test("пауза, которую поставил человек, вопроса
   );
   expect(container.querySelector(".resource-decision")).toBeNull();
 });
+
+test("вопрос без предложения, задачу держит сервис: причина и остановка", async () => {
+  await renderWithApp(
+    <ResourceDecision job={job(null, "waiting_user", { held: "connection_required" })} refresh={() => {}} />,
+  );
+  expect(await screen.findByText(/Каталисту не на чем работать/)).toBeInTheDocument();
+  expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Остановить"]);
+});

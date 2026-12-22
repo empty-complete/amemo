@@ -4341,6 +4341,7 @@ export interface components {
             items: {
                 message: string;
                 job: components["schemas"]["CatalystJob"];
+                /** @description Only for a finished job (it keeps its message and steps; the page draws its line only below a completed or partial answer) or a job held with selection_changed: when one of its visible sources has a newer revision than the one the job read, every visible source of the job, to select again. Absent otherwise. A source that is no longer visible hides the whole item. */
                 stale_atoms?: string[];
             }[];
         };
@@ -4382,7 +4383,7 @@ export interface components {
             id: string;
             step: string;
             /**
-             * @description Why the connections without payment per use cannot run now; independent_review — independent review leaves only a paid key for the check (there is nothing to wait for)
+             * @description Why the connections without payment per use cannot run now; independent_review — independent review leaves only a paid key for the check (there is nothing to wait for); key_changed — the keys or prices differ from those an earlier answer named, or no sign-in is left to wait for: the job asks again before it spends, and «wait» is refused for this question (invalid_transition)
              * @enum {string}
              */
             switch: "provider_refused" | "provider_limit" | "provider_timeout" | "provider_failed" | "runs_limit" | "independent_review" | "key_changed";

@@ -198,3 +198,46 @@ def test_expiry_skip_and_changed_report_finding(case, pg):
     pg.execute("UPDATE catalyst_research_offer SET expires_at=now()-interval '1 second' WHERE id=%s", (local["id"],))
     assert client.post(DECISIONS, json=decision(local, "once")).status_code == 409
     assert not calls and pg.execute("SELECT count(*) FROM catalyst_job").fetchone() == (0,)
+
+
+@pytest.mark.parametrize("first", ["literature", "critique"])
+def test_closing_the_app_while_both_lanes_run_keeps_the_job(case, pg, monkeypatch, first):
+    from amemo.catalyst import jobs
+
+    client, request, calls = case
+    monkeypatch.setattr(browser, "search", lambda words, rules: [
+        {"url": "https://doi.org/10.1234/perception", "text": "Perception in the MLP.", "author": "D. Author"}])
+    client.put(
+        BASE + "research/browser", json={"enabled": True, "generation": 0, "allowed": [], "denied": []}
+    ).raise_for_status()
+    offer = client.post(OFFERS, json={**request, "words": "MLP perception"}).json()
+    client.post(DECISIONS, json=decision(offer, "permit_day")).raise_for_status()
+    job = client.post(DECISIONS, json=decision(offer, "auto")).json()["id"]
+    state = client.app.state
+    reg, owner, connect = state.catalyst_registry, state.catalyst_owner, state.pool.connection
+    lanes = {}
+    with connect() as conn:
+        recovery.expired(conn, reg, owner, lambda: True)
+        for _ in range(2):
+            ticket = jobs.claim(conn, reg, owner, job, lambda: True)
+            lanes[ticket["spec"]["key"]] = ticket
+    assert set(lanes) == {"literature", "critique"}
+    closed = []
+    send = reg.complete
+
+    def closing(*args):
+        reply = send(*args)
+        closed.append(True)   # the app closes while the answer arrives
+        return reply
+    reg.complete = closing
+    for key in (first, *({"literature", "critique"} - {first})):
+        jobs.execute(connect, reg, lanes[key], lambda: not closed)
+    reg.complete = send
+    # nothing ends: the job waits in the queue for the next session
+    assert pg.execute("SELECT state FROM catalyst_job WHERE id=%s", (job,)).fetchone() == ("queued",)
+    paid = len(calls)
+    for _ in range(6):
+        recovery.tick(connect, reg, owner, lambda: True)
+    assert pg.execute("SELECT state FROM catalyst_job WHERE id=%s", (job,)).fetchone()[0] in ("completed", "partial")
+    # the critique answer that arrived as the app closed is replayed, not bought again
+    assert len(calls) == 2 and paid == 1

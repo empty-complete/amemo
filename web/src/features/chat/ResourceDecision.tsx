@@ -85,7 +85,7 @@ export function ResourceDecision({ job, refresh, title }: { job: Job; refresh: (
   const p = job.proposal;
   const waiting = job.state === "waiting_budget" && p?.waiting ? p.waiting : null;
   // a job the service holds (its inputs or connections changed) can always be stopped
-  const held = job.state !== "waiting_user" && !waiting && !TERMINAL.includes(job.state) ? job.held : null;
+  const held = !p && !TERMINAL.includes(job.state) ? (job.held ?? null) : null;
   if (job.state !== "waiting_user" && !waiting && !held) return null;
   const interrupted = job.steps.filter((step) => step.reason === "unconfirmed_dispatch");
   // the key is offered while it can still change something: not after the person already chose it for this job

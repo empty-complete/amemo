@@ -23,7 +23,8 @@ MAX_STEPS, MAX_EDGES, MAX_ATTEMPTS = 64, 128, 3
 MAX_REPLANS = 3
 ACTIVE = ("queued", "running")
 # What changed under an open job that plans again by itself: its inputs, its connections or its settings.
-RENEWABLE = ("scope_changed", "selection_changed", "connection_required", "settings_changed")
+RENEWABLE = ("scope_changed", "selection_changed", "graph_changed", "finding_unavailable", "connection_required",
+             "settings_changed")
 TERMINAL = ("completed", "partial", "failed", "cancelled")
 RESUME = "The previous run was interrupted. Resume from the last verified checkpoint. Do not repeat completed actions."
 
@@ -148,17 +149,22 @@ def _signins(snap):
 
 
 def _renewed(conn, registry, row):
-    """The job's context with its whole-record sources at the records' current revisions, or None (a fragment the
-    person chose, or research, whose consent names its exact sources)."""
+    """The job's context with its whole-record sources at the records' current revisions and the edges between its
+    records as they are now, or None (a fragment the person chose, or research, whose consent names its exact
+    sources)."""
     context = row["context"]
     if row["intent"] == "research" or not isinstance(context.get("sources"), list):
         return None
     try:
         with registry.boundary(conn, row["owner"], context, row["snapshot"]["epoch"]):
             sources = orchestrator.renew(conn, context["sources"])
+            graph = orchestrator.edges(conn, context["scope"]["atoms"]) if "edges" in context else None
     except Refused:
         return None
-    return None if sources is None or sources == context["sources"] else {**context, "sources": sources}
+    if sources is None:
+        return None
+    fresh = {**context, "sources": sources, **({"edges": graph} if graph is not None else {})}
+    return None if fresh == context else fresh
 
 
 def replan(conn, registry, row, policy):
@@ -185,7 +191,8 @@ def replan(conn, registry, row, policy):
     try:
         snap = current(context)
     except Refused as exc:
-        if exc.code != "selection_changed" or (context := _renewed(conn, registry, row)) is None:
+        if (exc.code not in ("selection_changed", "graph_changed")
+                or (context := _renewed(conn, registry, row)) is None):
             return row
         try:
             snap = current(context)
@@ -226,7 +233,10 @@ def replan(conn, registry, row, policy):
                               Jsonb(_moved(response, moves)) if response is not None else None, attempt))
     dropped = [k for k in row["plan"] if k not in kept]
     # only a re-plan that throws away a step already sent counts towards the limit (waiting re-plans are free)
-    sent = conn.execute("SELECT 1 FROM catalyst_step WHERE job=%s AND step=ANY(%s) AND dispatched LIMIT 1",
+    # (a refused free try is not one: only a stored answer or a charge)
+    sent = conn.execute("SELECT 1 FROM catalyst_step s WHERE s.job=%s AND s.step=ANY(%s) AND (s.response IS NOT NULL "
+                        "OR EXISTS (SELECT FROM catalyst_usage u WHERE u.attempt_id=s.attempt_id "
+                        "AND u.billing_event='settled' AND (u.cost IS NULL OR u.cost>0))) LIMIT 1",
                         (row["id"], dropped)).fetchone()
     n = row["replans"] + (1 if sent else 0)
     conn.execute("UPDATE catalyst_step SET step=step||'~'||%s WHERE job=%s AND step=ANY(%s)",
@@ -235,17 +245,22 @@ def replan(conn, registry, row, policy):
     asked = state == "waiting_user" or row["offered"] or bool(proposal and proposal.get("clients"))
     if switch is None and (asked or _signins(old) - _signins(snap)):
         switch = "ask"      # the next paid turn asks first, with today's keys and prices
-    if state in ("waiting_user", "waiting_budget") or (state == "paused" and row["held"]):
-        state, proposal = "queued", None
+    retry = row["retry_at"]
+    if state == "waiting_budget" and proposal and proposal.get("waiting"):
+        # a wait goes on at its own time, and the count of waits grows only after a real refused try; the key it
+        # offered is named again, with today's keys and prices, at that try
+        proposal = {**proposal, "clients": [], "cost": None}
+    elif state in ("waiting_user", "waiting_budget") or (state == "paused" and row["held"]):
+        state, proposal, retry = "queued", None, None
     version, = conn.execute(
         "UPDATE catalyst_job SET context=%s,snapshot=%s,plan=%s,replans=%s,state=%s,proposal=%s,switch=%s,"
-        "held=CASE WHEN %s='queued' THEN NULL ELSE held END,retry_at=NULL,version=version+1 WHERE id=%s "
+        "held=CASE WHEN %s='queued' THEN NULL ELSE held END,retry_at=%s,version=version+1 WHERE id=%s "
         "RETURNING version",
         (Jsonb(context), Jsonb(snap), Jsonb(plan), n, state, Jsonb(proposal) if proposal else None, switch,
-         state, row["id"])).fetchone()
+         state, retry, row["id"])).fetchone()
     return {**row, "context": context, "snapshot": snap, "plan": plan, "replans": n, "state": state,
             "proposal": proposal, "switch": switch, "held": None if state == "queued" else row["held"],
-            "retry_at": None, "version": version}
+            "retry_at": retry, "version": version}
 
 
 def receipt(row):
@@ -349,13 +364,14 @@ def inspect(conn, registry, owner, job):
             # and steps (it plans again by itself when the step ends); a job that stands still shows why, and Stop.
             if (row["state"] in TERMINAL or exc.code not in RENEWABLE or not in_scope(conn, registry, row)):
                 raise
-            edited = exc.code == "selection_changed"     # the old excerpts are not shown again
+            edited = exc.code in ("selection_changed", "graph_changed")     # the old excerpts are not shown again
             if row["state"] in ACTIVE and row["replans"] < MAX_REPLANS and (edited or conn.execute(
                     "SELECT 1 FROM catalyst_step WHERE job=%s AND status='running' LIMIT 1", (job,)).fetchone()):
                 return {**receipt(row), **about(row), "held": None,
                         "steps": [] if edited else _steps(conn, row), "proposal": None}
             held = row["held"] or ("replan_limit" if row["replans"] >= MAX_REPLANS
-                                   else exc.code if exc.code in ("connection_required", "selection_changed")
+                                   else exc.code if exc.code in ("connection_required", "selection_changed",
+                                                                 "finding_unavailable")
                                    else "input_changed")
             return {**receipt(row), **about(row), "held": held,
                     "steps": [] if edited else _steps(conn, row), "proposal": None}
@@ -970,12 +986,15 @@ def execute(connect, registry, ticket, live):
                     "output_limit", "incomplete_response", *adapters.REFUSED_TURN, "browser_isolation_unavailable",
                     "browser_timeout", "site_blocked", "browser_unavailable", "document_too_large", "unsupported_document",
                     "redirect_limit", "unverified_citation", "source_unavailable", "selection_changed",
-                    "connection_required") else "executor_failed"
+                    "connection_required", "graph_changed", "finding_unavailable") else "executor_failed"
                 stored = conn.execute("SELECT response IS NOT NULL FROM catalyst_step WHERE attempt_id=%s",
                                       (attempt,)).fetchone()[0]
-                if reason == "attempt_expired" and stored and row["intent"] != "deep_revision":
-                    # the app closed or the service paused while the answer arrived: the answer is kept and the next
-                    # session replays it for nothing
+                if reason == "attempt_expired" and (stored or not uncertain or candidate is None
+                                                       or candidate.client in adapters.SIGNIN):
+                    # The app closed, the service paused or the lease was lost: that never ends a job, whatever its
+                    # intent. A step that sent nothing, a free step or one whose answer is stored is interrupted and
+                    # the next session goes on (replaying a stored answer for nothing); a paid call that was sent
+                    # and has no answer stays uncertain below.
                     conn.execute("UPDATE catalyst_step SET status='interrupted',reason=%s WHERE attempt_id=%s "
                                  "AND status='running'", (reason, attempt))
                     if not conn.execute("SELECT 1 FROM catalyst_step WHERE job=%s AND status='running' LIMIT 1",

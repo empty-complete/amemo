@@ -203,3 +203,19 @@ def test_moving_a_connection_does_not_fence_a_running_step(pg):
     resources.configure(pg, owner, reg, {"mode": "economy" if resources.settings(pg, owner)["mode"] != "economy"
                                          else "balanced"})
     assert pg.execute("SELECT revision FROM catalyst_settings WHERE owner=%s", (owner,)).fetchone() != (before,)
+
+
+def test_a_close_before_the_call_is_sent_leaves_the_job_queued(pg, dsn):
+    db.prepare(pg)
+    owner = "base/person:ann"
+    reg = registry(dispatch.Connection(cost=0, tokens=0, calls=0))
+    resources.configure(pg, owner, reg, {"cost": 2, "tokens": 1, "calls": 1})
+    job = jobs.create(pg, reg, owner, {**BODY, "intent": "measure"})["id"]
+    ticket = jobs.claim(pg, reg, owner, job, lambda: True)
+    # the app closes before the step sends anything: the step is interrupted, the job is not ended
+    jobs.execute(lambda: db.connect(dsn), reg, ticket, lambda: False)
+    assert jobs.inspect(pg, reg, owner, job)["state"] == "queued"
+    assert pg.execute("SELECT status,reason FROM catalyst_step WHERE attempt_id=%s",
+                      (ticket["attempt"],)).fetchone() == ("interrupted", "attempt_expired")
+    assert recovery.tick(lambda: db.connect(dsn), reg, owner, lambda: True)
+    assert jobs.inspect(pg, reg, owner, job)["state"] == "completed"

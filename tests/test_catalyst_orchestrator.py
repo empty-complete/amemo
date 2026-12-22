@@ -172,6 +172,14 @@ def test_change_of_destination_ontology_invalidates_confirmed_draft(dialogue_run
     # the finished answer stays: another set of types does not hide it; saving a finding keeps its own check
     finished = client.get("/api/v1/catalyst/jobs/" + job.rsplit("/", 1)[1])
     assert finished.status_code == 200 and finished.json()["state"] in ("completed", "partial")
+    home = str(crystals.main_id(pg))
+    # the types of the crystal the sources live in change too (the inbox is a crystal of its own): it still stays
+    assert home != target
+    command = {"command": "ontology", "crystal": home, "request": {"builtin": "research"}}
+    token = client.post(URL + "/preview", json=command).json()["preview"]["preview"]
+    client.post(f"/api/v1/crystals/{home}/ontology/apply", json={"preview": token}).raise_for_status()
+    again = client.get("/api/v1/catalyst/jobs/" + job.rsplit("/", 1)[1])
+    assert again.status_code == 200 and again.json()["state"] in ("completed", "partial")
     count = pg.execute("SELECT count(*) FROM atom_revision").fetchone()
     choice = {k: proposal[k] for k in ("id", "fingerprint")}
     denied = client.post(job + "/confirm", json={**choice, "confirm": True})
@@ -423,8 +431,70 @@ def test_the_only_key_removed_during_a_step_keeps_the_answer_and_the_job(dialogu
     assert listed["state"] == "paused" and listed["held"] == "connection_required"
     accounts.add(pg, "openai", "New key", "new-fixture-key")
     pg.execute("UPDATE catalyst_job SET retry_at=now() WHERE id=%s", (job,))
+    # the first tick only puts the held job back in the queue
+    assert not tick(state)
+    assert pg.execute("SELECT state FROM catalyst_job WHERE id=%s", (job,)).fetchone() == ("queued",)
     while tick(state):
         pass
     # the paid answer is replayed, not sent again
     assert [role for role, _ in seen] == ["dialectician", "reviewer"]
     assert pg.execute("SELECT state FROM catalyst_job WHERE id=%s", (job,)).fetchone() in (("completed",), ("partial",))
+
+
+@pytest.mark.parametrize("mode", ["edit", "create"])
+def test_a_changed_source_refuses_the_proposal_before_and_after_the_offer(dialogue_run, pg, mode):
+    client, state, body, _, _ = dialogue_run
+    job = URL + "/" + client.post(URL, json=body).json()["id"]
+    for _ in range(2):
+        assert tick(state)
+    b = body["context"]["sources"][1]["atom"]
+    # after the offer: the source changes, the confirmation writes nothing
+    offer = client.post(job + "/proposal", json={"mode": mode, "finding": 1}).json()
+    records.commit(pg, [records.Item("atom", {"kind": "note", "label": {"en": "Evening"},
+                   "body": {"en": "Evening, rewritten"}}, record_id=b)], agent="person:ann")
+    count = pg.execute("SELECT count(*) FROM atom_revision").fetchone()
+    denied = client.post(job + "/confirm", json={**{k: offer[k] for k in ("id", "fingerprint")}, "confirm": True})
+    assert denied.status_code == 409 and denied.json()["code"] == "selection_changed"
+    assert pg.execute("SELECT count(*) FROM atom_revision").fetchone() == count
+    # before the offer: both findings about this note are refused
+    for index in (0, 1):
+        refused = client.post(job + "/proposal", json={"mode": mode, "finding": index})
+        assert refused.status_code == 409 and refused.json()["code"] == "selection_changed"
+
+
+@pytest.mark.parametrize("moment", ["waiting", "step"])
+def test_a_new_link_reads_the_graph_again_and_keeps_the_question(dialogue_run, pg, moment):
+    client, state, body, _, _ = dialogue_run
+    seen = recording(state)
+    ids = body["context"]["scope"]["atoms"]
+    whole = client.post(URL + "/context", json={"atoms": ids, "language": "en"}).json()["sources"]
+    context = {**body["context"], "sources": whole, "edges": []}
+
+    def connect():
+        records.commit(pg, [], [{"src": f"atm:{ids[0]}", "dst": f"atm:{ids[1]}", "rel": "see_also"}],
+                       agent="person:ann")
+    if moment == "step":
+        answer, once = state.catalyst_registry.complete, []
+
+        def linking(*args):
+            if not once:
+                once.append(True)
+                connect()
+            return answer(*args)
+        state.catalyst_registry.complete = linking
+    job = client.post(URL, json={**body, "context": context}).json()
+    if moment == "waiting":
+        pg.execute("UPDATE catalyst_job SET state='waiting_user',proposal=%s WHERE id=%s",
+                   (json.dumps({"id": "q", "step": "dialectician", "switch": "provider_limit",
+                                "clients": ["codex-api"], "cost": 28}), job["id"]))
+        connect()
+        listed = client.get("/api/v1/catalyst/jobs/" + job["id"])
+        assert listed.status_code == 200 and listed.json()["state"] == "queued"
+    while tick(state):
+        pass
+    # the question stays in the chat with its message, and the job reads the new edge
+    (item,) = client.post(URL + "/threads/" + job["thread"], json={}).json()["items"]
+    assert item["message"] == body["context"]["message"]
+    assert item["job"]["state"] in ("completed", "partial")
+    assert pg.execute("SELECT context->'edges' FROM catalyst_job WHERE id=%s", (job["id"],)).fetchone()[0] != []
+    assert seen
