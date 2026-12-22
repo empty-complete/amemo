@@ -6815,6 +6815,10 @@ export interface components {
             revised?: number;
             /** @description Report: notes unchanged since the last run — skipped */
             same?: number;
+            /** @description Report: records edited in amemo or of an unknown source, left as they are (no overwrite) */
+            kept?: number;
+            /** @description Report: notes of merged or retired records — skipped */
+            retired?: number;
             folders?: number;
             /** @description Distinct tags of the written notes */
             tags?: number;
@@ -6855,18 +6859,39 @@ export interface components {
             unsupported: components["schemas"]["MigrationUnsupported"];
             rejected: components["schemas"]["MigrationRejected"];
             warnings: string[];
-            /** @description Only with crystal: the same source moved again into that crystal. A note with the same text is skipped (same), another text makes a new revision (changed), a note without a record makes a new one (new); missing — records of the crystal whose note is gone from the source: they stay as they are */
+            /** @description Crystals that already hold notes of this source (same source, or an unknown one with the same paths), most first: a migration again goes there */
+            holders?: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                notes: number;
+            }[];
+            /** @description Only with crystal: the same source moved again into that crystal, by the rules of the run. A note is matched by path only among records of the same source (import_vault); a note with the same text is skipped (same), another text makes a new revision (changed), a note without a record makes a new one (new). edited — the record was edited in amemo after the import; unknown — the record came before the source was recorded, maybe from another vault: both stay as they are unless the run is started with overwrite. retired — the record was merged or retired: skipped. elsewhere — a note with amemo_id changes a record of another crystal. links — links the run adds. missing — records of this source whose note is gone: they stay. foreign — the crystal holds notes of another source; they are not touched. Notes are checked against the kinds of that crystal */
             into?: {
                 crystal: components["schemas"]["CrystalRef"];
                 new: number;
                 changed: number;
                 same: number;
+                edited: number;
+                unknown: number;
+                retired: number;
+                elsewhere: number;
+                links: number;
                 missing: number;
-                /** @description First records gone from the source */
+                /** @description Records gone from the source, all of them */
                 missing_list: {
                     path: string;
                     ref: string;
                 }[];
+                /** @description Paths of the changed notes */
+                changed_list: string[];
+                /** @description Paths of the notes edited in amemo */
+                edited_list: string[];
+                /** @description Paths of the notes of an unknown source */
+                unknown_list: string[];
+                /** @description Paths of the notes that change records of other crystals */
+                elsewhere_list: string[];
+                foreign: boolean;
             };
         };
         MigrationReport: {
@@ -6881,6 +6906,8 @@ export interface components {
             }[];
             unsupported: components["schemas"]["MigrationUnsupported"];
             warnings: string[];
+            /** @description Paths of the notes whose records stayed as they are: edited in amemo or of an unknown source */
+            kept?: string[];
         };
         Migration: {
             /** Format: uuid */
@@ -6892,6 +6919,8 @@ export interface components {
              */
             state: "running" | "done" | "failed" | "interrupted";
             crystal: components["schemas"]["CrystalRef"];
+            /** @description The crystal existed before the run (a migration again); false — the run made it */
+            existing?: boolean;
             progress: {
                 /** @enum {string} */
                 phase: "files" | "notes" | "links";
@@ -12473,9 +12502,14 @@ export interface operations {
                     name?: string;
                     /**
                      * Format: uuid
-                     * @description An existing crystal (repeated migration)
+                     * @description An existing crystal (repeated migration); not Catalyst's memory crystal (409 crystal_service)
                      */
                     crystal?: string;
+                    /**
+                     * @description Take the source text also for records edited in amemo since the import and for records of an unknown source (into.edited, into.unknown); without it they stay as they are
+                     * @default false
+                     */
+                    overwrite?: boolean;
                 };
             };
         };

@@ -92,6 +92,114 @@ def test_a_preview_into_an_existing_crystal_tells_what_is_new_changed_and_gone(s
             404, "crystal_not_found", "/migrations/inspect", "post")
 
 
+def _migrated(client, vault, name="Из Obsidian") -> str:
+    first = client.post(f"{V1}/migrations", json={"path": str(vault), "name": name})
+    done = wait(client, contract.check(first, "/migrations", "post")["id"])
+    assert done["state"] == "done" and done["existing"] is False, done
+    return done["crystal"]["id"]
+
+
+def _record(kb, crystal: str, path: str):
+    return kb.execute("SELECT a.id, r.payload FROM atom a JOIN atom_current r ON r.atom_id = a.id WHERE a.crystal = %s "
+                      "AND r.payload->'provenance'->>'import_path' = %s", (crystal, path)).fetchone()
+
+
+def test_a_note_edited_in_amemo_is_not_overwritten_without_the_box(start, kb, vault):
+    """Аудит C6, C12: заметка, правленная в amemo после переноса, не заменяется текстом источника по умолчанию;
+    просмотр и запуск считают одинаково; с overwrite — заменяется."""
+    from amemo import records
+
+    client = start(person=True)
+    crystal = _migrated(client, vault)
+    rid, body = _record(kb, crystal, "Входящие/Идея.md")
+    edited = {**body, "summary_plain": {"ru": "Правка в amemo"}}
+    records.commit(kb, [records.Item("atom", edited, rid)], agent=PERSON, reason="правка в amemo")
+    (vault / "Входящие" / "Идея.md").write_text("# Идея\n\nДругой текст идеи.\n", encoding="utf-8")
+    preview = contract.check(client.post(f"{V1}/migrations/inspect", json={"path": str(vault), "crystal": crystal}),
+                             "/migrations/inspect", "post")
+    into = preview["into"]
+    assert (into["changed"], into["edited"], into["edited_list"]) == (0, 1, ["Входящие/Идея.md"]), into
+    assert preview["holders"][0]["id"] == crystal
+    kept = wait(client, contract.check(client.post(f"{V1}/migrations", json={"path": str(vault), "crystal": crystal}),
+                                       "/migrations", "post")["id"])
+    assert kept["existing"] is True and kept["report"]["counts"]["kept"] == 1
+    assert kept["report"]["kept"] == ["Входящие/Идея.md"]
+    assert _record(kb, crystal, "Входящие/Идея.md")[1]["summary_plain"] == {"ru": "Правка в amemo"}
+    taken = wait(client, contract.check(client.post(f"{V1}/migrations", json={
+        "path": str(vault), "crystal": crystal, "overwrite": True}), "/migrations", "post")["id"])
+    assert taken["report"]["counts"]["revised"] == 1
+    assert "Другой текст" in str(_record(kb, crystal, "Входящие/Идея.md")[1])
+
+
+def test_another_vault_with_the_same_paths_comes_in_as_new_records(start, kb, vault, tmp_path):
+    """Аудит C7: заметка другого хранилища по одному пути не заменяет чужую запись — новая запись рядом."""
+    client = start(person=True)
+    crystal = _migrated(client, vault)
+    other = Path(shutil.copytree(VAULT, tmp_path / "Работа"))
+    (other / "Справочник.md").write_text("# Справочник\n\nРабочий справочник.\n", encoding="utf-8")
+    into = contract.check(client.post(f"{V1}/migrations/inspect", json={"path": str(other), "crystal": crystal}),
+                          "/migrations/inspect", "post")["into"]
+    assert into["changed"] == 0 and into["new"] == 7 and into["foreign"] is True and into["missing"] == 0, into
+    before = kb.execute("SELECT count(*) FROM atom WHERE crystal = %s", (crystal,)).fetchone()[0]
+    wait(client, client.post(f"{V1}/migrations", json={"path": str(other), "crystal": crystal}).json()["id"])
+    assert kb.execute("SELECT count(*) FROM atom WHERE crystal = %s", (crystal,)).fetchone()[0] == before + 7
+    first = kb.execute("SELECT r.payload FROM atom a JOIN atom_current r ON r.atom_id = a.id WHERE a.crystal = %s "
+                       "AND r.payload->'provenance'->>'import_vault' = 'Хранилище' "
+                       "AND r.payload->'provenance'->>'import_path' = 'Справочник.md'", (crystal,)).fetchone()[0]
+    assert "Рабочий справочник" not in str(first)
+
+
+def test_records_moved_before_the_source_was_recorded_need_the_box(start, kb, vault, monkeypatch):
+    """Аудит C7: у записей, перенесённых раньше, источник неизвестен — изменённая заметка не заменяет их без явного
+    согласия."""
+    from amemo.migrate import writer
+
+    client = start(person=True)
+    with monkeypatch.context() as old:            # перенос до этой правки: источник не записывался
+        made = writer.payload
+        old.setattr(writer, "payload", lambda note, kind, attachments=None, vault=None: made(note, kind, attachments))
+        crystal = _migrated(client, vault)
+    assert "import_vault" not in str(_record(kb, crystal, "Входящие/Идея.md")[1])
+    (vault / "Входящие" / "Идея.md").write_text("# Идея\n\nДругой текст идеи.\n", encoding="utf-8")
+    into = contract.check(client.post(f"{V1}/migrations/inspect", json={"path": str(vault), "crystal": crystal}),
+                          "/migrations/inspect", "post")["into"]
+    assert (into["unknown"], into["unknown_list"], into["changed"]) == (1, ["Входящие/Идея.md"], 0), into
+
+
+def test_links_left_to_write_make_a_migration_again_worth_running(start, kb, vault):
+    """Аудит C16: заметки уже записаны, связей нет (запуск остановлен на связях) — просмотр их считает."""
+    client = start(person=True)
+    crystal = _migrated(client, vault)
+    made = kb.execute("SELECT count(*) FROM link WHERE rel = 'see_also' AND retired_at IS NULL").fetchone()[0]
+    assert made > 0
+    kb.execute("UPDATE link SET retired_at = now() WHERE rel = 'see_also'")
+    into = client.post(f"{V1}/migrations/inspect", json={"path": str(vault), "crystal": crystal}).json()["into"]
+    assert (into["new"], into["changed"], into["links"]) == (0, 0, made), into
+
+
+def test_a_merged_record_is_neither_promised_nor_missing(start, kb, vault):
+    """Аудит C19: заметка слитой записи пропускается и в просмотре, и в запуске."""
+    client = start(person=True)
+    crystal = _migrated(client, vault)
+    rid, _ = _record(kb, crystal, "Входящие/Идея.md")
+    kb.execute("UPDATE atom SET status = 'superseded' WHERE id = %s", (rid,))
+    (vault / "Входящие" / "Идея.md").write_text("# Идея\n\nДругой текст идеи.\n", encoding="utf-8")
+    into = client.post(f"{V1}/migrations/inspect", json={"path": str(vault), "crystal": crystal}).json()["into"]
+    assert (into["changed"], into["retired"]) == (0, 1), into
+    run = wait(client, client.post(f"{V1}/migrations", json={"path": str(vault), "crystal": crystal}).json()["id"])
+    assert run["report"]["counts"]["retired"] == 1 and run["report"]["rejected"] == []
+
+
+def test_catalysts_memory_crystal_takes_no_migration_or_bundle(start, kb, vault):
+    """Аудит C17: кристалл памяти Каталиста — не цель переноса и импорта."""
+    memory = str(kb.execute("SELECT crystal FROM catalyst_destination WHERE purpose = 'catalyst'").fetchone()[0])
+    client = start(person=True)
+    problem(client.post(f"{V1}/migrations/inspect", json={"path": str(vault), "crystal": memory}), 409,
+            "crystal_service", "/migrations/inspect", "post")
+    problem(client.post(f"{V1}/migrations", json={"path": str(vault), "crystal": memory}), 409,
+            "crystal_service", "/migrations", "post")
+
+
 def test_a_folder_path_only_for_the_owner_of_the_local_service(start, kb, vault, tmp_path):
     model = start()                                         # локальная служба, но не человек
     shared = start({"AMEMO_TOKENS": tokens_file(tmp_path, ("t-ann", PERSON, True))})
