@@ -4168,8 +4168,8 @@ export interface components {
             allowed: string[];
             denied: string[];
             generation: number;
-            /** @description A trial render of a constant page in the isolated browser succeeded on this device; false until that trial has finished */
-            readonly dynamic?: boolean;
+            /** @description Whether a trial render of a constant page in the isolated browser succeeded on this device; null while the trial runs */
+            readonly dynamic?: boolean | null;
         };
         DocumentEntry: {
             /** Format: uuid */

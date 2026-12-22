@@ -136,7 +136,7 @@ def prepare(conn, registry, owner, login, body):
         url, dynamic = body.get("url", ""), body.get("dynamic", False)
         if not isinstance(url, str) or type(dynamic) is not bool or (dynamic and not url):
             raise Refused("invalid_url")
-        if dynamic and not browser.isolation_available():
+        if dynamic and browser.isolation_available() is not True:
             raise Refused("browser_isolation_unavailable", 409)
         settings = policy(conn, owner)
         if url:

@@ -7,7 +7,7 @@ import { ResearchOffer } from "./ResearchOffer";
 
 const policy = { enabled: true, allowed: [], denied: [], generation: 0 };
 
-async function address(dynamic: boolean) {
+async function address(dynamic: boolean | null) {
   server.use(http.get("*/api/v1/catalyst/research/browser", () => HttpResponse.json({ ...policy, dynamic })));
   renderWithApp(
     <ResearchOffer topic="Что результат MLP говорит о восприятии?" thread={null} onStart={() => {}} />,
@@ -31,5 +31,14 @@ test("динамические страницы доступны: флажок, 
   expect(
     await screen.findByRole("checkbox", { name: "Исполнить встроенные скрипты в изоляции" }),
   ).toBeInTheDocument();
+  expect(screen.queryByText(/Динамические страницы на этом устройстве недоступны/)).toBeNull();
+});
+
+test("проверка ещё идёт: ни флажка, ни предупреждения", async () => {
+  await address(null);
+  expect(await screen.findByLabelText("Адрес публичного документа (необязательно)")).toHaveValue(
+    "https://example.org/page",
+  );
+  expect(screen.queryByRole("checkbox")).toBeNull();
   expect(screen.queryByText(/Динамические страницы на этом устройстве недоступны/)).toBeNull();
 });

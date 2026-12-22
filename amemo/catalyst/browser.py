@@ -91,8 +91,9 @@ def _tools():
 
 
 _TRIAL = b'<p id="t"></p><script>document.getElementById("t").textContent="amemo-trial-ok"</script>'
-_trial = {"started": False, "result": False}
+_trial = {"running": False, "result": None, "failed_at": 0.0}
 _trial_lock = threading.Lock()
+RETRY_AFTER = 600  # seconds after a failed trial before another one may start
 
 
 def _run_trial():
@@ -100,18 +101,30 @@ def _run_trial():
         ok = b"amemo-trial-ok" in render(_TRIAL)
     except Exception:  # any failure of the sandbox, the browser or the renderer means "not available"
         ok = False
-    _trial["result"] = ok
+    with _trial_lock:
+        _trial.update(result=ok, running=False, failed_at=0.0 if ok else time.monotonic())
+
+
+def start_trial():
+    """Start one trial render in the background, unless one runs, one succeeded or one failed too recently."""
+    if not _tools():
+        return
+    with _trial_lock:
+        if _trial["running"] or _trial["result"] is True:
+            return
+        if _trial["result"] is False and time.monotonic() - _trial["failed_at"] < RETRY_AFTER:
+            return
+        _trial["running"] = True
+    threading.Thread(target=_run_trial, name="amemo-browser-trial", daemon=True).start()
 
 
 def isolation_available():
-    """Whether dynamic pages can run here, said before a research starts. The answer comes from one real render of a
-    constant page through the same sandbox, once per process and off the request path; until it is known, no."""
+    """Whether dynamic pages can run here, said before a research starts: True or False from one real render of a
+    constant page through the same sandbox, None while the first trial has not finished. A success holds for the
+    process; after a failure another trial may start when RETRY_AFTER has passed, off the request path."""
     if not _tools():
         return False
-    with _trial_lock:
-        if not _trial["started"]:
-            _trial["started"] = True
-            threading.Thread(target=_run_trial, name="amemo-browser-trial", daemon=True).start()
+    start_trial()
     return _trial["result"]
 
 

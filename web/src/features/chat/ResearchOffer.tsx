@@ -35,8 +35,11 @@ export function ResearchOffer({
     queryKey: ["research-browser", "offer"],
     queryFn: async () => data(await api.GET("/catalyst/research/browser")),
     enabled: !!url,
+    // null: the trial render still runs; ask again until it says yes or no
+    refetchInterval: (query) => (query.state.data?.dynamic === null ? 2000 : false),
   });
-  const noDynamic = browser.data?.dynamic === false;
+  const known = browser.data?.dynamic;
+  const noDynamic = known !== true;
   const preview = useMutation({
     mutationFn: async (chosen: "develop" | "literature_review") =>
       data(
@@ -130,13 +133,15 @@ export function ResearchOffer({
             <input value={url} type="url" onChange={(e) => setUrl(e.target.value)} />
           </label>
           {url &&
-            (noDynamic ? (
+            (known === false ? (
               <p className="muted">{t("research.no_dynamic")}</p>
             ) : (
-              <label>
-                <input type="checkbox" checked={dynamic} onChange={(e) => setDynamic(e.target.checked)} />
-                {t("research.dynamic")}
-              </label>
+              known === true && (
+                <label>
+                  <input type="checkbox" checked={dynamic} onChange={(e) => setDynamic(e.target.checked)} />
+                  {t("research.dynamic")}
+                </label>
+              )
             ))}
           <label>
             {t("research.cost")}

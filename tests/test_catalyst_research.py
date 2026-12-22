@@ -163,7 +163,7 @@ def test_public_search_needs_consent_and_respects_the_current_domain_policy(case
     client, request, calls = case
     route = BASE + "research/browser"
     defaults = client.get(route).json()
-    assert type(defaults.pop("dynamic")) is bool
+    assert defaults.pop("dynamic") in (True, False, None)
     assert defaults == {"enabled": True, "generation": 0, "allowed": [], "denied": []}
     query = {**request, "words": "MLP perception"}
     offer = client.post(OFFERS, json=query)
@@ -232,22 +232,28 @@ def _trial_done():
             thread.join(5)
 
 
-@pytest.mark.parametrize("rendered", [b"amemo-trial-ok", None])
-def test_dynamic_pages_are_decided_by_one_real_trial(monkeypatch, rendered):
+def test_dynamic_pages_are_decided_by_a_real_trial_and_a_failure_is_tried_again_later(monkeypatch):
     monkeypatch.setattr(browser, "_tools", lambda: True)
-    monkeypatch.setattr(browser, "_trial", {"started": False, "result": False})
-    gate, runs = threading.Event(), []
+    monkeypatch.setattr(browser, "_trial", {"running": False, "result": None, "failed_at": 0.0})
+    gate, runs, outcome = threading.Event(), [], [None]
 
     def render(raw):
         runs.append(raw)
         gate.wait(5)
-        if rendered is None:
+        if outcome[0] is None:
             raise Refused("browser_isolation_unavailable", 409)
-        return rendered
+        return outcome[0]
 
     monkeypatch.setattr(browser, "render", render)
-    assert browser.isolation_available() is False  # not known yet: the answer is no, never a guess
+    assert browser.isolation_available() is None  # still unknown: neither yes nor no
+    assert browser.isolation_available() is None and len(runs) == 1  # one trial at a time
     gate.set()
     _trial_done()
-    assert browser.isolation_available() is (rendered is not None)
-    assert len(runs) == 1  # once per process
+    assert browser.isolation_available() is False and len(runs) == 1  # a failure holds for a while
+    outcome[0] = b"amemo-trial-ok"
+    browser._trial["failed_at"] -= browser.RETRY_AFTER
+    browser.isolation_available()  # starts the second trial off the request path
+    _trial_done()
+    assert browser.isolation_available() is True and len(runs) == 2
+    browser._trial["failed_at"] -= browser.RETRY_AFTER
+    assert browser.isolation_available() is True and len(runs) == 2  # a success holds for the process
