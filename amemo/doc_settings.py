@@ -96,11 +96,25 @@ def search_state(config: settings.Settings, found: dict, kept: dict | None) -> d
     return {"state": "unavailable", "why": "failed", "missing": None}
 
 
+def _model_files(provider) -> bool:
+    from . import embed
+
+    try:
+        selected = embed.get_provider(provider)
+    except embed.EmbeddingError:
+        return False
+    return selected is not None and selected.files_present() is not False
+
+
 def view(conn: psycopg.Connection, config: settings.Settings, provider=None, kept: dict | None = None) -> dict:
     """DocumentSettings: что сейчас действует и откуда, без записи."""
     docs = config.docs
     found = recipes.availability(conn, provider)
     setup = sources.ocr_setup(config)
+    if (kept or {}).get("state") == "unavailable" and found["semantic"] == "used" and _model_files(provider):
+        # файлы модели вернулись (amemo embed enable в другом процессе) после прохода, который их не нашёл:
+        # строка верна сразу при новом открытии, а не через 10 минут до следующего прохода (D4)
+        kept = None
     return {
         "docs": {"path": str(docs) if docs else None, "exists": bool(docs and Path(docs).is_dir()),
                  "locked": _locked(config, "docs")},

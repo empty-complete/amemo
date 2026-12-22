@@ -165,6 +165,23 @@ def test_the_upload_cleanup_follows_a_changed_folder(monkeypatch, tmp_path):
     assert seen[:2] == [tmp_path / "old", tmp_path / "new"]
 
 
+def test_the_search_row_is_right_again_once_the_model_files_are_back(monkeypatch, tmp_path):
+    """D4: последний проход не нашёл файлов модели, а потом `amemo embed enable` (другой процесс) их вернул: при новом
+    открытии настроек строка уже «Работает», а не «Не работает» до следующего прохода через 10 минут."""
+    from amemo import doc_settings, embed, recipes, sources
+
+    monkeypatch.setattr(recipes, "availability", lambda conn, provider: {"semantic": "used", "reason": None})
+    monkeypatch.setattr(sources, "ocr_setup", lambda config: None)
+    config = settings.load({"HOME": str(tmp_path)})
+    model = embed.FastembedProvider(cache_dir=str(tmp_path / "models"))
+    kept = {"state": "unavailable", "embedded": 0, "missing": 0}
+    assert doc_settings.view(None, config, provider=model, kept=kept)["search"]["state"] == "unavailable"
+    folder = tmp_path / "models" / "models--qdrant--paraphrase-multilingual-MiniLM-L12-v2-onnx-Q"
+    folder.mkdir(parents=True)
+    (folder / "model.onnx").write_bytes(b"x")
+    assert doc_settings.view(None, config, provider=model, kept=kept)["search"]["state"] == "works"
+
+
 def _tessdata(home):
     return home / ".local" / "share" / "amemo" / "tessdata"
 
