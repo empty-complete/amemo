@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import time
@@ -248,8 +249,19 @@ def _ruled(conn: psycopg.Connection, rows, namings: dict) -> list[dict]:
     return out
 
 
+def _position_key() -> str:
+    """Своё место у каждого взгляда на записи: кнопка видит все кристаллы, обход Каталиста — только те, что ему
+    открыты для обслуживания. Обход, который видит меньше, не сдвигает и не стирает место кнопки (и наоборот)."""
+    crystals, atoms = visibility.current(), visibility.current_atoms()
+    if crystals is None and atoms is None:
+        return POSITION_KEY
+    seen = ",".join(sorted(str(c) for c in crystals or ())) + "|" + (
+        "*" if atoms is None else ",".join(sorted(str(a) for a in atoms)))
+    return f"{POSITION_KEY}:{hashlib.sha256(seen.encode()).hexdigest()[:16]}"
+
+
 def _position(conn) -> tuple[str, str] | None:
-    row = conn.execute("SELECT value FROM meta WHERE key = %s", (POSITION_KEY,)).fetchone()
+    row = conn.execute("SELECT value FROM meta WHERE key = %s", (_position_key(),)).fetchone()
     after = (row[0] or {}).get("after") if row else None
     return (str(after[0]), str(after[1])) if isinstance(after, list) and len(after) == 2 else None
 
@@ -269,14 +281,14 @@ def find(conn: psycopg.Connection, *, want: int = PAIRS_MAX, accept=None,
     запоминает последнюю проверенную пару, следующий читает только после неё. Дошедший до конца списка закончил круг:
     место забывается, и cut — False, хотя начало круга проверили прошлые поиски (записи, изменённые за это время,
     проверит следующий круг). Набравший want пар место не трогает: найденные пары уже в очереди и из кандидатов
-    выпали."""
+    выпали. Место — своё у каждого взгляда на записи (_position_key)."""
     seconds = SEARCH_SECONDS if seconds is None else seconds
     started = time.monotonic()
     out: list[dict] = []
     namings: dict = {}
     cut = False
     last = None                                   # последняя пара кандидатов, у которой признак проверен
-    key = POSITION_KEY
+    key = _position_key() if resume else None
     after = _position(conn) if resume else None
     parts = [("after", after)] if after else [(None, None)]
     finished = False                              # кандидаты кончились: круг пройден

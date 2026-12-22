@@ -5,6 +5,8 @@
 независимое свидетельство, одни и те же ссылки из записей человека, без противоречия. Явные пары человек объединяет
 одним действием; Каталист сам — только при включённой настройке (выключена сразу) и только уже проверенные записи
 без пунктов очереди (C1)."""
+import uuid
+
 import pytest
 from psycopg.types.json import Jsonb
 
@@ -333,6 +335,24 @@ def test_e1_a_search_cut_by_time_goes_on_where_it_stopped(kb, monkeypatch):
     first = kb.execute(f"SELECT * FROM ({duplicates._candidates_sql()}) c",
                        {"live": list(duplicates.LIVE)}).fetchall()[duplicates.SEARCH_BATCH - 1]
     assert again["stopped"] is True and duplicates._position(kb) == (str(first[0]), str(first[1]))
+
+
+def test_e1_a_narrower_catalyst_pass_keeps_the_buttons_position(kb, monkeypatch):
+    """Обход Каталиста видит меньше кристаллов, чем кнопка: у него своё место, и его конец круга не стирает место
+    кнопки, а кнопка продолжает с того места, где остановилась."""
+    from amemo import visibility
+
+    monkeypatch.setattr(duplicates, "SEARCH_BATCH", 4)
+    monkeypatch.setattr(duplicates, "SEARCH_SECONDS", 0)
+    _namesakes_then_a_pair(kb)
+    duplicates.scan(kb, auto=False)
+    button = duplicates._position(kb)
+    assert button is not None
+    with visibility.using([uuid.uuid4()]):                          # кристалл, где записей нет: круг кончается сразу
+        assert duplicates._position(kb) is None
+        narrow = duplicates.scan(kb, auto=False)
+        assert narrow["stopped"] is False
+    assert duplicates._position(kb) == button
 
 
 # --- D1 перепроверки: разные файлы и одна папка ---
