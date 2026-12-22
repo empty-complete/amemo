@@ -137,6 +137,34 @@ def test_mcp_and_migrations_use_the_new_folder_at_once(serve, kb, home, tmp_path
     assert not state.migrations.cancel.is_set() and state.migrations.lock is not None
 
 
+def test_the_upload_cleanup_follows_a_changed_folder(monkeypatch, tmp_path):
+    """M16: почасовая уборка брошенных загрузок идёт в папку документов, какая она сейчас, а не при запуске."""
+    import types
+    from dataclasses import replace
+
+    import anyio
+
+    from amemo.service import app as service
+
+    first = settings.load({"HOME": str(tmp_path), "AMEMO_DOCS": str(tmp_path / "old")})
+    state = types.SimpleNamespace(settings=first)
+    seen = []
+
+    def sweep(config):
+        seen.append(config.docs)
+        state.settings = replace(first, docs=tmp_path / "new")
+
+    monkeypatch.setattr(service, "SWEEP_EVERY", 0)
+    monkeypatch.setattr(service, "_sweep", sweep)
+
+    async def run():
+        with anyio.move_on_after(0.5):
+            await service._sweeper(types.SimpleNamespace(state=state))
+
+    anyio.run(run)
+    assert seen[:2] == [tmp_path / "old", tmp_path / "new"]
+
+
 def _tessdata(home):
     return home / ".local" / "share" / "amemo" / "tessdata"
 

@@ -109,7 +109,7 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
             if not app.state.team:      # Катализ на сервере команды выключен: связыватель после записи не будится
                 capture_work.start()
             async with endpoint.run(app), anyio.create_task_group() as tasks:
-                tasks.start_soon(_sweeper, settings, pool if app.state.team else None)
+                tasks.start_soon(_sweeper, app, pool if app.state.team else None)
                 if update_loop:
                     tasks.start_soon(_updates, updater)
                 if embed_loop:
@@ -329,10 +329,11 @@ def _deliver_drafts(app: Starlette) -> None:
                  len(report["held"]), len(report["failed"]), report["failed"] or "")
 
 
-async def _sweeper(settings: Settings, team_pool=None) -> None:
+async def _sweeper(app: Starlette, team_pool=None) -> None:
     while True:
         await anyio.sleep(SWEEP_EVERY)
-        await anyio.to_thread.run_sync(_sweep, settings)
+        # настройки, какие они сейчас: папку документов меняют в настройках без перезапуска (M16)
+        await anyio.to_thread.run_sync(_sweep, app.state.settings)
         if team_pool is not None:
             await anyio.to_thread.run_sync(_prune_refusals, team_pool)
 
