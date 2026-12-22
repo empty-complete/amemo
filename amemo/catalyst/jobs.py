@@ -93,25 +93,53 @@ def verify(conn, registry, row):
     return snap
 
 
+def _renewed(conn, registry, row):
+    """The job's context with its whole-record sources at the records' current revisions, or None (a fragment the
+    person chose, or research, whose consent names its exact sources)."""
+    context = row["context"]
+    if row["intent"] == "research" or not isinstance(context.get("sources"), list):
+        return None
+    try:
+        with registry.boundary(conn, row["owner"], context, row["snapshot"]["epoch"]):
+            sources = orchestrator.renew(conn, context["sources"])
+    except Refused:
+        return None
+    return None if sources is None or sources == context["sources"] else {**context, "sources": sources}
+
+
 def replan(conn, registry, row, policy):
     """A changed input builds a new plan from the current snapshot instead of pausing the job.
 
-    Only the inputs may differ: a changed scope or permission epoch still refuses in verify, and so does a plan the
-    current settings cannot build. A step that runs or whose paid call is uncertain is never repeated, so the job
-    then keeps the old plan. The earlier steps keep their attempts and charges under a renamed key («summary~1»);
-    the new plan starts its steps afresh. Returns the row, re-planned or unchanged."""
+    A record edited since the request is read again when the job named it whole; a fragment the person chose is
+    not, and the job pauses as before. A changed scope or permission epoch still refuses in verify, and so does a
+    plan the current settings cannot build. A step that runs or whose paid call is uncertain is never repeated, so
+    the job then keeps the old plan. A completed step is sent again only when what it read changed: a new
+    connection, model or tariff renews only the remaining steps. The repeated steps keep their attempts and charges
+    under a renamed key («summary~1»). A question that waits for the person is dropped (the next claim asks again
+    with today's keys and prices), and so is an answer given for other keys or prices. Returns the row, re-planned
+    or unchanged."""
     if row["intent"] == "deep_revision" or row["state"] in TERMINAL or row["replans"] >= MAX_REPLANS:
         return row
-    try:
+    context = row["context"]
+
+    def current(ctx):
         if row["intent"] == "research":
             from .research import recheck_origin
-            recheck_origin(conn, registry, row)
-        snap = registry.snapshot(conn, row["owner"], row["context"], row["intent"], row["snapshot"]["epoch"])
-    except Refused:
-        return row
+            recheck_origin(conn, registry, {**row, "context": ctx})
+        return registry.snapshot(conn, row["owner"], ctx, row["intent"], row["snapshot"]["epoch"])
+    try:
+        snap = current(context)
+    except Refused as exc:
+        if exc.code != "selection_changed" or (context := _renewed(conn, registry, row)) is None:
+            return row
+        try:
+            snap = current(context)
+        except Refused:
+            return row
     if "team" in row["snapshot"]:
         snap["team"] = row["snapshot"]["team"]
-    if snap == row["snapshot"] or snap["scope"] != row["snapshot"]["scope"]:
+    old = row["snapshot"]
+    if snap == old or snap["scope"] != old["scope"]:
         return row
     if conn.execute("SELECT 1 FROM catalyst_step WHERE job=%s AND (status='running' OR (status='interrupted' "
                     "AND uncertain AND response IS NULL)) LIMIT 1", (row["id"],)).fetchone():
@@ -122,11 +150,24 @@ def replan(conn, registry, row, policy):
     except Refused:
         return row
     n = row["replans"] + 1
+    # the same inputs: a completed step keeps its answer, only the steps still to run start afresh
+    kept = [] if snap["inputs"] != old["inputs"] else [k for k, in conn.execute(
+        "SELECT DISTINCT step FROM catalyst_step WHERE job=%s AND step=ANY(%s) AND status='completed'",
+        (row["id"], [k for k in row["plan"] if k in plan]))]
     conn.execute("UPDATE catalyst_step SET step=step||'~'||%s WHERE job=%s AND step=ANY(%s)",
-                 (n, row["id"], list(row["plan"])))
-    version, = conn.execute("UPDATE catalyst_job SET snapshot=%s,plan=%s,replans=%s,version=version+1 WHERE id=%s "
-                            "RETURNING version", (Jsonb(snap), Jsonb(plan), n, row["id"])).fetchone()
-    return {**row, "snapshot": snap, "plan": plan, "replans": n, "version": version}
+                 (n, row["id"], [k for k in row["plan"] if k not in kept]))
+    state, proposal, switch = row["state"], row["proposal"], row["switch"]
+    if state in ("waiting_user", "waiting_budget"):
+        state, proposal = "queued", None
+    if snap["revision"] != old["revision"]:
+        switch = None   # «continue on the key» named other keys or prices
+    version, = conn.execute(
+        "UPDATE catalyst_job SET context=%s,snapshot=%s,plan=%s,replans=%s,state=%s,proposal=%s,switch=%s,"
+        "retry_at=NULL,version=version+1 WHERE id=%s RETURNING version",
+        (Jsonb(context), Jsonb(snap), Jsonb(plan), n, state, Jsonb(proposal) if proposal else None, switch,
+         row["id"])).fetchone()
+    return {**row, "context": context, "snapshot": snap, "plan": plan, "replans": n, "state": state,
+            "proposal": proposal, "switch": switch, "retry_at": None, "version": version}
 
 
 def receipt(row):
@@ -266,6 +307,8 @@ def action(conn, registry, owner, job, body):
         raise Refused("invalid_version")
     with conn.transaction():
         row = _row(conn, owner, job, True)
+        # the version and state the page knows: a re-plan here must not refuse the resume
+        seen, before = row["version"], row["state"]
         if op == "resume":
             row = replan(conn, registry, row, resources.settings(conn, owner))
         if row["intent"] != "deep_revision" or op not in ("cancel", "pause"):
@@ -277,7 +320,7 @@ def action(conn, registry, owner, job, body):
                 raise Refused("key_conflict", 409)
             return prior[1]
         state = row["state"]
-        if row["version"] != body["expected_version"] or state in TERMINAL:
+        if seen != body["expected_version"] or state in TERMINAL:
             raise Refused("state_conflict", 409)
         proposal = row["proposal"] or {}
         if op in ("pause", "cancel"):
@@ -287,7 +330,7 @@ def action(conn, registry, owner, job, body):
                 next_state = "partial"
             conn.execute("UPDATE catalyst_step SET status='interrupted' WHERE job=%s AND status='running'", (job,))
             change(conn, job, next_state)
-        elif op == "resume" and state in ("paused", "waiting_budget"):
+        elif op == "resume" and before in ("paused", "waiting_budget"):
             # a resume tries the subscription again at once; a refusal then costs nothing and uses no attempt
             conn.execute("UPDATE catalyst_job SET free_after=now(), reset_at=NULL WHERE id=%s", (job,))
             change(conn, job, "queued")
@@ -763,7 +806,7 @@ def execute(connect, registry, ticket, live):
                     "settings_changed", "independence_unverified", "adapter_unavailable", "input_limit",
                     "output_limit", "incomplete_response", *adapters.REFUSED_TURN, "browser_isolation_unavailable",
                     "browser_timeout", "site_blocked", "browser_unavailable", "document_too_large", "unsupported_document",
-                    "redirect_limit", "unverified_citation", "source_unavailable") else "executor_failed"
+                    "redirect_limit", "unverified_citation", "source_unavailable", "selection_changed") else "executor_failed"
                 updated = conn.execute("UPDATE catalyst_step SET status=%s,reason=%s WHERE attempt_id=%s AND status='running' "
                                        "AND lease_until > clock_timestamp() RETURNING 1",
                                        ("interrupted" if uncertain else "failed", reason, attempt)).fetchone()
@@ -789,11 +832,14 @@ def execute(connect, registry, ticket, live):
                         from .revision import runtime
                         runtime.skip_page(conn, ticket, exc.code)
                         return
-                    if reason == "scope_changed":
+                    if reason in ("scope_changed", "selection_changed"):
                         # the input changed under the step: plan again from the current snapshot
                         fresh = replan(conn, registry, curr, resources.settings(conn, row["owner"]))
                         if fresh["replans"] != curr["replans"]:
                             change(conn, row["id"], "queued")
+                            return
+                        if reason == "selection_changed":
+                            change(conn, row["id"], "paused")    # only the person can choose the fragment again
                             return
                     change(conn, row["id"], "partial" if conn.execute(
                         "SELECT 1 FROM catalyst_step WHERE job=%s AND status='completed' LIMIT 1", (row["id"],)).fetchone()

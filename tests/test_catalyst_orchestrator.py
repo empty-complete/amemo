@@ -187,13 +187,89 @@ def test_http_direct_open_and_scope_fences(dialogue_run, pg):
     assert client.post(URL, json={**body,"client_key":"new-key"}).status_code == 409
 
 
-def test_change_of_billing_account_stops_dispatch(dialogue_run, pg):
-    client, state, body, calls, _ = dialogue_run
+def recording(state):
+    """A transport that answers every step with no findings and records the role and the sources it read."""
+    seen = []
+
+    def transport(choice, keys, instruction, inputs, parents, attempt):
+        role = "reviewer" if parents else "dialectician"
+        seen.append((role, inputs["sources"]))
+        return json.dumps({"findings": []}), ModelEvidence(choice.client, choice.model, choice.model, "observed",
+                                                           role, str(attempt), (choice.model,)), 60
+    state.catalyst_registry.complete = transport
+    return seen
+
+
+def tick(state):
+    return recovery.tick(state.pool.connection, state.catalyst_registry, state.catalyst_owner, lambda: True)
+
+
+def test_change_of_billing_account_plans_only_the_remaining_steps(dialogue_run, pg):
+    client, state, body, _, _ = dialogue_run
+    seen = recording(state)
     job = client.post(URL, json=body).json()["id"]
+    assert tick(state)
     accounts.add(pg, "openai", "Replacement", "replacement-fixture")
-    assert not recovery.tick(state.pool.connection, state.catalyst_registry, state.catalyst_owner, lambda: True)
-    assert pg.execute("SELECT state FROM catalyst_job WHERE id=%s", (job,)).fetchone() == ("paused",)
-    assert not calls
+    # the new connection renews the plan; the completed step is not sent (and paid) again
+    while tick(state):
+        pass
+    assert [role for role, _ in seen] == ["dialectician", "reviewer"]
+    assert pg.execute("SELECT replans FROM catalyst_job WHERE id=%s", (job,)).fetchone() == (1,)
+    assert pg.execute("SELECT step FROM catalyst_step WHERE job=%s ORDER BY step", (job,)).fetchall() == [
+        ("dialectician",), ("reviewer",)]
+
+
+def test_edited_whole_record_is_read_again_and_a_chosen_fragment_pauses(dialogue_run, pg):
+    client, state, body, _, _ = dialogue_run
+    seen = recording(state)
+    ids = body["context"]["scope"]["atoms"]
+    whole = client.post(URL + "/context", json={"atoms": ids, "language": "en"}).json()["sources"]
+    job = client.post(URL, json={**body, "client_key": "whole", "context": {**body["context"], "sources": whole}}).json()
+    records.commit(pg, [records.Item("atom", {"kind": "note", "label": {"en": "Evening"},
+                   "body": {"en": "Evening, corrected"}}, record_id=ids[1])], agent="person:ann")
+    while tick(state):
+        pass
+    assert pg.execute("SELECT state,replans FROM catalyst_job WHERE id=%s", (job["id"],)).fetchone() == (
+        "completed", 1)
+    renewed = [s for role, s in seen if role == "dialectician"][0]
+    assert renewed[0] == whole[0] and renewed[1]["quote"] == "Evening, corrected"
+    assert renewed[1]["revision"] != whole[1]["revision"]
+    # a fragment the person chose is never chosen again for them: the job pauses and the chat asks to reselect
+    fragment = client.post(URL, json={**body, "client_key": "fragment"}).json()
+    records.commit(pg, [records.Item("atom", {"kind": "note", "label": {"en": "Morning"},
+                   "body": {"en": "😀 other other"}}, record_id=ids[0])], agent="person:ann")
+    count = len(seen)
+    assert not tick(state)
+    assert pg.execute("SELECT state,replans FROM catalyst_job WHERE id=%s", (fragment["id"],)).fetchone() == (
+        "paused", 0)
+    assert len(seen) == count
+    (stale,) = client.post(URL + "/threads/" + fragment["thread"], json={}).json()["items"]
+    assert ids[0] in stale["stale_atoms"]
+
+
+def test_a_renewed_plan_asks_again_and_resumes_with_the_known_version(dialogue_run, pg):
+    client, state, body, _, _ = dialogue_run
+    recording(state)
+    job = client.post(URL, json=body).json()["id"]
+    # a question about one key and price, and an answer given for it
+    pg.execute("UPDATE catalyst_job SET state='waiting_user',switch='paid',proposal=%s WHERE id=%s",
+               (json.dumps({"id": "q", "step": "dialectician", "switch": "provider_limit", "clients": ["codex-api"],
+                            "cost": 28}), job))
+    accounts.add(pg, "claude", "Another key", "another-fixture-key")
+    listed = client.get("/api/v1/catalyst/jobs/" + job).json()
+    # the old question is gone; the next claim asks again with today's keys and prices
+    assert listed["state"] == "queued" and listed["proposal"] is None
+    assert pg.execute("SELECT switch FROM catalyst_job WHERE id=%s", (job,)).fetchone() == (None,)
+    # a resume with the version the page knew is not refused by the re-plan it causes
+    version = listed["version"]
+    paused = client.post(f"/api/v1/catalyst/jobs/{job}/actions",
+                         json={"action": "pause", "action_key": "p", "expected_version": version}).json()
+    accounts.add(pg, "openai", "Third key", "third-fixture")
+    resumed = client.post(f"/api/v1/catalyst/jobs/{job}/actions",
+                          json={"action": "resume", "action_key": "r", "expected_version": paused["version"]})
+    assert resumed.status_code == 200, resumed.text
+    assert resumed.json()["state"] == "queued"
+    assert pg.execute("SELECT replans FROM catalyst_job WHERE id=%s", (job,)).fetchone() == (2,)
 
 
 def test_old_price_table_is_a_warning_not_a_refusal(dialogue_run, monkeypatch):

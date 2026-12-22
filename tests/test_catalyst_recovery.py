@@ -174,3 +174,18 @@ def test_changed_input_plans_again_instead_of_pausing(pg, dsn):
     seen["text"] = "edited again"
     assert jobs.claim(pg, reg, owner, other, lambda: True) is None
     assert pg.execute("SELECT state FROM catalyst_job WHERE id=%s", (other,)).fetchone() == ("paused",)
+
+
+def test_moving_a_connection_does_not_fence_a_running_step(pg):
+    db.prepare(pg)
+    owner = "base/person:ann"
+    reg = registry(dispatch.Connection(cost=0, tokens=0, calls=0))
+    resources.configure(pg, owner, reg, {"cost": 10})
+    (before,) = pg.execute("SELECT revision FROM catalyst_settings WHERE owner=%s", (owner,)).fetchone()
+    order = list(reversed(resources.PRIORITY))
+    assert resources.configure(pg, owner, reg, {"order": order})["order"] == order
+    # the next step reads the new order; a step already running keeps its fence
+    assert pg.execute("SELECT revision FROM catalyst_settings WHERE owner=%s", (owner,)).fetchone() == (before,)
+    resources.configure(pg, owner, reg, {"mode": "economy" if resources.settings(pg, owner)["mode"] != "economy"
+                                         else "balanced"})
+    assert pg.execute("SELECT revision FROM catalyst_settings WHERE owner=%s", (owner,)).fetchone() != (before,)
