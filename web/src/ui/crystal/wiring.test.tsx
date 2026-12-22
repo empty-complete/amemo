@@ -457,6 +457,60 @@ describe("оценка повторной ревизии в библиотеке
   });
 });
 
+describe("пауза и продолжение ревизии", () => {
+  test("продолжить приостановленную ревизию — кристалл сразу думает, не дожидаясь опроса", async () => {
+    const id = "0193b000-0000-7000-8000-0000000000d1";
+    const job = "0193b000-0000-7000-8000-0000000000d2";
+    let resumed = false;
+    const report = (): components["schemas"]["RevisionReport"] => ({
+      id,
+      created: "2026-12-20T10:00:00Z",
+      finished: null,
+      mode: "full",
+      state: resumed ? "running" : "paused",
+      coverage: {
+        atoms: 3,
+        structural: 1,
+        model: 0,
+        reused: 0,
+        skipped: 0,
+        pending: 2,
+        uncertain: 0,
+        completed_checks: 1,
+      },
+      method: "structural",
+      findings: [],
+      job: {
+        id: job,
+        version: resumed ? 3 : 2,
+        state: resumed ? "running" : "paused",
+        proposal: null,
+        steps: [],
+      },
+      skip_reasons: {},
+    });
+    server.use(
+      http.get(`*/api/v1/catalyst/reports/${id}`, () => HttpResponse.json(report())),
+      http.get("*/api/v1/catalyst/jobs", () =>
+        HttpResponse.json({ jobs: [], active: resumed ? 1 : 0, running: resumed ? [job] : [] }),
+      ),
+      http.post(`*/api/v1/catalyst/jobs/${job}/actions`, () => {
+        resumed = true;
+        return HttpResponse.json({ id: job, version: 3, state: "running" });
+      }),
+    );
+    await renderWithApp(
+      <>
+        <CatalystCrystal size={32} />
+        <RevisionReport id={id} owner="crystal-wiring" />
+      </>,
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "Resume revision" }));
+    // опрос в покое — раз в 10 с; ждём заметно меньше
+    await waitFor(() => expect(crystal()).toHaveAttribute("data-state", "thinking"), { timeout: 2_000 });
+  });
+});
+
 describe("сигналы", () => {
   test("снятие ожидания, взятого до сброса, не уводит счёт ниже нуля", () => {
     const stale = crystalSignals.hold();
