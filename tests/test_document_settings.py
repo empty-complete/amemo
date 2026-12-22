@@ -122,6 +122,7 @@ def test_a_missing_language_is_downloaded_before_it_is_written(kb, home, tmp_pat
     def broken(lang, folder):
         raise OSError("no network")
 
+    (config.ocr_data / "eng.traineddata").unlink()                   # снова недостаёт — и сеть не отвечает
     with pytest.raises(doc_settings.DocSettingsError) as failed:
         doc_settings.apply(changed, {"ocr_languages": ["eng"]}, download=broken)
     assert failed.value.code == "download_failed" and saved(home) == {"ocr_languages": ["eng", "rus"]}
@@ -185,6 +186,9 @@ def test_the_search_row_is_right_again_once_the_model_files_are_back(monkeypatch
     folder.mkdir(parents=True)
     (folder / "model.onnx").write_bytes(b"x")
     assert doc_settings.view(None, config, provider=model, kept=kept)["search"]["state"] == "works"
+    # E0: проход с файлами на месте, а модель не посчитала (файл повреждён) — не «Работает», а «модель не отвечает»
+    failed = {**kept, "why": "failed"}
+    assert doc_settings.view(None, config, provider=model, kept=failed)["search"]["state"] == "unavailable"
 
 
 def _tessdata(home):
@@ -332,6 +336,9 @@ def test_nothing_is_downloaded_when_the_system_tesseract_has_every_language(kb, 
      ("loading", None)),
     (None, {"semantic": "unavailable", "reason": "no_active_model"}, {"state": "unavailable", "missing": 0}, True,
      ("unavailable", "no_model")),
+    # E0: файлы модели на месте, а модель не считает — «модель не отвечает»
+    (None, {"semantic": "used", "reason": None}, {"state": "unavailable", "missing": 0, "why": "failed"}, True,
+     ("unavailable", "failed")),
     (None, {"semantic": "unavailable", "reason": "no_active_model"}, {"state": "unavailable", "missing": 0}, False,
      ("unavailable", "no_package")),
     (None, {"semantic": "unavailable", "reason": "provider_mismatch"}, {"state": "foreign", "missing": 0}, True,

@@ -121,12 +121,21 @@ class FastembedProvider(EmbeddingProvider):
 
     def files_present(self) -> bool:
         """Модель уже загружена или её файлы (.onnx) лежат в папке кэша под каталогом с её именем
-        (models--qdrant--paraphrase-multilingual-MiniLM-L12-v2-onnx-Q/…): без загрузки ONNX в память (D5)."""
+        (models--qdrant--paraphrase-multilingual-MiniLM-L12-v2-onnx-Q/…): без загрузки ONNX в память (D5).
+        Считается только настоящий непустой файл: пустой и ссылка в никуда (папка моделей скопирована без blobs) —
+        не файлы модели (E0)."""
         if self._model is not None:
             return True
         short = self.name.rsplit("/", 1)[-1].lower()
+
+        def real(path: Path) -> bool:
+            try:
+                return path.is_file() and path.stat().st_size > 0
+            except OSError:
+                return False
+
         try:
-            return any(folder.is_dir() and short in folder.name.lower() and next(folder.rglob("*.onnx"), None)
+            return any(folder.is_dir() and short in folder.name.lower() and any(real(f) for f in folder.rglob("*.onnx"))
                        for folder in Path(self.cache_dir).iterdir())
         except OSError:
             return False
@@ -365,8 +374,13 @@ def _stale_count(conn: psycopg.Connection, model) -> int:
     return conn.execute(f"SELECT count(*) {_STALE_FROM}", _stale_params(model)).fetchone()[0]
 
 
-def _kept(state: str, embedded: int = 0, missing: int = 0) -> dict:
-    return {"state": state, "embedded": embedded, "missing": missing}
+def _kept(state: str, embedded: int = 0, missing: int = 0, why: str | None = None) -> dict:
+    """why — только у unavailable: no_files (файлов модели нет) или failed (файлы есть, модель не считает), E0."""
+    return {"state": state, "embedded": embedded, "missing": missing, **({"why": why} if why else {})}
+
+
+def _unavailable(selected: EmbeddingProvider, missing: int = 0) -> dict:
+    return _kept("unavailable", missing=missing, why="no_files" if selected.files_present() is False else "failed")
 
 
 def keep(conn: psycopg.Connection, provider: EmbeddingProvider | None = None, *, batch: int = KEEP_BATCH) -> dict:
@@ -400,18 +414,18 @@ def keep(conn: psycopg.Connection, provider: EmbeddingProvider | None = None, *,
             try:
                 selected.embed(["amemo"])                  # считает ли модель на месте; нет — канал остаётся выключен
             except EmbeddingError:
-                return _kept("unavailable")
+                return _unavailable(selected)
             model = _model_row(conn, register_model(conn, selected)["id"])
         stale = _stale_documents(conn, model, batch)
         # модель в базе активна, а на месте ли её файлы (M15): по папке, без загрузки модели — служба без дела не
         # держит модель в памяти и не считает её каждые 30 секунд (D5)
         if not stale and model[5] and selected.files_present() is False:
-            return _kept("unavailable")
+            return _kept("unavailable", why="no_files")
         if stale:
             try:
                 vectors = selected.embed([row[3] for row in stale])
             except EmbeddingError:
-                return _kept("unavailable", missing=_stale_count(conn, model))
+                return _unavailable(selected, _stale_count(conn, model))
             _write_embeddings(conn, model, stale, vectors)
         missing = _stale_count(conn, model)
         active = model[5]

@@ -93,7 +93,9 @@ def search_state(config: settings.Settings, found: dict, kept: dict | None) -> d
         return {"state": "unavailable", "why": "other_model", "missing": None}
     state = (kept or {}).get("state")
     if state == "unavailable":
-        return {"state": "unavailable", "why": "no_model", "missing": None}
+        # проход нашёл файлы модели, но она не посчитала (файл повреждён) — «модель не отвечает», а не «нет файлов»
+        why = "failed" if (kept or {}).get("why") == "failed" else "no_model"
+        return {"state": "unavailable", "why": why, "missing": None}
     if state in (None, "enabling", "on", "busy", "off"):     # off — проход ещё до включения: следующий скоро
         return {"state": "loading", "why": None, "missing": (kept or {}).get("missing")}
     return {"state": "unavailable", "why": "failed", "missing": None}
@@ -114,9 +116,11 @@ def view(conn: psycopg.Connection, config: settings.Settings, provider=None, kep
     docs = config.docs
     found = recipes.availability(conn, provider)
     setup = sources.ocr_setup(config)
-    if (kept or {}).get("state") == "unavailable" and found["semantic"] == "used" and _model_files(provider):
+    if (kept or {}).get("state") == "unavailable" and (kept or {}).get("why") != "failed" \
+            and found["semantic"] == "used" and _model_files(provider):
         # файлы модели вернулись (amemo embed enable в другом процессе) после прохода, который их не нашёл:
-        # строка верна сразу при новом открытии, а не через 10 минут до следующего прохода (D4)
+        # строка верна сразу при новом открытии, а не через 10 минут до следующего прохода (D4). Проход, в котором
+        # модель с файлами на месте не посчитала, так не снимается: файлы есть, а модель не работает (E0)
         kept = None
     return {
         "docs": {"path": str(docs) if docs else None, "exists": bool(docs and Path(docs).is_dir()),
