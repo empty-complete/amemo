@@ -118,7 +118,10 @@ async function idle(page, limit = 4000) {
     await page.waitForTimeout(50);
     if (requests.size) quiet = Date.now();
     if (Date.now() - start < limit) continue;
-    for (const r of requests.keys()) {
+    // only a request that itself waited longer than the limit is slow; a chain of quick ones is not
+    const now = Date.now();
+    for (const [r, began] of requests) {
+      if (now - began < limit) continue;
       const key = `${r.method()} ${new URL(r.url()).pathname}`;
       slow.set(key, (slow.get(key) ?? 0) + 1);
     }

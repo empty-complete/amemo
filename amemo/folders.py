@@ -306,7 +306,7 @@ def tree(conn: psycopg.Connection, *, crystal: uuid.UUID | None = None, author: 
     counted = list(where)
     authorship.scope_condition(conn, "atom", "a.id", scope, owner, counted, params)
     keeper = authorship.memory_sql("a.id", owner=owner, active=True, params=params)
-    visible = visibility.sql("a")
+    visible = visibility.sql("a", whole=True)
     paths = "SELECT path, 0::bigint, false, false FROM folder UNION ALL " if visibility.current() is None else ""
     on = " AND ".join(where) or "true"
     # одним запросом — один снимок: реестр и счётчики не расходятся. Строка: путь, число записей под фильтром

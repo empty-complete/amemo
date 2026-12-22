@@ -213,7 +213,7 @@ def _record_filters(t: Target, path: str | None, kinds, statuses, nested: bool =
                     objects_only: bool = False, crystal: bool = False) -> list[str]:
     """Условия фильтра на строку записи rec (папка, вид, статус, кристалл) — им не нужна ревизия; objects_only —
     только виды семьи object (устаревший target entity)."""
-    where = [visibility.sql("rec")] if visibility.current() is not None else []
+    where = [visibility.sql("rec", whole=True)] if visibility.current() is not None else []
     if crystal:
         where.append("rec.crystal = %(crystal)s")
     if path == folders.NO_FOLDER:

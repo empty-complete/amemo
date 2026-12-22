@@ -597,16 +597,18 @@ def _open_run(conn, run) -> None:
         raise _translate(e) from None
 
 
-def visible_proposal() -> str:
+def visible_proposal(*, whole: bool = False) -> str:
+    """The proposal p is visible to the call; whole — the set form for scans and counts (visibility.sql)."""
     if visibility.current() is None:
         return "TRUE"
-    return (f"(p.op <> 'define' AND cardinality(p.atoms)>0 AND {visibility.all_sql('p.atoms')} AND {access.references_sql('p.result')} "
-            f"AND {access.references_sql('p.body')} AND "
+    return (f"(p.op <> 'define' AND cardinality(p.atoms)>0 AND {visibility.all_sql('p.atoms', whole=whole)} "
+            f"AND {access.references_sql('p.result', whole=whole)} "
+            f"AND {access.references_sql('p.body', whole=whole)} AND "
             f"{runs.delegated_sql('p.proposer_run_id', 'p.atoms')} AND NOT EXISTS "
             "(SELECT 1 FROM jsonb_array_elements(p.inputs) pin LEFT JOIN atom_revision ar "
             "ON 'atm:' || ar.atom_id=pin->>'atom' AND ar.n=(pin->>'revision')::int "
-            f"WHERE ar.id IS NULL OR NOT ar.atom_id=ANY(p.atoms) OR NOT {visibility.revision_sql('ar')} "
-            f"OR NOT {access.references_sql('ar.payload')}))")
+            f"WHERE ar.id IS NULL OR NOT ar.atom_id=ANY(p.atoms) OR NOT {visibility.revision_sql('ar', whole=whole)} "
+            f"OR NOT {access.references_sql('ar.payload', whole=whole)}))")
 
 
 @link_review.bound("reviewer", _principal)

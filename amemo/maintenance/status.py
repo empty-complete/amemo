@@ -49,7 +49,7 @@ def _pending(conn) -> dict:
         return {}
     from .. import link_review
     rows = conn.execute("SELECT coalesce(pending_reason, 'none'), count(*) FROM link_proposal p "
-                        f"WHERE state='pending' AND {link_review.visible_proposal()} GROUP BY 1").fetchall()
+                        f"WHERE state='pending' AND {link_review.visible_proposal(whole=True)} GROUP BY 1").fetchall()
     return {reason: n for reason, n in rows}
 
 

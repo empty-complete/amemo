@@ -380,7 +380,7 @@ def thought_suggestions(conn: psycopg.Connection, text, crystal=None) -> list[di
         match += " AND a.crystal = %(crystal)s"
     from . import visibility
     memory = authorship.memory_sql("a.id", owner=None, active=False, params=params)
-    match += f" AND NOT ({memory}) AND {visibility.sql('a')}"
+    match += f" AND NOT ({memory}) AND {visibility.sql('a', whole=True)}"
     rows = conn.execute(
         f"SELECT a.id, {title}, r.recorded_at, c.id, c.name FROM atom a JOIN atom_current r ON r.atom_id = a.id "
         f"JOIN crystal c ON c.id = a.crystal{join} "
@@ -1398,10 +1398,10 @@ def base(conn: psycopg.Connection) -> dict:
         packs = cur.execute("SELECT DISTINCT ON (name) name, version, digest FROM pack "
                             "ORDER BY name, loaded_at DESC, version DESC").fetchall()
         counts = cur.execute(
-            f"SELECT (SELECT count(*) FROM atom a WHERE {visibility.sql('a')}) AS atoms, "
-            f"(SELECT count(*) FROM object o WHERE {visibility.object_sql('o.id')}) AS objects, "
-            f"(SELECT count(*) FROM link l WHERE retired_at IS NULL AND {visibility.edge_sql('l.src_atom','l.dst_atom')}) AS links, "
-            f"(SELECT count(*) FROM review_item ri WHERE {visibility.record_sql('ri.record_id')} AND state = ANY(%s)) AS review_open", (list(REVIEW_OPEN),)).fetchone()
+            f"SELECT (SELECT count(*) FROM atom a WHERE {visibility.sql('a', whole=True)}) AS atoms, "
+            f"(SELECT count(*) FROM object o WHERE {visibility.object_sql('o.id', whole=True)}) AS objects, "
+            f"(SELECT count(*) FROM link l WHERE retired_at IS NULL AND {visibility.edge_sql('l.src_atom', 'l.dst_atom', whole=True)}) AS links, "
+            f"(SELECT count(*) FROM review_item ri WHERE {visibility.record_sql('ri.record_id', whole=True)} AND state = ANY(%s)) AS review_open", (list(REVIEW_OPEN),)).fetchone()
     review_open = counts.pop("review_open")
     return {"base_id": row[0] if row else None, "name": db.base_name(conn), "amem_version": __version__,
             "packs": packs, "counts": counts, "review_open": review_open}
@@ -2566,7 +2566,7 @@ def link_proposals(conn: psycopg.Connection, *, principal=None, atom=None, state
     limit = _int(limit, "limit", low=1, high=LINK_PROPOSALS_MAX, default=50)
     state = _enum(state, "state", LINK_PROPOSAL_STATES)
     atom_id = records.resolve(conn, _ref(atom, "atom"))[1] if atom not in (None, "") else None
-    where, params = [link_review.visible_proposal()], {}
+    where, params = [link_review.visible_proposal(whole=True)], {}
     if atom_id is not None:
         where.append("(src_atom = %(atom)s OR dst_atom = %(atom)s)")
         params["atom"] = atom_id

@@ -84,7 +84,7 @@ def open_counts(conn) -> tuple[int, int]:
         "    SELECT 1 FROM catalyst_verdict v WHERE v.review_item_id = ri.id AND v.kind = 'recommendation' "
         "    AND v.state IN ('staged', 'published') AND v.revision_id = ri.atom_revision_id)) "
         f"FROM review_item ri LEFT JOIN changeset cs ON cs.id = ri.changeset_id "
-        f"WHERE ri.state IN ('queued', 'claimed') AND {own} IS DISTINCT FROM %(k)s AND {writer} IS DISTINCT FROM %(k)s {review.PUBLIC_ONLY} AND {review.visible_item()}",
+        f"WHERE ri.state IN ('queued', 'claimed') AND {own} IS DISTINCT FROM %(k)s AND {writer} IS DISTINCT FROM %(k)s {review.PUBLIC_ONLY} AND {review.visible_item(whole=True)}",
         {"k": KEEPER}).fetchone()
     return row[0], row[1]
 
@@ -149,7 +149,7 @@ def _others(conn, limit: int) -> list[dict]:
         f"{review._ITEM} WHERE ri.state = 'queued' AND ri.reason <> 'semantic' "
         # свой вопрос (сомнение Каталиста) ждёт ответа владельца, а не рекомендации того же Каталиста
         "AND " + NOT_OWN_CHECK + " " + review.PUBLIC_ONLY +
-        f"AND {review.visible_item()} AND {own} IS DISTINCT FROM %(k)s AND {writer} IS DISTINCT FROM %(k)s AND NOT EXISTS (SELECT 1 FROM catalyst_verdict v "
+        f"AND {review.visible_item(whole=True)} AND {own} IS DISTINCT FROM %(k)s AND {writer} IS DISTINCT FROM %(k)s AND NOT EXISTS (SELECT 1 FROM catalyst_verdict v "
         "  WHERE v.review_item_id = ri.id AND v.kind = 'recommendation' AND v.state IN ('staged', 'published') "
         "  AND v.revision_id = ri.atom_revision_id) "
         "ORDER BY ri.created_at, ri.id LIMIT %(limit)s", {"k": KEEPER, "limit": limit}).fetchall()
@@ -456,7 +456,7 @@ def progress(conn) -> dict:
     # обход начинается запуском связывателя: запуски проверки после последнего из них — этот или прошлый обход
     count = ("r.scan_seen" if visibility.current() is None else
              f"(SELECT count(*) FROM catalyst_verdict v JOIN review_item ri ON ri.id=v.review_item_id "
-             f"WHERE v.run_id=r.id AND {review.visible_item()} AND "
+             f"WHERE v.run_id=r.id AND {review.visible_item(whole=True)} AND "
              f"{runs.delegated_sql('r.id', 'ARRAY[ri.record_id]')})")
     binding = runs.delegated_sql("r.id", "ARRAY[]::uuid[]")
     last = conn.execute(f"SELECT coalesce(sum({count}), 0)::bigint, count(*) FROM maintenance_run r WHERE {binding} "
