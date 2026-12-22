@@ -4168,6 +4168,8 @@ export interface components {
             allowed: string[];
             denied: string[];
             generation: number;
+            /** @description This device can render dynamic pages in isolation (Linux with bwrap and Chromium) */
+            readonly dynamic?: boolean;
         };
         DocumentEntry: {
             /** Format: uuid */

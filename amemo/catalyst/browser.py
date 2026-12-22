@@ -74,9 +74,8 @@ class VisibleText(HTMLParser):
             self.parts.append(data)
 
 
-def render(raw):
-    """Run only the distribution's browser in a disposable, offline Linux mount/network namespace."""
-    binary = next(
+def _chromium():
+    return next(
         (
             p
             for p in ("/usr/lib/chromium/chromium", "/usr/lib64/chromium-browser/chromium-browser")
@@ -84,7 +83,17 @@ def render(raw):
         ),
         None,
     )
-    if not binary or not shutil.which("bwrap") or not shutil.which("prlimit"):
+
+
+def isolation_available():
+    """Dynamic pages need the system Chromium, bwrap and prlimit (Linux); said before a research starts."""
+    return bool(_chromium() and shutil.which("bwrap") and shutil.which("prlimit"))
+
+
+def render(raw):
+    """Run only the distribution's browser in a disposable, offline Linux mount/network namespace."""
+    binary = _chromium()
+    if not isolation_available():
         raise Refused("browser_isolation_unavailable", 409)
     with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryFile() as output:
         page = Path(tmp, "input.html")

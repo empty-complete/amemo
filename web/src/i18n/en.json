@@ -2450,6 +2450,7 @@
     "rule": "Site rule",
     "add": "Add rule",
     "sources": "Research source preview",
+    "no_dynamic": "Dynamic pages are unavailable here: they need Linux, bwrap and Chromium",
     "isolation": "Dynamic preview is unavailable because this device cannot isolate the browser. Choose static reading to continue."
   },
   "documents": {

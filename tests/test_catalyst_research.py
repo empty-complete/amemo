@@ -162,7 +162,8 @@ def test_public_search_needs_consent_and_respects_the_current_domain_policy(case
     client, request, calls = case
     route = BASE + "research/browser"
     defaults = client.get(route).json()
-    assert defaults == {"enabled": True, "generation": 0, "allowed": [], "denied": []}
+    assert defaults == {"enabled": True, "generation": 0, "allowed": [], "denied": [],
+                        "dynamic": browser.isolation_available()}
     query = {**request, "words": "MLP perception"}
     offer = client.post(OFFERS, json=query)
     assert offer.status_code == 200 and offer.json()["status"] == "offered"
@@ -203,4 +204,22 @@ def test_expiry_skip_and_changed_report_finding(case, pg):
     local = client.post(OFFERS, json=request).json()
     pg.execute("UPDATE catalyst_research_offer SET expires_at=now()-interval '1 second' WHERE id=%s", (local["id"],))
     assert client.post(DECISIONS, json=decision(local, "once")).status_code == 409
+    assert not calls and pg.execute("SELECT count(*) FROM catalyst_job").fetchone() == (0,)
+
+
+@pytest.mark.parametrize("available", [False, True])
+def test_dynamic_pages_are_known_before_the_research_starts(case, pg, monkeypatch, available):
+    client, request, calls = case
+    monkeypatch.setattr(browser, "isolation_available", lambda: available)
+    route = BASE + "research/browser"
+    policy = client.get(route).json()
+    assert policy["dynamic"] is available
+    assert client.put(route, json=policy).json()["generation"] == 1
+    query = {**request, "url": "https://example.org/page", "dynamic": True}
+    offer = client.post(OFFERS, json=query)
+    if available:
+        assert offer.status_code == 200, offer.text
+    else:
+        assert offer.status_code == 409 and offer.json()["code"] == "browser_isolation_unavailable"
+        assert pg.execute("SELECT count(*) FROM catalyst_research_offer").fetchone() == (0,)
     assert not calls and pg.execute("SELECT count(*) FROM catalyst_job").fetchone() == (0,)
