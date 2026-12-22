@@ -431,6 +431,9 @@ async def get_status(request: Request) -> JSONResponse:
     return await _status(request)
 
 
+CHECK_AFTER = object()          # ответ обработчика под замком: «проверить адрес снаружи после замка»
+
+
 def _serialised(handler):
     """Открыть, закрыть и «Свой адрес» — по одному: Escape во время «Принять» шлёт /stop, пока /start ещё
     запускает помощник; без общего замка служба могла остаться с работающим помощником при выключенном доступе
@@ -440,13 +443,16 @@ def _serialised(handler):
         if lock is None:                             # на цикле событий: между проверкой и записью ожидания нет
             lock = request.app.state.access_lock = anyio.Lock()
         async with lock:
-            return await handler(request)
+            answer = await handler(request)
+        # проверка адреса снаружи (до 10 с) — уже без замка: закрыть доступ можно сразу (recheck M1); итог пишется
+        # только для проверенного адреса, а закрытый за это время доступ не проверяется
+        return await _checked(request) if answer is CHECK_AFTER else answer
     run.__name__, run.__doc__ = handler.__name__, handler.__doc__
     return run
 
 
 @_serialised
-async def start(request: Request) -> JSONResponse:
+async def start(request: Request) -> JSONResponse | object:
     """«Открыть доступ облачным чатам». Свой адрес человека — включить и проверить его. Иначе — запустить помощник
     публичного адреса; не вышло — доступ остаётся выключенным, причина в detail (не включено без адреса, G4)."""
     cloud = available(request)
@@ -464,7 +470,7 @@ async def start(request: Request) -> JSONResponse:
     helper = getattr(app.state, "gate", None)
     if cloud.public_url is not None and (helper is None or cloud.public_url != helper.known_address):
         await _status(request, lambda conn: oauth.configure(conn, enabled=True))
-        return await _checked(request)
+        return CHECK_AFTER
     if helper is None or not helper.shipped:
         return await _refuse(request, gate.NOT_SHIPPED)
     if not _port_ours(app):                       # помощник публикует только порт, который держит эта служба
@@ -512,7 +518,7 @@ async def stop(request: Request) -> JSONResponse:
 
 
 @_serialised
-async def set_address(request: Request) -> JSONResponse:
+async def set_address(request: Request) -> JSONResponse | object:
     """«Свой адрес»: адрес человека заменяет помощник (тот останавливается). Стёрт при включённом доступе —
     доступ выключается: без адреса включённым он не остаётся (G4)."""
     available(request)
@@ -537,7 +543,7 @@ async def set_address(request: Request) -> JSONResponse:
         await _status(request, lambda conn: oauth.configure(conn, address=value))
     else:
         await _status(request, lambda conn: oauth.configure(conn, clear_address=True, enabled=False))
-    return await _checked(request)
+    return CHECK_AFTER
 
 
 # --- помощник публичного адреса (gate.py) ---

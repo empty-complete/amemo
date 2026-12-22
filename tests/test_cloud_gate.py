@@ -269,6 +269,29 @@ def test_a_late_check_of_an_old_address_is_not_written_to_the_new_one(svc, monke
         assert oauth.state(conn).check_ok is True
 
 
+def test_closing_access_does_not_wait_for_the_outside_check(svc, monkeypatch):
+    # recheck M1: the check of an own address takes up to 10 s; closing must take effect at once
+    import threading
+
+    def slow(cloud, **kw):
+        time.sleep(1.5)
+        return False, "the address does not answer"
+
+    svc.open_()
+    svc.post(f"{API}/stop")
+    monkeypatch.setattr(oauth, "check_address", slow)
+    opening = threading.Thread(target=lambda: svc.post(f"{API}/start"))
+    opening.start()
+    time.sleep(0.3)
+    began = time.monotonic()
+    body = svc.post(f"{API}/stop").json()
+    assert time.monotonic() - began < 1.0, "closing waited for the check"
+    assert body["enabled"] is False, body
+    opening.join()
+    with svc.app.state.pool.connection() as conn:
+        assert oauth.state(conn).enabled is False
+
+
 def test_clearing_the_address_switches_access_off(svc):
     body = svc.open_()
     assert body["enabled"] is True
