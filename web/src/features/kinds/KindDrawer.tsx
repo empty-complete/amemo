@@ -14,6 +14,7 @@ import { emptyDraft, type FormField, type Template } from "../write/proposal";
 import { slug } from "./slug";
 import "./kinds.css";
 import { Check } from "../../ui/Check";
+import { Select } from "../../ui/Select";
 
 type Draft = components["schemas"]["TemplateDraft"];
 const TYPES: FormField["type"][] = [
@@ -105,18 +106,17 @@ function FieldRow({
             })
           }
         />
-        <select
-          className="fld"
-          aria-label={t("kinds.prop_type")}
+        <Select
+          label={t("kinds.prop_type")}
           value={f.type}
-          onChange={(e) => onChange({ ...f, type: e.target.value as FormField["type"] })}
+          onChange={(v) => onChange({ ...f, type: v as FormField["type"] })}
         >
           {TYPES.map((x) => (
             <option key={x} value={x}>
               {t(`kinds.type_${x}`)}
             </option>
           ))}
-        </select>
+        </Select>
         <Check className="chk" checked={!!f.required} onChange={(on) => onChange({ ...f, required: on })}>
           {t("card.need")}
         </Check>
@@ -210,15 +210,14 @@ function FieldRow({
         </fieldset>
       )}
       {f.type === "quantity" && (
-        <select
-          className="fld"
-          aria-label={t("edit.quantity")}
+        <Select
+          label={t("edit.quantity")}
           value={f.property ?? ""}
-          onChange={(e) => {
-            const p = props.data?.find((x) => x.code === e.target.value);
+          onChange={(v) => {
+            const p = props.data?.find((x) => x.code === v);
             onChange({
               ...f,
-              property: e.target.value || null,
+              property: v || null,
               unit: (p as { unit?: string } | undefined)?.unit ?? null,
             });
           }}
@@ -229,7 +228,7 @@ function FieldRow({
               {lab(p.label)}
             </option>
           ))}
-        </select>
+        </Select>
       )}
       {f.type === "choice" && (
         <input

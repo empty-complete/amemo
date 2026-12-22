@@ -100,7 +100,9 @@ export function Select({
     <ListBoxItem key={o.id} id={o.id} textValue={o.text} className="crymenu__item">
       {({ isSelected }) => (
         <>
-          <span className="crymenu__name">{o.text}</span>
+          <span className="crymenu__name" data-value={fromKey(o.id)}>
+            {o.text}
+          </span>
           {isSelected && <Icon name="check" />}
         </>
       )}

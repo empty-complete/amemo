@@ -11,6 +11,7 @@ import { formatDate } from "../../ui/format";
 import { kindChoice } from "../records/kindChoice";
 import { kindLabel } from "../records/RecordList";
 import "./kind.css";
+import { Select } from "../../ui/Select";
 
 type S = components["schemas"];
 type KindState = S["KindState"];
@@ -260,16 +261,16 @@ function ChangeKind({
         <Dialog className="modal__in" aria-label={title}>
           <Heading slot="title">{title}</Heading>
           <p className="muted">{t("kind.change_keeps")}</p>
-          <label className="kind__field">
-            {t("kind.field")}
-            <select value={kind} onChange={(e) => setKind(e.target.value)}>
+          <div className="kind__field">
+            <span aria-hidden="true">{t("kind.field")}</span>
+            <Select label={t("kind.field")} value={kind} onChange={(v) => setKind(v)}>
               {kinds.map((c) => (
                 <option key={c} value={c}>
                   {label(c)}
                 </option>
               ))}
-            </select>
-          </label>
+            </Select>
+          </div>
           {error && (
             <div role="alert" className="kind__error">
               <p>{error}</p>

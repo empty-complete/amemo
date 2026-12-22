@@ -13,6 +13,7 @@ import { recordPath } from "../records/RecordList";
 import { parts as makeParts, type Part, requestKey, segments } from "./segments";
 import "./derived.css";
 import { Check } from "../../ui/Check";
+import { Select } from "../../ui/Select";
 
 type S = components["schemas"];
 type Derived = S["RecordDerived"];
@@ -619,18 +620,14 @@ function MoleculeDialog({ id, recordRef, onClose }: { id: string; recordRef: str
                   </label>
                   {v.state === "active" && candidates.length > 0 && (
                     <div className="derived__row">
-                      <select
-                        aria-label={t("derived.add_pick")}
-                        value={add}
-                        onChange={(e) => setAdd(e.target.value)}
-                      >
+                      <Select label={t("derived.add_pick")} value={add} onChange={(v) => setAdd(v)}>
                         <option value="">{t("derived.add_pick")}</option>
                         {candidates.map((c) => (
                           <option key={c.ref} value={c.ref}>
                             {c.label}
                           </option>
                         ))}
-                      </select>
+                      </Select>
                       <Button
                         size="sm"
                         variant="ghost"
