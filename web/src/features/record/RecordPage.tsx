@@ -137,6 +137,21 @@ function DraftConflict({
 
 // одна строка о личной копии для страницы, на которую уводит копирование: страница копии — новая Note (key = ref)
 let copyNote: { ref: string; text: string } | null = null;
+/** Строка о личной копии: уже сделанная, стала заметкой, ждёт проверки. О проверке — только у новой копии: у сделанной
+ * раньше оригинал с тех пор могли проверить (M25). */
+export function copyLines(
+  made: { created: boolean; kind_changed: boolean; status: string },
+  t: (key: string) => string,
+): string {
+  return [
+    made.created ? "" : t("team.record.copy_existing"),
+    made.kind_changed ? t("team.record.copy_as_note") : "",
+    made.created && made.status === "needs_review" ? t("team.record.copy_review") : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
 function takeCopyNote(ref: string): string {
   const text = copyNote?.ref === ref ? copyNote.text : "";
   copyNote = null;
@@ -205,12 +220,8 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
       );
       // новая запись — в списках, папках, счётчиках и на карте сразу, без ожидания перечитывания (M5, M10)
       void qc.invalidateQueries();
-      const lines = [
-        made.created ? "" : t("team.record.copy_existing"),
-        made.kind_changed ? t("team.record.copy_as_note") : "",
-        made.status === "needs_review" ? t("team.record.copy_review") : "",
-      ].filter(Boolean);
-      copyNote = lines.length ? { ref: made.ref, text: lines.join(" ") } : null;
+      const text = copyLines(made, t);
+      copyNote = text ? { ref: made.ref, text } : null;
       navigate({ to: "/atom/$ref", params: { ref: made.ref } });
     } catch (e) {
       setNote(errorText(e, t("region.offline")));

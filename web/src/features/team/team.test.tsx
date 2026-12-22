@@ -20,7 +20,7 @@ import { db } from "../../mocks/db";
 import { server } from "../../mocks/node";
 import { connectTeam, remote, TEAM, team } from "../../mocks/team";
 import { renderWithApp } from "../../test/render";
-import { RecordPage } from "../record/RecordPage";
+import { copyLines, RecordPage } from "../record/RecordPage";
 import { CrystalsSection } from "../settings/CrystalsSection";
 import { splitLink } from "./ConnectDialog";
 import { DivergenceView } from "./Divergence";
@@ -375,6 +375,13 @@ test("after a personal copy the mounted lists are read again", async () => {
   const before = crystalReads;
   await user.click(await screen.findByRole("menuitem", { name: ru.team.record.copy_menu }));
   await waitFor(() => expect(crystalReads).toBeGreaterThan(before));
+});
+
+test("a repeated copy does not claim the original is still unverified", () => {
+  const t = (key: string) => key;
+  const copy = { kind_changed: false, status: "needs_review" };
+  expect(copyLines({ ...copy, created: true }, t)).toBe("team.record.copy_review");
+  expect(copyLines({ ...copy, created: false }, t)).toBe("team.record.copy_existing");
 });
 
 test("a personal record offers no personal copy", async () => {
