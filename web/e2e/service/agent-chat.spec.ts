@@ -4,9 +4,16 @@ test("a single keeper retrieves an exact source, suggests groups, and reports a 
   page,
 }) => {
   await page.goto("./");
-  // a retry starts from the same disconnected keeper as the first attempt
+  // a retry starts from the same disconnected keeper as the first attempt: the person cookie first (as the page
+  // takes it from /session), else the reset is refused as a model's request and the keeper stays connected
+  const own = { "Sec-Fetch-Site": "same-origin" };
+  expect((await page.request.get("/api/v1/session", { headers: own })).ok()).toBe(true);
   for (const slot of ["linker", "reviewer"]) {
-    await page.request.put("/api/v1/chat/agents", { data: { slot, profile: null } });
+    const reset = await page.request.put("/api/v1/chat/agents", {
+      data: { slot, profile: null },
+      headers: own,
+    });
+    expect(reset.ok(), await reset.text()).toBe(true);
   }
   await page.reload();
   const field = page.locator("textarea[data-home-input]");
@@ -98,8 +105,26 @@ test("a single keeper retrieves an exact source, suggests groups, and reports a 
   );
   const base = await (await page.request.get("/api/v1/base")).json();
   await panel.getByRole("button", { name: "Новый чат" }).click();
+  // the counts take milliseconds, so the service's «statistics» stage is too short to be seen by polling: the test
+  // holds the question and shows the bar that stage from the service's own answer, then lets the question go
+  let release = () => {};
+  const held = new Promise<void>((done) => {
+    release = done;
+  });
+  await page.route("**/api/v1/chat/conversations/linker", async (route) => {
+    if (route.request().method() === "POST") await held;
+    await route.continue();
+  });
+  await page.route("**/api/v1/chat/agents", async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    await route.fulfill({ response, json: { ...json, activity: { state: "statistics", reason: null } } });
+  });
   await panel.getByRole("button", { name: "Сколько у меня записей и связей?" }).click();
   await expect(bar).toContainText("Изучает статистику");
+  await page.unroute("**/api/v1/chat/agents");
+  release();
+  await page.unroute("**/api/v1/chat/conversations/linker");
   const totals = panel.locator(".keeper-counts");
   await expect(
     totals
