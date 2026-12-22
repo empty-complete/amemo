@@ -92,8 +92,7 @@ def sql(alias: str, *, preserving: bool = False, whole: bool = False) -> str:
         # NULL for a missing (outer-joined) row, as the row-wise form gives
         seen = f"(CASE WHEN {alias}.id IS NULL THEN NULL ELSE {alias}.id IN ({visible_atoms_sql(allowed)}) END)"
     else:
-        head = (f"SELECT vis_d.atom_id FROM atom_current vis_r JOIN atom_derived vis_d "
-                f"ON vis_d.revision_id=vis_r.id WHERE vis_r.atom_id={alias}.id")
+        head = f"SELECT vis_d.atom_id FROM atom_derived vis_d WHERE vis_d.revision_id={_current_sql(alias + '.id', 'id')}"
         seen = f"({_direct_sql(alias, allowed)} AND {_inputs_sql(head, allowed)})"
     kept = _kept.get() if preserving else ()
     if not kept:
@@ -124,9 +123,17 @@ def _private_revision(atom):
 
 # the row-wise form: correlated lookups by the record's id
 
+def _current_sql(atom, column):
+    """The column of the current revision of atom (as the view atom_current chooses it), or NULL. A scalar subquery
+    is always looked up by the id: the view, once joined, made the planner read every revision for one record."""
+    return (f"(SELECT vis_cr.{column} FROM atom_revision vis_cr WHERE vis_cr.atom_id = {atom} "
+            "AND vis_cr.review_state <> 'declined' ORDER BY (vis_cr.review_state = 'pending'), vis_cr.n DESC LIMIT 1)")
+
+
 def _direct_sql(alias, allowed):
-    return (f"({_own_rule(alias, allowed)} AND NOT EXISTS (SELECT 1 FROM atom_current vis_c "
-            f"WHERE vis_c.atom_id = {alias}.id AND NOT {payload_sql('vis_c.payload')}))")
+    public = payload_sql(_current_sql(alias + ".id", "payload"))
+    # no current revision counts as public, as NOT EXISTS over the view gave
+    return f"({_own_rule(alias, allowed)} AND coalesce({public}, TRUE))"
 
 
 def _inputs_sql(first, allowed):
