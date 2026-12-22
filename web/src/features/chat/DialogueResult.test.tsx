@@ -111,7 +111,7 @@ test("задача закрыта сроком: так и сказано", async
   // biome-ignore lint/suspicious/noExplicitAny: the history job is assembled by hand for this test
   await renderWithApp(<Result job={job as any} thread="t" refresh={() => {}} />);
   expect(
-    await screen.findByText("Задача закрыта: за сутки для неё не нашлось подключения."),
+    await screen.findByText("Задача закрыта: прошёл день с её начала. Запустите её заново."),
   ).toBeInTheDocument();
 });
 
@@ -119,6 +119,8 @@ test.each([
   ["subscription", "provider_limit", "Ждёт подписку"],
   ["retry", "provider_failed", "Повторит сам"],
   ["subscription", "runs_limit", "Ждёт новых запусков"],
+  ["subscription", "provider_refused", "Ждёт входа в Claude Code или Codex"],
+  ["subscription", "provider_failed", "Ждёт ответа Claude Code или Codex"],
 ] as const)("состояние ожидания по причине: %s / %s", async (waiting, reason, text) => {
   const { stateText } = await import("./jobState");
   const t = (await import("i18next")).default.t;
@@ -126,4 +128,20 @@ test.each([
   expect(await screen.findByText(text)).toBeInTheDocument();
   await renderWithApp(<p>{stateText(t, "waiting_budget", null)}</p>);
   expect(await screen.findByText("Ожидает бюджета")).toBeInTheDocument();
+});
+
+test("ключ предлагали, но задачу остановили: строка отказа без совета подключить ключ", async () => {
+  const job = {
+    id: "0193b7c2-0000-7000-8000-0000000000e7",
+    state: "cancelled",
+    version: 6,
+    proposal: null,
+    switch: null,
+    offered: true,
+    steps: [step(1, "failed", "provider_limit")],
+  };
+  // biome-ignore lint/suspicious/noExplicitAny: the history job is assembled by hand for this test
+  await renderWithApp(<Result job={job as any} thread="t" refresh={() => {}} />);
+  expect(await screen.findByText(/Лимит подписки исчерпан/)).toBeInTheDocument();
+  expect(document.body.textContent).not.toMatch(/ключ API/);
 });

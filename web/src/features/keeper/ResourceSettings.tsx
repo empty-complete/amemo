@@ -88,6 +88,9 @@ export function ResourceSettings({ scope }: { scope: unknown[] }) {
             if (options.every((c) => c.client === "local")) return null;
             const selected = options.findIndex((c) => {
               const assignment = current.roles[role];
+              // a sign-in follows the keeper's model, so it is matched by its client (as the service does)
+              if (assignment && (assignment.client === "claude-code" || assignment.client === "codex"))
+                return c.client === assignment.client;
               return (
                 assignment &&
                 c.id === assignment.id &&
@@ -181,7 +184,8 @@ export function ResourceSettings({ scope }: { scope: unknown[] }) {
           key={job.id}
           job={job}
           title={[
-            job.message ||
+            // a command («/deep_revision») is no title: the job's kind names it
+            (job.message && !job.message.startsWith("/") ? job.message : null) ||
               t(`dialogue.job_kind.${job.intent}`, { defaultValue: t("dialogue.job_kind.chat") }),
             job.created &&
               new Date(job.created * 1000).toLocaleString(i18n.language, {

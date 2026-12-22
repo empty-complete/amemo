@@ -29,7 +29,9 @@
     "cancelled": "Cancelled",
     "waiting_subscription": "Waiting for the subscription",
     "waiting_retry": "Will try again",
-    "waiting_runs": "Waiting for new runs"
+    "waiting_runs": "Waiting for new runs",
+    "waiting_signin": "Waiting for a sign-in to Claude Code or Codex",
+    "waiting_client": "Waiting for Claude Code or Codex to answer"
   },
   "center": "Center chat",
   "side": "Side panel",
@@ -258,7 +260,7 @@
     "provider_failed": "Claude Code or Codex failed (network, overload or a crash). Try again later.",
     "independence_unavailable": "Independent review needs a second model, not the one of the checked step, and there is none. Connect another model in Settings → Catalyst, or turn independent review off.",
     "independence_codex": "Codex does not say which model answered, so it cannot do an independent review. Connect an API key or turn independent review off.",
-    "job_deadline": "The job was closed: no connection could take it within a day."
+    "job_deadline": "The job was closed: a day has passed since it started. Start it again."
   },
   "commands": {
     "title": "Commands",
@@ -324,7 +326,11 @@
     "switch_late_unknown": "The subscription will not be free before the job's time runs out",
     "when_today": "at {{time}}",
     "when_tomorrow": "tomorrow at {{time}}",
-    "when_date": "on {{date}} at {{time}}"
+    "when_date": "on {{date}} at {{time}}",
+    "switch_signin_waiting": "Claude Code or Codex is not signed in or not installed. Sign in to it; next try {{when}}",
+    "switch_signin_soon": "Claude Code or Codex is not signed in or not installed. Sign in to it; the next try starts soon",
+    "switch_client_waiting": "Claude Code or Codex is not answering, next try {{when}}",
+    "switch_client_soon": "Claude Code or Codex is not answering, the next try starts soon"
   },
   "refused": {
     "provider_limit": "The subscription limit is reached.",

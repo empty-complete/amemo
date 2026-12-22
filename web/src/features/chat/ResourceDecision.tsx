@@ -1,6 +1,6 @@
 import { Button } from "@heroui/react";
 import { useMutation } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
@@ -8,7 +8,7 @@ import type { components } from "../../api/schema";
 import { Icon } from "../../ui/icons";
 import "./ResourceDecision.css";
 import "./dialogue-i18n/CatalystTexts";
-import { when } from "./jobState";
+import { waitKind, when } from "./jobState";
 
 type Job = components["schemas"]["CatalystJob"];
 type Action = "confirm" | "wait" | "cancel";
@@ -48,6 +48,32 @@ export function ResourceDecision({ job, refresh, title }: { job: Job; refresh: (
     },
     onSettled: refresh,
   });
+  // the time of the next try is read against a clock that moves while the page stays open («завтра» after midnight,
+  // «вот-вот» once the time has passed)
+  const [now, setNow] = useState(() => Date.now());
+  const retryAt = job.proposal?.retry;
+  useEffect(() => {
+    if (!retryAt) return;
+    const timer = setInterval(() => setNow(Date.now()), 20_000);
+    return () => clearInterval(timer);
+  }, [retryAt]);
+  // After an answer from the keyboard the focus stays in the turn: on the block with its new state, or on the turn's
+  // state line when the block is gone.
+  const box = useRef<HTMLFieldSetElement>(null);
+  const answered = useRef<{ version: number; around: Element | null } | null>(null);
+  useEffect(() => {
+    const sent = answered.current;
+    if (!sent || sent.version === job.version) return;
+    answered.current = null;
+    const target =
+      (box.current?.isConnected ? box.current : null) ??
+      sent.around?.querySelector<HTMLElement>("[role=status]") ??
+      null;
+    if (target instanceof HTMLElement) {
+      target.tabIndex = -1;
+      target.focus();
+    }
+  }, [job.version]);
   const p = job.proposal;
   const waiting = job.state === "waiting_budget" && p?.waiting ? p.waiting : null;
   if (job.state !== "waiting_user" && !waiting) return null;
@@ -66,8 +92,17 @@ export function ResourceDecision({ job, refresh, title }: { job: Job; refresh: (
   const names = (p?.clients ?? [])
     .map((c) => t(`dialogue.resource.via_${c}`, { defaultValue: c }))
     .join(", ");
-  const soon = !p?.retry || p.retry * 1000 <= Date.now();
-  const at = p?.retry && !soon ? when(t, i18n.language, p.retry) : "";
+  const soon = !p?.retry || p.retry * 1000 <= Math.max(now, Date.now());
+  const at = p?.retry && !soon ? when(t, i18n.language, p.retry, Math.max(now, Date.now())) : "";
+  // the wait says what it waits for: a sign-in, a client that does not answer, amemo's runs or the subscription
+  const kind = {
+    waiting_signin: "signin",
+    waiting_client: "client",
+    waiting_runs: "runs",
+    waiting_subscription: "waiting",
+  }[waitKind(p?.switch)];
+  const waitText = (soonKey: string, laterKey: string) =>
+    t(`dialogue.resource.switch_${soon ? soonKey : laterKey}`, { when: at });
   const heading = !waiting
     ? null
     : p?.late
@@ -80,17 +115,13 @@ export function ResourceDecision({ job, refresh, title }: { job: Job; refresh: (
           })
         : t("dialogue.resource.switch_late_unknown")
       : waiting === "retry"
-        ? t(soon ? "dialogue.resource.switch_retry_soon" : "dialogue.resource.switch_retry", { when: at })
-        : p?.switch === "runs_limit"
-          ? t(soon ? "dialogue.resource.switch_runs_soon" : "dialogue.resource.switch_runs_waiting", {
-              when: at,
-            })
-          : t(soon ? "dialogue.resource.switch_waiting_soon" : "dialogue.resource.switch_waiting", {
-              when: at,
-            });
+        ? waitText("retry_soon", "retry")
+        : kind === "waiting"
+          ? waitText("waiting_soon", "waiting")
+          : waitText(`${kind}_soon`, `${kind}_waiting`);
   const name = title ?? t("dialogue.resource.question");
   return (
-    <fieldset className="resource-decision" aria-label={name}>
+    <fieldset ref={box} className="resource-decision" aria-label={name}>
       {title && <p className="resource-decision__job">{title}</p>}
       {heading ? (
         <p>{heading}</p>
@@ -121,8 +152,16 @@ export function ResourceDecision({ job, refresh, title }: { job: Job; refresh: (
             key={action}
             size="sm"
             variant={action === "wait" ? "secondary" : action === "confirm" ? "outline" : "ghost"}
-            isDisabled={decide.isPending}
-            onPress={() => decide.mutate({ action, version: job.version })}
+            aria-disabled={decide.isPending || undefined}
+            onPress={() => {
+              // repeated presses while the answer is sent are ignored; the button keeps the focus
+              if (decide.isPending) return;
+              answered.current = {
+                version: job.version,
+                around: box.current?.closest("section, article, li") ?? box.current?.parentElement ?? null,
+              };
+              decide.mutate({ action, version: job.version });
+            }}
           >
             {action === "wait" && <Icon name="clock" />}
             {t(p && action !== "cancel" ? `dialogue.resource.switch_${action}` : "dialogue.resource.cancel")}

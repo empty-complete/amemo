@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { act, screen } from "@testing-library/react";
 import type { components } from "../../api/schema";
 import { renderWithApp } from "../../test/render";
 import { ResourceDecision } from "./ResourceDecision";
@@ -179,4 +179,54 @@ test("в списке настроек каждый блок говорит, к�
   );
   expect(await screen.findByRole("group", { name: "Сравнение · 22 дек., 09:12" })).toBeInTheDocument();
   expect(screen.getByText("Сравнение · 22 дек., 09:12")).toBeInTheDocument();
+});
+
+test("ждёт, потому что нет входа: текст говорит войти, а не «ждёт подписку»", async () => {
+  await renderWithApp(
+    <ResourceDecision
+      job={job(
+        { ...question, switch: "provider_refused", waiting: "subscription", retry: at(22, 14, 30, 0) },
+        "waiting_budget",
+      )}
+      refresh={() => {}}
+    />,
+  );
+  expect(
+    await screen.findByText(
+      "Claude Code или Codex не вошёл в учётную запись или не установлен. Войдите в нём; следующая попытка в 14:30",
+    ),
+  ).toBeInTheDocument();
+  expect(document.body.textContent).not.toMatch(/Ждёт подписку/);
+});
+
+test("после трёх сбоев ожидание говорит, что программа не отвечает", async () => {
+  await renderWithApp(
+    <ResourceDecision
+      job={job(
+        { ...question, switch: "provider_failed", waiting: "subscription", retry: at(22, 14, 30, 0) },
+        "waiting_budget",
+      )}
+      refresh={() => {}}
+    />,
+  );
+  expect(
+    await screen.findByText("Claude Code или Codex не отвечает, следующая попытка в 14:30"),
+  ).toBeInTheDocument();
+});
+
+test("время на открытой странице идёт: прошедшее время сменяется на «вот-вот»", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+  vi.setSystemTime(new Date(2026, 11, 22, 10, 0));
+  await renderWithApp(
+    <ResourceDecision
+      job={job({ ...question, waiting: "subscription", retry: at(22, 10, 0, 30) }, "waiting_budget")}
+      refresh={() => {}}
+    />,
+  );
+  expect(screen.getByText("Ждёт подписку, следующая попытка в 10:00")).toBeInTheDocument();
+  await act(async () => {
+    vi.setSystemTime(new Date(2026, 11, 22, 10, 1));
+    vi.advanceTimersByTime(21_000);
+  });
+  expect(screen.getByText("Ждёт подписку, попытка вот-вот начнётся")).toBeInTheDocument();
 });

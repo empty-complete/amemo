@@ -214,7 +214,12 @@ export function RevisionReport({
           {t("dialogue." + reason)} · {count}
         </p>
       ))}
-      {r.stopped && <p>{t(`dialogue.codes.${r.stopped}`, { defaultValue: t("dialogue.states.failed") })}</p>}
+      {r.stopped && (
+        <p>
+          {((r.job.switch || r.job.offered) && t(`dialogue.refused.${r.stopped}`, { defaultValue: "" })) ||
+            t(`dialogue.codes.${r.stopped}`, { defaultValue: t("dialogue.states.failed") })}
+        </p>
+      )}
       {r.ended && <p>{t(`dialogue.codes.${r.ended}`)}</p>}
       {r.coverage.pending > 0 && (
         <p>

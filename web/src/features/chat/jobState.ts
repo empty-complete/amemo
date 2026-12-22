@@ -10,10 +10,18 @@ export function stateText(
 ) {
   if (state === "waiting_budget" && wait?.waiting) {
     if (wait.waiting === "retry") return t("dialogue.states.waiting_retry");
-    if (wait.switch === "runs_limit") return t("dialogue.states.waiting_runs");
-    return t("dialogue.states.waiting_subscription");
+    return t(`dialogue.states.${waitKind(wait.switch)}`);
   }
   return t(`dialogue.states.${state}`);
+}
+
+/** What a wait is for, by its cause: amemo's runs, a sign-in, a client that does not answer, or the subscription's
+ *  limit. */
+export function waitKind(cause?: string | null) {
+  if (cause === "runs_limit") return "waiting_runs";
+  if (cause === "provider_refused") return "waiting_signin";
+  if (cause === "provider_failed" || cause === "provider_timeout") return "waiting_client";
+  return "waiting_subscription";
 }
 
 /** When the next try comes, as a person says it: «в 14:30», «завтра в 09:00», «25 декабря в 09:00». */
