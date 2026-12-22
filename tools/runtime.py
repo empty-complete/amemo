@@ -181,6 +181,9 @@ def _notices(work: Path, packages: list[dict], runtime_dlls: list[str]) -> str:
         parts += ["===== Microsoft Visual C++ runtime =====",
                   f"{', '.join(runtime_dlls)} in pgsql/bin and python/: redistributable files of Microsoft Visual "
                   f"Studio, deployed next to the programs as the Visual Studio license permits.", ""]
+    gate = work / "python" / "Lib" / "site-packages" / "amemo_gate" / "THIRD_PARTY_NOTICES.txt"
+    if gate.is_file():          # the public address helper: notices of the Go modules inside its binary
+        parts += ["===== amemo-gate (public address helper, Go) =====", gate.read_text(encoding="utf-8"), ""]
     parts += ["===== Python packages (name, version, license as declared by the package) ====="]
     parts += [f"{p['name']} {p['version']}: {(p['license'] or 'see package metadata').splitlines()[0][:200]}"
               for p in packages]
@@ -219,7 +222,8 @@ def cmd_assemble(work: Path, wheels: Path, out: Path, vcredist: Path | None = No
     log(f"{amemo.name}[web,embed] и {web.name} в {python}")
     # колёса — файлами, а не по имени и версии: у ветки та же версия, что на PyPI, и pip взял бы колесо оттуда
     subprocess.run([str(exe), "-I", "-m", "pip", "install", "--quiet", "--disable-pip-version-check",
-                    "--no-warn-script-location", "--no-compile", f"{amemo}[web,embed]", str(web)], check=True)
+                    "--no-warn-script-location", "--no-compile", "--find-links", str(wheels),  # amemo-gate win_amd64
+                    f"{amemo}[web,embed]", str(web)], check=True)
     installed = subprocess.run([str(exe), "-I", "-c",
                                 "import amemo.cli.commands.local, amemo; from faster_whisper import WhisperModel; "
                                 "print(amemo.__file__)"],

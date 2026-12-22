@@ -240,6 +240,29 @@ def rows(env: Mapping[str, str], state_dir: Path | None = None) -> list[Row]:
     return out
 
 
+# облачный чат → имена, на которые он возвращает вход OAuth (адрес возврата выдачи); только для состояния строки
+CLOUD_HOSTS = {"chatgpt": ("chatgpt.com", "openai.com"), "claude-web": ("claude.ai", "claude.com"),
+               "alice": ("yandex.ru", "yandex.com", "yandex.net", "ya.ru")}
+
+
+def with_cloud(programs: list[dict], on: bool, grants: list[dict]) -> list[dict]:
+    """Строки облачных чатов по настоящему доступу из облака (аудит G5): выключен или адрес не проверен —
+    unavailable (needs_cloud); включён — not_connected, пока нет выдачи на имя этого чата, с ней — connected и
+    время последнего обращения. Строки других программ не меняются."""
+    if not on:
+        return programs
+    for p in programs:
+        hosts = CLOUD_HOSTS.get(p["id"])
+        if not hosts:
+            continue
+        mine = [g for g in grants if any(g["redirect_host"] == h or g["redirect_host"].endswith(f".{h}")
+                                         for h in hosts)]
+        used = [g["last_used_at"] for g in mine if g.get("last_used_at")]
+        p.update(state="connected" if mine else "not_connected", reason=None, way="address",
+                 last_seen=max(used) if used else None)
+    return programs
+
+
 def row(program: Program, env: Mapping[str, str], log: dict[str, dict] | None = None) -> Row:
     log = log or {}
     if program.kind == "cloud":
