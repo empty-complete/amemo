@@ -31,6 +31,19 @@ def next_capture(conn):
     return row[0] if row else None
 
 
+def child_env(settings, environ, url: str) -> dict:
+    """Environment of the maintenance pass: the service's own settings, paths as a person would type them. Without a
+    documents folder AMEMO_DOCS is left out, an inherited one too: the child would otherwise take it as the folder."""
+    env = {**environ, "AMEMO_MAINTAIN_WINDOW_LAG": "0", "AMEMO_DSN": settings.dsn, "AMEMO_URL": url,
+           "AMEMO_DATA": portable.shown(settings.data), "AMEMO_STATE": str(settings.state)}
+    env.pop("AMEMO_DOCS", None)
+    if settings.docs is not None:
+        env["AMEMO_DOCS"] = portable.shown(settings.docs)
+    if settings.config:
+        env["AMEMO_CONFIG"] = str(settings.config)
+    return env
+
+
 class CaptureWork:
     def __init__(self, app):
         self.app = app
@@ -58,11 +71,7 @@ class CaptureWork:
 
         # The target write already committed. window_end still fences off every older open transaction.
         settings = self.app.state.settings
-        env = {**os.environ, "AMEMO_MAINTAIN_WINDOW_LAG": "0", "AMEMO_DSN": settings.dsn,
-               "AMEMO_URL": service_url(settings), "AMEMO_DATA": portable.shown(settings.data),
-               "AMEMO_DOCS": str(portable.shown(settings.docs)), "AMEMO_STATE": str(settings.state)}
-        if settings.config:
-            env["AMEMO_CONFIG"] = str(settings.config)
+        env = child_env(settings, os.environ, service_url(settings))
         return runner.run_once(conn, env, amemo=amemo_command(env)[0], scheduled=True, owner=settings.agent,
                                semantic_ok=choose_provider(self.app.state) is not None,
                                spawn=partial(executors.spawn, cancel=self))
