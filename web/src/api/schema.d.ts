@@ -4402,6 +4402,8 @@ export interface components {
             created?: number;
             /** @description The start of the question (the list of jobs that wait) */
             message?: string;
+            /** @description The job's conversation (the list of jobs that wait) */
+            thread?: string;
             /**
              * @description The answer to the paid key question in this job
              * @enum {string|null}

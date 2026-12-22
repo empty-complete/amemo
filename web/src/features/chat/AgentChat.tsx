@@ -31,6 +31,7 @@ import { DialogueHistory } from "./DialogueHistory";
 import { GroupingProposal } from "./GroupingProposal";
 import { langOf, starter, type Task } from "./glossary";
 import { PassButton, PassStatus } from "./Pass";
+import { PendingDecisions } from "./PendingDecisions";
 import { Questions } from "./Questions";
 import { ResearchOffer } from "./ResearchOffer";
 import { RevisionLibrary } from "./RevisionReport";
@@ -297,6 +298,7 @@ function Conversation({
             />
           ))}
           <DialogueHistory owner={owner} thread={thread} onItems={setDialogueItems} />
+          <PendingDecisions scope={scope} thread={thread} />
         </ol>
         {send.isPending && (
           <div className="chat-turn">

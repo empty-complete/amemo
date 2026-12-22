@@ -5075,6 +5075,7 @@ components:
         intent: { type: string }
         created: { type: integer, minimum: 0, description: "When the job was made (Unix seconds)" }
         message: { type: string, description: "The start of the question (the list of jobs that wait)" }
+        thread: { type: string, description: "The job's conversation (the list of jobs that wait)" }
         switch:
           type: [string, "null"]
           enum: [paid, wait, null]

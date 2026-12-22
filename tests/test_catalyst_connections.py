@@ -312,6 +312,8 @@ def test_the_question_survives_a_restart(compare, pg, monkeypatch, serve):
     again.app.state.catalyst_registry.complete = client.app.state.catalyst_registry.complete
     listed = again.get("/api/v1/catalyst/jobs").json()["jobs"]
     assert [j["id"] for j in listed] == [str(job)] and listed[0]["proposal"]["id"] == row["proposal"]["id"]
+    # the chat leaves out the jobs its open conversation already shows
+    assert listed[0]["thread"] == pg.execute("SELECT thread FROM catalyst_job WHERE id=%s", (job,)).fetchone()[0]
     again.post(f"/api/v1/catalyst/jobs/{job}/actions", json={
         "action_key": "after-restart", "expected_version": row["version"], "action": "confirm",
         "proposal_id": row["proposal"]["id"]}).raise_for_status()
