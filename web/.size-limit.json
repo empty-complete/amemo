@@ -50,7 +50,7 @@
       "!python/amemo_web/dist/assets/KindsDialog-*.js",
       "!python/amemo_web/dist/assets/ConnectionWizard-*.js"
     ],
-    "limit": "519.1 kB",
+    "limit": "530 kB",
     "gzip": true
   },
   {
@@ -127,13 +127,13 @@
       "python/amemo_web/dist/assets/DocumentsPanel-*.js",
       "python/amemo_web/dist/assets/ResourceDecision-*.js"
     ],
-    "limit": "40 kB",
+    "limit": "42 kB",
     "gzip": true
   },
   {
     "name": "Лениво: полный редактор записи",
     "path": "python/amemo_web/dist/assets/RecordEditor-*.js",
-    "limit": "40.2 kB",
+    "limit": "42 kB",
     "gzip": true
   },
   {
@@ -163,13 +163,13 @@
   {
     "name": "Лениво: настройки (окно и страница)",
     "path": "python/amemo_web/dist/assets/Settings*-*.js",
-    "limit": "20 kB",
+    "limit": "25 kB",
     "gzip": true
   },
   {
     "name": "Настройки Каталиста и переводы при открытии раздела",
     "path": "python/amemo_web/dist/assets/KeeperSettings-*.js",
-    "limit": "20 kB",
+    "limit": "22 kB",
     "gzip": true
   },
   {
@@ -178,7 +178,7 @@
       "python/amemo_web/dist/assets/TeamDialogs-*.js",
       "python/amemo_web/dist/assets/TeamDialogs-*.css"
     ],
-    "limit": "19 kB",
+    "limit": "21 kB",
     "gzip": true
   },
   {
@@ -247,7 +247,7 @@
       "!python/amemo_web/dist/assets/shell-demo-*.css",
       "!python/amemo_web/dist/assets/team-work-*.css"
     ],
-    "limit": "53.5 kB",
+    "limit": "55 kB",
     "gzip": true
   }
 ]

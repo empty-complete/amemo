@@ -291,3 +291,43 @@ test("фокус не возвращается к переключателю, е
   await screen.findByText(/Проверяем адрес из интернета/, {}, { timeout: 6000 });
   expect(own).toHaveFocus();
 }, 15_000);
+
+test("вход чата ждёт решения: кристалл на сервере назван облачным, не командным", async () => {
+  const soon = new Date(Date.now() + 8 * 60_000).toISOString();
+  status({
+    enabled: true,
+    state: "on",
+    address: "https://amemo.tail0.ts.net",
+    connector_url: "https://amemo.tail0.ts.net/mcp",
+  });
+  server.use(
+    http.get("/api/v1/cloud-access/requests", () =>
+      HttpResponse.json({
+        requests: [
+          {
+            id: "01900000-0000-7000-8000-0000000000bb",
+            redirect_host: "claude.ai",
+            client_name: "Claude",
+            known: true,
+            name_unverified: false,
+            client_host: null,
+            write_requested: false,
+            created_at: new Date().toISOString(),
+            expires_at: soon,
+            age_seconds: 20,
+            approved: false,
+          },
+        ],
+        crystals: [
+          { id: "01900000-0000-7000-8000-0000000000aa", name: "Основной", main: true, team: false },
+          { id: "01900000-0000-7000-8000-0000000000cc", name: "Метеостанция", main: false, team: true },
+        ],
+      }),
+    ),
+  );
+  await renderWithApp(<CloudSection />);
+  expect(
+    await screen.findByText("Облачный кристалл: в нём могут быть записи других людей."),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(/Командный/)).toBeNull();
+});

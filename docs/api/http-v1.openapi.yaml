@@ -435,9 +435,15 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [jobs]
+                required: [jobs, active]
                 properties:
                   jobs: { type: array, items: { $ref: "#/components/schemas/CatalystJob" } }
+                  active: { type: integer, minimum: 0, description: "Jobs of this owner that are queued or running now; 0 while no desktop session can run them." }
+                  running:
+                    description: Ids of this owner's queued or running jobs (at most 64), empty while no desktop session can run them. A job that leaves the list is read by its id to see how it ended.
+                    type: array
+                    maxItems: 64
+                    items: { type: string, format: uuid }
         default: { $ref: "#/components/responses/Problem" }
     post:
       tags:
@@ -7035,7 +7041,7 @@ components:
           type: object
           required: [state, reason]
           properties:
-            state: { type: string, enum: [disconnected, offline, idle, working, searching, organizing, reviewing, statistics, error, background_error] }
+            state: { type: string, enum: [disconnected, offline, idle, working, searching, organizing, reviewing, statistics, answering, error, background_error] }
             reason: { type: [string, "null"] }
         enabled: { type: boolean }
         paused: { type: boolean }

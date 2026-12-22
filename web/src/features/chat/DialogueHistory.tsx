@@ -1,10 +1,11 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
 import type { components } from "../../api/schema";
+import { useCrystalAttention } from "../../ui/crystal/signals";
 import { langOf } from "../../ui/lang";
 import { BrowserPanel, type Citation } from "./BrowserPanel";
 import { launchContext, type Source } from "./context";
@@ -88,6 +89,8 @@ function FindingCard({
     },
   });
   const error = preview.error ?? confirm.error;
+  // a previewed change waits for the person to confirm it
+  useCrystalAttention(!!offer);
   return (
     <section>
       <p>{item.claim}</p>
@@ -214,7 +217,16 @@ function Result({ job, thread, refresh }: { job: DialogueJob; thread: string; re
     </>
   );
 }
-export function DialogueHistory({ owner, thread }: { owner: string; thread: string | null }) {
+export function DialogueHistory({
+  owner,
+  thread,
+  onItems,
+}: {
+  owner: string;
+  thread: string | null;
+  /** How many Catalyst requests this thread holds, once loaded (null while loading or without a thread). */
+  onItems?: (count: number | null) => void;
+}) {
   const { t, i18n } = useTranslation();
   const refreshSources = useMutation({
     mutationFn: async (atoms: string[]) =>
@@ -242,6 +254,8 @@ export function DialogueHistory({ owner, thread }: { owner: string; thread: stri
     refetchInterval: (query) =>
       query.state.data?.items.some((i) => ["queued", "running"].includes(i.job.state)) ? 1000 : 5000,
   });
+  const count = thread ? (history.data?.items.length ?? null) : 0;
+  useEffect(() => onItems?.(count), [onItems, count]);
   if (history.error) return <p role="alert">{errorText(history.error, t("chat.offline"))}</p>;
   return (
     <>

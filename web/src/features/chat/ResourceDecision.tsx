@@ -1,9 +1,10 @@
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
 import type { components } from "../../api/schema";
+import { CRYSTAL_JOBS } from "../../ui/crystal/jobs";
 
 type Job = components["schemas"]["CatalystJob"];
 type Action = "confirm" | "wait" | "cancel";
@@ -11,6 +12,7 @@ type Action = "confirm" | "wait" | "cancel";
 export function ResourceDecision({ job, refresh }: { job: Job; refresh: () => void }) {
   const { t } = useTranslation();
   const [keys] = useState(() => new Map<string, string>());
+  const client = useQueryClient();
   const decide = useMutation({
     mutationFn: async (action: Action) => {
       const offer = job.proposal;
@@ -30,7 +32,11 @@ export function ResourceDecision({ job, refresh }: { job: Job; refresh: () => vo
         }),
       );
     },
-    onSettled: refresh,
+    onSettled: () => {
+      refresh();
+      // the crystal stops waiting (or starts thinking) at once, not at its next poll
+      void client.invalidateQueries({ queryKey: [CRYSTAL_JOBS] });
+    },
   });
   const p = job.proposal;
   if (job.state !== "waiting_user") return null;

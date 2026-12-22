@@ -6434,7 +6434,7 @@ export interface components {
         ChatAgents: {
             activity: {
                 /** @enum {string} */
-                state: "disconnected" | "offline" | "idle" | "working" | "searching" | "organizing" | "reviewing" | "statistics" | "error" | "background_error";
+                state: "disconnected" | "offline" | "idle" | "working" | "searching" | "organizing" | "reviewing" | "statistics" | "answering" | "error" | "background_error";
                 reason: string | null;
             };
             enabled: boolean;
@@ -7878,6 +7878,10 @@ export interface operations {
                 content: {
                     "application/json": {
                         jobs: components["schemas"]["CatalystJob"][];
+                        /** @description Jobs of this owner that are queued or running now; 0 while no desktop session can run them. */
+                        active: number;
+                        /** @description Ids of this owner's queued or running jobs (at most 64), empty while no desktop session can run them. A job that leaves the list is read by its id to see how it ended. */
+                        running?: string[];
                     };
                 };
             };

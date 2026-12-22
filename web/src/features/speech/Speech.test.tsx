@@ -4,6 +4,7 @@ import { HttpResponse, http } from "msw";
 import { changeLocale } from "../../app/i18n";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
+import { crystalSignals } from "../../ui/crystal/signals";
 import { resetCanvas2DProbe } from "../../ui/motion/effects";
 import { settingsWindow } from "../settings/store";
 import type { SpeechSettings } from "./api";
@@ -164,4 +165,19 @@ it("records and transcribes when the dictation scene fails", async () => {
   } finally {
     resetCanvas2DProbe(null);
   }
+});
+
+it("the Catalyst crystal listens while the microphone records, and stops listening after", async () => {
+  state();
+  device(async () => ({ getTracks: () => [{ stop: () => {} }] }));
+  server.use(
+    http.post("/api/v1/speech/transcribe", () => HttpResponse.json({ text: "Слово", language: "ru" })),
+  );
+  await renderWithApp(<DictationButton onTranscript={() => {}} />);
+  expect(crystalSignals.get().dictating).toBe(false);
+  await userEvent.click(screen.getByRole("button", { name: "Dictate a thought" }));
+  await screen.findByRole("button", { name: "Finish dictation" });
+  expect(crystalSignals.get().dictating).toBe(true);
+  await userEvent.click(screen.getByRole("button", { name: "Finish dictation" }));
+  await waitFor(() => expect(crystalSignals.get()).toMatchObject({ dictating: false, level: 0 }));
 });

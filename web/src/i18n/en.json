@@ -87,6 +87,7 @@
       "searching": "Finding notes…",
       "organizing": "Organizing notes…",
       "statistics": "Reading crystal statistics…",
+      "answering": "Writing the answer…",
       "error": "Last operation failed",
       "reviewing": "Checking links…",
       "background_error": "Last crystal pass failed"
