@@ -1,6 +1,7 @@
 """The production consent, queue, evidence and confirmation paths with an offline provider."""
 
 import json
+import threading
 
 import pytest
 
@@ -162,8 +163,8 @@ def test_public_search_needs_consent_and_respects_the_current_domain_policy(case
     client, request, calls = case
     route = BASE + "research/browser"
     defaults = client.get(route).json()
-    assert defaults == {"enabled": True, "generation": 0, "allowed": [], "denied": [],
-                        "dynamic": browser.isolation_available()}
+    assert type(defaults.pop("dynamic")) is bool
+    assert defaults == {"enabled": True, "generation": 0, "allowed": [], "denied": []}
     query = {**request, "words": "MLP perception"}
     offer = client.post(OFFERS, json=query)
     assert offer.status_code == 200 and offer.json()["status"] == "offered"
@@ -223,3 +224,30 @@ def test_dynamic_pages_are_known_before_the_research_starts(case, pg, monkeypatc
         assert offer.status_code == 409 and offer.json()["code"] == "browser_isolation_unavailable"
         assert pg.execute("SELECT count(*) FROM catalyst_research_offer").fetchone() == (0,)
     assert not calls and pg.execute("SELECT count(*) FROM catalyst_job").fetchone() == (0,)
+
+
+def _trial_done():
+    for thread in threading.enumerate():
+        if thread.name == "amemo-browser-trial":
+            thread.join(5)
+
+
+@pytest.mark.parametrize("rendered", [b"amemo-trial-ok", None])
+def test_dynamic_pages_are_decided_by_one_real_trial(monkeypatch, rendered):
+    monkeypatch.setattr(browser, "_tools", lambda: True)
+    monkeypatch.setattr(browser, "_trial", {"started": False, "result": False})
+    gate, runs = threading.Event(), []
+
+    def render(raw):
+        runs.append(raw)
+        gate.wait(5)
+        if rendered is None:
+            raise Refused("browser_isolation_unavailable", 409)
+        return rendered
+
+    monkeypatch.setattr(browser, "render", render)
+    assert browser.isolation_available() is False  # not known yet: the answer is no, never a guess
+    gate.set()
+    _trial_done()
+    assert browser.isolation_available() is (rendered is not None)
+    assert len(runs) == 1  # once per process

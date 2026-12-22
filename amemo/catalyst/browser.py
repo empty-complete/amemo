@@ -12,6 +12,7 @@ import socket
 import ssl
 import subprocess
 import tempfile
+import threading
 import time
 from html.parser import HTMLParser
 from pathlib import Path
@@ -85,15 +86,39 @@ def _chromium():
     )
 
 
-def isolation_available():
-    """Dynamic pages need the system Chromium, bwrap and prlimit (Linux); said before a research starts."""
+def _tools():
     return bool(_chromium() and shutil.which("bwrap") and shutil.which("prlimit"))
+
+
+_TRIAL = b'<p id="t"></p><script>document.getElementById("t").textContent="amemo-trial-ok"</script>'
+_trial = {"started": False, "result": False}
+_trial_lock = threading.Lock()
+
+
+def _run_trial():
+    try:
+        ok = b"amemo-trial-ok" in render(_TRIAL)
+    except Exception:  # any failure of the sandbox, the browser or the renderer means "not available"
+        ok = False
+    _trial["result"] = ok
+
+
+def isolation_available():
+    """Whether dynamic pages can run here, said before a research starts. The answer comes from one real render of a
+    constant page through the same sandbox, once per process and off the request path; until it is known, no."""
+    if not _tools():
+        return False
+    with _trial_lock:
+        if not _trial["started"]:
+            _trial["started"] = True
+            threading.Thread(target=_run_trial, name="amemo-browser-trial", daemon=True).start()
+    return _trial["result"]
 
 
 def render(raw):
     """Run only the distribution's browser in a disposable, offline Linux mount/network namespace."""
     binary = _chromium()
-    if not isolation_available():
+    if not _tools():
         raise Refused("browser_isolation_unavailable", 409)
     with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryFile() as output:
         page = Path(tmp, "input.html")

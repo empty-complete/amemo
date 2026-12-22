@@ -22,7 +22,7 @@ async function address(dynamic: boolean) {
 
 test("динамические страницы недоступны: одна строка до начала, без флажка", async () => {
   await address(false);
-  expect(await screen.findByText(/Динамические страницы здесь недоступны/)).toBeInTheDocument();
+  expect(await screen.findByText(/Динамические страницы на этом устройстве недоступны/)).toBeInTheDocument();
   expect(screen.queryByRole("checkbox")).toBeNull();
 });
 
@@ -31,5 +31,5 @@ test("динамические страницы доступны: флажок, 
   expect(
     await screen.findByRole("checkbox", { name: "Исполнить встроенные скрипты в изоляции" }),
   ).toBeInTheDocument();
-  expect(screen.queryByText(/Динамические страницы здесь недоступны/)).toBeNull();
+  expect(screen.queryByText(/Динамические страницы на этом устройстве недоступны/)).toBeNull();
 });

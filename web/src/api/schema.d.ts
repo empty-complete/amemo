@@ -4030,7 +4030,7 @@ export interface components {
                 edition: number;
                 page: number | null;
             }[];
-            /** @description A document it read has a newer edition; the next revision checks it again. */
+            /** @description A document pinned for the finding's own evidence now has a newer edition the reader can see; computed on read. */
             document_changed?: boolean;
         };
         RevisionReportSummary: {
@@ -4168,7 +4168,7 @@ export interface components {
             allowed: string[];
             denied: string[];
             generation: number;
-            /** @description This device can render dynamic pages in isolation (Linux with bwrap and Chromium) */
+            /** @description A trial render of a constant page in the isolated browser succeeded on this device; false until that trial has finished */
             readonly dynamic?: boolean;
         };
         DocumentEntry: {
