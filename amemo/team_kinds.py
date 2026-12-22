@@ -238,10 +238,13 @@ def _object(conn: psycopg.Connection, kind: str, crystal: uuid.UUID | None, cach
 
 
 def refusals(conn: psycopg.Connection, kinds: list[tuple[str, str, uuid.UUID | None]], *, crystal: uuid.UUID | None,
-             agent: str) -> list[tuple[str, str, str, dict]]:
-    """Замечания (код, где, текст, подробности) для записей пачки kinds = [(метка, вид, id правимой записи)]."""
+             agent: str, families: dict[str, str | None] | None = None) -> list[tuple[str, str, str, dict]]:
+    """Замечания (код, где, текст, подробности) для записей пачки kinds = [(метка, вид, id правимой записи)].
+    families — семьи видов из онтологии, которая ещё не установлена (переименование вида в предпросмотре): вид
+    из неё берёт семью оттуда, а не из онтологии кристалла."""
     out = []
     cache: dict = {}
+    families = families or {}
     for label, kind, record_id in kinds:
         old_kind = None
         home = crystal
@@ -256,7 +259,7 @@ def refusals(conn: psycopg.Connection, kinds: list[tuple[str, str, uuid.UUID | N
         if rules is None or not kind:
             continue
         if ((record_id is None or kind != old_kind) and rules.allowed is not None and kind not in rules.allowed
-                and not _object(conn, kind, home, cache)):
+                and not (families[kind] == "object" if kind in families else _object(conn, kind, home, cache))):
             out.append(("kind_not_allowed", label,
                         f"The kind {kind} is not allowed in this crystal; allowed: {', '.join(rules.allowed)}. Its "
                         "administrator chooses the kinds", {"kind": kind, "allowed": list(rules.allowed)}))
