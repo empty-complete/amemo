@@ -73,3 +73,10 @@ def test_every_catalyst_code_has_both_texts():
 def test_russian_texts_are_russian():
     ru = json.loads((BUNDLE / "ru.json").read_text(encoding="utf-8"))["codes"]
     assert all(re.search("[а-яё]", text, re.I) for text in ru.values())
+
+
+def test_a_missing_github_sign_in_also_points_to_a_mistyped_address():
+    """Without a token GitHub answers 404 both for a private repository and for a wrong public address."""
+    for language, word in (("ru", "адрес"), ("en", "address")):
+        text = json.loads((BUNDLE / f"{language}.json").read_text(encoding="utf-8"))["codes"]["github_signin_required"]
+        assert word in text and "gh auth login" in text

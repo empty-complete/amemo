@@ -252,7 +252,7 @@
     "provider_limit": "Claude Code or Codex has reached its subscription limit. Wait for the limit to reset, or connect an API key in Settings → Catalyst.",
     "catalyst_memory_fixed": "In this version Catalyst's memory stays in its own crystal.",
     "independence_unprovable": "Independent review cannot be proven: the checked step's model is not confirmed (Codex, for example, does not report it). Give that step a model that names itself in Settings → Catalyst, or turn independent review off.",
-    "github_signin_required": "You are not signed in to GitHub: for a private repository and publishing, run gh auth login in a terminal.",
+    "github_signin_required": "Repository not found or private. Check the address; for a private repository and publishing, sign in to GitHub: gh auth login in a terminal.",
     "provider_failed": "Claude Code or Codex failed (network, overload or a crash). Try again later.",
     "independence_unavailable": "Independent review needs a model other than the checked step's, and there is none. Connect a second model or turn independent review off."
   },
