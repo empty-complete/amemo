@@ -681,6 +681,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/identity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The person of this service (amemo identity): the permanent id, the display name that signs their records, and the local agent; the row is made on the first call. Only the person signed in to the app (the session cookie, no X-Amemo-Agent) — otherwise 403 person_required. Off on a team server */
+        get: operations["getIdentity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** The display name of the person of this service (amemo identity --name): every record they made, and every record a model made for them, is signed with it. 1 to 200 printable characters; spaces at the ends are dropped (else 400). Only the person signed in to the app — otherwise 403 person_required. Off on a team server */
+        patch: operations["renameIdentity"];
+        trace?: never;
+    };
+    "/identity/adopt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «This is me on another machine» (amemo identity adopt): the person of this service takes the id they already have in another crystal; the changesets they made here follow it. An id known here only from moved or synced records becomes theirs: every reference to it moves to their row and the read marks join, the later one kept. The id of another person of this crystal — 409 identity_taken; a connected cloud crystal where this person is a member under another id — 409 identity_remote with the names in crystals (disconnect it, change the id, connect again by a new invitation); not a UUID — 400. Only the person signed in to the app — otherwise 403 person_required. Off on a team server */
+        post: operations["adoptIdentity"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/search": {
         parameters: {
             query?: never;
@@ -1306,6 +1341,40 @@ export interface paths {
         put?: never;
         /** Trust or decline a waiting project, or withdraw a trusted one. Only the person signed in to the app (the session cookie): a request without it or with X-Amemo-Agent — 403. Off on a team server */
         post: operations["decideProject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/bind": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Bind a folder of this computer to a crystal (amemo project bind): the typed folder takes the form the hook sees (a path of the other system as hostpath gives it, \\wsl$\ as \\wsl.localhost\, full, links resolved), it lies inside a git repository, .amemo.toml is written at its root and the binding is trusted at once — the person does it in the app; a file that already binds to this crystal is kept as it is. The crystal is an active one the person writes to (else 403 or 404) and not Catalyst's memory (409 crystal_service). A file that binds the repository to another crystal (409 binding_exists, bound_to — its name) or a file that cannot be read (409 binding_invalid) is replaced only with force; no such folder — 422 folder_missing, not inside git — 422 not_a_repository. Open agent sessions of the folder forget the binding they remembered. Only the person of the local service signed in to the app (no tokens) — otherwise 403. Off on a team server */
+        post: operations["bindProject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/unbind": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Unbind a project: the trust on this device is dropped, and .amemo.toml at the root is removed when it binds the repository to this crystal (the person commits the removal); a file of another crystal is left; open agent sessions of the folder forget the binding. Only the person of the local service signed in to the app — otherwise 403. Off on a team server */
+        post: operations["unbindProject"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5007,6 +5076,13 @@ export interface components {
             uid: string;
             name: string | null;
         };
+        /** @description The person of this service (amemo.identity): the permanent id shared by every crystal of this person, the display name and the local agent */
+        Identity: {
+            /** Format: uuid */
+            uid: string;
+            name: string;
+            agent: string;
+        };
         /** @description A local crystal of this base (amemo.crystals); the main crystal has the id of the base */
         Crystal: {
             /** Format: uuid */
@@ -6744,6 +6820,10 @@ export interface components {
             revised?: number;
             /** @description Report: notes unchanged since the last run — skipped */
             same?: number;
+            /** @description Report: records edited in amemo or of an unknown source, left as they are (no overwrite) */
+            kept?: number;
+            /** @description Report: notes of merged or retired records — skipped */
+            retired?: number;
             folders?: number;
             /** @description Distinct tags of the written notes */
             tags?: number;
@@ -6784,6 +6864,40 @@ export interface components {
             unsupported: components["schemas"]["MigrationUnsupported"];
             rejected: components["schemas"]["MigrationRejected"];
             warnings: string[];
+            /** @description Crystals that already hold notes of this source (same source, or an unknown one with the same paths), most first: a migration again goes there */
+            holders?: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                notes: number;
+            }[];
+            /** @description Only with crystal: the same source moved again into that crystal, by the rules of the run. A note is matched by path only among records of the same source (import_vault); a note with the same text is skipped (same), another text makes a new revision (changed), a note without a record makes a new one (new). edited — the record was edited in amemo after the import; unknown — the record came before the source was recorded, maybe from another vault: both stay as they are unless the run is started with overwrite. retired — the record was merged or retired: skipped. elsewhere — a note with amemo_id changes a record of another crystal. links — links the run adds. missing — records of this source whose note is gone: they stay. foreign — the crystal holds notes of another source; they are not touched. Notes are checked against the kinds of that crystal */
+            into?: {
+                crystal: components["schemas"]["CrystalRef"];
+                new: number;
+                changed: number;
+                same: number;
+                edited: number;
+                unknown: number;
+                retired: number;
+                elsewhere: number;
+                links: number;
+                missing: number;
+                /** @description Records gone from the source, all of them */
+                missing_list: {
+                    path: string;
+                    ref: string;
+                }[];
+                /** @description Paths of the changed notes */
+                changed_list: string[];
+                /** @description Paths of the notes edited in amemo */
+                edited_list: string[];
+                /** @description Paths of the notes of an unknown source */
+                unknown_list: string[];
+                /** @description Paths of the notes that change records of other crystals */
+                elsewhere_list: string[];
+                foreign: boolean;
+            };
         };
         MigrationReport: {
             crystal: components["schemas"]["CrystalRef"];
@@ -6797,6 +6911,8 @@ export interface components {
             }[];
             unsupported: components["schemas"]["MigrationUnsupported"];
             warnings: string[];
+            /** @description Paths of the notes whose records stayed as they are: edited in amemo or of an unknown source */
+            kept?: string[];
         };
         Migration: {
             /** Format: uuid */
@@ -6808,6 +6924,8 @@ export interface components {
              */
             state: "running" | "done" | "failed" | "interrupted";
             crystal: components["schemas"]["CrystalRef"];
+            /** @description The crystal existed before the run (a migration again); false — the run made it */
+            existing?: boolean;
             progress: {
                 /** @enum {string} */
                 phase: "files" | "notes" | "links";
@@ -8361,6 +8479,88 @@ export interface operations {
             401: components["responses"]["Problem"];
         };
     };
+    getIdentity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Identity"];
+                };
+            };
+            403: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    renameIdentity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Identity"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    adoptIdentity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    uid: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Identity"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
     search: {
         parameters: {
             query: {
@@ -9616,6 +9816,97 @@ export interface operations {
             };
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    bindProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description A folder on the computer of the service: the repository root or a folder inside it */
+                    path: string;
+                    /** Format: uuid */
+                    crystal: string;
+                    /**
+                     * @description Replace a file that binds the repository to another crystal
+                     * @default false
+                     */
+                    force?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        root: string;
+                        /** Format: uuid */
+                        crystal: string;
+                        crystal_name: string;
+                        /** @enum {string} */
+                        state: "trusted";
+                        file: string;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    unbindProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The repository root exactly as GET /projects gives it */
+                    root: string;
+                    /** Format: uuid */
+                    crystal: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        root: string;
+                        /** Format: uuid */
+                        crystal: string;
+                        /** @description The file was removed */
+                        removed: boolean;
+                        /**
+                         * @description What became of .amemo.toml: removed; absent — no file or folder any more; other — a file of another crystal, left; unreadable — left
+                         * @enum {string}
+                         */
+                        file: "removed" | "absent" | "other" | "unreadable";
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };
@@ -12175,6 +12466,11 @@ export interface operations {
                     /** @description Absolute path of the folder on the machine of the service: the vault, the unpacked Notion export, or a folder of .enex files */
                     path?: string;
                     upload_id?: components["schemas"]["MigrationUpload"];
+                    /**
+                     * Format: uuid
+                     * @description A migration again into this active crystal (amemo migrate --into): the preview tells in into what is new, changed, unchanged and gone from the source. No such crystal — 404, merged — 409
+                     */
+                    crystal?: string;
                 };
             };
         };
@@ -12211,9 +12507,14 @@ export interface operations {
                     name?: string;
                     /**
                      * Format: uuid
-                     * @description An existing crystal (repeated migration)
+                     * @description An existing crystal (repeated migration); not Catalyst's memory crystal (409 crystal_service)
                      */
                     crystal?: string;
+                    /**
+                     * @description Take the source text also for records edited in amemo since the import and for records of an unknown source (into.edited, into.unknown); without it they stay as they are
+                     * @default false
+                     */
+                    overwrite?: boolean;
                 };
             };
         };

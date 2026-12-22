@@ -53,6 +53,8 @@ type Run = {
   finished_at: string | null;
   polls: number;
   error?: string;
+  /** Again into an existing crystal: the report counts changed, unchanged and gone notes. */
+  again?: boolean;
 };
 const runs = new Map<string, Run>();
 const VAULT = { notes: 212, atoms: 208, folders: 14, tags: 37, links: 640, dangling: 12, files: 48 };
@@ -60,8 +62,58 @@ const VAULT = { notes: 212, atoms: 208, folders: 14, tags: 37, links: 640, dangl
 export const handlersCrystals = [
   http.get("/api/v1/crystals", () => HttpResponse.json({ crystals: active().map(view) })),
   // projects: none wait in the mocks; a test sets its own list with server.use
-  http.get("/api/v1/projects", () => HttpResponse.json({ projects: [] })),
+  http.get("/api/v1/projects", () => HttpResponse.json({ projects: db.projects })),
   http.post("/api/v1/projects/decide", () => problem(404, "not_found", "no such project request")),
+  // a folder is bound like amemo project bind: the root is the folder itself here (no git in the mocks)
+  http.post("/api/v1/projects/bind", async ({ request }) => {
+    const { path, crystal, force } = (await request.json()) as {
+      path?: string;
+      crystal?: string;
+      force?: boolean;
+    };
+    const root = (path ?? "").trim().replace(/[\\/]+$/, "");
+    if (!/^([a-z]:)?[\\/]/i.test(root)) return problem(400, "bad_request", `${path}: not a folder`);
+    const c = db.crystals.find((x) => x.id === crystal && !x.retired);
+    if (!c) return problem(404, "crystal_not_found", `no crystal ${crystal}`);
+    const other = db.projects.find((p) => p.root === root && p.crystal !== c.id);
+    if (other && !force)
+      return HttpResponse.json(
+        {
+          type: "about:blank",
+          title: "The folder is bound to another crystal",
+          status: 409,
+          code: "binding_exists",
+          detail: `${root} is bound to ${other.crystal_name ?? other.crystal}`,
+          bound_to: other.crystal_name ?? other.crystal,
+        },
+        { status: 409, headers: { "content-type": "application/problem+json" } },
+      );
+    const now = new Date().toISOString();
+    db.projects = [
+      { root, crystal: c.id, crystal_name: c.name, state: "trusted", requested_at: now, decided_at: now },
+      ...db.projects.filter((p) => p.root !== root),
+    ];
+    db.save();
+    return HttpResponse.json({
+      root,
+      crystal: c.id,
+      crystal_name: c.name,
+      state: "trusted",
+      file: `${root}/.amemo.toml`,
+    });
+  }),
+  http.post("/api/v1/projects/unbind", async ({ request }) => {
+    const { root, crystal } = (await request.json()) as { root?: string; crystal?: string };
+    const had = db.projects.some((p) => p.root === root && p.crystal === crystal);
+    db.projects = db.projects.filter((p) => !(p.root === root && p.crystal === crystal));
+    db.save();
+    return HttpResponse.json({
+      root: root ?? "",
+      crystal: crystal ?? "",
+      removed: had,
+      file: had ? "removed" : "absent",
+    });
+  }),
   http.post("/api/v1/crystals", async ({ request }) => {
     const { name } = (await request.json()) as { name?: string };
     if (typeof name !== "string")
@@ -122,8 +174,15 @@ export const handlersCrystals = [
   }),
   // a migration: «пустое» is a source with nothing to take, «нет» is a missing folder
   http.post("/api/v1/migrations/inspect", async ({ request }) => {
-    const body = (await request.json()) as { source?: string; path?: string; upload_id?: string | string[] };
+    const body = (await request.json()) as {
+      source?: string;
+      path?: string;
+      upload_id?: string | string[];
+      crystal?: string;
+    };
     const source = body.source ?? "obsidian";
+    const into = body.crystal ? db.crystals.find((c) => c.id === body.crystal && !c.retired) : undefined;
+    if (body.crystal && !into) return problem(404, "crystal_not_found", `no crystal ${body.crystal}`);
     const path = body.path ?? "";
     if (!path && !body.upload_id) return problem(400, "bad_request", "path or upload_id is required");
     if (path.includes("нет")) return problem(404, "not_found", `no folder ${path}`);
@@ -150,6 +209,61 @@ export const handlersCrystals = [
             { path: "Шаблоны/Ежедневная.md", reason: "template" },
           ],
       warnings: [],
+      // the crystal named like the source holds its notes; another crystal holds nothing of it yet
+      holders: active()
+        .filter((c) => c.name === name)
+        .map((c) => ({ id: c.id, name: c.name, notes: VAULT.atoms })),
+      ...(into
+        ? {
+            into:
+              into.name === name
+                ? {
+                    crystal: { id: into.id, name: into.name },
+                    new: 3,
+                    changed: 5,
+                    same: VAULT.atoms - 9,
+                    edited: 1,
+                    unknown: 0,
+                    retired: 0,
+                    elsewhere: 0,
+                    links: 4,
+                    missing: 2,
+                    missing_list: [
+                      { path: "Проекты/Старая мачта.md", ref: "atm:0193b7c2-5e1a-7d40-9f2e-0000000000f1" },
+                      { path: "Входящие/Черновик.md", ref: "atm:0193b7c2-5e1a-7d40-9f2e-0000000000f2" },
+                    ],
+                    changed_list: [
+                      "Проекты/Мачта.md",
+                      "Входящие/Ветер.md",
+                      "Датчики/В-2.md",
+                      "Датчики/П-1.md",
+                      "Обходы/Март.md",
+                    ],
+                    edited_list: ["Проекты/Растяжки.md"],
+                    unknown_list: [],
+                    elsewhere_list: [],
+                    foreign: false,
+                  }
+                : {
+                    crystal: { id: into.id, name: into.name },
+                    new: VAULT.atoms,
+                    changed: 0,
+                    same: 0,
+                    edited: 0,
+                    unknown: 0,
+                    retired: 0,
+                    elsewhere: 0,
+                    links: VAULT.links,
+                    missing: 0,
+                    missing_list: [],
+                    changed_list: [],
+                    edited_list: [],
+                    unknown_list: [],
+                    elsewhere_list: [],
+                    foreign: false,
+                  },
+          }
+        : {}),
     });
   }),
   http.post("/api/v1/migrations", async ({ request }) => {
@@ -178,6 +292,7 @@ export const handlersCrystals = [
       finished_at: null,
       polls: 0,
       error: (body.path ?? "").includes("сбой") ? "the vault folder could not be read" : undefined,
+      again: !!body.crystal,
     };
     runs.set(run.id, run);
     db.save();
@@ -227,22 +342,31 @@ const UNSUPPORTED: Record<string, { kind: string; count: number }[]> = {
 };
 
 function publicRun(run: Run) {
-  const { polls: _p, error, ...rest } = run;
+  const { polls: _p, error, again, ...rest } = run;
   const done = run.state === "done";
   return {
     ...rest,
+    existing: !!again,
     ...(run.state === "failed" ? { error } : {}),
     ...(done
       ? {
           report: {
             crystal: run.crystal,
-            counts: { ...VAULT, revised: 0, same: 0, unused: 5, rejected: 2 },
+            counts: again
+              ? { ...VAULT, atoms: 3, revised: 5, same: VAULT.atoms - 9, kept: 1, unused: 5, rejected: 2 }
+              : { ...VAULT, revised: 0, same: 0, unused: 5, rejected: 2 },
             rejected: [
               { path: "Входящие/Без названия.md", reason: "empty note" },
               { path: "Шаблоны/Ежедневная.md", reason: "template" },
             ],
             unused: ["Вложения/скан-01.png"],
-            missing: [],
+            missing: again
+              ? [
+                  { path: "Проекты/Старая мачта.md", ref: "atm:0193b7c2-5e1a-7d40-9f2e-0000000000f1" },
+                  { path: "Входящие/Черновик.md", ref: "atm:0193b7c2-5e1a-7d40-9f2e-0000000000f2" },
+                ]
+              : [],
+            kept: again ? ["Проекты/Растяжки.md"] : [],
             unsupported: [{ kind: "canvas", count: 3 }],
             warnings: [],
           },
