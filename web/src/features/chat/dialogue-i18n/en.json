@@ -276,14 +276,20 @@
     "refinement": "Refinement",
     "terminology": "Different terms",
     "missing_primary": "No primary source",
-    "insufficient_evidence": "Too little evidence"
+    "insufficient_evidence": "Too little evidence",
+    "duplicate": "Duplicate",
+    "unknown_kind": "Kind outside the schema",
+    "invalid_link": "Link outside the schema rules",
+    "unconfirmed_source": "Source not confirmed",
+    "placement": "All links lead to another crystal"
   },
   "finding_status": {
     "resolved": "resolved",
     "unresolved": "unresolved",
     "open": "open",
     "needs_context": "needs context",
-    "insufficient_evidence": "too little evidence"
+    "insufficient_evidence": "too little evidence",
+    "structural": "found without a model"
   },
   "attempt_replaced": "the first attempt failed; the step ran on another connection",
   "attempt_repeated": "the step ran on a repeated attempt",

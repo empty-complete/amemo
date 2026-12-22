@@ -28,3 +28,48 @@ def reviewed(values, inputs):
             jobs.digest([finding["kind"].casefold().strip(), atoms or [inputs["anchor"]]]),
             {**finding, "primary_count": evidence_count(primary), "documents": list(originals.values())},
         )
+
+
+# The first pass reads only the pinned metadata: the same snapshot always gives the same findings, with no model.
+STRUCTURAL = ("duplicate", "unknown_kind", "invalid_link", "unconfirmed_source", "placement")
+
+
+def structural(anchor, items, sources):
+    """Deterministic structural and distribution checks of one page.
+
+    items maps each atom of the page to (crystal, pinned metadata); sources are the page's exact excerpts. A finding
+    cites one excerpt of each atom it names that is on the page, so it opens like a model finding."""
+    cite = {}
+    for source in sources:
+        cite.setdefault(source["atom"], source)
+    crystal, meta = items.get(anchor, (None, {}))
+    if anchor not in cite or not meta:
+        return []
+    found = []
+    body = meta.get("body_key")
+    twins = sorted(a for a, (_, m) in items.items() if a != anchor and body and m.get("body_key") == body)
+    if twins:
+        found.append(("duplicate", [anchor, *twins]))
+    if meta.get("kind_known") is False:
+        found.append(("unknown_kind", [anchor]))
+    edges = meta.get("edges", [])
+    ends = [e["dst"] if e["src"] == anchor else e["src"] for e in edges]
+    invalid = sorted({end for e, end in zip(edges, ends) if not e.get("valid", True)})
+    if invalid:
+        found.append(("invalid_link", [anchor, *invalid]))
+    if meta.get("unconfirmed_sources"):
+        found.append(("unconfirmed_source", [anchor]))
+    # distribution: every link of the record leads into one other crystal
+    if len(edges) >= 2 and all(e.get("cross_crystal") for e in edges):
+        others = {items[end][0] for end in ends if end in items}
+        if len(others) == 1 and crystal not in others:
+            found.append(("placement", [anchor, *sorted({end for end in ends if end in items})]))
+    result = []
+    for kind, atoms in found:
+        evidence = [cite[a] for a in dict.fromkeys(atoms) if a in cite]
+        result.append((jobs.digest([kind, sorted(set(atoms))]), {
+            "kind": kind, "claim": cite[anchor]["quote"], "status": "structural", "alternative": "",
+            "limitations": "", "action": "", "evidence": evidence, "unverified": False, "primary_count": 0,
+            "documents": [], "structural": True,
+        }))
+    return result

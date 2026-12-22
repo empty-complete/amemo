@@ -4014,6 +4014,8 @@ export interface components {
             action: string;
             evidence: components["schemas"]["DialogueSource"][];
             unverified: boolean;
+            /** @description Found by the deterministic structural pass, without a model */
+            structural?: boolean;
             primary_count: number;
             edges: {
                 /** Format: uuid */

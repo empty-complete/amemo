@@ -46,7 +46,8 @@ def projection(conn, owner, report, *, detail=True):
                 WHERE item.report=%s AND {runtime.visible_unit("item.report","item.atom",self_only=True)}),
             allowed AS (SELECT atom, reviewed_visible, CASE WHEN reviewed_visible THEN outcome END outcome,
                 CASE WHEN reviewed_visible THEN checks END checks, CASE WHEN reviewed_visible THEN reason END reason FROM items)
-            SELECT count(*), count(*) FILTER(WHERE outcome='reused'), count(*) FILTER(WHERE outcome='skipped'),
+            SELECT count(*), count(*) FILTER(WHERE outcome IN ('reviewed','uncertain','reused')),
+               count(*) FILTER(WHERE outcome='reused'), count(*) FILTER(WHERE outcome='skipped'),
                count(*) FILTER(WHERE outcome='uncertain'), count(*) FILTER(WHERE outcome IS NULL),
                (SELECT count(DISTINCT d.input_id) FROM allowed a JOIN catalyst_report_dependency d ON
                 d.report=%s AND d.unit=a.atom WHERE a.reviewed_visible AND EXISTS (SELECT FROM catalyst_step s WHERE s.job=%s
@@ -59,7 +60,7 @@ def projection(conn, owner, report, *, detail=True):
         """,
             (report, report, job),
         ).fetchone()
-        total, reused, skipped, uncertain, pending, read, checks, reasons = rows
+        total, structural, reused, skipped, uncertain, pending, read, checks, reasons = rows
         if not total:
             raise Refused("not_found", 404)
         if state in ("completed", "partial") or (state in ("cancelled", "failed") and (checks or read)):
@@ -77,7 +78,8 @@ def projection(conn, owner, report, *, detail=True):
             "skip_reasons": reasons,
             "coverage": {
                 "atoms": total,
-                "structural": total,
+                # pages whose pinned metadata went through the deterministic pass (findings.structural)
+                "structural": structural,
                 "model": read,
                 "reused": reused,
                 "skipped": skipped,

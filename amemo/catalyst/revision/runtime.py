@@ -214,7 +214,18 @@ def publish(conn, ticket, result, page):
         return
     state = "uncertain" if result["partial"] else "reviewed"
     commit_unit(conn, rid, atom, crystal, state, passes.CHECKS)
-    for topic, body in findings.reviewed(result["value"]["findings"], page):
+    items = {
+        str(a): (str(c), meta)
+        for a, c, meta in conn.execute(
+            "SELECT atom,crystal,metadata FROM catalyst_snapshot_item WHERE report=%s AND atom=ANY(%s::uuid[])",
+            (rid, [o["atom"] for o in page["observations"]]),
+        )
+    }
+    reviewed = [
+        *findings.structural(atom, items, page["sources"]),
+        *findings.reviewed(result["value"]["findings"], page),
+    ]
+    for topic, body in reviewed:
         ids = sorted({s["atom"] for s in body["evidence"]})
         body["edges"] = [
             dict(src=src, dst=dst, rel=rel)

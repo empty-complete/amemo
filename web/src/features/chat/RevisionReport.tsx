@@ -40,9 +40,10 @@ function RevisionFinding({
         {t(`dialogue.finding_kind.${item.kind}`, { defaultValue: item.kind.replaceAll("_", " ") })} ·{" "}
         {t(`dialogue.finding_status.${item.status}`, { defaultValue: item.status.replaceAll("_", " ") })}
       </p>
-      <p>{item.alternative}</p>
-      <p>{item.limitations}</p>
-      <p>{item.action}</p>
+      {/* a structural finding names its kind only */}
+      {item.alternative && <p>{item.alternative}</p>}
+      {item.limitations && <p>{item.limitations}</p>}
+      {item.action && <p>{item.action}</p>}
       <p>{t("dialogue.revision_primary", { count: item.primary_count })}</p>
       <ul>
         {item.documents.map((d) => (

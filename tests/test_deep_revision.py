@@ -500,3 +500,40 @@ def test_independent_reviewer_reopens_unverified_evidence_once_and_reports_parti
                (offer["report"], step))
     pending = audit.client.get(REPORTS + "/" + offer["report"]).json()
     assert pending["coverage"]["pending"] == 1 and pending["stopped"] == "provider_limit"
+
+
+def test_structural_pass_is_deterministic_and_needs_no_model():
+    def cite(atom):
+        return {"atom": atom, "quote": atom.upper(), "field": "body", "language": "en", "start": 0, "end": 1}
+
+    items = {
+        "a": ("m", {"body_key": "x", "kind_known": False, "unconfirmed_sources": True, "edges": [
+            {"src": "a", "dst": "b", "valid": False, "cross_crystal": True},
+            {"src": "c", "dst": "a", "valid": True, "cross_crystal": True}]}),
+        "b": ("o", {"body_key": "x", "kind_known": True}),
+        "c": ("o", {"body_key": "y", "kind_known": True}),
+    }
+    sources = [cite("a"), cite("b"), cite("c")]
+    found = findings.structural("a", items, sources)
+    assert found == findings.structural("a", items, sources)
+    kinds = {body["kind"]: {s["atom"] for s in body["evidence"]} for _, body in found}
+    assert kinds == {"duplicate": {"a", "b"}, "unknown_kind": {"a"}, "invalid_link": {"a", "b"},
+                     "unconfirmed_source": {"a"}, "placement": {"a", "b", "c"}}
+    assert all(body["structural"] and body["claim"] == "A" and not body["unverified"] for _, body in found)
+    # the same pair seen from the other page is the same topic
+    assert {t for t, b in found if b["kind"] == "duplicate"} == {
+        t for t, b in findings.structural("b", items, sources) if b["kind"] == "duplicate"}
+    # a selected fragment carries no pinned metadata: nothing to check structurally
+    assert findings.structural("a", {"a": ("m", {})}, [cite("a")]) == []
+
+
+def test_structural_pass_reports_a_duplicate_the_models_did_not_name(audit, pg):
+    a = note(pg, "Copper", body="Copper conducts heat well.")
+    b = note(pg, "Copper again", body="Copper conducts heat well.")
+    audit.answer = lambda inputs: []
+    offer = audit.preview([a, b])
+    audit.start(offer)
+    result = audit.finish(offer)
+    assert result["state"] == "completed" and result["coverage"]["structural"] == 2
+    (duplicate,) = [f for f in result["findings"] if f["kind"] == "duplicate"]
+    assert duplicate["structural"] and {s["atom"] for s in duplicate["evidence"]} == {str(a), str(b)}
