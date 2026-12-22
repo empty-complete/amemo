@@ -574,20 +574,30 @@ pub fn plain(path: &str) -> String {
     }
 }
 
-/// Открыть Проводник с выделенным файлом; файла нет — его папку.
+/// Открыть Проводник с выделенным файлом; файла нет — его папку. Путь длиннее, чем примет Проводник, и без
+/// короткого имени — ближайшая папка выше, которая в предел укладывается (`winpath::explorer_path`).
 pub fn show_in_folder(file: &Path) -> Result<(), String> {
-    let file = PathBuf::from(plain(&file.to_string_lossy()));
     let mut command = Command::new("explorer.exe");
-    if file.is_file() {
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            command.raw_arg(format!("/select,\"{}\"", file.display())); // explorer разбирает /select сам
+    let target = if file.is_file() { winpath::explorer_path(file) } else { None };
+    match target {
+        Some(target) => {
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                command.raw_arg(format!("/select,\"{target}\"")); // explorer разбирает /select сам
+            }
+            #[cfg(not(windows))]
+            command.arg(&target);
         }
-        #[cfg(not(windows))]
-        command.arg(&file);
-    } else {
-        command.arg(file.parent().unwrap_or(Path::new(".")));
+        None => {
+            let folder = file
+                .ancestors()
+                .skip(1)
+                .filter(|dir| dir.is_dir())
+                .find_map(winpath::explorer_path)
+                .ok_or_else(|| "no folder of this file fits the path limit of Explorer".to_string())?;
+            command.arg(folder);
+        }
     }
     command.spawn().map(|_| ()).map_err(|e| e.to_string())
 }

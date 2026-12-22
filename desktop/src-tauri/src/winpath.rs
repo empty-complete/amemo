@@ -138,6 +138,21 @@ pub fn postgres_safe(path: &Path) -> bool {
     ok
 }
 
+/// Путь для Проводника (`explorer /select`): без расширенной формы, которую он не понимает, и короче 260 знаков —
+/// длиннее Проводник не откроет и молча покажет свою папку по умолчанию. Длинный путь заменяет его короткое имя 8.3;
+/// нет и такого — None.
+pub fn explorer_path(path: &Path) -> Option<String> {
+    fit_explorer(crate::setup::plain(&path.to_string_lossy()), || sys::short(path))
+}
+
+fn fit_explorer(plain: String, short: impl FnOnce() -> Option<String>) -> Option<String> {
+    let fits = |text: &str| text.encode_utf16().count() < 260;
+    if fits(&plain) {
+        return Some(plain);
+    }
+    short().map(|short| crate::setup::plain(&short)).filter(|short| fits(short))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -156,5 +171,15 @@ mod tests {
         assert!(postgres_safe(Path::new(r"C:\amemo-data")));
         let long = format!(r"C:\{}", "a".repeat(150));
         assert!(!postgres_safe(Path::new(&long)));
+    }
+
+    #[test]
+    fn explorer_gets_a_path_under_max_path_or_none() {
+        assert_eq!(fit_explorer(r"C:\docs\a.txt".into(), || None), Some(r"C:\docs\a.txt".into()));
+        let long = format!(r"C:\docs\{}.txt", "a".repeat(300));
+        let short = || Some(r"\\?\C:\docs\AAAAAA~1.TXT".to_string());
+        assert_eq!(fit_explorer(long.clone(), short), Some(r"C:\docs\AAAAAA~1.TXT".into()));
+        assert_eq!(fit_explorer(long.clone(), || None), None);
+        assert_eq!(fit_explorer(long.clone(), || Some(long.clone())), None);
     }
 }
