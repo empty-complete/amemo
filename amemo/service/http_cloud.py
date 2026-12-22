@@ -395,9 +395,10 @@ def state_of(app, cloud: oauth.Cloud, grants: int = 0) -> dict:
             body.update(state="starting")
     elif address is None:
         body.update(state="error", detail="no public address yet")
-    elif cloud.check_ok and address not in getattr(app.state, "own_checked", ()):
-        # итог проверки из базы, а эта служба адрес ещё не проверяла (сменилась папка состояния, пропал
-        # address.json — адрес помощника считается своим): не «on», пока watch не проверит его (recheck M3)
+    elif address not in getattr(app.state, "own_checked", ()):
+        # итог проверки из базы, а в этом запуске адрес ещё не ответил и окно не кончилось (сменилась папка
+        # состояния, пропал address.json, сеть после включения ещё не поднялась): «проверяем», пока recheck_own
+        # не решит (recheck M3)
         body.update(state="starting", detail=CHECKING)
     elif cloud.check_ok:
         body.update(state="on")
@@ -425,7 +426,7 @@ async def _checked(request: Request) -> JSONResponse:
     if cloud.enabled and cloud.public_url:
         ok, _ = await anyio.to_thread.run_sync(lambda: oauth.check_address(cloud))
         # итог — только тому адресу, который проверяли: пока шла проверка, адрес могли сменить (recheck M2)
-        _checked_here(request.app, cloud.public_url)
+        _checked_here(request.app, cloud.public_url, passed=ok)
         return await _status(request, lambda conn: oauth.record_check(conn, ok, address=cloud.public_url))
     return await _status(request)
 
@@ -746,38 +747,80 @@ async def resume(app) -> None:
     await _rollback(app, reason)
 
 
-def _checked_here(app, address: str) -> None:
-    checked = getattr(app.state, "own_checked", None)
-    if checked is None:
-        checked = app.state.own_checked = set()
-    checked.add(address)
+OWN_RETRY = 300.0       # с между проверками своего адреса, который не ответил за CHECK_WINDOW, пока доступ включён
+
+
+def _own(app, name: str, empty):
+    found = getattr(app.state, name, None)
+    if found is None:
+        found = empty()
+        setattr(app.state, name, found)
+    return found
+
+
+def _checked_here(app, address: str, *, passed: bool = False) -> None:
+    """Итог для этого адреса в этом запуске службы решён (показывать сохранённый check_ok); passed — адрес
+    ответил, фоновые проверки больше не нужны."""
+    _own(app, "own_checked", set).add(address)
+    if passed:
+        _own(app, "own_passed", set).add(address)
+
+
+def forget_own_checks(app) -> None:
+    """Новый запуск службы: ни один свой адрес ещё не проверен (тесты имитируют перезапуск)."""
+    app.state.own_checked, app.state.own_passed, app.state.own_since, app.state.own_last = set(), set(), {}, {}
 
 
 async def recheck_own(app) -> None:
-    """Свой адрес человека (или адрес помощника без address.json) включён, а эта служба его ещё не проверяла:
-    проверить один раз — итог проверки в базе мог остаться от другого запуска (recheck M3)."""
+    """Свой адрес человека (или адрес помощника без address.json) включён, а в этом запуске ещё не ответил:
+    итог в базе мог остаться от другого запуска (recheck M3), а сеть после включения компьютера появляется не
+    сразу. Первые CHECK_WINDOW — проверка каждые CHECK_EVERY, состояние «starting», «не отвечает» не записывается;
+    потом — записать «не отвечает» и проверять раз в OWN_RETRY, пока доступ включён: ответил — «on» сам, без
+    нажатия. Ответивший адрес в этом запуске больше не проверяется."""
     cloud, helper = getattr(app.state, "cloud", None), getattr(app.state, "gate", None)
     if cloud is None or not cloud.enabled or cloud.public_url is None:
         return
     address = cloud.public_url
     if helper is not None and address == helper.known_address:
         return                                       # адрес помощника: его проверяет sync()
-    if address in getattr(app.state, "own_checked", ()):
+    if address in _own(app, "own_passed", set):
         return
+    now = anyio.current_time()
+    since = _own(app, "own_since", dict).setdefault(address, now)
+    last = _own(app, "own_last", dict).get(address)
+    within = now - since <= CHECK_WINDOW
+    if last is not None and now - last < (CHECK_EVERY if within else OWN_RETRY):
+        return
+    app.state.own_last[address] = now
     ok, _ = await anyio.to_thread.run_sync(lambda: oauth.check_address(cloud))
-    _checked_here(app, address)
-    app.state.cloud = await _app_db(app, lambda conn: oauth.record_check(conn, ok, address=address))
+    latest = app.state.cloud
+    if not latest.enabled or latest.public_url != address:
+        return                                       # пока шла проверка, доступ закрыли или адрес сменили
+    if ok:
+        _checked_here(app, address, passed=True)
+        if latest.check_ok is not True:
+            app.state.cloud = await _app_db(app, lambda conn: oauth.record_check(conn, True, address=address))
+    elif not within:
+        _checked_here(app, address)
+        if latest.check_ok is not False:
+            app.state.cloud = await _app_db(app, lambda conn: oauth.record_check(conn, False, address=address))
 
 
-async def watch(app) -> None:
-    """Фоновое наблюдение за помощником (lifespan службы); сбой шага не роняет службу."""
+async def _every(app, step) -> None:
     while True:
         try:
-            await recheck_own(app)
-            await sync(app)
+            await step(app)
         except Exception as e:                            # noqa: BLE001
             log.warning("public address step failed: %s", type(e).__name__)
         await anyio.sleep(WATCH_EVERY)
+
+
+async def watch(app) -> None:
+    """Фоновое наблюдение (lifespan службы): помощник и свой адрес — отдельными циклами, проверка своего адреса
+    (до 10 с) не задерживает шаг помощника; сбой шага не роняет службу."""
+    async with anyio.create_task_group() as tasks:
+        tasks.start_soon(_every, app, sync)
+        tasks.start_soon(_every, app, recheck_own)
 
 
 async def open_window(request: Request) -> JSONResponse:
