@@ -410,7 +410,7 @@ test("своё описание amemo заменяется только по «�
 test("amemo не запускается вместе с системой — одна фраза; не знаем — молчим", async () => {
   resetConnections({ autostart: false });
   await renderWithApp(<ConnectionsSection />);
-  expect(await screen.findByText(/не запускается вместе с Windows/)).toBeInTheDocument();
+  expect(await screen.findByText(/не запускается вместе с системой/)).toBeInTheDocument();
 });
 
 test("мастер, открытый вручную, ждёт проверку доступа из облака: быстрое нажатие не пропускает шаг", async () => {

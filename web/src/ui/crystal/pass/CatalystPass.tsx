@@ -85,6 +85,10 @@ function useFlight(p: MaintenanceProgress | undefined, live: boolean) {
 /** Строка хода: что делает и сколько сделано. */
 function progressLine(p: MaintenanceProgress, t: TFunction) {
   if (p.phase === "reviewing") return t("crystal.pass.reviewing", { count: p.proposed?.verdicts ?? 0 });
+  if (p.phase === "verifying")
+    return p.total
+      ? t("crystal.pass.verifying_count", { seen: p.seen, total: p.total })
+      : t("crystal.pass.verifying");
   if (p.total != null && p.total > 0) return t("crystal.pass.reading", { seen: p.seen, total: p.total });
   return t("crystal.pass.starting");
 }

@@ -1,3 +1,4 @@
+import { currentCompletions, startCompletion } from "@codemirror/autocomplete";
 import { EditorView } from "@codemirror/view";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -7,6 +8,7 @@ import { db } from "../../mocks/db";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import { RecordPage } from "../record/RecordPage";
+import { setMentionKind } from "./mentionKind";
 import { emptyDraft } from "./proposal";
 import { RecordEditor } from "./RecordEditor";
 import { resetQueue, UNDO_MS } from "./submitQueue";
@@ -240,6 +242,78 @@ test("смена вида подставляет форму шаблона; св
   await waitFor(() => expect(src).toHaveTextContent("срочность: высокая"));
   await user.click(within(kindRow()).getByRole("button", { name: "Исходник" }));
   expect(await screen.findByRole("textbox", { name: "Срочность" })).toHaveValue("высокая");
+});
+
+test("@ in the editor offers people of the mention kind, also beyond the newest 200, never other kinds", async () => {
+  const first = db.records[0];
+  if (!first) throw new Error("no sample records");
+  const person = (i: number, label: string) => ({
+    ...first,
+    ref: `atm:0193b7c2-0000-7000-8000-${String(900000000000 + i)}`,
+    label,
+    kind_or_class: "person",
+    about: [],
+    tags: [],
+  });
+  // a full page of people (the newest 200) and one older person only the text search finds
+  db.records.push(...Array.from({ length: 200 }, (_, i) => person(i, `Человек ${i}`)));
+  const older = { ...person(999, "Сидоров П."), ref: "atm:0193b7c2-0000-7000-8000-000000000999" };
+  const note = { ref: "atm:0193b7c2-0000-7000-8000-000000000998", label: "Сидоров: заметка", target: "atom" };
+  const kinds: string[][] = [];
+  const seen = ({ request }: { request: Request }) => {
+    const url = new URL(request.url);
+    if (url.pathname === "/api/v1/records") kinds.push(url.searchParams.getAll("kind"));
+  };
+  server.events.on("request:start", seen);
+  // without a kind the server's page of 50 is all newer notes; with kind=person it is the older person
+  const notes = Array.from({ length: 50 }, (_, i) => ({
+    ...note,
+    ref: `atm:0193b7c2-0000-7000-8000-${String(800000000000 + i)}`,
+    kind_or_class: "note",
+  }));
+  server.use(
+    http.get("/api/v1/suggest", ({ request }) =>
+      HttpResponse.json(
+        new URL(request.url).searchParams.get("kind") === "person"
+          ? [{ ref: older.ref, label: older.label, target: "atom", kind_or_class: "person" }]
+          : notes,
+      ),
+    ),
+  );
+  setMentionKind("person");
+  try {
+    await renderWithApp(
+      <RecordEditor initial={emptyDraft()} draftKey="mention" onQueued={vi.fn()} onCancel={vi.fn()} />,
+    );
+    const textbox = await screen.findByRole("textbox", { name: "Текст записи" });
+    const view = EditorView.findFromDOM(textbox);
+    if (!view) throw new Error("Missing CodeMirror editor");
+    const offer = async (typed: string) => {
+      act(() =>
+        view.dispatch({
+          changes: { from: 0, to: view.state.doc.length, insert: typed },
+          selection: { anchor: typed.length },
+        }),
+      );
+      act(() => void startCompletion(view));
+      let labels: string[] = [];
+      await waitFor(() => {
+        labels = currentCompletions(view.state).map((c) => c.label);
+        expect(labels.length).toBeGreaterThan(0);
+      });
+      return labels;
+    };
+    // a person on the page of the newest is found by name, not among eight mixed suggestions
+    expect(await offer("@Человек 19")).toContain("Человек 19");
+    // an older person is found by the server search, and a record of another kind is never offered
+    const labels = await offer("@Сидор");
+    expect(labels).toContain("Сидоров П.");
+    expect(labels).not.toContain("Сидоров: заметка");
+    expect(kinds).toContainEqual(["person"]);
+  } finally {
+    server.events.removeListener("request:start", seen);
+    localStorage.clear();
+  }
 });
 
 const CODE_BODY = [

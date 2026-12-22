@@ -106,7 +106,7 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
             await anyio.to_thread.run_sync(_preload, app)
             if app.state.tokens is None and not app.state.team:   # drafts belong to the person of the local service
                 await anyio.to_thread.run_sync(_deliver_drafts, app)
-            if not app.state.team:      # Катализ на сервере команды выключен: связыватель после записи не будится
+            if not app.state.team:      # Каталист на сервере команды выключен: связыватель после записи не будится
                 capture_work.start()
             async with endpoint.run(app), anyio.create_task_group() as tasks:
                 tasks.start_soon(_sweeper, settings, pool if app.state.team else None)

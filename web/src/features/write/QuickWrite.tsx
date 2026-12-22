@@ -34,7 +34,7 @@ import {
   stageCaptureFile,
 } from "./captureFileStore";
 import { completeSource, submitCapture, uploadCaptureFile } from "./captureSubmission";
-import { useMentionKind } from "./mentionKind";
+import { mentionMatches, useMentionKind } from "./mentionKind";
 import {
   continuedId,
   type DeviceState,
@@ -385,21 +385,12 @@ export function QuickWrite({
     enabled: fresh && source === "records",
   });
   const tagPool = useTagPool(words, fresh && source === "tags");
-  const needle = words.toLocaleLowerCase();
   const options: Option[] = !fresh
     ? []
     : source === "tags"
       ? tagPool.map((x) => ({ id: x.tag, label: `#${x.tag}`, meta: String(x.count) }))
       : source === "kind"
-        ? (ofKind.data ?? [])
-            .filter((h) => h.label.toLocaleLowerCase().includes(needle))
-            .sort(
-              (x, y) =>
-                Number(y.label.toLocaleLowerCase().startsWith(needle)) -
-                  Number(x.label.toLocaleLowerCase().startsWith(needle)) || x.label.localeCompare(y.label),
-            )
-            .slice(0, 8)
-            .map((h) => ({ id: h.ref, label: h.label }))
+        ? mentionMatches(ofKind.data ?? [], words).map((h) => ({ id: h.ref, label: h.label }))
         : (recordHits.data?.items ?? []).map((h) => ({ id: h.ref, label: h.label ?? h.ref }));
   const suggest = useSuggest(options, (o) => {
     const current = latestDraft.current;

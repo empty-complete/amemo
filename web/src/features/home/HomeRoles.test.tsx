@@ -53,7 +53,7 @@ test("a selected bridge shows its stage, confirmed links, scope and the real pat
   const user = userEvent.setup();
   await renderWithApp(<HomeMap pending={false} project="roles" />, "/?project=roles");
   await user.click(await screen.findByRole("button", { name: X }));
-  const card = screen.getByRole("region", { name: "Selected atom" });
+  const card = screen.getByRole("region", { name: "Selected record" });
   const role = await within(card).findByRole("group", { name: "Role in the graph" });
   expect(role).toHaveTextContent("Sprout");
   expect(role).toHaveTextContent("Linked to 2 thoughts");
@@ -93,19 +93,19 @@ test("the author dropdown hides other authors' records on the same layout and sc
       .getAllByRole("option")
       .map((o) => o.textContent),
   ).toEqual(["All", "Mine", "Agents", "Catalyst"]);
-  expect(await screen.findByText("Memory Map · 9 atoms · 1 object · 19 links")).toBeVisible();
+  expect(await screen.findByText("Memory Map · 10 atoms · 19 links")).toBeVisible();
   await user.click(screen.getByRole("button", { name: X }));
-  expect(screen.getByRole("region", { name: "Selected atom" })).toBeVisible();
+  expect(screen.getByRole("region", { name: "Selected record" })).toBeVisible();
   await user.selectOptions(author, "mine");
   expect((router.state.location.search as { author?: string }).author).toBe("mine");
   // the selected AI thought is hidden: neither drawn, nor pickable, nor selected
   expect(screen.queryByRole("button", { name: X })).toBeNull();
-  expect(screen.queryByRole("region", { name: "Selected atom" })).toBeNull();
+  expect(screen.queryByRole("region", { name: "Selected record" })).toBeNull();
   // the visible induced graph: 8 own atoms, the own object, links among them (X's two links and about are gone)
-  expect(await screen.findByText("Memory Map · 8 atoms · 1 object · 16 links")).toBeVisible();
+  expect(await screen.findByText("Memory Map · 9 atoms · 16 links")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Нагрев корпуса днём" }));
   // the card's map links walk only the visible induced graph: C's links to X are gone in Mine
-  const card = screen.getByRole("region", { name: "Selected atom" });
+  const card = screen.getByRole("region", { name: "Selected record" });
   await user.click(within(card).getByRole("button", { name: /Links · / }));
   expect(within(card).getByText("On this map: 4")).toBeVisible();
   expect(within(card).queryByRole("button", { name: new RegExp(X) })).toBeNull();
@@ -121,7 +121,7 @@ test("the author dropdown hides other authors' records on the same layout and sc
   expect(screen.queryByRole("button", { name: X })).toBeNull();
   expect(screen.getByText("Catalyst has no notes yet")).toBeVisible();
   await user.selectOptions(author, "");
-  expect(await screen.findByText("Memory Map · 9 atoms · 1 object · 19 links")).toBeVisible();
+  expect(await screen.findByText("Memory Map · 10 atoms · 19 links")).toBeVisible();
 });
 
 test("graph statistics open over the map in plain words", async () => {

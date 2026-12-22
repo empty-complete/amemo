@@ -4,10 +4,12 @@
 import { Button, Dropdown, Label } from "@heroui/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Suspense, useState } from "react";
+import { Link } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { refreshTeam, remoteApi } from "../../api/queries/team";
-import { IconButton } from "../../ui/IconButton";
+import { desktop, openLink } from "../../ui/desktop";
+import { IconButton, Tip } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
 import { KindsButton } from "../team-work/KindsButton";
 import { ConnectDialog, LeaveDialog, TeamSection } from "./lazy";
@@ -15,6 +17,9 @@ import { StateIcon, TeamMark } from "./marks";
 import { type Crystal, linkState, STOPPED } from "./state";
 import { nextStep, roleName, teamError } from "./words";
 import "./team.css";
+
+/** The team server's own interface: the service serves it under /ui/ next to the API. */
+export const serverPage = (url: string) => new URL("ui/", url.endsWith("/") ? url : `${url}/`).href;
 
 export function RemoteRow({
   crystal,
@@ -74,6 +79,31 @@ export function RemoteRow({
           )}
           <span className="cryrow__count">{t("crystals.atoms", { count: crystal.atoms })}</span>
           <StateIcon state={state} />
+          {desktop() ? (
+            // the desktop app's webview keeps target=_blank links: the app opens the page in the browser
+            <IconButton
+              icon="external"
+              label={t("team.open_server")}
+              onPress={() => {
+                const url = serverPage(remote.url);
+                setFailure("");
+                // a failed open says so and shows the address to copy
+                void openLink(url).catch(() => setFailure(t("team.open_server_failed", { url })));
+              }}
+            />
+          ) : (
+            <Tip text={t("team.open_server")}>
+              <Link
+                className="iconbtn"
+                href={serverPage(remote.url)}
+                target="_blank"
+                rel="noreferrer"
+                aria-label={t("team.open_server")}
+              >
+                <Icon name="external" />
+              </Link>
+            </Tip>
+          )}
           <KindsButton crystal={crystal} person={person} />
           {state !== "detached" && (
             <IconButton

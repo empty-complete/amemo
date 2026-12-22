@@ -701,6 +701,13 @@ def test_a_grant_sees_only_its_crystals_and_no_private_records(svc, kb):
                                                               "crystal": "0190a000-0000-7000-8000-00000000abcd"})
     assert _tool(svc, token, sid, "amemo_search", {"query": "violet", "crystal": team})["structuredContent"] == \
         absent_crystal["structuredContent"]
+    # the explorer's search takes a crystal too, with the same filter: a crystal outside the grant is unknown
+    browse_absent = _tool(svc, token, sid, "amemo_browse", {"query": "violet",
+                                                            "crystal": "0190a000-0000-7000-8000-00000000abcd"})
+    browse_team = _tool(svc, token, sid, "amemo_browse", {"query": "violet", "crystal": team})
+    assert browse_team["isError"] and browse_team["structuredContent"] == browse_absent["structuredContent"]
+    in_main = _tool(svc, token, sid, "amemo_browse", {"query": "violet widget", "crystal": str(_main(kb))})
+    assert mine in {h["ref"] for h in in_main["structuredContent"]["hits"]}
     news = _tool(svc, token, sid, "amemo_news", {})
     assert team not in json.dumps(news)
     assert svc.get(f"{API}/grants").json()["grants"][0]["crystals"] == [str(_main(kb))]
@@ -1252,6 +1259,27 @@ def test_the_explorer_treats_another_crystal_like_a_missing_note(kb):
 
     with visibility.using([_main(kb)]):
         assert answer(theirs) == answer(nowhere)
+
+
+def test_the_explorer_search_narrows_to_one_crystal(kb):
+    """G18: amemo_browse takes a crystal for its search, as amemo_search does; a reference needs none."""
+    from amemo import api, crystals
+    from amemo.service import mcp_explorer
+
+    team = crystals.create(kb, "Team", agent="person:ann")["id"]
+    mine = _note(kb, "amber lantern mine")
+    theirs = _note(kb, "amber lantern theirs", crystal=team)
+
+    def hits(crystal):
+        found = mcp_explorer.browse(kb, ref=None, revision=None, query="amber lantern", provider=lambda: None,
+                                    agent="model:x", crystal=crystal)
+        return {h["ref"] for h in found["hits"]}
+
+    assert {mine, theirs} <= hits(None)
+    assert theirs in hits(str(team)) and mine not in hits(str(team))
+    with pytest.raises(api.BadRequest):
+        mcp_explorer.browse(kb, ref=mine, revision=None, query=None, provider=lambda: None, agent="model:x",
+                            crystal=str(team))
 
 
 def test_hidden_records_do_not_shape_fuzzy_codes_graph_roles_or_vocabulary(kb, monkeypatch):
