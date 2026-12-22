@@ -23,7 +23,9 @@ from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Re
 from starlette.routing import Route
 
 from .. import lang, oauth
-from . import access, problems, session
+from . import access, gate, problems, session
+
+log = logging.getLogger("amemo.service")
 
 API = "/api/v1/cloud-access"
 PRM = "/.well-known/oauth-protected-resource"
@@ -342,22 +344,51 @@ def available(request: Request) -> oauth.Cloud:
 
 def status_body(request: Request, cloud: oauth.Cloud, grants: int) -> dict:
     """Состояние по договорённости с мастером «Подключения»: off | starting | needs_sign_in | needs_approval | on |
-    error. Пока адрес задаёт человек, needs_sign_in и needs_approval не встречаются (их даст помощник Tailscale)."""
-    listener = getattr(request.app.state, "cloud_listener", None)
+    error. starting, needs_sign_in и needs_approval даёт помощник публичного адреса (gate.py), action_url — его
+    ссылка для человека. Выключено после отказа — detail: причина одной фразой (откат, аудит G4)."""
+    return state_of(request.app, cloud, grants)
+
+
+def state_of(app, cloud: oauth.Cloud, grants: int = 0) -> dict:
+    """То же состояние без запроса: по нему и строки облачных чатов в «Подключениях» (http_connections)."""
+    listener = getattr(app.state, "cloud_listener", None)
     listening = listener.listening if listener is not None else None
+    helper = getattr(app.state, "gate", None)
     address = cloud.public_url
+    own = address is not None and (helper is None or address != helper.known_address)
     body = {"enabled": cloud.enabled, "state": "off", "address": address,
             "connector_url": cloud.resource if address else None, "action_url": None, "detail": None,
             "grants": grants,
             # облачный порт этой службы (AMEMO_CLOUD_PORT): туда ведёт туннель, подсказка у адреса называет его
-            "cloud_port": request.app.state.settings.cloud_port,
+            "cloud_port": app.state.settings.cloud_port,
             "window_until": cloud.window_until.isoformat() if cloud.window_until and cloud.window_until > _utcnow()
-            else None}
+            else None,
+            "one_button": bool(helper is not None and helper.shipped), "own_address": own}
     if not cloud.enabled:
+        body["detail"] = getattr(app.state, "cloud_failure", None)
         return body
+    running = helper is not None and helper.status.state in ("starting", "needs_sign_in", "needs_approval")
     if listening is False:
-        body.update(state="error", detail=f"the cloud port {request.app.state.settings.cloud_port} is busy: "
+        body.update(state="error", detail=f"the cloud port {app.state.settings.cloud_port} is busy: "
                                           "free it and restart amemo")
+    elif running:
+        body.update(state=helper.status.state, action_url=helper.status.url)
+    elif not own and helper is not None:
+        # адрес помощника: помощник сказал ready (узел, Funnel, сертификат), и проверка снаружи прошла или её окно
+        # кончилось (тогда «on» с заметкой) — новое имя появляется в DNS за минуты (recheck N4). Адрес, уже
+        # прошедший проверку раньше (check_ok хранится с адресом), — «on» сразу и после перезапуска; проверка
+        # идёт дальше в фоне (recheck NEW-1). Отката по проверке нет никогда
+        if helper.status.state == "ready" and address is not None and address == helper.status.address:
+            if getattr(app.state, "gate_checked_done", False) or cloud.check_ok:
+                body.update(state="on", detail=getattr(app.state, "gate_note", None))
+            else:
+                body.update(state="starting", detail=CHECKING)
+        elif getattr(app.state, "gate_problem", None) and not helper.running:
+            body.update(state="error", detail=app.state.gate_problem)
+        elif address is None:
+            body.update(state="error", detail="no public address yet")
+        else:
+            body.update(state="starting")
     elif address is None:
         body.update(state="error", detail="no public address yet")
     elif cloud.check_ok:
@@ -391,28 +422,94 @@ async def _checked(request: Request) -> JSONResponse:
 
 async def get_status(request: Request) -> JSONResponse:
     available(request)
+    await sync(request.app)
     return await _status(request)
 
 
+def _serialised(handler):
+    """Открыть, закрыть и «Свой адрес» — по одному: Escape во время «Принять» шлёт /stop, пока /start ещё
+    запускает помощник; без общего замка служба могла остаться с работающим помощником при выключенном доступе
+    (recheck F2)."""
+    async def run(request: Request) -> JSONResponse:
+        lock = getattr(request.app.state, "access_lock", None)
+        if lock is None:                             # на цикле событий: между проверкой и записью ожидания нет
+            lock = request.app.state.access_lock = anyio.Lock()
+        async with lock:
+            return await handler(request)
+    run.__name__, run.__doc__ = handler.__name__, handler.__doc__
+    return run
+
+
+@_serialised
 async def start(request: Request) -> JSONResponse:
-    available(request)
+    """«Открыть доступ облачным чатам». Свой адрес человека — включить и проверить его. Иначе — запустить помощник
+    публичного адреса; не вышло — доступ остаётся выключенным, причина в detail (не включено без адреса, G4)."""
+    cloud = available(request)
     session.person_only(request, "opening amemo to cloud chats")
-    await _status(request, lambda conn: oauth.configure(conn, enabled=True))
-    listener = getattr(request.app.state, "cloud_listener", None)
+    app = request.app
+    app.state.cloud_failure = None
+    settings = app.state.settings
+    if settings.cloud_port is None:
+        return await _refuse(request, "the cloud port is off (AMEMO_CLOUD_PORT=off)")
+    listener = getattr(app.state, "cloud_listener", None)
     if listener is not None:
         await listener.ensure()
-    return await _checked(request)
+        if listener.listening is False:
+            return await _refuse(request, _port_busy(app))
+    helper = getattr(app.state, "gate", None)
+    if cloud.public_url is not None and (helper is None or cloud.public_url != helper.known_address):
+        await _status(request, lambda conn: oauth.configure(conn, enabled=True))
+        return await _checked(request)
+    if helper is None or not helper.shipped:
+        return await _refuse(request, gate.NOT_SHIPPED)
+    if not _port_ours(app):                       # помощник публикует только порт, который держит эта служба
+        return await _refuse(request, _port_busy(app))
+    # пока нажатие не записано, sync() не трогает помощник: его быстрый отказ иначе прочитан при «выключено» и
+    # потерян, а доступ остаётся включённым без помощника (ревью R17)
+    app.state.gate_starting = True
+    try:
+        try:
+            await anyio.to_thread.run_sync(lambda: helper.start(settings.cloud_port, settings.port))
+        except gate.GateError as e:
+            return await _refuse(request, str(e))
+        app.state.gate_wanted, app.state.gate_started = True, anyio.current_time()
+        app.state.gate_since, app.state.gate_checked_done, app.state.gate_note = None, False, None
+        app.state.gate_attempts, app.state.gate_retry_at, app.state.gate_problem = 0, 0.0, None
+        app.state.gate_ever_ready = False
+        await _status(request, lambda conn: oauth.configure(conn, enabled=True))
+    finally:
+        app.state.gate_starting = False
+    await sync(app)
+    return await _status(request)
 
 
+async def _refuse(request: Request, reason: str) -> JSONResponse:
+    """Доступ не включается: выключить (если был включён), запомнить причину для состояния, ответить им."""
+    log.warning("cloud access stays off: %s", reason)
+    request.app.state.cloud_failure = reason
+    request.app.state.gate_wanted = False
+    return await _status(request, lambda conn: oauth.configure(conn, enabled=False))
+
+
+@_serialised
 async def stop(request: Request) -> JSONResponse:
     available(request)
     session.person_only(request, "closing amemo to cloud chats")
+    request.app.state.cloud_failure = None
+    request.app.state.gate_wanted = False
+    request.app.state.gate_problem = None
+    helper = getattr(request.app.state, "gate", None)
+    if helper is not None:
+        await anyio.to_thread.run_sync(helper.stop)
     # облачный порт остаётся занятым этой службой до её остановки и отвечает 404: туннель человека может ещё вести
     # на него, и занять порт чужой программе (второй службе, серверу разработки) нельзя (ревью P3)
     return await _status(request, lambda conn: oauth.configure(conn, enabled=False))
 
 
+@_serialised
 async def set_address(request: Request) -> JSONResponse:
+    """«Свой адрес»: адрес человека заменяет помощник (тот останавливается). Стёрт при включённом доступе —
+    доступ выключается: без адреса включённым он не остаётся (G4)."""
     available(request)
     session.person_only(request, "changing the public address of amemo")
     from .http_v1 import _body
@@ -420,12 +517,225 @@ async def set_address(request: Request) -> JSONResponse:
     value = body.get("address")
     if value is not None and not isinstance(value, str):
         raise problems.Problem(400, "bad_request", "address: a string or null")
-    try:
-        await _status(request, lambda conn: oauth.configure(conn, address=value or None,
-                                                            clear_address=not value))
-    except oauth.CloudError as e:
-        raise problems.Problem(400, "bad_address", str(e)) from None
+    if value:
+        try:
+            oauth.public_url(value)                  # неверный адрес — 400 до того, как что-то остановлено
+        except oauth.CloudError as e:
+            raise problems.Problem(400, "bad_address", str(e)) from None
+    request.app.state.gate_wanted = False
+    request.app.state.gate_problem = None
+    helper = getattr(request.app.state, "gate", None)
+    if helper is not None:
+        await anyio.to_thread.run_sync(helper.stop)
+    request.app.state.cloud_failure = None
+    if value:
+        await _status(request, lambda conn: oauth.configure(conn, address=value))
+    else:
+        await _status(request, lambda conn: oauth.configure(conn, clear_address=True, enabled=False))
     return await _checked(request)
+
+
+# --- помощник публичного адреса (gate.py) ---
+
+CHECK_WINDOW = 600.0    # с: новое имя *.ts.net появляется в DNS за минуты; не ответило за это время — заметка
+CHECK_EVERY = 10.0      # с между проверками адреса снаружи, пока он не ответил
+CHECKING = "checking the address from the internet"
+NOT_FROM_HERE = "the address could not be checked from this computer: cloud chats can still reach it"
+WATCH_EVERY = 2.0       # с между шагами наблюдения за помощником
+PORT_RETRY = 30.0       # с между попытками снова занять облачный порт, пока его держит другая программа
+PENDING_LIMIT = 1800.0  # с: вход и разрешение в Tailscale после нажатия; не закончены за это время — откат (ревью R15)
+NOT_FINISHED = "the sign-in to Tailscale was not finished"
+BACKOFF = (5.0, 15.0, 60.0, 300.0)   # с до новой попытки запустить помощник после сбоя, который может пройти сам
+
+
+def _retry_later(app, reason: str) -> None:
+    """Помощник не работает, но может заработать: доступ остаётся включённым, состояние честно называет причину,
+    sync() запускает его снова не раньше gate_retry_at (BACKOFF растёт с каждой попыткой, ready его сбрасывает)."""
+    app.state.gate_problem = reason
+    log.warning("public address helper: %s; trying again later", reason)
+
+
+async def _launch(app, helper) -> None:
+    """Запустить нужный помощник (нажатие уже было): окончательный отказ — откат, временный — попытка позже."""
+    settings = app.state.settings
+    attempts = app.state.gate_attempts
+    app.state.gate_attempts = attempts + 1
+    app.state.gate_retry_at = anyio.current_time() + BACKOFF[min(attempts, len(BACKOFF) - 1)]
+    try:
+        await anyio.to_thread.run_sync(lambda: helper.start(settings.cloud_port, settings.port))
+    except gate.GateError as e:
+        if e.retry:
+            _retry_later(app, str(e))
+        else:
+            await _rollback(app, str(e))
+        return
+    except Exception as e:                                  # noqa: BLE001 — старт службы не падает из-за помощника
+        _retry_later(app, f"{gate.PREPARE}: {type(e).__name__}")
+        return
+    app.state.gate_problem = None
+
+
+def _port_ours(app) -> bool:
+    """Облачный порт держит эта служба (CloudListener поднят): только тогда помощник может вести на него. Чужая
+    программа на этом порту наружу не попадает — ни после нажатия, ни после перезапуска (ревью R12, R38)."""
+    listener = getattr(app.state, "cloud_listener", None)
+    return listener is not None and listener.listening is True
+
+
+def _port_busy(app) -> str:
+    return f"the cloud port {app.state.settings.cloud_port} is busy: free it and restart amemo"
+
+
+async def _hold_port(app, helper) -> bool:
+    """Порт не наш — помощник остановлен; пока доступ включён и помощник нужен, порт пробуем занять снова (раз в
+    PORT_RETRY): освободился — адрес возвращается сам. True — порт наш."""
+    if _port_ours(app):
+        return True
+    if helper.running:
+        log.warning("the cloud port is not held by this amemo: the public address helper is stopped")
+        await anyio.to_thread.run_sync(helper.stop)
+    listener = getattr(app.state, "cloud_listener", None)
+    cloud = app.state.cloud
+    if listener is None or not cloud.enabled or not app.state.gate_wanted:
+        return False
+    now = anyio.current_time()
+    if now - app.state.port_tried < PORT_RETRY:
+        return False
+    app.state.port_tried = now
+    await listener.ensure()
+    return _port_ours(app)
+
+
+async def sync(app) -> None:
+    """Шаг помощника: отказ до первого адреса — выключить доступ с причиной; адрес готов — записать его и проверить
+    снаружи (GET <адрес>/oauth/instance через публичное имя). «on» — когда проверка прошла (итог хранится с
+    адресом) или кончилось окно CHECK_WINDOW (тогда с заметкой); по проверке отката нет никогда."""
+    helper, cloud = getattr(app.state, "gate", None), getattr(app.state, "cloud", None)
+    if helper is None or cloud is None or getattr(app.state, "closing", False):
+        return                                   # служба останавливается: выход помощника — не отказ (ревью R39)
+    if getattr(app.state, "gate_starting", False):
+        return                                   # нажатие ещё записывается: start() сам вызовет sync() после
+    lock = app.state.gate_lock
+    if lock.locked():
+        return
+    async with lock:
+        if not await _hold_port(app, helper):
+            return
+        # замок помощника держит start() (хэш, копия, запуск — секунды на Windows): ждать его не на цикле (R21)
+        failure = await anyio.to_thread.run_sync(helper.forget_failure)
+        if failure is not None:
+            if not cloud.enabled:
+                return
+            # адрес уже работал и пропал (узел вышел из сети, ключ истёк, помощник упал): сказать честно и
+            # запустить снова с паузой; отказ до первого адреса после нажатия — откат с причиной (ревью R20, R41)
+            if app.state.gate_wanted and (failure.kind == "lost" or (failure.kind == "exit"
+                                                                       and app.state.gate_ever_ready)):
+                _retry_later(app, gate.LOST)
+            else:
+                await _rollback(app, failure.detail or gate.STOPPED)
+            return
+        cloud = app.state.cloud
+        if (cloud.enabled and app.state.gate_wanted and not app.state.gate_ever_ready
+                and helper.status.state in ("starting", "needs_sign_in", "needs_approval")
+                and anyio.current_time() - app.state.gate_started > PENDING_LIMIT):
+            # человек не закончил вход или разрешение (закрыл страницу, нет сети): не ждать вечно с иконкой
+            await _rollback(app, NOT_FINISHED)
+            return
+        if cloud.enabled and app.state.gate_wanted and helper.status.state == "idle" and not helper.running:
+            if anyio.current_time() >= app.state.gate_retry_at:
+                await _launch(app, helper)
+            return
+        if not cloud.enabled or helper.status.state != "ready":
+            return
+        address = helper.status.address
+        app.state.gate_ever_ready, app.state.gate_attempts, app.state.gate_problem = True, 0, None
+        if cloud.public_url != address:
+            try:
+                cloud = await _app_db(app, lambda conn: oauth.configure(conn, address=address))
+            except oauth.CloudError:
+                await _rollback(app, "the public address helper gave a wrong address")
+                return
+            app.state.cloud = cloud
+            app.state.gate_since, app.state.gate_checked_done, app.state.gate_note = None, False, None
+        # проверка снаружи с этого компьютера может не пройти, если на нём уже есть Tailscale (имя ведёт в сеть
+        # Tailscale, а слушатель Funnel ей не отвечает): тогда по окончании окна — «on» с заметкой, не откат
+        if app.state.gate_checked_done:
+            return
+        now = anyio.current_time()
+        if app.state.gate_since is None:
+            app.state.gate_since = now
+        elif now - app.state.gate_checked < CHECK_EVERY:
+            return
+        app.state.gate_checked = now
+        ok, _ = await anyio.to_thread.run_sync(lambda: oauth.check_address(cloud))
+        if helper.status.address != address or not app.state.cloud.enabled:
+            return                                   # пока шла проверка, адрес сменился или доступ закрыли (R18)
+        if ok:
+            app.state.gate_checked_done, app.state.gate_note = True, None
+            if not app.state.cloud.check_ok:             # запомнить с адресом: после перезапуска — «on» сразу
+                app.state.cloud = await _app_db(app, lambda conn: oauth.record_check(conn, True, address=address))
+        elif now - app.state.gate_since > CHECK_WINDOW:
+            app.state.gate_checked_done, app.state.gate_note = True, NOT_FROM_HERE
+
+
+async def _rollback(app, reason: str) -> None:
+    log.warning("cloud access is switched off: %s", reason)
+    app.state.gate_wanted = False
+    app.state.gate_problem = None
+    helper = getattr(app.state, "gate", None)
+    if helper is not None:
+        await anyio.to_thread.run_sync(helper.stop)
+    app.state.cloud_failure = reason
+    app.state.cloud = await _app_db(app, lambda conn: oauth.configure(conn, enabled=False))
+
+
+async def _app_db(app, work):
+    def run():
+        with app.state.pool.connection() as conn:
+            return work(conn)
+    return await anyio.to_thread.run_sync(run)
+
+
+async def resume(app) -> None:
+    """Старт службы: доступ включён человеком раньше и адрес дал помощник — помощник снова запускается (без нового
+    нажатия не включается ничего). Включён без адреса и без помощника (след старой версии, G4) — выключить."""
+    helper, cloud = getattr(app.state, "gate", None), getattr(app.state, "cloud", None)
+    if cloud is None or not cloud.enabled:
+        return
+    own = cloud.public_url is not None and (helper is None or cloud.public_url != helper.known_address)
+    if own:
+        return
+    settings = app.state.settings
+    if helper is None or not helper.shipped:
+        reason = gate.NOT_SHIPPED
+    elif settings.cloud_port is None:
+        reason = "the cloud port is off (AMEMO_CLOUD_PORT=off)"
+    elif cloud.public_url is None:
+        # помощник так и не дал адреса (вход не закончен): после перезапуска не просить войти снова (ревью R15)
+        reason = NOT_FINISHED
+    elif not _port_ours(app):
+        # порт держит другая программа: помощник не запускается; доступ остаётся включённым, состояние говорит,
+        # что порт занят, а sync() пробует занять его снова — освободился, адрес возвращается сам
+        app.state.gate_wanted = True
+        app.state.gate_ever_ready = True
+        log.warning("%s: the public address waits for it", _port_busy(app))
+        return
+    else:
+        app.state.gate_wanted = True
+        app.state.gate_ever_ready = True              # адрес помощника уже работал до перезапуска
+        await _launch(app, helper)          # ни одна ошибка помощника не останавливает старт службы (ревью R16, R29)
+        return
+    await _rollback(app, reason)
+
+
+async def watch(app) -> None:
+    """Фоновое наблюдение за помощником (lifespan службы); сбой шага не роняет службу."""
+    while True:
+        try:
+            await sync(app)
+        except Exception as e:                            # noqa: BLE001
+            log.warning("public address step failed: %s", type(e).__name__)
+        await anyio.sleep(WATCH_EVERY)
 
 
 async def open_window(request: Request) -> JSONResponse:

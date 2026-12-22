@@ -3,16 +3,36 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { q } from "../../api/queries";
+import en from "../../i18n/en.json";
 import { resetConnections } from "../../mocks/connections";
 import session from "../../mocks/fixtures/session.json";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
+import { settingsWindow, useSettingsWindow } from "../settings/store";
 import { ConnectionsSection } from "./ConnectionsSection";
 import { ConnectionWizard } from "./ConnectionWizard";
 import { type ConnectionRow, mainAction, markOf, toConnect } from "./connections";
 import { ConnectionWizardGate } from "./WizardGate";
 
 afterEach(() => resetConnections());
+
+/** The first «Пропустить» waits for the cloud check (it is disabled until then). Under CI load a press can be lost
+ * while the dialog settles, so it is pressed again only while the programs step is still on screen. */
+async function skipPrograms(user: ReturnType<typeof userEvent.setup>) {
+  const programs = await screen.findByText(/amemo нашёл эти программы/);
+  for (let tries = 0; tries < 5 && programs.isConnected; tries++) {
+    const skip = screen.getByRole("button", { name: "Пропустить" });
+    await waitFor(() => expect(skip).toBeEnabled());
+    await user.click(skip);
+    await waitFor(() => expect(programs.isConnected).toBe(false), { timeout: 1000 }).catch(() => {});
+  }
+  expect(programs.isConnected).toBe(false);
+}
+
+/** Which settings section is asked to open. */
+function SettingsTarget() {
+  return <output data-testid="settings">{useSettingsWindow() ?? ""}</output>;
+}
 
 /** The shell loads the session elsewhere; the gate only reads it. */
 function WithSession() {
@@ -63,32 +83,204 @@ test("мастер: один «Принять» на все программы, 
   expect(closed).toHaveBeenCalled();
 });
 
-test("мастер: доступ из облака — шаг с проверкой возможности; «пока нет адреса» — не ошибка", async () => {
+const cloudOff = {
+  enabled: false,
+  state: "off",
+  address: null,
+  connector_url: null,
+  action_url: null,
+  detail: null,
+  grants: 0,
+  window_until: null,
+  one_button: true,
+  own_address: false,
+};
+
+test("мастер: одна кнопка доступа облачным чатам — вход, затем готовый адрес и «Подключить чат»", async () => {
+  let state: Record<string, unknown> = cloudOff;
   server.use(
-    // /cloud-access belongs to the feat/cloud-access contract, not to this one yet: plain text skips the mock check
-    http.get(
-      "/api/v1/cloud-access",
-      () =>
-        new HttpResponse(
-          JSON.stringify({
-            enabled: false,
-            state: "error",
-            address: null,
-            connector_url: null,
-            action_url: null,
-            detail: "no public address yet",
-            grants: 0,
-          }),
-          { headers: { "content-type": "text/plain" } },
-        ),
+    http.get("/api/v1/cloud-access", () => HttpResponse.json(state)),
+    http.post("/api/v1/cloud-access/start", () => {
+      state = {
+        ...cloudOff,
+        enabled: true,
+        state: "needs_sign_in",
+        action_url: "https://login.tailscale.com/a/x",
+      };
+      return HttpResponse.json(state);
+    }),
+  );
+  const opened = vi.spyOn(window, "open").mockImplementation(() => null);
+  const user = userEvent.setup();
+  await renderWithApp(<ConnectionWizard onClose={() => {}} />);
+  await skipPrograms(user);
+  expect(await screen.findByText(/сторонний сервис Tailscale/, {}, { timeout: 4000 })).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Принять" }));
+  expect(
+    await screen.findByText("Войдите в Tailscale в браузере. Потом вернитесь сюда."),
+  ).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Войти" }));
+  expect(opened).toHaveBeenCalledWith("https://login.tailscale.com/a/x", "_blank", "noopener,noreferrer");
+  expect(await screen.findByRole("button", { name: "Скопировать ссылку" })).toBeInTheDocument();
+  state = {
+    ...cloudOff,
+    enabled: true,
+    state: "on",
+    address: "https://amemo.tail0.ts.net",
+    connector_url: "https://amemo.tail0.ts.net/mcp",
+  };
+  expect(
+    await screen.findByText("https://amemo.tail0.ts.net/mcp", {}, { timeout: 4000 }),
+  ).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /Подключить чат/ })).toBeInTheDocument();
+  // the summary says what changed: access for cloud chats is open, not «nothing was changed»
+  await user.click(screen.getByRole("button", { name: "Дальше" }));
+  expect(await screen.findByText(/Облачным чатам открыт доступ к amemo/)).toBeInTheDocument();
+  expect(screen.queryByText(/Ничего не изменено/)).toBeNull();
+  opened.mockRestore();
+}, 10_000);
+
+test("мастер: Escape во время входа в Tailscale закрывает доступ — без адреса он не остаётся включённым", async () => {
+  let state: Record<string, unknown> = cloudOff;
+  let stopped = false;
+  let closed = false;
+  server.use(
+    http.get("/api/v1/cloud-access", () => HttpResponse.json(state)),
+    http.post("/api/v1/cloud-access/start", () => {
+      state = {
+        ...cloudOff,
+        enabled: true,
+        state: "needs_sign_in",
+        action_url: "https://login.tailscale.com/a/x",
+      };
+      return HttpResponse.json(state);
+    }),
+    http.post("/api/v1/cloud-access/stop", () => {
+      stopped = true;
+      state = cloudOff;
+      return HttpResponse.json(state);
+    }),
+  );
+  const user = userEvent.setup();
+  await renderWithApp(<ConnectionWizard onClose={() => (closed = true)} />);
+  await skipPrograms(user);
+  await user.click(await screen.findByRole("button", { name: "Принять" }));
+  await screen.findByText("Войдите в Tailscale в браузере. Потом вернитесь сюда.");
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(stopped).toBe(true));
+  expect(closed).toBe(true);
+});
+
+test("мастер: адрес уже есть и проверяется из интернета — «Дальше» оставляет доступ открытым", async () => {
+  let stopped = false;
+  server.use(
+    http.get("/api/v1/cloud-access", () =>
+      HttpResponse.json({
+        ...cloudOff,
+        enabled: true,
+        state: "starting",
+        address: "https://amemo.tail0.ts.net",
+        connector_url: "https://amemo.tail0.ts.net/mcp",
+        detail: "checking the address from the internet",
+      }),
+    ),
+    http.post("/api/v1/cloud-access/stop", () => {
+      stopped = true;
+      return HttpResponse.json(cloudOff);
+    }),
+  );
+  const user = userEvent.setup();
+  await renderWithApp(<ConnectionWizard onClose={() => {}} />);
+  await skipPrograms(user);
+  expect(await screen.findByText(/Проверяем адрес из интернета/)).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Дальше" }));
+  expect(await screen.findByText(/Облачным чатам открыт доступ к amemo/)).toBeInTheDocument();
+  expect(stopped).toBe(false);
+});
+
+test("мастер с запомненным адресом: пока помощник стартует или просит войти, это не готовый адрес", async () => {
+  const remembered = {
+    address: "https://amemo.tail0.ts.net",
+    connector_url: "https://amemo.tail0.ts.net/mcp",
+  };
+  let state: Record<string, unknown> = { ...cloudOff, ...remembered };
+  let stopped = false;
+  server.use(
+    http.get("/api/v1/cloud-access", () => HttpResponse.json(state)),
+    http.post("/api/v1/cloud-access/start", () => {
+      state = { ...cloudOff, ...remembered, enabled: true, state: "starting" };
+      return HttpResponse.json(state);
+    }),
+    http.post("/api/v1/cloud-access/stop", () => {
+      stopped = true;
+      state = { ...cloudOff, ...remembered };
+      return HttpResponse.json(state);
+    }),
+  );
+  const user = userEvent.setup();
+  await renderWithApp(<ConnectionWizard onClose={() => {}} />);
+  await skipPrograms(user);
+  await user.click(await screen.findByRole("button", { name: "Принять" }));
+  // the helper starts on the old address: no «Дальше», the person can still skip
+  expect(await screen.findByText("Получаем адрес…")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Дальше" })).toBeNull();
+  state = {
+    ...cloudOff,
+    ...remembered,
+    enabled: true,
+    state: "needs_sign_in",
+    action_url: "https://login.tailscale.com/a/x",
+  };
+  await screen.findByText("Войдите в Tailscale в браузере. Потом вернитесь сюда.", {}, { timeout: 4000 });
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(stopped).toBe(true));
+}, 10_000);
+
+test("мастер: отказ помощника — доступ выключен, причина одной фразой, можно повторить", async () => {
+  server.use(
+    http.get("/api/v1/cloud-access", () =>
+      HttpResponse.json({
+        ...cloudOff,
+        detail: "this tailnet does not allow public addresses: its admin must turn on Funnel",
+      }),
     ),
   );
   const user = userEvent.setup();
   await renderWithApp(<ConnectionWizard onClose={() => {}} />);
-  await user.click(await screen.findByRole("button", { name: "Пропустить" }));
-  expect(await screen.findByText("Доступ из облака пока недоступен.")).toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Дальше" }));
+  await skipPrograms(user);
+  expect(await screen.findByText(/публичные адреса запрещены/)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Принять" })).toBeEnabled();
+});
+
+test("мастер: без помощника и без своего адреса шага облачных чатов нет", async () => {
+  server.use(http.get("/api/v1/cloud-access", () => HttpResponse.json({ ...cloudOff, one_button: false })));
+  const user = userEvent.setup();
+  await renderWithApp(<ConnectionWizard onClose={() => {}} />);
+  await skipPrograms(user);
   expect(await screen.findByRole("button", { name: "Закрыть" })).toBeInTheDocument();
+  expect(screen.queryByText(/Tailscale/)).toBeNull();
+});
+
+test("мастер со своим адресом не называет Tailscale", async () => {
+  server.use(
+    http.get("/api/v1/cloud-access", () =>
+      HttpResponse.json({ ...cloudOff, address: "https://amemo.example.org", own_address: true }),
+    ),
+  );
+  const user = userEvent.setup();
+  await renderWithApp(<ConnectionWizard onClose={() => {}} />);
+  await skipPrograms(user);
+  expect(await screen.findByText("Открыть доступ облачным чатам по вашему адресу?")).toBeInTheDocument();
+  expect(screen.queryByText(/Tailscale/)).toBeNull();
+});
+
+test("мастер: текст шага облачных чатов объявляется, когда меняется", async () => {
+  server.use(http.get("/api/v1/cloud-access", () => HttpResponse.json(cloudOff)));
+  const user = userEvent.setup();
+  await renderWithApp(<ConnectionWizard onClose={() => {}} />);
+  await skipPrograms(user);
+  const text = await screen.findByText(/^Открыть доступ облачным чатам\?/);
+  expect(text).toHaveAttribute("aria-live", "polite");
 });
 
 test("мастер сам открывается только человеку локального приложения и только когда служба просит", async () => {
@@ -175,6 +367,22 @@ test("мастер не открывается, когда шагов нет, и
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
+test("без помощника и без своего адреса мастер сам не открывается и отмечается как увиденный", async () => {
+  server.use(http.get("/api/v1/session", () => HttpResponse.json({ ...session, local: true })));
+  resetConnections({ wizard_due: true, programs: [] });
+  let marked = false;
+  server.use(
+    http.get("/api/v1/cloud-access", () => HttpResponse.json({ ...cloudOff, one_button: false })),
+    http.post("/api/v1/connections/wizard", () => {
+      marked = true;
+      return HttpResponse.json({ wizard_due: false });
+    }),
+  );
+  await renderWithApp(<WithSession />);
+  await waitFor(() => expect(marked).toBe(true));
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
 test("своё описание amemo заменяется только по «Исправить» строки после показа обоих текстов", async () => {
   const user = userEvent.setup();
   const bodies: unknown[] = [];
@@ -228,13 +436,16 @@ test("мастер, открытый вручную, ждёт проверку �
         action_url: null,
         detail: null,
         grants: 0,
+        window_until: null,
+        one_button: true,
+        own_address: false,
       }),
       { headers: { "content-type": "text/plain" } },
     ) as unknown as Response,
   );
   await waitFor(() => expect(screen.getByRole("button", { name: "Пропустить" })).toBeEnabled());
   await userEvent.setup().click(screen.getByRole("button", { name: "Пропустить" }));
-  expect(await screen.findByText(/Открыть amemo облачным чатам/)).toBeInTheDocument();
+  expect(await screen.findByText(/Открыть доступ облачным чатам\?/)).toBeInTheDocument();
 });
 
 test("сбой проверки доступа из облака не отмечает мастер увиденным", async () => {
@@ -314,10 +525,135 @@ test("«Облачные чаты» — один блок в «Подключе�
         detail: null,
         grants: 0,
         window_until: null,
+        one_button: true,
+        own_address: false,
       }),
     ),
   );
   await renderWithApp(<ConnectionsSection />);
   expect((await screen.findAllByText("Открыть amemo облачным чатам")).length).toBeGreaterThan(0);
   expect(await screen.findByRole("button", { name: /Подключить чат/ })).toBeInTheDocument();
+});
+
+test("строки облачных чатов следуют за доступом на открытом экране: открыли доступ — строки перечитаны", async () => {
+  let state: Record<string, unknown> = {
+    ...cloudOff,
+    own_address: true,
+    address: "https://amemo.example.net",
+  };
+  server.use(
+    http.get("/api/v1/cloud-access", () => HttpResponse.json(state)),
+    http.post("/api/v1/cloud-access/start", () => {
+      state = { ...state, enabled: true, state: "on", connector_url: "https://amemo.example.net/mcp" };
+      return HttpResponse.json(state);
+    }),
+  );
+  let reads = 0;
+  const count = ({ request }: { request: Request }) => {
+    if (request.method === "GET" && new URL(request.url).pathname === "/api/v1/connections") reads += 1;
+  };
+  server.events.on("request:start", count);
+  try {
+    await renderWithApp(<ConnectionsSection />);
+    const open = await screen.findByRole("button", { name: "Открыть доступ облачным чатам" });
+    await waitFor(() => expect(open).toBeEnabled());
+    const before = reads;
+    await userEvent.setup().click(open);
+    await waitFor(() => expect(reads).toBeGreaterThan(before));
+  } finally {
+    server.events.removeListener("request:start", count);
+  }
+});
+
+test("мастер, адрес готов: «Подключить чат» объяснён до нажатия, после — до какого времени и куда придёт вход", async () => {
+  let state: Record<string, unknown> = {
+    ...cloudOff,
+    enabled: true,
+    state: "on",
+    address: "https://amemo.tail0.ts.net",
+    connector_url: "https://amemo.tail0.ts.net/mcp",
+  };
+  server.use(
+    http.get("/api/v1/cloud-access", () => HttpResponse.json(state)),
+    http.post("/api/v1/cloud-access/window", () => {
+      state = { ...state, window_until: new Date(Date.now() + 600_000).toISOString() };
+      return HttpResponse.json(state);
+    }),
+  );
+  let closed = false;
+  const user = userEvent.setup();
+  await renderWithApp(
+    <>
+      <ConnectionWizard onClose={() => (closed = true)} />
+      <SettingsTarget />
+    </>,
+  );
+  await skipPrograms(user);
+  expect(
+    await screen.findByText("Нажмите, затем начните вход в чате. Без этого чат не подключится."),
+  ).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: /Подключить чат/ }));
+  expect(await screen.findByText(/Окно открыто до/)).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Открыть «Облачные чаты»" }));
+  expect(closed).toBe(true);
+  expect(screen.getByTestId("settings")).toHaveTextContent("connections/cloud");
+  settingsWindow.close();
+});
+
+test("мастер: «Пропустить» во время входа в Tailscale закрывает доступ", async () => {
+  let stopped = false;
+  server.use(
+    http.get("/api/v1/cloud-access", () =>
+      HttpResponse.json({
+        ...cloudOff,
+        enabled: true,
+        state: "needs_sign_in",
+        action_url: "https://login.tailscale.com/a/x",
+      }),
+    ),
+    http.post("/api/v1/cloud-access/stop", () => {
+      stopped = true;
+      return HttpResponse.json(cloudOff);
+    }),
+  );
+  const user = userEvent.setup();
+  await renderWithApp(<ConnectionWizard onClose={() => {}} />);
+  await skipPrograms(user);
+  await screen.findByText("Войдите в Tailscale в браузере. Потом вернитесь сюда.");
+  await user.click(screen.getByRole("button", { name: "Пропустить" }));
+  await waitFor(() => expect(stopped).toBe(true));
+});
+
+test("строка облачного чата при открытом доступе: «Доступ открыт. Подключите amemo в самом чате.»", async () => {
+  resetConnections({
+    programs: [
+      {
+        problems: [],
+        detail: null,
+        plugin_version: null,
+        plugin_api: null,
+        amemo_version: "0.1.0.dev0",
+        last_seen: null,
+        actions: [],
+        reason: null,
+        way: "address",
+        conflict: null,
+        paste: null,
+        id: "chatgpt",
+        name: "ChatGPT",
+        kind: "cloud",
+        installed: true,
+        state: "not_connected",
+      } as ConnectionRow,
+    ],
+  });
+  server.use(http.get("/api/v1/cloud-access", () => new HttpResponse(null, { status: 404 })));
+  await renderWithApp(<ConnectionsSection />);
+  expect(await screen.findByText("Доступ открыт. Подключите amemo в самом чате.")).toBeInTheDocument();
+});
+
+test("итог мастера по-английски не обещает, что чаты уже подключаются: адрес может ещё проверяться", () => {
+  expect(en.connections.wizard.done_cloud).toBe(
+    "amemo is open to cloud chats. You can close this in Settings → Connections.",
+  );
 });

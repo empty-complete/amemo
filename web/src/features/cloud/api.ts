@@ -52,3 +52,38 @@ export const decideSignIn = async (
 export async function revokeGrant(id: string): Promise<void> {
   await api.DELETE("/cloud-access/grants/{id}", { params: { path: { id } } });
 }
+
+/** Причина службы (английская фраза) → ключ перевода; незнакомая — общий текст и сама фраза. */
+export function detailKey(detail: string | null): string {
+  if (!detail) return "unknown";
+  if (detail.includes("could not be checked from this computer")) return "not_from_here";
+  if (detail.includes("stopped working")) return "lost";
+  if (detail.startsWith("no public address")) return "no_address";
+  if (detail.includes("not installed with this amemo")) return "not_shipped";
+  if (detail.includes("is damaged")) return "damaged";
+  if (detail.includes("does not allow public addresses")) return "funnel_off";
+  if (
+    detail.includes("helper stopped") ||
+    detail.includes("did not start") ||
+    detail.includes("could not be prepared") ||
+    detail.startsWith("cannot start") ||
+    detail.includes("state directory")
+  )
+    return "stopped";
+  if (detail.includes("was not finished")) return "not_finished";
+  if (detail.includes("AMEMO_CLOUD_PORT=off")) return "port_off";
+  if (detail.includes("must differ from the service port") || detail.includes("is the amemo service itself"))
+    return "port_same";
+  if (
+    detail.includes("https name") ||
+    detail.includes("public address is not available") ||
+    detail.includes("about public addresses") ||
+    detail.includes("no certificate") ||
+    detail.includes("node is not running")
+  )
+    return "no_public";
+  if (detail.includes("not checked")) return "not_checked";
+  if (detail.includes("does not answer")) return "not_answering";
+  if (detail.includes("is busy")) return "port_busy";
+  return "unknown";
+}

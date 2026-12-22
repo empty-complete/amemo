@@ -143,3 +143,66 @@
   flex-basis: 100%;
   margin: 0;
 }
+/* одна кнопка «Открыть доступ облачным чатам», шаги входа и разрешения, свёрнутый «Свой адрес» */
+.cloud-set__open {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s-xs);
+}
+.cloud-set__lead {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-xs);
+  margin: 0;
+}
+.cloud-set__lead svg {
+  flex: none;
+  margin-top: 3px;
+}
+.cloud-set__step > span {
+  min-width: 0;
+}
+.cloud-set__spin {
+  display: inline-grid;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cloud-set__spin svg {
+    animation: cloud-spin 1s linear infinite;
+  }
+}
+@keyframes cloud-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.cloud-set__own {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-xs);
+}
+@media (max-width: 40rem) {
+  .cloud-set__step {
+    flex-wrap: wrap;
+  }
+}
+/* «Войти» / «Разрешить» нажаты: ссылка для копирования, если приложение не открыло браузер */
+.cloud-set__fallback {
+  display: grid;
+  gap: var(--s-xs);
+  min-width: 0;
+}
+/* live regions stay mounted while empty: out of the flow, so they add no gap */
+.cloud-set__live {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-md);
+  min-width: 0;
+}
+.cloud-set__live:empty,
+.cloud-set__fallback:empty {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
