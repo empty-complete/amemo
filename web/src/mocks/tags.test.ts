@@ -32,7 +32,7 @@ test("a name that exists in another case is a merge into the tag named in the an
   const error = await tagApi.rename("yfxer", "научка").catch((e: unknown) => e);
   expect(error).toBeInstanceOf(ApiError);
   expect((error as ApiError).code).toBe("tag_exists");
-  expect((error as ApiError).extra.target).toEqual({ tag: "Научка", count: 1 });
+  expect((error as ApiError).extra.target).toEqual({ tag: "Научка", count: 1, change: 1, stay: 0 });
   const done = await tagApi.rename("yfxer", "Научка", true);
   expect(done).toMatchObject({ to: "Научка", merged: true, changed: 1 });
 });

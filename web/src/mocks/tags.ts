@@ -41,9 +41,14 @@ export const handlersTags = [
       others.find(([t]) => t.toLocaleLowerCase() === to.toLocaleLowerCase())?.[0];
     if (target === undefined && !(to.length <= 80 && NAME.test(to)))
       return problem(422, "tag_invalid", `#${to}: letters, digits, _ and - only`);
+    if (target !== undefined && !/^[\p{L}\p{N}\p{M}_/-]+$/u.test(target))
+      return problem(409, "tag_unwritable", `#${target} cannot be written as a hashtag`, {
+        target: { tag: target, count: counts.get(target) },
+      });
     if (target !== undefined && (body.merge !== true || to !== target))
       return problem(409, "tag_exists", `the tag #${target} already exists`, {
-        target: { tag: target, count: counts.get(target) },
+        // the mocks have no cloud crystals and no pending edits: every record with from changes
+        target: { tag: target, count: counts.get(target), change: counts.get(from), stay: 0 },
       });
     const into = target ?? to;
     for (const r of db.records)

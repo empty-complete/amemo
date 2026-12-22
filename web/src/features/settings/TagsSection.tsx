@@ -1,9 +1,10 @@
 // Settings section «Теги» (spec 2026-12-21-amemo-tag-management-design): every tag by name with its record count, a
 // plain filter, and a pencil that renames the tag in its row. A name that another tag already has is a merge: the
 // service names that tag (409 tag_exists) and the person confirms it. Rows are the crystal rows of «Кристаллы».
+import { Spinner } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useRouter } from "@tanstack/react-router";
-import { type KeyboardEvent, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError, errorText } from "../../api/errors";
 import { q } from "../../api/queries";
@@ -11,6 +12,7 @@ import { type TagRenameResult, tagApi } from "../../api/queries/tags";
 import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
+import { rememberCrystal } from "../crystals/choice";
 import { knownSpelling } from "../write/tagPool";
 import { settingsWindow } from "./store";
 import { TagMergeDialog } from "./TagMergeDialog";
@@ -24,7 +26,8 @@ const NAME = /^(?=[\p{N}_-]*\p{L})[\p{L}\p{N}_-]+$/u;
 const clean = (name: string) => name.trim().replace(/^#+/, "").trim().normalize("NFC");
 
 type Edit = { tag: string; name: string };
-type Merge = { from: string; count: number; target: string };
+/** The merge the service named: change — records it rewrites, stay — records that keep from (409 tag_exists). */
+type Merge = { from: string; target: string; change: number; stay: number };
 type Outcome = { done: TagRenameResult } | { gone: string };
 
 export function TagsSection() {
@@ -44,6 +47,8 @@ export function TagsSection() {
   const pencils = useRef(new Map<string, HTMLButtonElement | null>());
   const search = useRef<HTMLInputElement>(null);
   const field = useRef<HTMLInputElement>(null);
+  // where the focus goes once the list has the new names and no dialog holds it: a tag's pencil, or the search (null)
+  const [focusTo, setFocusTo] = useState<string | null | undefined>(undefined);
 
   const collator = useMemo(
     () => new Intl.Collator(i18n.language, { sensitivity: "base", numeric: true }),
@@ -54,16 +59,33 @@ export function TagsSection() {
     [list.data, collator],
   );
   const needle = query.trim().replace(/^#+/, "").toLocaleLowerCase();
-  const found = needle ? all.filter((x) => x.tag.toLocaleLowerCase().includes(needle)) : all;
+  // the row being edited stays on screen whatever the search says
+  const found = needle
+    ? all.filter((x) => x.tag === edit?.tag || x.tag.toLocaleLowerCase().includes(needle))
+    : all;
 
   const name = edit ? clean(edit.name) : "";
-  const known = edit && name ? knownSpelling(all, name) : undefined;
-  const invalid = !!edit && !!name && !known && (name.length > MAX_NAME || !NAME.test(name));
+  // as the service decides: the spelling of another tag is a merge, the tag's own name is no change, else the rule
+  const known =
+    edit && name
+      ? knownSpelling(
+          all.filter((x) => x.tag !== edit.tag),
+          name,
+        )
+      : undefined;
+  const invalid =
+    !!edit && !!name && name !== edit.tag && !known && (name.length > MAX_NAME || !NAME.test(name));
   const canSave = !!edit && !!name && !invalid && !busy;
 
-  /** Focus the pencil of tag, or the search field when the row is not on screen. */
-  const focus = (tag: string | null) =>
-    requestAnimationFrame(() => ((tag && pencils.current.get(tag)) || search.current)?.focus());
+  useEffect(() => {
+    if (focusTo === undefined || busy || merge) return;
+    // after the merge dialog is gone: the pencil of the tag (once the list brings its row), or the search field
+    const pencil = focusTo ? pencils.current.get(focusTo) : null;
+    if (focusTo && !pencil && list.isFetching) return;
+    (pencil || search.current)?.focus();
+    setFocusTo(undefined);
+  }, [focusTo, busy, merge, list.isFetching]);
+  const focus = (tag: string | null) => setFocusTo(tag);
   const close = () => {
     const tag = edit?.tag ?? null;
     setEdit(null);
@@ -95,14 +117,22 @@ export function TagsSection() {
     setFailure("");
     try {
       const done = await tagApi.rename(from, to, merging);
-      // the list holds the new name before the focus goes to its pencil
-      await qc.invalidateQueries();
+      // the tag list holds the new name before the result shows; the rest of the screen is read again meanwhile
+      await qc.invalidateQueries({ queryKey: ["tags"] });
       finish(done);
+      void qc.invalidateQueries();
     } catch (e) {
-      const target = e instanceof ApiError ? (e.extra.target as { tag?: string } | undefined) : undefined;
+      const target =
+        e instanceof ApiError
+          ? (e.extra.target as { tag?: string; change?: number; stay?: number } | undefined)
+          : undefined;
       if (e instanceof ApiError && e.code === "tag_exists" && target?.tag) {
         // the merge the service names, or (asked again) the target that changed meanwhile
-        setMerge({ from, count: all.find((x) => x.tag === from)?.count ?? 0, target: target.tag });
+        setMerge({ from, target: target.tag, change: target.change ?? 0, stay: target.stay ?? 0 });
+      } else if (e instanceof ApiError && e.code === "tag_unwritable" && target?.tag) {
+        // a merge into «two words» would write #two into the texts: that tag is renamed first
+        setMerge(null);
+        setFailure(t("tags.unwritable", { tag: target.tag }));
       } else if (e instanceof ApiError && e.code === "tag_not_found") {
         setMerge(null);
         setEdit(null);
@@ -122,20 +152,24 @@ export function TagsSection() {
     if (name === edit.tag) return close();
     void send(edit.tag, name, false);
   };
-  const onKey = (e: KeyboardEvent) => {
+  const onEnter = (e: KeyboardEvent) => {
     if (e.key === "Enter") {
       e.preventDefault();
       save();
-    } else if (e.key === "Escape") {
-      // the settings window stays open: Esc cancels the edit only
-      e.preventDefault();
-      e.stopPropagation();
-      close();
     }
+  };
+  // on the whole edit row (field, check, cross): Esc cancels the edit only, the settings window stays open; while
+  // the request runs it does nothing
+  const onEscape = (e: KeyboardEvent) => {
+    if (e.key !== "Escape") return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (!busy) close();
   };
 
   if (list.isPending) return <RegionState state="loading" />;
-  if (list.isError)
+  // a failed refetch keeps the list, the edit row and its error text on screen
+  if (list.isError && !list.data)
     return (
       <RegionState
         state="error"
@@ -172,7 +206,8 @@ export function TagsSection() {
           {found.slice(0, SHOWN).map((x) =>
             edit?.tag === x.tag ? (
               <li key={x.tag} className="cryrow__item">
-                <div className="cryrow cryrow--edit">
+                {/* biome-ignore lint/a11y/noStaticElementInteractions: Esc of the field and its two buttons */}
+                <div className="cryrow cryrow--edit" onKeyDown={onEscape}>
                   <Icon name="hash" />
                   <input
                     ref={field}
@@ -192,9 +227,21 @@ export function TagsSection() {
                       setFailure("");
                       setEdit({ ...edit, name: e.target.value });
                     }}
-                    onKeyDown={onKey}
+                    onKeyDown={onEnter}
                   />
-                  <IconButton icon="check" label={t("crystals.save")} isDisabled={!canSave} onPress={save} />
+                  {busy ? (
+                    // the check turns into a spinner while the records are rewritten
+                    <span className="iconbtn tags-set__busy" role="status" aria-label={t("region.loading")}>
+                      <Spinner size="sm" />
+                    </span>
+                  ) : (
+                    <IconButton
+                      icon="check"
+                      label={t("crystals.save")}
+                      isDisabled={!canSave}
+                      onPress={save}
+                    />
+                  )}
                   <IconButton icon="cross" label={t("crystals.cancel")} isDisabled={busy} onPress={close} />
                 </div>
                 {error && (
@@ -223,6 +270,7 @@ export function TagsSection() {
                         isDisabled={busy}
                         onPress={() => {
                           setFailure("");
+                          setOutcome(null);
                           setEdit({ tag: x.tag, name: x.tag });
                         }}
                       />
@@ -240,7 +288,8 @@ export function TagsSection() {
       {merge && (
         <TagMergeDialog
           from={merge.from}
-          count={merge.count}
+          change={merge.change}
+          stay={merge.stay}
           target={merge.target}
           busy={busy}
           failure={failure}
@@ -277,12 +326,17 @@ function RenameOutcome({ outcome }: { outcome: Outcome }) {
           : t("tags.none_changed", { from: done.from })}
       </p>
       {done.skipped.map((s) => (
+        // the records that kept the tag: a cloud crystal's own records there, the others in every crystal, whatever
+        // the switcher said
         <Link
-          key={`${s.why}-${s.crystal ?? ""}`}
+          key={`${s.why}-${s.crystal_id ?? ""}`}
           className="tags-set__skip"
           to="/records"
-          search={{ tag: [done.from] }}
-          onClick={() => settingsWindow.close()}
+          search={{ tag: [done.from], crystal: s.crystal_id }}
+          onClick={() => {
+            rememberCrystal(s.crystal_id ?? null);
+            settingsWindow.close();
+          }}
         >
           {t(`tags.skip.${s.why}`, { count: s.count, crystal: s.crystal ?? "" })}
         </Link>

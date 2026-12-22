@@ -354,14 +354,27 @@
   overflow-wrap: anywhere;
 }
 .tags-set__head {
+  --pad: 0px;
   position: sticky;
-  top: 0;
+  top: calc(-1 * var(--pad));
   z-index: 1;
   display: grid;
   gap: var(--s-xs);
   padding: var(--s-xs) 0;
   border-bottom: 1px solid var(--separator);
+  background: var(--background);
+}
+/* in the window the pane scrolls inside its padding: the head sticks to the pane's edge and its colour fills the
+   padding above it, so no row shows through there */
+.setwin .tags-set__head {
+  --pad: var(--s-lg);
   background: var(--overlay);
+  box-shadow: 0 calc(-1 * var(--pad)) 0 var(--overlay);
+}
+@media (max-width: 40rem) {
+  .setwin .tags-set__head {
+    --pad: var(--s-md);
+  }
 }
 /* a tag row has only a count and a pencil: they stay on the right of a wrapped name, on a phone too */
 .tags-set .cryrow:not(.cryrow--edit) {
@@ -383,4 +396,8 @@
   justify-self: start;
   text-decoration: underline;
   text-underline-offset: 2px;
+}
+.tags-set__busy {
+  display: inline-grid;
+  place-items: center;
 }

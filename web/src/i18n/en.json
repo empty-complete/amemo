@@ -952,8 +952,10 @@
     "rename": "Rename #{{tag}}",
     "new_name": "New name for #{{tag}}",
     "invalid": "Letters, digits, _ and - only, with at least one letter.",
+    "unwritable": "Rename \"{{tag}}\" first: a #tag cannot hold spaces or such signs.",
     "merge_title": "Merge #{{from}} into #{{to}}?",
-    "merge_text": "Records with #{{from}} ({{count}}) get #{{to}}.",
+    "merge_text": "Records that get #{{to}}: {{count}}.",
+    "merge_stay": "Keeping #{{from}}: {{count}}.",
     "merge_warn": "This cannot be split back.",
     "merge_do": "Merge",
     "done": "#{{from}} → #{{to}}. Records changed: {{count}}",
@@ -1499,7 +1501,8 @@
       "effort_unsupported": "This model does not accept this effort. Choose another level.",
       "tag_exists": "That tag already exists",
       "tag_not_found": "That tag is gone",
-      "tag_invalid": "A tag name has letters, digits, _ and - only"
+      "tag_invalid": "A tag name has letters, digits, _ and - only",
+      "tag_unwritable": "Rename that tag first"
     }
   },
   "roles": {

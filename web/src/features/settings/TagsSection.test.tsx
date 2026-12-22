@@ -5,8 +5,11 @@ import { db } from "../../mocks/db";
 import session from "../../mocks/fixtures/session.json";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
+import { rememberCrystal } from "../crystals/choice";
 import { settingsWindow } from "./store";
 import { TagsSection } from "./TagsSection";
+
+const TEAM = "0190a000-0000-7000-8000-00000000c0de";
 
 const asLocalPerson = () =>
   server.use(http.get("*/api/v1/session", () => HttpResponse.json({ ...session, local: true })));
@@ -163,7 +166,7 @@ test("the reasons a record kept the tag are links to those records, and the link
         links_retired: 2,
         skipped: [
           { why: "pending", count: 3 },
-          { why: "team", count: 2, crystal: "Команда" },
+          { why: "team", count: 2, crystal: "Команда", crystal_id: TEAM },
         ],
       }),
     ),
@@ -179,12 +182,15 @@ test("the reasons a record kept the tag are links to those records, and the link
   });
   expect(pending.getAttribute("href")).toContain("/records?tag=");
   expect(decodeURIComponent(pending.getAttribute("href") ?? "")).toContain("метрология");
-  expect(
-    within(status).getByRole("link", { name: "«Команда» — облачный кристалл, тег остался: 2" }),
-  ).toBeVisible();
+  expect(pending.getAttribute("href")).not.toContain("crystal=");
+  const team = within(status).getByRole("link", { name: "«Команда» — облачный кристалл, тег остался: 2" });
+  // the records of the cloud crystal open there, whatever the switcher says
+  expect(team.getAttribute("href")).toContain(`crystal=${TEAM}`);
   expect(status).toHaveTextContent("Снято связей Каталиста: 2. В их цитатах был этот тег.");
+  rememberCrystal(TEAM);
   await user.click(pending);
   expect(close).toHaveBeenCalled();
+  expect(localStorage.getItem("amemo.crystal")).toBeNull();
 });
 
 test("nothing changed says so; a gone tag closes the edit; another error stays under the row", async () => {
@@ -221,7 +227,8 @@ test("a name another tag has asks to merge into the tag the service names", asyn
   await user.type(field, "научка{Enter}");
   const dialog = await screen.findByRole("alertdialog");
   expect(dialog).toHaveTextContent("Объединить #yfxer с #Научка?");
-  expect(dialog).toHaveTextContent("Записи с #yfxer (1) получат #Научка.");
+  expect(dialog).toHaveTextContent("#Научка получат записей: 1.");
+  expect(dialog).not.toHaveTextContent("останутся");
   expect(dialog).toHaveTextContent("Разделить обратно будет нельзя.");
   await waitFor(() => expect(within(dialog).getByRole("button", { name: "Отмена" })).toHaveFocus());
   await user.keyboard("{Escape}");
@@ -237,6 +244,116 @@ test("a name another tag has asks to merge into the tag the service names", asyn
   expect(await screen.findByRole("status")).toHaveTextContent("#yfxer → #Научка. Изменено записей: 1");
   expect(screen.queryByRole("alertdialog")).toBeNull();
   expect(db.records[0]?.tags).toEqual(["Научка"]);
+  // once the dialog is gone the focus is on the pencil of the merged tag
+  await waitFor(() => expect(screen.getByRole("button", { name: "Переименовать #Научка" })).toHaveFocus());
+});
+
+test("the merge question says how many records change and how many keep the old tag", async () => {
+  asLocalPerson();
+  tagged(["yfxer"], ["Научка"]);
+  server.use(
+    http.post("*/api/v1/tags/rename", () =>
+      problem(409, "tag_exists", { target: { tag: "Научка", count: 1, change: 4, stay: 3 } }),
+    ),
+  );
+  const user = userEvent.setup();
+  await renderWithApp(<TagsSection />);
+  await user.click(await screen.findByRole("button", { name: "Переименовать #yfxer" }));
+  await user.clear(screen.getByRole("textbox"));
+  await user.type(screen.getByRole("textbox"), "Научка{Enter}");
+  const dialog = await screen.findByRole("alertdialog");
+  expect(dialog).toHaveTextContent("#Научка получат записей: 4. С #yfxer останутся: 3.");
+});
+
+test("a merge into a tag with a space asks to rename that tag first", async () => {
+  asLocalPerson();
+  tagged(["yfxer"], ["два слова"]);
+  const user = userEvent.setup();
+  await renderWithApp(<TagsSection />);
+  await user.click(await screen.findByRole("button", { name: "Переименовать #yfxer" }));
+  await user.clear(screen.getByRole("textbox"));
+  await user.type(screen.getByRole("textbox"), "два слова{Enter}");
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Сначала переименуйте «два слова»: в #теге не бывает пробелов и таких знаков.",
+  );
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(db.records[0]?.tags).toEqual(["yfxer"]);
+});
+
+test("Esc on the edit buttons cancels the edit only, and does nothing while the rename runs", async () => {
+  asLocalPerson();
+  tagged(["метрология"]);
+  let release = () => {};
+  server.use(
+    http.post(
+      "*/api/v1/tags/rename",
+      () =>
+        new Promise<Response>((done) => {
+          release = () => done(answer({ from: "метрология", to: "metrology", changed: 1 }));
+        }),
+    ),
+  );
+  const escaped = vi.fn();
+  const user = userEvent.setup();
+  await renderWithApp(
+    // biome-ignore lint/a11y/noStaticElementInteractions: stands for the settings window that Esc would close
+    <div onKeyDown={(e) => e.key === "Escape" && escaped()}>
+      <TagsSection />
+    </div>,
+  );
+  await user.click(await screen.findByRole("button", { name: "Переименовать #метрология" }));
+  await user.type(screen.getByRole("textbox"), "x");
+  await user.tab();
+  expect(screen.getByRole("button", { name: "Сохранить" })).toHaveFocus();
+  // the first Esc may only close the tooltip of the focused button
+  await user.keyboard("{Escape}");
+  if (screen.queryByRole("textbox")) await user.keyboard("{Escape}");
+  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(escaped).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: "Переименовать #метрология" }));
+  await user.type(screen.getByRole("textbox"), "x{Enter}");
+  // the check turns into a spinner; Esc while it runs keeps the edit
+  expect(await screen.findByRole("status", { name: "Загрузка" })).toBeInTheDocument();
+  await user.keyboard("{Escape}");
+  expect(screen.getByRole("textbox")).toBeInTheDocument();
+  expect(escaped).not.toHaveBeenCalled();
+  release();
+  expect(await screen.findByText(/Изменено записей: 1/)).toBeInTheDocument();
+});
+
+test("the edited row stays while the search hides the others; a new edit clears the last result", async () => {
+  asLocalPerson();
+  tagged(["метрология"], ["зима"]);
+  const user = userEvent.setup();
+  await renderWithApp(<TagsSection />);
+  await user.click(await screen.findByRole("button", { name: "Переименовать #метрология" }));
+  await user.type(screen.getByRole("textbox"), "-1");
+  await user.type(screen.getByRole("searchbox"), "зим");
+  expect(screen.getByRole("textbox")).toHaveValue("метрология-1");
+  expect(screen.getByRole("searchbox")).toHaveFocus();
+  await user.clear(screen.getByRole("searchbox"));
+  await user.click(screen.getByRole("textbox"));
+  await user.keyboard("{End}{Enter}");
+  expect(await screen.findByRole("status")).toHaveTextContent("Изменено записей: 1");
+  await user.click(screen.getByRole("button", { name: "Переименовать #зима" }));
+  expect(screen.queryByRole("status")).toBeNull();
+});
+
+test("a new case of a tag with a slash is checked as a new name, as the service does", async () => {
+  asLocalPerson();
+  tagged(["проект/кампус"]);
+  const user = userEvent.setup();
+  await renderWithApp(<TagsSection />);
+  await user.click(await screen.findByRole("button", { name: "Переименовать #проект/кампус" }));
+  const field = screen.getByRole("textbox");
+  await user.clear(field);
+  await user.type(field, "Проект/Кампус");
+  expect(screen.getByRole("alert")).toHaveTextContent("Только буквы, цифры, _ и -.");
+  expect(screen.getByRole("button", { name: "Сохранить" })).toBeDisabled();
+  await user.clear(field);
+  await user.type(field, "проект/кампус");
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getByRole("button", { name: "Сохранить" })).toBeEnabled();
 });
 
 test("a target that changed meanwhile is asked again in the same window", async () => {

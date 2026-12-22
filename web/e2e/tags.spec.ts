@@ -47,6 +47,8 @@ test("rename a tag, then merge it into one that exists", async ({ page }) => {
   await expect(dialog).toBeHidden();
   await expect(tags.getByRole("status")).toContainText(/#погода → #зима\. Изменено записей: \d+/);
   await expect(tags.getByRole("list", { name: "Теги" }).getByRole("listitem")).toHaveCount(1);
+  // the focus goes to the merged tag once the dialog is gone, not back to the page
+  await expect(tags.getByRole("button", { name: "Переименовать #зима" })).toBeFocused();
 });
 
 test.describe("on a phone", () => {

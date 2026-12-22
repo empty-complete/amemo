@@ -601,11 +601,17 @@ const TAG_LIST = [
 ].map(([tag, count]) => ({ tag, count }));
 
 /** GET /tags?all=true, POST /tags/rename (a merge of #yfxer into #Научка: 409 without merge, then a result with
- * skipped records and removed links) and the session of the person of the local app. */
+ * skipped records and removed links, and the list as it is after it: 4 records moved, 3 kept #yfxer) and the
+ * session of the person of the local app. */
 async function tagMocks(page, tags) {
+  let merged = false;
+  const after = (list) =>
+    list.map((x) =>
+      x.tag === "yfxer" ? { ...x, count: 3 } : x.tag === "Научка" ? { ...x, count: x.count + 4 } : x,
+    );
   await page.route(
     (u) => u.pathname.endsWith("/api/v1/tags") && u.searchParams.get("all") === "true",
-    (route) => json(route, tags()),
+    (route) => json(route, merged ? after(tags()) : tags()),
   );
   await page.route(
     (u) => u.pathname.endsWith("/api/v1/tags/rename"),
@@ -620,10 +626,11 @@ async function tagMocks(page, tags) {
             status: 409,
             code: "tag_exists",
             detail: "the tag #Научка already exists",
-            target: { tag: "Научка", count: 12 },
+            target: { tag: "Научка", count: 12, change: 4, stay: 3 },
           },
           409,
         );
+      merged = true;
       return json(route, {
         from: body.from,
         to: body.to,
@@ -632,7 +639,12 @@ async function tagMocks(page, tags) {
         links_retired: 2,
         skipped: [
           { why: "pending", count: 2 },
-          { why: "team", count: 1, crystal: "Метеостанция" },
+          {
+            why: "team",
+            count: 1,
+            crystal: "Метеостанция",
+            crystal_id: "0190a000-0000-7000-8000-00000000c0de",
+          },
         ],
       });
     },
@@ -3388,6 +3400,9 @@ const scenes = {
       await shot(page, "50-tags-tip", { tip: await box(page.locator(".icontip")) });
     }
     await pencil.click();
+    // the pointer leaves the row: the tip of the cross that took the pencil's place would cover the error line
+    await page.mouse.move(0, 0);
+    await page.locator(".icontip").waitFor({ state: "detached" });
     const field = region.getByRole("textbox");
     await shot(page, "50-tags-rename", { field: await box(field) });
     await field.fill("два слова");
@@ -3402,6 +3417,12 @@ const scenes = {
     await dialog.getByRole("button", { name: t("tags.merge_do") }).click();
     const status = region.getByRole("status");
     await status.waitFor();
+    // the list read again after the merge: #yfxer keeps the 3 records that were not changed
+    await rows
+      .getByRole("listitem")
+      .filter({ hasText: "#yfxer" })
+      .filter({ hasText: t("records.count_few").replace("{{count}}", "3") })
+      .waitFor();
     await page.waitForTimeout(300);
     await shot(page, "50-tags-result", { status: await box(status) });
     await page.close();
