@@ -467,34 +467,50 @@ def _marks(audit, offer):
     return {f["evidence"][0]["atom"]: f["document_changed"] for f in findings}
 
 
-def test_a_panel_edition_marks_only_findings_whose_own_evidence_read_it(audit, pg, tmp_path, store):
-    _, doc, cited = _cited_document(pg, store, tmp_path)
-    # selected together, each atom is the other's neighbour: the neighbour's document does not mark this finding
-    other = note(pg, "Unrelated")
-    offer = audit.preview([cited, other])
+def _revise(audit, atoms):
+    offer = audit.preview(atoms)
     audit.start(offer)
     audit.finish(offer)
-    assert _marks(audit, offer) == {str(cited): False, str(other): False}
+    return offer
+
+
+def _replace(audit, doc, expected, content):
     path = f"/api/v1/documents/{doc.object_id}"
-    staged = audit.client.post(path + "/attachments", content=b"Second edition.",
+    staged = audit.client.post(path + "/attachments", content=content,
                                headers={"Content-Type": "application/octet-stream"})
     staged.raise_for_status()
-    audit.client.post(path + "/versions", json={"expected_version": 1, "attachment": staged.json()["attachment"]}
+    audit.client.post(path + "/versions", json={"expected_version": expected, "attachment": staged.json()["attachment"]}
                       ).raise_for_status()
+
+
+def test_a_panel_edition_marks_only_findings_whose_own_evidence_read_it(audit, pg, tmp_path, store):
+    file, doc, cited = _cited_document(pg, store, tmp_path)
+    # selected together, each atom is the other's neighbour: the neighbour's document does not mark this finding
+    other = note(pg, "Unrelated")
+    offer = _revise(audit, [cited, other])
+    assert _marks(audit, offer) == {str(cited): False, str(other): False}
+    _replace(audit, doc, 1, b"Second edition.")
     assert _marks(audit, offer) == {str(cited): True, str(other): False}
+    # editions A, B, A: the newest content is the one the finding read
+    _replace(audit, doc, 2, file.read_bytes())
+    assert _marks(audit, offer) == {str(cited): False, str(other): False}
 
 
-def test_an_edition_from_the_documents_folder_marks_the_finding(audit, pg, tmp_path, store):
+def test_an_edition_from_the_documents_folder_marks_until_a_revision_sees_it(audit, pg, tmp_path, store):
     from amemo import objects
 
     file, doc, cited = _cited_document(pg, store, tmp_path)
-    offer = audit.preview([cited])
-    audit.start(offer)
-    audit.finish(offer)
-    assert _marks(audit, offer) == {str(cited): False}
+    first = _revise(audit, [cited])
+    assert _marks(audit, first) == {str(cited): False}
     file.write_text("Revised edition.")
     assert objects.ingest(pg, store, tmp_path, file.name, agent="person:ann").n == 2
-    assert _marks(audit, offer) == {str(cited): True}
+    assert _marks(audit, first) == {str(cited): True}
+    # a repeated revision saw edition 2: it is not marked, until edition 3 arrives
+    again = _revise(audit, [cited])
+    assert _marks(audit, again) == {str(cited): False}
+    file.write_text("Third edition.")
+    assert objects.ingest(pg, store, tmp_path, file.name, agent="person:ann").n == 3
+    assert _marks(audit, again) == {str(cited): True} and _marks(audit, first) == {str(cited): True}
 
 
 def test_independent_reviewer_reopens_unverified_evidence_once_and_reports_partial(audit, pg):

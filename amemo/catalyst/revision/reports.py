@@ -11,16 +11,19 @@ from . import runtime, snapshot
 from .scope import report_id
 
 
-# A finding read an older edition when a document pinned for its own evidence atoms (its unit when it has no
-# evidence) now has a newer edition the reader can see. Computed on every read, so editions from the documents
-# folder, sync or the Documents panel all count, also for findings published after the new edition.
+# A finding is marked when a document pinned for its own evidence atoms (its unit when it has no evidence) got an
+# edition after the report was pinned, newer than the newest it saw then, and the reader's newest edition differs in
+# content from the edition the finding read. Computed on every read: editions from the documents folder, sync or the
+# Documents panel all count, also for findings published later. A repeated revision pins the new 'latest' and is not
+# marked until a further edition arrives; putting the old file back clears the mark.
 def _document_changed():
     return f"""EXISTS (
     SELECT FROM catalyst_snapshot_item own CROSS JOIN LATERAL jsonb_array_elements(own.metadata->'documents') doc
+    CROSS JOIN LATERAL (SELECT ov.n,ov.digest FROM object_version ov WHERE ov.object_id=(doc->>'object')::uuid
+                        AND {visibility.object_sql("ov.object_id")} ORDER BY ov.n DESC LIMIT 1) newest
     WHERE own.report=f.report AND (own.atom IN (SELECT (e->>'atom')::uuid FROM jsonb_array_elements(f.body->'evidence') e)
           OR (jsonb_array_length(coalesce(f.body->'evidence','[]'))=0 AND own.atom=f.unit))
-      AND (doc->>'edition')::int < (SELECT max(ov.n) FROM object_version ov
-          WHERE ov.object_id=(doc->>'object')::uuid AND {visibility.object_sql("ov.object_id")}))"""
+      AND (doc->>'latest')::int < newest.n AND newest.digest IS DISTINCT FROM doc->>'digest')"""
 
 
 def compare(previous, present, checked_resolution):
