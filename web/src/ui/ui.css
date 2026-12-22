@@ -457,10 +457,168 @@
 .crymenu__item[data-hovered] {
   background: var(--surface-secondary);
 }
+/* the global focus outline (app.css) is drawn outside the entry and the scrolling list cuts it: opened with the pointer
+   only the background shows; with the keyboard an inset ring that fits the entry, as on .crysel__btn */
+.crymenu__item:focus-visible {
+  outline: none;
+}
+.crymenu__item[data-focus-visible] {
+  box-shadow: inset 0 0 0 2px var(--focus);
+}
 .crymenu__name {
   flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Select (ui/Select.tsx): a form field like .fld or a filter pill like .crysel__btn; the menu is .crymenu */
+.uisel {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+}
+.uisel__field {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2xs);
+  width: 100%;
+  text-align: start;
+  cursor: pointer;
+}
+.uisel__field[data-focus-visible] {
+  outline: 2px solid var(--focus);
+  outline-offset: 0;
+  border-color: transparent;
+}
+.uisel__field[data-disabled],
+.uisel__pill[data-disabled] {
+  opacity: 0.55;
+  cursor: default;
+}
+.uisel__pill[data-focus-visible] {
+  box-shadow: inset 0 0 0 2px var(--focus);
+}
+.uisel__value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.uisel__chev {
+  color: var(--muted);
+}
+.uisel[data-open] .uisel__chev {
+  rotate: 180deg;
+}
+.uisel__menu {
+  width: auto;
+  min-width: max(var(--trigger-width), 160px);
+  max-width: min(360px, calc(100vw - 16px));
+}
+.uisel__header {
+  padding: var(--s-2xs) var(--s-xs) 0;
+  color: var(--muted);
+  font-size: var(--t-meta);
+  font-weight: 500;
+}
+
+/* Check (ui/Check.tsx): a drawn box; the ring only for the keyboard */
+.uicheck {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-xs);
+  min-width: 0;
+  color: var(--foreground);
+  cursor: pointer;
+}
+.uicheck__box {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  border: 1.5px solid var(--muted);
+  border-radius: 4px;
+  background: var(--field-background);
+  color: var(--background);
+  transition:
+    background-color var(--dur-micro) var(--ease),
+    border-color var(--dur-micro) var(--ease);
+}
+.uicheck[data-hovered] .uicheck__box {
+  border-color: var(--foreground);
+}
+.uicheck[data-selected] .uicheck__box,
+.uicheck[data-indeterminate] .uicheck__box {
+  border-color: var(--foreground);
+  background: var(--foreground);
+}
+.uicheck[data-focus-visible] .uicheck__box {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.uicheck[data-disabled] {
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* Fold (ui/Fold.tsx): a quiet line with a chevron in place of <details> */
+.uifold__head {
+  margin: 0;
+  font: inherit;
+}
+.uifold__trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2xs);
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--t-label);
+  font-weight: 500;
+  cursor: pointer;
+  outline: none;
+}
+.uifold__trigger[data-hovered] {
+  color: var(--foreground);
+}
+.uifold__trigger[data-focus-visible] {
+  border-radius: 4px;
+  box-shadow: 0 0 0 2px var(--focus);
+}
+.uifold__chev {
+  transition: rotate var(--dur-micro) var(--ease);
+}
+.uifold[data-expanded] .uifold__chev {
+  rotate: 90deg;
+}
+.uifold__panel {
+  padding-top: var(--s-xs);
+}
+.uicheck--chip {
+  gap: var(--s-2xs);
+  height: 28px;
+  padding: 0 var(--s-sm);
+  border-radius: 999px;
+  background: var(--surface-secondary);
+  color: var(--ink-2);
+  font-size: var(--t-meta);
+  transition: background-color var(--dur-micro) var(--ease);
+}
+.uicheck--chip[data-hovered] {
+  background: var(--surface-tertiary);
+}
+.uicheck--chip[data-selected] {
+  background: var(--select);
+  color: var(--foreground);
+  font-weight: 500;
+}
+.uicheck--chip[data-focus-visible] {
+  box-shadow: inset 0 0 0 2px var(--focus);
 }
