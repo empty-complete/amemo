@@ -15,15 +15,15 @@ from datetime import datetime
 from .. import enrichment, lang, link_review, private, visibility
 from ..catalyst import scope
 from . import runs
-from .scan import INACTIVE
+from .scan import INACTIVE, TEXT_JOIN, TEXT_TIME
 
 RECENT = 12
 # what a proposal did to a record, one word for the crystal's chip
 ENRICH_OUTCOME = {"group": "grouped", "classify": "classified", "split": "split"}
 VERDICT_OUTCOME = {"accept": "accepted", "reject": "rejected", "defer": "deferred", "counter": "countered"}
 
-_T = "greatest(c.recorded_at, coalesce(c.reviewed_at, c.recorded_at))"
-_WINDOW = (f"FROM atom_current c JOIN atom a ON a.id = c.atom_id WHERE a.status <> ALL(%s) AND {_T} <= %s "
+_T = TEXT_TIME           # the window of scan.changed: a renamed record is neither read nor counted again
+_WINDOW = (f"FROM atom_current c JOIN atom a ON a.id = c.atom_id {TEXT_JOIN} WHERE a.status <> ALL(%s) AND {_T} <= %s "
            f"AND (%s::timestamptz IS NULL OR {_T} > %s)")
 
 

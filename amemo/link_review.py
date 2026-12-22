@@ -19,6 +19,7 @@ the caller has authenticated as the human owner.
 """
 from __future__ import annotations
 
+import difflib
 import re
 import uuid
 from dataclasses import dataclass
@@ -740,17 +741,19 @@ def reconcile(conn, *, atoms: Iterable | None = None) -> dict:
 
 
 def _moved(old: str, new: str, start: int, end: int) -> tuple[int, int] | None:
-    """Where the quote old[start:end] stands in new: the same occurrence of it, counted from the start; None when the
-    quote held a changed piece of the text or the number of its occurrences changed."""
+    """Where the quote old[start:end] stands in new: the place it moved to when no changed piece of the text falls
+    inside it (an alignment of the two texts, so a title cut at another word or a hashtag renamed elsewhere does not
+    lose it), else its first occurrence in new; None when the quote no longer stands in new (it held the changed
+    hashtag)."""
     if old == new:
         return start, end
     quote = old[start:end]
-    was = [m.start() for m in re.finditer(re.escape(quote), old)]
-    now = [m.start() for m in re.finditer(re.escape(quote), new)]
-    if start not in was or len(was) != len(now):
-        return None
-    at = now[was.index(start)]
-    return at, at + len(quote)
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, old, new, autojunk=False).get_opcodes():
+        if tag == "equal" and i1 <= start and end <= i2:
+            at = j1 + start - i1
+            return at, at + len(quote)
+    at = new.find(quote)                    # its own place is gone (a title cut earlier), the same words stand
+    return None if at < 0 else (at, at + len(quote))
 
 
 def carry(conn, atom_id, *, old_n: int, old_texts: list[str], new_n: int, new_texts: list[str]) -> int:

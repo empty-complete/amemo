@@ -117,7 +117,10 @@ def test_both_ends_renamed_in_one_call(kb):
     ("abc abc", "abc abc", 4, 7, (4, 7)),
     ("#x стенд", "#yy стенд", 3, 8, (4, 9)),
     ("#x стенд", "#yy стенд", 0, 4, None),
-    ("ab ab", "ab", 3, 5, None),
+    ("ab ab", "ab", 3, 5, (0, 2)),                       # its place is gone, the same words stand
+    # a mechanical title cut one word earlier: the quote of the title now stands only in the body (review M2)
+    ("#x на стенде получили запас…\n\n#x на стенде получили запас прочности",
+     "#длинное на стенде получили…\n\n#длинное на стенде получили запас прочности", 22, 27, (58, 63)),
 ])
 def test_moved(old, new, start, end, want):
     assert link_review._moved(old, new, start, end) == want

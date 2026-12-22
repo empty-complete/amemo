@@ -41,6 +41,13 @@ def _decode(cursor: str):
     return datetime.fromisoformat(raw[0]), raw[1]
 
 
+# The time of a record in a pass window is the time of its text revision (h, joined by TEXT_JOIN to atom_current c):
+# a tag rename (authorship.TAG_REPORT) changes a label, and a pass neither reads nor counts the record again for it.
+# One expression for the scan, its progress (progress.py) and the recall words of a batch (runner._batch_query).
+TEXT_JOIN = f"JOIN atom_revision h ON h.id = coalesce({authorship.text_revision_sql('c.atom_id', 'c.n')}, c.id)"
+TEXT_TIME = "greatest(h.recorded_at, coalesce(h.reviewed_at, h.recorded_at))"
+
+
 def changed(conn, principal, *, cursor: str | None = None, limit: int = 50) -> dict:
     if getattr(principal, "role", None) != "linker":
         raise api.Forbidden("only a linker run reads the changed window")
@@ -64,13 +71,10 @@ def changed(conn, principal, *, cursor: str | None = None, limit: int = 50) -> d
                                "start again without a cursor", code="cursor_stale")
         else:
             position = _decode(cursor)
-        # the time of a record is the time of its text revision: a tag rename (authorship.TAG_REPORT) changes a
-        # label, and the linker does not read the record again for it
-        t = "greatest(h.recorded_at, coalesce(h.reviewed_at, h.recorded_at))"
+        t = TEXT_TIME
         rows = conn.execute(
             f"SELECT c.atom_id, c.n, a.kind, {t} AS t "
-            "FROM atom_current c JOIN atom a ON a.id = c.atom_id "
-            f"JOIN atom_revision h ON h.id = coalesce({authorship.text_revision_sql('c.atom_id', 'c.n')}, c.id) "
+            f"FROM atom_current c JOIN atom a ON a.id = c.atom_id {TEXT_JOIN} "
             f"WHERE {visibility.sql('a')} AND a.status <> ALL(%s) "
             f"  AND {t} <= %s "
             f"  AND (%s::timestamptz IS NULL OR {t} > %s) "
