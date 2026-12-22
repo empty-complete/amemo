@@ -157,6 +157,19 @@ def _schema(dsn: str):
         admin.close()
 
 
+def app_connect(*args, **kwargs):
+    """A further connection opened as the application opens one: psycopg.connect plus db.configure (JIT off; with
+    JIT on, the access checks were compiled for every statement and a claim took seconds). Without autocommit the
+    SET is committed, so the caller starts outside a transaction as before."""
+    import psycopg
+
+    conn = psycopg.connect(*args, **kwargs)
+    db.configure(conn)
+    if not conn.autocommit:
+        conn.commit()
+    return conn
+
+
 @pytest.fixture(params=TEST_DSNS, ids=lambda dsn: "pg" + dsn.rsplit(":", 1)[-1].split("/")[0])
 def pg(request):
     """Соединение со своей чистой схемой в тестовой базе; схема удаляется после теста.

@@ -5,7 +5,6 @@ import threading
 import unicodedata
 import uuid
 
-import psycopg
 import pytest
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
@@ -13,6 +12,7 @@ from amemo import check, crystals, db, records, review, tags, verbatim
 from amemo.check import Proposal
 from amemo.ids import uuid7
 from check_support import CHECK_PACK, PDF, atom, source_pdf
+from conftest import app_connect
 
 PERSON = "person:ann"
 MODEL = "model:writer"
@@ -265,7 +265,7 @@ def test_two_renames_run_one_after_another(kb):
     results, errors = [], []
 
     def run(to):
-        with psycopg.connect(dsn, autocommit=True) as conn:
+        with app_connect(dsn, autocommit=True) as conn:
             try:
                 results.append(tags.rename(conn, "yfxer", to, agent=PERSON))
             except tags.TagError as e:

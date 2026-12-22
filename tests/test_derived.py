@@ -6,6 +6,7 @@ import pytest
 
 from amemo import crystals, db, derived, link_review, records
 from amemo.records import Item
+from conftest import app_connect
 
 OWNER = "person:owner"
 TEXT = "Проверить крепление. После испытания сравнить два покрытия."
@@ -201,12 +202,10 @@ def test_a_second_split_of_the_same_revision_adds_no_children(kb, parent):
 
 
 def test_concurrent_confirmations_create_one_group(kb, parent, dsn):
-    import psycopg
-
     results, barrier = [], threading.Barrier(2)
 
     def click(key):
-        with psycopg.connect(dsn, autocommit=True) as conn:
+        with app_connect(dsn, autocommit=True) as conn:
             barrier.wait()
             try:
                 results.append(derived.split_apply(conn, parent, two_parts(kb, parent), agent=OWNER, revision=1,
@@ -357,14 +356,12 @@ def test_restore_refuses_when_members_are_no_longer_active(kb, trio):
 
 
 def test_concurrent_membership_edits_on_one_version_apply_once(kb, trio, dsn):
-    import psycopg
-
     q, o, d = trio
     group = derived.molecule_create(kb, agent=OWNER, name="Закладка", rationale="вопрос и опыт", members=[q, o])
     results, barrier = [], threading.Barrier(2)
 
     def edit(name):
-        with psycopg.connect(dsn, autocommit=True) as conn:
+        with app_connect(dsn, autocommit=True) as conn:
             barrier.wait()
             try:
                 derived.molecule_update(conn, group["id"], agent=OWNER, version=1, name=name)
