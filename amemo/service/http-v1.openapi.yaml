@@ -2384,7 +2384,7 @@ paths:
     post:
       tags: [write]
       operationId: renameTag
-      summary: "tags.rename: rename a tag in the current revision of every record of the personal crystals, or merge it into the tag that already has that name (only with merge true and the exact spelling of the target the service named); records of a connected team crystal and records with a revision waiting for a decision are skipped and counted. Only the person in the session of the local app — a model, a token and a request without the app cookie get 403 person_required; a team server — 403 off_in_team; no tag — 404 tag_not_found; the name exists — 409 tag_exists with target {tag, count}; a name that is not a tag — 422 tag_invalid"
+      summary: "tags.rename: rename a tag in the current revision of every record of the personal crystals, or merge it into the tag that already has that name (only with merge true and the exact spelling of the target the service named); records of a connected team crystal and records with a revision waiting for a decision are skipped and counted. Only the person in the session of the local app — a model, a token and a request without the app cookie get 403 person_required; a team server — 403 off_in_team; no tag — 404 tag_not_found; the name exists — 409 tag_exists with target {tag, count, change, stay}; the existing tag cannot be written after # (a space) — 409 tag_unwritable with target {tag, count}: rename that tag first; a name that is not a tag — 422 tag_invalid"
       requestBody:
         required: true
         content:
@@ -5562,8 +5562,12 @@ components:
         target:
           type: object
           required: [tag, count]
-          properties: { tag: { type: string }, count: { type: integer, minimum: 1 } }
-          description: "у tag_exists — тег, с которым объединится переименование, и число его записей"
+          properties:
+            tag: { type: string }
+            count: { type: integer, minimum: 1 }
+            change: { type: integer, minimum: 0, description: "у tag_exists — сколько записей объединение перепишет" }
+            stay: { type: integer, minimum: 0, description: "у tag_exists — сколько записей сохранят старый тег (облачный кристалл, правка ждёт решения)" }
+          description: "у tag_exists и tag_unwritable — тег, с которым объединится переименование, и число его записей"
 
     CheckIssue:
       type: object
@@ -6859,6 +6863,7 @@ components:
               why: { type: string, enum: [pending, invalid, team], description: "pending — a revision waits for the person's decision; invalid — the record could not be written; team — a record of a connected team crystal" }
               count: { type: integer, minimum: 1 }
               crystal: { type: string, description: "The name of the team crystal (why team)" }
+              crystal_id: { type: string, format: uuid, description: "The id of the team crystal (why team): the records the link opens are there" }
     VocabEntry:
       type: object
       required: [code, label]

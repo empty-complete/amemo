@@ -1979,7 +1979,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** tags.rename: rename a tag in the current revision of every record of the personal crystals, or merge it into the tag that already has that name (only with merge true and the exact spelling of the target the service named); records of a connected team crystal and records with a revision waiting for a decision are skipped and counted. Only the person in the session of the local app — a model, a token and a request without the app cookie get 403 person_required; a team server — 403 off_in_team; no tag — 404 tag_not_found; the name exists — 409 tag_exists with target {tag, count}; a name that is not a tag — 422 tag_invalid */
+        /** tags.rename: rename a tag in the current revision of every record of the personal crystals, or merge it into the tag that already has that name (only with merge true and the exact spelling of the target the service named); records of a connected team crystal and records with a revision waiting for a decision are skipped and counted. Only the person in the session of the local app — a model, a token and a request without the app cookie get 403 person_required; a team server — 403 off_in_team; no tag — 404 tag_not_found; the name exists — 409 tag_exists with target {tag, count, change, stay}; the existing tag cannot be written after # (a space) — 409 tag_unwritable with target {tag, count}: rename that tag first; a name that is not a tag — 422 tag_invalid */
         post: operations["renameTag"];
         delete?: never;
         options?: never;
@@ -4836,10 +4836,14 @@ export interface components {
             changeset_id?: string;
             /** @description у check_rejected — предупреждения службы (private_removed, secret_like) */
             warnings?: components["schemas"]["CheckIssue"][];
-            /** @description у tag_exists — тег, с которым объединится переименование, и число его записей */
+            /** @description у tag_exists и tag_unwritable — тег, с которым объединится переименование, и число его записей */
             target?: {
                 tag: string;
                 count: number;
+                /** @description у tag_exists — сколько записей объединение перепишет */
+                change?: number;
+                /** @description у tag_exists — сколько записей сохранят старый тег (облачный кристалл, правка ждёт решения) */
+                stay?: number;
             };
         } & {
             [key: string]: unknown;
@@ -6179,6 +6183,11 @@ export interface components {
                 count: number;
                 /** @description The name of the team crystal (why team) */
                 crystal?: string;
+                /**
+                 * Format: uuid
+                 * @description The id of the team crystal (why team): the records the link opens are there
+                 */
+                crystal_id?: string;
             }[];
         };
         VocabEntry: {

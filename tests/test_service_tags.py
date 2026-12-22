@@ -54,7 +54,7 @@ def test_rename_and_merge_by_the_person(start, kb):
     note(kb, "Вторая", ["Научка"])
     note(kb, "Третья", ["Научка"])
     body = problem(rename(client, **{"from": "наука", "to": "научка"}), 409, "tag_exists", PATH, "post")
-    assert body["target"] == {"tag": "Научка", "count": 2}
+    assert body["target"] == {"tag": "Научка", "count": 2, "change": 1, "stay": 0}
     assert tags_of(kb, first) == ["наука"]
     got = contract.check(rename(client, **{"from": "наука", "to": "Научка", "merge": True}), PATH, "post")
     assert got["merged"] is True and got["to"] == "Научка" and got["changed"] == 1
@@ -72,6 +72,10 @@ def test_refusals(start, kb):
     body = problem(rename(client, **{"from": "yfxer", "to": "научка", "merge": True}), 409, "tag_exists", PATH,
                    "post")                                  # подтверждена не та цель
     assert body["target"]["tag"] == "Научка"
+    note(kb, "Третья", ["два слова"])
+    body = problem(rename(client, **{"from": "yfxer", "to": "два слова", "merge": True}), 409, "tag_unwritable",
+                   PATH, "post")
+    assert body["target"] == {"tag": "два слова", "count": 1}
 
 
 def test_only_the_person_of_the_app(start, kb, tmp_path):

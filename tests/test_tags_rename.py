@@ -126,7 +126,11 @@ def test_existing_target_may_break_the_name_rule(kb):
     many(kb, 1, "проект/кампус")
     many(kb, 1, "два слова")
     assert tags.rename(kb, "a", "проект/кампус", agent=PERSON, merge=True)["changed"] == 1
-    assert tags.rename(kb, "b", "#два слова", agent=PERSON, merge=True)["to"] == "два слова"
+    with pytest.raises(tags.TagError) as e:            # the text would read «#два слова» as #два
+        tags.rename(kb, "b", "#два слова", agent=PERSON, merge=True)
+    assert e.value.code == "unwritable" and e.value.target["tag"] == "два слова"
+    assert tags.rename(kb, "два слова", "два_слова", agent=PERSON)["changed"] == 1   # renamed first, it is a target
+    assert tags.rename(kb, "b", "два_слова", agent=PERSON, merge=True)["changed"] == 1
     many(kb, 1, "c")
     with pytest.raises(tags.TagError) as e:
         tags.rename(kb, "c", "a/b", agent=PERSON)
@@ -230,7 +234,7 @@ def test_skipped_records_are_left_alone_and_counted(kb, monkeypatch):
     got = tags.rename(kb, "yfxer", "научка", agent=PERSON)
     assert got["changed"] == 2
     assert got["skipped"] == [{"why": "invalid", "count": 1}, {"why": "pending", "count": 1},
-                              {"why": "team", "count": 1, "crystal": "Команда"}]
+                              {"why": "team", "count": 1, "crystal": "Команда", "crystal_id": str(work)}]
     assert {r: head(kb, r)[0] for r in counts} == counts
     assert all(head(kb, r)[1]["tags"] == ["научка"] for r in plain)
     assert len(tag_changesets(kb)) == 1
@@ -273,3 +277,13 @@ def test_two_renames_run_one_after_another(kb):
     for t in threads:
         t.join()
     assert len(results) == 1 and results[0]["changed"] == 30 and errors == ["not_found"]
+
+
+def test_the_merge_question_counts_what_changes_and_what_stays(kb):
+    """409 exists: change — the records the merge rewrites (every status), stay — those it leaves (a pending edit)."""
+    put(kb, *[note(f"a {s}", ["a"]) for s in STATUSES[:2]])
+    put(kb, note("a rejected", ["a"]), status="rejected")
+    many(kb, 1, "b")
+    with pytest.raises(tags.TagError) as e:
+        tags.rename(kb, "a", "b", agent=PERSON)
+    assert e.value.target == {"tag": "b", "count": 1, "change": 3, "stay": 0}
