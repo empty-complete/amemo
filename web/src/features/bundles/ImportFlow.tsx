@@ -26,8 +26,9 @@ type Inspect = {
   };
 };
 
-/** Crystals new records may go to: a connected team crystal is written through its server, not by a bundle. */
-const own = (c: Crystal) => !c.remote;
+/** Crystals new records may go to: a connected cloud crystal is written through its server, not by a bundle, and
+ * Catalyst's memory takes no ordinary records. */
+const own = (c: Crystal) => !c.remote && c.purpose !== "catalyst";
 
 /** Импорт (разд. 5.10): файл → проверка (inspect) → пробный импорт с отчётом → «Влить в кристалл». Новые записи
  * ложатся в выбранный кристалл (по умолчанию — кристалл переключателя); запись, которая уже есть, остаётся в своём. */
@@ -41,6 +42,8 @@ export function ImportFlow() {
     (picked && crystals.find((c) => c.id === picked)) ||
     (switcher.crystal && own(switcher.crystal) ? switcher.crystal : null) ||
     switcher.main;
+  /** The crystal the trial import was run for: the import goes there, so a changed choice asks for a new trial. */
+  const [tried, setTried] = useState<string | null>(null);
   const file = useRef<HTMLInputElement>(null);
   const [ins, setIns] = useState<Inspect | null>(null);
   const [trust, setTrust] = useState<"keep" | "review">("keep");
@@ -86,10 +89,17 @@ export function ImportFlow() {
     setErr(null);
     try {
       const r = await api.POST("/bundles/import", {
-        body: { upload_id: ins.upload_id, trust, dry_run: dryRun, crystal: crystal?.id ?? null },
+        body: {
+          upload_id: ins.upload_id,
+          trust,
+          dry_run: dryRun,
+          crystal: (dryRun ? crystal?.id : tried) ?? null,
+        },
       });
-      if (dryRun) setDry(r.data ?? null);
-      else {
+      if (dryRun) {
+        setDry(r.data ?? null);
+        setTried(crystal?.id ?? null);
+      } else {
         setDone(r.data ?? null);
         for (const k of [
           "records",
@@ -197,7 +207,10 @@ export function ImportFlow() {
                 className="fld"
                 value={crystal?.id ?? ""}
                 disabled={busy}
-                onChange={(e) => setPicked(e.target.value)}
+                onChange={(e) => {
+                  setPicked(e.target.value);
+                  setDry(null); // the trial was for another crystal: run it again
+                }}
               >
                 {crystals.map((c) => (
                   <option key={c.id} value={c.id}>
@@ -263,7 +276,8 @@ export function ImportFlow() {
         <section className="bcard bdone" aria-label={t("bundles.step4")}>
           <h2>
             <Icon name="check" />{" "}
-            {crystal && crystals.length > 1
+            {/* records already in amemo stay in their own crystals: only new ones are said to be in the chosen one */}
+            {crystal && crystals.length > 1 && (c(done).new ?? 0) > 0
               ? t("bundles.imported_into", { new: c(done).new ?? 0, crystal: crystal.name })
               : t("bundles.imported", { new: c(done).new ?? 0 })}
           </h2>

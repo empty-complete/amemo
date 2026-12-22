@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { db } from "../../mocks/db";
@@ -57,12 +57,12 @@ test("new records of a bundle go to the chosen crystal; the switcher's crystal i
   );
   rememberCrystal(WORK);
   const user = await upload();
-  const select = await screen.findByRole("combobox", { name: "В кристалл" });
+  const select = await screen.findByRole("combobox", { name: "Новые записи — в кристалл" });
   await waitFor(() => expect(select).toHaveDisplayValue("Работа"));
   await user.selectOptions(select, "Дом");
   await user.click(screen.getByRole("button", { name: "Пробный импорт" }));
   await user.click(await screen.findByRole("button", { name: "Влить в кристалл" }));
-  expect(await screen.findByText("Влито в «Дом». Новых записей: 4")).toBeInTheDocument();
+  expect(await screen.findByText("Влито. Новых записей в «Дом»: 4")).toBeInTheDocument();
   expect(sent.map((b) => [b.dry_run, b.crystal])).toEqual([
     [true, HOME],
     [false, HOME],
@@ -72,7 +72,7 @@ test("new records of a bundle go to the chosen crystal; the switcher's crystal i
 test("with one crystal there is nothing to choose: records go to the main one", async () => {
   const sent = serve();
   const user = await upload();
-  expect(screen.queryByRole("combobox", { name: "В кристалл" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("combobox", { name: "Новые записи — в кристалл" })).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Пробный импорт" }));
   await user.click(await screen.findByRole("button", { name: "Влить в кристалл" }));
   expect(await screen.findByText("Влито. Новых записей: 4")).toBeInTheDocument();
@@ -80,4 +80,33 @@ test("with one crystal there is nothing to choose: records go to the main one", 
     "0193b000-0000-7000-8000-000000000001",
     "0193b000-0000-7000-8000-000000000001",
   ]);
+});
+
+test("a new crystal after the trial asks for a new trial; Catalyst's memory is not offered", async () => {
+  const sent = serve();
+  db.crystals.push(
+    { id: WORK, name: "Работа", main: false, created_at: "2026-12-01T10:00:00Z" },
+    { id: HOME, name: "Дом", main: false, created_at: "2026-12-01T10:00:00Z" },
+    {
+      id: "0193b7c2-0000-7000-8000-00000000c0b3",
+      name: "Каталист",
+      main: false,
+      purpose: "catalyst",
+      created_at: "2026-12-01T10:00:00Z",
+    },
+  );
+  rememberCrystal("0193b7c2-0000-7000-8000-00000000c0b3");
+  const user = await upload();
+  const select = await screen.findByRole("combobox", { name: "Новые записи — в кристалл" });
+  expect(within(select).queryByRole("option", { name: "Каталист" })).not.toBeInTheDocument();
+  await waitFor(() => expect(select).toHaveDisplayValue("Основной"));
+  await user.selectOptions(select, "Работа");
+  await user.click(screen.getByRole("button", { name: "Пробный импорт" }));
+  await screen.findByRole("button", { name: "Влить в кристалл" });
+  await user.selectOptions(select, "Дом");
+  expect(screen.queryByRole("button", { name: "Влить в кристалл" })).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Пробный импорт" }));
+  await user.click(await screen.findByRole("button", { name: "Влить в кристалл" }));
+  await screen.findByText("Влито. Новых записей в «Дом»: 4");
+  expect(sent.map((b) => b.crystal)).toEqual([WORK, HOME, HOME]);
 });
