@@ -131,27 +131,9 @@ def test_a_note_edited_in_amemo_is_not_overwritten_without_the_box(start, kb, va
     assert "Другой текст" in str(_record(kb, crystal, "Входящие/Идея.md")[1])
 
 
-def test_another_vault_with_the_same_paths_comes_in_as_new_records(start, kb, vault, tmp_path):
-    """Аудит C7: заметка другого хранилища по одному пути не заменяет чужую запись — новая запись рядом."""
-    client = start(person=True)
-    crystal = _migrated(client, vault)
-    other = Path(shutil.copytree(VAULT, tmp_path / "Работа"))
-    (other / "Справочник.md").write_text("# Справочник\n\nРабочий справочник.\n", encoding="utf-8")
-    into = contract.check(client.post(f"{V1}/migrations/inspect", json={"path": str(other), "crystal": crystal}),
-                          "/migrations/inspect", "post")["into"]
-    assert into["changed"] == 0 and into["new"] == 7 and into["foreign"] is True and into["missing"] == 0, into
-    before = kb.execute("SELECT count(*) FROM atom WHERE crystal = %s", (crystal,)).fetchone()[0]
-    wait(client, client.post(f"{V1}/migrations", json={"path": str(other), "crystal": crystal}).json()["id"])
-    assert kb.execute("SELECT count(*) FROM atom WHERE crystal = %s", (crystal,)).fetchone()[0] == before + 7
-    first = kb.execute("SELECT r.payload FROM atom a JOIN atom_current r ON r.atom_id = a.id WHERE a.crystal = %s "
-                       "AND r.payload->'provenance'->>'import_vault' = 'Хранилище' "
-                       "AND r.payload->'provenance'->>'import_path' = 'Справочник.md'", (crystal,)).fetchone()[0]
-    assert "Рабочий справочник" not in str(first)
-
-
-def test_records_moved_before_the_source_was_recorded_need_the_box(start, kb, vault, monkeypatch):
-    """Аудит C7: у записей, перенесённых раньше, источник неизвестен — изменённая заметка не заменяет их без явного
-    согласия."""
+def test_records_moved_before_the_source_was_recorded_are_matched_by_their_notes(start, kb, vault, monkeypatch):
+    """Записи, перенесённые до того, как источник стал записываться: то ли это хранилище, решают заметки — при
+    совпадении путей это повторный перенос."""
     from amemo.migrate import writer
 
     client = start(person=True)
@@ -163,21 +145,37 @@ def test_records_moved_before_the_source_was_recorded_need_the_box(start, kb, va
     (vault / "Входящие" / "Идея.md").write_text("# Идея\n\nДругой текст идеи.\n", encoding="utf-8")
     into = contract.check(client.post(f"{V1}/migrations/inspect", json={"path": str(vault), "crystal": crystal}),
                           "/migrations/inspect", "post")["into"]
-    assert (into["unknown"], into["unknown_list"], into["changed"]) == (1, ["Входящие/Идея.md"], 0), into
+    assert (into["changed"], into["changed_list"], into["other"], into["foreign"]) == \
+        (1, ["Входящие/Идея.md"], 0, False), into
 
 
-def test_links_left_to_write_make_a_migration_again_worth_running(start, kb, vault):
-    """Аудит C16: заметки уже записаны, связей нет (запуск остановлен на связях) — просмотр их считает."""
-    client = start(person=True)
-    crystal = _migrated(client, vault)
-    made = kb.execute("SELECT count(*) FROM link WHERE rel = 'see_also' AND retired_at IS NULL").fetchone()[0]
-    assert made > 0
+def test_links_left_to_write_make_a_migration_again_worth_running(start, kb, vault, monkeypatch):
+    """Аудит C16: заметки уже записаны, связей нет (запуск остановлен на связях) — просмотр их считает; связь,
+    которую человек убрал в amemo, не возвращается (K4)."""
     from amemo import records
+    from amemo.migrate import writer
 
-    for (link_id,) in kb.execute("SELECT id FROM link WHERE rel = 'see_also' AND retired_at IS NULL").fetchall():
-        records.retire_link(kb, link_id, agent=PERSON, reason="связи не дописаны")
+    client = start(person=True)
+    with monkeypatch.context() as stopped:             # первый запуск остановлен до связей
+        stopped.setattr(writer, "pairs", lambda source, accepted: [])
+        crystal = _migrated(client, vault)
+    assert kb.execute("SELECT count(*) FROM link WHERE rel = 'see_also'").fetchone()[0] == 0
+    wanted = len(writer.pairs(writer_source(vault), {n.path for n in writer_source(vault).notes} - {"Ошибка.md"}))
     into = client.post(f"{V1}/migrations/inspect", json={"path": str(vault), "crystal": crystal}).json()["into"]
-    assert (into["new"], into["changed"], into["links"]) == (0, 0, made), into
+    assert (into["new"], into["changed"], into["links"]) == (0, 0, wanted), into
+    wait(client, client.post(f"{V1}/migrations", json={"path": str(vault), "crystal": crystal}).json()["id"])
+    link_id = kb.execute("SELECT id FROM link WHERE rel = 'see_also' AND retired_at IS NULL LIMIT 1").fetchone()[0]
+    records.retire_link(kb, link_id, agent=PERSON, reason="лишняя связь")
+    into = client.post(f"{V1}/migrations/inspect", json={"path": str(vault), "crystal": crystal}).json()["into"]
+    assert into["links"] == 0, into
+    again = wait(client, client.post(f"{V1}/migrations", json={"path": str(vault), "crystal": crystal}).json()["id"])
+    assert again["report"]["counts"]["links"] == 0
+
+
+def writer_source(vault):
+    from amemo.migrate import obsidian
+
+    return obsidian.read(vault)
 
 
 def test_a_merged_record_is_neither_promised_nor_missing(start, kb, vault):
@@ -402,3 +400,114 @@ def test_amemo_migrate_notion_and_evernote(run, kb, notion_parts):
     assert code == 0 and "unchanged 6" in out, err
     code, _, err = run("migrate", "evernote", str(EVERNOTE / "нет.enex"), "--dry-run")
     assert code != 0 and "no such file" in err
+
+
+# --- повторный перенос: источник узнаётся по заметкам, а не по имени (recheck-round4, K0–K2, K5) ---
+
+def _into(client, body: dict, crystal: str) -> dict:
+    return contract.check(client.post(f"{V1}/migrations/inspect", json={**body, "crystal": crystal}),
+                          "/migrations/inspect", "post")
+
+
+def test_one_notebook_after_two_is_the_same_source(start, kb, tmp_path):
+    """Evernote: блокноты переносились вместе, потом один из них — заметки находятся по пути, а не по имени."""
+    client = start(person=True)
+    first = wait(client, client.post(f"{V1}/migrations", json={
+        "source": "evernote", "path": str(EVERNOTE), "name": "Из Evernote"}).json()["id"])
+    crystal = first["crystal"]["id"]
+    alone = tmp_path / "один"
+    alone.mkdir()
+    shutil.copy(EVERNOTE / "Личное.enex", alone / "Личное.enex")
+    preview = _into(client, {"source": "evernote", "path": str(alone)}, crystal)
+    assert preview["name"] == "Личное" and preview["holders"][0]["id"] == crystal
+    into = preview["into"]
+    assert (into["new"], into["same"], into["missing"], into["foreign"]) == (0, 2, 4, False), into
+
+
+def test_a_notion_export_from_another_folder_is_the_same_source(start, kb, tmp_path):
+    client = start(person=True)
+    first = wait(client, client.post(f"{V1}/migrations", json={
+        "source": "notion", "path": str(NOTION), "name": "Из Notion"}).json()["id"])
+    again = Path(shutil.copytree(NOTION, tmp_path / "notion-january"))
+    into = _into(client, {"source": "notion", "path": str(again)}, first["crystal"]["id"])["into"]
+    assert (into["new"], into["same"], into["foreign"]) == (0, 6, False), into
+
+
+def test_a_renamed_vault_is_the_same_vault(start, kb, vault, tmp_path):
+    client = start(person=True)
+    crystal = _migrated(client, vault)
+    renamed = Path(shutil.copytree(vault, tmp_path / "Переименованное"))
+    preview = _into(client, {"path": str(renamed)}, crystal)
+    assert preview["holders"][0]["id"] == crystal
+    into = preview["into"]
+    assert (into["new"], into["same"], into["other"], into["foreign"]) == (0, 7, 0, False), into
+
+
+def test_two_vaults_with_one_name_are_told_apart_by_their_notes(start, kb, vault, tmp_path):
+    """Два хранилища с одним именем папки: по общему пути ничего не заменяется без галочки — заметка пишется
+    рядом, а экран называет пути, которые есть в обоих."""
+    client = start(person=True)
+    crystal = _migrated(client, vault)
+    work = tmp_path / "работа" / "Хранилище"
+    work.mkdir(parents=True)
+    (work / "Справочник.md").write_text("# Справочник\n\nРабочий справочник.\n", encoding="utf-8")
+    for name in ("План", "Совещание", "Задачи"):
+        (work / f"{name}.md").write_text(f"# {name}\n\nРабочая заметка {name}.\n", encoding="utf-8")
+    into = _into(client, {"path": str(work)}, crystal)["into"]
+    assert (into["new"], into["other"], into["other_list"], into["changed"], into["missing"]) == \
+        (3, 1, ["Справочник.md"], 0, 0), into
+    assert into["foreign"] is True
+    before = _record(kb, crystal, "Справочник.md")
+    wait(client, client.post(f"{V1}/migrations", json={"path": str(work), "crystal": crystal}).json()["id"])
+    assert kb.execute("SELECT r.payload FROM atom_current r WHERE r.atom_id = %s", (before[0],)).fetchone()[0] \
+        == before[1]
+    texts = [str(p) for p in payloads(kb, crystal).values()]
+    assert any("Рабочий справочник" in t for t in texts)
+
+
+def test_a_note_with_amemo_id_keeps_an_edit_made_in_amemo(start, kb, tmp_path):
+    """Заметка выгружена из amemo (amemo_id в шапке): то же содержание — без изменений; запись сделана или правлена
+    в amemo — остаётся как есть без галочки."""
+    from amemo import records
+
+    client = start(person=True)
+    made = records.commit(kb, [records.Item("atom", {
+        "kind": "note", "label": {"ru": "Записка"}, "summary_plain": {"ru": "Записка"},
+        "body": {"ru": "Текст из amemo."}, "basis": "author"}),
+        records.Item("atom", {"kind": "note", "label": {"ru": "Вторая"}, "summary_plain": {"ru": "Вторая"},
+                              "body": {"ru": "Как было."}, "basis": "author"})], agent=PERSON, reason="правка")
+    first, second = (rev.record_id for rev in made.revisions)
+    home = str(kb.execute("SELECT crystal FROM atom WHERE id = %s", (first,)).fetchone()[0])
+    folder = tmp_path / "выгрузка"
+    folder.mkdir()
+    (folder / "Записка.md").write_text(f"---\namemo_id: atm:{first}\n---\n# Записка\n\nСтарый текст из файла.\n",
+                                       encoding="utf-8")
+    (folder / "Вторая.md").write_text(f"---\namemo_id: atm:{second}\n---\n# Вторая\n\nКак было.\n", encoding="utf-8")
+    into = _into(client, {"path": str(folder)}, home)["into"]
+    assert (into["edited"], into["edited_list"], into["same"], into["changed"]) == (1, ["Записка.md"], 1, 0), into
+    run = wait(client, client.post(f"{V1}/migrations", json={"path": str(folder), "crystal": home}).json()["id"])
+    assert run["report"]["kept"] == ["Записка.md"]
+    body = kb.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (first,)).fetchone()[0]
+    assert body["body"] == {"ru": "Текст из amemo."}
+
+
+def test_an_edit_made_during_the_run_stays(start, kb, vault, monkeypatch):
+    """K5: запись правят в amemo, пока идёт перенос, — правка остаётся, а отчёт называет заметку."""
+    from amemo import records
+    from amemo.migrate import writer
+
+    client = start(person=True)
+    crystal = _migrated(client, vault)
+    (vault / "Входящие" / "Идея.md").write_text("# Идея\n\nДругой текст идеи.\n", encoding="utf-8")
+    planned = writer.plan
+
+    def edit_meanwhile(conn, source, target, existing=None):
+        out = planned(conn, source, target, existing)
+        rid, body = _record(kb, crystal, "Входящие/Идея.md")
+        records.commit(kb, [records.Item("atom", {**body, "summary_plain": {"ru": "Правка на ходу"}}, rid)],
+                       agent=PERSON, reason="правка на ходу")
+        return out
+    monkeypatch.setattr(writer, "plan", edit_meanwhile)
+    run = wait(client, client.post(f"{V1}/migrations", json={"path": str(vault), "crystal": crystal}).json()["id"])
+    assert run["report"]["kept"] == ["Входящие/Идея.md"] and run["report"]["counts"]["revised"] == 0, run["report"]
+    assert _record(kb, crystal, "Входящие/Идея.md")[1]["summary_plain"] == {"ru": "Правка на ходу"}

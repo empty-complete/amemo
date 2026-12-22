@@ -229,6 +229,7 @@ def decide(conn: psycopg.Connection, root, crystal: uuid.UUID, decision: str, *,
     return {"root": key, "crystal": str(crystal), "state": row[0]}
 
 
+_DRIVE = re.compile(r"^[A-Za-z]:[\\/]")
 _WSL_DOLLAR = re.compile(r"^[\\/]{2}wsl\$[\\/]", re.I)
 
 
@@ -253,6 +254,9 @@ def typed_root(folder) -> Path:
     if not os.path.isabs(local):
         raise BindingError(f"{text[:200]}: a full path is required", code="folder_missing")
     real = _wsl(os.path.realpath(local))
+    if _DRIVE.match(local) and real.startswith(("\\\\", "//")):
+        # a mapped network drive: realpath gives \\server\share, but the agent starts in Z:\… — keep the drive
+        real = os.path.abspath(local)
     if not os.path.isdir(real):
         raise BindingError(f"{text[:200]}: no such folder on this computer", code="folder_missing")
     root = hooks.project_root(real)

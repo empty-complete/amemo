@@ -149,7 +149,7 @@ def view(meta: dict, *, alive: bool) -> dict:
     """Запуск в форме контракта (Migration): без владельца; running без живого потока — interrupted."""
     state = meta.get("state")
     out = {"id": meta["id"], "source": meta.get("source", "obsidian"), "crystal": meta["crystal"],
-           "existing": bool(meta.get("existing")),
+           "existing": bool(meta.get("existing")), "overwrite": bool(meta.get("overwrite")),
            "progress": meta.get("progress") or {"phase": "files", "done": 0, "total": 0},
            "started_at": _iso(meta.get("started_at"))}
     if state == "running" and not alive:

@@ -3493,15 +3493,23 @@ def _migration_target(conn: psycopg.Connection, *, agent: str, can_write: bool, 
 
 def migration_start(conn: psycopg.Connection, runs, state: Path, *, agent: str, owner: str, local_owner: bool,
                     can_write: bool = True, source=None, path=None, upload_id=None, name=None, crystal=None,
-                    overwrite=None) -> dict:
+                    overwrite=None, again_of=None) -> dict:
     """Migration: источник читается сразу (ошибка — ответом), кристалл создаётся, перенос идёт в фоне (runs).
-    overwrite — взять текст источника и для записей, правленных в amemo (writer.write)."""
+    overwrite — взять текст источника и для записей, правленных в amemo (writer.write). again_of — продолжение
+    своего запуска: его выбор (был ли кристалл до него, overwrite) переходит к новому, если не задан заново."""
     if overwrite is not None and not isinstance(overwrite, bool):
         raise BadRequest("overwrite: true or false")
+    before = runs.get(again_of, owner=owner) if isinstance(again_of, str) and again_of else None
+    if again_of and before is None:
+        raise Missing(f"no migration {str(again_of)[:80]!r} to continue")
     read = _migration_source(state, source=source, path=path, upload_id=upload_id, owner=owner,
                              local_owner=local_owner)
     target = _migration_target(conn, agent=agent, can_write=can_write, name=name, crystal=crystal)
     existing = target.pop("existing")
+    if before is not None:
+        existing = bool(before.get("existing"))
+        if overwrite is None:
+            overwrite = bool(before.get("overwrite"))
     return runs.start(read, crystal=target, agent=agent, owner=owner, existing=existing, overwrite=bool(overwrite))
 
 

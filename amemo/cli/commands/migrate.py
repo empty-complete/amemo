@@ -21,8 +21,9 @@ def _target(p) -> None:
     p.add_argument("--into", metavar="CRYSTAL", help="an existing crystal: pull changes or continue a migration")
     p.add_argument("--dry-run", action="store_true", help="only show what would be moved; nothing is written")
     p.add_argument("--overwrite-edits", action="store_true",
-                   help="with --into: take the source text also for records edited in amemo since the import, and "
-                        "for records whose source is unknown (by default they stay as they are)")
+                   help="take the source text also for records edited in amemo since the import (by default they "
+                        "stay as they are), and replace the records of another vault with the same paths (by default "
+                        "the notes come in as new records)")
 
 
 def register(sub, shared) -> None:
@@ -49,6 +50,8 @@ def _preview(d: dict) -> str:
     lines += [f"  Not moved: {u['kind']} — {u['count']}" for u in d["unsupported"]]
     lines += [f"  Will not pass the check: {r['path']} — {r['reason']}" for r in d["rejected"]]
     lines += [f"  Warning: {w}" for w in d["warnings"]]
+    lines += [f"  Changes a record in another crystal: {path}" for path in d.get("elsewhere_list", [])
+              if not d.get("into")]
     into = d.get("into")
     if into:
         lines.append(f"  Into «{into['crystal']['name']}»: new {into['new']}, changed {into['changed']}, "
@@ -57,8 +60,9 @@ def _preview(d: dict) -> str:
         lines += [f"  Changed: {path}" for path in into["changed_list"]]
         lines += [f"  Edited in amemo, stays as it is (--overwrite-edits to replace): {path}"
                   for path in into["edited_list"]]
-        lines += [f"  Imported before the source was recorded, stays as it is (--overwrite-edits to replace): {path}"
-                  for path in into["unknown_list"]]
+        lines += [f"  Also in another vault of the crystal, written as a new record (--overwrite-edits to replace "
+                  f"that one): {path}" for path in into["other_list"]]
+        lines += [f"  A record of a connected cloud crystal, skipped: {path}" for path in into["cloud_list"]]
         lines += [f"  Changes a record in another crystal: {path}" for path in into["elsewhere_list"]]
         lines += [f"  Gone from the source: {m['path']} — {m['ref']}" for m in into["missing_list"]]
         if into["foreign"]:
@@ -76,7 +80,8 @@ def _report(d: dict) -> str:
     lines += [f"  Not accepted: {r['path']} — {r['reason']}" for r in d["rejected"]]
     lines += [f"  Unused file: {path}" for path in d["unused"]]
     lines += [f"  Gone from the source (kept): {m['path']} — {m['ref']}" for m in d["missing"]]
-    lines += [f"  Edited in amemo or of an unknown source, kept: {path}" for path in d.get("kept", [])]
+    lines += [f"  Edited in amemo, kept: {path}" for path in d.get("kept", [])]
+    lines += [f"  Changed a record in another crystal: {path}" for path in d.get("elsewhere", [])]
     lines += [f"  Warning: {w}" for w in d["warnings"]]
     return "\n".join(lines)
 
