@@ -3428,8 +3428,8 @@ def upload_finish(state: Path, upload_id: str, part: Path, *, owner: str, quota:
             root = bundle.unpack(part, folder / UPLOAD_DIR)
             Path(part).unlink()
         _within_quota(state, owner, quota, folder, "bundle upload")
-        report = _ontology_report(root) or (notes_md.inspect(root) if notes_md.is_notes(root)
-                                            else _export_report(root) or bundle.inspect(root))
+        report = _ontology_report(root) or (notes_md.inspect(root) if notes_md.is_notes(root) else
+                                            _export_report(root) or bundle.inspect(migrate.unpacked_root(root)[0]))
         _write_meta(folder, {"owner": owner, "created_at": _now()})
     except BaseException:
         _remove(folder)
@@ -3441,9 +3441,18 @@ def upload_finish(state: Path, upload_id: str, part: Path, *, owner: str, quota:
 def _ontology_report(root: Path) -> dict | None:
     """Отчёт загрузки чистого шаблона онтологии (crystal.lock и схема, без манифеста); иначе None. Читает его
     POST /crystals/{id}/ontology/preview с полем upload."""
+    from .ontology.lock import LOCK_LIMIT, parse_lock
+
     root = migrate.unpacked_root(root)[0]
-    if (root / "manifest.json").exists() or not (root / "crystal.lock").is_file():
+    lock = root / "crystal.lock"
+    if (root / "manifest.json").exists() or not lock.is_file() or lock.is_symlink() or lock.stat().st_size > LOCK_LIMIT:
         return None
+    try:
+        parse_lock(lock.read_bytes())
+    except (ValueError, KeyError, TypeError):
+        return None            # a file of another program with the same name
+    if any(f.name.casefold() != "readme.md" for f in root.rglob("*.md")):
+        return None            # notes beside a schema stay notes
     files = sum(1 for f in root.rglob("*") if f.is_file())
     return {"format": "ontology", "counts": {"files": files}, "ok": True, "damaged": [], "unexpected": []}
 
@@ -3494,7 +3503,7 @@ def bundle_import(conn: psycopg.Connection, store: ObjectStore, state: Path, upl
     if notes_md.is_notes(folder / UPLOAD_DIR):
         return _jsonable(notes_md.import_(conn, store, docs, folder / UPLOAD_DIR, agent=agent, dry_run=dry,
                                           crystal=crystal))
-    result = bundle.import_(conn, store, folder / UPLOAD_DIR, agent=agent, trust=trust, dry_run=dry, crystal=crystal)
+    result = bundle.import_(conn, store, migrate.unpacked_root(folder / UPLOAD_DIR)[0], agent=agent, trust=trust, dry_run=dry, crystal=crystal)
     out = {"changeset_id": str(result.changeset_id) if result.changeset_id is not None else None,
            "counts": result.counts, "queued": result.queued, "warnings": result.warnings,
            "collisions": result.collisions, "complete": result.complete}

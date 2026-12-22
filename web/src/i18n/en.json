@@ -1284,7 +1284,7 @@
     "obsidian_hint": "The same records as Markdown notes in your folders. Such an archive also loads into amemo, without review statuses and history.",
     "report_more": "A report to read",
     "anthology_title_ph": "For example, «Campus: loads»",
-    "ontology_template": "This is a schema template, not a bundle. Open “Crystal ontology” in the crystal's row above."
+    "ontology_template": "This is a schema template, not a bundle. Open “Settings → Crystals → Crystal ontology”."
   },
   "content": {
     "formula": "Formula",

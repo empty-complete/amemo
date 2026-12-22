@@ -112,7 +112,7 @@
     "compare": "Compare",
     "compare_pick": "Select two versions",
     "same": "No differences",
-    "gh_unreachable": "GitHub cannot be reached. Check the network.",
+    "gh_unreachable": "GitHub does not answer now. Check the network or try again later.",
     "gh_missing_private": "For a private repository, install gh.",
     "gh_signed_out_private": "For a private repository, run gh auth login in a terminal.",
     "added": "added",
@@ -122,6 +122,7 @@
     "section_roles": "Specialist",
     "section_styles": "Style",
     "section_pins": "Package",
-    "section_preferences": "Setting"
+    "section_preferences": "Setting",
+    "model_policy": "Model"
   }
 }

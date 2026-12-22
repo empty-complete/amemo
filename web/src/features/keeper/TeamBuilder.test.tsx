@@ -123,7 +123,17 @@ test("a GitHub mode says in one line what gh needs, and two saved versions can b
             id: "observer",
             change: "changed",
             previous: null,
-            fields: [{ field: "name", before: "Observer", after: "Watcher" }],
+            fields: [
+              { field: "name", before: "Observer", after: "Watcher" },
+              {
+                field: "instruction",
+                before:
+                  "Read the selected notes first. Then list every claim with its source and a short reason.",
+                after:
+                  "Read the selected notes first. Then list every claim with its source and a clear reason.",
+              },
+              { field: "sources", before: ["selection"], after: ["selection", "draft"] },
+            ],
           },
           {
             section: "preferences",
@@ -154,8 +164,18 @@ test("a GitHub mode says in one line what gh needs, and two saved versions can b
   await user.click(boxes[0]!);
   await user.click(boxes[1]!);
   await user.click(screen.getByRole("button", { name: /^(Compare|Сравнить)$/ }));
-  expect(await screen.findByText(/name: Observer → Watcher/)).toBeVisible();
-  expect(screen.getByText(/style: scholar → curator/)).toBeVisible();
+  expect(await screen.findByText(/Имя: Observer → Watcher/)).toBeVisible();
+  expect(
+    screen.getByText(/Источники: Выбранные фрагменты → Выбранные фрагменты, Приложенный черновик/),
+  ).toBeVisible();
+  // a preference names its field once, with the texts of the values
+  expect(screen.getByText("· Характер: Учёный → Куратор")).toBeVisible();
+  // a long text shows only the changed part with a few words around it
+  const excerpt = document.querySelector("section[aria-label] pre");
+  expect(excerpt?.textContent).toMatch(
+    /− …its source and a short reason\.\n\+ …its source and a clear reason\./,
+  );
+  expect(excerpt?.textContent).not.toMatch(/Read the selected/);
   expect(document.querySelector("pre")).toBeNull();
   expect(compared).toEqual({ from: "a".repeat(40), to: "b".repeat(40) });
 });

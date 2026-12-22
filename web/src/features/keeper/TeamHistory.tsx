@@ -3,19 +3,11 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
+import { TeamComparison } from "./TeamComparison";
 import type { EditorProps } from "./teamTypes";
 
 const GITHUB = ["import", "package", "private", "public"];
 const READ = ["import", "package"];
-const show = (v: unknown): string =>
-  v === null || v === undefined || (Array.isArray(v) && v.length === 0)
-    ? "—"
-    : typeof v === "string"
-      ? v
-      : Array.isArray(v)
-        ? v.map(show).join(", ")
-        : JSON.stringify(v);
-
 export function TeamHistory({ team, review }: EditorProps) {
   const { t } = useTranslation();
   const [mode, setMode] = useState("local");
@@ -138,24 +130,7 @@ export function TeamHistory({ team, review }: EditorProps) {
         {compare.error && <p role="alert">{errorText(compare.error, t("chat.offline"))}</p>}
         {compare.data && (
           <section aria-label={t("teamBuilder.compare")}>
-            {compare.data.changes.length === 0 && <p>{t("teamBuilder.same")}</p>}
-            <ul>
-              {compare.data.changes.map((c) => (
-                <li key={`${c.section}.${c.id}`}>
-                  <span>
-                    {t(`teamBuilder.section_${c.section}`)} <code>{c.id}</code> ·{" "}
-                    {t(`teamBuilder.${c.change}`)}
-                    {c.previous && ` · ${c.previous} → ${c.id}`}
-                    {c.fields.map((f) => (
-                      <span key={f.field}>
-                        {" · "}
-                        {f.field}: {show(f.before)} → {show(f.after)}
-                      </span>
-                    ))}
-                  </span>
-                </li>
-              ))}
-            </ul>
+            <TeamComparison changes={compare.data.changes} />
           </section>
         )}
       </details>

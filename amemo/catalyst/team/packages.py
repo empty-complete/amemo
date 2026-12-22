@@ -7,7 +7,6 @@ import re
 import shutil
 import subprocess
 import tempfile
-from pathlib import Path
 from urllib.parse import quote
 
 from ...ontology.lock import check_path, decode, digest, encode
@@ -32,17 +31,17 @@ def _gh_env():
     return env
 
 
-def gh_path():
+def gh_path(*, windows=None):
     """gh on PATH, or on Windows in its usual install folders: PATH of a running app is not refreshed after an
     install."""
     found = shutil.which("gh")
-    if found or os.name != "nt":
+    if found or not (os.name == "nt" if windows is None else windows):
         return found
-    for base, folder in (("ProgramFiles", "GitHub CLI"), ("LOCALAPPDATA", "Programs/GitHub CLI")):
+    for base, folder in (("ProgramFiles", "GitHub CLI"), ("LOCALAPPDATA", os.path.join("Programs", "GitHub CLI"))):
         if os.environ.get(base):
-            candidate = Path(os.environ[base]) / folder / "gh.exe"
-            if candidate.is_file():
-                return str(candidate)
+            candidate = os.path.join(os.environ[base], folder, "gh.exe")
+            if os.path.isfile(candidate):
+                return candidate
     return None
 
 

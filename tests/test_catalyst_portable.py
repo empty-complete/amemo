@@ -199,7 +199,6 @@ class Ran:
 def test_gh_status_reads_only_the_http_status_of_the_call_used_later(monkeypatch):
     calls = []
     monkeypatch.setattr(packages.shutil, "which", lambda name: None)
-    monkeypatch.setattr(packages.os, "name", "posix")
     assert packages.gh_status() == "missing"
     monkeypatch.setattr(packages.shutil, "which", lambda name: "/bin/gh")
     monkeypatch.setenv("GH_TOKEN", "example-not-a-token")
@@ -231,10 +230,12 @@ def test_windows_finds_gh_in_its_install_folder_without_a_restart(monkeypatch, t
     exe.parent.mkdir(parents=True)
     exe.write_bytes(b"")
     monkeypatch.setattr(packages.shutil, "which", lambda name: None)
-    monkeypatch.setattr(packages.os, "name", "nt")
     monkeypatch.delenv("ProgramFiles", raising=False)
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
-    assert packages.gh_path() == str(exe)
+    assert packages.gh_path(windows=True) == str(exe)
+    assert packages.gh_path(windows=False) is None
+    monkeypatch.delenv("LOCALAPPDATA")
+    assert packages.gh_path(windows=True) is None
 
 
 def test_signed_in_requests_go_through_gh_api_and_never_hold_a_token(monkeypatch):

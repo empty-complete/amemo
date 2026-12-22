@@ -107,11 +107,18 @@ def test_template_and_full_copy_archives_are_read_without_unpacking_by_hand(pg, 
         archive.writestr(pkg["lock"]["ontology"]["source"].get("path", "ontology.json"), pkg["artifacts"][pkg["digest"]])
     full = tmp_path / "copy.zip"
     bundle.export(pg, store=store, folder=full, selection=bundle.Selection(), agent="person:owner", crystal=home)
+    wrapped = tmp_path / "copy-main.zip"          # the full copy zipped again in Finder: one folder and __MACOSX
+    with zipfile.ZipFile(full) as source, zipfile.ZipFile(wrapped, "w") as archive:
+        for entry in source.infolist():
+            archive.writestr("copy-main/" + entry.filename, source.read(entry))
+        archive.writestr("__MACOSX/copy-main/._manifest.json", b"\0")
     uploads = tmp_path / "state"
-    for path in (template, full):
+    for path in (template, full, wrapped):
         report = _upload(uploads, path)
         if path is template:
             assert report["report"]["format"] == "ontology"
+        if path is wrapped:
+            assert report["report"]["ok"], report
         with pytest.raises(api.Missing):
             api.ontology_upload(uploads, report["upload_id"], "person:other")
         lock, raw = api.ontology_upload(uploads, report["upload_id"], "person:owner")
@@ -147,7 +154,7 @@ def test_harmful_archives_are_refused_before_anything_is_written(tmp_path, monke
     assert not dest.exists()
 
 
-def _template(pg, tmp_path, top=""):
+def _template(pg, tmp_path, top="", extra=()):
     import zipfile
 
     from amemo.ontology.lock import encode
@@ -163,6 +170,8 @@ def _template(pg, tmp_path, top=""):
                          pkg["artifacts"][pkg["digest"]])
         if top:
             archive.writestr(top + "README.md", "# schema")       # a GitHub download has one
+        for name, body in extra:
+            archive.writestr(name, body)
     return path, pkg
 
 
@@ -217,3 +226,65 @@ def test_encrypted_unknown_or_understated_entries_give_a_reason(tmp_path, bad):
     with pytest.raises(bundle.BundleError) as exc:
         bundle.unpack(archive, dest)
     assert not dest.exists() and str(tmp_path) not in str(exc.value)
+
+
+def test_a_finder_zip_is_a_schema_and_notes_beside_a_lock_stay_notes(pg, tmp_path):
+    finder, _ = _template(pg, tmp_path, top="schema/", extra=[("__MACOSX/schema/._crystal.lock", b"\0")])
+    assert _upload(tmp_path / "a", finder)["report"]["format"] == "ontology"
+    notes, _ = _template(pg, tmp_path, extra=[(f"note {i}.md", f"# note {i}") for i in range(5)])
+    assert _upload(tmp_path / "b", notes)["report"]["format"] == "markdown"
+
+
+def test_a_crystal_lock_of_another_program_does_not_hide_notes(tmp_path):
+    import zipfile
+
+    archive = tmp_path / "notes.zip"
+    with zipfile.ZipFile(archive, "w") as z:
+        z.writestr("crystal.lock", "hello")
+        z.writestr("README.md", "# readme")
+    assert _upload(tmp_path / "state", archive)["report"]["format"] == "markdown"
+
+
+def test_windows_names_are_cleaned_as_extractall_cleans_them():
+    from amemo.bundle import member_parts, unique_parts
+
+    assert member_parts("notes/D:/evil/run.bat", windows=True) == ["notes", "D_", "evil", "run.bat"]
+    assert member_parts("D:/x", windows=True) == ["x"]
+    assert member_parts("C:\\w\\y", windows=True) == ["w", "y"]
+    assert member_parts("What is GDP?.md", windows=True) == ["What is GDP_.md"]
+    assert member_parts("Meeting 10:30.md", windows=True) == ["Meeting 10_30.md"]
+    assert member_parts("a. /b ", windows=True) == ["a", "b"]
+    assert member_parts("What is GDP?.md", windows=False) == ["What is GDP?.md"]
+    taken = set()
+    assert unique_parts(["a.md"], taken, fold=True) == ["a.md"]
+    assert unique_parts(["A.md"], taken, fold=True) == ["A (2).md"]
+    assert unique_parts(["README"], taken, fold=False) == ["README"]
+    assert unique_parts(["README"], taken, fold=False) == ["README (2)"]
+
+
+def test_a_duplicate_entry_gets_a_suffix_instead_of_refusing_the_archive(tmp_path):
+    import warnings
+    import zipfile
+
+    from amemo import bundle
+
+    archive = tmp_path / "twice.zip"
+    with warnings.catch_warnings(), zipfile.ZipFile(archive, "w") as z:
+        warnings.simplefilter("ignore")
+        z.writestr("notes/a.md", "first")
+        z.writestr("notes/a.md", "second")
+    out = bundle.unpack(archive, tmp_path / "out")
+    assert sorted(f.read_text() for f in (out / "notes").iterdir()) == ["first", "second"]
+
+
+def test_no_network_for_a_git_source_says_so(monkeypatch):
+    import socket
+
+    from amemo.ontology import artifact
+
+    def offline(*args, **kwargs):
+        raise socket.gaierror("no network")
+
+    monkeypatch.setattr(artifact.socket, "getaddrinfo", offline)
+    with pytest.raises(ValueError, match="network"):
+        artifact.resolve_ref("https://github.com/sample/schemas", "main")

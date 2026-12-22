@@ -112,7 +112,7 @@
     "compare": "Сравнить",
     "compare_pick": "Выберите две версии",
     "same": "Без различий",
-    "gh_unreachable": "GitHub недоступен. Проверьте сеть.",
+    "gh_unreachable": "GitHub сейчас не отвечает. Проверьте сеть или повторите позже.",
     "gh_missing_private": "Для закрытого репозитория установите gh.",
     "gh_signed_out_private": "Для закрытого репозитория выполните gh auth login в терминале.",
     "added": "добавлено",
@@ -122,6 +122,7 @@
     "section_roles": "Специалист",
     "section_styles": "Характер",
     "section_pins": "Пакет",
-    "section_preferences": "Настройка"
+    "section_preferences": "Настройка",
+    "model_policy": "Модель"
   }
 }

@@ -77,6 +77,14 @@ def local_blob(root, path):
 
 
 def _github(path, accept="application/vnd.github+json"):
+    try:
+        return _github_call(path, accept)
+    except OSError as exc:
+        # DNS, connect, timeout or TLS: the network, not the path to the schema
+        raise ValueError("GitHub could not be reached, check the network") from exc
+
+
+def _github_call(path, accept):
     host = "api.github.com"
     addresses = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
     if not addresses or any(not ipaddress.ip_address(row[4][0]).is_global for row in addresses):
