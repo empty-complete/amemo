@@ -126,7 +126,7 @@ def claude_argv(claude: str, *, model: str, prompt: str, mcp_config: Path, effor
 
 def claude_turn_argv(claude: str, *, model: str, mcp_config: Path, effort: str | None = None) -> list[str]:
     """Один ход Claude Code без окна, запрос — в stdin: без инструментов, серверов MCP, настроек пользователя и
-    slash-команд, ничего не сохраняется (чат Катализа и проверка выбранной модели). Ни одного пустого аргумента:
+    slash-команд, ничего не сохраняется (чат Каталиста и проверка выбранной модели). Ни одного пустого аргумента:
     cmd.exe их теряет или дробит."""
     return [claude, "-p", "--model", model, *_effort("--effort", effort), "--output-format", "json",
             "--no-session-persistence", "--disable-slash-commands", "--setting-sources=", "--strict-mcp-config",

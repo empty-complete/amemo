@@ -97,7 +97,7 @@ function usePass(): string | null {
   if (running) {
     const role = m?.runs.find((r) => r.state === "running")?.role;
     const what = t(role ? `statusbar.pass_${role}` : "statusbar.pass_running");
-    return progress?.running && progress.phase === "reading" && progress.total
+    return progress?.running && progress.phase !== "reviewing" && progress.total
       ? `${what} · ${t("crystal.pass.count", { seen: progress.seen, total: progress.total })}`
       : what;
   }
@@ -226,10 +226,11 @@ function exchangeOf(r: Remote): Exchange {
   switch (r.state) {
     case "revoked":
       return { key: "revoked", icon: "shield", attention: true, tone: "danger" };
+    // without a connection or with a part not received, the records still waiting to go out are counted too
     case "offline":
-      return { key: "offline", icon: "warn", attention: true };
+      return { key: "offline", icon: "warn", attention: true, count: r.unsent || undefined };
     case "partial":
-      return { key: "partial", icon: "warn", attention: true };
+      return { key: "partial", icon: "warn", attention: true, count: r.unsent || undefined };
     case "in_sync":
     case null:
       if (r.diverged > 0) return { key: "diverged", icon: "warn", attention: true, count: r.diverged };
@@ -250,7 +251,15 @@ function Crystals() {
   const rows = teams.map((c) => ({ name: c.name, ...exchangeOf(c.remote as Remote) }));
   const worst = rows.reduce((a, b) => (RANK.indexOf(b.key) > RANK.indexOf(a.key) ? b : a));
   const words = rows
-    .map((r) => t(`statusbar.crystal_${r.key}`, { name: r.name, count: r.count ?? 0 }))
+    .map((r) =>
+      t(
+        `statusbar.crystal_${r.key}${r.count && (r.key === "offline" || r.key === "partial") ? "_unsent" : ""}`,
+        {
+          name: r.name,
+          count: r.count ?? 0,
+        },
+      ),
+    )
     .join(". ");
   return (
     <Item

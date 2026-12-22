@@ -116,9 +116,15 @@ export function PassStatus() {
   }
   if (running || run.isPending || waiting) {
     const stage = s?.runs.find((r) => r.state === "running");
-    const what = stage?.role === "reviewer" ? t("chat.pass.reviewing") : t("chat.pass.linking");
+    const what = t(
+      stage?.role === "reviewer"
+        ? "chat.pass.reviewing"
+        : stage?.role === "verifier"
+          ? "chat.pass.verifying"
+          : "chat.pass.linking",
+    );
     const progress =
-      pass?.running && pass.phase === "reading" && pass.total
+      pass?.running && pass.phase !== "reviewing" && pass.total
         ? { done: pass.seen, total: pass.total }
         : progressOf(s);
     const how = progress

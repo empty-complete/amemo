@@ -2308,7 +2308,25 @@ const scenes = {
     await ensureCrystals(page);
     await open(page, "/ui/records");
     await page.locator(".crysel__btn").first().waitFor();
-    await shot(page, "31-crystal-records-all");
+    // the filter row stays one line on a computer (audit: a toolbar does not wrap at 1440)
+    const filterRow = await page
+      .locator(".recfilters")
+      .first()
+      .evaluate((el) => {
+        // a hidden or empty child has no box: its top equals its bottom and would count as a new line
+        const kids = [...el.children]
+          .map((c) => ({ name: `${c.tagName.toLowerCase()}.${c.className}`, b: c.getBoundingClientRect() }))
+          .filter((k) => k.b.width > 0 && k.b.height > 0);
+        const firstBottom = Math.min(...kids.map((k) => k.b.bottom));
+        const below = kids.filter((k) => k.b.top >= firstBottom).map((k) => k.name);
+        return { lines: below.length ? 2 : 1, below };
+      });
+    const filterLines = filterRow.lines;
+    await shot(page, "31-crystal-records-all", { filterLines });
+    if (!phone && filterLines > 1)
+      throw new Error(
+        `the records filter row wraps into ${filterLines} lines: ${filterRow.below.join(", ")}`,
+      );
     await open(page, "/ui/");
     await page.locator(".thought-suggestions .crysel__btn").waitFor();
     await shot(page, "31-crystal-home-all");
@@ -2669,6 +2687,20 @@ const scenes = {
       .click();
     await page.getByRole("menuitem").first().waitFor();
     await shot(page, "41-team-menu");
+    await page.keyboard.press("Escape");
+    // G15: every connected row opens its crystal on the server
+    const serverLinks = await page.getByRole("link", { name: t("team.open_server") }).count();
+    if (serverLinks !== (await page.locator("[data-team-crystal]").count()))
+      throw new Error(`«${t("team.open_server")}» is missing on some team rows: ${serverLinks}`);
+    // G18: the crystal switcher marks each team crystal with the same state icon
+    await page.keyboard.press("Escape");
+    await open(page, "/ui/records");
+    await openCrystalMenu(page);
+    await shot(page, "41-team-switcher", {
+      states: await page
+        .locator(".crymenu .crysel__state")
+        .evaluateAll((els) => els.map((e) => e.getAttribute("data-state"))),
+    });
   },
   async "42-team-leave"(page) {
     await fakeTeam(page, { states: [{ state: "pending", unsent: 3 }] });
@@ -2941,7 +2973,11 @@ const scenes = {
             : {
                 ...c,
                 remote:
-                  mode === "error" ? remote("revoked") : remote("in_sync", { unsent: 4, synced_at: at(-1) }),
+                  mode === "error"
+                    ? remote("revoked")
+                    : mode === "verify"
+                      ? remote("offline", { unsent: 3 })
+                      : remote("in_sync", { unsent: 4, synced_at: at(-1) }),
               },
         );
         if (crystals.length < 2)
@@ -2951,7 +2987,12 @@ const scenes = {
             main: false,
             atoms: 12,
             created_at: at(-1440),
-            remote: mode === "error" ? remote("revoked") : remote("in_sync", { unsent: 4 }),
+            remote:
+              mode === "error"
+                ? remote("revoked")
+                : mode === "verify"
+                  ? remote("offline", { unsent: 3 })
+                  : remote("in_sync", { unsent: 4 }),
           });
         await route.fulfill({ response, json: { ...body, crystals } });
       },
@@ -2975,12 +3016,13 @@ const scenes = {
     await page.route(
       (url) => url.pathname.endsWith("/api/v1/maintenance"),
       async (route) => {
-        if (route.request().method() !== "GET" || mode !== "full") return route.continue();
+        if (route.request().method() !== "GET" || (mode !== "full" && mode !== "verify"))
+          return route.continue();
         const response = await route.fetch();
         const body = await response.json();
         const run = {
           id: "01938a4c-0000-7000-8000-0000000000e1",
-          role: "linker",
+          role: mode === "verify" ? "verifier" : "linker",
           client: "claude-code",
           requested_model: "claude-opus-5-5",
           observed_model: null,
@@ -2995,6 +3037,26 @@ const scenes = {
         };
         await route.fulfill({ response, json: { ...body, state: "running", runs: [run, ...body.runs] } });
       },
+    );
+    // the verify stage of the pass: the verifier answers its batch (G6: named in words, with its progress)
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/maintenance/progress"),
+      (route) =>
+        mode === "verify"
+          ? route.fulfill(
+              json({
+                running: true,
+                run: { id: "01938a4c-0000-7000-8000-0000000000e1", role: "verifier", started_at: at(-1) },
+                phase: "verifying",
+                total: 25,
+                seen: 7,
+                recent: [],
+                events: [],
+                proposed: { links: 0, groups: 0, other: 0, verdicts: 0 },
+                last: null,
+              }),
+            )
+          : route.continue(),
     );
     const RUN = "01938a4c-0000-7000-8000-0000000000f1";
     await page.route(
@@ -3062,6 +3124,25 @@ const scenes = {
     await page.keyboard.press("Tab");
     await page.waitForTimeout(600);
     await crop("40-status-bar-focus-crop");
+
+    // the verify stage and a team crystal without a connection that still has records to send (G6, G17)
+    mode = "verify";
+    await open(page, "/ui/");
+    await page
+      .locator(".sbar__catalyst")
+      .getByText(/Сверяет записи|Checking records/)
+      .waitFor();
+    await page.waitForTimeout(400);
+    const verifyLabel = await page.locator(".sbar__catalyst").getAttribute("aria-label");
+    const teamLabel = await page
+      .locator(".sbar__right .sbar__item")
+      .filter({ has: page.locator(".sbar__count") })
+      .first()
+      .getAttribute("aria-label")
+      .catch(() => null);
+    await shot(page, "40-status-bar-verify", { bar: await measure(), verifyLabel, teamLabel });
+    await crop("40-status-bar-verify-crop");
+    if (/statusbar\./.test(verifyLabel ?? "")) throw new Error(`a raw key in the status bar: ${verifyLabel}`);
 
     mode = "error";
     await open(page, "/ui/");
@@ -3294,6 +3375,19 @@ const scenes = {
     await page.locator(".samename").waitFor();
     await shot(page, "48-capture-same-name", { hint: await box(page.locator(".samename")) });
   },
+  // 48. the full editor names what @ marks: the kind chosen in Settings, a person by default (as the quick capture)
+  async "48-editor-mention"(page) {
+    await open(page, "/ui/new");
+    await page.getByRole("textbox", { name: t("edit.title") }).waitFor();
+    const placeholder = await page
+      .locator(".cm-placeholder")
+      .first()
+      .textContent()
+      .catch(() => null);
+    await shot(page, "48-editor-mention", { placeholder });
+    if (placeholder && !placeholder.includes("@ — человек") && !placeholder.includes("@ person"))
+      throw new Error(`the editor placeholder does not name the @ kind: ${placeholder}`);
+  },
 
   // 41–43. эффекты: сцена диктовки, волна сохранения, Каталист думает — при «Эффекты: все» и «выключены»
   // (диктовка — ещё и при «спокойных»).
@@ -3378,6 +3472,16 @@ const scenes = {
     await open(page, `/ui/atom/${encodeURIComponent(made.question)}`);
     await page.locator(".tw-state").waitFor();
     await shot(page, "68-question-closed");
+  },
+  // the decision page: «Решение» and «Действует с» as signed parts (team-screens §2)
+  async "68-decision-page"(page) {
+    await open(page, "/ui/");
+    const made = await teamWorkRecords(page);
+    await open(page, `/ui/atom/${encodeURIComponent(made.answer)}`);
+    await page.getByRole("region", { name: t("teamwork.parts.valid_from") }).waitFor();
+    await shot(page, "68-decision-page", {
+      parts: await page.locator(".tw-part__name").allTextContents(),
+    });
   },
   async "69-kinds-admin"(page) {
     await fakeTeam(page, { states: [{ state: "in_sync", role: "admin" }] });
@@ -3601,6 +3705,8 @@ async function teamWorkRecords(page) {
         kind: "decision",
         label: text("Мачту ставим через 7 дней после заливки"),
         summary_plain: text("Бетон набирает 70 % прочности за 7 дней."),
+        body: text("Ставим мачту на основание через 7 дней после заливки, не раньше."),
+        valid_from: "2026-12-20",
       }),
     ],
     links: [{ rel: "answers", src: "@a", dst: "@q" }],

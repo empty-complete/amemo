@@ -41,10 +41,7 @@ export function MapCard({
   const body = node.kind === "note" && !node.object ? pickText(p?.body, i18n.language) : "";
   const line = body || pickText(p?.summary_plain, i18n.language) || pickText(p?.description, i18n.language);
   return (
-    <section
-      className={floating ? "mapcard home__card" : "mapcard"}
-      aria-label={node.object ? t("map.selected_entity") : t("map.selected_atom")}
-    >
+    <section className={floating ? "mapcard home__card" : "mapcard"} aria-label={t("map.selected")}>
       <div className="mapcard__top">
         <KindChip kind={node.kind} label={kindLabel(vocab.data, node.kind, i18n.language)} />
         {rec.data?.recorded_at && (

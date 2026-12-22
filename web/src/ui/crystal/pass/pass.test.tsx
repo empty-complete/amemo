@@ -61,6 +61,14 @@ test("строка хода: что делает и сколько сделан�
   expect(screen.getByRole("img", { name: "Каталист: думает" })).toBeInTheDocument();
 });
 
+test("стадия проверки: сверяет записи с источниками и сколько из порции", async () => {
+  const verifier = { ...run, role: "verifier" as const };
+  await renderWithApp(
+    <CatalystPass data={snap({ run: verifier, phase: "verifying", total: 25, seen: 7 })} />,
+  );
+  expect(await screen.findByText("Сверяет записи с источниками · 7 из 25")).toBeInTheDocument();
+});
+
 test("«выключены» — только строка хода, без кристалла и плашек", async () => {
   await renderWithApp(
     <CrystalEnv.Provider value={{ motion: "off" }}>

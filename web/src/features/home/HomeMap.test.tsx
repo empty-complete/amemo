@@ -39,11 +39,11 @@ vi.mock("../map/MapCanvas", async () => {
 test("итог словами, фильтры приглушают, карточка выбранного атома", async () => {
   const user = userEvent.setup();
   const { router } = await renderWithApp(<HomeMap pending={false} />, "/");
-  expect(await screen.findByText("Карта памяти · 23 атома · 8 объектов · 35 связей")).toBeInTheDocument();
+  expect(await screen.findByText("Карта памяти · 31 атом · 35 связей")).toBeInTheDocument();
   expect(screen.getByText("Стрелки — по связям · Enter — открыть запись · Esc — снять выбор")).toBeVisible();
   // the canvas is a lazy part: it may land after the summary
   await user.click(await screen.findByRole("button", { name: "Датчик влажности В-2" }));
-  const card = screen.getByRole("region", { name: "Выбранный объект" });
+  const card = screen.getByRole("region", { name: "Выбранная запись" });
   expect(card).toHaveTextContent("Датчик влажности В-2");
   await user.click(within(card).getByRole("button", { name: "Окрестность" }));
   expect((router.state.location.search as { center?: string }).center).toBe(
@@ -76,7 +76,7 @@ test("a bounded map reports only the returned atoms, objects and links", async (
     await renderWithApp(<HomeMap pending={false} />, "/");
     expect(await screen.findByText("Showing 300 of 420 records.")).toBeVisible();
     expect(screen.getByRole("application")).toHaveAccessibleDescription("Showing 300 of 420 records.");
-    expect(await screen.findByText("Memory Map · 288 atoms · 12 objects · 299 links")).toBeVisible();
+    expect(await screen.findByText("Memory Map · 300 atoms · 299 links")).toBeVisible();
     expect(
       screen.getByText("Arrow keys follow links · Enter opens the record · Esc clears selection"),
     ).toBeVisible();
@@ -89,7 +89,7 @@ test("a bounded map reports only the returned atoms, objects and links", async (
 
 test("a kind-filtered map identifies its scope", async () => {
   await renderWithApp(<HomeMap pending={false} scope={{ kind: "parameter" }} />, "/?kind=parameter");
-  expect(await screen.findByText("По фильтрам · 10 атомов · 0 объектов · 0 связей")).toBeVisible();
+  expect(await screen.findByText("По фильтрам · 10 атомов · 0 связей")).toBeVisible();
 });
 
 test("the selected card discloses only mounted, directed links and follows a neighbour on the same map", async () => {
@@ -145,7 +145,7 @@ test("the selected card discloses only mounted, directed links and follows a nei
     "/?folder=sample",
   );
   await user.click(await screen.findByRole("button", { name: "Запись А" }));
-  const card = within(screen.getByRole("region", { name: "Выбранный атом" }));
+  const card = within(screen.getByRole("region", { name: "Выбранная запись" }));
   const toggle = card.getByRole("button", { name: "Связи · всего 9", expanded: false });
   expect(card.queryByRole("list")).toBeNull();
   expect(reads).toBe(0);
@@ -166,13 +166,13 @@ test("the selected card discloses only mounted, directed links and follows a nei
   expect(reads).toBe(1);
   incoming.focus();
   await user.keyboard("{Enter}");
-  const followed = within(screen.getByRole("region", { name: "Выбранный атом" }));
+  const followed = within(screen.getByRole("region", { name: "Выбранная запись" }));
   expect(followed.getByRole("heading", { name: "Запись Б" })).toBeVisible();
   expect(followed.getByRole("button", { expanded: false })).toBeVisible();
   expect(screen.getByRole("application")).toHaveFocus();
   expect(router.state.location.searchStr).toBe("?folder=sample");
   await user.click(screen.getByRole("button", { name: "Объект Г" }));
-  const isolated = within(screen.getByRole("region", { name: "Выбранный объект" }));
+  const isolated = within(screen.getByRole("region", { name: "Выбранная запись" }));
   await user.click(isolated.getByRole("button", { name: "Связи · всего 1" }));
   expect(isolated.getByText("На этой карте у записи нет связей.")).toBeVisible();
   expect(reads).toBe(1);

@@ -5,7 +5,7 @@ DSN — первый аргумент. Шаги — как в docs/install-agent
 amemo doctor; хуки запускаются так, как их запускает Claude Code (форма exec: command и args, без оболочки);
 токены общей службы (два token create разом — замок файла); amemo serve: /health и поиск с токеном (журнал запросов);
 копии: amemo backup create и create --snapshot, обе — amemo backup verify (pg_dump и pg_restore 18 из AMEMO_PG_BIN).
-Клиенты агентов (claude, codex, opencode) через обёртки .cmd, как их ставит npm: те же командные строки, что у Катализа,
+Клиенты агентов (claude, codex, opencode) через обёртки .cmd, как их ставит npm: те же командные строки, что у Каталиста,
 доходят до программы без изменений (check_client_shims).
 
 HOME намеренно указывает в другую папку: на Windows amemo и агенты живут в %USERPROFILE%.
@@ -196,10 +196,10 @@ def _echoed(argv: list[str], env: dict, work: Path, label: str) -> dict:
 
 
 def check_client_shims() -> None:
-    """Катализ запускает claude, codex и opencode. На Windows npm ставит их обёртками .cmd, а cmd.exe переразбирает
+    """Каталист запускает claude, codex и opencode. На Windows npm ставит их обёртками .cmd, а cmd.exe переразбирает
     аргументы (пустые строки, кавычки, %, переводы строк). Две обёртки: обычная .cmd, которую amemo не разворачивает
     (идёт через cmd.exe), и обёртка npm, которую amemo заменяет на node.exe со скриптом. Заглушки печатают полученные
-    аргументы и stdin; сверяются те же командные строки, что у выбора модели, чата Катализа и фонового прохода."""
+    аргументы и stdin; сверяются те же командные строки, что у выбора модели, чата Каталиста и фонового прохода."""
     from amemo.agents import chat, opencode, providers
     from amemo.maintenance import executors
 

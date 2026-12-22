@@ -76,6 +76,7 @@
       "button_running": "Каталист ищет связи…",
       "linking": "Каталист ищет связи",
       "reviewing": "Каталист проверяет найденные связи",
+      "verifying": "Каталист сверяет записи с источниками",
       "progress": "{{done}} из {{total}}",
       "minutes_one": "идёт {{count}} мин",
       "minutes_few": "идёт {{count}} мин",
