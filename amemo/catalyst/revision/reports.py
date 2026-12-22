@@ -102,9 +102,14 @@ def projection(conn, owner, report, *, detail=True):
         if proposal:
             proposal = {**proposal, "step": proposal["step"].rsplit("/", 1)[-1]}
         independent = _independent(conn, report, job)
-        # why the revision stopped before its last page (a limit, a time-out, a refusal): the latest failed step
-        stopped = conn.execute("SELECT reason FROM catalyst_step WHERE job=%s AND status='failed' AND reason IS NOT NULL "
-                               "ORDER BY attempt_id DESC LIMIT 1", (job,)).fetchone()
+        # Why the revision stopped before its last page: the last attempt of a step that failed and was never
+        # repeated, on a page that was not skipped, and only while pages are still pending.
+        stopped = pending and conn.execute(
+            "SELECT s.reason FROM catalyst_step s WHERE s.job=%s AND s.status='failed' AND s.reason IS NOT NULL "
+            "AND NOT EXISTS (SELECT FROM catalyst_step l WHERE l.job=s.job AND l.step=s.step AND l.attempt>s.attempt) "
+            "AND NOT EXISTS (SELECT FROM catalyst_revision_unit u WHERE u.report=%s "
+            "AND u.atom::text=split_part(s.step,'/',1) AND u.outcome='skipped') "
+            "ORDER BY s.attempt_id DESC LIMIT 1", (job, report)).fetchone()
         return {
             **summary,
             "independent": independent,
@@ -131,20 +136,13 @@ def history(conn, owner):
 
 
 def _independent(conn, report, job):
-    """False when a reviewer of this report, or of the baseline whose pages it reused, ran on the same model as the
-    steps it checked (a separate run, not an independent review)."""
-    seen = set()
-    while report and report not in seen:
-        seen.add(report)
-        if conn.execute("SELECT 1 FROM catalyst_step WHERE job=%s AND status='completed' "
-                        "AND result->>'independent'='false' LIMIT 1", (job,)).fetchone():
-            return False
-        if not conn.execute("SELECT 1 FROM catalyst_revision_unit WHERE report=%s AND outcome='reused' LIMIT 1",
-                            (report,)).fetchone():
-            return True
-        report, job = conn.execute("SELECT b.id, b.job FROM catalyst_report r JOIN catalyst_report b "
-                                   "ON b.id=r.baseline WHERE r.id=%s", (report,)).fetchone() or (None, None)
-    return True
+    """False when a reviewer of this report ran on the same model as the steps it checked (a separate run, not an
+    independent review), or when the pages it reused carried that note (kept with the report: the earlier report
+    may be deleted)."""
+    if conn.execute("SELECT 1 FROM catalyst_step WHERE job=%s AND status='completed' "
+                    "AND result->>'independent'='false' LIMIT 1", (job,)).fetchone():
+        return False
+    return not conn.execute("SELECT reused_same_model FROM catalyst_report WHERE id=%s", (report,)).fetchone()[0]
 
 
 def read(conn, owner, report, against=None):

@@ -249,6 +249,9 @@ def test_changed_edge_and_new_candidate_reopen_prior_topics_while_unrelated_is_r
         "comparison"
     ]
     assert {c["change"] for c in compared} >= {"new", "persistent"}
+    # the reused pages keep their same-model note after the earlier report is deleted
+    audit.client.delete(REPORTS + "/" + first["report"]).raise_for_status()
+    assert audit.client.get(REPORTS + "/" + unchanged["report"]).json()["independent"] is False
 
 
 def test_revoked_pages_disappear_from_both_sides_and_job_respects_budget(audit, pg):
@@ -490,4 +493,10 @@ def test_independent_reviewer_reopens_unverified_evidence_once_and_reports_parti
     pg.execute("UPDATE catalyst_step SET status='failed', reason='provider_limit' "
                "WHERE attempt_id=(SELECT attempt_id FROM catalyst_step WHERE role='reviewer' ORDER BY attempt_id DESC LIMIT 1)")
     stopped = audit.client.get(REPORTS + "/" + offer["report"]).json()
-    assert stopped["state"] == "partial" and stopped["stopped"] == "provider_limit"
+    # every page was reached: a refusal on the way is not why the revision stopped
+    assert stopped["state"] == "partial" and stopped["stopped"] is None
+    step, = pg.execute("SELECT step FROM catalyst_step WHERE role='reviewer' ORDER BY attempt_id DESC LIMIT 1").fetchone()
+    pg.execute("DELETE FROM catalyst_revision_unit WHERE report=%s AND atom::text=split_part(%s,'/',1)",
+               (offer["report"], step))
+    pending = audit.client.get(REPORTS + "/" + offer["report"]).json()
+    assert pending["coverage"]["pending"] == 1 and pending["stopped"] == "provider_limit"

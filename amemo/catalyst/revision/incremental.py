@@ -70,3 +70,10 @@ def reuse(conn, report, baseline):
         "WHERE f.report=%s",
         (report, report, baseline),
     )
+    # The reused pages keep the baseline's same-model note even if the baseline report is deleted later.
+    if conn.execute("SELECT 1 FROM catalyst_revision_unit WHERE report=%s AND outcome='reused' LIMIT 1",
+                    (report,)).fetchone():
+        from .reports import _independent
+        prior, = conn.execute("SELECT job FROM catalyst_report WHERE id=%s", (baseline,)).fetchone()
+        if not _independent(conn, baseline, prior):
+            conn.execute("UPDATE catalyst_report SET reused_same_model=true WHERE id=%s", (report,))
