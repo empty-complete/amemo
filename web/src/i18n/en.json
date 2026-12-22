@@ -831,7 +831,6 @@
   "library": {
     "whose": "Whose records: {{who}}",
     "clear_author": "Clear the «{{who}}» filter",
-    "author": "Library filter by author",
     "catalyst": "Catalyst",
     "sync": {
       "in_sync": "Exchange with the server: in sync",

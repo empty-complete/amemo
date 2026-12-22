@@ -157,5 +157,7 @@ test("the author choice changes the folder counts and hides Catalyst's node for 
   expect(mark).toHaveTextContent("Агентов");
   await user.click(mark);
   expect(screen.getByRole("button", { name: "Чьи записи: Все" })).not.toHaveAttribute("data-active");
+  // the mark is gone, the keyboard stays in the library
+  expect(within(nav()).getByRole("link", { name: "Все записи" })).toHaveFocus();
   expect(within(nav()).queryByRole("button", { name: /Убрать фильтр/ })).toBeNull();
 });

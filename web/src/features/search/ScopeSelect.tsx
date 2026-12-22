@@ -42,7 +42,7 @@ export function ScopeSelect({
       placement={icon ? "top end" : "bottom start"}
     >
       {icon ? (
-        <Icon name="user" />
+        <Icon name="funnel" />
       ) : (
         <>
           <SelectValue className="crysel__value" />

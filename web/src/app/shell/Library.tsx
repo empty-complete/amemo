@@ -607,6 +607,7 @@ export function Library() {
   const { t } = useTranslation();
   // the whole registry for moving folders; the tree below shows it by crystal and author
   const tree = useQuery(q.folders());
+  const allLink = useRef<HTMLAnchorElement>(null);
   const [authorChoice, setAuthorChoice] = useLibraryAuthor();
   const author = apiAuthor(authorChoice);
   const { crystals, id: chosen, main } = useCrystal();
@@ -706,14 +707,18 @@ export function Library() {
             className="library__filter"
             aria-label={t("library.clear_author", { who: t(`search.scope_${authorChoice}`) })}
             title={t("library.clear_author", { who: t(`search.scope_${authorChoice}`) })}
-            onClick={() => setAuthorChoice("all")}
+            onClick={() => {
+              setAuthorChoice("all");
+              // the mark goes away: the keyboard stays in the library, on «Все записи»
+              allLink.current?.focus();
+            }}
           >
             <span>{t(`search.scope_${authorChoice}`)}</span>
             <Icon name="cross" size={12} />
           </button>
         )}
       </div>
-      <Link className="library__all" to="/records" activeOptions={{ exact: true }}>
+      <Link ref={allLink} className="library__all" to="/records" activeOptions={{ exact: true }}>
         <Icon name="stack" />
         <span>{t("folders.all")}</span>
       </Link>

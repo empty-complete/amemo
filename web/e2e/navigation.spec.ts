@@ -130,6 +130,10 @@ test("the column works from the keyboard, expanded and as a rail", async ({ page
   await page.getByRole("button", { name: "Закрыть Каталиста" }).press("Enter");
   await expect(keeper).toBeFocused();
   await expect(keeper).toHaveAttribute("aria-expanded", "false");
+  // the foot as drawn: the profile, then the author filter at the row's right end
+  await nav.getByRole("button", { name: /Профиль$/ }).focus();
+  await page.keyboard.press("Tab");
+  await expect(nav.getByRole("button", { name: /^Чьи записи/ })).toBeFocused();
 
   await nav.getByRole("button", { name: "Свернуть колонку" }).press("Enter");
   const expand = nav.getByRole("button", { name: "Развернуть колонку" });
@@ -146,6 +150,9 @@ test("the column works from the keyboard, expanded and as a rail", async ({ page
   await page.keyboard.press("Tab");
   const library = nav.getByRole("link", { name: "Библиотека", exact: true });
   await expect(library).toBeFocused();
+  // collapsed, the author filter stands above the profile: it comes first, as drawn
+  await page.keyboard.press("Tab");
+  await expect(nav.getByRole("button", { name: /^Чьи записи/ })).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(nav.getByRole("button", { name: /Профиль$/ })).toBeFocused();
   await library.press("Enter");

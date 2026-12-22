@@ -72,6 +72,21 @@
 .library__filter svg {
   color: var(--muted);
 }
+/* a fingertip needs more than the 20 px pill: the touch area grows, the drawn pill stays small */
+@media (pointer: coarse) {
+  .library__filter {
+    position: relative;
+  }
+  .library__filter::after {
+    content: "";
+    position: absolute;
+    inset: -12px -4px;
+  }
+}
+/* an active author filter: the icon in the text colour (.sidebar svg is muted otherwise) */
+.sidebar .crysel__btn[data-active] svg {
+  color: inherit;
+}
 .sidebar__foot {
   flex: none;
   display: flex;
@@ -85,9 +100,7 @@
   flex: 1;
   min-width: 0;
 }
-.sidebar__author {
-  order: 1;
-}
+
 .profile-link {
   display: flex;
   align-items: center;
@@ -228,10 +241,22 @@
     flex-direction: column;
     align-items: stretch;
   }
-  /* collapsed: the author filter stands above the profile icon */
+  /* collapsed: the author filter stands above the profile icon; an active one wears a dot like «Новое» */
   .sidebar[data-rail] .sidebar__author {
-    order: -1;
     align-self: center;
+  }
+  .sidebar[data-rail] .sidebar__author .crysel__btn[data-active] {
+    position: relative;
+  }
+  .sidebar[data-rail] .sidebar__author .crysel__btn[data-active]::after {
+    content: "";
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--accent);
   }
   .sidebar[data-rail] :is(.sidebar__main a, .sidebar__main .frow-btn, .profile-link) {
     position: relative;
