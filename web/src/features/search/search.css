@@ -6,28 +6,26 @@
 
 .search-tools {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   flex-wrap: wrap;
   gap: var(--s-xs) var(--s-sm);
   margin-bottom: var(--s-md);
 }
 
-.search-tools details {
+.search-filters {
   min-width: 0;
   max-width: 100%;
 }
 
-.search-tools details[open] {
+.search-filters:has(.uifold[data-expanded]) {
   flex-basis: 100%;
 }
 
-.search-tools summary {
-  width: fit-content;
+.search-tools .uifold__trigger {
   max-width: 100%;
-  padding: var(--s-xs) 0;
-  font-size: var(--t-label);
+  color: var(--foreground);
+  font-weight: 400;
   overflow-wrap: anywhere;
-  cursor: pointer;
 }
 
 .search-active {

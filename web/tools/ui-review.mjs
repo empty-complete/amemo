@@ -481,7 +481,7 @@ async function storageShift(page) {
         sectionWidth: section?.getBoundingClientRect().width ?? null,
       };
     });
-  const summary = body.locator("details > summary").first();
+  const summary = body.locator("details > summary, .uifold__trigger").first();
   if (!(await summary.count())) return;
   const before = await measure();
   await summary.click();

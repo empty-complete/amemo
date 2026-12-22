@@ -6,6 +6,7 @@ import type { RecordFilter } from "../../api/queries";
 import { db } from "../../mocks/db";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
+import { choose, selectTrigger } from "../../test/select";
 import { RecordList } from "./RecordList";
 
 test("список записей: сначала скелет, потом строки со статусом словом", async () => {
@@ -103,7 +104,7 @@ test("Tab in the empty tag field moves on to the kind instead of picking the new
   await user.click(screen.getByRole("combobox", { name: "Теги" }));
   await screen.findByRole("option", { name: /#зима/ });
   await user.tab();
-  expect(screen.getByRole("combobox", { name: "Вид" })).toHaveFocus();
+  expect(selectTrigger("Вид")).toHaveFocus();
   expect(screen.queryByText("#зима")).toBeNull();
   expect(screen.getByText(new RegExp(`^${total} запис`))).toBeInTheDocument();
 });
@@ -219,7 +220,7 @@ test("строка фильтров: тег Enter-ом, статус из спи
   await user.type(screen.getByRole("combobox", { name: "Теги" }), "зима{Enter}");
   expect(await screen.findByText("1 запись")).toBeInTheDocument();
   expect(screen.getByText(first.label)).toBeInTheDocument();
-  await user.selectOptions(screen.getByRole("combobox", { name: "Статус" }), "rejected");
+  await choose(user, "Статус", "Отклонено");
   expect(await screen.findByText("Под эти фильтры ничего не подходит.")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Сбросить" }));
   expect(await screen.findByText(new RegExp(`^${total} запис`))).toBeInTheDocument();

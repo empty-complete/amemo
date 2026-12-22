@@ -39,7 +39,7 @@ for (const locale of ["ru", "en"] as const) {
     const snippet = "В комплекте станции мачта, три датчика и блок питания.";
     await expect(row).toContainText(snippet);
     await expect(rows.getByText(labels.verified, { exact: true })).toHaveCount(0);
-    const disclosure = main.locator("summary").filter({ hasText: labels.filters });
+    const disclosure = main.locator(".uifold__trigger").filter({ hasText: labels.filters });
     const fact = main.getByRole("button", { name: labels.fact, exact: true });
     await expect(disclosure).toBeVisible();
     await expect(fact).toBeHidden();

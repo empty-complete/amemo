@@ -38,12 +38,13 @@ test("фильтр списка записей живёт в адресе: пе�
   await page.goto("./records");
   const count = page.locator(".page-head .count");
   const all = await count.textContent();
-  await page.getByRole("combobox", { name: "Статус" }).selectOption("verified");
+  await page.getByRole("button", { name: /Статус$/ }).click();
+  await page.getByRole("option", { name: "Проверено" }).click();
   await expect(page).toHaveURL(/status=/);
   await expect(count).not.toHaveText(all ?? "");
   const filtered = await count.textContent();
   await page.reload();
-  await expect(page.getByRole("combobox", { name: "Статус" })).toHaveValue("verified");
+  await expect(page.getByRole("button", { name: /Статус$/ })).toHaveText(/Проверено/);
   await expect(count).toHaveText(filtered ?? "");
   await page.getByRole("button", { name: "Сбросить" }).click();
   await expect(count).toHaveText(all ?? "");
@@ -53,7 +54,7 @@ test("все отобранные — в папку одним запросом,
   page,
 }) => {
   await page.goto("./records?status=needs_review");
-  await expect(page.getByRole("combobox", { name: "Статус" })).toHaveValue("needs_review");
+  await expect(page.getByRole("button", { name: /Статус$/ })).toHaveText(/Ждёт проверки/);
   const count = page.locator(".page-head .count");
   await expect(count).toHaveText(/^3 /);
   const n = Number((await count.textContent())?.match(/\d+/)?.[0]);
