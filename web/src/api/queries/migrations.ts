@@ -28,13 +28,18 @@ export const migrationApi = {
     if (!res.ok) throw await problemFromResponse(res);
     return ((await res.json()) as { upload_id: string }).upload_id;
   },
-  inspect: async (kind: MigrationKind, source: MigrationSource) =>
-    data(await api.POST("/migrations/inspect", { body: { source: kind, ...source } })),
+  /** crystal — the same source again into this crystal: the preview says what is new, changed and gone. */
+  inspect: async (kind: MigrationKind, source: MigrationSource, crystal?: string) =>
+    data(
+      await api.POST("/migrations/inspect", {
+        body: { source: kind, ...source, ...(crystal ? { crystal } : {}) },
+      }),
+    ),
   /** Into a new crystal (name) or again into an existing one (crystal) to continue or pull changes. */
   start: async (
     kind: MigrationKind,
     source: MigrationSource,
-    target: { name: string } | { crystal: string },
+    target: { name: string } | { crystal: string; overwrite?: boolean; again_of?: string },
   ) => data(await api.POST("/migrations", { body: { source: kind, ...source, ...target } })),
   stop: async (id: string) => data(await api.POST("/migrations/{id}/stop", { params: { path: { id } } })),
 };

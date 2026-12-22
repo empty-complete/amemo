@@ -203,6 +203,25 @@ fn open_link(window: tauri::WebviewWindow, url: String) -> Result<(), String> {
     }
 }
 
+/// The page of the local service in the main window: the only remote page some app commands answer.
+fn service_page(window: &tauri::WebviewWindow) -> bool {
+    window.url().is_ok_and(|origin| {
+        window.label() == MAIN && origin.scheme() == "http" && origin.host_str() == Some("127.0.0.1")
+            && origin.port_or_known_default() == Some(Service::port()) && origin.path().starts_with("/ui/")
+    })
+}
+
+/// The service page's settings (the folder of a migration, a project to bind): the native folder dialog. The page
+/// gets only the path the person chose, None when they cancelled; nothing is read or written here.
+#[tauri::command]
+async fn pick_folder(window: tauri::WebviewWindow, initial: Option<String>) -> Result<Option<String>, String> {
+    if !service_page(&window) {
+        return Err("unavailable".into());
+    }
+    let app = window.app_handle().clone();
+    Ok(setup::pick_folder_over(app, Some(window), initial).await)
+}
+
 /// Start screen while the service is stopped: the drafts written on this device, newest first.
 #[tauri::command]
 fn drafts_list() -> Vec<drafts::Entry> {
@@ -539,6 +558,7 @@ fn main() {
             open_document,
             show_document,
             open_link,
+            pick_folder,
         ])
         .setup(move |app| {
             if quit_only {
