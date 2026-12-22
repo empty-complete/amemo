@@ -141,3 +141,23 @@ def test_adopt_is_refused_while_a_cloud_crystal_knows_the_person_under_another_i
         identity.adopt(kb, ANN, str(ids.uuid7()))
     assert e.value.code == "identity_remote" and e.value.crystals == ["Проект"]
     assert identity.adopt(kb, ANN, str(member))["uid"] == str(member)
+
+
+def test_a_record_of_this_device_shows_the_name_the_person_has_now(kb):
+    """Аудит C5: подпись записи, полученной из облачного кристалла, хранит копию имени; у человека этого
+    устройства показывается его нынешнее имя, у других людей — копия."""
+    from amemo.catalyst import credits
+
+    cs = write(kb, "Своя запись из облачного кристалла", ANN)
+    theirs = write(kb, "Чужая запись", "person:carl")
+    uid = identity.find(kb, ANN)["uid"]
+    carl = kb.execute("SELECT uid FROM person WHERE agent = 'person:carl'").fetchone()[0]
+    kb.execute("UPDATE person SET agent = NULL WHERE uid = %s", (carl,))
+    rev = kb.execute("SELECT id FROM atom_revision WHERE changeset_id = %s", (cs,)).fetchone()[0]
+    other = kb.execute("SELECT id FROM atom_revision WHERE changeset_id = %s", (theirs,)).fetchone()[0]
+    credits.save(kb, rev, {"writer": ANN, "person": {"uid": uid, "name": "ann"}})
+    credits.save(kb, other, {"writer": "person:carl", "person": {"uid": str(carl), "name": "carl"}})
+    identity.rename(kb, ANN, "Анна")
+    shown = credits.revisions(kb, [rev, other])
+    assert shown[str(rev)]["person"] == {"uid": uid, "name": "Анна"}
+    assert shown[str(other)]["person"] == {"uid": str(carl), "name": "carl"}
