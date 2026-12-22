@@ -1,7 +1,8 @@
 {
   "teamBuilder": {
     "title": "Catalyst team and Git settings",
-    "close": "Close team settings"
+    "close": "Close team settings",
+    "open": "Set up"
   },
   "ontology": {
     "fullCopy": "Download full crystal copy",
@@ -940,6 +941,32 @@
       "term": "The definition of a term or notation."
     }
   },
+  "tags": {
+    "title": "Tags",
+    "hint": "hashtag label rename merge",
+    "search": "Find a tag",
+    "empty": "No tags yet. Type #tag in a note.",
+    "no_match": "No such tag",
+    "more": "Showing the first {{shown}} of {{total}}. Narrow the search.",
+    "rename": "Rename #{{tag}}",
+    "new_name": "New name for #{{tag}}",
+    "invalid": "Letters, digits, _ and - only, with at least one letter.",
+    "unwritable": "Rename \"{{tag}}\" first: a #tag cannot hold spaces or such signs.",
+    "merge_title": "Merge #{{from}} into #{{to}}?",
+    "merge_text": "Records that get #{{to}}: {{count}}.",
+    "merge_stay": "Keeping #{{from}}: {{count}}.",
+    "merge_warn": "This cannot be split back.",
+    "merge_do": "Merge",
+    "done": "#{{from}} → #{{to}}. Records changed: {{count}}",
+    "none_changed": "#{{from}}: nothing changed",
+    "gone": "#{{tag}} is gone",
+    "links": "Catalyst links removed: {{count}}. Their quotes contained this tag.",
+    "skip": {
+      "pending": "Awaiting your review, the tag stays: {{count}}",
+      "invalid": "Could not be changed: {{count}}",
+      "team": "\"{{crystal}}\" is a cloud crystal, the tag stays: {{count}}"
+    }
+  },
   "kinds": {
     "title": "My kinds",
     "intro": "Edit record kinds and their properties here. To use the changes, select the library in the crystal’s ontology settings.",
@@ -1471,6 +1498,20 @@
       "agent_bad_output": "The agent returned an unexpected result. Update the agent program, then try again.",
       "agent_failed": "The agent stopped with an error. Try again, or open the service log.",
       "effort_unsupported": "This model does not accept this effort. Choose another level.",
+      "tag_exists": "That tag already exists",
+      "tag_not_found": "That tag is gone",
+      "tag_invalid": "A tag name has letters, digits, _ and - only",
+      "tag_unwritable": "Rename that tag first",
+      "bundle_ontology_mismatch": "The bundle was made for another crystal schema. First apply the bundle's ontology in Settings → Crystals → Crystal ontology.",
+      "not_a_folder": "No such folder",
+      "download_failed": "The language could not be downloaded",
+      "env_override": "Set in the service environment",
+      "not_cloud": "The record is personal already",
+      "cloud_target": "A copy cannot go there",
+      "copy_kind_missing": "The personal crystal has no such kind",
+      "copy_not_live": "This record is not copied",
+      "copy_file_missing": "The source file has not come from the server yet: copy after the exchange",
+      "settings": "The settings file cannot be changed",
       "edition_not_in_documents": "This edition's file is not in the documents folder"
     }
   },
@@ -1855,13 +1896,6 @@
     "independent": "Check with another model",
     "background": "Background work",
     "run_started": "The pass started.",
-    "resource_offer": "For step {{step}}, use {{model}} on {{account}} for up to {{cost}} USD cents? Valid until {{expires}}.",
-    "resource_unknown": "unknown",
-    "resource_confirm": "Approve once",
-    "resource_wait": "Wait for reset",
-    "resource_cancel": "Stop",
-    "resource_interrupted": "Step {{step}} lost its response from {{model}}. The provider may have charged for the request. Catalyst will not send it again.",
-    "resource_blocked": "Job {{id}} has no eligible connection. Check your settings before starting a new job.",
     "settings_link": "Catalyst settings"
   },
   "titleProposal": {
@@ -1899,6 +1933,9 @@
     "intro": "A crystal is a separate collection of records. Work with all of them at once or pick one in the switcher next to the author filter.",
     "only_main": "You have one crystal so far. A second one helps for a separate topic, a project or notes moved from another program.",
     "list": "Crystals",
+    "purpose_inbox": "your notes",
+    "purpose_agent_inbox": "from agents",
+    "purpose_catalyst": "Catalyst",
     "main_badge": "main",
     "atoms_one": "{{count}} atom",
     "atoms_few": "{{count}} atoms",
@@ -2218,7 +2255,11 @@
       "compare": "Compare the texts",
       "needs_server": "No connection to the team server. This record can change only with a connection.",
       "revoked": "Access to the crystal is revoked. Its records cannot change.",
-      "detached": "The crystal is disconnected. Its records cannot change. Connect it again."
+      "detached": "The crystal is disconnected. Its records cannot change. Connect it again.",
+      "copy_menu": "Make a personal copy",
+      "copy_existing": "The personal copy made before is open.",
+      "copy_as_note": "Copied as a note: a deviation needs a link to a record of the cloud crystal.",
+      "copy_review": "The copy waits for review: the original is not verified yet."
     },
     "publish": {
       "menu": "Publish to a crystal…",

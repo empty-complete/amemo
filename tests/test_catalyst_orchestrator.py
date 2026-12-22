@@ -1,6 +1,6 @@
 """Dialogue goes through the same HTTP, queue, scope and write paths as the desktop."""
 import json
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
@@ -55,7 +55,6 @@ def dialogue_run(serve, pg, monkeypatch):
     assert not preview.json()["edges"]
     assert [(n["atom"], n["degree"]) for n in preview.json()["nodes"]] == [(src, 0) for src in ids]
     account = accounts.add(pg, "openai", "Saved key", "fake-test-key")
-    monkeypatch.setattr(tariffs, "VALID_THROUGH", date.max)
     client.put("/api/v1/catalyst/settings", json={"cost": 1000, "tokens": 100000, "calls": 4}).raise_for_status()
     calls = []
 
@@ -188,15 +187,30 @@ def test_http_direct_open_and_scope_fences(dialogue_run, pg):
     assert client.post(URL, json={**body,"client_key":"new-key"}).status_code == 409
 
 
-def test_change_of_billing_account_or_expired_rate_stops_dispatch(dialogue_run, pg, monkeypatch):
+def test_change_of_billing_account_stops_dispatch(dialogue_run, pg):
     client, state, body, calls, _ = dialogue_run
     job = client.post(URL, json=body).json()["id"]
     accounts.add(pg, "openai", "Replacement", "replacement-fixture")
     assert not recovery.tick(state.pool.connection, state.catalyst_registry, state.catalyst_owner, lambda: True)
     assert pg.execute("SELECT state FROM catalyst_job WHERE id=%s", (job,)).fetchone() == ("paused",)
-    monkeypatch.setattr(tariffs, "VALID_THROUGH", date.min)
-    assert client.post(URL, json={**body,"client_key":"different"}).json()["code"] == "tariff_expired"
     assert not calls
+
+
+def test_old_price_table_is_a_warning_not_a_refusal(dialogue_run, monkeypatch):
+    client, state, body, calls, _ = dialogue_run
+    # no test depends on today's date: the table's own review date is checked with explicit days
+    assert not tariffs.stale(tariffs.REVIEW_BY) and tariffs.stale(tariffs.REVIEW_BY + timedelta(days=1))
+    monkeypatch.setattr(tariffs, "REVIEW_BY", date.max)
+    assert client.get("/api/v1/catalyst/settings").json()["tariff"]["stale"] is False
+    monkeypatch.setattr(tariffs, "REVIEW_BY", date.min)
+    settings = client.get("/api/v1/catalyst/settings").json()
+    assert settings["tariff"] == {"version": tariffs.VERSION, "checked": tariffs.CHECKED.isoformat(),
+                                  "review_by": date.min.isoformat(), "stale": True}
+    receipt = client.post(URL, json={**body, "client_key": "after-review-date"})
+    assert receipt.status_code == 200, receipt.text
+    for _ in range(2):
+        assert recovery.tick(state.pool.connection, state.catalyst_registry, state.catalyst_owner, lambda: True)
+    assert [role for role, _ in calls] == ["dialectician", "reviewer"]
 
 
 

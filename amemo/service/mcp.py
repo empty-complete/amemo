@@ -1112,9 +1112,14 @@ class ServiceRuntime(Runtime):
 
     def __init__(self, settings: settings_.Settings) -> None:
         super().__init__()
-        self.settings = settings
+        self._settings = settings
         self.app = None
         self._open: collections.OrderedDict[str, tuple[str, float]] = collections.OrderedDict()
+
+    @property
+    def settings(self) -> settings_.Settings:
+        """Настройки службы сейчас: папку документов меняют «Настройки» без перезапуска (C10), как store и provider."""
+        return self.app.state.settings if self.app is not None else self._settings
 
     @property
     def store(self):

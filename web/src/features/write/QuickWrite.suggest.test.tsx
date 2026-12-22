@@ -61,7 +61,9 @@ const noteWith = (text: string) =>
 /** How long a save may take on a busy runner: the device copy, the session and the submit come first. */
 const SAVED = 3000;
 
-const found = () => screen.getByRole("list", { name: "Распознано" });
+// The list appears once the typed names are resolved (a name still being looked up is not shown), which is
+// asynchronous: wait for it instead of reading it at once.
+const found = () => screen.findByRole("list", { name: "Распознано" });
 
 test("@ suggests atoms of the person kind; the pick stays in the text and goes to about", async () => {
   addPeople();
@@ -75,8 +77,8 @@ test("@ suggests atoms of the person kind; the pick stays in the text and goes t
   await userEvent.click(await screen.findByRole("option", { name: "Анна Петрова" }));
   // a name of several words is written in brackets
   expect(field).toHaveValue("Созвон с @Глеб и @[[Анна Петрова]] ");
-  expect(within(found()).getByText("О чём: Глеб")).toBeVisible();
-  expect(within(found()).getByText("О чём: Анна Петрова")).toBeVisible();
+  expect(within(await found()).getByText("О чём: Глеб")).toBeVisible();
+  expect(within(await found()).getByText("О чём: Анна Петрова")).toBeVisible();
   expect(document.querySelectorAll('.quick__mark[data-state="mention"]')).toHaveLength(2);
 
   await userEvent.click(screen.getByRole("button", { name: "Готово" }));
@@ -91,8 +93,8 @@ test("an @name with no atom of that kind is shown as not found and is neither cr
   const field = await startCapture();
   const before = db.records.length;
   await userEvent.type(field, "Спросить @Глеб и @Незнакомец");
-  expect(await within(found()).findByText("Не найдено: Незнакомец")).toBeVisible();
-  expect(within(found()).getByText("О чём: Глеб")).toBeVisible();
+  expect(await within(await found()).findByText("Не найдено: Незнакомец")).toBeVisible();
+  expect(within(await found()).getByText("О чём: Глеб")).toBeVisible();
   expect(document.querySelector('.quick__mark[data-state="missing"]')).toHaveTextContent("@Незнакомец");
 
   await userEvent.click(screen.getByRole("button", { name: "Готово" }));
@@ -138,7 +140,7 @@ test("# suggests tags with counts; the tag stays highlighted in the text and is 
   expect(field).toHaveValue("Иней #метео ");
   expect(screen.queryByRole("listbox")).toBeNull();
   expect(document.querySelector('.quick__mark[data-state="tag"]')).toHaveTextContent("#метео");
-  expect(within(found()).getByText("#метео")).toBeVisible();
+  expect(within(await found()).getByText("#метео")).toBeVisible();
   await userEvent.type(field, "#зима");
   await userEvent.click(screen.getByRole("button", { name: "Готово" }));
   await waitFor(() => expect(sent).toHaveLength(1), { timeout: SAVED });
@@ -168,7 +170,7 @@ test("+ suggests records, inserts +[[Label]] and sends a see_also link from the 
   await userEvent.type(field, "См. +Точка");
   await userEvent.click(await screen.findByRole("option", { name: DEW }));
   expect(field).toHaveValue(`См. +[[${DEW}]] `);
-  expect(within(found()).getByText(`Связь: ${DEW}`)).toBeVisible();
+  expect(within(await found()).getByText(`Связь: ${DEW}`)).toBeVisible();
   await userEvent.click(screen.getByRole("button", { name: "Готово" }));
   const text = `См. +[[${DEW}]] `;
   await waitFor(() => expect(noteWith(text)).toBeDefined(), { timeout: SAVED });
@@ -201,7 +203,7 @@ test("removing a chip removes its token from the text", async () => {
   await renderWithApp(<TopBar />);
   const field = await startCapture();
   await userEvent.type(field, "Обсудить @Глеб #смм итоги");
-  expect(await within(found()).findByText("О чём: Глеб")).toBeVisible();
+  expect(await within(await found()).findByText("О чём: Глеб")).toBeVisible();
   await userEvent.click(screen.getByRole("button", { name: "Убрать #смм" }));
   expect(field).toHaveValue("Обсудить @Глеб итоги");
   await userEvent.click(screen.getByRole("button", { name: "Убрать О чём: Глеб" }));

@@ -173,3 +173,13 @@ def test_git_failure_keeps_last_settings_and_pinned_bytes_round_trip(pg, tmp_pat
     with pytest.raises(dispatch.Refused, match="settings_history_unavailable"):
         changes.apply(pg, owner, runtime, repo, change, lambda: remote)
     assert changes.row(pg, owner) == (installed["generation"], installed["head"], prior)
+
+
+def test_without_a_github_sign_in_an_unreadable_repository_says_to_sign_in(pg, tmp_path):
+    db.prepare(pg)
+    owner = "test/person:ann"
+    repo = history.repository(tmp_path, owner)
+    remote = Remote()          # GitHub answers 404 for a private repository read without a token
+    remote.token = None
+    with pytest.raises(dispatch.Refused, match="github_signin_required"):
+        run(pg, dispatch.default_registry(), owner, repo, "import", {"url": "https://github.com/sample/team"}, remote)

@@ -112,3 +112,22 @@ test("Hotkeys: «Сохранить запись» for Ctrl+Enter, no «++»", a
   const save = within(region).getByText("Сохранить запись").closest("tr");
   expect(save?.querySelectorAll("kbd")).toHaveLength(2);
 });
+
+test("Tags sit between atom kinds and crystals, and the settings search finds them by hashtag and merge", async () => {
+  const user = userEvent.setup();
+  await renderWithApp(<SettingsView />);
+  const nav = screen.getByRole("navigation", { name: "Разделы настроек" });
+  const names = within(nav)
+    .getAllByRole("button")
+    .map((b) => b.textContent);
+  const at = names.indexOf("Теги");
+  expect(at).toBeGreaterThan(0);
+  expect(names[at - 1]).toBe("Виды атомов");
+  expect(names[at + 1]).toBe("Кристаллы");
+  const search = within(nav).getByRole("searchbox", { name: "Поиск по настройкам" });
+  for (const word of ["хэштег", "объединить"]) {
+    await user.clear(search);
+    await user.type(search, word);
+    expect(await screen.findByRole("region", { name: "Теги" })).toBeInTheDocument();
+  }
+});

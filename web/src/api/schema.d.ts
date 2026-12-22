@@ -543,6 +543,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/catalyst/destinations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read where the owner's new notes, agents' notes and Catalyst's memory go */
+        get: operations["getCatalystDestinations"];
+        /** Point one destination at another active crystal */
+        put: operations["setCatalystDestination"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/catalyst/policy": {
         parameters: {
             query?: never;
@@ -572,6 +590,24 @@ export interface paths {
         get: operations["getSpeechSettings"];
         /** Select an installed transcription model or spoken language (owner) */
         put: operations["setSpeechSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/settings/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Where documents are read from, semantic search and scan recognition (OCR), as they act now and whether the environment sets them (locked). Reads only. Off on a team server */
+        get: operations["getDocumentSettings"];
+        /** Write the given settings to amemo.toml, the same keys the setup wizard and the commands write: docs (a folder or null), semantic (false writes backend = none), ocr (auto removes the key) and ocr_languages (a missing language is downloaded like `amemo ocr install`). The documents folder and semantic search act at once. 409 env_override — an environment variable overrides that setting; 409 not_a_folder; 502 download_failed. Only the person of the app; off on a team server */
+        put: operations["setDocumentSettings"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1800,6 +1836,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/duplicates/scan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Find duplicates now: the same scan as `amemo duplicates scan` and the Catalyst round. Pairs go to the review queue (clear pairs into the clear group); the Catalyst merges clear pairs itself only when that setting is on, never on a team server. Person only */
+        post: operations["scanDuplicates"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/records/{ref}/merge/undo": {
         parameters: {
             query?: never;
@@ -1977,10 +2030,27 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Теги на текущих ревизиях живых атомов (без rejected, deprecated, superseded) с числом атомов; crystal — только его записи; сначала частые (order=recent — сначала теги последних записей); q — начало тега без учёта регистра */
+        /** Теги на текущих ревизиях живых атомов (без rejected, deprecated, superseded) с числом атомов; crystal — только его записи; сначала частые (order=recent — сначала теги последних записей); q — начало тега без учёта регистра; all=true — все теги по имени, q, limit и order с ним не передаются (400); число — записей, а не упоминаний */
         get: operations["getTags"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tags/rename": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** tags.rename: rename a tag in the current revision of every record of the personal crystals, or merge it into the tag that already has that name (only with merge true and the exact spelling of the target the service named); records of a connected team crystal and records with a revision waiting for a decision are skipped and counted. Only the person in the session of the local app — a model, a token and a request without the app cookie get 403 person_required; a team server — 403 off_in_team; no tag — 404 tag_not_found; the name exists — 409 tag_exists with target {tag, count, change, stay}; the existing tag cannot be written after # (a space) — 409 tag_unwritable with target {tag, count}: rename that tag first; a name that is not a tag — 422 tag_invalid */
+        post: operations["renameTag"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3192,6 +3262,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/records/{ref}/personal-copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** A personal copy of a record of a cloud crystal: a new record in a personal crystal (crystal; the main one by default) with the same text and «derived from» the original; its key is not copied. A repeat returns the copy already made (created false). The copy leaves out what a person's new record cannot carry: the key, a model's confidence and the origin fields of a bundle import. A verified original gives a verified copy; any other live original gives a copy that waits for review (needs_review and an audit item). 409 copy_not_live — the original is rejected, deprecated or superseded; 409 copy_kind_missing — the personal crystal has no such kind; 409 not_cloud — the record is personal already; 409 cloud_target — the target is a cloud crystal; 409 copy_file_missing — a cited file has not come from the server to this device yet. The copy is written with its final status in one transaction; a quote that does not match the file on this device is only a warning (the server checked it). Only a person. Off on a team server */
+        post: operations["personalCopy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/join/preview": {
         parameters: {
             query?: never;
@@ -3977,6 +4066,15 @@ export interface components {
                 uncertain: number;
                 completed_checks: number;
             };
+            /**
+             * @description What a revision in waiting_budget waits for (null for a real budget)
+             * @enum {string|null}
+             */
+            waiting?: "subscription" | "retry" | null;
+            /** @description Why the connections without payment per use cannot run (the proposal's switch) */
+            cause?: string | null;
+            /** @enum {string|null} */
+            ended?: "job_deadline" | "key_budget" | null;
             skip_reasons: {
                 [key: string]: number;
             };
@@ -4000,6 +4098,10 @@ export interface components {
                 completed_checks: number;
             };
             method: string;
+            /** @description False when a reviewer ran on the same model as the steps it checked (a separate run, not an independent review) */
+            independent?: boolean;
+            /** @description Why a partial or failed revision stopped (the reason code of its latest failed step) */
+            stopped?: string | null;
             findings: components["schemas"]["RevisionFinding"][];
             job: components["schemas"]["CatalystJob"];
             comparison?: {
@@ -4008,6 +4110,15 @@ export interface components {
                 /** @enum {string} */
                 change: "resolved" | "persistent" | "new" | "changed" | "unverified";
             }[];
+            /**
+             * @description What a revision in waiting_budget waits for (null for a real budget)
+             * @enum {string|null}
+             */
+            waiting?: "subscription" | "retry" | null;
+            /** @description Why the connections without payment per use cannot run (the proposal's switch) */
+            cause?: string | null;
+            /** @enum {string|null} */
+            ended?: "job_deadline" | "key_budget" | null;
             skip_reasons: {
                 [key: string]: number;
             };
@@ -4253,27 +4364,52 @@ export interface components {
             model: string | null;
             effort: string | null;
         };
+        /** @description One question per job: the connections without payment per use (Claude Code, Codex) cannot run now and a paid API key is ready. The answer (continue on the key, or wait for the subscription) covers every remaining step and stays valid while the job lives. While the job waits, waiting and retry say until when. */
         CatalystProposal: {
             /** Format: uuid */
             id: string;
             step: string;
-            expires: number;
-            connection: {
-                id: string;
-                client: string;
-                model: string | null;
-                effort: string | null;
-                cost: number | null;
-                tokens: number | null;
-                calls: number | null;
-            };
-            approved?: boolean;
+            /**
+             * @description Why the connections without payment per use cannot run now; independent_review — independent review leaves only a paid key for the check (there is nothing to wait for)
+             * @enum {string}
+             */
+            switch: "provider_refused" | "provider_limit" | "provider_timeout" | "provider_failed" | "runs_limit" | "independent_review";
+            /** @description The paid connections the remaining steps may use, in the owner's order (empty while a temporary failure is retried) */
+            clients: ("claude-api" | "codex-api")[];
+            /** @description The highest price of one remaining step on those connections, in US cents (null when unknown) */
+            cost: number | null;
+            /**
+             * @description subscription — the owner chose to wait; retry — a temporary failure is tried again by itself
+             * @enum {string}
+             */
+            waiting?: "subscription" | "retry";
+            /** @description When the next try comes (Unix seconds); with late, when the client said its limit resets */
+            retry?: number;
+            /** @description The limit resets after the job's deadline, so no further try comes; only the key or a stop */
+            late?: boolean;
         };
         CatalystJob: {
             /** Format: uuid */
             report?: string;
             /** Format: uuid */
             id: string;
+            intent?: string;
+            /** @description When the job was made (Unix seconds) */
+            created?: number;
+            /** @description The start of the question (the list of jobs that wait) */
+            message?: string;
+            /**
+             * @description The answer to the paid key question in this job
+             * @enum {string|null}
+             */
+            switch?: "paid" | "wait" | null;
+            /** @description A paid key was offered in this job */
+            offered?: boolean;
+            /**
+             * @description Why the job was closed without finishing, when it was not one of its steps
+             * @enum {string|null}
+             */
+            ended?: "job_deadline" | "key_budget" | null;
             /** @enum {string} */
             state: "queued" | "running" | "completed" | "waiting_user" | "waiting_budget" | "paused" | "interrupted" | "partial" | "failed" | "cancelled";
             version: number;
@@ -4329,7 +4465,28 @@ export interface components {
             /** Format: uuid */
             proposal_id?: string;
         };
+        CatalystDestinations: {
+            destinations: {
+                /**
+                 * @description inbox — the owner's own new notes; agent_inbox — notes from connected agents; catalyst — Catalyst's memory.
+                 * @enum {string}
+                 */
+                purpose: "inbox" | "agent_inbox" | "catalyst";
+                /** Format: uuid */
+                crystal: string;
+                name: string | null;
+            }[];
+        };
         CatalystSettings: {
+            /** @description The price table that sizes API reservations. A stale table is a warning; jobs still run. */
+            tariff: {
+                version: string;
+                /** Format: date */
+                checked: string;
+                /** Format: date */
+                review_by: string;
+                stale: boolean;
+            };
             /** @description Usage by role for jobs created in the last 24 hours within the current policy. */
             usage: {
                 role: string;
@@ -4352,6 +4509,10 @@ export interface components {
             cost: number;
             tokens: number;
             calls: number;
+            /** @description Runs of the owner's own Claude Code or Codex per rolling 24 hours. A subscription has no per-token price. */
+            runs: number;
+            /** @description Off stops new Catalyst jobs. Running jobs finish or can be cancelled. */
+            enabled: boolean;
             parallel: number;
             /** @enum {string} */
             mode: "economy" | "balanced" | "quality";
@@ -4367,6 +4528,10 @@ export interface components {
             cost?: number;
             tokens?: number;
             calls?: number;
+            /** @description Runs of the owner's own Claude Code or Codex per rolling 24 hours. A subscription has no per-token price. */
+            runs?: number;
+            /** @description Off stops new Catalyst jobs. Running jobs finish or can be cancelled. */
+            enabled?: boolean;
             parallel?: number;
             /** @enum {string} */
             mode?: "economy" | "balanced" | "quality";
@@ -4801,6 +4966,50 @@ export interface components {
             reason: "ok" | "service_down" | "not_configured" | "old_version" | "failed";
             detail: string | null;
         };
+        DocumentSettings: {
+            docs: {
+                /** @description The documents folder; null — not set (sources with a path stay unresolved) */
+                path: string | null;
+                exists: boolean;
+                /** @description AMEMO_DOCS sets it */
+                locked: boolean;
+            };
+            search: {
+                /** @enum {string} */
+                semantic: "used" | "unavailable";
+                reason: string | null;
+                /**
+                 * @description What the person sees: switched off, the model is computing vectors, it works, or it cannot work
+                 * @enum {string}
+                 */
+                state: "off" | "loading" | "works" | "unavailable";
+                /**
+                 * @description Why it cannot work: the fastembed package is not installed, the model files are not on the device, another model is active, the model does not compute
+                 * @enum {string|null}
+                 */
+                why: "no_package" | "no_model" | "other_model" | "failed" | null;
+                /** @description While loading: records still without a vector, when known */
+                missing: number | null;
+                /** @description The switch: false — backend = none */
+                on: boolean;
+                /** @description AMEMO_BACKEND sets it */
+                locked: boolean;
+            };
+            ocr: {
+                /** @enum {string} */
+                mode: "auto" | "tesseract" | "none";
+                languages: string[];
+                choices: string[];
+                /** @description Languages in the folder recognition takes the chosen languages from (amemo's own data or the system Tesseract, never both) */
+                installed: string[];
+                /** @description Languages scans are recognised in now; empty — scans are not recognised */
+                working: string[];
+                /** @description AMEMO_OCR or AMEMO_OCR_LANGUAGES sets it */
+                locked: boolean;
+            };
+            /** @description The settings file written */
+            config: string;
+        };
         SpeechSettings: {
             model: string | null;
             /** @enum {string} */
@@ -4836,6 +5045,15 @@ export interface components {
             changeset_id?: string;
             /** @description у check_rejected — предупреждения службы (private_removed, secret_like) */
             warnings?: components["schemas"]["CheckIssue"][];
+            /** @description у tag_exists и tag_unwritable — тег, с которым объединится переименование, и число его записей */
+            target?: {
+                tag: string;
+                count: number;
+                /** @description у tag_exists — сколько записей объединение перепишет */
+                change?: number;
+                /** @description у tag_exists — сколько записей сохранят старый тег (облачный кристалл, правка ждёт решения) */
+                stay?: number;
+            };
         } & {
             [key: string]: unknown;
         };
@@ -4909,7 +5127,7 @@ export interface components {
             person?: components["schemas"]["PersonRef"] | null;
             /** @description Team server: the role of the signed-in member; null elsewhere */
             role?: components["schemas"]["TeamRole"] | null;
-            /** @description Team server: features the role table refuses this member (access.FEATURES: catalyst, maintenance, drafts, speech, link_review, link_withdraw, split, molecules, kind_override, enrichment, write, upload, review, folders_move, folders_edit, crystals_edit, crystals_move, kinds_edit, bundles_import, migrations, updates, backups, team_admin, team_log, remotes, sync, publish); the interface leaves them out. Empty elsewhere */
+            /** @description Team server: features the role table refuses this member (access.FEATURES: catalyst, maintenance, drafts, speech, link_review, link_withdraw, split, molecules, kind_override, enrichment, write, upload, review, folders_move, folders_edit, crystals_edit, crystals_move, kinds_edit, bundles_import, migrations, updates, backups, team_admin, team_log, remotes, sync, publish, documents); the interface leaves them out. Empty elsewhere */
             off?: string[];
         };
         /** @enum {string} */
@@ -6158,6 +6376,29 @@ export interface components {
             tag: string;
             count: number;
         };
+        /** @description What a tag rename did: to — the name the records got (for a merge, the spelling of the target); changed — records with a new revision; links_retired — published Catalyst links whose quote held the tag */
+        TagRenameResult: {
+            from: string;
+            to: string;
+            merged: boolean;
+            changed: number;
+            links_retired: number;
+            skipped: {
+                /**
+                 * @description pending — a revision waits for the person's decision; invalid — the record could not be written; team — a record of a connected team crystal
+                 * @enum {string}
+                 */
+                why: "pending" | "invalid" | "team";
+                count: number;
+                /** @description The name of the team crystal (why team) */
+                crystal?: string;
+                /**
+                 * Format: uuid
+                 * @description The id of the team crystal (why team): the records the link opens are there
+                 */
+                crystal_id?: string;
+            }[];
+        };
         VocabEntry: {
             code: string;
             label: {
@@ -6462,16 +6703,44 @@ export interface components {
                 connected: boolean;
             })[];
         };
+        ChatDuplicateSide: {
+            ref: string;
+            revision: number;
+            label: string;
+            kind: string;
+        };
         ChatTurn: {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            task: "ask" | "statistics" | "organize";
+            task: "ask" | "statistics" | "organize" | "duplicates";
             /**
              * Format: uuid
              * @description The chat of this exchange
              */
             thread: string;
+            /** @description The answer text is hidden (empty): it came with duplicate pairs, and the reader can no longer see a record of one of them. It is not sent to the model again either */
+            withheld?: boolean;
+            /** @description Duplicate pairs shown with the answer: open «duplicate» review items first (item), then pairs not yet proposed (item null), found by the same signs 1-3 as the review queue. a is the older record (it stays by default). A pair whose record the reader can no longer see is left out; the others keep their place with their current state */
+            duplicates?: {
+                a: components["schemas"]["ChatDuplicateSide"];
+                b: components["schemas"]["ChatDuplicateSide"];
+                /** @enum {string} */
+                rule: "same_name" | "other_name" | "initials" | "meaning";
+                /** Format: uuid */
+                item: string | null;
+                clear: boolean;
+                /**
+                 * @description The outcome now, read from the server when the history is read: merged, a person said they are different, or one record is no longer live; only an open pair offers actions
+                 * @enum {string}
+                 */
+                state: "open" | "merged" | "different" | "retired";
+                /** @description A model's recorded statement that the two are different, with its reason */
+                claim: {
+                    agent: string;
+                    reason: string;
+                } | null;
+            }[] | null;
             /** @description Questions the owner may ask next, from the same model turn; empty when the model gave none */
             followups: string[];
             /** Format: date-time */
@@ -8129,6 +8398,57 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    getCatalystDestinations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalystDestinations"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    setCatalystDestination: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    purpose: "inbox" | "agent_inbox" | "catalyst";
+                    /** Format: uuid */
+                    crystal: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalystDestinations"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     getCatalystPolicy: {
         parameters: {
             query?: never;
@@ -8220,6 +8540,58 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SpeechSettings"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getDocumentSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentSettings"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    setDocumentSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    docs?: string | null;
+                    semantic?: boolean;
+                    /** @enum {string} */
+                    ocr?: "auto" | "tesseract" | "none";
+                    ocr_languages?: ("rus" | "eng")[];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentSettings"];
                 };
             };
             default: components["responses"]["Problem"];
@@ -10646,6 +11018,48 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    scanDuplicates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Scanned */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Pairs found by signs 1-3, not yet proposed */
+                        pairs: number;
+                        merged: {
+                            id: string;
+                            survivor: string;
+                            retired: string;
+                        }[];
+                        queued: {
+                            id: string;
+                            record: string;
+                            pair: string;
+                            rule: string;
+                            clear: boolean;
+                        }[];
+                        /** @description Queued pairs that are clear */
+                        clear: number;
+                        skipped: number;
+                        /** @description The scan stopped at its pair limit or ran out of time (about 20 s) with part of the records unchecked; run it again for the rest. Never read it as no duplicates */
+                        stopped: boolean;
+                    };
+                };
+            };
+            403: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
     undoMergeOfRecord: {
         parameters: {
             query?: never;
@@ -11048,6 +11462,7 @@ export interface operations {
                 limit?: number;
                 order?: "frequent" | "recent";
                 crystal?: string;
+                all?: boolean;
             };
             header?: never;
             path?: never;
@@ -11064,6 +11479,46 @@ export interface operations {
                     "application/json": components["schemas"]["TagCount"][];
                 };
             };
+            default: components["responses"]["Problem"];
+        };
+    };
+    renameTag: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The tag as it is stored */
+                    from: string;
+                    /** @description The new name; # at the start and spaces at the edges are ignored */
+                    to: string;
+                    /**
+                     * @description Confirm the merge into the tag named by to (the exact spelling of target from 409 tag_exists)
+                     * @default false
+                     */
+                    merge?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TagRenameResult"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };
@@ -11505,10 +11960,11 @@ export interface operations {
                     /** Format: uuid */
                     client_key: string;
                     /**
+                     * @description duplicates — list the duplicate pairs (also chosen for an ask like «найди дубликаты»)
                      * @default ask
                      * @enum {string}
                      */
-                    task?: "ask" | "statistics" | "organize";
+                    task?: "ask" | "statistics" | "organize" | "duplicates";
                     message: string;
                     /**
                      * Format: uuid
@@ -13206,6 +13662,48 @@ export interface operations {
                     "application/json": {
                         name: string;
                         published: string[];
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    personalCopy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    crystal?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The copy */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ref: string;
+                        origin: string;
+                        /** Format: uuid */
+                        crystal: string;
+                        created: boolean;
+                        /** @description The kind of the copy */
+                        kind: string;
+                        /** @description The original's kind needs a link a copy cannot carry (a deviation's «было» in the cloud crystal), so the copy is a note */
+                        kind_changed: boolean;
+                        /** @description verified when the original is verified; otherwise needs_review with an audit item in the review queue */
+                        status: string;
                     };
                 };
             };

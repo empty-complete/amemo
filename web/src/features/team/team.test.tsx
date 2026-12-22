@@ -20,7 +20,7 @@ import { db } from "../../mocks/db";
 import { server } from "../../mocks/node";
 import { connectTeam, remote, TEAM, team } from "../../mocks/team";
 import { renderWithApp } from "../../test/render";
-import { RecordPage } from "../record/RecordPage";
+import { copyLines, RecordPage } from "../record/RecordPage";
 import { CrystalsSection } from "../settings/CrystalsSection";
 import { splitLink } from "./ConnectDialog";
 import { DivergenceView } from "./Divergence";
@@ -354,6 +354,77 @@ test("a reader sees no write actions on a team record", async () => {
   await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
   expect(await screen.findByRole("heading", { level: 1 })).toBeInTheDocument();
   await waitFor(() => expect(screen.queryByRole("button", { name: /^Править/ })).not.toBeInTheDocument());
+});
+
+test("a personal copy of a team record: one menu item, even for a reader, and the copy opens", async () => {
+  const user = userEvent.setup();
+  connectTeam({ role: "reader" });
+  db.placement[A3] = TEAM;
+  const asked: string[] = [];
+  server.use(
+    http.post("*/api/v1/records/:ref/personal-copy", ({ params }) => {
+      asked.push(String(params.ref));
+      return HttpResponse.json({
+        ref: OTHER,
+        origin: A3,
+        crystal: TEAM,
+        created: true,
+        kind: "note",
+        kind_changed: false,
+        status: "verified",
+      });
+    }),
+  );
+  await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
+  await user.click(await screen.findByRole("button", { name: main.record.more }));
+  await user.click(await screen.findByRole("menuitem", { name: ru.team.record.copy_menu }));
+  await waitFor(() => expect(asked).toEqual([A3]));
+});
+
+test("after a personal copy the mounted lists are read again", async () => {
+  const user = userEvent.setup();
+  connectTeam({ role: "reader" });
+  db.placement[A3] = TEAM;
+  let crystalReads = 0;
+  server.use(
+    http.get("*/api/v1/crystals", () => {
+      crystalReads += 1;
+      return undefined;
+    }),
+    http.post("*/api/v1/records/:ref/personal-copy", () =>
+      HttpResponse.json({
+        ref: OTHER,
+        origin: A3,
+        crystal: TEAM,
+        created: false,
+        kind: "note",
+        kind_changed: false,
+        status: "verified",
+      }),
+    ),
+  );
+  await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
+  await user.click(await screen.findByRole("button", { name: main.record.more }));
+  await waitFor(() => expect(crystalReads).toBeGreaterThan(0));
+  const before = crystalReads;
+  await user.click(await screen.findByRole("menuitem", { name: ru.team.record.copy_menu }));
+  await waitFor(() => expect(crystalReads).toBeGreaterThan(before));
+});
+
+test("a repeated copy does not claim the original is still unverified", () => {
+  const t = (key: string) => key;
+  const copy = { kind_changed: false, status: "needs_review" };
+  expect(copyLines({ ...copy, created: true }, t)).toBe("team.record.copy_review");
+  expect(copyLines({ ...copy, created: false }, t)).toBe("team.record.copy_existing");
+});
+
+test("a personal record offers no personal copy", async () => {
+  const user = userEvent.setup();
+  connectTeam();
+  await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
+  await user.click(await screen.findByRole("button", { name: main.record.more }));
+  await screen.findAllByRole("menuitem");
+  expect(screen.queryByRole("menuitem", { name: ru.team.record.copy_menu })).toBeNull();
 });
 
 // --- publish ---

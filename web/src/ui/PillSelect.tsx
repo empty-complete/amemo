@@ -10,8 +10,10 @@ export function PillSelect({
   children,
   className,
   style,
+  disabled,
 }: {
   label: string;
+  disabled?: boolean;
   value: string;
   onChange: (v: string) => void;
   children: ReactNode;
@@ -24,7 +26,7 @@ export function PillSelect({
       data-on={value ? "" : undefined}
       style={style}
     >
-      <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)}>
+      <select aria-label={label} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
         {children}
       </select>
       <Icon name="chev" size={10} className="pillsel__chev" />

@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
 import type { components } from "../../api/schema";
+import "../keeper/catalyst-ui.css";
 
 type Policy = components["schemas"]["BrowserPolicy"];
 export function BrowserSettings({ scope }: { scope: unknown[] }) {
@@ -26,7 +27,7 @@ export function BrowserSettings({ scope }: { scope: unknown[] }) {
   const [rule, setRule] = useState<"allowed" | "denied">("denied");
   const p = query.data;
   return (
-    <section className="kcard">
+    <section className="kcard cat-ui">
       <h3>{t("research.browser")}</h3>
       {p && (
         <fieldset disabled={update.isPending}>
