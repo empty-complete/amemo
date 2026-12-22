@@ -174,3 +174,43 @@ test("пусто — словами", async () => {
   await renderWithApp(<MemoryMap project="empty" height={440} />, "/");
   expect(await screen.findByText("Связей пока нет. Появятся, когда найдётся причина.")).toBeInTheDocument();
 });
+
+test("точный граф находки: ровно её атомы на глубине 0", async () => {
+  const id = (n: number) => `0193b7c2-5e1a-7d40-9f2e-0000000000f${n}`;
+  const node = (n: number) => ({
+    ref: `atm:${id(n)}`,
+    label: `Запись ${n}`,
+    kind_or_class: "note",
+    family: "source",
+    status: "verified",
+    pending: false,
+    degree: 2,
+    depth: 0,
+  });
+  server.use(
+    http.get("/api/v1/graph", () =>
+      HttpResponse.json({
+        ref: null,
+        nodes: [node(1), node(2), node(3)],
+        edges: [
+          { src: `atm:${id(1)}`, dst: `atm:${id(2)}`, rel: "supports" },
+          { src: `atm:${id(2)}`, dst: `atm:${id(3)}`, rel: "supports" },
+        ],
+        truncated: false,
+        total: 3,
+      }),
+    ),
+    http.post("*/api/v1/catalyst/dialogue/context", () =>
+      HttpResponse.json({
+        nodes: [1, 2].map((n) => ({ atom: id(n), revision: id(n), number: 1, degree: 1 })),
+        sources: [],
+        edges: [{ src: `atm:${id(1)}`, dst: `atm:${id(2)}`, rel: "supports" }],
+      }),
+    ),
+  );
+  await renderWithApp(<MemoryMap height={440} exact={[`atm:${id(1)}`, `atm:${id(2)}`]} />);
+  expect(await screen.findByRole("button", { name: "Запись 1" })).toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Запись 3" })).toBeNull());
+  expect(screen.getByRole("button", { name: "Запись 2" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /0$/, pressed: true })).toBeInTheDocument();
+});

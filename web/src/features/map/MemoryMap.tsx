@@ -90,6 +90,8 @@ export interface MemoryMapProps {
   /** Named group to highlight (?molecule=…): only its members already on this map and visible in the author scope,
    * and only the real links among them; positions, selection and the camera stay as they are. */
   group?: MoleculeHighlight;
+  /** Open with exactly these records selected and isolated at depth 0. */
+  exact?: string[];
 }
 
 type MapRequest = Pick<
@@ -138,6 +140,15 @@ export function MemoryMap(props: MemoryMapProps) {
   const [picked, setPicked] = useState<{ key: string; ids: string[] } | null>(null);
   const picks = (picked?.key === selectionKey ? picked.ids : mapSelections.get(selectionKey)) ?? [];
   const [isolated, setIsolated] = useState(false);
+  const exactKey = props.exact?.join(",") ?? "";
+  // a new exact set, or the same set on a new history entry, selects again
+  useEffect(() => {
+    if (!exactKey) return;
+    const ids = exactKey.split(",");
+    mapSelections.set(selectionKey, ids);
+    setPicked({ key: selectionKey, ids });
+    setIsolated(true);
+  }, [exactKey, selectionKey]);
   const ask = useMutation({
     mutationFn: async (ids: string[]) =>
       data(

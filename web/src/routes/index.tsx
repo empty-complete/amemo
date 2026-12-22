@@ -35,6 +35,11 @@ export const Route = createFileRoute("/")({
     crystal: crystalParam,
     // named group to highlight on the map (features/home/moleculeHighlight.ts); members keep their places
     molecule: z.string().uuid().optional().catch(undefined),
+    // exactly these records on the map, at depth 0 (a revision finding's graph)
+    atoms: list
+      .optional()
+      .catch(undefined)
+      .transform((v) => v?.filter((ref) => /^atm:[0-9a-f-]{36}$/.test(ref)).slice(0, 64)),
   }),
   component: function Home() {
     const s = Route.useSearch();
@@ -52,6 +57,7 @@ export const Route = createFileRoute("/")({
         center={s.center}
         project={s.project}
         scope={{ tag: s.tag, kind: s.kind, folder: s.folder }}
+        exact={s.atoms?.length ? s.atoms : undefined}
       />
     );
   },

@@ -7,6 +7,7 @@ import { errorText } from "../../api/errors";
 import type { components } from "../../api/schema";
 import { CRYSTAL_JOBS } from "../../ui/crystal/jobs";
 import { useCrystalAttention } from "../../ui/crystal/signals";
+import { Icon } from "../../ui/icons";
 import { stateText } from "./jobState";
 import { ResourceDecision } from "./ResourceDecision";
 import type { RevisionOffer } from "./revision";
@@ -75,19 +76,17 @@ function RevisionFinding({
           </li>
         ))}
       </ul>
-      <details>
-        <summary>{t("dialogue.revision_graph")}</summary>
-        <ul>
-          {[...new Set(item.evidence.map((s) => s.atom))].map((id) => (
-            <li key={id}>{id}</li>
-          ))}
-          {item.edges.map((e) => (
-            <li key={JSON.stringify(e)}>
-              {e.src} → {e.rel} → {e.dst}
-            </li>
-          ))}
-        </ul>
-      </details>
+      {item.evidence.length > 0 && (
+        // exactly the finding's records on the map, at depth 0, with the links between them
+        <Link
+          to="/"
+          search={{ view: "map", atoms: [...new Set(item.evidence.map((s) => "atm:" + s.atom))] }}
+          aria-label={t("dialogue.revision_graph")}
+          title={t("dialogue.revision_graph")}
+        >
+          <Icon name="mapNodes" />
+        </Link>
+      )}
       <button type="button" onClick={() => decline.mutate(true)}>
         {t("dialogue.revision_decline")}
       </button>

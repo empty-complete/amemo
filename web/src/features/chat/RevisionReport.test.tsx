@@ -121,3 +121,31 @@ test("структурная находка: без пустых строк мо
   renderWithApp(<RevisionReport id={ID} owner="owner-structural" />);
   expect(await screen.findByText(/Дубль · найдено без модели/)).toBeInTheDocument();
 });
+
+test("точный граф находки открывается на карте", async () => {
+  const atom = "0193b7c2-0000-7000-8000-0000000000c3";
+  const cite = {
+    atom,
+    crystal: "0193b7c2-0000-7000-8000-0000000000c4",
+    number: 1,
+    revision: "0193b7c2-0000-7000-8000-0000000000c5",
+    field: "body" as const,
+    language: "ru" as const,
+    start: 0,
+    end: 4,
+    quote: "Мачта",
+  };
+  server.use(
+    http.get("/api/v1/session", () => HttpResponse.json({ ...session, owner: true })),
+    http.get(`*/api/v1/catalyst/reports/${ID}`, () => {
+      const value = report(true);
+      return HttpResponse.json({ ...value, findings: [{ ...value.findings[0], evidence: [cite, cite] }] });
+    }),
+  );
+  await renderWithApp(<RevisionReport id={ID} owner="owner-map" />);
+  const link = await screen.findByRole("link", { name: "Точный граф оснований" });
+  const url = new URL(link.getAttribute("href") ?? "", "http://x");
+  expect(url.pathname).toBe("/");
+  expect(url.searchParams.get("view")).toBe("map");
+  expect(JSON.stringify(Object.fromEntries(url.searchParams))).toContain(`atm:${atom}`);
+});
