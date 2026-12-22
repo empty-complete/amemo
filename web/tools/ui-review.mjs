@@ -3359,7 +3359,7 @@ const scenes = {
     await form.getByRole("textbox", { name: t("crystals.project_folder") }).fill(folder);
     await form.getByRole("combobox", { name: t("crystals.project_crystal") }).selectOption(second.id);
     await form.getByRole("button", { name: t("crystals.project_bind_do") }).click();
-    await form.getByText(t("crystals.project_exists")).waitFor();
+    await form.locator(".projbind__confirm").waitFor();
     await shot(page, "73-projects-bind-replace", { form: await box(form) });
     await form.getByRole("button", { name: t("crystals.project_cancel") }).click();
     await row.getByRole("button", { name: t("crystals.project_unbind") }).click();

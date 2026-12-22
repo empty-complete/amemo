@@ -178,7 +178,8 @@ async fn pick_folder(window: tauri::WebviewWindow, initial: Option<String>) -> R
     if !service_page(&window) {
         return Err("unavailable".into());
     }
-    Ok(setup::setup_pick_folder(window.app_handle().clone(), initial).await)
+    let app = window.app_handle().clone();
+    Ok(setup::pick_folder_over(app, Some(window), initial).await)
 }
 
 /// Start screen while the service is stopped: the drafts written on this device, newest first.

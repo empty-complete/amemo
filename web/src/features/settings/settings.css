@@ -118,6 +118,12 @@
   .settings__row > .settings__id {
     flex-basis: 100%;
   }
+  /* a crystal row's actions (count, kinds, ontology, rename, merge) wrap instead of widening the section */
+  .setview__body .cryrow__acts {
+    flex-shrink: 1;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
 }
 
 /* разделы настроек, как в Obsidian: слева поиск и разделы, справа строки */

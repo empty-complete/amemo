@@ -23,19 +23,27 @@
   },
   "crystals": {
     "project_bind": "Bind a folder",
-    "project_bind_hint": ".amemo.toml is written at the root of the repository: commit it, the binding is shared by everyone who works in this folder.",
+    "project_bind_hint": "A project folder with .git. .amemo.toml is written at its root: commit it, the binding is shared by everyone who works in this folder.",
     "project_folder": "Project folder",
     "project_folder_placeholder": "/home/anna/projects/site",
     "project_folder_browse": "Find the folder on this computer",
     "project_crystal": "Crystal",
     "project_bind_do": "Bind",
-    "project_exists": "This folder is bound to another crystal. Replace the binding?",
+    "project_exists": "The folder is bound to “{{name}}”. Bind it to “{{target}}” instead?",
     "project_replace": "Replace",
     "project_bound": "The folder is bound to “{{name}}”. Commit .amemo.toml.",
     "project_unbind": "Unbind",
-    "project_unbind_confirm": "Remove .amemo.toml from this folder? Agents here will write to the personal crystal. Commit the removal yourself.",
-    "project_unbound": "The folder is unbound: .amemo.toml is removed.",
+    "project_unbind_confirm": "Remove .amemo.toml from this folder? Agents here will write to the agent inbox. Commit the removal yourself.",
+    "project_unbound": "The folder is unbound: .amemo.toml is removed. Commit the removal.",
     "project_untrusted": "The trust is withdrawn; the file binds the folder to another crystal and stays.",
-    "project_cancel": "Cancel"
+    "project_cancel": "Cancel",
+    "projects_empty": "Bind a project folder: agents in it will write the project's records to the crystal you choose.",
+    "project_folder_missing": "No such folder.",
+    "project_not_git": "Not a git repository: choose a project folder with .git.",
+    "project_service": "Catalyst's crystal takes no project records.",
+    "project_folder_typed": "The folder window did not open: type the path.",
+    "project_invalid": "The .amemo.toml in this folder cannot be read. Replace it?",
+    "project_unbound_absent": "The folder is unbound: it has no .amemo.toml any more.",
+    "project_untrusted_unreadable": "The trust is withdrawn; .amemo.toml cannot be read and stays."
   }
 }

@@ -77,7 +77,17 @@ export const handlersCrystals = [
     if (!c) return problem(404, "crystal_not_found", `no crystal ${crystal}`);
     const other = db.projects.find((p) => p.root === root && p.crystal !== c.id);
     if (other && !force)
-      return problem(409, "binding_exists", `${root} is bound to ${other.crystal_name ?? other.crystal}`);
+      return HttpResponse.json(
+        {
+          type: "about:blank",
+          title: "The folder is bound to another crystal",
+          status: 409,
+          code: "binding_exists",
+          detail: `${root} is bound to ${other.crystal_name ?? other.crystal}`,
+          bound_to: other.crystal_name ?? other.crystal,
+        },
+        { status: 409, headers: { "content-type": "application/problem+json" } },
+      );
     const now = new Date().toISOString();
     db.projects = [
       { root, crystal: c.id, crystal_name: c.name, state: "trusted", requested_at: now, decided_at: now },
@@ -97,7 +107,12 @@ export const handlersCrystals = [
     const had = db.projects.some((p) => p.root === root && p.crystal === crystal);
     db.projects = db.projects.filter((p) => !(p.root === root && p.crystal === crystal));
     db.save();
-    return HttpResponse.json({ root: root ?? "", crystal: crystal ?? "", removed: had });
+    return HttpResponse.json({
+      root: root ?? "",
+      crystal: crystal ?? "",
+      removed: had,
+      file: had ? "removed" : "absent",
+    });
   }),
   http.post("/api/v1/crystals", async ({ request }) => {
     const { name } = (await request.json()) as { name?: string };
