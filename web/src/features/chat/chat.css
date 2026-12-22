@@ -17,12 +17,14 @@
   border-bottom: 1px solid var(--separator);
 }
 .chat-header__name {
-  /* the title keeps its whole word; on a narrow panel the tools wrap instead of running into it */
-  flex: 1 0 auto;
-  min-width: 0;
+  /* the box shrinks down to the title word only (the model line adds no width, see .chat-model); a panel too
+     narrow even for that wraps the tools instead of running them into the title */
+  flex: 1 1 0;
+  min-width: min-content;
 }
 .chat-header h2 {
   margin: 0;
+  white-space: nowrap;
   font-size: var(--t-section);
   font-weight: 600;
   line-height: 32px;
@@ -38,7 +40,9 @@
   align-items: center;
   gap: var(--s-2xs);
   margin: 0;
-  min-width: 0;
+  /* takes the box's width without adding its own: a long model name ellipsizes instead of widening the title */
+  width: 0;
+  min-width: 100%;
   color: var(--muted);
   font-size: var(--t-meta);
 }

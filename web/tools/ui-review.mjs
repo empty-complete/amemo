@@ -3679,7 +3679,7 @@ async function crystalStates(page) {
     steps: [],
   };
   // что сейчас отвечает служба: стадия хранителя, подключён ли он, задания
-  const s = { activity: "idle", connected: true, jobs: [], active: 0, ended: null };
+  const s = { activity: "idle", connected: true, jobs: [], active: 0, ended: null, model: null };
   await page.route(
     (url) => url.pathname.endsWith("/api/v1/chat/agents"),
     (route) =>
@@ -3689,7 +3689,7 @@ async function crystalStates(page) {
         independent_review: false,
         activity: { state: s.connected ? s.activity : "disconnected", reason: null },
         agents: s.connected
-          ? [agent]
+          ? [s.model ? { ...agent, client: "opencode", model: s.model } : agent]
           : [{ ...agent, connected: false, available: false, reason: "agent_not_connected" }],
       })(route),
   );
@@ -3726,6 +3726,22 @@ async function crystalStates(page) {
     });
     if (gap != null && gap < 4)
       throw new Error(`заголовок панели касается кнопки: зазор ${gap.toFixed(1)} px`);
+    // at the default panel width (400 px on the desktop) the tools stay in one row, even with a long model name
+    const rows = await page.evaluate(() => {
+      const tools = [...document.querySelectorAll("#agent-chat-panel .chat-header__tools > *")]
+        .map((e) => e.getBoundingClientRect())
+        .filter((r) => r.width > 0 && r.height > 0)
+        .sort((a, b) => a.top - b.top);
+      let n = 0;
+      let bottom = -1;
+      for (const r of tools) {
+        if (r.top >= bottom - 1) n += 1;
+        bottom = Math.max(bottom, r.bottom);
+      }
+      return n;
+    });
+    if (!phone && rows > 1)
+      throw new Error(`кнопки шапки панели в ${rows} ряда при ширине панели по умолчанию`);
     await shot(page, `70-crystal-${state}`, {
       state,
       head: await page
@@ -3740,13 +3756,18 @@ async function crystalStates(page) {
     });
   };
   const fresh = async (patch, state) => {
-    Object.assign(s, { activity: "idle", connected: true, jobs: [], active: 0, ended: null }, patch);
+    Object.assign(
+      s,
+      { activity: "idle", connected: true, jobs: [], active: 0, ended: null, model: null },
+      patch,
+    );
     await open(page, "/ui/", 600);
     await openPanel();
     await take(state);
   };
   await fresh({}, "idle");
-  await fresh({ activity: "answering" }, "answering");
+  // a long OpenCode model name: the model line ellipsizes, the header tools keep one row
+  await fresh({ activity: "answering", model: "openrouter/anthropic/claude-sonnet-4.5" }, "answering");
   await fresh({ jobs: [waiting] }, "attention");
   await fresh({ activity: "error" }, "error");
   await fresh({ connected: false }, "sleeping");
@@ -3756,7 +3777,7 @@ async function crystalStates(page) {
   Object.assign(s, { active: 0, ended: { id: "01938a4c-0000-7000-8000-0000000000e2", state: "completed" } });
   await take("done");
   // диктовка в поле записи: кристалл слушает; панель открывается поверх, запись идёт
-  Object.assign(s, { activity: "idle", connected: true, jobs: [], active: 0, ended: null });
+  Object.assign(s, { activity: "idle", connected: true, jobs: [], active: 0, ended: null, model: null });
   await open(page, "/ui/", 600);
   await page.getByRole("button", { name: t("speech.idle") }).click();
   await page.getByRole("button", { name: t("speech.recording") }).waitFor();
