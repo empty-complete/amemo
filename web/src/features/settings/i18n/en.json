@@ -19,7 +19,8 @@
     "adopt_done": "Done: here you are the same person as on the other machine.",
     "name_pending": "A name from this browser. Press Enter to sign your records with it.",
     "adopt_current": "Now: {{uid}}. Copy it to be able to go back.",
-    "adopt_remote": "The cloud crystals {{names}} know you under the current id. Disconnect them, change the id, then connect again by a new invitation."
+    "adopt_remote": "The cloud crystals {{names}} know you under the current id. Disconnect them, change the id, then connect again by a new invitation. Your earlier records there stay under the current id.",
+    "name_info_browser": "A name to greet you: kept only in this browser."
   },
   "crystals": {
     "project_bind": "Bind a folder",

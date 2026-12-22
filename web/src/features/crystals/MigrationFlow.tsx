@@ -110,7 +110,7 @@ export function MigrationFlow({ onExit }: { onExit: () => void }) {
   };
   const start = async (
     picked: Picked,
-    target: { name: string } | { crystal: string; overwrite?: boolean },
+    target: { name: string } | { crystal: string; overwrite?: boolean; again_of?: string },
   ) => {
     setStep({ kind: "busy", picked });
     try {
@@ -194,7 +194,7 @@ export function MigrationFlow({ onExit }: { onExit: () => void }) {
         app={kindOf(step.picked)}
         rejected={!!step.rejected}
         onRejected={(on) => setStep({ ...step, rejected: on })}
-        onAgain={(crystal) => void start(step.picked, { crystal })}
+        onAgain={(crystal, again) => void start(step.picked, { crystal, again_of: again })}
         onLeave={leave}
       />
     );
@@ -478,6 +478,8 @@ function PreviewStep({
     : undefined;
   const error = taken ? t("crystals.taken", { name: taken.name }) : failure;
   const atoms = c.atoms ?? 0;
+  /** Notes with amemo_id that change records of other crystals, not of the new one. */
+  const elsewhere = c.elsewhere ?? 0;
   const unsupported = preview.unsupported.filter((u) => u.count > 0);
   const rejected = preview.rejected.map((r) => `${r.path} — ${r.reason}`);
   const dangling = preview.dangling.map((d) => t("migrate.dangling_example", { text: d.text, path: d.path }));
@@ -514,7 +516,7 @@ function PreviewStep({
       {(rejected.length > 0 || dangling.length > 0 || preview.warnings.length > 0) && (
         <>
           <h4 className="migr__sub">{t("migrate.attention")}</h4>
-          {(c.rejected ?? 0) > 0 && (
+          {(c.rejected ?? 0) > 0 && into === null && (
             <Warning
               text={t("migrate.rejected_warn", { count: c.rejected, app })}
               example={rejected[0]}
@@ -561,6 +563,16 @@ function PreviewStep({
         />
       ) : (
         <>
+          {elsewhere > 0 && (
+            <>
+              <Line name={t("migrate.into_elsewhere")} value={n(elsewhere)} />
+              <Warning
+                text={t("migrate.into_elsewhere_list")}
+                example={preview.elsewhere_list?.[0]}
+                all={preview.elsewhere_list ?? []}
+              />
+            </>
+          )}
           <h4 className="migr__sub">
             <label htmlFor="migr-name">{t("migrate.name")}</label>
           </h4>
@@ -595,7 +607,9 @@ function PreviewStep({
                 {t("migrate.back")}
               </Button>
               <Button type="submit" size="sm" isDisabled={!trimmed || !!taken || !atoms}>
-                {t("migrate.start", { count: atoms })}
+                {elsewhere && atoms === elsewhere
+                  ? t("migrate.into_start", { count: elsewhere })
+                  : t("migrate.start", { count: atoms - elsewhere })}
               </Button>
             </span>
           </form>
@@ -654,10 +668,18 @@ function IntoStep({
     gcTime: 0,
   });
   const into = crystal ? against.data?.into : undefined;
-  const kept = (into?.edited ?? 0) + (into?.unknown ?? 0);
-  const work = (into?.new ?? 0) + (into?.changed ?? 0) + (into?.elsewhere ?? 0) + (overwrite ? kept : 0);
+  // edited ones stay, notes of another vault come in as new records: the box replaces both
+  const kept = (into?.edited ?? 0) + (into?.other ?? 0);
+  const work =
+    (into?.new ?? 0) +
+    (into?.changed ?? 0) +
+    (into?.elsewhere ?? 0) +
+    (into?.other ?? 0) +
+    (overwrite ? (into?.edited ?? 0) : 0);
   // nothing of this source in the crystal yet: the run moves the notes, it does not pull changes
-  const first = !!into && !into.changed && !into.same && !into.missing && !kept && !into.retired;
+  const first =
+    !!into && !into.changed && !into.same && !into.missing && !kept && !into.retired && !into.elsewhere;
+  const refused = crystal ? (against.data?.rejected ?? []) : [];
   const label = !into
     ? t("migrate.into_choose")
     : first
@@ -736,11 +758,25 @@ function IntoStep({
                 all={into.edited_list}
               />
             )}
-            {into.unknown > 0 && (
+            {into.other > 0 && (
               <Warning
-                text={t("migrate.into_unknown", { count: into.unknown })}
-                example={into.unknown_list[0]}
-                all={into.unknown_list}
+                text={t("migrate.into_other", { count: into.other })}
+                example={into.other_list[0]}
+                all={into.other_list}
+              />
+            )}
+            {into.cloud > 0 && (
+              <Warning
+                text={t("migrate.into_cloud", { count: into.cloud })}
+                example={into.cloud_list[0]}
+                all={into.cloud_list}
+              />
+            )}
+            {refused.length > 0 && (
+              <Warning
+                text={t("migrate.rejected_warn", { count: refused.length, app: APP[kindOf(picked)] })}
+                example={`${refused[0]?.path} — ${refused[0]?.reason}`}
+                all={refused.map((r) => `${r.path} — ${r.reason}`)}
               />
             )}
             {kept > 0 && (
@@ -800,7 +836,8 @@ function RunStep({
   app: MigrationKind;
   rejected: boolean;
   onRejected: (on: boolean) => void;
-  onAgain: (crystal: string) => void;
+  /** Continue: the service carries over the choice of that run (a new crystal or not, the box). */
+  onAgain: (crystal: string, run: string) => void;
   onLeave: () => void;
 }) {
   const { t, i18n } = useTranslation();
@@ -900,7 +937,7 @@ function RunStep({
         {failed && m.error && <p className="migr__error">{m.error}</p>}
         <p className="migr__muted migr__meta">{t("migrate.resume_hint", { crystal })}</p>
         <div className="migr__actions">
-          <Button size="sm" onPress={() => onAgain(m.crystal.id)}>
+          <Button size="sm" onPress={() => onAgain(m.crystal.id, m.id)}>
             {t(failed ? "region.retry" : "migrate.resume")}
           </Button>
           <Button size="sm" variant="ghost" onPress={onLeave}>
@@ -975,6 +1012,16 @@ function RunStep({
       />
       <Line name={t("migrate.files")} value={n(c.files)} />
       <Line name={t("migrate.tags")} value={n(c.tags)} />
+      {(c.elsewhere ?? 0) > 0 && (
+        <>
+          <Line name={t("migrate.changed_elsewhere")} value={n(c.elsewhere)} />
+          <Warning
+            text={t("migrate.into_elsewhere_list")}
+            example={report?.elsewhere?.[0]}
+            all={report?.elsewhere ?? []}
+          />
+        </>
+      )}
       {(report?.missing.length ?? 0) > 0 && (
         <Warning
           text={t("migrate.into_missing_warn", { count: report?.missing.length ?? 0 })}

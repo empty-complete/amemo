@@ -292,9 +292,7 @@ test("the result of a run into an existing crystal says the changes were moved a
   expect(
     await screen.findByText("Изменения перенесены в «Vault»", {}, { timeout: 8000 }),
   ).toBeInTheDocument();
-  expect(
-    screen.getByText("1 запись осталась как есть: изменена в amemo или её источник неизвестен"),
-  ).toBeInTheDocument();
+  expect(screen.getByText("1 запись осталась как есть: изменена в amemo")).toBeInTheDocument();
   expect(screen.queryByText(/Позже его можно влить/)).not.toBeInTheDocument();
 }, 15_000);
 
@@ -326,5 +324,70 @@ test("a desktop shell that refuses the dialog hides it and asks to type the path
     expect(screen.getByRole("button", { name: "Выбрать папку" })).toBeEnabled();
   } finally {
     vi.unstubAllGlobals();
+  }
+});
+
+test("a new crystal tells which records of other crystals the notes with amemo_id change", async () => {
+  asLocalOwner();
+  server.use(
+    http.post("*/api/v1/migrations/inspect", () =>
+      HttpResponse.json({
+        source: "obsidian",
+        name: "Выгрузка",
+        counts: {
+          notes: 5,
+          atoms: 5,
+          folders: 0,
+          tags: 0,
+          links: 0,
+          dangling: 0,
+          files: 0,
+          unused: 0,
+          rejected: 0,
+          elsewhere: 2,
+        },
+        dangling: [],
+        unused: [],
+        unsupported: [],
+        rejected: [],
+        warnings: [],
+        holders: [],
+        elsewhere_list: ["Записка.md", "Вторая.md"],
+      }),
+    ),
+  );
+  const user = await openFlow();
+  await user.type(await screen.findByLabelText("Папка на этом компьютере"), "/home/sample/Выгрузка");
+  await user.click(screen.getByRole("button", { name: "Выбрать папку" }));
+  const line = (await screen.findByText("Изменятся в других кристаллах")).closest(
+    ".migr__line",
+  ) as HTMLElement;
+  expect(line).toHaveTextContent("2");
+  expect(screen.getByText("Записка.md")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Перенести 3 заметки" })).toBeEnabled();
+});
+
+test("«Продолжить перенос» continues the same run: the service keeps its choice", async () => {
+  asLocalOwner();
+  const sent: Record<string, unknown>[] = [];
+  const listen = ({ request }: { request: Request }) => {
+    if (request.method === "POST" && new URL(request.url).pathname === "/api/v1/migrations")
+      void request
+        .clone()
+        .json()
+        .then((b) => sent.push(b as Record<string, unknown>));
+  };
+  server.events.on("request:start", listen);
+  try {
+    const user = await openFlow();
+    await user.type(await screen.findByLabelText("Папка на этом компьютере"), "/home/sample/Сад");
+    await user.click(screen.getByRole("button", { name: "Выбрать папку" }));
+    await user.click(await screen.findByRole("button", { name: "Перенести 208 заметок" }));
+    await user.click(await screen.findByRole("button", { name: "Остановить" }));
+    await user.click(await screen.findByRole("button", { name: "Продолжить перенос" }));
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[1]).toMatchObject({ again_of: expect.any(String), crystal: expect.any(String) });
+  } finally {
+    server.events.removeListener("request:start", listen);
   }
 });

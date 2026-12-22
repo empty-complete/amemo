@@ -476,7 +476,10 @@ function useSections(onMine: () => void): Section[] {
         {
           id: "display-name",
           label: t("settings.displayName"),
-          info: t("settings.name_info"),
+          // the name signs records only where the service keeps it; with a token it only greets, in this browser
+          info: t(
+            session.data?.local || session.data?.role ? "settings.name_info" : "settings.name_info_browser",
+          ),
           render: () => <DisplayName />,
         },
         // one wide row with the adopt form under it; only the person of their own service has it

@@ -6820,8 +6820,10 @@ export interface components {
             revised?: number;
             /** @description Report: notes unchanged since the last run — skipped */
             same?: number;
-            /** @description Report: records edited in amemo or of an unknown source, left as they are (no overwrite) */
+            /** @description Report: records edited in amemo, before or during the run, left as they are (no overwrite) */
             kept?: number;
+            /** @description Preview: notes that change records of other crystals; report: records of other crystals changed */
+            elsewhere?: number;
             /** @description Report: notes of merged or retired records — skipped */
             retired?: number;
             folders?: number;
@@ -6871,16 +6873,19 @@ export interface components {
                 name: string;
                 notes: number;
             }[];
-            /** @description Only with crystal: the same source moved again into that crystal, by the rules of the run. A note is matched by path only among records of the same source (import_vault); a note with the same text is skipped (same), another text makes a new revision (changed), a note without a record makes a new one (new). edited — the record was edited in amemo after the import; unknown — the record came before the source was recorded, maybe from another vault: both stay as they are unless the run is started with overwrite. retired — the record was merged or retired: skipped. elsewhere — a note with amemo_id changes a record of another crystal. links — links the run adds. missing — records of this source whose note is gone: they stay. foreign — the crystal holds notes of another source; they are not touched. Notes are checked against the kinds of that crystal */
+            /** @description Notes with amemo_id that change records of other crystals, with a new crystal too; their count is counts.elsewhere */
+            elsewhere_list?: string[];
+            /** @description Only with crystal: the same source moved again into that crystal, by the rules of the run. Obsidian: a vault of the crystal is the same as the source when at least half of the paths of the smaller of the two coincide (the folder name proves nothing); Notion and Evernote paths name the page or notebook, so they match by path alone. A note with the same text is skipped (same), another text makes a new revision (changed), a note without a record makes a new one (new). edited — the record was edited in amemo after the import (or made in amemo and exported): it stays as it is unless the run is started with overwrite. other — another vault of the crystal has a note at the same path: without overwrite the note comes in as a new record, with it that record is replaced. retired — merged or retired record: skipped. elsewhere — a note with amemo_id changes a record of another crystal. cloud — a note with amemo_id of a connected cloud crystal: skipped with a reason. links — links the run adds, without those the person removed. missing — records of this vault whose note is gone: they stay. foreign — the crystal holds notes of another vault */
             into?: {
                 crystal: components["schemas"]["CrystalRef"];
                 new: number;
                 changed: number;
                 same: number;
                 edited: number;
-                unknown: number;
+                other: number;
                 retired: number;
                 elsewhere: number;
+                cloud: number;
                 links: number;
                 missing: number;
                 /** @description Records gone from the source, all of them */
@@ -6892,10 +6897,12 @@ export interface components {
                 changed_list: string[];
                 /** @description Paths of the notes edited in amemo */
                 edited_list: string[];
-                /** @description Paths of the notes of an unknown source */
-                unknown_list: string[];
+                /** @description Paths that exist in this source and in another vault of the crystal */
+                other_list: string[];
                 /** @description Paths of the notes that change records of other crystals */
                 elsewhere_list: string[];
+                /** @description Paths of the notes of a connected cloud crystal */
+                cloud_list: string[];
                 foreign: boolean;
             };
         };
@@ -6911,8 +6918,10 @@ export interface components {
             }[];
             unsupported: components["schemas"]["MigrationUnsupported"];
             warnings: string[];
-            /** @description Paths of the notes whose records stayed as they are: edited in amemo or of an unknown source */
+            /** @description Paths of the notes whose records stayed as they are: edited in amemo */
             kept?: string[];
+            /** @description Paths of the notes that changed records of other crystals */
+            elsewhere?: string[];
         };
         Migration: {
             /** Format: uuid */
@@ -6924,8 +6933,10 @@ export interface components {
              */
             state: "running" | "done" | "failed" | "interrupted";
             crystal: components["schemas"]["CrystalRef"];
-            /** @description The crystal existed before the run (a migration again); false — the run made it */
+            /** @description The crystal existed before the run (a migration again); false — the run made it, also when it is continued */
             existing?: boolean;
+            /** @description The run takes the source text also for records edited in amemo and replaces those of another vault */
+            overwrite?: boolean;
             progress: {
                 /** @enum {string} */
                 phase: "files" | "notes" | "links";
@@ -12513,10 +12524,15 @@ export interface operations {
                      */
                     crystal?: string;
                     /**
-                     * @description Take the source text also for records edited in amemo since the import and for records of an unknown source (into.edited, into.unknown); without it they stay as they are
+                     * @description Take the source text also for records edited in amemo (into.edited) and replace those of another vault with the same paths (into.other); without it the first stay as they are and the notes of the second come in as new records
                      * @default false
                      */
                     overwrite?: boolean;
+                    /**
+                     * Format: uuid
+                     * @description Continue this own run: whether its crystal existed and its overwrite carry over unless given again. Unknown run — 404
+                     */
+                    again_of?: string;
                 };
             };
         };
