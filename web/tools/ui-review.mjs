@@ -3679,7 +3679,7 @@ async function crystalStates(page) {
     steps: [],
   };
   // что сейчас отвечает служба: стадия хранителя, подключён ли он, задания
-  const s = { activity: "idle", connected: true, jobs: [], active: 0 };
+  const s = { activity: "idle", connected: true, jobs: [], active: 0, ended: null };
   await page.route(
     (url) => url.pathname.endsWith("/api/v1/chat/agents"),
     (route) =>
@@ -3695,7 +3695,7 @@ async function crystalStates(page) {
   );
   await page.route(
     (url) => url.pathname.endsWith("/api/v1/catalyst/jobs"),
-    (route) => routeJson({ jobs: s.jobs, active: s.active })(route),
+    (route) => routeJson({ jobs: s.jobs, active: s.active, ended: s.ended })(route),
   );
   await page.route((url) => url.pathname.endsWith("/api/v1/chat/threads/linker"), routeJson({ threads: [] }));
   await page.route((url) => url.pathname.endsWith("/api/v1/chat/starters"), routeJson({ starters: [] }));
@@ -3740,7 +3740,7 @@ async function crystalStates(page) {
     });
   };
   const fresh = async (patch, state) => {
-    Object.assign(s, { activity: "idle", connected: true, jobs: [], active: 0 }, patch);
+    Object.assign(s, { activity: "idle", connected: true, jobs: [], active: 0, ended: null }, patch);
     await open(page, "/ui/", 600);
     await openPanel();
     await take(state);
@@ -3752,10 +3752,11 @@ async function crystalStates(page) {
   await fresh({ connected: false }, "sleeping");
   // задание идёт — «думает»; закончилось — одна вспышка «готово» (1,2 с), снимок сразу
   await fresh({ active: 1 }, "thinking");
-  s.active = 0;
+  // «готово» only after a completed job (a failed or cancelled one ends without the flash)
+  Object.assign(s, { active: 0, ended: { id: "01938a4c-0000-7000-8000-0000000000e2", state: "completed" } });
   await take("done");
   // диктовка в поле записи: кристалл слушает; панель открывается поверх, запись идёт
-  Object.assign(s, { activity: "idle", connected: true, jobs: [], active: 0 });
+  Object.assign(s, { activity: "idle", connected: true, jobs: [], active: 0, ended: null });
   await open(page, "/ui/", 600);
   await page.getByRole("button", { name: t("speech.idle") }).click();
   await page.getByRole("button", { name: t("speech.recording") }).waitFor();
