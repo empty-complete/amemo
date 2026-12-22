@@ -274,6 +274,36 @@ def test_an_outside_check_that_cannot_pass_from_this_computer_is_only_a_note(svc
     svc.post(f"{API}/stop")
 
 
+def test_a_restart_never_waits_again_for_a_check_that_cannot_pass_from_this_computer(svc, tmp_path, monkeypatch):
+    # recheck C1: with Tailscale on this computer the check never passes; once its window ended for this address,
+    # a restart and a re-open show «on» with the note at once instead of 10 more minutes of «checking»
+    monkeypatch.setattr(oauth, "check_address", lambda cloud, **kw: (False, "the address does not answer"))
+    monkeypatch.setattr(http_cloud, "CHECK_WINDOW", 0.2)
+    monkeypatch.setattr(http_cloud, "CHECK_EVERY", 0.0)
+    fake = _helper(svc, tmp_path, [{"state": "starting"}, {"state": "ready", "address": ADDRESS}])
+    svc.human()
+    svc.post(f"{API}/start")
+    body = _until(svc, lambda b: b["state"] == "on")
+    assert body["detail"] == http_cloud.NOT_FROM_HERE, body
+    with svc.app.state.pool.connection() as conn:
+        assert oauth.state(conn).check_ok is False             # the ended window is remembered with the address
+    _restart(svc)
+    _wait(fake.stopped)
+    svc.app.state.gate_checked_done, svc.app.state.gate_since, svc.app.state.gate_note = False, None, None
+    monkeypatch.setattr(http_cloud, "CHECK_WINDOW", 600.0)       # a second wait would now take 10 minutes
+    svc.portal.call(http_cloud.resume, svc.app)
+    _wait(lambda: svc.app.state.gate.status.state == "ready")
+    body = svc.get(API).json()
+    assert body["state"] == "on" and body["detail"] == http_cloud.NOT_FROM_HERE, body
+    # closing and opening again: the same address, no new wait either
+    svc.post(f"{API}/stop")
+    svc.post(f"{API}/start")
+    _wait(lambda: svc.app.state.gate.status.state == "ready")
+    body = svc.get(API).json()
+    assert body["state"] == "on" and body["detail"] == http_cloud.NOT_FROM_HERE, body
+    svc.post(f"{API}/stop")
+
+
 def test_a_restart_shows_an_address_that_passed_the_check_as_on_at_once(svc, tmp_path, monkeypatch):
     # recheck NEW-1: with Tailscale on this computer the check fails after every start; an address that already
     # passed must not wait 10 minutes behind «checking» again

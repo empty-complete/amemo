@@ -376,11 +376,15 @@ def state_of(app, cloud: oauth.Cloud, grants: int = 0) -> dict:
     elif not own and helper is not None:
         # адрес помощника: помощник сказал ready (узел, Funnel, сертификат), и проверка снаружи прошла или её окно
         # кончилось (тогда «on» с заметкой) — новое имя появляется в DNS за минуты (recheck N4). Адрес, уже
-        # прошедший проверку раньше (check_ok хранится с адресом), — «on» сразу и после перезапуска; проверка
-        # идёт дальше в фоне (recheck NEW-1). Отката по проверке нет никогда
+        # прошедший проверку раньше, — «on» сразу и после перезапуска (recheck NEW-1); адрес, для которого окно
+        # уже кончилось без ответа (с этого компьютера проверка не проходит), — «on» сразу с той же заметкой
+        # (recheck C1). Итог хранится с адресом (check_ok: true — прошла, false — окно кончилось) и сбрасывается при
+        # новом адресе; проверка идёт дальше в фоне. Отката по проверке нет никогда
         if helper.status.state == "ready" and address is not None and address == helper.status.address:
-            if getattr(app.state, "gate_checked_done", False) or cloud.check_ok:
+            if getattr(app.state, "gate_checked_done", False):
                 body.update(state="on", detail=getattr(app.state, "gate_note", None))
+            elif cloud.check_ok is not None:
+                body.update(state="on", detail=None if cloud.check_ok else NOT_FROM_HERE)
             else:
                 body.update(state="starting", detail=CHECKING)
         elif getattr(app.state, "gate_problem", None) and not helper.running:
@@ -676,6 +680,8 @@ async def sync(app) -> None:
                 app.state.cloud = await _app_db(app, lambda conn: oauth.record_check(conn, True, address=address))
         elif now - app.state.gate_since > CHECK_WINDOW:
             app.state.gate_checked_done, app.state.gate_note = True, NOT_FROM_HERE
+            if app.state.cloud.check_ok is None:        # окно кончилось для этого адреса: при следующем старте не ждать
+                app.state.cloud = await _app_db(app, lambda conn: oauth.record_check(conn, False, address=address))
 
 
 async def _rollback(app, reason: str) -> None:
