@@ -291,7 +291,8 @@ def _turn_now(conn, row, owner):
     if turn["duplicates"]:
         shown = visible_pairs(conn, owner, turn["duplicates"])
         if len(shown) < len(turn["duplicates"]):
-            turn["answer"], turn["withheld"] = "", True
+            # и вопросы-подсказки того же ответа модели: они тоже могут назвать скрытую запись (D3)
+            turn["answer"], turn["followups"], turn["withheld"] = "", [], True
         turn["duplicates"] = shown
     return turn
 
@@ -770,7 +771,7 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
                     "If there are none and search_cut is false, say that no duplicates were found.")
         if cut:
             # человеку — и без модели: проверена часть записей (D1)
-            reply = f"{reply}\n\n{CUT_NOTE['en' if lang.current() == 'en' else 'ru']}"
+            reply = f"{reply}\n\n{CUT_NOTE['ru' if language == 'ru' else 'en']}"
         return reply, [], None, None
     if task == "organize":
         stage("organizing")
