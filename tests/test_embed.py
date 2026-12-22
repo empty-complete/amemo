@@ -390,6 +390,42 @@ def test_an_idle_pass_does_not_run_the_model(kb, provider):
     assert embed.keep(kb, provider) == {"state": "on", "embedded": 0, "missing": 0}
 
 
+def test_a_failed_search_keeps_settings_from_saying_it_works_until_one_succeeds(kb, provider):
+    """Файл модели повреждён, но не пуст, и все записи с векторами: поиск по смыслу падает, а тихий проход модель не
+    запускает (D5). Провайдер помнит неудачу, и проход говорит unavailable/failed, пока расчёт снова не удастся."""
+    put_atom(kb)
+    enable(kb, provider)
+    provider.files_present = lambda: True
+    working = provider._embed
+
+    def broken(texts):
+        raise embed.EmbeddingError("the model file is cut short")
+
+    provider._embed = broken
+    with pytest.raises(embed.EmbeddingError):
+        provider.embed(["камертон"])                               # поиск по смыслу
+    assert embed.keep(kb, provider) == {"state": "unavailable", "embedded": 0, "missing": 0, "why": "failed"}
+    assert embed.keep(kb, provider)["why"] == "failed"              # следующий тихий проход причину не теряет
+    provider._embed = working
+    provider.embed(["камертон"])                                    # файл заменили — расчёт удался
+    assert embed.keep(kb, provider) == {"state": "on", "embedded": 0, "missing": 0}
+
+
+def test_a_failed_model_object_is_dropped(tmp_path):
+    """Не удавшийся объект fastembed не остаётся в провайдере: следующий расчёт читает файлы заново, а files_present
+    смотрит на диск, а не на этот объект."""
+    model = embed.FastembedProvider(cache_dir=str(tmp_path))
+
+    class Broken:
+        def embed(self, texts):
+            raise RuntimeError("ONNX: truncated file")
+
+    model._model = Broken()
+    with pytest.raises(embed.EmbeddingError):
+        model.embed(["камертон"])
+    assert model._model is None and model.failed is True and model.files_present() is False
+
+
 def test_the_model_files_are_seen_on_disk_without_loading_the_model(tmp_path):
     """D5: FastembedProvider узнаёт свои файлы по папке кэша (каталог с именем модели и .onnx внутри)."""
     model = embed.FastembedProvider(cache_dir=str(tmp_path))
