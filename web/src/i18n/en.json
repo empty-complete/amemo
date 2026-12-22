@@ -2505,7 +2505,8 @@
     "add": "Add rule",
     "sources": "Research source preview",
     "no_dynamic": "Dynamic pages are not available on this device.",
-    "isolation": "Dynamic preview is unavailable because this device cannot isolate the browser. Choose static reading to continue."
+    "isolation": "Dynamic preview is unavailable because this device cannot isolate the browser. Choose static reading to continue.",
+    "page": "p. {{page}}"
   },
   "documents": {
     "atoms_one": "{{count}} atom",

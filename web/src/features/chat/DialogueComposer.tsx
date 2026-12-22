@@ -260,6 +260,8 @@ export function DialogueComposer({
     );
   return (
     <>
+      {/* everything that stands above the field scrolls on its own: the field and its buttons stay in sight */}
+      <div className="chat-preview">
       <ContextChips
         visible={state.scoped || !!entries.length}
         entries={entries}
@@ -365,6 +367,7 @@ export function DialogueComposer({
           )}
         </fieldset>
       )}
+      </div>
       <Composer
         ref={field}
         value={state.text}

@@ -2107,6 +2107,12 @@ const scenes = {
       (url) => url.pathname.endsWith("/api/v1/chat/threads/linker"),
       (route) => route.fulfill(json({ threads })),
     );
+    // the scene's chats exist only in this mock: the service would answer «no_thread» for their Catalyst requests,
+    // a line a person does not meet (their chats are in the service)
+    await page.route(
+      (url) => url.pathname.includes("/api/v1/catalyst/dialogue/threads/"),
+      (route) => route.fulfill(json({ items: [] })),
+    );
     await page.route(
       (url) => url.pathname.endsWith("/api/v1/chat/conversations/linker"),
       async (route) => {

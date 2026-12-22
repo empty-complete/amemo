@@ -288,7 +288,16 @@
     "unknown_kind": "Kind not in schema",
     "invalid_link": "Link not in schema",
     "unconfirmed_source": "Source not confirmed",
-    "placement": "Links lead to another crystal"
+    "placement": "Links lead to another crystal",
+    "hypothesis": "Hypothesis",
+    "claim": "Claim",
+    "observation": "Observation",
+    "question": "Question",
+    "gap": "Gap",
+    "tension": "Tension",
+    "agreement": "Agreement",
+    "evidence": "Evidence",
+    "summary": "Summary"
   },
   "finding_status": {
     "resolved": "resolved",
@@ -296,7 +305,16 @@
     "open": "open",
     "needs_context": "needs context",
     "insufficient_evidence": "too little evidence",
-    "structural": "no model"
+    "structural": "no model",
+    "provisional": "provisional",
+    "supported": "supported",
+    "confirmed": "confirmed",
+    "disputed": "disputed",
+    "contested": "contested",
+    "refuted": "refuted",
+    "uncertain": "uncertain",
+    "verified": "verified",
+    "unverified": "unverified"
   },
   "attempt_replaced": "the first attempt failed; the step ran on another connection",
   "attempt_repeated": "the step ran on a repeated attempt",
@@ -361,6 +379,24 @@
     "specialist": "Question to a specialist",
     "research": "Research",
     "literature_review": "Literature review",
-    "deep_revision": "Deep revision"
-  }
+    "deep_revision": "Deep revision",
+    "team": "Catalyst team",
+    "ontology": "Crystal schema"
+  },
+  "finding_action": {
+    "compare": "compare",
+    "verify": "verify",
+    "research": "look for sources",
+    "revise": "revise the record",
+    "keep": "keep as is",
+    "merge": "merge",
+    "link": "link",
+    "split": "split",
+    "clarify": "clarify",
+    "none": "nothing to do"
+  },
+  "finding_next": "Next: {{action}}",
+  "finding_sources": "Sources",
+  "finding_open": "Open the record",
+  "finding_basis": "Based on records: {{count}}"
 }

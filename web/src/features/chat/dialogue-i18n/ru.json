@@ -288,7 +288,16 @@
     "unknown_kind": "Вид не из схемы",
     "invalid_link": "Связь вне схемы",
     "unconfirmed_source": "Источник не подтверждён",
-    "placement": "Связи в другом кристалле"
+    "placement": "Связи в другом кристалле",
+    "hypothesis": "Гипотеза",
+    "claim": "Утверждение",
+    "observation": "Наблюдение",
+    "question": "Вопрос",
+    "gap": "Пробел",
+    "tension": "Расхождение",
+    "agreement": "Согласие",
+    "evidence": "Довод",
+    "summary": "Итог"
   },
   "finding_status": {
     "resolved": "решено",
@@ -296,7 +305,16 @@
     "open": "открыто",
     "needs_context": "нужен контекст",
     "insufficient_evidence": "мало оснований",
-    "structural": "без модели"
+    "structural": "без модели",
+    "provisional": "предварительно",
+    "supported": "подтверждено",
+    "confirmed": "подтверждено",
+    "disputed": "спорно",
+    "contested": "спорно",
+    "refuted": "опровергнуто",
+    "uncertain": "не ясно",
+    "verified": "проверено",
+    "unverified": "не проверено"
   },
   "attempt_replaced": "первая попытка не удалась, шаг выполнен через другое подключение",
   "attempt_repeated": "шаг выполнен повторной попыткой",
@@ -361,6 +379,24 @@
     "specialist": "Вопрос специалисту",
     "research": "Исследование",
     "literature_review": "Обзор литературы",
-    "deep_revision": "Глубокая ревизия"
-  }
+    "deep_revision": "Глубокая ревизия",
+    "team": "Команда Каталиста",
+    "ontology": "Схема кристалла"
+  },
+  "finding_action": {
+    "compare": "сравнить",
+    "verify": "проверить",
+    "research": "поискать источники",
+    "revise": "исправить запись",
+    "keep": "оставить как есть",
+    "merge": "объединить",
+    "link": "связать",
+    "split": "разделить",
+    "clarify": "уточнить",
+    "none": "ничего не делать"
+  },
+  "finding_next": "Что сделать: {{action}}",
+  "finding_sources": "Источники",
+  "finding_open": "Открыть запись",
+  "finding_basis": "Опирается на записей: {{count}}"
 }

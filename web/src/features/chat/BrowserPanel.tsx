@@ -98,26 +98,47 @@ export type Citation = {
   page?: number;
   version?: number;
 };
+/** The sources a research read: each one a link (title, else the quote, else the address) with its author; a quote
+ *  below when it differs from the title. Addresses and document ids are not shown as text. */
 export function BrowserPanel({ items }: { items: Citation[] }) {
   const { t } = useTranslation();
+  if (!items.length) return null;
   return (
-    <aside aria-label={t("research.sources")}>
-      {items.map((item, i) => (
-        <div key={item.url ?? item.object ?? i}>
-          {item.title && <strong>{item.title}</strong>} {item.author}
-          {item.url && (
-            <p>
-              <code>{item.url}</code>
-            </p>
-          )}
-          {item.object && (
-            <p>
-              {item.object} · v{item.version} · {item.page}
-            </p>
-          )}
-          <q>{item.quote ?? item.text}</q>
-        </div>
-      ))}
+    <aside aria-label={t("research.sources")} className="cat-cites">
+      <ul>
+        {items.map((item, i) => {
+          const name = item.title || item.text || item.quote || host(item.url) || t("research.sources");
+          const quote = item.quote && item.quote !== name ? item.quote : null;
+          return (
+            <li key={item.url ?? item.object ?? i}>
+              {item.url ? (
+                <a href={item.url} target="_blank" rel="noreferrer noopener" className="chat-source">
+                  {name}
+                </a>
+              ) : (
+                <span>{name}</span>
+              )}
+              {(item.author || item.page != null) && (
+                <span className="muted">
+                  {[item.author, item.page != null ? t("research.page", { page: item.page }) : null]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </span>
+              )}
+              {quote && <q className="muted">{quote}</q>}
+            </li>
+          );
+        })}
+      </ul>
     </aside>
   );
+}
+
+function host(url?: string) {
+  if (!url) return "";
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return "";
+  }
 }

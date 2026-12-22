@@ -319,6 +319,10 @@ a.chat-ref:focus-visible {
   padding-block: var(--s-sm);
 }
 /* the pass scene shows its own crystal: this one keeps its room, so the chat does not jump */
+.chat-hero[data-size="small"] {
+  justify-content: flex-start;
+  padding-block: 0;
+}
 .chat-hero__room {
   display: block;
   width: 128px;
@@ -561,11 +565,38 @@ a.chat-ref:focus-visible {
   margin: 0;
   font-variant-numeric: tabular-nums;
 }
+/* not connected: the log (crystal, sentence, history, questions) is the one scrolling zone, as in a chat */
 .chat-empty {
   display: grid;
+  align-content: start;
   justify-items: start;
   gap: var(--s-sm);
   padding-top: var(--s-xs);
+}
+.chat-empty > .chat-turns {
+  justify-self: stretch;
+}
+/* under the log: what stands above the field (chips, offers, previews) scrolls by itself, the field stays */
+.chat-foot {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--s-xs);
+  padding-top: var(--s-xs);
+}
+.chat-foot > button,
+.chat-foot > .chat-textbtn {
+  align-self: flex-start;
+}
+.chat-preview {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: 45dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.chat-preview:empty {
+  display: none;
 }
 .chat-empty p {
   margin: 0;
@@ -625,4 +656,33 @@ fieldset.chat-thread__confirm {
 .chat-withheld {
   margin: 0;
   color: var(--muted);
+}
+
+/* a Catalyst result as a card: state line, findings, sources as links, actions */
+.cat-result__state {
+  color: var(--muted);
+}
+.cat-finding__claim {
+  font-weight: 600;
+}
+.cat-finding__form,
+.cat-finding__offer {
+  display: grid !important;
+  gap: var(--s-xs);
+}
+.cat-finding__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-xs);
+}
+.cat-cites ul {
+  display: grid;
+  gap: var(--s-2xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cat-cites li {
+  display: grid;
+  gap: var(--s-3xs);
 }
