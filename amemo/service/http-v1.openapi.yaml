@@ -35,6 +35,7 @@ tags:
   - { name: enrichment, description: "Owner kind override and verified machine enrichment (amemo/service/http_enrichment.py)" }
 
   - { name: speech }
+  - { name: settings, description: "Installation settings of this device written to amemo.toml: the documents folder, semantic search, scan recognition" }
   - { name: connections, description: "Programs on this computer and their connection to amemo (amemo/service/http_connections.py); personal service, owner only" }
   - { name: team, description: "Team server: invitations, members, devices, access log (amemo/service/http_team.py); only after amemo team init" }
   - { name: cloud, description: "Access from cloud chats (amemo/service/http_cloud.py): OAuth for the MCP service of the person's local amemo" }
@@ -264,6 +265,16 @@ paths:
       responses:
         "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["ticket", "extension"], "properties": {"ticket": {"type": "string", "format": "uuid"}, "extension": {"type": "string"}}}}}}
         default: { $ref: "#/components/responses/Problem" }
+  /documents/{id}/reveal:
+    post:
+      summary: "Prepare a file for Show in folder in the desktop app: the documents-folder file with the size and SHA-256 of this edition (409 edition_not_in_documents when there is none; the object store is never shown)"
+      operationId: documentReveal
+      tags: [maintenance]
+      parameters: [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["version"], "properties": {"version": {"type": "integer"}}}}}}
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["ticket"], "properties": {"ticket": {"type": "string", "format": "uuid"}}}}}}
+        default: { $ref: "#/components/responses/Problem" }
   /documents/{id}/revisions/{revision}/candidates:
     get:
       summary: Find unique verbatim quotations in the current edition
@@ -435,9 +446,15 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [jobs]
+                required: [jobs, active]
                 properties:
                   jobs: { type: array, items: { $ref: "#/components/schemas/CatalystJob" } }
+                  active: { type: integer, minimum: 0, description: "Jobs of this owner that are queued or running now; 0 while no desktop session can run them." }
+                  running:
+                    description: Ids of this owner's queued or running jobs (at most 64), empty while no desktop session can run them. A job that leaves the list is read by its id to see how it ended.
+                    type: array
+                    maxItems: 64
+                    items: { type: string, format: uuid }
         default: { $ref: "#/components/responses/Problem" }
     post:
       tags:
@@ -669,6 +686,34 @@ paths:
             schema: { type: object, minProperties: 1, additionalProperties: false, properties: { model: { type: string }, language: { type: string, enum: [auto, ru, en] } } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/SpeechSettings" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+  /settings/documents:
+    get:
+      tags: [settings]
+      operationId: getDocumentSettings
+      summary: "Where documents are read from, semantic search and scan recognition (OCR), as they act now and whether the environment sets them (locked). Reads only. Off on a team server"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DocumentSettings" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    put:
+      tags: [settings]
+      operationId: setDocumentSettings
+      summary: "Write the given settings to amemo.toml, the same keys the setup wizard and the commands write: docs (a folder or null), semantic (false writes backend = none), ocr (auto removes the key) and ocr_languages (a missing language is downloaded like `amemo ocr install`). The documents folder and semantic search act at once. 409 env_override — an environment variable overrides that setting; 409 not_a_folder; 502 download_failed. Only the person of the app; off on a team server"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              additionalProperties: false
+              properties:
+                docs: { type: [string, "null"] }
+                semantic: { type: boolean }
+                ocr: { type: string, enum: [auto, tesseract, none] }
+                ocr_languages: { type: array, minItems: 1, uniqueItems: true, items: { type: string, enum: [rus, eng] } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DocumentSettings" } } } }
         default: { $ref: "#/components/responses/Problem" }
   /speech/models:
     post:
@@ -1423,7 +1468,7 @@ paths:
     put:
       tags: [write]
       operationId: setCrystalKinds
-      summary: "Choose the kinds of a crystal among the installed ones (GET /vocab/kind); personal always keeps person. A record of another kind is refused by the check (422 kind_not_allowed); an edit that keeps its kind passes. Only a person; on a team server — an administrator; on a member's own amemo the change of a connected crystal goes to the server"
+      summary: "Choose the kinds of a crystal among the installed ones (GET /vocab/kind); personal always keeps person. A record of another kind is refused by the check (422 kind_not_allowed), except object kinds (person, place, document…), which are always allowed; an edit that keeps its kind passes. Only a person; on a team server — an administrator; on a member's own amemo the change of a connected crystal goes to the server"
       requestBody:
         required: true
         content:
@@ -2162,6 +2207,47 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
+  /duplicates/scan:
+    post:
+      tags: [write]
+      operationId: scanDuplicates
+      summary: "Find duplicates now: the same scan as `amemo duplicates scan` and the Catalyst round. Pairs go to the review queue (clear pairs into the clear group); the Catalyst merges clear pairs itself only when that setting is on, never on a team server. Person only"
+      responses:
+        "200":
+          description: Scanned
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [pairs, merged, queued, clear, skipped, stopped]
+                properties:
+                  pairs: { type: integer, description: "Pairs found by signs 1-3, not yet proposed" }
+                  merged:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, survivor, retired]
+                      properties:
+                        id: { type: string }
+                        survivor: { type: string }
+                        retired: { type: string }
+                  queued:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, record, pair, rule, clear]
+                      properties:
+                        id: { type: string }
+                        record: { type: string }
+                        pair: { type: string }
+                        rule: { type: string }
+                        clear: { type: boolean }
+                  clear: { type: integer, description: "Queued pairs that are clear" }
+                  skipped: { type: integer }
+                  stopped: { type: boolean, description: "The scan stopped at its pair limit or ran out of time (about 20 s) with part of the records unchecked; run it again for the rest. Never read it as no duplicates" }
+        "403": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
   /records/{ref}/merge/undo:
     post:
       tags: [write]
@@ -2398,6 +2484,7 @@ paths:
       parameters:
         - { name: q, in: query, schema: { type: string } }
         - { name: target, in: query, schema: { type: string, enum: [atom, entity] } }
+        - { name: kind, in: query, description: "Only records of this kind (reviewed kind aliases resolve)", schema: { type: string } }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 50, default: 8 } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/SuggestItem" } } } } }
@@ -2657,7 +2744,7 @@ paths:
               properties:
                 profile: { type: string }
                 client_key: { type: string, format: uuid }
-                task: { type: string, enum: [ask, statistics, organize], default: ask }
+                task: { type: string, enum: [ask, statistics, organize, duplicates], default: ask, description: "duplicates — list the duplicate pairs (also chosen for an ask like «найди дубликаты»)" }
                 message: { type: string, minLength: 1, maxLength: 4000 }
                 thread: { type: string, format: uuid, description: "The open chat; omitted — start a new chat" }
       responses:
@@ -2768,7 +2855,7 @@ paths:
                 allow_clarity: { type: boolean, description: "Owner permission for independently reviewed wording edits. Off initially." }
                 independent_review: { type: boolean, description: "«Проверять другой моделью». Off: the keeper reviews its own proposals in a separate run. On: publication needs two different observed models. Owner only." }
                 keeper_writes: { type: boolean, description: "«Каталист может записывать своё»: the keeper saves short notes of its own (conclusions, agreements, observations) as atoms authored by the keeper. On initially. Owner only." }
-                catalyst_verifies: { type: boolean, description: "«Каталист проверяет записи». On initially. Owner only." }
+                catalyst_verifies: { type: boolean, description: "«Каталист проверяет записи». Off initially: the owner turns it on. Owner only." }
                 verify_budget: { type: integer, minimum: 1, maximum: 500, description: "Review items per pass. Owner only." }
                 auto_merge: { type: boolean, description: "«Каталист объединяет явные дубликаты»: two records of one kind with one name, written by models and untouched by a person, are merged by the maintenance pass when the pair is clear (undo on the record page). Off initially: the pass only proposes. Owner only; never on a team server." }
             example: { paused: true }
@@ -3582,6 +3669,39 @@ paths:
                 with_links: { type: boolean, default: false }
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [name, published], properties: { name: { type: string }, published: { type: array, items: { type: string } } } } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /records/{ref}/personal-copy:
+    parameters:
+      - { name: ref, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [sync]
+      operationId: personalCopy
+      summary: "A personal copy of a record of a cloud crystal: a new record in a personal crystal (crystal; the main one by default) with the same text and «derived from» the original; its key is not copied. A repeat returns the copy already made (created false). The copy leaves out what a person's new record cannot carry: the key, a model's confidence and the origin fields of a bundle import. A verified original gives a verified copy; any other live original gives a copy that waits for review (needs_review and an audit item). 409 copy_not_live — the original is rejected, deprecated or superseded; 409 copy_kind_missing — the personal crystal has no such kind; 409 not_cloud — the record is personal already; 409 cloud_target — the target is a cloud crystal; 409 copy_file_missing — a cited file has not come from the server to this device yet. The copy is written with its final status in one transaction; a quote that does not match the file on this device is only a warning (the server checked it). Only a person. Off on a team server"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                crystal: { type: string, format: uuid }
+      responses:
+        "200":
+          description: The copy
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ref, origin, crystal, created, kind, kind_changed, status]
+                properties:
+                  ref: { type: string }
+                  origin: { type: string }
+                  crystal: { type: string, format: uuid }
+                  created: { type: boolean }
+                  kind: { type: string, description: "The kind of the copy" }
+                  kind_changed: { type: boolean, description: "The original's kind needs a link a copy cannot carry (a deviation's «было» in the cloud crystal), so the copy is a note" }
+                  status: { type: string, description: "verified when the original is verified; otherwise needs_review with an audit item in the review queue" }
         default: { $ref: "#/components/responses/Problem" }
 
   /join/preview:
@@ -5546,7 +5666,7 @@ components:
       type: object
       required: [amemo_version, plugin_api, min_plugin_api, wizard_due, autostart, checked_at, programs]
       properties:
-        autostart: { type: [boolean, "null"], description: "amemo starts with the system (Windows: the Run key); null — cannot tell here" }
+        autostart: { type: [boolean, "null"], description: "amemo starts with the system (Windows: the Run key; Linux and macOS: an XDG autostart entry, an enabled systemd unit or a launchd agent that starts the service); null — cannot tell here (in a container)" }
         amemo_version: { type: string }
         plugin_api: { type: integer }
         min_plugin_api: { type: integer }
@@ -5608,6 +5728,39 @@ components:
         ok: { type: boolean }
         reason: { type: string, enum: [ok, service_down, not_configured, old_version, failed] }
         detail: { type: [string, "null"] }
+    DocumentSettings:
+      type: object
+      required: [docs, search, ocr, config]
+      properties:
+        docs:
+          type: object
+          required: [path, exists, locked]
+          properties:
+            path: { type: [string, "null"], description: "The documents folder; null — not set (sources with a path stay unresolved)" }
+            exists: { type: boolean }
+            locked: { type: boolean, description: "AMEMO_DOCS sets it" }
+        search:
+          type: object
+          required: [semantic, reason, "on", locked, state, why, missing]
+          properties:
+            semantic: { type: string, enum: [used, unavailable] }
+            reason: { type: [string, "null"] }
+            state: { type: string, enum: ["off", loading, works, unavailable], description: "What the person sees: switched off, the model is computing vectors, it works, or it cannot work" }
+            why: { type: [string, "null"], enum: [no_package, no_model, other_model, failed, null], description: "Why it cannot work: the fastembed package is not installed, the model files are not on the device, another model is active, the model does not compute" }
+            missing: { type: [integer, "null"], description: "While loading: records still without a vector, when known" }
+            "on": { type: boolean, description: "The switch: false — backend = none" }
+            locked: { type: boolean, description: "AMEMO_BACKEND sets it" }
+        ocr:
+          type: object
+          required: [mode, languages, choices, installed, working, locked]
+          properties:
+            mode: { type: string, enum: [auto, tesseract, none] }
+            languages: { type: array, items: { type: string } }
+            choices: { type: array, items: { type: string } }
+            installed: { type: array, items: { type: string }, description: "Languages in the folder recognition takes the chosen languages from (amemo's own data or the system Tesseract, never both)" }
+            working: { type: array, items: { type: string }, description: "Languages scans are recognised in now; empty — scans are not recognised" }
+            locked: { type: boolean, description: "AMEMO_OCR or AMEMO_OCR_LANGUAGES sets it" }
+        config: { type: string, description: "The settings file written" }
     SpeechSettings:
       type: object
       required: [model, language, runtime, models, downloading, failure]
@@ -5711,7 +5864,7 @@ components:
         local: { type: boolean, description: "the person of the local service (no tokens): a migration may read a folder on this machine by path" }
         person: { oneOf: [{ $ref: "#/components/schemas/PersonRef" }, { type: "null" }] }
         role: { oneOf: [{ $ref: "#/components/schemas/TeamRole" }, { type: "null" }], description: "Team server: the role of the signed-in member; null elsewhere" }
-        "off": { type: array, items: { type: string }, description: "Team server: features the role table refuses this member (access.FEATURES: catalyst, maintenance, drafts, speech, link_review, link_withdraw, split, molecules, kind_override, enrichment, write, upload, review, folders_move, folders_edit, crystals_edit, crystals_move, kinds_edit, bundles_import, migrations, updates, backups, team_admin, team_log, remotes, sync, publish); the interface leaves them out. Empty elsewhere" }
+        "off": { type: array, items: { type: string }, description: "Team server: features the role table refuses this member (access.FEATURES: catalyst, maintenance, drafts, speech, link_review, link_withdraw, split, molecules, kind_override, enrichment, write, upload, review, folders_move, folders_edit, crystals_edit, crystals_move, kinds_edit, bundles_import, migrations, updates, backups, team_admin, team_log, remotes, sync, publish, documents); the interface leaves them out. Empty elsewhere" }
 
     TeamRole:
       type: string
@@ -7151,7 +7304,7 @@ components:
           type: object
           required: [state, reason]
           properties:
-            state: { type: string, enum: [disconnected, offline, idle, working, searching, organizing, reviewing, statistics, error, background_error] }
+            state: { type: string, enum: [disconnected, offline, idle, working, searching, organizing, reviewing, statistics, answering, error, background_error] }
             reason: { type: [string, "null"] }
         enabled: { type: boolean }
         paused: { type: boolean }
@@ -7166,13 +7319,43 @@ components:
                 properties:
                   slot: { $ref: "#/components/schemas/ChatSlot" }
                   connected: { type: boolean }
+    ChatDuplicateSide:
+      type: object
+      required: [ref, revision, label, kind]
+      properties:
+        ref: { type: string }
+        revision: { type: integer, minimum: 1 }
+        label: { type: string }
+        kind: { type: string }
     ChatTurn:
       type: object
       required: [id, created_at, question, answer, sources, task, thread, followups]
       properties:
         id: { type: string, format: uuid }
-        task: { type: string, enum: [ask, statistics, organize] }
+        task: { type: string, enum: [ask, statistics, organize, duplicates] }
         thread: { type: string, format: uuid, description: "The chat of this exchange" }
+        withheld: { type: boolean, description: "The answer text is hidden (empty): it came with duplicate pairs, and the reader can no longer see a record of one of them. It is not sent to the model again either" }
+        duplicates:
+          type: [array, "null"]
+          description: "Duplicate pairs shown with the answer: open «duplicate» review items first (item), then pairs not yet proposed (item null), found by the same signs 1-3 as the review queue. a is the older record (it stays by default). A pair whose record the reader can no longer see is left out; the others keep their place with their current state"
+          maxItems: 20
+          items:
+            type: object
+            required: [a, b, rule, item, clear, state, claim]
+            properties:
+              a: { $ref: "#/components/schemas/ChatDuplicateSide" }
+              b: { $ref: "#/components/schemas/ChatDuplicateSide" }
+              rule: { type: string, enum: [same_name, other_name, initials, meaning] }
+              item: { type: [string, "null"], format: uuid }
+              clear: { type: boolean }
+              state: { type: string, enum: [open, merged, different, retired], description: "The outcome now, read from the server when the history is read: merged, a person said they are different, or one record is no longer live; only an open pair offers actions" }
+              claim:
+                type: [object, "null"]
+                description: "A model's recorded statement that the two are different, with its reason"
+                required: [agent, reason]
+                properties:
+                  agent: { type: string }
+                  reason: { type: string }
         followups: { type: array, maxItems: 3, items: { type: string }, description: "Questions the owner may ask next, from the same model turn; empty when the model gave none" }
         created_at: { type: string, format: date-time }
         question: { type: string }
@@ -7255,15 +7438,15 @@ components:
           required: [id, role, started_at]
           properties:
             id: { type: string, format: uuid }
-            role: { type: string, enum: [linker, reviewer] }
+            role: { type: string, enum: [linker, reviewer, verifier] }
             started_at: { type: string, format: date-time }
-        phase: { type: [string, "null"], enum: [reading, reviewing, null], description: "reading — the linker pages through changed records; reviewing — the reviewer judges proposals" }
-        total: { type: [integer, "null"], description: "Records in the linker's window; null while reviewing" }
-        seen: { type: integer, description: "Records the linker has read so far" }
+        phase: { type: [string, "null"], enum: [reading, reviewing, verifying, null], description: "reading — the linker pages through changed records; reviewing — the reviewer judges proposals; verifying — the verifier checks queued records against their sources" }
+        total: { type: [integer, "null"], description: "Records in the linker's window or in the verifier's batch; null while reviewing or before the verifier takes its batch" }
+        seen: { type: integer, description: "Records the linker has read or the verifier has answered so far" }
         recent:
           type: array
           maxItems: 12
-          description: "The latest records the linker read, oldest first"
+          description: "The latest records the linker read or the verifier answered, oldest first"
           items:
             type: object
             required: [ref, label]
@@ -7349,7 +7532,7 @@ components:
             platform: { type: [string, "null"], enum: [systemd, windows, null] }
             error: { type: [string, "null"], description: "Why the last registration failed; enabling again retries" }
         runs: { type: array, items: { $ref: "#/components/schemas/MaintenanceRun" } }
-        catalyst_verifies: { type: boolean, default: true, description: "«Каталист проверяет записи»: the pass checks semantic review items against their sources and recommends on the rest; on by default" }
+        catalyst_verifies: { type: boolean, default: false, description: "«Каталист проверяет записи»: the pass checks semantic review items against their sources and recommends on the rest; off by default until the owner turns it on" }
         verification:
           type: object
           description: "The review stage of the pass: open work and how many items the last pass answered"

@@ -117,7 +117,7 @@ def invalidate(conn, owner, seeds, *, forget=False):
         return
     # Retain the idempotency key so a retry cannot re-execute a revoked request.
     conn.execute("UPDATE agent_chat_turn SET memory_context=NULL,question='',answer='',sources='[]',"
-                 "statistics=NULL,grouping=NULL,applied_molecule=NULL,followups='[]' "
+                 "statistics=NULL,grouping=NULL,applied_molecule=NULL,followups='[]',duplicates=NULL "
                  "WHERE memory_context && ARRAY(SELECT id FROM atom_revision WHERE atom_id=ANY(%s::uuid[]))", (atoms,))
     if forget:
         conn.execute("UPDATE catalyst_memory_item SET forgotten=true WHERE owner=%s AND atom=ANY(%s::uuid[])",

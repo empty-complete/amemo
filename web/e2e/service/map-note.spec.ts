@@ -19,7 +19,7 @@ test("write a linked note from an atom and return to the same map selection", as
   const mapUrl = page.url();
   await expect(page.locator(".home canvas").first()).toBeVisible();
   await page.getByRole("application").press("ArrowRight");
-  const card = page.getByRole("region", { name: "Выбранный атом" });
+  const card = page.getByRole("region", { name: "Выбранная запись" });
   const action = card.getByRole("link", { name: /заметк/i });
   await action.press("Enter");
   await expect(page).toHaveURL((url) => url.searchParams.get("related") === source);
@@ -58,7 +58,7 @@ test("an object remains a subject and an atom is a subject too", async ({ page }
   await expect(page.locator(".home canvas").first()).toBeVisible();
   await page.getByRole("application").press("ArrowRight");
   const action = page
-    .getByRole("region", { name: "Выбранный объект" })
+    .getByRole("region", { name: "Выбранная запись" })
     .getByRole("link", { name: /заметк/i });
   await action.press("Enter");
   await expect(page).toHaveURL(

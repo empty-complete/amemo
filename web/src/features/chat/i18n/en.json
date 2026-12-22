@@ -65,6 +65,7 @@
     "delete_confirm": "Delete this chat?",
     "copy": "Copy the answer",
     "copied": "The answer is copied.",
+    "withheld": "Answer hidden: it named a record you can no longer see.",
     "copy_failed": "Copy failed.",
     "retry": "Ask again",
     "retry_send": "Try again",
@@ -76,6 +77,7 @@
       "button_running": "Catalyst is looking for links…",
       "linking": "Catalyst is looking for links",
       "reviewing": "Catalyst is checking the links it found",
+      "verifying": "Catalyst is checking records against their sources",
       "progress": "{{done}} of {{total}}",
       "minutes_one": "{{count}} min so far",
       "minutes_other": "{{count}} min so far",
@@ -94,5 +96,14 @@
       "done_few": "The search is over. {{count}} links wait for review.",
       "done_many": "The search is over. {{count}} links wait for review."
     }
+  },
+  "dup": {
+    "state": {
+      "merged": "The records are merged.",
+      "different": "Noted: these are different records.",
+      "retired": "One of the records is gone: nothing to decide."
+    },
+    "claim": "A model says these are different: {{reason}}",
+    "chat_pairs": "Duplicate pairs"
   }
 }

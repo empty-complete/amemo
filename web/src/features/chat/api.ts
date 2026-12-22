@@ -37,7 +37,7 @@ export function useConnections() {
     refetchInterval: (q) =>
       busy
         ? 500
-        : ["working", "searching", "statistics", "organizing", "reviewing"].includes(
+        : ["working", "searching", "statistics", "organizing", "reviewing", "answering"].includes(
               q.state.data?.activity?.state ?? "",
             )
           ? 1_500

@@ -1,10 +1,11 @@
 import { Button } from "@heroui/react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
 import type { components } from "../../api/schema";
+import { CRYSTAL_JOBS } from "../../ui/crystal/jobs";
 import { Icon } from "../../ui/icons";
 import "./ResourceDecision.css";
 import "./dialogue-i18n/CatalystTexts";
@@ -27,6 +28,7 @@ export function stepName(
 export function ResourceDecision({ job, refresh, title }: { job: Job; refresh: () => void; title?: string }) {
   const { t, i18n } = useTranslation();
   const [keys] = useState(() => new Map<string, string>());
+  const client = useQueryClient();
   const decide = useMutation({
     mutationFn: async ({ action }: { action: Action; version: number }) => {
       const offer = job.proposal;
@@ -46,7 +48,11 @@ export function ResourceDecision({ job, refresh, title }: { job: Job; refresh: (
         }),
       );
     },
-    onSettled: refresh,
+    onSettled: () => {
+      refresh();
+      // the crystal stops waiting (or starts thinking) at once, not at its next poll
+      void client.invalidateQueries({ queryKey: [CRYSTAL_JOBS] });
+    },
   });
   // the time of the next try is read against a clock that moves while the page stays open («завтра» after midnight,
   // «вот-вот» once the time has passed)

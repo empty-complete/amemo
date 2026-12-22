@@ -36,7 +36,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import api, crystals, private, titles
+from . import api, crystals, portable, private, titles
 from .catalyst import destinations
 
 log = logging.getLogger(__name__)
@@ -121,7 +121,7 @@ def _write(path: Path, data: dict) -> None:
             f.write(json.dumps(data, ensure_ascii=False).encode("utf-8"))
             f.flush()
             os.fsync(f.fileno())
-        os.replace(tmp, path)
+        portable.shared(os.replace, tmp, path)
     except BaseException:
         tmp.unlink(missing_ok=True)
         raise
@@ -263,7 +263,7 @@ def remove_owned(state: Path | str, id_: str, *, vault: str | None, file: str | 
     aside = folder(state) / ".removed" / f"{id_}.{secrets.token_hex(4)}.json"
     aside.parent.mkdir(parents=True, exist_ok=True)
     try:
-        os.replace(path, aside)
+        portable.shared(os.replace, path, aside)
     except FileNotFoundError:
         return
     taken = _read(aside)
@@ -289,7 +289,7 @@ def remove(state: Path | str, id_: str, file: str | None = None) -> None:
         raise ValueError("draft file: a token from the drafts list of this draft is required")
     path = folder(state) / token
     try:
-        path.unlink()
+        portable.shared(path.unlink)
     except FileNotFoundError:
         return
     _sync_dir(path.parent)
@@ -369,7 +369,7 @@ def _claim(state: Path | str, id_: str) -> Path | None:
     claims.mkdir(parents=True, exist_ok=True)
     target = claims / f"{id_}.{secrets.token_hex(4)}.json"
     try:
-        os.replace(folder(state) / f"{id_}.json", target)
+        portable.shared(os.replace, folder(state) / f"{id_}.json", target)
     except FileNotFoundError:
         return None
     _sync_dir(claims)
@@ -378,7 +378,7 @@ def _claim(state: Path | str, id_: str) -> Path | None:
 
 
 def _drop(path: Path) -> None:
-    path.unlink(missing_ok=True)
+    portable.shared(path.unlink, missing_ok=True)
     _sync_dir(path.parent)
 
 

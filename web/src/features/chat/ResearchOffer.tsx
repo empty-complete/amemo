@@ -75,6 +75,8 @@ export function ResearchOffer({
     onSuccess: () => setStatus("skipped"),
   });
   const choose = useMutation({
+    // starting research queues a Catalyst job: the crystal thinks and then follows it
+    mutationKey: ["keeper-work", "dialogue"],
     mutationFn: async (decision: S["ResearchDecision"]["decision"]) => {
       if (!offer) throw Error();
       return data(

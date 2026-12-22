@@ -64,6 +64,7 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
   // skip the step or finish the wizard before the answer (opened by hand, the gate did not wait for it)
   const first: Step = programs.length ? "connect" : hasCloud ? "cloud" : "done";
   const [step, setStep] = useState<Step | null>(null);
+  const [opened, setOpened] = useState(false);
   const [answers, setAnswers] = useState<Record<string, Answer>>({});
   const [results, setResults] = useState<ConnectionResult[]>([]);
   const current = step ?? first;
@@ -95,22 +96,28 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
   // again or asks to sign in (recheck F1). Only «starting» with the checking detail means the helper gave this
   // address now and the service checks it from the internet (minutes for a new name)
   const checking = !!s?.enabled && s.state === "starting" && s.detail === CHECKING;
-  // closed by Escape or a click outside while the address is still being made: close access too, as «Пропустить»
-  // does, so access never stays on without an address (recheck N3)
+  // access was opened by «Принять» in this wizard: only then may «Пропустить» or Escape close it again. Access that
+  // was on before the wizard opened (a restart, a lost address coming back) is never closed here (recheck C2)
+  const waiting =
+    !!s?.enabled && (s.state === "starting" || s.state === "needs_sign_in" || s.state === "needs_approval");
+  const keep = waiting && !opened;
+  const accept = () => {
+    // only access that was off at the press counts as opened here: enabled with an error (a busy port, a lost
+    // address) was on before the wizard, and Escape or «Пропустить» must not close it
+    if (!s?.enabled) setOpened(true);
+    start.mutate();
+  };
+  // closed by Escape or a click outside while the address this wizard asked for is still being made: close access
+  // too, as «Пропустить» does, so access never stays on without an address (recheck N3)
   const dismiss = () => {
-    const making =
-      start.isPending ||
-      (!!s?.enabled &&
-        !checking &&
-        (s.state === "starting" || s.state === "needs_sign_in" || s.state === "needs_approval"));
-    if (current === "cloud" && making) stop.mutate();
+    if (current === "cloud" && opened && (start.isPending || (waiting && !checking))) stop.mutate();
     finish();
   };
   const left = results.filter((r) => r.ok && r.left);
   const failed = results.filter((r) => !r.ok && r.left !== "decide");
   const connected = results.filter((r) => r.ok && !r.left);
-  // the person opened access for cloud chats in this wizard: the summary says so (it is a change, not «nothing»)
-  const cloudOpened = answers.cloud === "accepted" && !!s?.enabled;
+  // access for cloud chats is on (opened here or before): the summary says so, never «nothing was changed»
+  const cloudOpened = !!s?.enabled;
   return (
     <ModalOverlay isOpen onOpenChange={(open) => !open && dismiss()} isDismissable className="modal-overlay">
       <Modal className="modal connwiz">
@@ -258,15 +265,21 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
                   </>
                 ) : s.enabled && (s.state === "needs_sign_in" || s.state === "needs_approval") ? (
                   <>
-                    <Button
-                      variant="ghost"
-                      onPress={() => {
-                        stop.mutate();
-                        next("cloud", "skipped");
-                      }}
-                    >
-                      {t("connections.wizard.skip")}
-                    </Button>
+                    {keep ? (
+                      <Button variant="ghost" onPress={() => next("cloud", "accepted")}>
+                        {t("connections.wizard.next")}
+                      </Button>
+                    ) : (
+                      <Button
+                        variant="ghost"
+                        onPress={() => {
+                          stop.mutate();
+                          next("cloud", "skipped");
+                        }}
+                      >
+                        {t("connections.wizard.skip")}
+                      </Button>
+                    )}
                     <Button
                       autoFocus
                       isDisabled={!s.action_url}
@@ -276,7 +289,7 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
                       {t(`connections.wizard.open_${s.state}`)}
                     </Button>
                   </>
-                ) : checking ? (
+                ) : checking || keep ? (
                   // the address exists and is being checked from the internet: going on leaves access open (the
                   // status-bar icon keeps reporting it)
                   <Button autoFocus onPress={() => next("cloud", "accepted")}>
@@ -287,7 +300,7 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
                     <Button
                       variant="ghost"
                       onPress={() => {
-                        if (s.enabled && s.state === "starting") stop.mutate();
+                        if (opened && s.enabled && s.state === "starting") stop.mutate();
                         next("cloud", "skipped");
                       }}
                       isDisabled={start.isPending}
@@ -297,7 +310,7 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
                     <Button
                       autoFocus
                       isPending={start.isPending || (s.enabled && s.state === "starting")}
-                      onPress={() => start.mutate()}
+                      onPress={accept}
                     >
                       {t("connections.wizard.accept")}
                     </Button>

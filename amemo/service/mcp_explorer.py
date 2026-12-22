@@ -127,9 +127,13 @@ def _around(conn, ref, row):
         for other, relation, direction in edges if (other, None) in visible]}
 
 
-def browse(conn, *, ref, revision, query, provider, agent):
+def browse(conn, *, ref, revision, query, provider, agent, crystal=None):
+    """crystal narrows a search (query) to one crystal; in a cloud call only a granted crystal is accepted
+    (cloud_scope.check_inputs) and the search sees only the grant's crystals anyway (amemo.visibility)."""
     if (ref is None) == (query is None) or (revision is not None and ref is None):
         raise api.BadRequest("supply a query or an atom reference; a revision applies only to a reference")
+    if crystal not in (None, "") and ref is not None:
+        raise api.BadRequest("a crystal applies only to a query; an atom reference names its note already")
     if ref is not None:
         try:
             if not ref.startswith("atm:"):
@@ -145,7 +149,8 @@ def browse(conn, *, ref, revision, query, provider, agent):
     if not query:
         raise api.BadRequest("enter search words")
     found = recipes.exact_fact(conn, query, agent=agent, target="atom", statuses=list(ACTIVE), limit=50,
-                               lang=lang.current(), provider=provider(), on_semantic_error="skip", log=False)
+                               lang=lang.current(), provider=provider(), on_semantic_error="skip", log=False,
+                               crystal=api._crystal(conn, crystal))
     visits = [(item["ref"], item["revision"]) for item in found["items"]]
     visible = _visible(conn, visits)
     return {"hits": [_label(ref, visible[(ref, n)]) for ref, n in visits if (ref, n) in visible][:12]}

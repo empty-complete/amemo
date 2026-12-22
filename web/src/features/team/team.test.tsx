@@ -20,7 +20,7 @@ import { db } from "../../mocks/db";
 import { server } from "../../mocks/node";
 import { connectTeam, remote, TEAM, team } from "../../mocks/team";
 import { renderWithApp } from "../../test/render";
-import { RecordPage } from "../record/RecordPage";
+import { copyLines, RecordPage } from "../record/RecordPage";
 import { CrystalsSection } from "../settings/CrystalsSection";
 import { splitLink } from "./ConnectDialog";
 import { DivergenceView } from "./Divergence";
@@ -106,7 +106,7 @@ test.each(CASES)("state %s: its own icon, words and next step", async (state, ov
     expect(within(row).queryByRole("img", { name: S.in_sync })).not.toBeInTheDocument();
   if (next) expect(row).toHaveTextContent(next);
   expect(
-    within(row).getByRole("img", { name: /Командный кристалл на https:\/\/team\.example\.org/ }),
+    within(row).getByRole("img", { name: /Облачный кристалл на https:\/\/team\.example\.org/ }),
   ).toBeInTheDocument();
   expect(row).toHaveTextContent("участник");
 });
@@ -143,13 +143,47 @@ test("the kinds button stays in the personal and the connected crystal rows", as
   for (const li of own) expect(within(li).getByRole("button", { name: "Виды записей" })).toBeInTheDocument();
 });
 
+test("a connected crystal opens on its server, with synchronisation on or off", async () => {
+  for (const sync of [true, false]) {
+    connectTeam(sync ? {} : { sync: false, state: null });
+    const { unmount } = await renderWithApp(<CrystalsSection />);
+    const row = await teamRow();
+    expect(within(row).getByRole("link", { name: "Открыть на сервере" })).toHaveAttribute(
+      "href",
+      "https://team.example.org/ui/",
+    );
+    unmount();
+  }
+});
+
+test("in the desktop app the server page opens in the browser through the app", async () => {
+  const invoke = vi.fn(async () => undefined);
+  (window as unknown as { __TAURI__?: unknown }).__TAURI__ = { core: { invoke } };
+  try {
+    connectTeam({});
+    const user = userEvent.setup();
+    await renderWithApp(<CrystalsSection />);
+    const row = await teamRow();
+    await user.click(within(row).getByRole("button", { name: "Открыть на сервере" }));
+    expect(invoke).toHaveBeenCalledWith("open_link", { url: "https://team.example.org/ui/" });
+    // a failed open is not silent: the row says so and shows the address
+    invoke.mockRejectedValueOnce("browser unavailable");
+    await user.click(within(row).getByRole("button", { name: "Открыть на сервере" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Браузер не открылся. Адрес страницы: https://team.example.org/ui/",
+    );
+  } finally {
+    delete (window as unknown as { __TAURI__?: unknown }).__TAURI__;
+  }
+});
+
 // --- connect ---
 
 test("connect: a pasted link fills both fields, the server names the crystal and role, then the first exchange", async () => {
   const user = userEvent.setup();
   await renderWithApp(<CrystalsSection />);
   await user.click(await screen.findByRole("button", { name: "Подключить кристалл" }));
-  const dialog = await screen.findByRole("dialog", { name: "Подключить командный кристалл" });
+  const dialog = await screen.findByRole("dialog", { name: "Подключить облачный кристалл" });
   const address = within(dialog).getByLabelText("Адрес сервера");
   await user.click(address);
   await user.paste("https://team.example.org/join#m3f9a1c0e5b7d2a4c");
@@ -322,6 +356,77 @@ test("a reader sees no write actions on a team record", async () => {
   await waitFor(() => expect(screen.queryByRole("button", { name: /^Править/ })).not.toBeInTheDocument());
 });
 
+test("a personal copy of a team record: one menu item, even for a reader, and the copy opens", async () => {
+  const user = userEvent.setup();
+  connectTeam({ role: "reader" });
+  db.placement[A3] = TEAM;
+  const asked: string[] = [];
+  server.use(
+    http.post("*/api/v1/records/:ref/personal-copy", ({ params }) => {
+      asked.push(String(params.ref));
+      return HttpResponse.json({
+        ref: OTHER,
+        origin: A3,
+        crystal: TEAM,
+        created: true,
+        kind: "note",
+        kind_changed: false,
+        status: "verified",
+      });
+    }),
+  );
+  await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
+  await user.click(await screen.findByRole("button", { name: main.record.more }));
+  await user.click(await screen.findByRole("menuitem", { name: ru.team.record.copy_menu }));
+  await waitFor(() => expect(asked).toEqual([A3]));
+});
+
+test("after a personal copy the mounted lists are read again", async () => {
+  const user = userEvent.setup();
+  connectTeam({ role: "reader" });
+  db.placement[A3] = TEAM;
+  let crystalReads = 0;
+  server.use(
+    http.get("*/api/v1/crystals", () => {
+      crystalReads += 1;
+      return undefined;
+    }),
+    http.post("*/api/v1/records/:ref/personal-copy", () =>
+      HttpResponse.json({
+        ref: OTHER,
+        origin: A3,
+        crystal: TEAM,
+        created: false,
+        kind: "note",
+        kind_changed: false,
+        status: "verified",
+      }),
+    ),
+  );
+  await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
+  await user.click(await screen.findByRole("button", { name: main.record.more }));
+  await waitFor(() => expect(crystalReads).toBeGreaterThan(0));
+  const before = crystalReads;
+  await user.click(await screen.findByRole("menuitem", { name: ru.team.record.copy_menu }));
+  await waitFor(() => expect(crystalReads).toBeGreaterThan(before));
+});
+
+test("a repeated copy does not claim the original is still unverified", () => {
+  const t = (key: string) => key;
+  const copy = { kind_changed: false, status: "needs_review" };
+  expect(copyLines({ ...copy, created: true }, t)).toBe("team.record.copy_review");
+  expect(copyLines({ ...copy, created: false }, t)).toBe("team.record.copy_existing");
+});
+
+test("a personal record offers no personal copy", async () => {
+  const user = userEvent.setup();
+  connectTeam();
+  await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
+  await user.click(await screen.findByRole("button", { name: main.record.more }));
+  await screen.findAllByRole("menuitem");
+  expect(screen.queryByRole("menuitem", { name: ru.team.record.copy_menu })).toBeNull();
+});
+
 // --- publish ---
 
 test("publish: the chain, by hand with what is still missing, then a confirmation that cannot be taken back", async () => {
@@ -333,7 +438,7 @@ test("publish: the chain, by hand with what is still missing, then a confirmatio
     { ref: "atm:p3", label: "Площадка", kind: "object", person: false, refers: [] },
   ];
   await renderWithApp(<PublishDialog refs={[A3]} label="Погрешность" onClose={() => {}} />);
-  const dialog = await screen.findByRole("dialog", { name: "Опубликовать в командный кристалл" });
+  const dialog = await screen.findByRole("dialog", { name: "Опубликовать в облачный кристалл" });
   expect(await within(dialog).findByText(/ссылается на 1 личную запись/)).toBeInTheDocument();
   expect(within(dialog).getByRole("radio", { name: "Только эту запись" })).toBeDisabled();
   expect(within(dialog).getByText(ru.team.publish.only_off)).toBeInTheDocument();

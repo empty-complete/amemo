@@ -15,7 +15,6 @@ import {
 } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
-import { familyFrom } from "../../ui/families";
 import { Icon } from "../../ui/icons";
 import { langString, pickText } from "../../ui/lang";
 import { MOD } from "../../ui/platform";
@@ -27,6 +26,7 @@ import type { BodyEditorApi, Hit, Suggest } from "./BodyEditor";
 import { dropDraft, saveDraft } from "./drafts";
 import { PropertyEditor } from "./fields";
 import { KindPicker } from "./KindPicker";
+import { fetchMentions, useMentionKind } from "./mentionKind";
 import { type Draft, type FieldIssues, issuesToFields, type Template, toProposal } from "./proposal";
 import { SameNameHint } from "./SameNameHint";
 import { SourcePicker } from "./SourcePicker";
@@ -215,6 +215,11 @@ export function RecordEditor(p: RecordEditorProps) {
   const lang = i18n.language;
   const qc = useQueryClient();
   const templates = useQuery(q.templates("atom", p.crystal));
+  // what @ marks in the text: the kind chosen in Settings (person by default), named in the placeholder
+  const [markKind] = useMentionKind();
+  const kindNames = useQuery(q.vocab("kind"));
+  const markLabel = pickText(kindNames.data?.find((v) => v.code === markKind)?.label, lang) || markKind;
+  const markName = markLabel.charAt(0).toLocaleLowerCase(lang) + markLabel.slice(1);
   const [d, setD] = useState<Draft>(p.initial);
   // the draft as of the last change, also before React renders it: Ctrl+Enter in a field reaches the window listener
   // of the previous render in the same keystroke, after the field has put its value into the draft
@@ -276,17 +281,15 @@ export function RecordEditor(p: RecordEditorProps) {
     }
   };
   const suggest: Suggest = useMemo(() => {
-    // объект — атом предустановленного вида (семья object): @ предлагает такие атомы, [[ — любые записи
-    const pick = async (s: string, objectsOnly = false) => {
+    // @ предлагает атомы вида, выбранного в настройках (по умолчанию человек), как в быстрой записи: из записей
+    // этого вида, а не из общего списка подсказок; [[ — любые записи
+    const pick = async (s: string) => {
       const items = (await qc.fetchQuery(q.pick("atom", s))).items ?? [];
-      const kinds = objectsOnly ? await qc.fetchQuery(q.vocab("kind")).catch(() => undefined) : undefined;
-      return items
-        .filter((h) => !objectsOnly || !kinds || familyFrom(kinds, h.kind ?? "") === "object")
-        .map((h) => ({ ref: h.ref, label: h.label ?? h.ref }));
+      return items.map((h) => ({ ref: h.ref, label: h.label ?? h.ref }));
     };
     return {
       records: (s) => pick(s),
-      objects: (s) => pick(s, true),
+      objects: (s) => fetchMentions(qc, s),
       // # completes from the tag pool: by the beginning, or the newest and then the most frequent tags
       tags: async (s) => {
         const lists = s
@@ -557,7 +560,9 @@ export function RecordEditor(p: RecordEditorProps) {
                   onSelection={p.onBodySelection}
                   onChange={(v) => change({ ...d, body: v })}
                   label={t("edit.body")}
-                  placeholder={tpl?.body === "required" ? t("edit.body_required") : t("edit.body_ph")}
+                  placeholder={
+                    tpl?.body === "required" ? t("edit.body_required") : t("edit.body_ph", { kind: markName })
+                  }
                   suggest={suggest}
                   onSubmit={save}
                   onMenu={setMenu}

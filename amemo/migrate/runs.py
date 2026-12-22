@@ -31,11 +31,16 @@ log = logging.getLogger("amemo.service")
 
 class Runs:
     def __init__(self, state: Path, *, connect: Callable, store, docs):
-        self.state, self.connect, self.store, self.docs = Path(state), connect, store, docs
+        # docs — папка документов или функция, которая отдаёт её сейчас (служба меняет папку без перезапуска)
+        self.state, self.connect, self.store, self._docs = Path(state), connect, store, docs
         self.cancel = threading.Event()
         self.threads: dict[str, threading.Thread] = {}
         self.stops: dict[str, threading.Event] = {}
         self.lock = threading.Lock()
+
+    @property
+    def docs(self):
+        return self._docs() if callable(self._docs) else self._docs
 
     def _folder(self, run_id: str) -> Path:
         return self.state / MIGRATIONS / run_id

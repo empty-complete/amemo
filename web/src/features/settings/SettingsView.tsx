@@ -35,6 +35,7 @@ import { TeamSection } from "../team/lazy";
 import { UpdatesSection } from "../updates/UpdatesSection";
 import { useMentionKind } from "../write/mentionKind";
 import { CrystalsSection } from "./CrystalsSection";
+import { DocumentSettings } from "./DocumentSettings";
 import { useProfileName } from "./profile";
 import { Row, Switch } from "./Row";
 import {
@@ -47,6 +48,7 @@ import {
   useCorePlugin,
 } from "./store";
 import "./settings.css";
+import "./i18n/load";
 
 const KindDrawer = lazy(() => import("../kinds/KindDrawer").then((m) => ({ default: m.KindDrawer })));
 const KeeperSettings = lazy(() =>
@@ -442,6 +444,20 @@ function useSections(onMine: () => void): Section[] {
       ],
     },
     {
+      id: "documents",
+      icon: "file",
+      title: t("docset.title"),
+      items: [
+        {
+          id: "documents",
+          label: t("docset.title"),
+          hint: `${t("docset.docs")} ${t("docset.search")} ${t("docset.ocr")}`,
+          bare: true,
+          render: () => <DocumentSettings />,
+        },
+      ],
+    },
+    {
       id: "kinds",
       icon: "stack",
       title: t("catalogue.title"),
@@ -537,7 +553,8 @@ function withoutOff(off: Set<string>, teamServer: boolean, sections: Section[]):
   const gone = (id: string) =>
     (id === "speech" && off.has("speech")) ||
     (id === "keeper" && off.has("catalyst")) ||
-    (id === "updates" && off.has("updates"));
+    (id === "updates" && off.has("updates")) ||
+    (id === "documents" && off.has("documents"));
   const out = sections
     .filter((x) => !gone(x.id))
     .map((x) => ({ ...x, items: x.items.filter((i) => !gone(i.id)) }));

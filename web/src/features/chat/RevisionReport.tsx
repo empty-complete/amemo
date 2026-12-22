@@ -5,6 +5,8 @@ import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
 import type { components } from "../../api/schema";
+import { CRYSTAL_JOBS } from "../../ui/crystal/jobs";
+import { useCrystalAttention } from "../../ui/crystal/signals";
 import { stateText } from "./jobState";
 import { ResourceDecision } from "./ResourceDecision";
 import type { RevisionOffer } from "./revision";
@@ -128,7 +130,11 @@ export function RevisionReport({
         }),
       );
     },
-    onSettled: refresh,
+    onSettled: () => {
+      refresh();
+      // pause, resume or stop: the crystal follows at once, not at its next poll
+      void qc.invalidateQueries({ queryKey: [CRYSTAL_JOBS] });
+    },
   });
   const remove = useMutation({
     mutationFn: async () => data(await api.DELETE("/catalyst/reports/{id}", { params: { path: { id } } })),
@@ -143,6 +149,8 @@ export function RevisionReport({
     onSuccess: setOffer,
   });
   const start = useMutation({
+    // a Catalyst request: the crystal thinks while it is sent, then follows the job it queued
+    mutationKey: ["keeper-work", "dialogue", owner],
     mutationFn: async () => {
       if (!offer) return;
       data(
@@ -166,6 +174,8 @@ export function RevisionReport({
       refresh();
     },
   });
+  // the estimate waits for the person to start or cancel the revision; once Start is pressed it no longer does
+  useCrystalAttention(!!offer && !start.isPending);
   if (next)
     return (
       <RevisionReport
