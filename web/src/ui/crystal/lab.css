@@ -55,3 +55,26 @@
   gap: var(--s-xs);
   max-width: 24rem;
 }
+.crlab__strip {
+  display: grid;
+  grid-template-columns: repeat(6, max-content);
+  gap: var(--s-sm);
+  width: max-content;
+  padding: var(--s-lg);
+}
+@media (max-width: 40rem) {
+  .crlab__strip {
+    grid-template-columns: repeat(3, max-content);
+    padding: var(--s-sm);
+  }
+}
+.crlab__strip figure {
+  display: grid;
+  justify-items: center;
+  gap: var(--s-xs);
+  margin: 0;
+}
+.crlab__strip figcaption {
+  color: var(--muted);
+  font-size: var(--t-meta);
+}

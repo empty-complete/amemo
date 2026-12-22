@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"
+     viewBox="0 0 128 128" role="img" aria-label="Catalyst"
+     class="catalyst-avatar" fill="none" stroke="currentColor"
+     stroke-linecap="round" stroke-linejoin="round">
+  <style>
+    /* Standalone and img. Inline SVG inherits the host's text color. */
+    svg.catalyst-avatar:root { color: #000; }
+    @media (prefers-color-scheme: dark) {
+      svg.catalyst-avatar:root { color: #fff; }
+    }
+    .catalyst-avatar .eye {
+      transform-box: stroke-box;
+      transform-origin: center;
+    }
+    @media (max-width: 48px) {
+      svg.catalyst-avatar:root .edges { stroke-width: 3; }
+      svg.catalyst-avatar:root .eye { stroke-width: 5.5; }
+    }
+    @media (max-width: 32px) {
+      svg.catalyst-avatar:root .edges { stroke-width: 4; }
+      svg.catalyst-avatar:root .eye { stroke-width: 6; }
+    }
+  </style>
+  <path class="edges" stroke-width="2"
+        d="M64 11 107 77 64 118 21 77 Z
+           M64 11 91 80 64 118 37 80 Z
+           M21 77 37 80 H91 L107 77"/>
+  <g id="catalyst-eyes" stroke-width="4.5">
+    <path id="catalyst-eye-left"  class="eye" d="M58 60 V66"/>
+    <path id="catalyst-eye-right" class="eye" d="M70 60 V66"/>
+  </g>
+</svg>
