@@ -1067,8 +1067,17 @@ async function openStorage(page) {
   await page.waitForTimeout(400);
 }
 
+/** The crystal switcher of the page: by its accessible name inside `main` (the first `.crysel__btn` is the author filter
+ * in the side panel's foot, which may also be closed on a phone). */
+function crystalSwitcher(page) {
+  return page
+    .locator("main")
+    .getByRole("button", { name: t("crystals.switcher") })
+    .first();
+}
+
 async function openCrystalMenu(page) {
-  const trigger = page.locator(".crysel__btn").first();
+  const trigger = crystalSwitcher(page);
   await trigger.click();
   await page.locator(".crymenu").waitFor();
   await page.waitForTimeout(300);
@@ -2247,12 +2256,12 @@ const scenes = {
         .first();
     const choose = async (button, name) => {
       await button.click();
-      await page.getByRole("option", { name, exact: true }).click();
+      await page.locator(".crymenu").getByRole("option", { name, exact: true }).click();
     };
     await open(page, "/ui/?view=map");
     await pill().waitFor();
     await pill().click();
-    const options = await page.getByRole("option").allTextContents();
+    const options = await page.locator(".crymenu").getByRole("option").allTextContents();
     await shot(page, "16-scope-map-open", { options, select: await box(pill()) });
     await page.keyboard.press("Escape");
     await choose(pill(), t("search.scope_keeper"));
@@ -2272,13 +2281,17 @@ const scenes = {
     });
     await foot.waitFor();
     await foot.click();
-    await page.getByRole("option").first().waitFor();
+    // inside the menu: the records page also holds native options, hidden
+    await page.locator(".crymenu").getByRole("option").first().waitFor();
     await page.waitForTimeout(300);
     await shot(page, "16-scope-side-open", {
       button: await box(foot),
       menu: await box(page.locator(".crymenu")),
     });
-    await page.getByRole("option", { name: t("search.scope_mine"), exact: true }).click();
+    await page
+      .locator(".crymenu")
+      .getByRole("option", { name: t("search.scope_mine"), exact: true })
+      .click();
     const mark = page.locator("#sidebar .library__filter");
     await mark.waitFor();
     await page.waitForTimeout(500);
@@ -2449,7 +2462,7 @@ const scenes = {
   async "30-crystal-search"(page) {
     const made = await ensureCrystals(page);
     await open(page, `/ui/search?q=${encodeURIComponent("влажности")}`);
-    await page.locator(".crysel__btn").first().waitFor();
+    await crystalSwitcher(page).waitFor();
     await shot(page, "30-crystal-search-all", { made });
     const trigger = await openCrystalMenu(page);
     anchors.crystalMenu = anchor(await box(trigger), await box(page.locator(".crymenu")));
@@ -2462,20 +2475,17 @@ const scenes = {
     // a choice made with the mouse leaves no focus ring on the trigger
     await shot(page, "30-crystal-search-one", {
       url: page.url(),
-      triggerRing: await page
-        .locator(".crysel__btn")
-        .first()
-        .evaluate((el) => {
-          const cs = getComputedStyle(el);
-          return { outline: cs.outlineStyle, boxShadow: cs.boxShadow };
-        }),
+      triggerRing: await crystalSwitcher(page).evaluate((el) => {
+        const cs = getComputedStyle(el);
+        return { outline: cs.outlineStyle, boxShadow: cs.boxShadow };
+      }),
     });
   },
   // 31. «Все записи» и главная со всеми кристаллами; выбор помнится между экранами
   async "31-crystal-records-home"(page) {
     await ensureCrystals(page);
     await open(page, "/ui/records");
-    await page.locator(".crysel__btn").first().waitFor();
+    await crystalSwitcher(page).waitFor();
     // the filter row stays one line on a computer (audit: a toolbar does not wrap at 1440)
     const filterRow = await page
       .locator(".recfilters")
@@ -2528,7 +2538,7 @@ const scenes = {
     await page.locator("textarea[data-home-input]").fill("");
     await open(page, "/ui/records");
     await shot(page, "31-crystal-records-remembered", {
-      switcher: await page.locator(".crysel__btn").first().textContent(),
+      switcher: await crystalSwitcher(page).textContent(),
     });
   },
   // 32. карта памяти: переключатель рядом с фильтром автора
@@ -2568,6 +2578,8 @@ const scenes = {
       await page.mouse.move(0, 0);
     }
     await page.getByRole("button", { name: t("crystals.create") }).click();
+    // the pointer leaves the row: an open tooltip would take the first Escape for itself
+    await page.mouse.move(0, 0);
     const field = page.locator(".cryrow__field");
     await field.fill("Чтение");
     await shot(page, "34-crystals-create");
@@ -2575,10 +2587,13 @@ const scenes = {
     await page.locator(".cryrow__error").waitFor();
     await shot(page, "34-crystals-taken", { error: await box(page.locator(".cryrow__error")) });
     await field.press("Escape");
+    await field.waitFor({ state: "detached" });
     await obsidian.getByRole("button", { name: t("crystals.rename") }).click();
+    await page.mouse.move(0, 0);
     await page.locator(".cryrow__field").fill("Obsidian · заметки");
     await shot(page, "34-crystals-rename");
     await page.locator(".cryrow__field").press("Escape");
+    await page.locator(".cryrow__field").waitFor({ state: "detached" });
     await obsidian.getByRole("button", { name: t("crystals.merge") }).click();
     await page.locator(".crymerge").waitFor();
     await page.waitForTimeout(300);
