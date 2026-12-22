@@ -4931,6 +4931,7 @@ components:
               revision: {type: string, format: uuid}
               number: {type: integer, minimum: 1}
               degree: {type: integer, minimum: 0}
+              status: {$ref: '#/components/schemas/Status'}
         sources: {"type": "array", "items": {"$ref": "#/components/schemas/DialogueSource"}}
         edges: {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["src", "dst", "rel"], "properties": {"src": {"type": "string"}, "dst": {"type": "string"}, "rel": {"type": "string"}}}}
     DialogueStart:

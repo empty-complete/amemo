@@ -4314,6 +4314,7 @@ export interface components {
                 revision: string;
                 number: number;
                 degree: number;
+                status?: components["schemas"]["Status"];
             }[];
             sources: components["schemas"]["DialogueSource"][];
             edges: {

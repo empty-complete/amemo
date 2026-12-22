@@ -675,6 +675,7 @@
     "label": "Memory Map. {{records}}, {{links}}. Arrow keys follow links, Enter opens the record, Esc clears the selection",
     "role": "interactive map",
     "depth": "Depth",
+    "exact_missing": "Unavailable records: {{count}}",
     "fit": "Fit",
     "full": "Full screen",
     "close": "Close",

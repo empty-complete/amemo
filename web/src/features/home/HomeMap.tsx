@@ -111,7 +111,12 @@ export function HomeMap({
       navigate({ to: "/", search: (s: object) => ({ ...s, view: "map", ...saved }) as never, replace: true });
   }, []);
   const set = (patch: MapScope & { f?: string; pending?: boolean; center?: string; author?: AuthorScope }) =>
-    navigate({ to: "/", search: (s: object) => ({ ...s, view: "map", ...patch }) as never, replace: true });
+    // any other view of the map leaves a finding's exact graph
+    navigate({
+      to: "/",
+      search: (s: object) => ({ ...s, view: "map", atoms: undefined, ...patch }) as never,
+      replace: true,
+    });
   const setScope = (next: MapScope) => {
     const clean: MapScope = {
       tag: next.tag?.length ? next.tag : undefined,

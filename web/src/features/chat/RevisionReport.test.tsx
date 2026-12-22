@@ -120,6 +120,8 @@ test("структурная находка: без пустых строк мо
   );
   renderWithApp(<RevisionReport id={ID} owner="owner-structural" />);
   expect(await screen.findByText(/Дубль · без модели/)).toBeInTheDocument();
+  // no model looked for primary sources
+  expect(screen.queryByText(/Проверенные первоисточники/)).toBeNull();
 });
 
 test("точный граф находки открывается на карте", async () => {

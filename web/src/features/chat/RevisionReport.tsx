@@ -26,7 +26,7 @@ function RevisionFinding({
   item: Finding;
   renderResearch?: RenderResearch;
   report: string;
-  refresh: () => void;
+  refresh: () => Promise<unknown>;
 }) {
   const { t } = useTranslation();
   // the decline is kept with the report: it stays folded after a reload
@@ -38,7 +38,8 @@ function RevisionFinding({
           body: { topic: item.topic, declined },
         }),
       ),
-    onSettled: refresh,
+    // pending until the report is read again, so the finding does not open for a moment
+    onSettled: () => refresh(),
   });
   const declined = decline.isPending ? decline.variables : !!item.declined;
   if (declined)
@@ -58,7 +59,7 @@ function RevisionFinding({
       {item.alternative && <p>{item.alternative}</p>}
       {item.limitations && <p>{item.limitations}</p>}
       {item.action && <p>{item.action}</p>}
-      <p>{t("dialogue.revision_primary", { count: item.primary_count })}</p>
+      {!item.structural && <p>{t("dialogue.revision_primary", { count: item.primary_count })}</p>}
       <ul>
         {item.documents.map((d) => (
           <li key={d.id}>
@@ -296,7 +297,7 @@ export function RevisionReport({
           item={item}
           renderResearch={renderResearch}
           report={id}
-          refresh={() => void report.refetch()}
+          refresh={() => report.refetch()}
         />
       ))}
       {!active && (

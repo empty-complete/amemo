@@ -141,9 +141,15 @@ export function MemoryMap(props: MemoryMapProps) {
   const picks = (picked?.key === selectionKey ? picked.ids : mapSelections.get(selectionKey)) ?? [];
   const [isolated, setIsolated] = useState(false);
   const exactKey = props.exact?.join(",") ?? "";
-  // a new exact set, or the same set on a new history entry, selects again
+  const lastExact = useRef("");
+  // a new exact set, or the same set on a new history entry, selects again; leaving it ends the isolation
   useEffect(() => {
-    if (!exactKey) return;
+    const was = lastExact.current;
+    lastExact.current = exactKey;
+    if (!exactKey) {
+      if (was) setIsolated(false);
+      return;
+    }
     const ids = exactKey.split(",");
     mapSelections.set(selectionKey, ids);
     setPicked({ key: selectionKey, ids });
@@ -259,13 +265,15 @@ export function MemoryMap(props: MemoryMapProps) {
   // the group's visible part: members on this map and not hidden by the author scope, real links between them
   const selectedIds = picks.filter((id) => shown?.byId.has(id));
   const exact = induced(selectedIds, shown?.links ?? []);
+  // an exact set also asks for its records that the overview leaves out (merged, retired or outside the scope)
+  const isolatedIds = exactKey && picked?.key === selectionKey ? picks : selectedIds;
   const exactView = useQuery({
-    queryKey: ["dialogue-map", owner, selectedIds],
-    enabled: isolated && selectedIds.length > 0 && identity.data?.owner === true,
+    queryKey: ["dialogue-map", owner, isolatedIds],
+    enabled: isolated && isolatedIds.length > 0 && identity.data?.owner === true,
     queryFn: async () =>
       data(
         await api.POST("/catalyst/dialogue/context", {
-          body: { atoms: selectedIds.map((id) => id.replace(/^atm:/, "")), language: langOf(i18n.language) },
+          body: { atoms: isolatedIds.map((id) => id.replace(/^atm:/, "")), language: langOf(i18n.language) },
         }),
       ),
     retry: false,
@@ -279,8 +287,27 @@ export function MemoryMap(props: MemoryMapProps) {
     const nodes = graph.data.nodes
       .filter((n) => degrees.has(n.ref))
       .map((n) => ({ ...n, depth: 0, degree: degrees.get(n.ref) ?? 0 }));
+    const known = new Set(nodes.map((n) => n.ref));
+    const statuses = new Map(data?.nodes.map((n) => ["atm:" + n.atom, n.status]));
+    for (const source of data?.sources ?? []) {
+      const ref = "atm:" + source.atom;
+      const status = statuses.get(ref);
+      if (known.has(ref) || !status) continue;
+      known.add(ref);
+      nodes.push({
+        ref,
+        label: source.quote.slice(0, 80),
+        kind_or_class: "",
+        family: "source",
+        status,
+        pending: status === "needs_review",
+        depth: 0,
+        degree: degrees.get(ref) ?? 0,
+      });
+    }
     return buildMap({ ...graph.data, nodes, edges: links, total: nodes.length, truncated: false });
   }, [isolated, graph.data, exactView.data, exactView.error]);
+  const missing = isolatedModel && exactView.isFetched ? isolatedIds.length - isolatedModel.nodes.length : 0;
   const group = useMemo(() => {
     const g = props.group;
     if (!model || !g || g.state !== "active") return undefined;
@@ -511,16 +538,19 @@ export function MemoryMap(props: MemoryMapProps) {
               {t("dialogue.select")}
             </button>
           )}
-          {identity.data?.owner && selectedIds.length > 0 && (
+          {identity.data?.owner && (selectedIds.length > 0 || isolated) && (
             <>
               <button type="button" aria-pressed={isolated} onClick={() => setIsolated(!isolated)}>
                 {t("map.depth")} 0
               </button>
-              <button type="button" disabled={ask.isPending} onClick={() => ask.mutate(exact.ids)}>
-                {t("dialogue.ask")} ({selectedIds.length})
-              </button>
+              {selectedIds.length > 0 && (
+                <button type="button" disabled={ask.isPending} onClick={() => ask.mutate(exact.ids)}>
+                  {t("dialogue.ask")} ({selectedIds.length})
+                </button>
+              )}
             </>
           )}
+          {isolated && missing > 0 && <span role="status">{t("map.exact_missing", { count: missing })}</span>}
           {(ask.error || (isolated && exactView.error)) && (
             <span role="alert">{errorText(ask.error ?? exactView.error, t("chat.offline"))}</span>
           )}

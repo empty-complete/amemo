@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
@@ -8,6 +9,8 @@ import { ResourceDecision } from "../chat/ResourceDecision";
 import { Row, Switch } from "../settings/Row";
 
 type Update = components["schemas"]["CatalystSettingsUpdate"];
+// OpenCode is listed by the service but runs no Catalyst step
+const RUNNABLE = (client: string) => client !== "opencode";
 const numbers = ["runs", "cost", "tokens", "calls", "chat_reserve", "parallel"] as const;
 
 type Usage = components["schemas"]["CatalystSettings"]["usage"][number];
@@ -37,6 +40,7 @@ export function ResourceSettings({ scope }: { scope: unknown[] }) {
   const client = useQueryClient();
   const key = ["catalyst-resources", ...scope];
   const query = useQuery({ queryKey: key, queryFn: async () => data(await api.GET("/catalyst/settings")) });
+  const orderItems = useRef(new Map<string, HTMLLIElement>());
   const save = useMutation({
     mutationFn: async (body: Update) => data(await api.PUT("/catalyst/settings", { body })),
     onSuccess: (value) => client.setQueryData(key, value),
@@ -86,32 +90,54 @@ export function ResourceSettings({ scope }: { scope: unknown[] }) {
             </select>
           </Row>
           {/* the owner's order of connections: the first free one that can do a step runs it */}
-          <Row label={t("keeper.resource_order")}>
+          <Row label={t("keeper.resource_order")} info={t("keeper.resource_order_info")}>
             <ol className="kcard__order">
-              {current.order.map((client, i) => {
-                const name = t(`dialogue.resource.via_${client}`, { defaultValue: client });
-                return (
-                  <li key={client}>
-                    {name}
-                    {i > 0 && (
-                      <button
-                        type="button"
-                        className="chat-textbtn"
-                        aria-label={t("keeper.resource_order_up", { name })}
-                        title={t("keeper.resource_order_up", { name })}
-                        disabled={save.isPending}
-                        onClick={() => {
-                          const order = current.order.filter((c) => c !== client);
-                          order.splice(i - 1, 0, client);
-                          save.mutate({ order });
-                        }}
-                      >
-                        <Icon name="sendUp" />
-                      </button>
-                    )}
-                  </li>
-                );
-              })}
+              {current.order
+                .filter((c) => RUNNABLE(c))
+                .map((client, i, shown) => {
+                  const name = t(`dialogue.resource.via_${client}`, { defaultValue: client });
+                  return (
+                    <li
+                      key={client}
+                      tabIndex={-1}
+                      ref={(el) => {
+                        if (el) orderItems.current.set(client, el);
+                        else orderItems.current.delete(client);
+                      }}
+                    >
+                      {name}
+                      {i > 0 && (
+                        <button
+                          type="button"
+                          className="chat-textbtn"
+                          aria-label={t("keeper.resource_order_up", { name })}
+                          title={t("keeper.resource_order_up", { name })}
+                          aria-disabled={save.isPending}
+                          onClick={() => {
+                            if (save.isPending) return;
+                            // swap with the connection shown above; one that cannot run keeps its place
+                            const above = shown[i - 1] as string;
+                            const order = current.order.map((c) =>
+                              c === client ? above : c === above ? client : c,
+                            );
+                            save.mutate(
+                              { order },
+                              {
+                                onSuccess: () =>
+                                  requestAnimationFrame(() => {
+                                    const item = orderItems.current.get(client);
+                                    (item?.querySelector("button") ?? item)?.focus();
+                                  }),
+                              },
+                            );
+                          }}
+                        >
+                          <Icon name="sendUp" />
+                        </button>
+                      )}
+                    </li>
+                  );
+                })}
             </ol>
           </Row>
           {Object.entries(current.choices).map(([role, options]) => {

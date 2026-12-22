@@ -250,7 +250,9 @@ function Conversation({
   useEffect(() => {
     const el = log.current;
     if (!el || !(n || send.isPending)) return;
-    const turn = send.isPending ? null : el.querySelector<HTMLElement>(".chat-turns > .chat-turn:last-child");
+    const turn = send.isPending
+      ? null
+      : [...el.querySelectorAll<HTMLElement>(".chat-turns > .chat-turn:not(.chat-turn--pending)")].at(-1);
     el.scrollTop = turn ? turn.offsetTop - 4 : el.scrollHeight;
   }, [n, send.isPending]);
   const scrollKey = draftKey(owner, thread);

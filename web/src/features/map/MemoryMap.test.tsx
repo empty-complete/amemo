@@ -214,3 +214,51 @@ test("точный граф находки: ровно её атомы на гл
   expect(screen.getByRole("button", { name: "Запись 2" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /0$/, pressed: true })).toBeInTheDocument();
 });
+
+test("точный граф: запись вне обзора показана, недоступная — названа числом", async () => {
+  const id = (n: number) => `0193b7c2-5e1a-7d40-9f2e-0000000000e${n}`;
+  const node = {
+    ref: `atm:${id(1)}`,
+    label: "Запись 1",
+    kind_or_class: "note",
+    family: "source",
+    status: "verified",
+    pending: false,
+    degree: 1,
+    depth: 0,
+  };
+  const cite = (n: number) => ({
+    atom: id(n),
+    crystal: id(9),
+    number: 1,
+    revision: id(n),
+    field: "body",
+    language: "ru",
+    start: 0,
+    end: 9,
+    quote: `Слитая ${n}`,
+  });
+  server.use(
+    http.get("/api/v1/graph", () =>
+      HttpResponse.json({ ref: null, nodes: [node], edges: [], truncated: false, total: 1 }),
+    ),
+    // the merged record 2 is not on the overview; record 3 is no longer available
+    http.post("*/api/v1/catalyst/dialogue/context", () =>
+      HttpResponse.json({
+        nodes: [1, 2].map((n) => ({
+          atom: id(n),
+          revision: id(n),
+          number: 1,
+          degree: 1,
+          status: n === 2 ? "superseded" : "verified",
+        })),
+        sources: [cite(1), cite(2)],
+        edges: [{ src: `atm:${id(1)}`, dst: `atm:${id(2)}`, rel: "supports" }],
+      }),
+    ),
+  );
+  await renderWithApp(<MemoryMap height={440} exact={[`atm:${id(1)}`, `atm:${id(2)}`, `atm:${id(3)}`]} />);
+  expect(await screen.findByRole("button", { name: "Слитая 2" })).toBeInTheDocument();
+  expect(await screen.findByText("Недоступно записей: 1")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /0$/, pressed: true })).toBeInTheDocument();
+});

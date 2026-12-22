@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import session from "../../mocks/fixtures/session.json";
 import { server } from "../../mocks/node";
@@ -81,4 +81,9 @@ test("порядок подключений меняется стрелкой «
   expect(saved).toEqual([{ order: ["codex", "claude-code", "opencode", "claude-api", "codex-api"] }]);
   // the first one has nothing above it
   expect(screen.queryByRole("button", { name: "Выше: Ваш Codex" })).toBeNull();
+  // OpenCode runs no step: it is not listed, and a key moves past it
+  expect(screen.queryByText("OpenCode")).toBeNull();
+  (await screen.findByRole("button", { name: "Выше: Ключ API Claude" })).click();
+  await waitFor(() => expect(saved).toHaveLength(2));
+  expect(saved[1]).toEqual({ order: ["codex", "claude-api", "opencode", "claude-code", "codex-api"] });
 });

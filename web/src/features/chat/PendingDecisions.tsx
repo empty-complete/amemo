@@ -21,7 +21,7 @@ export function PendingDecisions({ scope, thread }: { scope: unknown[]; thread: 
   );
   if (!jobs.length) return null;
   return (
-    <li className="chat-turn">
+    <li className="chat-turn chat-turn--pending">
       <section aria-label={t("dialogue.pending_decisions")}>
         {jobs.map((job) => (
           <ResourceDecision
