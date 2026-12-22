@@ -1,0 +1,112 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { HttpResponse, http } from "msw";
+import { db } from "../../mocks/db";
+import { server } from "../../mocks/node";
+import { renderWithApp } from "../../test/render";
+import { rememberCrystal } from "../crystals/choice";
+import { ImportFlow } from "./ImportFlow";
+
+const WORK = "0193b7c2-0000-7000-8000-00000000c0b1";
+const HOME = "0193b7c2-0000-7000-8000-00000000c0b2";
+
+afterEach(() => rememberCrystal(null));
+
+/** The upload answers without reading the form (a file body does not pass through fetch in jsdom); the import
+ * keeps what it was sent. */
+function serve() {
+  const sent: Record<string, unknown>[] = [];
+  server.use(
+    http.post("*/api/v1/bundles/inspect", () =>
+      HttpResponse.json({
+        upload_id: "up-1",
+        report: { format: "amem.bundle/2", counts: { atoms: 7, links: 3, objects: 1 }, ok: true },
+      }),
+    ),
+    http.post("*/api/v1/bundles/import", async ({ request }) => {
+      const body = (await request.json()) as Record<string, unknown>;
+      sent.push(body);
+      return HttpResponse.json({
+        complete: true,
+        counts: { new: 4, same: 2, changed: 1 },
+        queued: [],
+        warnings: [],
+        collisions: [],
+        report: { dry_run: body.dry_run !== false },
+        changeset_id: null,
+      });
+    }),
+  );
+  return sent;
+}
+
+async function upload() {
+  const user = userEvent.setup();
+  await renderWithApp(<ImportFlow />);
+  const file = new File(["zip"], "подборка.zip", { type: "application/zip" });
+  await user.upload(screen.getByLabelText(/^Файл: подборка amemo/), file);
+  await screen.findByRole("region", { name: "В подборке" });
+  return user;
+}
+
+test("new records of a bundle go to the chosen crystal; the switcher's crystal is the default", async () => {
+  const sent = serve();
+  db.crystals.push(
+    { id: WORK, name: "Работа", main: false, created_at: "2026-12-01T10:00:00Z" },
+    { id: HOME, name: "Дом", main: false, created_at: "2026-12-01T10:00:00Z" },
+  );
+  rememberCrystal(WORK);
+  const user = await upload();
+  const select = await screen.findByRole("combobox", { name: "Новые записи — в кристалл" });
+  await waitFor(() => expect(select).toHaveDisplayValue("Работа"));
+  await user.selectOptions(select, "Дом");
+  await user.click(screen.getByRole("button", { name: "Пробный импорт" }));
+  await user.click(await screen.findByRole("button", { name: "Влить в кристалл" }));
+  expect(await screen.findByText("Влито. Новых записей в «Дом»: 4")).toBeInTheDocument();
+  expect(sent.map((b) => [b.dry_run, b.crystal])).toEqual([
+    [true, HOME],
+    [false, HOME],
+  ]);
+});
+
+test("with one crystal there is nothing to choose: records go to the main one", async () => {
+  const sent = serve();
+  const user = await upload();
+  expect(screen.queryByRole("combobox", { name: "Новые записи — в кристалл" })).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Пробный импорт" }));
+  await user.click(await screen.findByRole("button", { name: "Влить в кристалл" }));
+  expect(await screen.findByText("Влито. Новых записей: 4")).toBeInTheDocument();
+  expect(sent.map((b) => b.crystal)).toEqual([
+    "0193b000-0000-7000-8000-000000000001",
+    "0193b000-0000-7000-8000-000000000001",
+  ]);
+});
+
+test("a new crystal after the trial asks for a new trial; Catalyst's memory is not offered", async () => {
+  const sent = serve();
+  db.crystals.push(
+    { id: WORK, name: "Работа", main: false, created_at: "2026-12-01T10:00:00Z" },
+    { id: HOME, name: "Дом", main: false, created_at: "2026-12-01T10:00:00Z" },
+    {
+      id: "0193b7c2-0000-7000-8000-00000000c0b3",
+      name: "Каталист",
+      main: false,
+      purpose: "catalyst",
+      created_at: "2026-12-01T10:00:00Z",
+    },
+  );
+  rememberCrystal("0193b7c2-0000-7000-8000-00000000c0b3");
+  const user = await upload();
+  const select = await screen.findByRole("combobox", { name: "Новые записи — в кристалл" });
+  expect(within(select).queryByRole("option", { name: "Каталист" })).not.toBeInTheDocument();
+  await waitFor(() => expect(select).toHaveDisplayValue("Основной"));
+  await user.selectOptions(select, "Работа");
+  await user.click(screen.getByRole("button", { name: "Пробный импорт" }));
+  await screen.findByRole("button", { name: "Влить в кристалл" });
+  await user.selectOptions(select, "Дом");
+  expect(screen.queryByRole("button", { name: "Влить в кристалл" })).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Пробный импорт" }));
+  await user.click(await screen.findByRole("button", { name: "Влить в кристалл" }));
+  await screen.findByText("Влито. Новых записей в «Дом»: 4");
+  expect(sent.map((b) => b.crystal)).toEqual([WORK, HOME, HOME]);
+});

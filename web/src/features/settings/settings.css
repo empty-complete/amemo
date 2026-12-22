@@ -23,6 +23,70 @@
 .settings__row .fld {
   width: 100%;
 }
+.settings__row--flush {
+  padding: 0;
+  min-width: 0;
+}
+/* a wide row is a grid item: without this a long unbreakable line (the id) widens the whole section */
+.settings__wide {
+  min-width: 0;
+}
+.settings__row > .settings__id {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3xs);
+  min-width: 0;
+}
+.settings__id code {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: end;
+  overflow-wrap: anywhere;
+  font-size: var(--t-meta);
+}
+/* the id is long: its control takes the room the label does not need, on a phone it wraps */
+.settings__row.settings__row--id {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+.settings__iderr {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2xs);
+}
+.settings__note:empty {
+  display: none;
+}
+.settings__adopt {
+  display: grid;
+  gap: var(--s-xs);
+  padding: var(--s-sm) 0;
+}
+.settings__adopt p {
+  margin: 0;
+}
+.settings__confirm {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+  gap: var(--s-xs);
+  font-size: var(--t-label);
+}
+.settings__confirm:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.settings__buttons {
+  display: flex;
+  gap: var(--s-xs);
+  flex-wrap: wrap;
+}
+.settings__name {
+  display: grid;
+  gap: var(--s-3xs);
+}
 .settings__about {
   display: grid;
   grid-template-columns: max-content 1fr;
@@ -50,8 +114,15 @@
     grid-template-columns: minmax(0, 1fr);
     justify-items: end;
   }
-  .settings__row > .settings__ctl:has(input.fld) {
+  .settings__row > .settings__ctl:has(input.fld),
+  .settings__row > .settings__id {
     flex-basis: 100%;
+  }
+  /* a crystal row's actions (count, kinds, ontology, rename, merge) wrap instead of widening the section */
+  .setview__body .cryrow__acts {
+    flex-shrink: 1;
+    flex-wrap: wrap;
+    min-width: 0;
   }
 }
 
@@ -346,4 +417,38 @@
 }
 .setpage .kindspage {
   max-width: none;
+}
+
+/* «Проекты»: привязать папку к кристаллу и отвязать её (ProjectsBlock) */
+.projbind {
+  display: grid;
+  gap: var(--s-xs);
+  max-width: 36rem;
+}
+.projbind__field {
+  display: grid;
+  gap: var(--s-3xs);
+  font-size: var(--t-label);
+}
+.projbind__path {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3xs);
+}
+.projbind__path .fld {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.projbind__confirm {
+  display: grid;
+  gap: var(--s-xs);
+  margin: 0;
+  padding: var(--s-xs) 0;
+  font-size: var(--t-label);
+}
+.projbind__confirm p {
+  margin: 0;
+}
+.projbind__status:empty {
+  display: none;
 }
