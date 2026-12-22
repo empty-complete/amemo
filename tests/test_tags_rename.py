@@ -88,7 +88,7 @@ def test_merge_needs_the_target_the_person_saw(kb):
     before = revisions(kb)
     with pytest.raises(tags.TagError) as e:
         tags.rename(kb, "yfxer", "научка", agent=PERSON)
-    assert e.value.code == "exists" and e.value.target == {"tag": "Научка", "count": 3}
+    assert e.value.code == "exists" and e.value.target == {"tag": "Научка", "count": 3, "change": 2, "stay": 0}
     with pytest.raises(tags.TagError) as e:
         tags.rename(kb, "yfxer", "научка", agent=PERSON, merge=True)        # подтверждена не та цель
     assert e.value.code == "exists"
@@ -103,10 +103,10 @@ def test_target_is_the_exact_tag_or_the_most_used_twin(kb):
     many(kb, 5, "НАУЧКА")
     with pytest.raises(tags.TagError) as e:
         tags.rename(kb, "yfxer", "научка", agent=PERSON)
-    assert e.value.target == {"tag": "НАУЧКА", "count": 5}
+    assert e.value.target == {"tag": "НАУЧКА", "count": 5, "change": 1, "stay": 0}
     with pytest.raises(tags.TagError) as e:
         tags.rename(kb, "yfxer", "Научка", agent=PERSON)
-    assert e.value.target == {"tag": "Научка", "count": 2}
+    assert e.value.target == {"tag": "Научка", "count": 2, "change": 1, "stay": 0}
     tags.rename(kb, "yfxer", "Научка", agent=PERSON, merge=True)
     counts = tags._counts(kb)
     assert counts["Научка"] == 3 and counts["НАУЧКА"] == 5
@@ -117,7 +117,7 @@ def test_the_tag_itself_is_never_its_own_target(kb):
     many(kb, 1, "НАУКА")
     with pytest.raises(tags.TagError) as e:
         tags.rename(kb, "наука", "Наука", agent=PERSON)
-    assert e.value.code == "exists" and e.value.target == {"tag": "НАУКА", "count": 1}
+    assert e.value.code == "exists" and e.value.target == {"tag": "НАУКА", "count": 1, "change": 3, "stay": 0}
 
 
 def test_existing_target_may_break_the_name_rule(kb):
