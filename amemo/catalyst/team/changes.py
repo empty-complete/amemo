@@ -228,7 +228,11 @@ def prepare(conn, owner, runtime, repo, body, remote_factory):
         fields(data, ("url", "visibility"))
         if data["visibility"] not in ("private", "public"):
             raise Refused("invalid_visibility")
-        current = packages.inspect_remote(remote_factory(), data["url"])
+        remote = remote_factory()
+        if getattr(remote, "cli", "ready") != "ready":
+            # publishing always needs a gh sign-in: say so now, not after the confirmation
+            raise Refused(remote.refusal(), 409)
+        current = packages.inspect_remote(remote, data["url"])
         if current and (
             current["visibility"] != data["visibility"]
             or (data["visibility"] == "public" and current["config"] is not None)
@@ -333,8 +337,24 @@ def apply(conn, owner, runtime, repo, body, remote_factory=packages.GitHub):
         return state(conn, owner, runtime)
 
 
+SETS = ("tools", "sources")
+PREFERENCES = ("style", "language", "model_policy")
+
+
+def _fields(before, after):
+    def norm(key, value):
+        return sorted(value) if key in SETS and isinstance(value, list) else value
+
+    return [
+        dict(field=k, before=before.get(k), after=after.get(k))
+        for k in sorted(before.keys() | after.keys())
+        if norm(k, before.get(k)) != norm(k, after.get(k))
+    ]
+
+
 def compare(conn, owner, repo, body):
-    """Files that differ between two saved versions; nothing is changed."""
+    """Entries that differ between two saved versions: roles, styles, pins by id and preferences, with only the
+    changed fields. Tools and sources are sets. Nothing is changed."""
     fields(body, ("from", "to"))
     shas = [body["from"], body["to"]]
     if not all(isinstance(s, str) for s in shas):
@@ -346,11 +366,26 @@ def compare(conn, owner, repo, body):
     }
     if set(shas) - known:
         raise Refused("unknown_commit")
-    before, after = (portable.documents(history.read(repo, s)) for s in shas)
-    return dict(
-        changed=[
-            dict(path=p, before=before.get(p), after=after.get(p))
-            for p in sorted(before.keys() | after.keys())
-            if before.get(p) != after.get(p)
-        ]
-    )
+    old, new = (portable.defaults() | history.read(repo, s) for s in shas)
+    result = []
+    for section, key in (("roles", "roles"), ("styles", "styles"), ("pins", "lock")):
+        a, b = old[key], new[key]
+        added, removed = sorted(b.keys() - a.keys()), sorted(a.keys() - b.keys())
+        for gone in list(removed):
+            # a removed and an added entry that differ only in id read as a rename
+            twin = next((n for n in added if _fields({**a[gone], "id": n}, b[n]) == []), None)
+            if twin:
+                added.remove(twin)
+                removed.remove(gone)
+                result.append(dict(section=section, id=twin, change="renamed", previous=gone, fields=[]))
+        result += [dict(section=section, id=k, change="added", previous=None, fields=[]) for k in added]
+        result += [dict(section=section, id=k, change="removed", previous=None, fields=[]) for k in removed]
+        for k in sorted(a.keys() & b.keys()):
+            changed = _fields(a[k], b[k])
+            if changed:
+                result.append(dict(section=section, id=k, change="changed", previous=None, fields=changed))
+    for k in PREFERENCES:
+        if old.get(k) != new.get(k):
+            result.append(dict(section="preferences", id=k, change="changed", previous=None,
+                               fields=[dict(field=k, before=old.get(k), after=new.get(k))]))
+    return dict(changes=result)

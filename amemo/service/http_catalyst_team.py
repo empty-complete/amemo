@@ -1,5 +1,5 @@
 """Owner-only team settings. GET /catalyst/team never opens Git or contacts GitHub; /github only runs
-`gh auth status` and reads its exit code."""
+`gh api user` and reads its HTTP status."""
 
 from starlette.responses import JSONResponse
 from starlette.routing import Route

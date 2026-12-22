@@ -79,5 +79,6 @@ def test_russian_texts_are_russian():
 def test_a_missing_github_sign_in_also_points_to_a_mistyped_address():
     """Without a token GitHub answers 404 both for a private repository and for a wrong public address."""
     for language, word in (("ru", "адрес"), ("en", "address")):
-        text = json.loads((BUNDLE / f"{language}.json").read_text(encoding="utf-8"))["codes"]["github_signin_required"]
-        assert word in text and "gh auth login" in text
+        codes = json.loads((BUNDLE / f"{language}.json").read_text(encoding="utf-8"))["codes"]
+        for code in ("github_signin_required", "github_cli_missing"):
+            assert word in codes[code] and "gh auth login" in codes[code]

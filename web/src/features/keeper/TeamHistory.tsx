@@ -5,7 +5,16 @@ import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
 import type { EditorProps } from "./teamTypes";
 
-const GITHUB = ["import", "private", "public"];
+const GITHUB = ["import", "package", "private", "public"];
+const READ = ["import", "package"];
+const show = (v: unknown): string =>
+  v === null || v === undefined || (Array.isArray(v) && v.length === 0)
+    ? "—"
+    : typeof v === "string"
+      ? v
+      : Array.isArray(v)
+        ? v.map(show).join(", ")
+        : JSON.stringify(v);
 
 export function TeamHistory({ team, review }: EditorProps) {
   const { t } = useTranslation();
@@ -13,7 +22,7 @@ export function TeamHistory({ team, review }: EditorProps) {
   const [url, setUrl] = useState("");
   const [pin, setPin] = useState({ commit: "", path: "role.json", sha256: "" });
   const [picked, setPicked] = useState<string[]>([]);
-  // Only the exit code of gh auth status is used; asked when a GitHub mode is chosen.
+  // Asked only when a GitHub mode is chosen; the service reads the HTTP status of gh api user.
   const gh = useQuery({
     queryKey: ["catalyst-team-github"],
     queryFn: async () => data(await api.GET("/catalyst/team/github")),
@@ -41,8 +50,11 @@ export function TeamHistory({ team, review }: EditorProps) {
       </label>
       {GITHUB.includes(mode) && cli && cli !== "ready" && (
         <p role="status">
-          {mode === "import" && `${t("teamBuilder.gh_private")}: `}
-          {t(cli === "missing" ? "teamBuilder.gh_missing" : "teamBuilder.gh_signed_out")}
+          {t(
+            cli === "unreachable"
+              ? "teamBuilder.gh_unreachable"
+              : `teamBuilder.gh_${cli}${READ.includes(mode) ? "_private" : ""}`,
+          )}
         </p>
       )}
       {mode !== "local" && (
@@ -100,7 +112,9 @@ export function TeamHistory({ team, review }: EditorProps) {
                   disabled={!picked.includes(h.commit) && picked.length === 2}
                   onChange={(e) => {
                     compare.reset();
-                    setPicked(e.target.checked ? [...picked, h.commit] : picked.filter((c) => c !== h.commit));
+                    setPicked(
+                      e.target.checked ? [...picked, h.commit] : picked.filter((c) => c !== h.commit),
+                    );
                   }}
                 />{" "}
                 {h.summary} · {h.commit.slice(0, 10)}
@@ -124,20 +138,24 @@ export function TeamHistory({ team, review }: EditorProps) {
         {compare.error && <p role="alert">{errorText(compare.error, t("chat.offline"))}</p>}
         {compare.data && (
           <section aria-label={t("teamBuilder.compare")}>
-            {compare.data.changed.length === 0 && <p>{t("teamBuilder.same")}</p>}
-            {compare.data.changed.map((c) => (
-              <details key={c.path} open>
-                <summary>{c.path}</summary>
-                {c.before !== null && (
-                  <details>
-                    <summary>{t("teamBuilder.before")}</summary>
-                    <pre>{c.before}</pre>
-                  </details>
-                )}
-                <p>{t("teamBuilder.after")}</p>
-                <pre>{c.after ?? "—"}</pre>
-              </details>
-            ))}
+            {compare.data.changes.length === 0 && <p>{t("teamBuilder.same")}</p>}
+            <ul>
+              {compare.data.changes.map((c) => (
+                <li key={`${c.section}.${c.id}`}>
+                  <span>
+                    {t(`teamBuilder.section_${c.section}`)} <code>{c.id}</code> ·{" "}
+                    {t(`teamBuilder.${c.change}`)}
+                    {c.previous && ` · ${c.previous} → ${c.id}`}
+                    {c.fields.map((f) => (
+                      <span key={f.field}>
+                        {" · "}
+                        {f.field}: {show(f.before)} → {show(f.after)}
+                      </span>
+                    ))}
+                  </span>
+                </li>
+              ))}
+            </ul>
           </section>
         )}
       </details>

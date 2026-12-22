@@ -593,7 +593,7 @@ paths:
     get:
       tags: [maintenance]
       operationId: getCatalystTeamGithub
-      summary: Whether the GitHub CLI is installed and signed in, from the exit code of gh auth status only
+      summary: Whether the GitHub CLI is installed, signed in and reaches GitHub, from the HTTP status of gh api user only
       responses:
         '200':
           description: OK
@@ -604,7 +604,7 @@ paths:
                 additionalProperties: false
                 required: [cli]
                 properties:
-                  cli: { type: string, enum: [missing, signed_out, ready] }
+                  cli: { type: string, enum: [missing, signed_out, unreachable, ready] }
         default: { $ref: '#/components/responses/Problem' }
   /catalyst/settings:
     get:
@@ -4449,17 +4449,28 @@ components:
         to: { type: string, description: "Saved settings commit" }
     TeamComparison:
       type: object
-      required: [changed]
+      required: [changes]
       properties:
-        changed:
+        changes:
           type: array
+          description: "Roles, styles and pins by id, then preferences; only changed fields. tools and sources compare as sets"
           items:
             type: object
-            required: [path, before, after]
+            required: [section, id, change, previous, fields]
             properties:
-              path: { type: string }
-              before: { type: [string, "null"] }
-              after: { type: [string, "null"] }
+              section: { type: string, enum: [roles, styles, pins, preferences] }
+              id: { type: string }
+              change: { type: string, enum: [added, removed, changed, renamed] }
+              previous: { type: [string, "null"], description: "The old id of a renamed entry" }
+              fields:
+                type: array
+                items:
+                  type: object
+                  required: [field, before, after]
+                  properties:
+                    field: { type: string }
+                    before: {}
+                    after: {}
     RevisionSelection:
       type: object
       additionalProperties: false

@@ -7,6 +7,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+from pathlib import Path
 from urllib.parse import quote
 
 from ...ontology.lock import check_path, decode, digest, encode
@@ -15,9 +16,13 @@ from .portable import LIMIT, REPO, SHA, load_documents, validate_pin
 from .registry import validate_role
 
 
-GH_ENV = ("PATH", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "SystemRoot", "GH_CONFIG_DIR", "XDG_CONFIG_HOME")
+GH_ENV = (
+    "PATH", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "SystemRoot", "GH_CONFIG_DIR", "XDG_CONFIG_HOME",
+    "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "no_proxy",
+)
 STATUS = re.compile(rb"HTTP/[0-9.]+ ([0-9]{3})[ \r\n]")
 BLANK = re.compile(rb"\r?\n\r?\n")
+SIGNED_OUT = 4                       # gh's documented exit code: authentication required
 
 
 def _gh_env():
@@ -27,26 +32,43 @@ def _gh_env():
     return env
 
 
+def gh_path():
+    """gh on PATH, or on Windows in its usual install folders: PATH of a running app is not refreshed after an
+    install."""
+    found = shutil.which("gh")
+    if found or os.name != "nt":
+        return found
+    for base, folder in (("ProgramFiles", "GitHub CLI"), ("LOCALAPPDATA", "Programs/GitHub CLI")):
+        if os.environ.get(base):
+            candidate = Path(os.environ[base]) / folder / "gh.exe"
+            if candidate.is_file():
+                return str(candidate)
+    return None
+
+
 def gh_status():
-    """'missing', 'signed_out' or 'ready': only the exit code of `gh auth status` is read."""
-    exe = shutil.which("gh")
+    """'missing', 'signed_out', 'unreachable' or 'ready', from the HTTP status of the call amemo makes later
+    (GET /user through gh api); the body is not read and no token is ever printed."""
+    exe = gh_path()
     if not exe:
         return "missing"
     try:
         done = subprocess.run(
-            [exe, "auth", "status", "--hostname", "github.com"],
+            [exe, "api", "--hostname", "github.com", "--include", "user"],
             env=_gh_env(),
             cwd=tempfile.gettempdir(),
             stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            timeout=10,
+            capture_output=True,
+            timeout=15,
         )
     except OSError:
         return "missing"
     except subprocess.TimeoutExpired:
-        return "signed_out"
-    return "ready" if done.returncode == 0 else "signed_out"
+        return "unreachable"
+    status = STATUS.match(done.stdout)
+    if status:
+        return {b"200": "ready", b"401": "signed_out"}.get(status[1], "unreachable")
+    return "signed_out" if done.returncode == SIGNED_OUT else "unreachable"
 
 
 class GitHub:
@@ -57,13 +79,16 @@ class GitHub:
         self.cli = gh_status()
 
     def refusal(self):
-        return "github_cli_missing" if self.cli == "missing" else "github_signin_required"
+        return {"missing": "github_cli_missing", "unreachable": "github_unreachable"}.get(
+            self.cli, "github_signin_required"
+        )
 
     def request(self, method, path, body=None, *, missing=False):
         status, raw = self._gh(method, path, body) if self.cli == "ready" else self._https(method, path, body)
         if missing and status == 404:
             return None
-        if status in (401, 403) and self.cli != "ready":
+        if (status in (401, 403) or (status == 404 and not missing)) and self.cli != "ready":
+            # a private repository reads as missing without a sign-in
             raise Refused(self.refusal(), 409)
         if status not in (200, 201):
             raise Refused("remote_conflict" if status in (409, 422) else "remote_refused", 409)
@@ -89,7 +114,7 @@ class GitHub:
     def _gh(self, method, path, body):
         if not path.startswith("/") or "{" in path:
             raise Refused("invalid_github_repository")
-        command = [shutil.which("gh") or "gh", "api", "--method", method, "--include", path.lstrip("/")]
+        command = [gh_path() or "gh", "api", "--method", method, "--include", path.lstrip("/")]
         if body is not None:
             command += ["--input", "-"]
         try:

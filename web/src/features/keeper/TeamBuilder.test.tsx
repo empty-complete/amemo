@@ -117,14 +117,35 @@ test("a GitHub mode says in one line what gh needs, and two saved versions can b
     http.post(url + "/compare", async ({ request }) => {
       compared = await request.json();
       return HttpResponse.json({
-        changed: [{ path: "catalyst.json", before: '{"style":"scholar"}', after: '{"style":"curator"}' }],
+        changes: [
+          {
+            section: "roles",
+            id: "observer",
+            change: "changed",
+            previous: null,
+            fields: [{ field: "name", before: "Observer", after: "Watcher" }],
+          },
+          {
+            section: "preferences",
+            id: "style",
+            change: "changed",
+            previous: null,
+            fields: [{ field: "style", before: "scholar", after: "curator" }],
+          },
+        ],
       });
     }),
   );
   renderWithApp(<TeamBuilder scope={["gh"]} initial="git" />);
   const select = await screen.findByRole("combobox");
   await user.selectOptions(select, "private");
-  expect(await screen.findByRole("status")).toHaveTextContent(/install gh|установите gh/);
+  expect(await screen.findByRole("status")).toHaveTextContent(
+    /^(Для публикации нужен GitHub CLI: установите gh\.|Publishing needs GitHub CLI: install gh\.)$/,
+  );
+  await user.selectOptions(select, "package");
+  expect(screen.getByRole("status")).toHaveTextContent(
+    /^(Для закрытого репозитория установите gh\.|For a private repository, install gh\.)$/,
+  );
   cli = "signed_out";
   await user.selectOptions(select, "local");
   expect(screen.queryByRole("status")).toBeNull();
@@ -133,6 +154,8 @@ test("a GitHub mode says in one line what gh needs, and two saved versions can b
   await user.click(boxes[0]!);
   await user.click(boxes[1]!);
   await user.click(screen.getByRole("button", { name: /^(Compare|Сравнить)$/ }));
-  expect(await screen.findByText('{"style":"curator"}')).toBeVisible();
+  expect(await screen.findByText(/name: Observer → Watcher/)).toBeVisible();
+  expect(screen.getByText(/style: scholar → curator/)).toBeVisible();
+  expect(document.querySelector("pre")).toBeNull();
   expect(compared).toEqual({ from: "a".repeat(40), to: "b".repeat(40) });
 });

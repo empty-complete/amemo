@@ -262,7 +262,8 @@
     "independence_codex": "Codex does not say which model answered, so it cannot do an independent review. Connect an API key or turn independent review off.",
     "job_deadline": "The job was closed: a day has passed since it started. Start it again.",
     "edition_not_in_documents": "This edition's file is not in the documents folder.",
-    "github_cli_missing": "GitHub CLI needed: install gh, then run gh auth login in a terminal."
+    "github_cli_missing": "Repository not found or private. Check the address; for a private repository and publishing, install gh and run gh auth login.",
+    "github_unreachable": "GitHub cannot be reached. Check the network and try again."
   },
   "commands": {
     "title": "Commands",

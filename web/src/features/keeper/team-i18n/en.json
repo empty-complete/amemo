@@ -107,12 +107,21 @@
     "before": "Previous contents",
     "confirm": "Confirm this change",
     "cancel": "Cancel",
-    "gh_missing": "GitHub CLI needed: install gh.",
-    "gh_signed_out": "Sign in to GitHub: gh auth login in a terminal.",
-    "gh_private": "For a private repository",
+    "gh_missing": "Publishing needs GitHub CLI: install gh.",
+    "gh_signed_out": "To publish, sign in to GitHub: gh auth login in a terminal.",
     "compare": "Compare",
     "compare_pick": "Select two versions",
     "same": "No differences",
-    "after": "New contents"
+    "gh_unreachable": "GitHub cannot be reached. Check the network.",
+    "gh_missing_private": "For a private repository, install gh.",
+    "gh_signed_out_private": "For a private repository, run gh auth login in a terminal.",
+    "added": "added",
+    "removed": "removed",
+    "changed": "changed",
+    "renamed": "renamed",
+    "section_roles": "Specialist",
+    "section_styles": "Style",
+    "section_pins": "Package",
+    "section_preferences": "Setting"
   }
 }

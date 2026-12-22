@@ -107,12 +107,21 @@
     "before": "Прежнее содержимое",
     "confirm": "Подтвердить изменение",
     "cancel": "Отменить",
-    "gh_missing": "Нужен GitHub CLI: установите gh.",
-    "gh_signed_out": "Войдите в GitHub: gh auth login в терминале.",
-    "gh_private": "Для закрытого репозитория",
+    "gh_missing": "Для публикации нужен GitHub CLI: установите gh.",
+    "gh_signed_out": "Для публикации войдите в GitHub: gh auth login в терминале.",
     "compare": "Сравнить",
     "compare_pick": "Выберите две версии",
     "same": "Без различий",
-    "after": "Новое содержимое"
+    "gh_unreachable": "GitHub недоступен. Проверьте сеть.",
+    "gh_missing_private": "Для закрытого репозитория установите gh.",
+    "gh_signed_out_private": "Для закрытого репозитория выполните gh auth login в терминале.",
+    "added": "добавлено",
+    "removed": "удалено",
+    "changed": "изменено",
+    "renamed": "переименовано",
+    "section_roles": "Специалист",
+    "section_styles": "Характер",
+    "section_pins": "Пакет",
+    "section_preferences": "Настройка"
   }
 }

@@ -196,22 +196,45 @@ class Ran:
         self.returncode, self.stdout = returncode, stdout
 
 
-def test_gh_status_reads_only_the_exit_code(monkeypatch):
+def test_gh_status_reads_only_the_http_status_of_the_call_used_later(monkeypatch):
     calls = []
     monkeypatch.setattr(packages.shutil, "which", lambda name: None)
+    monkeypatch.setattr(packages.os, "name", "posix")
     assert packages.gh_status() == "missing"
     monkeypatch.setattr(packages.shutil, "which", lambda name: "/bin/gh")
     monkeypatch.setenv("GH_TOKEN", "example-not-a-token")
-    for code, expected in ((0, "ready"), (1, "signed_out")):
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy.example:3128")
+    for code, out, expected in (
+        (0, b"HTTP/2.0 200 OK\r\nX: y\r\n\r\n{}", "ready"),
+        (1, b"HTTP/2.0 401 Unauthorized\n\n{}", "signed_out"),
+        (4, b"", "signed_out"),                        # gh: authentication required, no request made
+        (1, b"", "unreachable"),                       # no status line: no network
+        (1, b"HTTP/2.0 502 Bad Gateway\n\n", "unreachable"),
+    ):
         def fake(command, **kw):
             calls.append((command, kw))
-            return Ran(code)
+            return Ran(code, out)
         monkeypatch.setattr(packages.subprocess, "run", fake)
         assert packages.gh_status() == expected
     command, kw = calls[-1]
-    assert command == ["/bin/gh", "auth", "status", "--hostname", "github.com"]
-    assert kw["stdout"] is packages.subprocess.DEVNULL and kw["stderr"] is packages.subprocess.DEVNULL
-    assert "GH_TOKEN" not in kw["env"] and "GITHUB_TOKEN" not in kw["env"]
+    assert command == ["/bin/gh", "api", "--hostname", "github.com", "--include", "user"]
+    assert "GH_TOKEN" not in kw["env"] and "GITHUB_TOKEN" not in kw["env"] and "HTTPS_PROXY" in kw["env"]
+
+    def slow(command, **kw):
+        raise packages.subprocess.TimeoutExpired(command, 15)
+    monkeypatch.setattr(packages.subprocess, "run", slow)
+    assert packages.gh_status() == "unreachable"
+
+
+def test_windows_finds_gh_in_its_install_folder_without_a_restart(monkeypatch, tmp_path):
+    exe = tmp_path / "Programs" / "GitHub CLI" / "gh.exe"
+    exe.parent.mkdir(parents=True)
+    exe.write_bytes(b"")
+    monkeypatch.setattr(packages.shutil, "which", lambda name: None)
+    monkeypatch.setattr(packages.os, "name", "nt")
+    monkeypatch.delenv("ProgramFiles", raising=False)
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    assert packages.gh_path() == str(exe)
 
 
 def test_signed_in_requests_go_through_gh_api_and_never_hold_a_token(monkeypatch):
@@ -224,7 +247,9 @@ def test_signed_in_requests_go_through_gh_api_and_never_hold_a_token(monkeypatch
 
     def fake(command, **kw):
         calls.append((command, kw))
-        return Ran(0, answers.pop(0) if command[1] == "api" else b"")
+        if "--hostname" in command:
+            return Ran(0, b"HTTP/2.0 200 OK\n\n{}")
+        return Ran(0, answers.pop(0))
 
     monkeypatch.setattr(packages.shutil, "which", lambda name: "/bin/gh")
     monkeypatch.setattr(packages.subprocess, "run", fake)
@@ -248,6 +273,26 @@ def test_without_gh_a_refused_write_names_the_missing_cli(monkeypatch):
     remote.cli = "signed_out"
     with pytest.raises(dispatch.Refused, match="github_signin_required"):
         remote.request("GET", "/user")
+    # a private package reads as missing without a sign-in
+    monkeypatch.setattr(remote, "_https", lambda method, path, body: (404, b"{}"))
+    with pytest.raises(dispatch.Refused, match="github_signin_required"):
+        remote.request("GET", "/repos/sample/team/git/commits/" + "a" * 40)
+    assert remote.request("GET", "/repos/sample/team", missing=True) is None
+    remote.cli = "unreachable"
+    with pytest.raises(dispatch.Refused, match="github_unreachable"):
+        remote.request("GET", "/repos/sample/team/git/commits/" + "a" * 40)
+
+
+def test_publishing_without_a_sign_in_is_refused_before_the_preview(pg, tmp_path):
+    db.prepare(pg)
+    owner = "test/person:ann"
+    repo = history.repository(tmp_path, owner)
+    for cli, code in (("missing", "github_cli_missing"), ("signed_out", "github_signin_required")):
+        remote = Remote()
+        remote.cli = cli
+        with pytest.raises(dispatch.Refused, match=code):
+            run(pg, dispatch.default_registry(), owner, repo, "publish",
+                {"url": "https://github.com/sample/team", "visibility": "private"}, remote)
 
 
 def test_two_saved_versions_can_be_compared(pg, tmp_path):
@@ -261,12 +306,22 @@ def test_two_saved_versions_can_be_compared(pg, tmp_path):
         _, approval = run(pg, reg, owner, repo, action, data, remote)
         return changes.apply(pg, owner, reg, repo, approval, lambda: remote)
 
-    first = change("select", {"style": "scholar", "language": "en"})
+    role = {**registry.factory()["analyst"], "id": "observer"}
+    first = change("role", {"role": role})
     second = change("select", {"style": "curator", "language": "en"})
+    edited = {**role, "name": role["name"] + " two", "sources": ["selection", "draft"]}
+    third = change("role", {"role": edited, "edit": True})
     result = changes.compare(pg, owner, repo, {"from": first["head"], "to": second["head"]})
-    assert [c["path"] for c in result["changed"]] == ["catalyst.json"]
-    assert '"scholar"' in result["changed"][0]["before"] and '"curator"' in result["changed"][0]["after"]
-    assert changes.compare(pg, owner, repo, {"from": first["head"], "to": first["head"]}) == {"changed": []}
+    assert {(c["section"], c["id"], c["change"]) for c in result["changes"]} == {
+        ("preferences", "style", "changed"), ("preferences", "language", "changed"),
+    }
+    result = changes.compare(pg, owner, repo, {"from": second["head"], "to": third["head"]})
+    (entry,) = result["changes"]
+    assert (entry["section"], entry["id"], entry["change"]) == ("roles", "observer", "changed")
+    assert {f["field"] for f in entry["fields"]} == {"name", "sources"}
+    assert changes.compare(pg, owner, repo, {"from": first["head"], "to": first["head"]}) == {"changes": []}
+    reordered = change("role", {"role": {**edited, "sources": ["draft", "selection"]}, "edit": True})
+    assert changes.compare(pg, owner, repo, {"from": third["head"], "to": reordered["head"]}) == {"changes": []}
     with pytest.raises(dispatch.Refused, match="unknown_commit"):
         changes.compare(pg, "other/person:bob", repo, {"from": first["head"], "to": second["head"]})
     with pytest.raises(dispatch.Refused, match="invalid_commit"):

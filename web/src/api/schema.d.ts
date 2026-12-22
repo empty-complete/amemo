@@ -549,7 +549,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Whether the GitHub CLI is installed and signed in, from the exit code of gh auth status only */
+        /** Whether the GitHub CLI is installed, signed in and reaches GitHub, from the HTTP status of gh api user only */
         get: operations["getCatalystTeamGithub"];
         put?: never;
         post?: never;
@@ -3995,10 +3995,20 @@ export interface components {
             to: string;
         };
         TeamComparison: {
-            changed: {
-                path: string;
-                before: string | null;
-                after: string | null;
+            /** @description Roles, styles and pins by id, then preferences; only changed fields. tools and sources compare as sets */
+            changes: {
+                /** @enum {string} */
+                section: "roles" | "styles" | "pins" | "preferences";
+                id: string;
+                /** @enum {string} */
+                change: "added" | "removed" | "changed" | "renamed";
+                /** @description The old id of a renamed entry */
+                previous: string | null;
+                fields: {
+                    field: string;
+                    before: unknown;
+                    after: unknown;
+                }[];
             }[];
         };
         RevisionSelection: {
@@ -8355,7 +8365,7 @@ export interface operations {
                 content: {
                     "application/json": {
                         /** @enum {string} */
-                        cli: "missing" | "signed_out" | "ready";
+                        cli: "missing" | "signed_out" | "unreachable" | "ready";
                     };
                 };
             };
