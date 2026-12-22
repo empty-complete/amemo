@@ -367,6 +367,19 @@ def test_keep_enables_the_model_by_itself_in_batches(kb, provider):
     assert kb.execute("SELECT name FROM embedding_model WHERE active").fetchone()[0] == provider.name
 
 
+def test_keep_says_unavailable_when_the_active_model_has_no_files_here(kb, provider):
+    """M15: база перенесена на другое устройство или кэш модели удалён — модель в базе активна, новых записей нет,
+    а считать нечем: проход говорит unavailable, и строка «Смысловой поиск» не пишет «Работает»."""
+    put_atom(kb)
+    enable(kb, provider)
+
+    def broken(texts):
+        raise embed.EmbeddingError("нет файлов модели")
+
+    provider._embed = broken
+    assert embed.keep(kb, provider) == {"state": "unavailable", "embedded": 0, "missing": 0}
+
+
 def test_keep_leaves_search_off_when_the_model_cannot_count(kb, provider):
     """Нет файлов модели или пакета: канал остаётся выключен, в базе не появляется пустая модель."""
     put_atom(kb)

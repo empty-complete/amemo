@@ -81,7 +81,8 @@ def search_state(config: settings.Settings, found: dict, kept: dict | None) -> d
 
     if (config.backend or "").strip().lower() == "none" or found["reason"] == "backend_disabled":
         return {"state": "off", "why": None, "missing": None}
-    if found["semantic"] == "used":
+    # в базе активная модель, а последний проход не нашёл её файлов (база перенесена, кэш модели удалён) — не работает
+    if found["semantic"] == "used" and (kept or {}).get("state") != "unavailable":
         return {"state": "works", "why": None, "missing": None}
     if importlib.util.find_spec("fastembed") is None or found["reason"] == "fastembed_missing":
         return {"state": "unavailable", "why": "no_package", "missing": None}

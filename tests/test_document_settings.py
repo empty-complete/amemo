@@ -246,6 +246,9 @@ def test_nothing_is_downloaded_when_the_system_tesseract_has_every_language(kb, 
 @pytest.mark.parametrize("backend,found,kept,package,expected", [
     ("none", {"semantic": "unavailable", "reason": "backend_disabled"}, None, True, ("off", None)),
     (None, {"semantic": "used", "reason": None}, {"state": "on", "missing": 0}, True, ("works", None)),
+    # M15: в базе активная модель, а файлов модели на устройстве нет
+    (None, {"semantic": "used", "reason": None}, {"state": "unavailable", "missing": 0}, True,
+     ("unavailable", "no_model")),
     (None, {"semantic": "unavailable", "reason": "no_active_model"}, {"state": "enabling", "missing": 12}, True,
      ("loading", None)),
     (None, {"semantic": "unavailable", "reason": "no_active_model"}, {"state": "unavailable", "missing": 0}, True,

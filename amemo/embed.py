@@ -387,6 +387,11 @@ def keep(conn: psycopg.Connection, provider: EmbeddingProvider | None = None, *,
                 return _kept("unavailable")
             model = _model_row(conn, register_model(conn, selected)["id"])
         stale = _stale_documents(conn, model, batch)
+        if not stale and model[5]:
+            try:
+                selected.embed(["amemo"])                  # модель в базе активна, а на месте ли её файлы (M15)
+            except EmbeddingError:
+                return _kept("unavailable")
         if stale:
             try:
                 vectors = selected.embed([row[3] for row in stale])
