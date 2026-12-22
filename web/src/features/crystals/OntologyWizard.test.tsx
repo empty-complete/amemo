@@ -56,11 +56,22 @@ const answer = (source: Record<string, unknown>) =>
     move: 0,
     definitions: {
       concepts: [
-        { scheme: "kind", code: "trial", label: { ru: "Опыт", en: "Trial" } },
+        { scheme: "kind", code: "trial", family: "work", label: { ru: "Опыт", en: "Trial" } },
         { scheme: "rel", code: "tests", label: { en: "tests" } },
       ],
       templates: [
-        { code: "trial", applies_to: "trial", links: { required: [{ rel: "tests", to_kinds: ["claim"] }] } },
+        {
+          code: "trial",
+          applies_to: "trial",
+          fields: [{ path: "body", required: true }],
+          links: {
+            required: [
+              { rel: "tests", to_kinds: ["claim"] },
+              { rel: "cites", severity: "warning" },
+            ],
+          },
+        },
+        { code: "note", applies_to: "note", links: { allowed: [] } },
       ],
     },
   });
@@ -84,9 +95,10 @@ test("one archive is uploaded and read by the service; definitions are rows, not
   await user.upload(screen.getByLabelText(/Архив \.zip/), file);
   expect(screen.queryByLabelText(/Локальный файл схемы/)).toBeNull();
   await user.click(screen.getByRole("button", { name: "Посмотреть изменения" }));
-  await user.click(await screen.findByText(/Виды, поля и правила связей · 3/));
-  expect(screen.getByText(/· Опыт/)).toBeVisible();
-  expect(screen.getByText(/нужно: tests → claim/)).toBeVisible();
+  await user.click(await screen.findByText(/Виды, поля и правила связей · 4/));
+  expect(screen.getByText(/· Опыт · Из работы/)).toBeVisible();
+  expect(screen.getByText(/нужно: tests → claim · желательно: cites · нужно поле: body/)).toBeVisible();
+  expect(screen.getByText(/· без связей/)).toBeVisible();
   expect(document.querySelector("pre")).toBeNull();
   expect(sent).toEqual([{ upload: "u1", renames: {} }]);
 });

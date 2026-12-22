@@ -39,6 +39,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
+import lzma
 import os
 import re
 import shutil
@@ -46,6 +47,7 @@ import tempfile
 import unicodedata
 import uuid
 import zipfile
+import zlib
 from collections.abc import Callable
 from dataclasses import dataclass, field, fields
 from datetime import date, datetime, timezone
@@ -647,9 +649,26 @@ def opened(path: Path, *, tmp_dir: Path | None = None):
 def _extract(path: Path, dest: Path) -> None:
     try:
         with zipfile.ZipFile(path) as z:
-            _check_zip(path, z.infolist())        # до распаковки: ни байта на диск из вредного архива
-            z.extractall(dest)
-    except (OSError, zipfile.BadZipFile) as e:
+            members = z.infolist()
+            _check_zip(path, members)             # до распаковки: ни байта на диск из вредного архива
+            total = 0
+            for m in members:
+                # считаются байты, что действительно распакованы, а не объявленный размер
+                target = dest.joinpath(*PurePosixPath(m.filename).parts)
+                if m.is_dir():
+                    target.mkdir(parents=True, exist_ok=True)
+                    continue
+                target.parent.mkdir(parents=True, exist_ok=True)
+                written = 0
+                with z.open(m) as src, open(target, "xb") as out:
+                    while chunk := src.read(1 << 20):
+                        written += len(chunk)
+                        total += len(chunk)
+                        if written > m.file_size or total > MAX_UNPACKED:
+                            raise BundleError(f"{path.name}: {m.filename} unpacks to more than it declares")
+                        out.write(chunk)
+    except (OSError, zipfile.BadZipFile, RuntimeError, NotImplementedError, EOFError, zlib.error,
+            lzma.LZMAError) as e:
         raise BundleError(f"{path.name}: not readable as zip: {_reason(e)}") from e
 
 
@@ -677,6 +696,10 @@ def _check_zip(path: Path, members: list[zipfile.ZipInfo]) -> None:
         if (not name or "\\" in name or "\0" in name or name.startswith("/") or ".." in parts
                 or (len(name) > 1 and name[1] == ":")):
             raise BundleError(f"{path.name}: a name that is not allowed in the archive {name!r}")
+        if m.flag_bits & 0x1:
+            raise BundleError(f"{path.name}: {name} is encrypted, a bundle is not")
+        if m.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+            raise BundleError(f"{path.name}: {name} uses a compression method amemo does not read")
         kind = (m.external_attr >> 16) & 0o170000
         if kind == 0o120000:
             raise BundleError(f"{path.name}: {name} is a symbolic link, a bundle has none")

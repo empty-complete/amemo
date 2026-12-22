@@ -79,8 +79,11 @@ async def ontology(request):
             else:
                 result["materialized"] = True
             return result
-        except (ValueError, OSError, KeyError, TypeError) as exc:
+        except (ValueError, KeyError, TypeError) as exc:
             raise api.BadRequest("invalid ontology request: " + str(exc)) from exc
+        except OSError as exc:
+            # never a server path in the answer
+            raise api.BadRequest("invalid ontology request: a file could not be read") from exc
 
     result = await _call(request, operation)
     headers = {"Cache-Control": "no-store"}

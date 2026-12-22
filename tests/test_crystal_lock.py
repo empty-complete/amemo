@@ -106,6 +106,11 @@ def test_a_branch_or_tag_resolves_to_the_commit_that_is_stored(monkeypatch):
     assert asked == [("/repos/example/schema/commits/release%2Fv1.2", artifact.SHA_ONLY)]
     assert parse_lock(encode(pin))["source"]["commit"] == "c" * 40
     monkeypatch.setattr(artifact, "_github", lambda *a, **k: pytest.fail("unexpected network read"))
+    for good in ("v1.0.0+build", "@team/schema@1.0.0", "fix#12", "ветка", "release/2026.12"):
+        assert artifact.valid_ref(good), good
+    for wrong in ("../main", "-x", "a..b", "a b", "a~1", "x^", "a:b", "a?", "a*", "a[", "a\\b", "x@{1}", "a//b",
+                  "/a", "a/", "a.", "a.lock", "a/.hidden", "@", ""):
+        assert not artifact.valid_ref(wrong), wrong
     for bad in (
         {**spec, "ref": "../main"},
         {**spec, "ref": "-x"},

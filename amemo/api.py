@@ -3428,8 +3428,8 @@ def upload_finish(state: Path, upload_id: str, part: Path, *, owner: str, quota:
             root = bundle.unpack(part, folder / UPLOAD_DIR)
             Path(part).unlink()
         _within_quota(state, owner, quota, folder, "bundle upload")
-        report = (notes_md.inspect(root) if notes_md.is_notes(root)
-                  else _export_report(root) or _ontology_report(root) or bundle.inspect(root))
+        report = _ontology_report(root) or (notes_md.inspect(root) if notes_md.is_notes(root)
+                                            else _export_report(root) or bundle.inspect(root))
         _write_meta(folder, {"owner": owner, "created_at": _now()})
     except BaseException:
         _remove(folder)
@@ -3441,6 +3441,7 @@ def upload_finish(state: Path, upload_id: str, part: Path, *, owner: str, quota:
 def _ontology_report(root: Path) -> dict | None:
     """Отчёт загрузки чистого шаблона онтологии (crystal.lock и схема, без манифеста); иначе None. Читает его
     POST /crystals/{id}/ontology/preview с полем upload."""
+    root = migrate.unpacked_root(root)[0]
     if (root / "manifest.json").exists() or not (root / "crystal.lock").is_file():
         return None
     files = sum(1 for f in root.rglob("*") if f.is_file())

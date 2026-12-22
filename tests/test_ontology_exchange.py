@@ -145,3 +145,75 @@ def test_harmful_archives_are_refused_before_anything_is_written(tmp_path, monke
     with pytest.raises(bundle.BundleError):
         bundle.unpack(archive, dest)
     assert not dest.exists()
+
+
+def _template(pg, tmp_path, top=""):
+    import zipfile
+
+    from amemo.ontology.lock import encode
+
+    db.prepare(pg)
+    home = crystals.main_id(pg)
+    install(pg, home, local_request())
+    pkg = exchange.package(pg, home, history=False)
+    path = tmp_path / "ontology.zip"
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr(top + "crystal.lock", encode(pkg["lock"]))
+        archive.writestr(top + pkg["lock"]["ontology"]["source"].get("path", "ontology.json"),
+                         pkg["artifacts"][pkg["digest"]])
+        if top:
+            archive.writestr(top + "README.md", "# schema")       # a GitHub download has one
+    return path, pkg
+
+
+def test_one_top_folder_and_a_windows_like_platform_read_the_same(pg, tmp_path, monkeypatch):
+    from amemo import api
+    from amemo.ontology import portable
+
+    path, pkg = _template(pg, tmp_path, top="schemas-main/")
+    state = tmp_path / "state"
+    report = _upload(state, path)
+    assert report["report"]["format"] == "ontology"
+    monkeypatch.setattr(portable.os, "supports_dir_fd", set())
+    monkeypatch.delattr(portable.os, "O_NOFOLLOW", raising=False)
+    lock, raw = api.ontology_upload(state, report["upload_id"], "person:owner")
+    assert raw == pkg["artifacts"][pkg["digest"]]
+
+
+def test_a_missing_lock_names_no_server_path(tmp_path):
+    from amemo.ontology import portable
+
+    (tmp_path / "x.json").write_text("{}")
+    with pytest.raises(ValueError) as exc:
+        portable.from_folder(tmp_path)
+    assert str(tmp_path) not in str(exc.value) and "crystal.lock" in str(exc.value)
+
+
+@pytest.mark.parametrize("bad", ["encrypted", "bzip2", "understated"])
+def test_encrypted_unknown_or_understated_entries_give_a_reason(tmp_path, bad):
+    import zipfile
+
+    from amemo import bundle
+
+    archive = tmp_path / "bad.zip"
+    if bad == "bzip2":
+        with zipfile.ZipFile(archive, "w", zipfile.ZIP_BZIP2) as z:
+            z.writestr("ontology.json", "{}")
+    else:
+        with zipfile.ZipFile(archive, "w", zipfile.ZIP_STORED) as z:
+            z.writestr("ontology.json", "0" * 4096)
+        raw = bytearray(archive.read_bytes())
+        if bad == "encrypted":
+            # general purpose flag bit 0 in the local and the central header
+            for sig in (b"PK\x03\x04", b"PK\x01\x02"):
+                at = raw.index(sig) + (6 if sig == b"PK\x03\x04" else 8)
+                raw[at] |= 1
+        else:
+            # the central header declares 100 bytes while 4096 are stored
+            at = raw.index(b"PK\x01\x02")
+            raw[at + 24:at + 28] = (100).to_bytes(4, "little")
+        archive.write_bytes(bytes(raw))
+    dest = tmp_path / "out"
+    with pytest.raises(bundle.BundleError) as exc:
+        bundle.unpack(archive, dest)
+    assert not dest.exists() and str(tmp_path) not in str(exc.value)

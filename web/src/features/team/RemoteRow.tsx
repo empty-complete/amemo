@@ -51,6 +51,9 @@ export function RemoteRow({
     setFailure("");
     try {
       await remoteApi.sync(crystal.id, body);
+      if (body.action === "adopt_ontology")
+        // the crystal's kinds and forms come from the schema just taken
+        for (const key of ["ontology", "templates", "vocab"]) void qc.invalidateQueries({ queryKey: [key] });
       onStatus(done);
     } catch (e) {
       setFailure(teamError(e, t) || errorText(e, t("region.offline")));

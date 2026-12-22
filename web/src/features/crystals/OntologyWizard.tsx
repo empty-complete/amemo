@@ -50,6 +50,16 @@ export function OntologyWizard({ id, close }: { id: string; close: () => void })
         }
         close();
       } else {
+        const mapping: Record<string, string> = {};
+        for (const line of renames
+          .split("\n")
+          .map((line) => line.trim())
+          .filter(Boolean)) {
+          const [old, next, extra] = line.split(/\s+/);
+          if (!old || !next || extra || Object.hasOwn(mapping, old)) throw new Error(t("ontology.invalid"));
+          mapping[old] = next;
+        }
+        // the archive is uploaded last, right before the preview that reads and removes it
         let input: Proposal;
         if (choice === "import" && archive) {
           input = { upload: await ontology.upload(lock), ancestor: ancestor || undefined };
@@ -69,15 +79,6 @@ export function OntologyWizard({ id, close }: { id: string; close: () => void })
           input = { rollback };
         } else {
           input = { builtin: choice };
-        }
-        const mapping: Record<string, string> = {};
-        for (const line of renames
-          .split("\n")
-          .map((line) => line.trim())
-          .filter(Boolean)) {
-          const [old, next, extra] = line.split(/\s+/);
-          if (!old || !next || extra || Object.hasOwn(mapping, old)) throw new Error(t("ontology.invalid"));
-          mapping[old] = next;
         }
         setPreview(await ontology.preview(id, { ...input, folder: folder || undefined, renames: mapping }));
       }

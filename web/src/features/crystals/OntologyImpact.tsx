@@ -7,10 +7,13 @@ type Concept = {
   label?: Record<string, string>;
   family?: string;
 };
+type Need = { rel: string; to_kinds?: string[]; severity?: string };
+type Field = { path: string; required?: boolean; min_count?: number; severity?: string };
 type Rule = {
   code: string;
   applies_to?: string;
-  links?: { allowed?: string[]; required?: { rel: string; to_kinds?: string[] }[] };
+  fields?: Field[];
+  links?: { allowed?: string[]; required?: Need[] };
 };
 type Definitions = { concepts?: Concept[]; templates?: Rule[] };
 
@@ -34,23 +37,41 @@ function DefinitionRows({ definitions }: { definitions: Definitions }) {
             <span>
               {name(c.scheme)} <code>{c.code}</code>
               {(c.label?.[lang] ?? c.label?.en) && ` · ${c.label?.[lang] ?? c.label?.en}`}
-              {c.family && ` · ${c.family}`}
+              {c.family && ` · ${t(`family.${c.family}`, { defaultValue: c.family })}`}
             </span>
           </li>
         ))}
-        {rules.map((r) => (
-          <li key={`rule.${r.code}`}>
-            <span>
-              {t("ontology.rule")} <code>{r.applies_to ?? r.code}</code>
-              {r.links?.allowed?.length ? ` · ${t("ontology.allowed")}: ${r.links.allowed.join(", ")}` : ""}
-              {r.links?.required?.length
-                ? ` · ${t("ontology.required")}: ${r.links.required
-                    .map((q) => (q.to_kinds?.length ? `${q.rel} → ${q.to_kinds.join(", ")}` : q.rel))
-                    .join("; ")}`
-                : ""}
-            </span>
-          </li>
-        ))}
+        {rules.map((r) => {
+          const need = (q: Need) => (q.to_kinds?.length ? `${q.rel} → ${q.to_kinds.join(", ")}` : q.rel);
+          const hard = r.links?.required?.filter((q) => q.severity !== "warning") ?? [];
+          const soft = r.links?.required?.filter((q) => q.severity === "warning") ?? [];
+          const field = (f: Field) =>
+            `${f.path}${f.min_count && f.min_count > 1 ? ` (${t("ontology.min", { count: f.min_count })})` : ""}`;
+          const mustFields =
+            r.fields?.filter((f) => (f.required || f.min_count) && f.severity !== "warning") ?? [];
+          const softFields =
+            r.fields?.filter((f) => (f.required || f.min_count) && f.severity === "warning") ?? [];
+          const parts = [
+            r.links?.allowed &&
+              (r.links.allowed.length
+                ? `${t("ontology.allowed")}: ${r.links.allowed.join(", ")}`
+                : t("ontology.no_links")),
+            hard.length > 0 && `${t("ontology.required")}: ${hard.map(need).join("; ")}`,
+            soft.length > 0 && `${t("ontology.recommended")}: ${soft.map(need).join("; ")}`,
+            mustFields.length > 0 &&
+              `${t("ontology.required")} ${t("ontology.field")}: ${mustFields.map(field).join(", ")}`,
+            softFields.length > 0 &&
+              `${t("ontology.recommended")} ${t("ontology.field")}: ${softFields.map(field).join(", ")}`,
+          ].filter(Boolean);
+          return (
+            <li key={`rule.${r.code}`}>
+              <span>
+                {t("ontology.rule")} <code>{r.applies_to ?? r.code}</code>
+                {parts.map((part) => ` · ${part}`).join("")}
+              </span>
+            </li>
+          );
+        })}
       </ul>
     </details>
   );

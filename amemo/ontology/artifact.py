@@ -98,7 +98,20 @@ def _github(path, accept="application/vnd.github+json"):
 
 
 SHA_ONLY = "application/vnd.github.sha"
-REF = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._/-]{0,199}")
+FORBIDDEN = re.compile(r"[\x00-\x20\x7f~^:?*\[\\]|\.\.|@\{|//")
+
+
+def valid_ref(ref):
+    """What `git check-ref-format --branch` accepts; the name is only used quoted in an HTTPS path."""
+    return (
+        isinstance(ref, str)
+        and 0 < len(ref) <= 200
+        and ref != "@"
+        and not FORBIDDEN.search(ref)
+        and not ref.startswith(("-", "/"))
+        and not ref.endswith(("/", "."))
+        and not any(part.startswith(".") or part.endswith(".lock") for part in ref.split("/"))
+    )
 
 
 def resolve_ref(url, ref):
@@ -106,7 +119,7 @@ def resolve_ref(url, ref):
     repo = isinstance(url, str) and REPOSITORY.fullmatch(url)
     if not repo or repo[2] in {".", ".."}:
         raise ValueError("unsupported Git repository")
-    if not isinstance(ref, str) or not REF.fullmatch(ref) or ".." in ref or "//" in ref or ref.endswith(("/", ".lock")):
+    if not valid_ref(ref):
         raise ValueError("invalid Git branch or tag")
     owner, name = repo.groups()
     commit = _github(f"/repos/{owner}/{name.removesuffix('.git')}/commits/{quote(ref, safe='')}", SHA_ONLY)
