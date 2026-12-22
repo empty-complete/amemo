@@ -129,6 +129,14 @@ def _new_changeset(conn, agent: str, reason: str, at: datetime | None = None) ->
 
 # --- split ---------------------------------------------------------------------------------------------------
 
+def text_number(conn, parent: uuid.UUID, n: int) -> int:
+    """The number of the revision that holds the text of revision n: n itself, or the revision under it that a tag
+    rename only relabelled (authorship.text_revision_sql)."""
+    row = conn.execute(f"SELECT r.n FROM atom_revision r WHERE r.id = {authorship.text_revision_sql('%(a)s', '%(n)s')}",
+                       {"a": parent, "n": n}).fetchone()
+    return row[0] if row else n
+
+
 def applied_split(conn, parent: uuid.UUID, n: int) -> tuple | None:
     """(op id,) of the applied split of the text of revision n: of n itself or of a revision under it that a tag
     rename only relabelled (authorship.text_revision_sql); None when that text is not split."""
@@ -260,7 +268,9 @@ def _op_view(conn, op_id: uuid.UUID, *, replayed: bool = False) -> dict:
     return {"op_id": str(op_id), "parent": _ref(parent), "revision": n, "state": state, "agent": agent,
             "changeset_id": str(cs), "undo_changeset_id": str(undo_cs) if undo_cs else None,
             "created_at": created.isoformat(), "undone_at": undone.isoformat() if undone else None,
-            "stale": current is None or current[0] != n, "replayed": replayed,
+            # a tag rename since is not a change of the text the parts were cut from
+            "stale": current is None or text_number(conn, parent, current[0]) != text_number(conn, parent, n),
+            "replayed": replayed,
             "children": [{"ref": _ref(a), "position": pos, "quote": q, "start": s, "end": e, "revision": n,
                           "status": st, "current_revision": cn}
                          for pos, a, q, s, e, st, cn in children]}

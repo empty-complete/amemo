@@ -1032,8 +1032,7 @@ def _apply_split(conn, p, context) -> dict:
     payload = derived.matching_payload(conn, parent, n, body["parts"]) or payload
     if _owner_undone(conn, parent):
         raise _Closed("withdrawn", "owner_undone")
-    if conn.execute("SELECT 1 FROM derived_op WHERE parent_atom = %s AND parent_revision = %s AND state = 'applied'",
-                    (parent, n)).fetchone():
+    if derived.applied_split(conn, parent, n):          # also a split of the text under a tag rename
         raise _Closed("withdrawn", "already_split")
     try:
         checked = derived._parts(conn, payload, [{"start": x["start"], "end": x["end"], "text": x["text"],
@@ -1205,8 +1204,12 @@ def carry(conn, atom_id: uuid.UUID, *, old_n: int, new_n: int, old: dict, new: d
         if op == "clarify" and body.get("atom") == ref:
             slot = body.get("lang")
             if _is_title(body):
-                if (new.get("label") or {}).get(slot) != body.get("before"):
-                    continue
+                title = (new.get("label") or {}).get(slot)
+                if title != body.get("before"):
+                    if (old.get("label") or {}).get(slot) != body.get("before") or not isinstance(title, str):
+                        continue                        # the title had changed before: it closes as stale
+                    # the mechanical title was rebuilt with the new tag: the variants still fit the text
+                    body["before"] = title
             else:
                 text = (new.get("body") or {}).get(slot)
                 if not isinstance(text, str) or text.count(body.get("before") or "\x00") != 1:

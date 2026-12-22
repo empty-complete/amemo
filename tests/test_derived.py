@@ -468,3 +468,6 @@ def test_a_tag_rename_does_not_make_a_split_text_new(kb):
     with pytest.raises(derived.Conflict) as e:
         derived.split_apply(kb, parent, two_parts(kb, parent), agent=OWNER, revision=n)
     assert e.value.code == "already_split" and e.value.detail["op_id"] == first["op_id"]
+    # the parts still say that their source is the same (review T7)
+    assert derived.splits(kb, first["children"][0]["ref"])["as_child"]["stale"] is False
+    assert derived.splits(kb, parent)["as_parent"][0]["stale"] is False

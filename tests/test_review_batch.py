@@ -197,3 +197,38 @@ def test_undo_looks_through_a_tag_rename(kb, store, docs, run):
     queued = {r[0] for r in kb.execute("SELECT atom_revision_id FROM review_item WHERE record_id = %s "
                                        "AND state = 'queued'", (ra["record_id"],))}
     assert queued == {current}
+
+
+def test_undo_after_a_rename_made_before_the_decision(kb, store, docs, run):
+    """The item moved to the rename revision before the group decision: undo compares text revisions on both
+    sides (review T1)."""
+    from amemo import tags
+    a, ra = item(kb, store, docs, 1, tags=["t"])
+    assert tags.rename(kb, "t", "u", agent=PERSON)["changed"] == 1
+    [moved] = [r[0] for r in kb.execute("SELECT id::text FROM review_item WHERE record_id = %s AND state = 'queued' "
+                                        "AND reason = 'warning'", (ra["record_id"],))]
+    current = kb.execute("SELECT id FROM atom_current WHERE atom_id = %s", (ra["record_id"],)).fetchone()[0]
+    recommend(kb, run, moved, {**ra, "revision_id": current})
+    before = status(kb, ra)
+    out = review_batch.apply(kb, pairs(kb, moved), agent=PERSON, reason="warning")
+    undone = review_batch.undo(kb, out["batch"], agent=PERSON)
+    assert len(undone["undone"]) == 1 and undone["skipped"] == [] and status(kb, ra) == before
+
+
+def test_a_rename_voids_staged_advice_and_carries_published_advice(kb, store, docs, run):
+    """A verdict staged by a running pass is voided, so a later pass takes the new item; published advice follows
+    the item to the rename revision (review T5)."""
+    from amemo import tags
+    a, ra = item(kb, store, docs, 1, tags=["t"])
+    b, rb = item(kb, store, docs, 2, tags=["t"])
+    recommend(kb, run, a, ra)
+    kb.execute("INSERT INTO catalyst_verdict (id, run_id, review_item_id, revision_id, kind, recommend, sure, reason, "
+               "state) VALUES (%s, %s, %s, %s, 'recommendation', 'accept', true, 'Замечание не меняет смысла.', "
+               "'staged')", (uuid7(), run, b, rb["revision_id"]))
+    assert tags.rename(kb, "t", "u", agent=PERSON)["changed"] == 2
+    assert kb.execute("SELECT state FROM catalyst_verdict WHERE review_item_id = %s", (b,)).fetchone()[0] == "void"
+    [(item_a, rev_a)] = kb.execute(
+        "SELECT v.review_item_id, v.revision_id FROM catalyst_verdict v JOIN review_item i ON i.id = v.review_item_id "
+        "WHERE i.record_id = %s AND v.state = 'published'", (ra["record_id"],)).fetchall()
+    assert str(item_a) != a and rev_a == kb.execute("SELECT id FROM atom_current WHERE atom_id = %s",
+                                                    (ra["record_id"],)).fetchone()[0]

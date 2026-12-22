@@ -770,3 +770,19 @@ def test_a_tag_rename_carries_the_pending_proposals_whose_text_still_stands(kb):
     assert enrichment.proposal(kb, kind["id"])["state"] == "applied" and head(kb, q)[2] == "question"
     assert head(kb, t)[1]["label"] == {"ru": "Регулярность важнее объёма"}
     assert head(kb, t)[1]["tags"] == ["найти"]
+
+
+def test_a_title_suggestion_follows_a_mechanical_title_rebuilt_by_a_rename(kb):
+    """The mechanical title holds the renamed tag: the suggestion moves with the new title, the variants still fit
+    the text, and taking one works (review T3)."""
+    from amemo import tags, titles
+
+    text = "#поиск купить датчик влажности для станции"
+    t = note(kb, "buy", text, label={"ru": titles.title_of(text)}, tags=["поиск"])
+    title = retitle(kb, t, "Купить датчик влажности")
+    assert tags.rename(kb, "поиск", "найти", agent=OWNER)["changed"] == 1
+    label = head(kb, t)[1]["label"]["ru"]
+    moved = enrichment.proposal(kb, title["id"])
+    assert moved["state"] == "pending" and moved["body"]["before"] == label and label.startswith("найти")
+    assert enrichment.title_accept(kb, title["id"], agent=OWNER, choice=0)["state"] == "applied"
+    assert head(kb, t)[1]["label"] == {"ru": "Купить датчик влажности"}

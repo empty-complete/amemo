@@ -124,3 +124,22 @@ def test_both_ends_renamed_in_one_call(kb):
 ])
 def test_moved(old, new, start, end, want):
     assert link_review._moved(old, new, start, end) == want
+
+
+def test_a_long_note_with_several_links_is_aligned_quickly():
+    """A 20 000 character note whose hashtag is renamed in the title and the body: the texts are aligned once,
+    every quote is placed, and it takes well under a second (review T2)."""
+    import random
+    import time
+    rnd = random.Random(7)
+    body = " ".join(f"слово{rnd.randint(0, 800)}" for _ in range(3000))[:20000]
+    old = f"#yfxer {body[:70]}…\n\n#yfxer {body} #yfxer"
+    new = f"#исследования {body[:65]}…\n\n#исследования {body} #исследования"
+    began = time.perf_counter()
+    same = link_review._same(old, new)
+    for k in range(5):
+        quote = body[3000 * k + 500:3000 * k + 540]
+        start = old.index(quote, 200)
+        at = link_review._moved(old, new, start, start + len(quote), same)
+        assert at is not None and new[at[0]:at[1]] == quote
+    assert time.perf_counter() - began < 0.5

@@ -165,9 +165,14 @@ def undo(conn, batch_id, *, agent: str) -> dict:
             status, changed_at = conn.execute("SELECT status, status_changed_at FROM atom WHERE id = %s",
                                               (record_id,)).fetchone()
             current = conn.execute("SELECT id FROM atom_current WHERE atom_id = %s", (record_id,)).fetchone()
-            text = authorship.text_head(conn, record_id)    # a tag rename since is not a change of the record
+            # a tag rename, before the decision or after it, is not a change of the record: the text revision under
+            # the current head must be the text revision under the item's revision
+            text = authorship.text_head(conn, record_id)
+            decided = conn.execute(
+                f"SELECT {authorship.text_revision_sql('r.atom_id', 'r.n')} FROM atom_revision r WHERE r.id = %s",
+                (revision_id,)).fetchone()
             if status != after or (changed_at and changed_at > at) or current is None or text is None \
-                    or text[0] != revision_id:
+                    or decided is None or text[0] != decided[0]:
                 skipped.append({"item": str(item), "code": "changed_since"})
                 continue
             revision_id = current[0]                        # the items come back on the current revision
