@@ -184,7 +184,7 @@ export function Result({ job, thread, refresh }: { job: DialogueJob; thread: str
       <p role="status">
         {t(job.proposal?.waiting ? "dialogue.states.waiting_subscription" : `dialogue.states.${job.state}`)}
       </p>
-      {last?.label && <p>{last.label}</p>}
+      {last && <p>{stepName(t, last)}</p>}
       {job.steps
         .filter((s) => s.reason)
         .map((s) => {

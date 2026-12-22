@@ -68,3 +68,18 @@ test("пока открыт вопрос о ключе, строка отказ�
   expect(await screen.findByText(/Продолжить на ключе API или подождать/)).toBeInTheDocument();
   expect(screen.queryByText(/добавьте ключ API/)).toBeNull();
 });
+
+test("готовый шаг назван ролью словами, а не кодом", async () => {
+  const done = { ...step(1, "completed", null), label: "dialectician" };
+  const job = {
+    id: "0193b7c2-0000-7000-8000-0000000000e4",
+    state: "completed",
+    version: 2,
+    proposal: null,
+    steps: [done],
+  };
+  // biome-ignore lint/suspicious/noExplicitAny: the history job is assembled by hand for this test
+  await renderWithApp(<Result job={job as any} thread="t" refresh={() => {}} />);
+  expect(await screen.findByText("Диалектик")).toBeInTheDocument();
+  expect(document.body.textContent).not.toMatch(/dialectician/);
+});
