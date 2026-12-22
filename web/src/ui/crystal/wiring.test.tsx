@@ -113,6 +113,29 @@ describe("живой кристалл", () => {
     await waitFor(() => expect(crystal()).toHaveAttribute("data-state", "attention"));
   });
 
+  test("задание само ждёт подписку или следующую попытку — это не вопрос человеку", async () => {
+    const job: components["schemas"]["CatalystJob"] = {
+      id: "0193b000-0000-7000-8000-000000000023",
+      version: 4,
+      state: "waiting_budget",
+      proposal: {
+        id: "0193b000-0000-7000-8000-0000000000d3",
+        step: "dialectician",
+        switch: "provider_limit",
+        clients: ["codex-api"],
+        cost: 28,
+        waiting: "subscription",
+        retry: Math.floor(Date.now() / 1000) + 3600,
+      } as components["schemas"]["CatalystJob"]["proposal"],
+      steps: [],
+    };
+    server.use(http.get("*/api/v1/catalyst/jobs", () => HttpResponse.json({ jobs: [job], active: 0 })));
+    await renderWithApp(<CatalystCrystal size={32} />);
+    await waitFor(() => expect(crystal()).toHaveAttribute("data-state"));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(crystal()).not.toHaveAttribute("data-state", "attention");
+  });
+
   test("запрос в новый диалог (команда) — «думает», пока он отправляется", async () => {
     const owner = "crystal-wiring";
     updateDraft(draftKey(owner, null), {

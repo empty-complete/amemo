@@ -86,19 +86,21 @@ export function ResourceSettings({ scope }: { scope: unknown[] }) {
           </Row>
           {Object.entries(current.choices).map(([role, options]) => {
             if (options.every((c) => c.client === "local")) return null;
-            const selected = options.findIndex((c) => {
-              const assignment = current.roles[role];
-              // a sign-in follows the keeper's model, so it is matched by its client (as the service does)
-              if (assignment && (assignment.client === "claude-code" || assignment.client === "codex"))
-                return c.client === assignment.client;
-              return (
+            const assignment = current.roles[role];
+            const exact = options.findIndex(
+              (c) =>
                 assignment &&
                 c.id === assignment.id &&
                 c.client === assignment.client &&
                 c.model === assignment.model &&
-                c.effort === assignment.effort
-              );
-            });
+                c.effort === assignment.effort,
+            );
+            // the exact choice wins (two Claude Code models); a sign-in whose model changed since follows by its
+            // client, as the service does
+            const selected =
+              exact >= 0 || !(assignment?.client === "claude-code" || assignment?.client === "codex")
+                ? exact
+                : options.findIndex((c) => c.client === assignment.client);
             return (
               <Row key={role} label={t(`search.writerRole.${role}`, { defaultValue: role })}>
                 <select
@@ -198,6 +200,12 @@ export function ResourceSettings({ scope }: { scope: unknown[] }) {
             .filter(Boolean)
             .join(" · ")}
           refresh={() => void pending.refetch()}
+          after={() =>
+            document
+              .querySelector("#job-resources")
+              ?.closest("section")
+              ?.querySelector("fieldset.resource-decision") ?? document.getElementById("job-resources")
+          }
         />
       ))}
     </section>

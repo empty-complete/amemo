@@ -262,7 +262,8 @@
     "independence_unavailable": "Independent review needs a second model, not the one of the checked step, and there is none. Connect another model in Settings → Catalyst, or turn independent review off.",
     "independence_codex": "Codex does not say which model answered, so it cannot do an independent review. Connect an API key or turn independent review off.",
     "job_deadline": "The job was closed: a day has passed since it started. Start it again.",
-    "edition_not_in_documents": "This edition's file is not in the documents folder."
+    "edition_not_in_documents": "This edition's file is not in the documents folder.",
+    "key_budget": "An API key is connected, but its budget is 0 or used up. Raise the budget in Settings → Catalyst."
   },
   "commands": {
     "title": "Commands",

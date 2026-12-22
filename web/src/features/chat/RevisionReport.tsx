@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
@@ -183,6 +183,8 @@ export function RevisionReport({
   });
   // the estimate waits for the person to start or cancel the revision; once Start is pressed it no longer does
   useCrystalAttention(!!offer && !start.isPending);
+  // an answer from the keyboard that takes the question away leaves the focus on the report's state line
+  const stateLine = useRef<HTMLParagraphElement>(null);
   if (next)
     return (
       <RevisionReport
@@ -214,7 +216,7 @@ export function RevisionReport({
       <h4>
         {t("dialogue.revision_title")} · {new Date(r.created).toLocaleString()}
       </h4>
-      <p>
+      <p ref={stateLine} role="status">
         {stateText(t, r.state, { waiting: r.waiting, switch: r.cause })} · {t("dialogue.revision_" + r.mode)}
       </p>
       <p>{t(r.independent === false ? "dialogue.revision_method_same_model" : "dialogue.revision_method")}</p>
@@ -233,7 +235,8 @@ export function RevisionReport({
       ))}
       {r.stopped && (
         <p>
-          {((r.job.switch || r.job.offered) && t(`dialogue.refused.${r.stopped}`, { defaultValue: "" })) ||
+          {((r.job.switch || r.job.offered || r.job.ended === "key_budget") &&
+            t(`dialogue.refused.${r.stopped}`, { defaultValue: "" })) ||
             t(`dialogue.codes.${r.stopped}`, { defaultValue: t("dialogue.states.failed") })}
         </p>
       )}
@@ -262,7 +265,7 @@ export function RevisionReport({
               {t("dialogue.revision_stop")}
             </button>
           )}
-          <ResourceDecision job={r.job} refresh={refresh} />
+          <ResourceDecision job={r.job} refresh={refresh} after={() => stateLine.current} />
         </div>
       )}
       {others.length > 0 && (
