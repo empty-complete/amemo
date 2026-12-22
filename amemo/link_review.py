@@ -19,6 +19,8 @@ the caller has authenticated as the human owner.
 """
 from __future__ import annotations
 
+import difflib
+import re
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -736,6 +738,88 @@ def reconcile(conn, *, atoms: Iterable | None = None) -> dict:
                          "decided_at = now() WHERE id = %s", (pid,))
         _void_staged(conn, [r[0] for r in rows], "stale_revision")
     return {"stale": len(rows), "hidden": hidden}
+
+
+_WORD = re.compile(r"\S+\s*|\s+")
+
+
+def _same(old: str, new: str) -> list[tuple[int, int, int]]:
+    """The pieces two texts share, in order: (start in old, start in new, length). The common start and end are cut
+    first; the middle is aligned word by word, so a long note costs about as much as its words, not its letters
+    squared."""
+    head = 0
+    limit = min(len(old), len(new))
+    while head < limit and old[head] == new[head]:
+        head += 1
+    tail = 0
+    while tail < limit - head and old[-1 - tail] == new[-1 - tail]:
+        tail += 1
+    pieces = [(0, 0, head)] if head else []
+    a = [m for m in _WORD.finditer(old, head, len(old) - tail)]
+    b = [m for m in _WORD.finditer(new, head, len(new) - tail)]
+    for i, j, size in difflib.SequenceMatcher(None, [m.group() for m in a], [m.group() for m in b],
+                                              autojunk=False).get_matching_blocks():
+        if size:
+            pieces.append((a[i].start(), b[j].start(), a[i + size - 1].end() - a[i].start()))
+    if tail:
+        pieces.append((len(old) - tail, len(new) - tail, tail))
+    merged: list[tuple[int, int, int]] = []
+    for o, n, size in pieces:                       # neighbours in both texts are one piece
+        if merged and merged[-1][0] + merged[-1][2] == o and merged[-1][1] + merged[-1][2] == n:
+            merged[-1] = (merged[-1][0], merged[-1][1], merged[-1][2] + size)
+        else:
+            merged.append((o, n, size))
+    return merged
+
+
+def _moved(old: str, new: str, start: int, end: int,
+           same: list[tuple[int, int, int]] | None = None) -> tuple[int, int] | None:
+    """Where the quote old[start:end] stands in new: the place it moved to when it lies in a piece both texts share
+    (_same: a title cut at another word or a hashtag renamed elsewhere does not lose it), else its first occurrence
+    in new; None when the quote no longer stands in new (it held the changed hashtag). same — _same(old, new), when
+    the caller already has it."""
+    if old == new:
+        return start, end
+    for o, n, size in same if same is not None else _same(old, new):
+        if o <= start and end <= o + size:
+            return n + start - o, n + end - o
+    at = new.find(old[start:end])               # its own place is gone (a title cut earlier), the same words stand
+    return None if at < 0 else (at, at + end - start)
+
+
+def carry(conn, atom_id, *, old_n: int, old_texts: list[str], new_n: int, new_texts: list[str]) -> int:
+    """Move the pending and published proposals pinned to revision old_n of the atom onto new_n where the quote still
+    stands in the text; return how many sides moved. What it cannot move is left for reconcile(). Used by a tag
+    rename (amemo/tags.py), which changes a label and not the content: its staged verdicts stay. old_texts and
+    new_texts — revision_text() of the exact and the canonical body of each revision (verbatim.payloads)."""
+    moved = 0
+    aligned: dict[tuple[int, int], list] = {}        # each pair of texts is aligned once per record
+
+    def place(old: int, new: int, start: int, end: int):
+        if old_texts[old] == new_texts[new]:
+            return start, end
+        if (old, new) not in aligned:
+            aligned[old, new] = _same(old_texts[old], new_texts[new])
+        return _moved(old_texts[old], new_texts[new], start, end, aligned[old, new])
+
+    rows = conn.execute(
+        "SELECT id, src_atom, src_revision, src_quote, src_start, src_end, dst_atom, dst_revision, dst_quote, "
+        "dst_start, dst_end FROM link_proposal WHERE state IN ('pending', 'published') "
+        "AND ((src_atom = %(a)s AND src_revision = %(n)s) OR (dst_atom = %(a)s AND dst_revision = %(n)s)) "
+        "ORDER BY id FOR UPDATE", {"a": atom_id, "n": old_n}).fetchall()
+    for pid, *ends in rows:
+        for side, (atom, rev, quote, start, end) in zip(("src", "dst"), (ends[:5], ends[5:])):
+            if atom != atom_id or rev != old_n:
+                continue
+            old = next((i for i, t in enumerate(old_texts) if t[start:end] == quote), None)
+            at = None if old is None else next(
+                (m for m in (place(old, i, start, end) for i in range(len(new_texts))) if m is not None), None)
+            if at is None:
+                continue
+            conn.execute(f"UPDATE link_proposal SET {side}_revision = %s, {side}_start = %s, {side}_end = %s "
+                         "WHERE id = %s", (new_n, at[0], at[1], pid))
+            moved += 1
+    return moved
 
 
 def mark_waiting(conn, *, reason: str) -> int:

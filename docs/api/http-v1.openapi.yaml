@@ -2515,16 +2515,43 @@ paths:
     get:
       tags: [read]
       operationId: getTags
-      summary: "Теги на текущих ревизиях живых атомов (без rejected, deprecated, superseded) с числом атомов; crystal — только его записи; сначала частые (order=recent — сначала теги последних записей); q — начало тега без учёта регистра"
+      summary: "Теги на текущих ревизиях живых атомов (без rejected, deprecated, superseded) с числом атомов; crystal — только его записи; сначала частые (order=recent — сначала теги последних записей); q — начало тега без учёта регистра; all=true — все теги по имени, q, limit и order с ним не передаются (400); число — записей, а не упоминаний"
       parameters:
         - { name: q, in: query, schema: { type: string } }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
         - { name: order, in: query, schema: { type: string, enum: [frequent, recent], default: frequent } }
         - { name: crystal, in: query, schema: { type: string, format: uuid } }
+        - { name: all, in: query, schema: { type: boolean, default: false } }
       responses:
         "200":
           description: OK
           content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/TagCount" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /tags/rename:
+    post:
+      tags: [write]
+      operationId: renameTag
+      summary: "tags.rename: rename a tag in the current revision of every record of the personal crystals, or merge it into the tag that already has that name (only with merge true and the exact spelling of the target the service named); records of a connected team crystal and records with a revision waiting for a decision are skipped and counted. Only the person in the session of the local app — a model, a token and a request without the app cookie get 403 person_required; a team server — 403 off_in_team; no tag — 404 tag_not_found; the name exists — 409 tag_exists with target {tag, count, change, stay}; the existing tag cannot be written after # (a space) — 409 tag_unwritable with target {tag, count}: rename that tag first; a name that is not a tag — 422 tag_invalid"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [from, to]
+              additionalProperties: false
+              properties:
+                from: { type: string, minLength: 1, description: "The tag as it is stored" }
+                to: { type: string, minLength: 1, description: "The new name; # at the start and spaces at the edges are ignored" }
+                merge: { type: boolean, default: false, description: "Confirm the merge into the tag named by to (the exact spelling of target from 409 tag_exists)" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/TagRenameResult" } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
   /base:
@@ -5850,6 +5877,15 @@ components:
         issues: { type: array, items: { $ref: "#/components/schemas/CheckIssue" }, description: "у check_rejected — все замечания отчёта" }
         changeset_id: { type: string, description: "у check_rejected — отклонённый пакет (записан с отчётом)" }
         warnings: { type: array, items: { $ref: "#/components/schemas/CheckIssue" }, description: "у check_rejected — предупреждения службы (private_removed, secret_like)" }
+        target:
+          type: object
+          required: [tag, count]
+          properties:
+            tag: { type: string }
+            count: { type: integer, minimum: 1 }
+            change: { type: integer, minimum: 0, description: "у tag_exists — сколько записей объединение перепишет" }
+            stay: { type: integer, minimum: 0, description: "у tag_exists — сколько записей сохранят старый тег (облачный кристалл, правка ждёт решения)" }
+          description: "у tag_exists и tag_unwritable — тег, с которым объединится переименование, и число его записей"
 
     CheckIssue:
       type: object
@@ -7124,6 +7160,28 @@ components:
       properties:
         tag: { type: string }
         count: { type: integer, minimum: 1 }
+    TagRenameResult:
+      type: object
+      required: [from, to, merged, changed, links_retired, skipped]
+      additionalProperties: false
+      description: "What a tag rename did: to — the name the records got (for a merge, the spelling of the target); changed — records with a new revision; links_retired — published Catalyst links whose quote held the tag"
+      properties:
+        from: { type: string }
+        to: { type: string }
+        merged: { type: boolean }
+        changed: { type: integer, minimum: 0 }
+        links_retired: { type: integer, minimum: 0 }
+        skipped:
+          type: array
+          items:
+            type: object
+            required: [why, count]
+            additionalProperties: false
+            properties:
+              why: { type: string, enum: [pending, invalid, team], description: "pending — a revision waits for the person's decision; invalid — the record could not be written; team — a record of a connected team crystal" }
+              count: { type: integer, minimum: 1 }
+              crystal: { type: string, description: "The name of the team crystal (why team)" }
+              crystal_id: { type: string, format: uuid, description: "The id of the team crystal (why team): the records the link opens are there" }
     VocabEntry:
       type: object
       required: [code, label]

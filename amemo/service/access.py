@@ -45,6 +45,8 @@ RUNS = ("one-run maintenance credentials exist only while maintenance runs, and 
 LOCAL = ("connecting a team crystal, its exchange and the team section of a connected crystal are done by the "
          "member's own amemo, not by the team server")
 HOOK = "the plugin hook reads files on the machine of the service: on a team server that is the server's disk"
+TAGS = ("renaming a tag rewrites every record that carries it; on a team server that is every member's records, "
+        "and it is not offered there")
 CLOUD = ("access from cloud chats (OAuth) is a feature of the person's local amemo: a team server is never a direct "
          "entry for chats")
 
@@ -88,7 +90,7 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("GET", f"{V}/objects/{{id}}/versions/{{n}}/text"): R, ("GET", f"{V}/objects/{{id}}/versions/{{n}}/sheet"): R,
     ("GET", f"{V}/review/queue"): R, ("GET", f"{V}/review/items"): R, ("GET", f"{V}/review/items/{{id}}"): R,
     ("GET", f"{V}/review/stats"): R, ("GET", f"{V}/tasks"): R, ("GET", f"{V}/vocab/{{scheme}}"): R,
-    ("GET", f"{V}/tags"): R, ("GET", f"{V}/suggest"): R, ("GET", f"{V}/templates"): R, ("GET", f"{V}/base"): R,
+    ("GET", f"{V}/tags"): R, ("POST", f"{V}/tags/rename"): _r(OFF, why=TAGS), ("GET", f"{V}/suggest"): R, ("GET", f"{V}/templates"): R, ("GET", f"{V}/base"): R,
     ("GET", f"{V}/openapi.json"): R, ("GET", f"{V}/records/{{ref}}/derived"): R, ("GET", f"{V}/molecules/{{id}}"): R,
     ("GET", f"{V}/records/{{ref}}/kind"): R,
     # «Новое» командного кристалла — читатель (только то, что он и так может открыть); отметку «прочитано» двигает

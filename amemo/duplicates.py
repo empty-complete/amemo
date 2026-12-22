@@ -17,7 +17,7 @@ import uuid
 import psycopg
 from psycopg.types.json import Jsonb
 
-from . import lang, names, visibility, vocab
+from . import authorship, lang, names, visibility, vocab
 from .ids import uuid7
 from .maintenance import access
 
@@ -357,10 +357,11 @@ def _person_hands(conn, record_id) -> bool:
     касание человека."""
     return conn.execute(
         "SELECT EXISTS (SELECT 1 FROM atom_revision r JOIN changeset c ON c.id = r.changeset_id "
-        "  WHERE r.atom_id = %(id)s AND (c.agent NOT LIKE 'model:%%' OR coalesce(r.reviewed_by, 'model:') "
+        "  WHERE r.atom_id = %(id)s AND ((c.agent NOT LIKE 'model:%%' "
+        "  AND coalesce(c.check_report->>'format', '') <> %(rename)s) OR coalesce(r.reviewed_by, 'model:') "
         "  NOT LIKE 'model:%%')) "
         "OR EXISTS (SELECT 1 FROM status_log s WHERE s.record_id = %(id)s AND s.agent NOT LIKE 'model:%%')",
-        {"id": record_id}).fetchone()[0]
+        {"id": record_id, "rename": authorship.TAG_REPORT}).fetchone()[0]
 
 
 def _numbers(payload: dict) -> set[str]:

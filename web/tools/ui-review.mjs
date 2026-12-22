@@ -609,6 +609,89 @@ function remoteOf(s) {
 const json = (route, body, status = 200) =>
   route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
 
+/** Tags of scene 50: Cyrillic and Latin, two spellings of one name, a long name and one with a slash. */
+const TAG_LIST = [
+  ["yfxer", 7],
+  ["Научка", 12],
+  ["научка", 2],
+  ["метрология", 31],
+  ["зима", 9],
+  ["зимние-замеры", 4],
+  ["проект/кампус", 3],
+  ["очень-длинное-имя-тега-про-сравнение-датчиков-влажности-зимой", 1],
+  ...[
+    "ветер",
+    "мачта",
+    "иней",
+    "обогрев",
+    "журнал",
+    "калибровка",
+    "psychrometer",
+    "station",
+    "sensor",
+    "wind",
+  ].map((tag, i) => [tag, i + 1]),
+  ...Array.from({ length: 22 }, (_, i) => [`тема-${i + 1}`, (i % 5) + 1]),
+].map(([tag, count]) => ({ tag, count }));
+
+/** GET /tags?all=true, POST /tags/rename (a merge of #yfxer into #Научка: 409 without merge, then a result with
+ * skipped records and removed links, and the list as it is after it: 4 records moved, 3 kept #yfxer) and the
+ * session of the person of the local app. */
+async function tagMocks(page, tags) {
+  let merged = false;
+  const after = (list) =>
+    list.map((x) =>
+      x.tag === "yfxer" ? { ...x, count: 3 } : x.tag === "Научка" ? { ...x, count: x.count + 4 } : x,
+    );
+  await page.route(
+    (u) => u.pathname.endsWith("/api/v1/tags") && u.searchParams.get("all") === "true",
+    (route) => json(route, merged ? after(tags()) : tags()),
+  );
+  await page.route(
+    (u) => u.pathname.endsWith("/api/v1/tags/rename"),
+    (route) => {
+      const body = route.request().postDataJSON();
+      if (!body.merge)
+        return json(
+          route,
+          {
+            type: "about:blank",
+            title: "tag_exists",
+            status: 409,
+            code: "tag_exists",
+            detail: "the tag #Научка already exists",
+            target: { tag: "Научка", count: 12, change: 4, stay: 3 },
+          },
+          409,
+        );
+      merged = true;
+      return json(route, {
+        from: body.from,
+        to: body.to,
+        merged: true,
+        changed: 4,
+        links_retired: 2,
+        skipped: [
+          { why: "pending", count: 2 },
+          {
+            why: "team",
+            count: 1,
+            crystal: "Метеостанция",
+            crystal_id: "0190a000-0000-7000-8000-00000000c0de",
+          },
+        ],
+      });
+    },
+  );
+  await page.route(
+    (u) => u.pathname.endsWith("/api/v1/session"),
+    async (route) => {
+      const real = await route.fetch();
+      return json(route, { ...(await real.json()), local: true });
+    },
+  );
+}
+
 async function fakeTeam(page, { states, records = [], teamRefs = [], publish = false, diverge = null }) {
   const teams = states.map((s, i) => ({
     id: teamId(i),
@@ -1777,6 +1860,7 @@ const scenes = {
       [t("settings.s_appearance")]: "appearance",
       [t("settings.s_files")]: "files",
       [t("catalogue.title")]: "kinds",
+      [t("tags.title")]: "tags",
       [t("settings.s_storage")]: "storage",
       [t("connections.title")]: "connections",
       [t("keeper.title")]: "keeper",
@@ -3434,6 +3518,92 @@ const scenes = {
     await group.getByRole("button", { name: t("dup.clear_show") }).click();
     await page.waitForTimeout(300);
     await shot(page, "49-clear-pairs", { group: await box(group) });
+  },
+  // 50. «Настройки → Теги» (спецификация 2026-12-21-amemo-tag-management-design): список, поиск, «такого тега нет»,
+  // правка в строке, неподходящее имя, окно объединения, итог со строками причин, пустой список, подсказка карандаша.
+  async "50-tag-settings"(page) {
+    await tagMocks(page, () => TAG_LIST);
+    await open(page, "/ui/");
+    await openSettings(page);
+    await page
+      .locator(".setview__sec")
+      .filter({ hasText: t("tags.title") })
+      .click();
+    const region = page.locator(".setwin").getByRole("region", { name: t("tags.title"), exact: true });
+    const rows = region.getByRole("list", { name: t("tags.title") });
+    await rows.getByRole("listitem").first().waitFor();
+    await page.waitForTimeout(400);
+    await shot(page, "50-tags-list", { list: await box(rows) });
+    const search = region.getByRole("searchbox", { name: t("tags.search") });
+    await search.fill("зим");
+    await shot(page, "50-tags-search", { search: await box(search) });
+    await search.fill("нет-такого");
+    await region.getByText(t("tags.no_match")).waitFor();
+    await shot(page, "50-tags-no-match");
+    await search.fill("");
+    const pencil = region.getByRole("button", { name: t("tags.rename").replace("{{tag}}", "yfxer") });
+    if (!phone) {
+      // the tip from the keyboard, as in scene 31: a key press, then the focus on the pencil
+      // the tip can close again while the list settles: focus once more until it holds still for the shot
+      const tip = page.locator(".icontip");
+      let place = null;
+      for (let i = 0; i < 4 && !place; i++) {
+        await page.keyboard.press("Shift");
+        await pencil.blur();
+        await pencil.focus();
+        place = await tip
+          .waitFor({ timeout: 3000 })
+          .then(() => tip.boundingBox({ timeout: 2000 }))
+          .catch(() => null);
+      }
+      if (!place) throw new Error("the pencil tip did not stay open");
+      await shot(page, "50-tags-tip", {
+        tip: {
+          x: Math.round(place.x * 10) / 10,
+          y: Math.round(place.y * 10) / 10,
+          width: place.width,
+          height: place.height,
+        },
+      });
+    }
+    await pencil.click();
+    // the pointer leaves the row: the tip of the cross that took the pencil's place would cover the error line
+    await page.mouse.move(0, 0);
+    await page.locator(".icontip").waitFor({ state: "detached" });
+    const field = region.getByRole("textbox");
+    await shot(page, "50-tags-rename", { field: await box(field) });
+    await field.fill("два слова");
+    await region.getByRole("alert").waitFor();
+    await shot(page, "50-tags-invalid", { field: await box(field) });
+    await field.fill("научка");
+    await field.press("Enter");
+    const dialog = page.getByRole("alertdialog");
+    await dialog.waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, "50-tags-merge-dialog", { dialog: await box(dialog) });
+    await dialog.getByRole("button", { name: t("tags.merge_do") }).click();
+    const status = region.getByRole("status");
+    await status.waitFor();
+    // the list read again after the merge: #yfxer keeps the 3 records that were not changed
+    await rows
+      .getByRole("listitem")
+      .filter({ hasText: "#yfxer" })
+      .filter({ hasText: t("records.count_few").replace("{{count}}", "3") })
+      .waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, "50-tags-result", { status: await box(status) });
+    await page.close();
+    const empty = await newPage();
+    await tagMocks(empty, () => []);
+    await open(empty, "/ui/");
+    await openSettings(empty);
+    await empty
+      .locator(".setview__sec")
+      .filter({ hasText: t("tags.title") })
+      .click();
+    await empty.getByText(t("tags.empty")).waitFor();
+    await shot(empty, "50-tags-empty");
+    await empty.context().close();
   },
   // 48. похожие записи под полем записи при создании человека
   async "48-capture-same-name"(page) {

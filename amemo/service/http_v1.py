@@ -367,7 +367,17 @@ def get_vocab(request: Request) -> JSONResponse:
 def get_tags(request: Request) -> JSONResponse:
     with connection(request) as conn:
         return JSONResponse(api.tag_counts(conn, q=_q(request, "q"), limit=_q(request, "limit"),
-                                           order=_q(request, "order"), crystal=_q(request, "crystal")))
+                                           order=_q(request, "order"), crystal=_q(request, "crystal"),
+                                           all=_q(request, "all")))
+
+
+async def rename_tag(request: Request) -> JSONResponse:
+    """Переименовать или объединить тег во всех записях личных кристаллов (amemo/tags.py): только человек в своей
+    сессии приложения (session.person_only)."""
+    session.person_only(request, "renaming a tag")
+    body = await _body(request)
+    return JSONResponse(await _call(request, lambda conn: api.tags_rename(
+        conn, body.get("from"), body.get("to"), agent=request.state.agent, merge=body.get("merge"))))
 
 
 def get_suggest(request: Request) -> JSONResponse:
@@ -1407,6 +1417,7 @@ ROUTES = [
     Route(f"{API}/drafts/{{id}}", delete_draft, methods=["DELETE"]),
     Route(f"{API}/vocab/{{scheme}}", get_vocab, methods=["GET"]),
     Route(f"{API}/tags", get_tags, methods=["GET"]),
+    Route(f"{API}/tags/rename", rename_tag, methods=["POST"]),
     Route(f"{API}/suggest", get_suggest, methods=["GET"]),
     Route(f"{API}/templates", get_templates, methods=["GET"]),
     Route(f"{API}/packs/mine/templates/{{code}}", put_my_template, methods=["PUT"]),
