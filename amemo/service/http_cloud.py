@@ -420,7 +420,8 @@ async def _checked(request: Request) -> JSONResponse:
     cloud = request.app.state.cloud
     if cloud.enabled and cloud.public_url:
         ok, _ = await anyio.to_thread.run_sync(lambda: oauth.check_address(cloud))
-        return await _status(request, lambda conn: oauth.record_check(conn, ok))
+        # итог — только тому адресу, который проверяли: пока шла проверка, адрес могли сменить (recheck M2)
+        return await _status(request, lambda conn: oauth.record_check(conn, ok, address=cloud.public_url))
     return await _status(request)
 
 

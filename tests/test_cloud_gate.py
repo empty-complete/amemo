@@ -244,6 +244,31 @@ def test_own_address_replaces_the_helper(svc, tmp_path):
     assert len(fake.runs()) == 1                       # the own address needs no helper
 
 
+def test_a_late_check_of_an_old_address_is_not_written_to_the_new_one(svc, monkeypatch):
+    # recheck M2: «Проверить» on a typo, the address corrected while that check still runs
+    import threading
+    other = "https://amemo2.example.ts.net"
+
+    def check(cloud, **kw):
+        if cloud.public_url == PUBLIC:
+            time.sleep(0.8)
+            return False, "the address does not answer"
+        return True, "ok"
+
+    svc.open_()
+    monkeypatch.setattr(oauth, "check_address", check)
+    late = threading.Thread(target=lambda: svc.post(f"{API}/check"))
+    late.start()
+    time.sleep(0.2)
+    body = svc.put(f"{API}/address", json={"address": other}).json()
+    assert body["state"] == "on", body
+    late.join()
+    body = svc.get(API).json()
+    assert body["address"] == other and body["state"] == "on", body
+    with svc.app.state.pool.connection() as conn:
+        assert oauth.state(conn).check_ok is True
+
+
 def test_clearing_the_address_switches_access_off(svc):
     body = svc.open_()
     assert body["enabled"] is True
