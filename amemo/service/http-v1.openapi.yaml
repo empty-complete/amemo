@@ -445,9 +445,15 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [jobs]
+                required: [jobs, active]
                 properties:
                   jobs: { type: array, items: { $ref: "#/components/schemas/CatalystJob" } }
+                  active: { type: integer, minimum: 0, description: "Jobs of this owner that are queued or running now; 0 while no desktop session can run them." }
+                  running:
+                    description: Ids of this owner's queued or running jobs (at most 64), empty while no desktop session can run them. A job that leaves the list is read by its id to see how it ended.
+                    type: array
+                    maxItems: 64
+                    items: { type: string, format: uuid }
         default: { $ref: "#/components/responses/Problem" }
     post:
       tags:
@@ -1393,7 +1399,7 @@ paths:
     put:
       tags: [write]
       operationId: setCrystalKinds
-      summary: "Choose the kinds of a crystal among the installed ones (GET /vocab/kind); personal always keeps person. A record of another kind is refused by the check (422 kind_not_allowed); an edit that keeps its kind passes. Only a person; on a team server — an administrator; on a member's own amemo the change of a connected crystal goes to the server"
+      summary: "Choose the kinds of a crystal among the installed ones (GET /vocab/kind); personal always keeps person. A record of another kind is refused by the check (422 kind_not_allowed), except object kinds (person, place, document…), which are always allowed; an edit that keeps its kind passes. Only a person; on a team server — an administrator; on a member's own amemo the change of a connected crystal goes to the server"
       requestBody:
         required: true
         content:
@@ -2368,6 +2374,7 @@ paths:
       parameters:
         - { name: q, in: query, schema: { type: string } }
         - { name: target, in: query, schema: { type: string, enum: [atom, entity] } }
+        - { name: kind, in: query, description: "Only records of this kind (reviewed kind aliases resolve)", schema: { type: string } }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 50, default: 8 } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/SuggestItem" } } } } }
@@ -2738,7 +2745,7 @@ paths:
                 allow_clarity: { type: boolean, description: "Owner permission for independently reviewed wording edits. Off initially." }
                 independent_review: { type: boolean, description: "«Проверять другой моделью». Off: the keeper reviews its own proposals in a separate run. On: publication needs two different observed models. Owner only." }
                 keeper_writes: { type: boolean, description: "«Каталист может записывать своё»: the keeper saves short notes of its own (conclusions, agreements, observations) as atoms authored by the keeper. On initially. Owner only." }
-                catalyst_verifies: { type: boolean, description: "«Каталист проверяет записи». On initially. Owner only." }
+                catalyst_verifies: { type: boolean, description: "«Каталист проверяет записи». Off initially: the owner turns it on. Owner only." }
                 verify_budget: { type: integer, minimum: 1, maximum: 500, description: "Review items per pass. Owner only." }
                 auto_merge: { type: boolean, description: "«Каталист объединяет явные дубликаты»: two records of one kind with one name, written by models and untouched by a person, are merged by the maintenance pass when the pair is clear (undo on the record page). Off initially: the pass only proposes. Owner only; never on a team server." }
             example: { paused: true }
@@ -5439,7 +5446,7 @@ components:
       type: object
       required: [amemo_version, plugin_api, min_plugin_api, wizard_due, autostart, checked_at, programs]
       properties:
-        autostart: { type: [boolean, "null"], description: "amemo starts with the system (Windows: the Run key); null — cannot tell here" }
+        autostart: { type: [boolean, "null"], description: "amemo starts with the system (Windows: the Run key; Linux and macOS: an XDG autostart entry, an enabled systemd unit or a launchd agent that starts the service); null — cannot tell here (in a container)" }
         amemo_version: { type: string }
         plugin_api: { type: integer }
         min_plugin_api: { type: integer }
@@ -7044,7 +7051,7 @@ components:
           type: object
           required: [state, reason]
           properties:
-            state: { type: string, enum: [disconnected, offline, idle, working, searching, organizing, reviewing, statistics, error, background_error] }
+            state: { type: string, enum: [disconnected, offline, idle, working, searching, organizing, reviewing, statistics, answering, error, background_error] }
             reason: { type: [string, "null"] }
         enabled: { type: boolean }
         paused: { type: boolean }
@@ -7148,15 +7155,15 @@ components:
           required: [id, role, started_at]
           properties:
             id: { type: string, format: uuid }
-            role: { type: string, enum: [linker, reviewer] }
+            role: { type: string, enum: [linker, reviewer, verifier] }
             started_at: { type: string, format: date-time }
-        phase: { type: [string, "null"], enum: [reading, reviewing, null], description: "reading — the linker pages through changed records; reviewing — the reviewer judges proposals" }
-        total: { type: [integer, "null"], description: "Records in the linker's window; null while reviewing" }
-        seen: { type: integer, description: "Records the linker has read so far" }
+        phase: { type: [string, "null"], enum: [reading, reviewing, verifying, null], description: "reading — the linker pages through changed records; reviewing — the reviewer judges proposals; verifying — the verifier checks queued records against their sources" }
+        total: { type: [integer, "null"], description: "Records in the linker's window or in the verifier's batch; null while reviewing or before the verifier takes its batch" }
+        seen: { type: integer, description: "Records the linker has read or the verifier has answered so far" }
         recent:
           type: array
           maxItems: 12
-          description: "The latest records the linker read, oldest first"
+          description: "The latest records the linker read or the verifier answered, oldest first"
           items:
             type: object
             required: [ref, label]
@@ -7242,7 +7249,7 @@ components:
             platform: { type: [string, "null"], enum: [systemd, windows, null] }
             error: { type: [string, "null"], description: "Why the last registration failed; enabling again retries" }
         runs: { type: array, items: { $ref: "#/components/schemas/MaintenanceRun" } }
-        catalyst_verifies: { type: boolean, default: true, description: "«Каталист проверяет записи»: the pass checks semantic review items against their sources and recommends on the rest; on by default" }
+        catalyst_verifies: { type: boolean, default: false, description: "«Каталист проверяет записи»: the pass checks semantic review items against their sources and recommends on the rest; off by default until the owner turns it on" }
         verification:
           type: object
           description: "The review stage of the pass: open work and how many items the last pass answered"

@@ -4,20 +4,26 @@ Read-only: everything comes from what a pass already records. A linker run pages
 amemo_link_changes and the server keeps the position (maintenance_run.scan_cursor, scan_seen); its proposals carry
 proposer_run_id and created_at (link_proposal, enrich_proposal). A reviewer run stages verdicts (link_review).
 
-progress() answers: is a pass running, which run and phase, how far (seen of total for the linker), the latest
+A verifier run keeps its batch in maintenance_run.scan_cursor and stages verdicts (catalyst_verdict).
+
+progress() answers: is a pass running, which run and phase, how far (seen of total for the linker and the verifier), the latest
 records it read with their titles, the latest proposals and verdicts with the records they touch, and a summary of
 the last finished pass. Titles are shown to the owner only (the HTTP route checks that).
 """
 from __future__ import annotations
 
+import json
 from datetime import datetime
 
-from .. import enrichment, lang, link_review, private, visibility
+from .. import enrichment, lang, link_review, private, review, visibility
 from ..catalyst import scope
 from . import runs
 from .scan import INACTIVE
 
 RECENT = 12
+# what the running run does: the linker reads changed records, the reviewer judges proposals, the verifier checks
+# queued records against their sources
+PHASE = {"linker": "reading", "reviewer": "reviewing", "verifier": "verifying"}
 # what a proposal did to a record, one word for the crystal's chip
 ENRICH_OUTCOME = {"group": "grouped", "classify": "classified", "split": "split"}
 VERDICT_OUTCOME = {"accept": "accepted", "reject": "rejected", "defer": "deferred", "counter": "countered"}
@@ -72,6 +78,52 @@ def _scan(conn, run: dict) -> dict:
     return {"total": total, "seen": seen, "recent": [{"ref": f"atm:{r[0]}", "label": _label(r[1])} for r in reversed(rows)]}
 
 
+def _stage(flags) -> int | None:
+    """The size of the whole verify stage from a verifier run's flags (stage:N), None for a run without it."""
+    for flag in flags or ():
+        key, _, value = flag.partition(":")
+        if key == "stage" and value.isdigit():
+            return int(value)
+    return None
+
+
+def _verified(conn, run: dict, binding: str) -> dict:
+    """The verify stage of this pass, over every chunk: its size (the stage:N flag; a run without it counts its own
+    batch from maintenance_run.scan_cursor), how many items its runs have answered and the titles of the latest
+    records they answered. The stage's runs are the verifier runs since the latest linker run."""
+    stage = _stage(run["flags"])
+    if stage is None:
+        issued = json.loads(run["scan_cursor"]) if run["scan_cursor"] else None
+        ids = [run["id"]]
+        total = len(issued) if issued is not None else None
+    else:
+        ids = [r[0] for r in conn.execute(
+            f"SELECT id FROM maintenance_run r WHERE {binding} AND role = 'verifier' AND started_at <= %s "
+            "AND started_at >= coalesce((SELECT max(started_at) FROM maintenance_run r "
+            f"WHERE role = 'linker' AND started_at <= %s AND {binding}), '-infinity')",
+            (run["started_at"], run["started_at"])).fetchall()]
+        if run["id"] not in ids:
+            ids.append(run["id"])
+        total = stage
+    # the items the stage was given: a refuted record also gets a published recommendation on the semantic_doubt
+    # item the keeper itself creates when its chunk is sealed (verify._seal), and that follow-up is not one more
+    # answer. A doubt item another model left is real work of the stage (verify.NOT_OWN_CHECK issues it) and counts
+    from ..authorship import KEEPER_AGENT as KEEPER
+
+    answered = (" FROM catalyst_verdict v JOIN review_item ri ON ri.id = v.review_item_id "
+                "WHERE v.run_id = ANY(%s::uuid[]) "
+                "AND NOT (ri.reason = 'semantic_doubt' AND ri.created_by IS NOT DISTINCT FROM %s) "
+                f"AND {review.visible_item()}")
+    seen = conn.execute("SELECT count(*)" + answered, (ids, KEEPER)).fetchone()[0]
+    rows = conn.execute("SELECT ri.record_id" + answered + " ORDER BY v.created_at DESC, v.id DESC LIMIT %s",
+                        (ids, KEEPER, RECENT)).fetchall()
+    labels = _labels(conn, [r[0] for r in rows])
+    if total is not None:
+        seen = min(seen, total)
+    return {"total": total, "seen": seen,
+            "recent": [{"ref": f"atm:{r[0]}", "label": labels.get(str(r[0]), "")} for r in reversed(rows)]}
+
+
 def _events(conn, run_ids: list, since: datetime) -> tuple[list[dict], dict]:
     """The latest proposals and verdicts of this pass, each with the record it touched, and the counts."""
     lp = " FROM link_proposal p WHERE p.proposer_run_id=ANY(%s::uuid[]) AND " + link_review.visible_proposal()
@@ -99,7 +151,7 @@ def _events(conn, run_ids: list, since: datetime) -> tuple[list[dict], dict]:
 def progress(conn) -> dict:
     binding = runs.delegated_sql("r.id", "ARRAY[]::uuid[]")
     running = conn.execute(
-        "SELECT id, role, started_at, interval_start, interval_end, scan_cursor, scan_seen, scan_complete_at "
+        "SELECT id, role, started_at, interval_start, interval_end, scan_cursor, scan_seen, scan_complete_at, flags "
         f"FROM maintenance_run r WHERE {binding} AND state = 'running' ORDER BY started_at DESC LIMIT 1").fetchone()
     st = conn.execute("SELECT last_result, last_reasons, last_run_at FROM maintenance_state WHERE id = 1"
                       ).fetchone()
@@ -108,11 +160,16 @@ def progress(conn) -> dict:
         last = {"result": st[0], "reasons": list(st[1] or []), "finished_at": _iso(st[2])}
     if running is None:
         if last and last["finished_at"] and last["result"] in ("done", "failed"):
-            # the runs of the pass that finished last: both end before its result is written, the linker within its
-            # 20-minute limit and the reviewer's after it
+            # the runs of the pass that finished last: a recorded done or failed result always comes from a pass
+            # that started with its linker run, and every run of it (the reviewer, the verifier's chunks) ends
+            # before the result is written. So the pass is the latest linker run finished by then and what follows
+            # it, however long the reviewer and verify stages took
+            linker = conn.execute(
+                f"SELECT started_at FROM maintenance_run r WHERE {binding} AND role = 'linker' AND finished_at <= %s "
+                "ORDER BY started_at DESC LIMIT 1", (st[2],)).fetchone()
             ids = [r[0] for r in conn.execute(
-                f"SELECT id FROM maintenance_run r WHERE {binding} AND finished_at <= %s AND finished_at > %s - interval '45 minutes' "
-                "ORDER BY started_at DESC LIMIT 2", (st[2], st[2])).fetchall()]
+                f"SELECT id FROM maintenance_run r WHERE {binding} AND finished_at <= %s AND started_at >= %s "
+                "ORDER BY started_at", (st[2], linker[0])).fetchall()] if linker else []
             if ids:
                 start = conn.execute("SELECT min(started_at) FROM maintenance_run WHERE id = ANY(%s::uuid[])",
                                      (ids,)).fetchone()[0]
@@ -120,7 +177,7 @@ def progress(conn) -> dict:
         return {"running": False, "run": None, "phase": None, "total": None, "seen": 0, "recent": [],
                 "events": [], "proposed": None, "last": last}
     keys = ("id", "role", "started_at", "interval_start", "interval_end", "scan_cursor", "scan_seen",
-            "scan_complete_at")
+            "scan_complete_at", "flags")
     run = dict(zip(keys, running))
     # the pass: this run and, for a reviewer, the linker run just before it
     ids = [run["id"]]
@@ -131,10 +188,15 @@ def progress(conn) -> dict:
         if prev:
             ids.append(prev[0])
             start = prev[1]
-    scanned = _scan(conn, run) if run["role"] == "linker" else {"total": None, "seen": 0, "recent": []}
+    if run["role"] == "linker":
+        scanned = _scan(conn, run)
+    elif run["role"] == "verifier":
+        scanned = _verified(conn, run, binding)
+    else:
+        scanned = {"total": None, "seen": 0, "recent": []}
     events, proposed = _events(conn, ids, start)
     return {"running": True,
             "run": {"id": str(run["id"]), "role": run["role"], "started_at": _iso(run["started_at"])},
-            "phase": "reading" if run["role"] == "linker" else "reviewing",
+            "phase": PHASE.get(run["role"], "reviewing"),
             "total": scanned["total"], "seen": scanned["seen"], "recent": scanned["recent"],
             "events": events, "proposed": proposed, "last": last}

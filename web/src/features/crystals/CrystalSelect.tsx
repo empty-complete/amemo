@@ -6,15 +6,39 @@ import { Button, ListBox, ListBoxItem, Popover, Select, SelectValue } from "reac
 import { useTranslation } from "react-i18next";
 import { Tip } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
+import { LOOK, linkState, type Remote } from "../team/state";
+import { stateText } from "../team/words";
 import { sortCrystals, useCrystal } from "./choice";
 import "./crystals.css";
 
 const ALL = "*";
 
+/** The exchange state of a connected team crystal: its icon, the sentence as the accessible name and, in the list,
+ * the tooltip (on the trigger its Tip already says the state). */
+function LinkMark({ remote, tip = true }: { remote: Remote; tip?: boolean }) {
+  const { t } = useTranslation();
+  const state = linkState(remote);
+  const [icon, tone] = LOOK[state];
+  const text = stateText(t, state);
+  return (
+    <span
+      role="img"
+      aria-label={text}
+      title={tip ? text : undefined}
+      className="crysel__state"
+      data-tone={tone}
+      data-state={state}
+    >
+      <Icon name={icon} size={13} />
+    </span>
+  );
+}
+
 export function CrystalSelect({ className }: { className?: string }) {
   const { t, i18n } = useTranslation();
   const { id, crystal, crystals, set } = useCrystal();
   const name = crystal?.name ?? t("crystals.all");
+  const state = crystal?.remote ? stateText(t, linkState(crystal.remote)) : "";
   const text = useRef<HTMLSpanElement>(null);
   const [cut, setCut] = useState(false);
   // the tooltip only when the name does not fit
@@ -44,7 +68,7 @@ export function CrystalSelect({ className }: { className?: string }) {
   }, []);
   const items = [
     { id: ALL, name: t("crystals.all") },
-    ...sortCrystals(crystals, i18n.language).map((c) => ({ id: c.id, name: c.name })),
+    ...sortCrystals(crystals, i18n.language).map((c) => ({ id: c.id, name: c.name, remote: c.remote })),
   ];
   return (
     <Select
@@ -57,12 +81,19 @@ export function CrystalSelect({ className }: { className?: string }) {
         set(key === ALL ? null : String(key));
       }}
     >
-      <Tip text={name} isDisabled={!cut}>
+      <Tip text={state ? `${name} · ${state}` : name} isDisabled={!cut && !state}>
         <Button className="crysel__btn" data-pointer={quiet || undefined} onBlur={() => setQuiet(false)}>
           <Icon name="crystal" />
           <SelectValue className="crysel__value" ref={text}>
-            {({ selectedText }) => selectedText || name}
+            {({ selectedText }) => (
+              <>
+                {selectedText || name}
+                {/* the trigger is named by its value: the exchange state is read with the crystal's name */}
+                {state && <span className="sr-only">{`, ${state}`}</span>}
+              </>
+            )}
           </SelectValue>
+          {crystal?.remote && <LinkMark remote={crystal.remote} tip={false} />}
           <Icon name="down" className="crysel__chev" />
         </Button>
       </Tip>
@@ -73,6 +104,7 @@ export function CrystalSelect({ className }: { className?: string }) {
               {({ isSelected }) => (
                 <>
                   <span className="crymenu__name">{item.name}</span>
+                  {"remote" in item && item.remote && <LinkMark remote={item.remote} />}
                   {isSelected && <Icon name="check" />}
                 </>
               )}

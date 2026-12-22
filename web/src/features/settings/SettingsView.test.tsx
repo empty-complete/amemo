@@ -40,6 +40,9 @@ test("Core plugins: switches with labels only", async () => {
   await renderWithApp(<SettingsView initial="core" />);
   expect(screen.getByRole("switch", { name: "Карта памяти" })).toBeInTheDocument();
   expect(screen.queryByText(/Показывать карту/)).toBeNull();
+  // only switches something reads: the map on the home screen and next to a record (no object page any more)
+  expect(screen.getAllByRole("switch")).toHaveLength(2);
+  expect(screen.queryByRole("switch", { name: "Карта на странице объекта" })).toBeNull();
 });
 
 test("atom kinds are listed in place: note first, no table button, no empty pack kinds", async () => {

@@ -9,6 +9,7 @@ import { server } from "../../mocks/node";
 import { teamWorkMock } from "../../mocks/teamWork";
 import { renderWithApp } from "../../test/render";
 import { rememberCrystal } from "../crystals/choice";
+import { Properties } from "../record/Properties";
 import { UNDO_MS } from "../write/submitQueue";
 import { DeviationForm, deviationBatch, firstSentence, missing } from "./DeviationForm";
 import { deviationStartFrom } from "./handoff";
@@ -282,6 +283,68 @@ test("части решения и отклонения — Markdown: списо
   expect(await within(part).findAllByRole("listitem")).toHaveLength(2);
   expect(within(part).getByRole("link", { name: "Узел К-1" })).toBeInTheDocument();
   expect(part).not.toHaveTextContent("- анкер");
+});
+
+test("страница решения: «Решение» и «Действует с» подписанными частями; без них — ничего", async () => {
+  server.use(http.get("/api/v1/records/:ref/links", () => HttpResponse.json([])));
+  const v = view({
+    payload: {
+      kind: "decision",
+      label: { ru: "Анкер М12" },
+      body: { ru: "Ставим анкер М12 с шагом 600 мм." },
+      valid_from: "2026-12-01",
+    },
+  });
+  const { unmount } = await renderWithApp(<RecordParts view={v} />, "/");
+  expect(
+    await within(await screen.findByRole("region", { name: "Решение" })).findByText(
+      "Ставим анкер М12 с шагом 600 мм.",
+    ),
+  ).toBeVisible();
+  const since = screen.getByRole("region", { name: "Действует с" });
+  expect(within(since).getByText(/2026|декабр/)).toHaveAttribute("datetime", "2026-12-01");
+  unmount();
+  const empty = view({ payload: { kind: "decision", label: { ru: "Пустое решение" } } });
+  const { container } = await renderWithApp(<RecordParts view={empty} />, "/");
+  expect(container.querySelector(".tw-parts")).toBeNull();
+});
+
+test("the start date of a decision: a row in the review queue, a part on the record page, never twice", async () => {
+  server.use(http.get("/api/v1/records/:ref/links", () => HttpResponse.json([])));
+  const since = view({ payload: { kind: "decision", label: { ru: "Анкер М12" }, valid_from: "2026-12-01" } });
+  // the review queue renders Properties without RecordParts: the date stays in the «Действует» row
+  const review = await renderWithApp(<Properties view={since} kindLabel="Решение" />, "/");
+  expect(await screen.findByText("Действует")).toBeInTheDocument();
+  review.unmount();
+  // the record page: the part «Действует с» and no row
+  const page = await renderWithApp(
+    <>
+      <Properties view={since} kindLabel="Решение" partsShown />
+      <RecordParts view={since} />
+    </>,
+    "/",
+  );
+  expect(await screen.findByRole("region", { name: "Действует с" })).toBeInTheDocument();
+  expect(screen.queryByText("Действует")).toBeNull();
+  page.unmount();
+  // with an end date the row shows the range and the part is not shown
+  const range = view({
+    payload: {
+      kind: "decision",
+      label: { ru: "Анкер М12" },
+      valid_from: "2026-12-01",
+      valid_to: "2027-03-01",
+    },
+  });
+  await renderWithApp(
+    <>
+      <Properties view={range} kindLabel="Решение" partsShown />
+      <RecordParts view={range} />
+    </>,
+    "/",
+  );
+  expect(await screen.findByText("Действует")).toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "Действует с" })).toBeNull();
 });
 
 test("выделение в решении об отклонении не выдаётся за цитату из описания сбоя", async () => {

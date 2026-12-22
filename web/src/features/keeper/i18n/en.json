@@ -148,7 +148,7 @@
     "flagged_keep": "Keep",
     "lessons": "Service memory: {{n}}",
     "lessons_info": "Catalyst's lessons about its tools. Not in the library, search or map; it uses them in the next pass.",
-    "lessons_empty": "Empty",
+    "lessons_empty": "No lessons yet. Catalyst writes them after passes.",
     "lesson_delete": "Delete lesson",
     "problem": {
       "tool_name": "tool name",

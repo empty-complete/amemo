@@ -281,16 +281,18 @@ test("конструктор видов на низком экране: длин
   await expect(dlg.getByText("Вид «Длинный обход» сохранён")).toBeVisible();
 });
 
-test("подсказки в тексте: @ — объект в «О чём», [[ — запись; ссылки уходят связями", async ({
+test("подсказки в тексте: @ — вид из настроек в «О чём», [[ — запись; ссылки уходят связями", async ({
   page,
   isMobile,
 }) => {
   test.skip(isMobile, "набор с клавиатуры — на компьютере");
+  // @ marks the kind chosen in Settings (a person by default), as in the quick capture; here a device (artifact)
+  await page.addInitScript(() => localStorage.setItem("amemo.capture.mention-kind", "artifact"));
   await page.goto("./new");
   await page.getByRole("textbox", { name: "Заголовок" }).fill("Заметка со ссылками");
   const body = page.getByRole("textbox", { name: "Текст записи" });
   await body.click();
-  // @ — объекты базы: подсказка видна сразу и сужается по набранному
+  // @ — атомы этого вида: подсказка видна сразу и сужается по набранному
   await page.keyboard.type("Смотри @Датчик вл");
   const list = page.getByRole("listbox");
   await expect(list.getByRole("option", { name: /Датчик влажности В-2/ })).toBeVisible();

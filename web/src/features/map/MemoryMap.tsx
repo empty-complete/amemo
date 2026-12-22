@@ -60,7 +60,6 @@ const webgl = () => {
 
 export interface MapSummary {
   atoms: number;
-  objects: number;
   links: number;
 }
 
@@ -303,8 +302,8 @@ export function MemoryMap(props: MemoryMapProps) {
       props.onSummary(null);
       return;
     }
-    const objects = activeModel.nodes.filter((n) => n.object).length;
-    props.onSummary({ atoms: activeModel.nodes.length - objects, objects, links: activeModel.links.length });
+    // objects are atoms too (objects-as-atoms §2.1): one count of records, no split by family
+    props.onSummary({ atoms: activeModel.nodes.length, links: activeModel.links.length });
   }, [activeModel, props.onSummary]);
 
   // вспышка нового атома по событию части D

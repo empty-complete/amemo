@@ -22,6 +22,7 @@ import { useUpdates } from "../updates/updates";
 import { fullest, type ProviderUsage, useUsage, windowShort, windowWords } from "./usage";
 import "./statusbar.css";
 import { CatalystCrystal } from "../../ui/crystal/CatalystCrystal";
+import { useCatalystCrystalState } from "../../ui/crystal/useCatalystCrystalState";
 
 const PROVIDER: Record<string, string> = {
   "claude-code": "claude",
@@ -97,7 +98,7 @@ function usePass(): string | null {
   if (running) {
     const role = m?.runs.find((r) => r.state === "running")?.role;
     const what = t(role ? `statusbar.pass_${role}` : "statusbar.pass_running");
-    return progress?.running && progress.phase === "reading" && progress.total
+    return progress?.running && progress.phase !== "reviewing" && progress.total
       ? `${what} · ${t("crystal.pass.count", { seen: progress.seen, total: progress.total })}`
       : what;
   }
@@ -108,6 +109,7 @@ function Catalyst({ onChat }: { onChat: () => void }) {
   const { t } = useTranslation();
   const { query, session } = useConnections();
   const pass = usePass();
+  const crystal = useCatalystCrystalState();
   const paused = session.fetchStatus === "paused" || query.fetchStatus === "paused";
   const keeper = keeperOf(query.data);
   const activity = query.data?.activity;
@@ -118,11 +120,18 @@ function Catalyst({ onChat }: { onChat: () => void }) {
   // идущий обход виден сразу и до конца: он важнее «свободен» и общего «разбирает записи»
   const passing = pass != null && ["idle", "organizing", "reviewing", "working"].includes(state);
   if (passing) state = "working";
+  // the keeper is free, yet the crystal listens, thinks over a job, waits for the person, has just finished or
+  // sleeps: the words say the same (all short single words)
+  const own =
+    state === "idle" && ["listening", "thinking", "attention", "done", "sleeping"].includes(crystal.state);
+  const word = t(`crystal.state.${crystal.state}`);
   const label = passing
     ? (pass as string)
     : !paused && !error && query.isPending
       ? t("chat.loading")
-      : t(`chat.activity.${state}`);
+      : own
+        ? word.charAt(0).toLocaleUpperCase() + word.slice(1)
+        : t(`chat.activity.${state}`);
   const reason = activity?.reason ? t(`maintenance.reason.${activity.reason}`, { defaultValue: "" }) : "";
   const provider = keeper ? (PROVIDER[keeper.client] ?? keeper.client) : null;
   const name = provider ? (NAME[provider] ?? provider) : "";
@@ -135,7 +144,7 @@ function Catalyst({ onChat }: { onChat: () => void }) {
         attention
         tone={state.endsWith("error") ? "danger" : undefined}
       >
-        <CatalystCrystal size={16} decorative />
+        <CatalystCrystal state={crystal.state} level={crystal.level} size={16} decorative />
         <span className="sbar__name">{t("statusbar.catalyst")}</span>{" "}
         <span className="sbar__state">{label}</span>
       </Item>
@@ -226,10 +235,11 @@ function exchangeOf(r: Remote): Exchange {
   switch (r.state) {
     case "revoked":
       return { key: "revoked", icon: "shield", attention: true, tone: "danger" };
+    // without a connection or with a part not received, the records still waiting to go out are counted too
     case "offline":
-      return { key: "offline", icon: "warn", attention: true };
+      return { key: "offline", icon: "warn", attention: true, count: r.unsent || undefined };
     case "partial":
-      return { key: "partial", icon: "warn", attention: true };
+      return { key: "partial", icon: "warn", attention: true, count: r.unsent || undefined };
     case "in_sync":
     case null:
       if (r.diverged > 0) return { key: "diverged", icon: "warn", attention: true, count: r.diverged };
@@ -250,7 +260,15 @@ function Crystals() {
   const rows = teams.map((c) => ({ name: c.name, ...exchangeOf(c.remote as Remote) }));
   const worst = rows.reduce((a, b) => (RANK.indexOf(b.key) > RANK.indexOf(a.key) ? b : a));
   const words = rows
-    .map((r) => t(`statusbar.crystal_${r.key}`, { name: r.name, count: r.count ?? 0 }))
+    .map((r) =>
+      t(
+        `statusbar.crystal_${r.key}${r.count && (r.key === "offline" || r.key === "partial") ? "_unsent" : ""}`,
+        {
+          name: r.name,
+          count: r.count ?? 0,
+        },
+      ),
+    )
     .join(". ");
   return (
     <Item

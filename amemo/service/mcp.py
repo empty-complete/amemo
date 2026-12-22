@@ -621,15 +621,19 @@ def build(runtime: Runtime) -> MCPServer:
                         )(mcp_explorer.html)
 
     @server.tool(annotations=READ, meta={"ui": {"visibility": ["model"]}}, description=(
-        "Поиск доступных атомов или чтение одного с действующими соседями. / Search for atoms (query), "
-        "or open one atom (ref, optional revision) and see its linked neighbors. Opens appear in the session's "
-        "explorer. Search matches alone do not count as visits."))
+        "Поиск доступных атомов или чтение одного с действующими соседями. / Search for atoms (query, optionally "
+        "in one crystal), or open one atom (ref, optional revision) and see its linked neighbors. Opens appear in "
+        "the session's explorer. Search matches alone do not count as visits."))
     async def amemo_browse(ctx: Context, query: Annotated[str | None, Field(max_length=400)] = None,
                            ref: Annotated[str | None, Field(max_length=80)] = None,
-                           revision: Annotated[int | None, Field(ge=1)] = None, lang: Lang = None) -> CallToolResult:
+                           revision: Annotated[int | None, Field(ge=1)] = None,
+                           crystal: Annotated[str | None, Field(description=(
+                               "search only this crystal (UUID); with query only; default: every crystal"))] = None,
+                           lang: Lang = None) -> CallToolResult:
         def work(conn, caller):
             data = in_snapshot(conn, lambda: mcp_explorer.browse(conn, ref=ref, revision=revision, query=query,
-                                                                  provider=runtime.provider, agent=caller.agent))
+                                                                  provider=runtime.provider, agent=caller.agent,
+                                                                  crystal=crystal or None))
             if note := data.get("note"):
                 owner, _ = _read_scope(ctx, caller)
                 data.update(runtime.read_receipts.issue(owner, [(note["ref"], note["revision"])]))
