@@ -176,6 +176,7 @@ test("a GitHub mode says in one line what gh needs, and two saved versions can b
     /− …its source and a short reason\.\n\+ …its source and a clear reason\./,
   );
   expect(excerpt?.textContent).not.toMatch(/Read the selected/);
-  expect(document.querySelector("pre")).toBeNull();
+  // rows, not whole files: no raw settings document on the page
+  expect(screen.queryByText(/"format"/)).toBeNull();
   expect(compared).toEqual({ from: "a".repeat(40), to: "b".repeat(40) });
 });

@@ -118,7 +118,9 @@ def test_template_and_full_copy_archives_are_read_without_unpacking_by_hand(pg, 
         if path is template:
             assert report["report"]["format"] == "ontology"
         if path is wrapped:
-            assert report["report"]["ok"], report
+            assert report["report"]["ok"] and report["report"].get("format") != "markdown", report
+            dry = api.bundle_import(pg, store, uploads, report["upload_id"], agent="person:owner", owner="person:owner")
+            assert "collisions" in dry, dry                                    # the bundle way, not notes
         with pytest.raises(api.Missing):
             api.ontology_upload(uploads, report["upload_id"], "person:other")
         lock, raw = api.ontology_upload(uploads, report["upload_id"], "person:owner")
