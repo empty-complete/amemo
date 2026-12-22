@@ -35,7 +35,7 @@ def problem(response, status: int, code: str, path: str, method: str = "get") ->
 
 
 @pytest.fixture
-def world(pg, docs, tmp_path):
+def wind(pg, docs, tmp_path):
     """Небольшая база: площадка ← станция ← датчик (part_of), факт о датчике с источником в PDF, урок, связь,
     папка, статус, пункт аудита; объекты — PDF, заметка .md, книга xlsx, переписка и страница сайта."""
     db.prepare(pg)
@@ -133,36 +133,36 @@ def test_session(serve, pg):
 
 # --- поиск ---
 
-def test_search(serve, world):
+def test_search(serve, wind):
     client = serve()
     body = contract.check(client.get(f"{V1}/search", params={"q": "w0"}), "/search")
-    hit = next(h for h in body["items"] if h["ref"] == world.w0)
+    hit = next(h for h in body["items"] if h["ref"] == wind.w0)
     assert (hit["label"], hit["kind"], hit["status"]) == ("Давление ветра для района II", "fact", "verified")
-    assert hit["about"] == [{"ref": world.sensor, "label": "Датчик ветра", "kind": "artifact"}]
+    assert hit["about"] == [{"ref": wind.sensor, "label": "Датчик ветра", "kind": "artifact"}]
     code = next(m for m in hit["matches"] if m["channel"] == "code_exact")
     assert code["source_rank"] is None                        # у каналов кода своего ранга нет
     assert body["retrieval_id"]                               # явный поиск пишется в журнал выдачи
-    agent = world.conn.execute("SELECT agent FROM retrieval WHERE id = %s", (body["retrieval_id"],)).fetchone()[0]
+    agent = wind.conn.execute("SELECT agent FROM retrieval WHERE id = %s", (body["retrieval_id"],)).fetchone()[0]
     assert agent == "model:local"
 
 
-def test_search_filters_and_empty_filter_is_no_filter(serve, world):
+def test_search_filters_and_empty_filter_is_no_filter(serve, wind):
     client = serve()
 
     def refs(**params):
         return [h["ref"] for h in contract.check(client.get(f"{V1}/search", params=params), "/search")["items"]]
 
     everything = refs(q="ветра")
-    assert world.w0 in everything and world.sensor in everything
-    assert refs(q="ветра", kind="lesson") == [world.gusts]
-    assert set(refs(q="ветра", kind=["fact", "lesson"])) == {world.w0, world.gusts}
-    assert refs(q="ветра", entity_class="artifact") == [world.sensor]
-    assert world.w0 not in refs(q="ветра", status="draft")
-    assert refs(q="ветра", target="entity") == [world.sensor]
+    assert wind.w0 in everything and wind.sensor in everything
+    assert refs(q="ветра", kind="lesson") == [wind.gusts]
+    assert set(refs(q="ветра", kind=["fact", "lesson"])) == {wind.w0, wind.gusts}
+    assert refs(q="ветра", entity_class="artifact") == [wind.sensor]
+    assert wind.w0 not in refs(q="ветра", status="draft")
+    assert refs(q="ветра", target="entity") == [wind.sensor]
     assert refs(q="ветра", status="") == everything           # пустой фильтр — без фильтра
     assert len(refs(q="ветра", limit=1)) == 1
     # операция напрямую: пустой список статусов — без фильтра (у recipes.exact_fact он дал бы пустую выдачу)
-    direct = api.search(world.conn, "ветра", agent=PERSON, status=[], kind=[], entity_class=[])
+    direct = api.search(wind.conn, "ветра", agent=PERSON, status=[], kind=[], entity_class=[])
     assert [h["ref"] for h in direct["items"]] == everything
 
 
@@ -174,30 +174,30 @@ def test_search_filters_and_empty_filter_is_no_filter(serve, world):
     ({"q": "w0", "status": "забыт"}, "status"),
     ({"q": "w0", "target": "object"}, "target"),
 ])
-def test_search_bad_parameters(serve, world, params, word):
+def test_search_bad_parameters(serve, wind, params, word):
     body = problem(serve().get(f"{V1}/search", params=params), 400, "bad_request", "/search")
     assert word in body["detail"]
 
 
-def test_search_private_text_is_removed_before_search_and_journal(serve, world):
+def test_search_private_text_is_removed_before_search_and_journal(serve, wind):
     body = contract.check(serve().get(f"{V1}/search", params={"q": "w0 <private>тайна</private>"}), "/search")
-    query = world.conn.execute("SELECT query FROM retrieval WHERE id = %s", (body["retrieval_id"],)).fetchone()[0]
-    assert "тайна" not in query and world.w0 in [h["ref"] for h in body["items"]]
+    query = wind.conn.execute("SELECT query FROM retrieval WHERE id = %s", (body["retrieval_id"],)).fetchone()[0]
+    assert "тайна" not in query and wind.w0 in [h["ref"] for h in body["items"]]
 
 
-def test_similar(serve, world, pg):
+def test_similar(serve, wind, pg):
     provider = FakeProvider()
     model = embed.register_model(pg, provider)
     embed.sync_embeddings(pg, model["id"], provider)
     embed.activate_model(pg, model["id"])
     client = serve(provider=provider)
-    by_ref = contract.check(client.get(f"{V1}/similar", params={"ref": world.w0}), "/similar")
-    assert by_ref["semantic"] == "used" and world.w0 not in [h["ref"] for h in by_ref["items"]]
+    by_ref = contract.check(client.get(f"{V1}/similar", params={"ref": wind.w0}), "/similar")
+    assert by_ref["semantic"] == "used" and wind.w0 not in [h["ref"] for h in by_ref["items"]]
     by_key = contract.check(client.get(f"{V1}/similar", params={"ref": "atm:w0_ii"}), "/similar")
     assert [h["ref"] for h in by_key["items"]] == [h["ref"] for h in by_ref["items"]]
     by_text = contract.check(client.get(f"{V1}/similar", params={"q": "давление ветра"}), "/similar")
     assert by_text["semantic"] == "used"
-    for params in ({}, {"ref": world.w0, "q": "ветер"}, {"ref": "w0_ii"}, {"q": "atm:w0_ii"}):
+    for params in ({}, {"ref": wind.w0, "q": "ветер"}, {"ref": "w0_ii"}, {"q": "atm:w0_ii"}):
         problem(client.get(f"{V1}/similar", params=params), 400, "bad_request", "/similar")
     problem(client.get(f"{V1}/similar", params={"ref": "atm:no_such"}), 404, "not_found", "/similar")
 
@@ -210,7 +210,7 @@ def activate_fake_model(pg) -> FakeProvider:
     return provider
 
 
-def test_search_and_similar_degrade_when_the_provider_does_not_fit(serve, world, pg):
+def test_search_and_similar_degrade_when_the_provider_does_not_fit(serve, wind, pg):
     """Активная модель есть, а provider службы — не её (fastembed по умолчанию): поиск не падает 503, а отвечает
     лексическими каналами с причиной; similar по ссылке берёт вектор из базы — provider ему не нужен."""
     activate_fake_model(pg)
@@ -219,13 +219,13 @@ def test_search_and_similar_degrade_when_the_provider_does_not_fit(serve, world,
         body = contract.check(client.get(f"{V1}{path}", params=params), path)
         assert body["semantic"] == "unavailable"
         assert body["channels"]["reasons"] == {"vector": "provider_mismatch"}
-        assert world.w0 in [h["ref"] for h in body["items"]]
+        assert wind.w0 in [h["ref"] for h in body["items"]]
     assert pg.execute("SELECT count(*) FROM retrieval").fetchone()[0] == 2     # по строке журнала на поиск
     assert contract.check(client.get(f"{V1}/session"), "/session")["semantic"] == "unavailable"
-    assert contract.check(client.get(f"{V1}/similar", params={"ref": world.w0}), "/similar")["semantic"] == "used"
+    assert contract.check(client.get(f"{V1}/similar", params={"ref": wind.w0}), "/similar")["semantic"] == "used"
 
 
-def test_default_provider_is_made_once_per_service(serve, world, pg, monkeypatch):
+def test_default_provider_is_made_once_per_service(serve, wind, pg, monkeypatch):
     """provider по AMEMO_BACKEND создаётся при первом поиске один раз: модель fastembed не грузится на каждый запрос."""
     made = []
 
@@ -256,27 +256,27 @@ def test_default_provider_is_made_once_per_service(serve, world, pg, monkeypatch
     ("/records", {"cursor": "\x00"}), ("/records", {"status": "\x00"}), ("/changes", {"since": "\x00"}),
     ("/changes", {"who": "\x00"}), ("/graph", {"ref": "ent:sensor", "rels": "\x00"}), ("/graph", {"ref": "ent:\x00"}),
 ])
-def test_nul_in_a_parameter_is_400(serve, world, path, params):
+def test_nul_in_a_parameter_is_400(serve, wind, path, params):
     """Знак NUL PostgreSQL не принимает: ответ — 400 о параметре, а не 500 из базы."""
     body = problem(serve().get(f"{V1}{path}", params=params), 400, "bad_request", path)
     assert "NUL" in body["detail"]
 
 
-def test_nul_in_a_path_is_400(serve, world):
+def test_nul_in_a_path_is_400(serve, wind):
     client = serve()
     for url, path in ((f"{V1}/vocab/%00", "/vocab/{scheme}"), (f"{V1}/records/atm:%00", "/records/{ref}"),
                       (f"{V1}/entities/ent:%00/card", "/entities/{ref}/card"), (f"{V1}/objects/%00", "/objects/{id}"),
-                      (f"{V1}/objects/{oid(world.book)}/versions/1/sheet?name=%00",
+                      (f"{V1}/objects/{oid(wind.book)}/versions/1/sheet?name=%00",
                        "/objects/{id}/versions/{n}/sheet")):
         problem(client.get(url), 400, "bad_request", path)
     # операция напрямую — так же: MCP и CLI получают тот же отказ
     with pytest.raises(api.BadRequest, match="NUL"):
-        api.record_list(world.conn, tag="a\x00b")
+        api.record_list(wind.conn, tag="a\x00b")
 
 
 # --- папки и список записей ---
 
-def test_folders(serve, world):
+def test_folders(serve, wind):
     body = contract.check(serve().get(f"{V1}/folders"), "/folders")
     projects = next(f for f in body["folders"] if f["path"] == "Проекты")
     assert projects["count"] == 1 and projects["children"][0]["path"] == "Проекты/Ветер"
@@ -289,7 +289,7 @@ def test_folders(serve, world):
     assert client.get(f"{V1}/folders", params={"crystal": "x"}).status_code == 400
 
 
-def test_records_list_filters_and_about(serve, world):
+def test_records_list_filters_and_about(serve, wind):
     client = serve()
 
     def listed(**params):
@@ -297,36 +297,36 @@ def test_records_list_filters_and_about(serve, world):
 
     every = listed()
     assert every["total"] == 5 and every["next_cursor"] is None
-    w0 = next(i for i in every["items"] if i["ref"] == world.w0)
+    w0 = next(i for i in every["items"] if i["ref"] == wind.w0)
     assert (w0["folder"], w0["status"], w0["kind_or_class"], w0["tags"]) == ("Проекты/Ветер", "verified", "fact",
                                                                              ["ветер"])
-    assert w0["about"] == [{"ref": world.sensor, "label": "Датчик ветра", "kind": "artifact"}]
-    assert [i["ref"] for i in listed(folder="Проекты")["items"]] == [world.w0]
+    assert w0["about"] == [{"ref": wind.sensor, "label": "Датчик ветра", "kind": "artifact"}]
+    assert [i["ref"] for i in listed(folder="Проекты")["items"]] == [wind.w0]
     assert listed(folder="Проекты", nested="false")["total"] == 0          # w0 — во вложенной «Проекты/Ветер»
-    assert [i["ref"] for i in listed(folder="Проекты/Ветер", nested="false")["items"]] == [world.w0]
+    assert [i["ref"] for i in listed(folder="Проекты/Ветер", nested="false")["items"]] == [wind.w0]
     assert listed(folder="-")["total"] == 4
-    assert {i["ref"] for i in listed(kind="artifact")["items"]} == {world.station, world.sensor}
-    assert {i["ref"] for i in listed(kind=["fact", "lesson"])["items"]} == {world.w0, world.gusts}
-    assert [i["ref"] for i in listed(status="verified")["items"]] == [world.w0]
+    assert {i["ref"] for i in listed(kind="artifact")["items"]} == {wind.station, wind.sensor}
+    assert {i["ref"] for i in listed(kind=["fact", "lesson"])["items"]} == {wind.w0, wind.gusts}
+    assert [i["ref"] for i in listed(status="verified")["items"]] == [wind.w0]
     assert listed(status="", kind="")["total"] == 5            # пустые фильтры — без фильтра
-    assert [i["ref"] for i in listed(tag="ветер")["items"]] == [world.w0]
-    assert [i["ref"] for i in listed(tag=["ветер", "ветер"])["items"]] == [world.w0]
+    assert [i["ref"] for i in listed(tag="ветер")["items"]] == [wind.w0]
+    assert [i["ref"] for i in listed(tag=["ветер", "ветер"])["items"]] == [wind.w0]
     assert listed(tag=["ветер", "снег"])["total"] == 0         # несколько тегов — нужны все
-    assert {i["ref"] for i in listed(about=world.sensor)["items"]} == {world.w0, world.gusts}
-    assert {i["ref"] for i in listed(about="ent:sensor")["items"]} == {world.w0, world.gusts}
-    assert [i["ref"] for i in listed(about=f"obj:{oid(world.pdf)}")["items"]] == [world.w0]   # цитирует объект
-    assert [i["ref"] for i in listed(about=oid(world.pdf))["items"]] == [world.w0]
+    assert {i["ref"] for i in listed(about=wind.sensor)["items"]} == {wind.w0, wind.gusts}
+    assert {i["ref"] for i in listed(about="ent:sensor")["items"]} == {wind.w0, wind.gusts}
+    assert [i["ref"] for i in listed(about=f"obj:{oid(wind.pdf)}")["items"]] == [wind.w0]   # цитирует объект
+    assert [i["ref"] for i in listed(about=oid(wind.pdf))["items"]] == [wind.w0]
     assert listed(about="ent:no_such")["items"] == []
 
 
-def test_deprecated_entity_target_lists_object_kinds(serve, world):
+def test_deprecated_entity_target_lists_object_kinds(serve, wind):
     """target=entity (до 0.3.0) — атомы видов семьи object; target=atom — все записи: объект — тоже атом."""
     client = serve()
 
     def every(**params):
         return contract.check(client.get(f"{V1}/records", params=params), "/records")
 
-    assert {i["ref"] for i in every(target="entity")["items"]} == {world.area, world.station, world.sensor}
+    assert {i["ref"] for i in every(target="entity")["items"]} == {wind.area, wind.station, wind.sensor}
     assert {i["target"] for i in every(target="entity")["items"]} == {"atom"}
     assert every(target="atom")["total"] == 5
     assert every(target="entity", kind="fact")["total"] == 0
@@ -337,11 +337,11 @@ def test_deprecated_entity_target_lists_object_kinds(serve, world):
     assert listed()["total"] == listed(target="atom")["total"] == 2
 
     # More matching atoms than fit in the largest page, including a non-active status.
-    result = records.commit(world.conn, [
+    result = records.commit(wind.conn, [
         Item("atom", {"ref": f"@part{i}", "kind": "artifact", "label": {"en": f"Sample {i}"}})
         for i in range(203)
     ], agent=PERSON)
-    records.set_status(world.conn, "atom", records.resolve(world.conn, result.refs["@part0"])[1],
+    records.set_status(wind.conn, "atom", records.resolve(wind.conn, result.refs["@part0"])[1],
                        "deprecated", agent=PERSON, reason="retired sample")
     templates = client.get(f"{V1}/templates", params={"target": "atom"}).json()
     tile = next(t for t in templates if t["code"] == "artifact")
@@ -349,13 +349,13 @@ def test_deprecated_entity_target_lists_object_kinds(serve, world):
     second = listed(target="atom", limit=200, cursor=first["next_cursor"])
     assert tile["records"] == first["total"] == second["total"] == 205
     assert len(first["items"]) == 200 and len(second["items"]) == 5 and second["next_cursor"] is None
-    assert {item["ref"] for item in first["items"] + second["items"]} == {*result.refs.values(), world.station,
-                                                                          world.sensor}
+    assert {item["ref"] for item in first["items"] + second["items"]} == {*result.refs.values(), wind.station,
+                                                                          wind.sensor}
     assert listed()["total"] == 205
     assert listed(target="entity", tag="ветер")["total"] == 0
 
 
-def test_records_list_pages_by_cursor(serve, world):
+def test_records_list_pages_by_cursor(serve, wind):
     client = serve()
     seen, cursor = [], None
     while True:
@@ -371,56 +371,56 @@ def test_records_list_pages_by_cursor(serve, world):
 
 @pytest.mark.parametrize("params", [{"limit": "0"}, {"limit": "201"}, {"status": "забыт"}, {"cursor": "не-курсор"},
                                     {"about": "мусор"}, {"nested": "иногда"}, {"target": "folder"}])
-def test_records_list_bad_parameters(serve, world, params):
+def test_records_list_bad_parameters(serve, wind, params):
     problem(serve().get(f"{V1}/records", params=params), 400, "bad_request", "/records")
 
 
-def test_records_list_bad_folder_is_422(serve, world):
+def test_records_list_bad_folder_is_422(serve, wind):
     problem(serve().get(f"{V1}/records", params={"folder": "a/../b"}), 422, "folder_invalid", "/records")
 
 
 # --- запись ---
 
-def test_record_view_of_a_revision(serve, world):
+def test_record_view_of_a_revision(serve, wind):
     client = serve()
     path = "/records/{ref}"
-    now = contract.check(client.get(f"{V1}/records/{world.w0}"), path)
-    first = contract.check(client.get(f"{V1}/records/{world.w0}", params={"revision": "1"}), path)
+    now = contract.check(client.get(f"{V1}/records/{wind.w0}"), path)
+    first = contract.check(client.get(f"{V1}/records/{wind.w0}", params={"revision": "1"}), path)
     assert first == now                                     # ревизия одна — она и показана
-    problem(client.get(f"{V1}/records/{world.w0}", params={"revision": "2"}), 404, "not_found", path)
-    problem(client.get(f"{V1}/records/{world.w0}", params={"revision": "0"}), 400, "bad_request", path)
+    problem(client.get(f"{V1}/records/{wind.w0}", params={"revision": "2"}), 404, "not_found", path)
+    problem(client.get(f"{V1}/records/{wind.w0}", params={"revision": "0"}), 400, "bad_request", path)
 
 
-def test_record_view(serve, world):
+def test_record_view(serve, wind):
     client = serve()
-    body = contract.check(client.get(f"{V1}/records/{world.w0}"), "/records/{ref}")
-    assert (body["ref"], body["target"], body["revision"], body["status"]) == (world.w0, "atom", 1, "verified")
+    body = contract.check(client.get(f"{V1}/records/{wind.w0}"), "/records/{ref}")
+    assert (body["ref"], body["target"], body["revision"], body["status"]) == (wind.w0, "atom", 1, "verified")
     assert body["payload"]["label"] == {"ru": "Давление ветра для района II"} and "id" not in body["payload"]
     assert (body["folder"], body["agent"]) == ("Проекты/Ветер", PERSON)
-    assert body["about"] == [{"ref": world.sensor, "label": "Датчик ветра", "kind": "artifact"}]
+    assert body["about"] == [{"ref": wind.sensor, "label": "Датчик ветра", "kind": "artifact"}]
     # цепочка part_of первой сущности about — от корня, без неё самой
-    assert [a["ref"] for a in body["ancestors"]] == [world.area, world.station]
+    assert [a["ref"] for a in body["ancestors"]] == [wind.area, wind.station]
     [source] = body["sources"]
-    assert source["object"] == oid(world.pdf)                    # голый UUID, как id у ObjectView
+    assert source["object"] == oid(wind.pdf)                    # голый UUID, как id у ObjectView
     assert (source["object_name"], source["object_kind"], source["media_type"]) == ("СП 99.pdf", "file",
                                                                                      "application/pdf")
     assert (source["quote"], source["role"], source["verdict"]) == (QUOTE, "primary", None)   # ещё не сверялся
     [item] = body["open_items"]
-    assert (item["id"], item["reason"], item["state"], item["label"]) == (str(world.item), "audit", "queued",
+    assert (item["id"], item["reason"], item["state"], item["label"]) == (str(wind.item), "audit", "queued",
                                                                           "Давление ветра для района II")
     assert item["kind_or_class"] == "fact" and item["details"] == {"note": "выборочно"}
     assert body["usefulness"] == 0.0
     by_key = contract.check(client.get(f"{V1}/records/atm:w0_ii"), "/records/{ref}")
-    assert by_key["ref"] == world.w0
+    assert by_key["ref"] == wind.w0
 
-    entity = contract.check(client.get(f"{V1}/records/{world.sensor}"), "/records/{ref}")
+    entity = contract.check(client.get(f"{V1}/records/{wind.sensor}"), "/records/{ref}")
     assert (entity["target"], entity["about"], entity["usefulness"]) == ("atom", [], 0.0)
-    assert [a["ref"] for a in entity["ancestors"]] == [world.area, world.station]
+    assert [a["ref"] for a in entity["ancestors"]] == [wind.area, wind.station]
     old = contract.check(client.get(f"{V1}/records/ent:sensor"), "/records/{ref}")      # ent: — тот же адрес
-    assert old["ref"] == world.sensor
+    assert old["ref"] == wind.sensor
 
 
-def test_record_with_every_revision_declined_is_still_shown(serve, world, pg):
+def test_record_with_every_revision_declined_is_still_shown(serve, wind, pg):
     """Список записей показывает такую запись по последней ревизии — и страница записи тоже, а не 404."""
     written = records.commit(pg, [Item("atom", {"kind": "note", "label": {"ru": "Черновик модели"}},
                                        review_state="pending")], agent="model:bot")
@@ -433,7 +433,7 @@ def test_record_with_every_revision_declined_is_still_shown(serve, world, pg):
     assert (body["revision"], body["review_state"], body["agent"]) == (1, "declined", "model:bot")
 
 
-def test_record_errors(serve, world):
+def test_record_errors(serve, wind):
     client = serve()
     problem(client.get(f"{V1}/records/atm:01900000-0000-7000-8000-000000000000"), 404, "not_found", "/records/{ref}")
     problem(client.get(f"{V1}/records/atm:no_such"), 404, "not_found", "/records/{ref}")
@@ -442,9 +442,9 @@ def test_record_errors(serve, world):
     problem(client.get(f"{V1}/records/ent:no_such/links"), 404, "not_found", "/records/{ref}/links")
 
 
-def test_record_history(serve, world):
-    body = contract.check(serve().get(f"{V1}/records/{world.w0}/history"), "/records/{ref}/history")
-    assert body["ref"] == world.w0
+def test_record_history(serve, wind):
+    body = contract.check(serve().get(f"{V1}/records/{wind.w0}/history"), "/records/{ref}/history")
+    assert body["ref"] == wind.w0
     types = [e["type"] for e in body["events"]]
     assert {"revision", "status", "folder", "link_created"} <= set(types)
     revision = next(e for e in body["events"] if e["type"] == "revision")
@@ -454,16 +454,16 @@ def test_record_history(serve, world):
     move = next(e for e in body["events"] if e["type"] == "folder")
     assert (move["from"], move["to"], move["agent"]) == (None, "Проекты/Ветер", PERSON)
     link = next(e for e in body["events"] if e["type"] == "link_created")
-    assert (link["ref"], link["src"], link["dst"]) == (world.w0, world.gusts, world.w0)   # событие этой записи
+    assert (link["ref"], link["src"], link["dst"]) == (wind.w0, wind.gusts, wind.w0)   # событие этой записи
 
 
-def test_record_links(serve, world):
+def test_record_links(serve, wind):
     client = serve()
-    [link] = contract.check(client.get(f"{V1}/records/{world.w0}/links"), "/records/{ref}/links")
+    [link] = contract.check(client.get(f"{V1}/records/{wind.w0}/links"), "/records/{ref}/links")
     assert (link["rel"], link["direction"], link["note"], link["confidence"]) == ("depends_on", "in", "по замерам", 0.8)
-    assert link["other"] == {"ref": world.gusts, "label": "Порывы сильнее среднего", "kind": "lesson"}
-    [up] = contract.check(client.get(f"{V1}/records/{world.sensor}/links"), "/records/{ref}/links")
-    assert (up["rel"], up["direction"], up["other"]["ref"]) == ("part_of", "out", world.station)
+    assert link["other"] == {"ref": wind.gusts, "label": "Порывы сильнее среднего", "kind": "lesson"}
+    [up] = contract.check(client.get(f"{V1}/records/{wind.sensor}/links"), "/records/{ref}/links")
+    assert (up["rel"], up["direction"], up["other"]["ref"]) == ("part_of", "out", wind.station)
     assert up["note"] is None and up["confidence"] is None
 
 
@@ -471,10 +471,10 @@ def test_record_links(serve, world):
     {"ru": "по замерам"}, {"en": "measured"}, {"ru": "по замерам", "en": "measured"},
     {"ru": None, "en": "measured"}, {"ru": "по замерам", "en": None},
 ])
-def test_record_links_preserve_localized_note(serve, world, note):
-    records.commit(world.conn, [], links=[{"rel": "see_also", "src": world.w0, "dst": world.gusts, "note": note}],
+def test_record_links_preserve_localized_note(serve, wind, note):
+    records.commit(wind.conn, [], links=[{"rel": "see_also", "src": wind.w0, "dst": wind.gusts, "note": note}],
                    agent=PERSON)
-    response = serve().get(f"{V1}/records/{world.w0}/links", headers={"Accept-Language": "en"})
+    response = serve().get(f"{V1}/records/{wind.w0}/links", headers={"Accept-Language": "en"})
     assert response.status_code == 200
     links = contract.check(response, "/records/{ref}/links")
     assert next(link["note"] for link in links if link["rel"] == "see_also") == note
@@ -489,34 +489,34 @@ def test_link_view_rejects_malformed_localized_note(note):
 
 # --- карточка и граф ---
 
-def test_card(serve, world):
+def test_card(serve, wind):
     client = serve()
-    body = contract.check(client.get(f"{V1}/entities/{world.sensor}/card"), "/entities/{ref}/card")
+    body = contract.check(client.get(f"{V1}/entities/{wind.sensor}/card"), "/entities/{ref}/card")
     assert body["format"] == "amem.card/1"
-    assert body["entity"] == {"ref": world.sensor, "label": "Датчик ветра", "kind": "artifact",
+    assert body["entity"] == {"ref": wind.sensor, "label": "Датчик ветра", "kind": "artifact",
                               "entity_class": "artifact"}
-    assert [a["ref"] for a in body["ancestors"]] == [world.area, world.station]   # от корня
-    assert body["ancestors"][0] == {"ref": world.area, "label": "Площадка", "kind": "project",
+    assert [a["ref"] for a in body["ancestors"]] == [wind.area, wind.station]   # от корня
+    assert body["ancestors"][0] == {"ref": wind.area, "label": "Площадка", "kind": "project",
                                     "entity_class": "project"}
     flat = contract.check(client.get(f"{V1}/entities/ent:sensor/card", params={"ancestors": "false"}),
                           "/entities/{ref}/card")
     assert flat["ancestors"] == []
     # свойства есть у любой записи: у вида без профиля поля пусты
-    atom = contract.check(client.get(f"{V1}/entities/{world.w0}/card"), "/entities/{ref}/card")
-    assert atom["entity"]["ref"] == world.w0 and atom["fields"] == []
+    atom = contract.check(client.get(f"{V1}/entities/{wind.w0}/card"), "/entities/{ref}/card")
+    assert atom["entity"]["ref"] == wind.w0 and atom["fields"] == []
     problem(client.get(f"{V1}/entities/ent:no_such/card"), 404, "not_found", "/entities/{ref}/card")
-    problem(client.get(f"{V1}/entities/{world.sensor}/card", params={"ancestors": "может"}), 400, "bad_request",
+    problem(client.get(f"{V1}/entities/{wind.sensor}/card", params={"ancestors": "может"}), 400, "bad_request",
             "/entities/{ref}/card")
 
 
-def test_properties_route_and_deprecated_card_alias(serve, world):
+def test_properties_route_and_deprecated_card_alias(serve, wind):
     client = serve()
-    new = client.get(f"{V1}/records/{world.sensor}/properties")
+    new = client.get(f"{V1}/records/{wind.sensor}/properties")
     body = contract.check(new, "/records/{ref}/properties")
     assert body["format"] == "amem.card/2"
-    assert body["record"] == {"ref": world.sensor, "label": "Датчик ветра", "kind": "artifact"}
+    assert body["record"] == {"ref": wind.sensor, "label": "Датчик ветра", "kind": "artifact"}
     assert "Deprecation" not in new.headers
-    old = client.get(f"{V1}/entities/{world.sensor.replace('atm:', 'ent:')}/card")
+    old = client.get(f"{V1}/entities/{wind.sensor.replace('atm:', 'ent:')}/card")
     assert old.status_code == 200 and old.json()["format"] == "amem.card/1"
     assert old.headers["Deprecation"] == "true" and "2027" in old.headers["Sunset"]
     listed = client.get(f"{V1}/records", params={"target": "entity"})
@@ -542,38 +542,38 @@ def test_card_fields_have_property_labels_and_text_prompts(serve, pg, monkeypatc
     assert temperature["default"] == {"amount": 20, "unit": "Cel"}
 
 
-def test_graph(serve, world):
+def test_graph(serve, wind):
     client = serve()
-    body = contract.check(client.get(f"{V1}/graph", params={"ref": world.sensor, "depth": 2}), "/graph")
+    body = contract.check(client.get(f"{V1}/graph", params={"ref": wind.sensor, "depth": 2}), "/graph")
     nodes = {n["ref"]: n for n in body["nodes"]}
-    assert body["ref"] == world.sensor and body["truncated"] is False and body["total"] == len(nodes)
-    assert {world.sensor, world.station, world.w0, world.gusts, world.area} <= set(nodes)
-    assert (nodes[world.w0]["family"], nodes[world.gusts]["family"], nodes[world.station]["family"]) == \
+    assert body["ref"] == wind.sensor and body["truncated"] is False and body["total"] == len(nodes)
+    assert {wind.sensor, wind.station, wind.w0, wind.gusts, wind.area} <= set(nodes)
+    assert (nodes[wind.w0]["family"], nodes[wind.gusts]["family"], nodes[wind.station]["family"]) == \
         ("source", "work", "object")
-    assert nodes[world.w0]["label"] == "Давление ветра для района II" and nodes[world.sensor]["depth"] == 0
+    assert nodes[wind.w0]["label"] == "Давление ветра для района II" and nodes[wind.sensor]["depth"] == 0
     assert all(e["src"] in nodes and e["dst"] in nodes for e in body["edges"])
     # степень — все текущие связи в базе: part_of к станции, about от факта и урока
-    assert (nodes[world.sensor]["degree"], nodes[world.w0]["degree"], nodes[world.area]["degree"]) == (3, 2, 1)
-    assert {ref for ref, n in nodes.items() if n["pending"]} == {world.w0}               # пункт аудита открыт
-    only = contract.check(client.get(f"{V1}/graph", params={"ref": world.sensor, "rels": "part_of"}), "/graph")
-    assert {n["ref"] for n in only["nodes"]} == {world.sensor, world.station}
-    assert {n["ref"]: n["degree"] for n in only["nodes"]}[world.sensor] == 3          # степень — не по выдаче
-    every = contract.check(client.get(f"{V1}/graph", params={"ref": world.sensor, "rels": "", "status": ""}),
+    assert (nodes[wind.sensor]["degree"], nodes[wind.w0]["degree"], nodes[wind.area]["degree"]) == (3, 2, 1)
+    assert {ref for ref, n in nodes.items() if n["pending"]} == {wind.w0}               # пункт аудита открыт
+    only = contract.check(client.get(f"{V1}/graph", params={"ref": wind.sensor, "rels": "part_of"}), "/graph")
+    assert {n["ref"] for n in only["nodes"]} == {wind.sensor, wind.station}
+    assert {n["ref"]: n["degree"] for n in only["nodes"]}[wind.sensor] == 3          # степень — не по выдаче
+    every = contract.check(client.get(f"{V1}/graph", params={"ref": wind.sensor, "rels": "", "status": ""}),
                            "/graph")
     assert {n["ref"] for n in every["nodes"]} == {n["ref"] for n in contract.check(
-        client.get(f"{V1}/graph", params={"ref": world.sensor}), "/graph")["nodes"]}       # пустой — без фильтра
-    for params in ({"ref": world.sensor, "depth": "4"}, {"ref": world.sensor, "rels": "no_such"},
-                   {"limit": "0"}, {"limit": "1001"}, {"limit": "много"}, {"ref": world.sensor, "limit": "-1"},
+        client.get(f"{V1}/graph", params={"ref": wind.sensor}), "/graph")["nodes"]}       # пустой — без фильтра
+    for params in ({"ref": wind.sensor, "depth": "4"}, {"ref": wind.sensor, "rels": "no_such"},
+                   {"limit": "0"}, {"limit": "1001"}, {"limit": "много"}, {"ref": wind.sensor, "limit": "-1"},
                    {"project": "проект"}, {"project": "ent:\x00"}, {"limit": "\x00"},
-                   {"depth": "0"}, {"ref": world.sensor, "limit": "all"}):
+                   {"depth": "0"}, {"ref": wind.sensor, "limit": "all"}):
         problem(client.get(f"{V1}/graph", params=params), 400, "bad_request", "/graph")
     problem(client.get(f"{V1}/graph", params={"ref": "ent:no_such"}), 404, "not_found", "/graph")
     problem(client.get(f"{V1}/graph", params={"project": "ent:no_such"}), 404, "not_found", "/graph")
 
 
-def test_centered_map_returns_induced_edges_among_the_bounded_neighbours(serve, world):
-    root, a, b = world.sensor, world.w0, world.gusts
-    records.commit(world.conn, [], [
+def test_centered_map_returns_induced_edges_among_the_bounded_neighbours(serve, wind):
+    root, a, b = wind.sensor, wind.w0, wind.gusts
+    records.commit(wind.conn, [], [
         {"rel": "refines", "src": b, "dst": a},      # parallel to depends_on
         {"rel": "example_of", "src": a, "dst": b},   # reverse edge makes a cycle
         {"rel": "used_in", "src": a, "dst": root},   # parallel to the structural about edge
@@ -588,9 +588,9 @@ def test_centered_map_returns_induced_edges_among_the_bounded_neighbours(serve, 
 
     about = [(a, "about", root), (b, "about", root)]
     lateral = [(b, "depends_on", a), (b, "refines", a), (a, "example_of", b)]
-    expected = [*about, *lateral, (root, "part_of", world.station), (a, "used_in", root)]
+    expected = [*about, *lateral, (root, "part_of", wind.station), (a, "used_in", root)]
     full = graph()
-    tree = recipes.around_entity(world.conn, root)
+    tree = recipes.around_entity(wind.conn, root)
     assert [(n["ref"], n["depth"]) for n in full["nodes"]] == [(n["ref"], n["depth"]) for n in tree["nodes"]]
     assert len(tree["paths"]) == len(tree["edges"]) == len(full["nodes"]) - 1
     assert triples(full) == sorted(expected)
@@ -607,15 +607,15 @@ def test_centered_map_returns_induced_edges_among_the_bounded_neighbours(serve, 
         assert triples(cut) == sorted(e for e in expected if e[0] in kept and e[2] in kept)
 
 
-def test_centered_map_keeps_one_snapshot(serve, world, monkeypatch):
+def test_centered_map_keeps_one_snapshot(serve, wind, monkeypatch):
     client = serve()
-    params = {"ref": world.sensor, "depth": 1}
+    params = {"ref": wind.sensor, "depth": 1}
     before = contract.check(client.get(f"{V1}/graph", params=params), "/graph")
-    link_id, = world.conn.execute("SELECT id FROM link WHERE rel = 'depends_on'").fetchone()
+    link_id, = wind.conn.execute("SELECT id FROM link WHERE rel = 'depends_on'").fetchone()
     marks = recipes._graph_marks
 
     def retire_after_traversal(conn, nodes):
-        records.retire_link(world.conn, link_id, agent=PERSON, reason="concurrent graph edit")
+        records.retire_link(wind.conn, link_id, agent=PERSON, reason="concurrent graph edit")
         marks(conn, nodes)
 
     with monkeypatch.context() as patch:
@@ -626,24 +626,24 @@ def test_centered_map_keeps_one_snapshot(serve, world, monkeypatch):
     assert [n["ref"] for n in after["nodes"]] == [n["ref"] for n in before["nodes"]]
 
 
-def test_graph_without_ref_is_the_overview(serve, world):
+def test_graph_without_ref_is_the_overview(serve, wind):
     """Без ref — обзор базы: узлы по degree по убыванию, рёбра между вернувшимися, total без предела, ref — null."""
     client = serve()
     body = contract.check(client.get(f"{V1}/graph"), "/graph")
     assert body["ref"] is None and body["truncated"] is False
     degrees = [n["degree"] for n in body["nodes"]]
-    assert degrees == sorted(degrees, reverse=True) and body["nodes"][0]["ref"] == world.sensor
-    assert {n["ref"] for n in body["nodes"]} == {world.sensor, world.station, world.area, world.w0, world.gusts}
+    assert degrees == sorted(degrees, reverse=True) and body["nodes"][0]["ref"] == wind.sensor
+    assert {n["ref"] for n in body["nodes"]} == {wind.sensor, wind.station, wind.area, wind.w0, wind.gusts}
     assert body["total"] == 5 and all("depth" not in n for n in body["nodes"])
-    assert {n["ref"] for n in body["nodes"] if n["pending"]} == {world.w0}
+    assert {n["ref"] for n in body["nodes"] if n["pending"]} == {wind.w0}
     assert len(body["edges"]) == 5 and contract.check(client.get(f"{V1}/graph", params={"ref": ""}), "/graph") == body
     # фильтры обзора: тег (w0 — «ветер»; объект — такой же атом: без тега не попадает); вид; папка
     by_tag = contract.check(client.get(f"{V1}/graph", params={"tag": "ветер"}), "/graph")
-    assert {n["ref"] for n in by_tag["nodes"]} == {world.w0}
+    assert {n["ref"] for n in by_tag["nodes"]} == {wind.w0}
     assert {n["ref"] for n in contract.check(client.get(f"{V1}/graph", params={"kind": "lesson"}),
-                                             "/graph")["nodes"]} == {world.gusts}
+                                             "/graph")["nodes"]} == {wind.gusts}
     assert {n["ref"] for n in contract.check(client.get(f"{V1}/graph", params={"folder": "Проекты"}),
-                                             "/graph")["nodes"]} == {world.w0}
+                                             "/graph")["nodes"]} == {wind.w0}
     problem(client.get(f"{V1}/graph", params={"folder": "a/../b"}), 422, "folder_invalid", "/graph")
     cut = contract.check(client.get(f"{V1}/graph", params={"limit": "2", "depth": "3"}), "/graph")
     kept = {n["ref"] for n in cut["nodes"]}
@@ -651,28 +651,28 @@ def test_graph_without_ref_is_the_overview(serve, world):
     assert [n["ref"] for n in cut["nodes"]] == [n["ref"] for n in body["nodes"]][:2]
     assert cut["edges"] and all(e["src"] in kept and e["dst"] in kept for e in cut["edges"])   # хаб и сосед
     verified = contract.check(client.get(f"{V1}/graph", params={"status": "verified"}), "/graph")
-    assert [n["ref"] for n in verified["nodes"]] == [world.w0] and verified["edges"] == []
+    assert [n["ref"] for n in verified["nodes"]] == [wind.w0] and verified["edges"] == []
     assert contract.check(client.get(f"{V1}/graph", params={"rels": "part_of"}), "/graph")["total"] == 5
 
 
-def test_graph_overview_of_a_project(serve, world):
+def test_graph_overview_of_a_project(serve, wind):
     """project — атомы с scope.project и записи, связанные с ними; с ref project окрестность не сужает. Фильтры
     (тег, вид, папка) — одинаково ко всем записям: объект — такой же атом."""
-    records.commit(world.conn, [Item("atom", {
-        "kind": "lesson", "key": "mast", "label": {"ru": "Мачта качается"}, "about": [world.station],
+    records.commit(wind.conn, [Item("atom", {
+        "kind": "lesson", "key": "mast", "label": {"ru": "Мачта качается"}, "about": [wind.station],
         "summary_plain": {"ru": "В сильный ветер мачта станции качается."}, "tags": ["мачта"],
-        "scope": {"project": world.area}})],
+        "scope": {"project": wind.area}})],
         agent=PERSON)
-    mast = f"atm:{records.resolve(world.conn, 'atm:mast')[1]}"
+    mast = f"atm:{records.resolve(wind.conn, 'atm:mast')[1]}"
     client = serve()
     body = contract.check(client.get(f"{V1}/graph", params={"project": "ent:area"}), "/graph")
     assert body["ref"] is None and body["total"] == 2
-    assert {n["ref"] for n in body["nodes"]} == {mast, world.station}
-    assert [(e["src"], e["dst"], e["rel"]) for e in body["edges"]] == [(mast, world.station, "about")]
-    assert {n["ref"]: n["degree"] for n in body["nodes"]}[world.station] == 3            # part_of ×2 и about
-    for filters, expected in [({}, {mast, world.station}), ({"kind": "artifact"}, {world.station}),
+    assert {n["ref"] for n in body["nodes"]} == {mast, wind.station}
+    assert [(e["src"], e["dst"], e["rel"]) for e in body["edges"]] == [(mast, wind.station, "about")]
+    assert {n["ref"]: n["degree"] for n in body["nodes"]}[wind.station] == 3            # part_of ×2 и about
+    for filters, expected in [({}, {mast, wind.station}), ({"kind": "artifact"}, {wind.station}),
                               ({"tag": "мачта", "folder": "-"}, {mast}),
-                              ({"rels": "part_of"}, {mast, world.station}), ({"tag": "ветер"}, set()),
+                              ({"rels": "part_of"}, {mast, wind.station}), ({"tag": "ветер"}, set()),
                               ({"folder": "Проекты"}, set()), ({"status": "verified"}, set())]:
         full = contract.check(client.get(f"{V1}/graph", params={"limit": "all", "project": "ent:area", **filters}),
                               "/graph")
@@ -681,18 +681,18 @@ def test_graph_overview_of_a_project(serve, world):
         if "rels" in filters:
             assert full["edges"] == []
     assert client.get(f"{V1}/graph", params={"limit": 1000, "project": "ent:area", "kind": "artifact"}).json() == body
-    around = contract.check(client.get(f"{V1}/graph", params={"ref": world.sensor, "project": world.area}), "/graph")
-    assert around["ref"] == world.sensor and world.w0 in {n["ref"] for n in around["nodes"]}
+    around = contract.check(client.get(f"{V1}/graph", params={"ref": wind.sensor, "project": wind.area}), "/graph")
+    assert around["ref"] == wind.sensor and wind.w0 in {n["ref"] for n in around["nodes"]}
 
 
-def test_full_graph_keeps_one_snapshot(serve, world, monkeypatch):
+def test_full_graph_keeps_one_snapshot(serve, wind, monkeypatch):
     client = serve()
     before = contract.check(client.get(f"{V1}/graph"), "/graph")
-    link_id, = world.conn.execute("SELECT id FROM link WHERE rel = 'depends_on'").fetchone()
+    link_id, = wind.conn.execute("SELECT id FROM link WHERE rel = 'depends_on'").fetchone()
     read_nodes = recipes._graph_node_rows
 
     def retire_after_ranking(conn, refs):
-        records.retire_link(world.conn, link_id, agent=PERSON, reason="concurrent graph edit")
+        records.retire_link(wind.conn, link_id, agent=PERSON, reason="concurrent graph edit")
         return read_nodes(conn, refs)
 
     with monkeypatch.context() as patch:
@@ -703,7 +703,7 @@ def test_full_graph_keeps_one_snapshot(serve, world, monkeypatch):
     assert len(after["edges"]) == len(before["edges"]) - 1
 
 
-def test_full_graph_fails_if_a_ranked_node_is_missing(serve, world, monkeypatch):
+def test_full_graph_fails_if_a_ranked_node_is_missing(serve, wind, monkeypatch):
     client = serve(raise_server_exceptions=False)
     read_nodes = recipes._graph_node_rows
 
@@ -714,21 +714,21 @@ def test_full_graph_fails_if_a_ranked_node_is_missing(serve, world, monkeypatch)
     problem(client.get(f"{V1}/graph", params={"limit": "all"}), 500, "internal", "/graph")
 
 
-def test_graph_is_cut_to_the_node_limit(serve, world):
+def test_graph_is_cut_to_the_node_limit(serve, wind):
     client = serve()
-    full = contract.check(client.get(f"{V1}/graph", params={"ref": world.sensor, "depth": 3}), "/graph")
+    full = contract.check(client.get(f"{V1}/graph", params={"ref": wind.sensor, "depth": 3}), "/graph")
     assert full["truncated"] is False and full["total"] == len(full["nodes"]) == 5
-    body = contract.check(client.get(f"{V1}/graph", params={"ref": world.sensor, "depth": 3, "limit": 3}), "/graph")
+    body = contract.check(client.get(f"{V1}/graph", params={"ref": wind.sensor, "depth": 3, "limit": 3}), "/graph")
     assert body["truncated"] is True and len(body["nodes"]) == 3 and body["total"] == 5
     kept = {n["ref"] for n in body["nodes"]}
-    assert world.sensor in kept and max(n["depth"] for n in body["nodes"]) <= 1      # ближние остаются
+    assert wind.sensor in kept and max(n["depth"] for n in body["nodes"]) <= 1      # ближние остаются
     assert all(e["src"] in kept and e["dst"] in kept for e in body["edges"])
-    assert api.graph(world.conn, world.sensor, limit="1000")["total"] == 4            # глубина 1 по умолчанию
+    assert api.graph(wind.conn, wind.sensor, limit="1000")["total"] == 4            # глубина 1 по умолчанию
 
 
 # --- изменения ---
 
-def test_changes(serve, world):
+def test_changes(serve, wind):
     client = serve()
     body = contract.check(client.get(f"{V1}/changes"), "/changes")
     assert body["ref"] is None and {"revision", "status", "folder", "link_created"} <= {e["type"] for e in
@@ -752,24 +752,24 @@ def test_changes(serve, world):
 
 # --- объекты ---
 
-def test_object_view(serve, world, pg):
+def test_object_view(serve, wind, pg):
     client = serve()
-    objects.text(pg, world.store, world.pdf.object_id, 1)
-    body = contract.check(client.get(f"{V1}/objects/{oid(world.pdf)}"), "/objects/{id}")
-    assert (body["id"], body["kind"], body["original_name"], body["media_type"]) == (oid(world.pdf), "file",
+    objects.text(pg, wind.store, wind.pdf.object_id, 1)
+    body = contract.check(client.get(f"{V1}/objects/{oid(wind.pdf)}"), "/objects/{id}")
+    assert (body["id"], body["kind"], body["original_name"], body["media_type"]) == (oid(wind.pdf), "file",
                                                                                      "СП 99.pdf", "application/pdf")
     assert body["logical_paths"] == [PDF] and body["pages"] == 3 and body["sheets"] is None
     [version] = body["versions"]
     assert (version["n"], version["cited_by"]) == (1, 1) and version["digest"].startswith("sha256:")
     [cited] = body["cited_by"]
-    assert cited["record"] == {"ref": world.w0, "label": "Давление ветра для района II", "kind": "fact"}
+    assert cited["record"] == {"ref": wind.w0, "label": "Давление ветра для района II", "kind": "fact"}
     assert (cited["version"], cited["quote"]) == (1, QUOTE)
-    assert contract.check(client.get(f"{V1}/objects/obj:{oid(world.pdf)}"), "/objects/{id}")["id"] == oid(world.pdf)
+    assert contract.check(client.get(f"{V1}/objects/obj:{oid(wind.pdf)}"), "/objects/{id}")["id"] == oid(wind.pdf)
 
-    site = contract.check(client.get(f"{V1}/objects/{oid(world.site)}"), "/objects/{id}")
+    site = contract.check(client.get(f"{V1}/objects/{oid(wind.site)}"), "/objects/{id}")
     assert "original_name" not in site and site["url"] == "https://example.org/wind"
     assert (site["versions"][0]["digest"], site["versions"][0]["size"]) == (None, None)
-    letter = contract.check(client.get(f"{V1}/objects/{oid(world.letter)}"), "/objects/{id}")
+    letter = contract.check(client.get(f"{V1}/objects/{oid(wind.letter)}"), "/objects/{id}")
     assert (letter["original_name"], letter["versions"][0]["digest"], letter["url"]) == (
         "Письмо о ветровом районе", None, None)
 
@@ -777,9 +777,9 @@ def test_object_view(serve, world, pg):
     problem(client.get(f"{V1}/objects/не-uuid"), 400, "bad_request", "/objects/{id}")
 
 
-def test_object_content(serve, world, docs):
+def test_object_content(serve, wind, docs):
     client = serve()
-    url = f"{V1}/objects/{oid(world.pdf)}/versions/1/content"
+    url = f"{V1}/objects/{oid(wind.pdf)}/versions/1/content"
     whole = client.get(url)
     contract.check(whole, "/objects/{id}/versions/{n}/content")
     assert whole.status_code == 200 and whole.content == (docs / PDF).read_bytes()
@@ -803,7 +803,7 @@ def test_object_content(serve, world, docs):
     assert beyond.headers["content-range"] == f"bytes */{len(whole.content)}"
     assert beyond.headers["x-content-type-options"] == "nosniff"
 
-    md = client.get(f"{V1}/objects/{oid(world.note)}/versions/1/content")    # text/markdown — не из белого списка
+    md = client.get(f"{V1}/objects/{oid(wind.note)}/versions/1/content")    # text/markdown — не из белого списка
     assert md.status_code == 200 and md.content == (docs / NOTE).read_bytes()
     assert md.headers["content-type"] == "application/octet-stream"
     assert md.headers["content-disposition"].startswith("attachment")
@@ -811,68 +811,68 @@ def test_object_content(serve, world, docs):
     assert md.headers["x-content-type-options"] == "nosniff"
 
     path = "/objects/{id}/versions/{n}/content"
-    problem(client.get(f"{V1}/objects/{oid(world.letter)}/versions/1/content"), 404, "not_found", path)  # без файла
-    problem(client.get(f"{V1}/objects/{oid(world.pdf)}/versions/2/content"), 404, "not_found", path)
+    problem(client.get(f"{V1}/objects/{oid(wind.letter)}/versions/1/content"), 404, "not_found", path)  # без файла
+    problem(client.get(f"{V1}/objects/{oid(wind.pdf)}/versions/2/content"), 404, "not_found", path)
     problem(client.get(f"{V1}/objects/01900000-0000-7000-8000-000000000000/versions/1/content"), 404, "not_found",
             path)
-    problem(client.get(f"{V1}/objects/{oid(world.pdf)}/versions/0/content"), 400, "bad_request", path)
-    problem(client.get(f"{V1}/objects/{oid(world.pdf)}/versions/первая/content"), 400, "bad_request", path)
-    problem(client.get(f"{V1}/objects/{oid(world.pdf)}/versions/2147483648/content"), 400, "bad_request", path)
+    problem(client.get(f"{V1}/objects/{oid(wind.pdf)}/versions/0/content"), 400, "bad_request", path)
+    problem(client.get(f"{V1}/objects/{oid(wind.pdf)}/versions/первая/content"), 400, "bad_request", path)
+    problem(client.get(f"{V1}/objects/{oid(wind.pdf)}/versions/2147483648/content"), 400, "bad_request", path)
 
 
-def test_store_without_its_root_is_503(serve, world, tmp_path):
+def test_store_without_its_root_is_503(serve, wind, tmp_path):
     """AMEMO_DATA без корня OCFL — том данных не подключён: это недоступность службы, а не «нет файла»."""
     client = serve({"AMEMO_DATA": str(tmp_path / "другое-хранилище")})
     url = f"{V1}/objects/{{}}/versions/1/{{}}"
-    for tail, object_id, params in (("content", world.pdf, None), ("text", world.pdf, None),
-                                    ("sheet", world.book, {"name": "Нагрузки"})):
+    for tail, object_id, params in (("content", wind.pdf, None), ("text", wind.pdf, None),
+                                    ("sheet", wind.book, {"name": "Нагрузки"})):
         body = problem(client.get(url.format(oid(object_id), tail), params=params), 503, "store_unavailable",
                        f"/objects/{{id}}/versions/{{n}}/{tail}")
         assert "AMEMO_DATA" in body["detail"] and str(tmp_path) not in body["detail"]   # путь — только в журнал
 
 
-def test_copy_missing_from_the_store_is_404_and_logged(serve, world, caplog):
+def test_copy_missing_from_the_store_is_404_and_logged(serve, wind, caplog):
     """Корень хранилища есть, а копии нет (удалили вручную) или копия — ссылка за пределы папки объекта: 404
     с подсказкой и предупреждение в журнале службы, а не 500. Текст, уже извлечённый в кэш, отдаётся и без копии."""
-    world.store.content(world.pdf.object_id, 1).unlink()
-    world.store.content(world.book.object_id, 1).unlink()
-    objects.text(world.conn, world.store, world.note.object_id, 1)
-    note = world.store.content(world.note.object_id, 1)
-    outside = world.store.root.parent / "чужой.md"
+    wind.store.content(wind.pdf.object_id, 1).unlink()
+    wind.store.content(wind.book.object_id, 1).unlink()
+    objects.text(wind.conn, wind.store, wind.note.object_id, 1)
+    note = wind.store.content(wind.note.object_id, 1)
+    outside = wind.store.root.parent / "чужой.md"
     note.rename(outside)
     note.symlink_to(outside)
     client = serve()
     url = f"{V1}/objects/{{}}/versions/1/{{}}"
     with caplog.at_level("WARNING", logger="amemo.service"):
-        for tail, object_id, params in (("content", world.pdf, None), ("text", world.pdf, None),
-                                        ("content", world.book, None), ("sheet", world.book, {"name": "Нагрузки"}),
-                                        ("content", world.note, None)):
+        for tail, object_id, params in (("content", wind.pdf, None), ("text", wind.pdf, None),
+                                        ("content", wind.book, None), ("sheet", wind.book, {"name": "Нагрузки"}),
+                                        ("content", wind.note, None)):
             body = problem(client.get(url.format(oid(object_id), tail), params=params), 404, "not_found",
                            f"/objects/{{id}}/versions/{{n}}/{tail}")
-            assert "restore" in body["detail"] and str(world.store.root) not in body["detail"]
+            assert "restore" in body["detail"] and str(wind.store.root) not in body["detail"]
     assert caplog.text.count("the store has no copy of version 1") == 5
-    assert str(world.store.root) in caplog.text                          # где именно — в журнале службы
-    assert contract.check(client.get(url.format(oid(world.note), "text")), "/objects/{id}/versions/{n}/text")["pages"]
+    assert str(wind.store.root) in caplog.text                          # где именно — в журнале службы
+    assert contract.check(client.get(url.format(oid(wind.note), "text")), "/objects/{id}/versions/{n}/text")["pages"]
 
 
-def test_object_text(serve, world):
+def test_object_text(serve, wind):
     client = serve()
     path = "/objects/{id}/versions/{n}/text"
-    pages = contract.check(client.get(f"{V1}/objects/{oid(world.pdf)}/versions/1/text"), path)["pages"]
+    pages = contract.check(client.get(f"{V1}/objects/{oid(wind.pdf)}/versions/1/text"), path)["pages"]
     assert len(pages) == 3 and "w0 = 0,30" in pages[1]
-    one = contract.check(client.get(f"{V1}/objects/{oid(world.pdf)}/versions/1/text", params={"page": 2}), path)
+    one = contract.check(client.get(f"{V1}/objects/{oid(wind.pdf)}/versions/1/text", params={"page": 2}), path)
     assert one["pages"] == [pages[1]]
-    assert contract.check(client.get(f"{V1}/objects/{oid(world.letter)}/versions/1/text"), path)["pages"] == []
-    problem(client.get(f"{V1}/objects/{oid(world.pdf)}/versions/1/text", params={"page": 4}), 404, "not_found", path)
-    problem(client.get(f"{V1}/objects/{oid(world.pdf)}/versions/1/text", params={"page": 0}), 400, "bad_request",
+    assert contract.check(client.get(f"{V1}/objects/{oid(wind.letter)}/versions/1/text"), path)["pages"] == []
+    problem(client.get(f"{V1}/objects/{oid(wind.pdf)}/versions/1/text", params={"page": 4}), 404, "not_found", path)
+    problem(client.get(f"{V1}/objects/{oid(wind.pdf)}/versions/1/text", params={"page": 0}), 400, "bad_request",
             path)
-    problem(client.get(f"{V1}/objects/{oid(world.pdf)}/versions/3/text"), 404, "not_found", path)
+    problem(client.get(f"{V1}/objects/{oid(wind.pdf)}/versions/3/text"), 404, "not_found", path)
 
 
-def test_object_sheet(serve, world):
+def test_object_sheet(serve, wind):
     client = serve()
     path = "/objects/{id}/versions/{n}/sheet"
-    url = f"{V1}/objects/{oid(world.book)}/versions/1/sheet"
+    url = f"{V1}/objects/{oid(wind.book)}/versions/1/sheet"
     window = contract.check(client.get(url, params={"name": "Нагрузки"}), path)
     assert window == {"name": "Нагрузки", "range": "A1:B3", "rows": [["Район", "w0, кПа"], ["II", "0.3"],
                                                                      ["III", "0.38"]]}
@@ -883,13 +883,13 @@ def test_object_sheet(serve, world):
     problem(client.get(url, params={"name": "Нет такого"}), 404, "not_found", path)
     problem(client.get(url), 400, "bad_request", path)
     problem(client.get(url, params={"name": "Нагрузки", "range": "B2-D10"}), 400, "bad_request", path)
-    problem(client.get(f"{V1}/objects/{oid(world.pdf)}/versions/1/sheet", params={"name": "Лист1"}), 400,
+    problem(client.get(f"{V1}/objects/{oid(wind.pdf)}/versions/1/sheet", params={"name": "Лист1"}), 400,
             "bad_request", path)
 
 
 # --- словарь, база, бэкапы ---
 
-def test_vocab(serve, world):
+def test_vocab(serve, wind):
     client = serve()
     kinds = contract.check(client.get(f"{V1}/vocab/kind"), "/vocab/{scheme}")
     fact = next(k for k in kinds if k["code"] == "fact")
@@ -899,7 +899,7 @@ def test_vocab(serve, world):
     assert contract.check(client.get(f"{V1}/vocab/no_such"), "/vocab/{scheme}") == []
 
 
-def test_tags(serve, world):
+def test_tags(serve, wind):
     client = serve()
     assert contract.check(client.get(f"{V1}/tags"), "/tags") == [{"tag": "ветер", "count": 1}]
     assert contract.check(client.get(f"{V1}/tags", params={"q": "#ВЕТ"}), "/tags") == [{"tag": "ветер", "count": 1}]
@@ -910,7 +910,7 @@ def test_tags(serve, world):
     problem(client.get(f"{V1}/tags", params={"order": "newest"}), 400, "bad_request", "/tags")
 
 
-def test_tags_of_one_crystal(serve, world, pg):
+def test_tags_of_one_crystal(serve, wind, pg):
     """?crystal= narrows the pool to that crystal's records, as the map does; not a UUID is 400."""
     client = serve()
     main = str(crystals.main_id(pg))
@@ -921,7 +921,7 @@ def test_tags_of_one_crystal(serve, world, pg):
     problem(client.get(f"{V1}/tags", params={"crystal": "x"}), 400, "bad_request", "/tags")
 
 
-def test_base(serve, world, pg):
+def test_base(serve, wind, pg):
     client = serve()
     body = contract.check(client.get(f"{V1}/base"), "/base")
     assert body["base_id"] == pg.execute("SELECT value FROM meta WHERE key = 'base_id'").fetchone()[0]
@@ -932,13 +932,13 @@ def test_base(serve, world, pg):
     assert contract.check(client.get(f"{V1}/base"), "/base")["name"] == "Метеоплощадка"
 
 
-def test_vault_composition_against_mixed_fixture(serve, world):
+def test_vault_composition_against_mixed_fixture(serve, wind):
     # Both graph projections and /base refer to this one disposable fixture.
-    addition = records.commit(world.conn, [Item("atom", {
+    addition = records.commit(wind.conn, [Item("atom", {
         "kind": "note", "label": {"ru": "Лист", "en": "Leaf"}, "summary_plain": {"en": "A later note"},
-        "derived_from": [world.w0],
-    })], links=[{"rel": "refines", "src": world.w0, "dst": world.gusts}], agent=PERSON)
-    records.retire_link(world.conn, addition.links[0], agent=PERSON, reason="fixture")
+        "derived_from": [wind.w0],
+    })], links=[{"rel": "refines", "src": wind.w0, "dst": wind.gusts}], agent=PERSON)
+    records.retire_link(wind.conn, addition.links[0], agent=PERSON, reason="fixture")
     client = serve()
 
     def read(path, **params):
@@ -974,20 +974,20 @@ def test_backups(serve, tmp_path):
     assert str(tmp_path) not in json.dumps(body)                                  # пути наружу не отдаются
 
 
-def test_suggest_by_part_of_the_label(serve, world):
+def test_suggest_by_part_of_the_label(serve, wind):
     """Подсказки по части названия без учёта регистра; пустой запрос — последние; target сужает."""
     client = serve()
     hits = contract.check(client.get(f"{V1}/suggest", params={"q": "ВЕТР"}), "/suggest")
-    assert world.sensor in [h["ref"] for h in hits] and all("ветр" in h["label"].lower() for h in hits)
+    assert wind.sensor in [h["ref"] for h in hits] and all("ветр" in h["label"].lower() for h in hits)
     only = contract.check(client.get(f"{V1}/suggest", params={"q": "ветр", "target": "entity"}), "/suggest")
     assert {h["target"] for h in only} == {"atom"}                       # target=entity — виды семьи object
-    assert {h["ref"] for h in only} <= {world.area, world.station, world.sensor}
+    assert {h["ref"] for h in only} <= {wind.area, wind.station, wind.sensor}
     by_name = contract.check(client.get(f"{V1}/suggest", params={"q": "@ДАТЧ", "target": "entity"}), "/suggest")
-    assert [h["ref"] for h in by_name] == [world.sensor]
+    assert [h["ref"] for h in by_name] == [wind.sensor]
     assert len(contract.check(client.get(f"{V1}/suggest"), "/suggest")) == 5          # все пять записей мира
     assert contract.check(client.get(f"{V1}/suggest", params={"q": "%"}), "/suggest") == []
     problem(client.get(f"{V1}/suggest", params={"target": "x"}), 400, "bad_request", "/suggest")
     # kind narrows on the server, so records of other kinds cannot crowd out the ones asked for
-    sensor_kind = next(h["kind_or_class"] for h in hits if h["ref"] == world.sensor)
+    sensor_kind = next(h["kind_or_class"] for h in hits if h["ref"] == wind.sensor)
     of_kind = contract.check(client.get(f"{V1}/suggest", params={"kind": sensor_kind, "limit": 50}), "/suggest")
-    assert world.sensor in [h["ref"] for h in of_kind] and {h["kind_or_class"] for h in of_kind} == {sensor_kind}
+    assert wind.sensor in [h["ref"] for h in of_kind] and {h["kind_or_class"] for h in of_kind} == {sensor_kind}
