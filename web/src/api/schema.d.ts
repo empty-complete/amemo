@@ -13183,7 +13183,7 @@ export interface operations {
                 content: {
                     "application/json": {
                         id: string;
-                        /** @description format, created_at, counts (у заметок Markdown — notes, objects, files), packs (имена), with_files, with_packs, selection, anthology */
+                        /** @description format, created_at, counts (у заметок Markdown — notes, objects, files; left_out — other versions of records left out: one version per record), packs (имена), with_files, with_packs, selection, anthology, warnings (when versions were left out) */
                         summary: Record<string, never>;
                         download: string;
                         report?: string | null;

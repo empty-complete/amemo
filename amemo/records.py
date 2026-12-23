@@ -91,6 +91,9 @@ class Item:
     review_state: Literal["none", "pending"] = "none"
     checkpoint: bool = False
     restore_revision: int | None = None
+    # wire ids of the revisions this one was made from (atom_revision.parents, 0059): a bundle import keeps the
+    # original revision id, so a common past of two versions is provable later; None — the previous revision
+    parents: list[uuid.UUID] | None = None
 
     def __post_init__(self):
         if self.target == "entity":                # устаревший target: объект — атом вида семьи object
@@ -597,9 +600,10 @@ def _write_revision(conn, plan: _Planned, cs: uuid.UUID, agent: str, reason: str
                           f"({numbering.N_MAX}) and is not edited further — copy its text into a new record")
     conn.execute(
         f"INSERT INTO {target}_revision (id, {target}_id, n, schema_version, payload, content_hash, changeset_id, "
-        "valid_from, valid_to, recorded_at, review_state) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+        "valid_from, valid_to, recorded_at, review_state, parents) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, "
+        "%s)",
         (revision_id, record_id, n, SCHEMA_VERSION[target], Jsonb(body), content_hash, cs,
-         body.get("valid_from"), body.get("valid_to"), at, item.review_state))
+         body.get("valid_from"), body.get("valid_to"), at, item.review_state, item.parents))
     if item.restore_revision is not None:
         source = conn.execute("SELECT id, content_hash FROM atom_revision WHERE atom_id = %s AND n = %s",
                               (record_id, item.restore_revision)).fetchone()

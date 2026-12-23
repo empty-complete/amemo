@@ -3417,7 +3417,8 @@ def bundle_export(conn: psycopg.Connection, store: ObjectStore, state: Path, *, 
         summary = _jsonable({"format": manifest["format"], "created_at": manifest["created_at"],
                              "counts": manifest["counts"], "packs": [p["name"] for p in manifest["packs"]],
                              "with_files": manifest["with_files"], "with_packs": manifest["with_packs"],
-                             "selection": manifest["selection"], "anthology": is_anthology})
+                             "selection": manifest["selection"], "anthology": is_anthology,
+                             **({"warnings": manifest["warnings"]} if manifest.get("warnings") else {})})
         _within_quota(state, owner, quota, folder, "bundle export")
         _write_meta(folder, {"owner": owner, "created_at": _now(), "anthology": is_anthology,
                              "filename": _filename(title or ("amemo-notes" if fmt == "markdown" else None), bid)})
