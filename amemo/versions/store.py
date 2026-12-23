@@ -1093,13 +1093,31 @@ def settle(conn: psycopg.Connection, *, record: uuid.UUID | None = None, crystal
     """Write what reading only computes (decision 3): the pairs that are certain, the outcome of my accepted
     proposals, and the silent moves of the base. record — the pairs of one record (an action, under its lock);
     crystal — every pair of a cloud crystal (the exchange, the summary)."""
-    discover(conn, record=record, crystal=crystal)
+    if record is not None or crystal is None or _discover_due(conn, crystal):
+        discover(conn, record=record, crystal=crystal)
     if record is not None:
         pairs = pairs_of(conn, record)
         settle_sent(conn, pairs)
         move_silently(conn, facts(conn, pairs_of(conn, record)))
     elif crystal is not None:
         settle_sent(conn, crystal=crystal)
+
+
+def _discover_due(conn, crystal: uuid.UUID) -> bool:
+    """New pairs of a crystal come only with new rows: rows the exchange brought (the position in its journal, the
+    number of rows of the copy) or own records written since (a personal copy, a record going home). Unchanged since
+    the last search — nothing to find, so a summary does not search the whole base again (actions-11)."""
+    mark = conn.execute(
+        "SELECT jsonb_build_array((SELECT cursor::text FROM remote WHERE crystal = %(c)s), "
+        "(SELECT count(*) FROM atom WHERE crystal = %(c)s), (SELECT count(*) FROM atom), "
+        "(SELECT max(id)::text FROM atom))", {"c": crystal}).fetchone()[0]
+    key = f"versions_discovered:{crystal}"
+    row = conn.execute("SELECT value FROM meta WHERE key = %s", (key,)).fetchone()
+    if row is not None and row[0] == mark:
+        return False
+    conn.execute("INSERT INTO meta (key, value) VALUES (%s, %s) ON CONFLICT (key) DO UPDATE SET value = "
+                 "EXCLUDED.value", (key, Jsonb(mark)))
+    return True
 
 
 # pairs of a crystal that are «same» without reading a body: not marked different, my record in use and in a personal
