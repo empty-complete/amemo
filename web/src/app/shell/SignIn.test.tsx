@@ -52,11 +52,13 @@ test("the text of a draft: title as a heading, summary, body; a stored value tha
 
 test("without access the sign-in screen lists the drafts with text, copies one and keeps them all", async () => {
   seed();
+  // user-event puts a clipboard into jsdom
+  const user = userEvent.setup();
   const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
   const list = open();
   const rows = within(list).getAllByRole("listitem");
   expect(rows.map((r) => r.textContent)).toEqual(["Без названия", "Замер у мачты"]);
-  await userEvent.click(within(rows[1] as HTMLElement).getByRole("button", { name: "Скопировать" }));
+  await user.click(within(rows[1] as HTMLElement).getByRole("button", { name: "Скопировать" }));
   expect(write).toHaveBeenCalledWith("# Замер у мачты\n\nКратко\n\nВетер 18 м/с.");
   expect(await within(list).findByRole("status")).toHaveTextContent("Скопировано");
   expect(leftDrafts()).toHaveLength(2);
