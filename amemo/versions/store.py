@@ -1116,7 +1116,7 @@ def _discover_due(conn, crystal: uuid.UUID) -> bool:
     mark = conn.execute(
         "SELECT jsonb_build_array((SELECT cursor::text FROM remote WHERE crystal = %(c)s), "
         "(SELECT count(*) FROM atom WHERE crystal = %(c)s), (SELECT count(*) FROM atom), "
-        "(SELECT max(id)::text FROM atom))", {"c": crystal}).fetchone()[0]
+        "(SELECT max(id::text) FROM atom))", {"c": crystal}).fetchone()[0]
     key = f"versions_discovered:{crystal}"
     row = conn.execute("SELECT value FROM meta WHERE key = %s", (key,)).fetchone()
     if row is not None and row[0] == mark:
