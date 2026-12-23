@@ -119,12 +119,17 @@ test("a literature review goes from the offer to one confirmed atom", async ({ p
     panel.getByRole("paragraph").filter({ hasText: "MLP — аналогия для предсказательного восприятия." }),
   ).toBeVisible();
   await expect(
-    panel.getByRole("complementary", { name: "Просмотр источников исследования" }).first(),
-  ).toContainText("https://doi.org/10.1234/perception");
-  await panel.getByText("Действия с выводом").press("Enter");
-  await panel.getByRole("button", { name: "Предпросмотр нового атома" }).press("Enter");
+    panel
+      .getByRole("complementary", { name: "Просмотр источников исследования" })
+      .first()
+      .getByRole("link")
+      .first(),
+  ).toHaveAttribute("href", "https://doi.org/10.1234/perception");
+  // the panel scrolls like a chat: plain clicks reach the actions, no keyboard workaround
+  await panel.getByRole("button", { name: "Действия с выводом" }).click();
+  await panel.getByRole("button", { name: "Предпросмотр нового атома" }).click();
   await expect(panel.locator("ins")).toContainText("Perception in the MLP.");
-  await panel.getByRole("button", { name: "Подтвердить запись" }).press("Enter");
+  await panel.getByRole("button", { name: "Подтвердить запись" }).click();
   await expect(panel.getByRole("link", { name: "Открыть сохранённый атом" })).toBeVisible();
   const made = await calls();
   expect(made.filter((p) => p.endsWith("/confirm"))).toHaveLength(1);
