@@ -1,7 +1,8 @@
 """The live cloud check: python3 tests/cloud/run.py prepare | main | upgrade (README.md in this folder).
 
 prepare — .env.team and the test Caddyfile in the checkout (before the documented build); main — amemo init && amemo
-team init, up, then the scenarios s*.py in order; upgrade — the same from a checkout of 0.1.0a18, then u*.py.
+team init, up, then the scenarios s*.py in order; upgrade — the same from a checkout of 0.1.0a18, then u*.py;
+release — the release target (built before with CLOUD_TARGET=release) only up to a healthy service.
 """
 import json
 import os
@@ -56,7 +57,25 @@ def main(argv: list[str]) -> int:
                 server.build()
             return started(server, venvs)
         return live.main(scenarios("u"), setup=setup)
+    if what == "release":
+        return live.main([], setup=released, teardown=stats)
     raise SystemExit(f"unknown: {what}")
+
+
+def released() -> live.World:
+    """The release target (docker-compose.team.yml by default) built with the last amemo on PyPI: only up to a
+    healthy service over HTTPS, and the image names the version it installed."""
+    server = live.Server()
+    world = started(server, {})
+    wanted = os.environ["CLOUD_AMEMO_VERSION"]
+    with live.step("the image wrote down the version it installed from PyPI"):
+        written = server.run("exec", "-T", "amemo", "cat", "/usr/share/amemo/version").stdout.strip()
+        live.check(written == f"{wanted} pypi", "the image does not name the released version", written)
+        ui = live.sh("curl", "-fsSL", "--cacert", str(server.ca), "-o", "/dev/null", "-w", "%{http_code}",
+                     f"{live.URL}/ui", quiet=True).stdout
+        live.check(ui == "200", "the web interface of the released package is not served", ui)
+        world.report.append(f"- release target: amemo {wanted} from PyPI, healthy over HTTPS, /ui answers")
+    return world
 
 
 if __name__ == "__main__":

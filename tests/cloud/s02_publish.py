@@ -2,7 +2,7 @@
 import json
 import urllib.request
 
-from live import URL, check, step, unique
+from live import URL, check, check_own_rows_kept, step, unique
 
 
 def server_answer(path: str, token: str) -> str:
@@ -34,13 +34,24 @@ def run(world):
         preview = a.post(f"/api/v1/crystals/{a.team_id}/publish/preview", {"refs": [head]})
         check(tail in json.dumps(preview), "the publish preview does not name the record the published one "
               "refers to", preview)
+        mark = a.wire.mark()
         done = a.post(f"/api/v1/crystals/{a.team_id}/publish", {"refs": [head], "with_links": True,
                                                                      "digest": preview["digest_with_links"]})
         check(set(done["published"]) >= {head, tail}, "publishing with the chain did not take both records", done)
+        own, asked = a.own_rows(), a.questions()
         a.exchange()
         b.exchange()
+        check_own_rows_kept(own, a.own_rows(), "an exchange after publishing", may_add=False)
+        sent = a.wire.requests(mark)
+        check(any(m == "POST" and "/sync/" in p for m, p in sent), "the recorder saw no push of A to the server",
+              sent)
+        check(a.wire.contains(chain_head, since=mark), "the published record did not cross the wire")
+        world.report.append(f"- A's exchange after publishing: {len(sent)} requests to the server, questions "
+                            f"before {asked['total']}, after {a.questions()['total']}")
         check(b.has(head) and b.has(tail), "B does not have the published record and its chain", [head, tail])
-    with step("the personal record is in no answer of the server and not in its database"):
+    with step("the personal record is in no answer of the server, not in its database, not on the wire"):
+        check(not a.wire.contains(secret, direction="both"), "the text of a personal record that was never "
+              "published crossed the wire between A and the server")
         check(secret not in server.dump_text(), "the text of a personal record that was never published is in the "
               "database of the server")
         token = a.sql(f"SELECT token FROM remote WHERE crystal = '{a.team_id}'").strip()

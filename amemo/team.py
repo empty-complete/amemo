@@ -318,7 +318,9 @@ def join(conn: psycopg.Connection, code, *, name=None, uid=None, device=None, ad
     """Принять приглашение: участник (новый или тот же — у приглашения устройства) и токен этого устройства.
     Токен — в ответе один раз. Неверный, неизвестный, истёкший и использованный код — один ответ invitation_invalid
     (и строка join_refused в журнале); присланный uid, который в кристалле уже есть, — identity_taken, только при
-    верном коде, и код при этом не тратится."""
+    верном коде, и код при этом не тратится. Исключение — uid, который сервер знает только как автора перенесённых
+    или полученных обменом записей (_author_only): человек становится участником под ним, записи сохраняют автора,
+    в журнале — join с detail.as_author."""
     db.require_autocommit(conn)
     wanted = digest(code)
     device = _device(device)
@@ -338,9 +340,13 @@ def join(conn: psycopg.Connection, code, *, name=None, uid=None, device=None, ad
             else:
                 result = _join_new(conn, role, name, uid, device, created_by, reserved)
             person = uuid.UUID(result["member"]["uid"])
+            authored = result.pop("as_author", None)
             conn.execute("UPDATE invitation SET used_at = now(), used_by = %s WHERE id = %s", (person, iid))
+            detail = {"invitation": str(iid), "token": result["token_id"], "device": device}
+            if authored is not None:                  # «вошёл как автор N перенесённых записей»
+                detail["as_author"] = authored
             _log(conn, "join_device" if member is not None else "join", actor=person, person=person,
-                 address=address, detail={"invitation": str(iid), "token": result["token_id"], "device": device})
+                 address=address, detail=detail)
     except TeamError as e:
         if e.code == "invitation_invalid" and log_refused:     # служба пишет отказы сама, сводкой (access)
             log_refusal(conn, "join_refused", address=address)
@@ -415,20 +421,46 @@ def _join_device(conn, member: uuid.UUID, uid, device: str) -> dict:
 
 def _join_new(conn, role: str, name, uid, device: str, invited_by, reserved: frozenset[str]) -> dict:
     name = _name(name)
+    authored = None                                   # человек известен только как автор: сколько его записей
     if uid not in (None, ""):
         person = _uid(uid)
-        if conn.execute("SELECT 1 FROM person WHERE uid = %s", (person,)).fetchone() is not None:
-            raise TeamError(f"the id {person} is already known in this crystal: another device of a member joins "
-                            f"with a device invitation", code="identity_taken")
+        known = conn.execute("SELECT agent FROM person WHERE uid = %s FOR UPDATE", (person,)).fetchone()
+        if known is not None:
+            authored = _author_only(conn, person, known[0])
+            if authored is None:
+                raise TeamError(f"the id {person} is already known in this crystal: another device of a member "
+                                f"joins with a device invitation", code="identity_taken")
     else:
         person = uuid7()                              # человек пришёл без идентификатора (браузер): выдаёт сервер
     agent = _free_agent(conn, name, reserved)
     conn.execute("INSERT INTO agent (id) VALUES (%s)", (agent,))
-    conn.execute("INSERT INTO person (uid, name, agent) VALUES (%s, %s, %s)", (person, name, agent))
+    if authored is None:
+        conn.execute("INSERT INTO person (uid, name, agent) VALUES (%s, %s, %s)", (person, name, agent))
+    else:                                             # записи сохраняют автора: строка человека та же
+        conn.execute("UPDATE person SET name = %s, agent = %s WHERE uid = %s", (name, agent, person))
     conn.execute("INSERT INTO member (person, role, invited_by) VALUES (%s, %s, %s)", (person, role, invited_by))
     token, tid = _issue(conn, person, device)
-    return {"token": token, "token_id": str(tid),
+    return {"token": token, "token_id": str(tid), "as_author": authored,
             "member": {"uid": str(person), "name": name, "agent": agent, "role": role}}
+
+
+def _author_only(conn, person: uuid.UUID, agent) -> int | None:
+    """uid, который сервер знает только как автора (из переноса или обмена): у него нет своего агента, он никогда не
+    был участником, у него не было токена и приглашения — число его записей; иначе None.
+    Такой uid человек может занять обычным приглашением: его перенесённые записи остаются за ним."""
+    if agent is not None:                             # человек этой службы (вход в приложение), не только автор
+        return None
+    if conn.execute("SELECT 1 FROM member WHERE person = %(p)s UNION ALL "
+                    "SELECT 1 FROM invitation WHERE used_by = %(p)s OR created_by = %(p)s OR member = %(p)s UNION ALL "
+                    "SELECT 1 FROM access_log WHERE person = %(p)s OR actor = %(p)s LIMIT 1",
+                    {"p": person}).fetchone() is not None:
+        return None
+    from . import authorship                         # автор переноса — в отчёте импорта, автор обмена — в changeset
+
+    return conn.execute(
+        f"SELECT count(*) FROM atom a WHERE {authorship.origin_person_sql('atom', 'a.id')} = %(p)s OR EXISTS ("
+        "SELECT 1 FROM atom_revision r JOIN changeset c ON c.id = r.changeset_id WHERE r.atom_id = a.id "
+        "AND c.person = %(p)s)", {"p": person}).fetchone()[0]
 
 
 # --- вход по токену ---
@@ -452,16 +484,19 @@ def authenticate(conn: psycopg.Connection, token) -> Principal | None:
 # --- участники ---
 
 def members(conn: psycopg.Connection) -> dict:
-    """Участники (и исключённые) с числом действующих токенов."""
+    """Участники (и исключённые) с числом действующих токенов; as_author — сколько записей было у человека, когда он
+    вошёл под uid, известным серверу только как автор (иначе None)."""
     _require(conn)
     rows = conn.execute(
         "SELECT m.person, p.name, p.agent, m.role, m.joined_at, m.invited_by, m.removed_at, m.removed_by, "
-        "(SELECT count(*) FROM access_token t WHERE t.person = m.person AND t.revoked_at IS NULL) "
+        "(SELECT count(*) FROM access_token t WHERE t.person = m.person AND t.revoked_at IS NULL), "
+        "(SELECT (l.detail->>'as_author')::int FROM access_log l WHERE l.action = 'join' AND l.person = m.person "
+        "AND l.detail ? 'as_author' ORDER BY l.id LIMIT 1) "
         "FROM member m JOIN person p ON p.uid = m.person ORDER BY m.joined_at, m.person").fetchall()
     return {"members": [{"uid": str(r[0]), "name": r[1], "agent": r[2], "role": r[3], "joined_at": r[4].isoformat(),
                          "invited_by": str(r[5]) if r[5] else None,
                          "removed_at": r[6].isoformat() if r[6] else None,
-                         "removed_by": str(r[7]) if r[7] else None, "tokens": r[8]} for r in rows]}
+                         "removed_by": str(r[7]) if r[7] else None, "tokens": r[8], "as_author": r[9]} for r in rows]}
 
 
 def member(conn: psycopg.Connection, uid) -> dict:

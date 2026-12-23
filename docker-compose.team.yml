@@ -14,7 +14,9 @@ x-net: &net 172.30.0.0/24          # адреса ниже — из этой с�
 
 services:
   amemo:
-    build: {context: ., target: web}
+    # release — amemo[web] из PyPI той версии, что в этой копии (метка релиза, docs/team-server.md): сборка без Node,
+    # около 0,3 ГБ памяти; target: web собирает исходники копии вместе с веб-частью (Node, около 1,5 ГБ) — для разработки
+    build: {context: ., target: release}
     image: amemo-web:local
     restart: unless-stopped
     depends_on:

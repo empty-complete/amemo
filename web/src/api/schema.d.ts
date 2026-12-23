@@ -3205,7 +3205,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** team.join: accept an invitation without signing in (rate-limited per client address, 429 with Retry-After). An invalid, unknown, expired or used code — the same 403 invitation_invalid; a uid already known in this crystal — 409 identity_taken (only with a valid code; the code is not spent); a device invitation for another person — 409 identity_mismatch. The token is in the answer once */
+        /** team.join: accept an invitation without signing in (rate-limited per client address, 429 with Retry-After). An invalid, unknown, expired or used code — the same 403 invitation_invalid; a uid already known in this crystal — 409 identity_taken (only with a valid code; the code is not spent), except a uid known only as the author of imported or exchanged records (never a member, no token, no invitation): the person becomes a member under it, the records keep their author and the access log entry carries detail.as_author; a device invitation for another person — 409 identity_mismatch. The token is in the answer once */
         post: operations["joinTeam"];
         delete?: never;
         options?: never;
@@ -5569,6 +5569,8 @@ export interface components {
             removed_by: string | null;
             /** @description Live device tokens */
             tokens: number;
+            /** @description The member joined under an id this server knew only as the author of imported or exchanged records: how many records were theirs then (null otherwise; absent from older servers) */
+            as_author?: number | null;
         };
         TeamMemberList: {
             members: components["schemas"]["TeamMember"][];

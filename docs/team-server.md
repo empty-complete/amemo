@@ -21,8 +21,8 @@ amemo. Each refused route answers `403 off_in_team` with the reason.
 
 ## Requirements
 
-- A VPS with a public IPv4 or IPv6 address, 2 GB of RAM and 20 GB of disk to start with; with 2 GB, add a swap file
-  for the build ("Size of the server" below has the measured numbers).
+- A VPS with a public IPv4 or IPv6 address, 1 GB of RAM and 20 GB of disk to start with ("Size of the server" below
+  has the measured numbers).
 - Docker Engine with the Compose plugin and git, for example on Debian or Ubuntu:
   `curl -fsSL https://get.docker.com | sudo sh && sudo apt-get install -y git`.
 - A domain name whose A/AAAA record points at the server. Check it before the first start: `dig +short
@@ -45,7 +45,7 @@ amemo. Each refused route answers `403 off_in_team` with the reason.
 ## Start
 
 ```sh
-git clone https://github.com/empty-complete/amemo.git && cd amemo
+git clone --depth 1 --branch v0.1.0a18 https://github.com/empty-complete/amemo.git && cd amemo
 cp .env.team.example .env.team
 $EDITOR .env.team                       # AMEMO_DOMAIN and AMEMO_PG_PASSWORD (openssl rand -hex 24)
 docker compose -f docker-compose.team.yml --env-file .env.team build
@@ -53,6 +53,16 @@ docker compose -f docker-compose.team.yml --env-file .env.team run --rm amemo sh
 docker compose -f docker-compose.team.yml --env-file .env.team up -d --wait
 curl -fsS https://team.example.org/health          # prints ok: Caddy has the certificate and the service answers
 ```
+
+`v0.1.0a18` is the release this document belongs to. The newest release is on
+<https://github.com/empty-complete/amemo/releases> (or `git ls-remote --tags --sort=-v:refname
+https://github.com/empty-complete/amemo.git 'v*' | head -1`); clone that tag and read its `docs/team-server.md`.
+`build` installs amemo of the release named by the checkout from PyPI (the `release` target of the `Dockerfile`, no
+Node) and prints one line `amemo 0.1.0a18 installed from PyPI (release v0.1.0a18)`; the image keeps it in
+`/usr/share/amemo/version`. A checkout that is not a release tag (a branch) builds too, with a warning: the image
+still holds the released package, not those sources; the sources and their web interface build with the `web` target
+(`build: {context: ., target: web}` in `docker-compose.team.yml`), which needs Node and about 1.5 GB of memory: that is
+for development and CI.
 
 Every `docker compose` command for this server needs both `-f docker-compose.team.yml` and `--env-file .env.team`:
 without the second, compose stops with `required variable AMEMO_PG_PASSWORD is missing a value`, whatever the
@@ -175,10 +185,13 @@ including by moving a record into a path that does not exist yet.
 
 ```sh
 docker compose -f docker-compose.team.yml --env-file .env.team exec amemo amemo backup create
+docker compose -f docker-compose.team.yml --env-file .env.team exec amemo amemo backup create --snapshot
 docker compose -f docker-compose.team.yml --env-file .env.team exec amemo amemo backup list
 ```
 
-Backups go to the `amemo-team-backups` volume; copy them off the server (for example with `docker run --rm -v
+`backup create` copies the database; `backup create --snapshot` copies the database and the uploaded files (the
+`amemo-team-objects` volume) into one folder and prints its path. Keep a snapshot whenever members upload files: a
+database copy alone restores records whose files are missing. Backups go to the `amemo-team-backups` volume; copy them off the server (for example with `docker run --rm -v
 amemo-team-backups:/b alpine tar c /b`). A backup contains the whole crystal and the access tables (members,
 invitations, device tokens as SHA-256 hashes only, the access log).
 
@@ -195,18 +208,27 @@ out again.
 
 ### Restoring a backup
 
-`amemo backup restore` writes only into an empty database. Stop the service and Caddy, make the database empty,
-restore, start again:
+`amemo backup restore` writes only into an empty database and, for a snapshot, an empty objects volume. Stop the
+service and Caddy, empty the database (and the objects volume), restore, start again. A snapshot (with files):
 
 ```sh
-docker compose -f docker-compose.team.yml --env-file .env.team exec amemo amemo backup list     # the name of the copy
 docker compose -f docker-compose.team.yml --env-file .env.team stop amemo caddy
+docker compose -f docker-compose.team.yml --env-file .env.team rm -f amemo
+docker volume rm amemo-team-objects            # the files of now; the snapshot brings back the files of then
 docker compose -f docker-compose.team.yml --env-file .env.team exec db dropdb -U amemo amemo
 docker compose -f docker-compose.team.yml --env-file .env.team exec db createdb -U amemo amemo
 docker compose -f docker-compose.team.yml --env-file .env.team run --rm amemo \
-  amemo backup restore /var/lib/amemo/backups/<name>.json
+  amemo backup restore /var/lib/amemo/backups/<snapshot>
 docker compose -f docker-compose.team.yml --env-file .env.team up -d --wait
 ```
+
+`<snapshot>` is the path `backup create --snapshot` printed. A database copy (`<name>.json` from `backup list`)
+restores the same way without the two middle lines about the volume: `amemo backup restore
+/var/lib/amemo/backups/<name>.json`; the files already in the volume stay.
+
+**After a restore every member's app shows «Доступ отозван» on purpose: the administrator makes a device invitation
+for each member on the server (`amemo team invite --member <uid>`), and each member connects the crystal again with
+it, keeping their copy and unsent records.**
 
 The restore prints the members with their roles as of the copy. Check them as said above, then make a device
 invitation for each member (`amemo team invite --member <uid>` in the `exec amemo` form) and send it: each member
@@ -216,26 +238,28 @@ their unsent records stay on their device.
 ## Updating
 
 ```sh
-git pull
+git fetch --depth 1 origin tag v0.1.0a18 && git checkout v0.1.0a18      # the new release tag
 docker compose -f docker-compose.team.yml --env-file .env.team build
 docker compose -f docker-compose.team.yml --env-file .env.team exec amemo amemo backup create
 docker compose -f docker-compose.team.yml --env-file .env.team up -d --wait
 ```
 
-The service applies database migrations when it starts. The image does not update itself.
+The service applies database migrations when it starts. The image does not update itself. The new release tag is the
+newest on <https://github.com/empty-complete/amemo/releases>; the backup is made by the running old version before
+`up` starts the new one.
 
 ## Size of the server
 
-Measured by the `cloud` job of CI (`.github/workflows/cloud.yml`, a 4-core runner) on every change of the server:
+Measured by CI (`.github/workflows/cloud.yml`, a 4-core runner) on every change of the server:
 
-- **Building the image** (`docker compose … build`, the web interface included) takes about 75 seconds there and
-  about 1.5 GB of memory above an idle machine at its peak: the web build (Node, `vite build`) alone reaches 1.3 GB,
-  `npm ci` 0.6 GB before it, the Python install 0.2 GB. On one or two cores expect a few minutes.
-- **The running server** with a small crystal: the service about 90 MB, PostgreSQL about 60 MB, Caddy about 15 MB.
+- **Building the image** (`docker compose … build`, the `release` target): about 60 seconds and about 0.3 GB of
+  memory above an idle machine at its peak, almost all of it `pip` installing amemo from PyPI (job `cloud-release`).
+- **The running server** with a small crystal: the service about 90 MB, PostgreSQL about 45–60 MB, Caddy about 15 MB.
 
-So 2 GB of RAM is enough to run the server, and enough to build on a clean machine, but an update builds while the
-server keeps running: on a 2 GB VPS add a swap file once before the first build, so that a peak of the web build does
-not stop the build or the server:
+So **1 GB of RAM is enough** to build and run the server, also when an update builds while the server keeps running;
+no swap is needed. Building the sources with the `web` target (development, CI) is different: the web interface is
+built with Node, which takes about 75 seconds and about 1.5 GB of memory at its peak (`vite build` alone 1.3 GB,
+`npm ci` 0.6 GB; job `cloud`). On a small machine add a swap file before such a build:
 
 ```sh
 sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile
@@ -280,8 +304,9 @@ doubles after failures, up to 15 minutes), right after an edit and on `amemo rem
   records refer to stay. `amemo crystal publish CRYSTAL REF... [--with-links]` moves personal records into the team
   crystal; they go to the server at the next exchange and cannot be taken back.
 
-After the server is restored from a backup or rebuilt, a member's amemo stops exchanging (`history_changed` or
-`other_server`) and keeps its copy untouched; connect the crystal again (`amemo remote add` with a device
+After the server is restored from a backup or rebuilt, a member's amemo stops exchanging (`revoked` after a restore,
+because a restore revokes every device token; `history_changed` or `other_server` after a rebuild) and keeps its copy
+untouched; connect the crystal again (`amemo remote add` with a device
 invitation).
 
 ## Working as a team
