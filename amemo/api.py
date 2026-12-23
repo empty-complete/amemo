@@ -2931,6 +2931,18 @@ def link_withdraw(conn: psycopg.Connection, link_id, *, agent: str, can_write: b
     rel, src, dst = row
     if src is None or dst is None or rel not in link_review.SEMANTIC_RELS:
         raise BadRequest(f"the link {lid} is not a semantic link between atoms: retire it with its own operation")
+    remote = None
+    if conn.execute("SELECT to_regclass('sync_known')").fetchone()[0] is not None and not conn.execute(
+            "SELECT 1 FROM sync_known WHERE ref = %s", (lid,)).fetchone():
+        from . import sync
+        remote = sync.by_crystal(conn, conn.execute("SELECT crystal FROM atom WHERE id = %s", (src,)).fetchone()[0])
+    if remote is not None:
+        # a link of a connected crystal that the server does not know yet (published without a connection): taking
+        # it back is an own local write, like editing an unsent record (fixes-storage-8); the guard still refuses it
+        # when the record left without an answer or is known to the server
+        from . import sync
+        with sync.local_writes(conn, remote):
+            return link_review.withdraw(conn, owner=agent, rel=rel, src=f"atm:{src}", dst=f"atm:{dst}", reason=reason)
     return link_review.withdraw(conn, owner=agent, rel=rel, src=f"atm:{src}", dst=f"atm:{dst}", reason=reason)
 
 
