@@ -1,3 +1,4 @@
+import { Button } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
@@ -56,18 +57,19 @@ function MemoryEntry({ note, item }: { note: Note; item?: State["items"][number]
         </Fold>
       )}
       {action === null ? (
+        // one outlined action (correct or include), the removing ones plain
         (item ? (["correct", "delete", "forget"] as const) : (["include"] as const)).map((a) => (
-          <button
+          <Button
             key={a}
-            type="button"
-            className="pillbtn"
-            onClick={() => {
+            size="sm"
+            variant={a === "correct" || a === "include" ? "outline" : "ghost"}
+            onPress={() => {
               setText(note.note);
               choose(a);
             }}
           >
             {t(`memory.${a}`)}
-          </button>
+          </Button>
         ))
       ) : (
         <div>
@@ -80,17 +82,17 @@ function MemoryEntry({ note, item }: { note: Note; item?: State["items"][number]
             />
           )}
           {action === "forget" && <p>{t("memory.forget_info")}</p>}
-          <button
-            type="button"
-            className="pillbtn"
-            onClick={() => change.mutate(action)}
-            disabled={change.isPending || (action === "correct" && !text.trim())}
+          <Button
+            size="sm"
+            variant={action === "delete" || action === "forget" ? "danger" : "primary"}
+            onPress={() => change.mutate(action)}
+            isDisabled={change.isPending || (action === "correct" && !text.trim())}
           >
             {t(`memory.${action}`)}
-          </button>
-          <button type="button" className="pillbtn" onClick={() => choose(null)}>
+          </Button>
+          <Button size="sm" variant="ghost" onPress={() => choose(null)}>
             {t("crystals.cancel")}
-          </button>
+          </Button>
         </div>
       )}
       {change.error && <p role="alert">{errorText(change.error, t("region.offline"))}</p>}
@@ -129,14 +131,14 @@ export function PersonalMemory() {
               {t("memory.agreement")}
               <textarea value={statement} maxLength={1000} onChange={(e) => setStatement(e.target.value)} />
             </label>
-            <button
-              type="button"
-              className="pillbtn"
-              disabled={!statement.trim() || record.isPending}
-              onClick={() => record.mutate()}
+            <Button
+              size="sm"
+              variant="primary"
+              isDisabled={!statement.trim() || record.isPending}
+              onPress={() => record.mutate()}
             >
               {t("memory.include")}
-            </button>
+            </Button>
             {record.error && <p role="alert">{errorText(record.error, t("region.offline"))}</p>}
             <ul>
               {state.data.items.map((n) => (
