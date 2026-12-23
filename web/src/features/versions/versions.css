@@ -211,15 +211,12 @@
   gap: var(--s-sm);
   min-width: 0;
 }
+/* the heading takes focus only to be read out (tabIndex -1): no frame on it */
 .vpane__h {
   margin: 0;
   font-size: var(--t-body);
   font-weight: 600;
   outline: none;
-}
-.vpane__h:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
 }
 .vpane__with {
   display: flex;

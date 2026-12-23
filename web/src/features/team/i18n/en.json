@@ -87,7 +87,8 @@
           "no_record": "The record is gone."
         },
         "mentions_more_few": "And {{count}} more.",
-        "mentions_more_many": "And {{count}} more."
+        "mentions_more_many": "And {{count}} more.",
+        "origin": "where the record came from on import"
       }
     },
     "section": {

@@ -51,7 +51,7 @@ export function Outgoing({ items }: { items: Out[] }) {
             </Fold>
             {o.removed.length > 0 && (
               <p className="teamdlg__note">
-                {t("team.publish.out.removed", { fields: o.removed.join(", ") })}
+                {t("team.publish.out.removed", { fields: removedWords(o.removed, t) })}
               </p>
             )}
             {o.new_tags.length > 0 && (
@@ -102,4 +102,11 @@ export function Outgoing({ items }: { items: Out[] }) {
       })}
     </ul>
   );
+}
+
+/** The fields that stay home, in words: the import and origin details are one phrase, other paths by their last name. */
+function removedWords(paths: string[], t: (k: string) => string): string {
+  const origin = paths.some((p) => p.startsWith("provenance."));
+  const rest = paths.filter((p) => !p.startsWith("provenance.")).map((p) => p.split(".").pop() ?? p);
+  return [...(origin ? [t("team.publish.out.origin")] : []), ...rest].join(", ");
 }
