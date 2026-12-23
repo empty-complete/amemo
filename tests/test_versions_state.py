@@ -83,3 +83,12 @@ def test_answer_names_are_those_of_migration_0059():
     allowed = re.search(r"answer\s+text NOT NULL CHECK \(answer IN \(([^)]*)\)\)", sql).group(1)
     assert set(states.ANSWERS) == {a.strip(" '") for a in allowed.split(",")}
     assert states.KEPT in states.ANSWERS
+
+
+def test_retired_statuses_are_statuses_of_the_schema():
+    """merge-5: deprecated takes a record out of use; outdated does not exist."""
+    from amemo import model_v1
+    from amemo.versions.state import RETIRED, retired
+    assert set(RETIRED) <= {s.value for s in model_v1.Status}
+    assert retired("deprecated") and retired("rejected") and retired("superseded")
+    assert not retired("verified") and not retired("outdated")

@@ -102,3 +102,41 @@ def test_the_same_revision_id_with_another_text_proves_nothing():
 def test_no_common_past_is_none():
     assert content.common_revision([_rev("a", body())], [_rev("b", body(tags=["x"]))]) is None
     assert content.common_revision([], []) is None
+
+
+def test_an_own_edit_after_an_import_is_never_the_base():
+    """merge-1: the import carries origin_revision_hash, and so does the edit after it."""
+    from amemo.versions.state import Facts, Kind, state
+    server = body(body={"ru": "текст сервера"})
+    imported = {**server, "provenance": {"origin_revision_hash": canon.content_hash(server)}}
+    edited = {**imported, "body": {"ru": "текст сервера\nмоя правка за год"}}
+    own = [_rev("o1", imported), _rev("o2", edited)]
+    found = content.common_revision(own, [_rev("c1", server)])
+    assert (found.own.id, found.how) == ("o1", "origin")
+    facts = dict(own_key=own[-1].key, base_key=found.own.key)
+    assert state(Facts(cloud_key=content.version_key(server), **facts)).kind == Kind.OWN_GOES_ON
+    newer = _rev("c2", body(body={"ru": "текст сервера\nправка Анны"}))
+    found = content.common_revision(own, [_rev("c1", server), newer])
+    assert found.own.id == "o1"
+    assert state(Facts(cloud_key=newer.key, base_key=found.own.key, own_key=own[-1].key, places=1)).kind \
+        == Kind.BOTH_CHANGED
+
+
+def test_a_return_to_an_earlier_text_at_home_is_an_own_change():
+    """merge-10: published a, x; at home back to a; the cloud has a, x."""
+    from amemo.versions.state import Facts, Kind, state
+    a, x = body(body={"ru": "a"}), body(body={"ru": "x"})
+    own = [_rev("r1", a), _rev("r2", x), _rev("r3", a)]
+    cloud = [_rev("r1", a), _rev("r2", x)]
+    found = content.common_revision(own, cloud)
+    assert (found.own.id, found.cloud.id, found.how) == ("r2", "r2", "revision")
+    assert state(Facts(own_key=own[-1].key, cloud_key=cloud[-1].key, base_key=found.own.key)).kind \
+        == Kind.OWN_GOES_ON
+
+
+def test_a_bundle_made_at_home_is_found_by_the_oldest_cloud_copy():
+    mine = body(body={"ru": "моё"})
+    uploaded = {**mine, "provenance": {"origin_revision_hash": canon.content_hash(mine)}}
+    edited = {**uploaded, "body": {"ru": "моё и правка"}}
+    found = content.common_revision([_rev("o1", mine)], [_rev("c1", uploaded), _rev("c2", edited)])
+    assert (found.own.id, found.cloud.id, found.how) == ("o1", "c1", "origin")

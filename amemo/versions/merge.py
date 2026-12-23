@@ -10,34 +10,52 @@ rule fails tests/test_versions_merge.py as it fails tests/test_merges.py):
 - single: kind, edition_of, dates, rank, basis, and the parts of scope, content.formula and content.table: one place;
 - lang: the label, summary_plain and retrieval_context: one place per language;
 - text: body and description per language, by units: one line is a unit, a fenced code block is one unit, blank lines
-  belong to the unit above. Neighbouring units are no conflict. Both sides added different units at one point: both
-  stay, the cloud ones first, with no question (the point is listed in both_added for the preview);
+  belong to the unit above. Neighbouring units are no conflict. Inside a region both sides changed, the units both
+  wrote stay once, and only what really differs is a place. Both sides added different units at one point: both
+  stay, the cloud ones first, with no question (the point is listed in both_added for the preview); when the text
+  is in paragraphs, a blank line keeps the two additions apart;
 - set: tags, aliases, codes, about, derived_from, sources, attachments, qualifiers: (base less what either side
   removed) plus what either side added; never a question;
 - content: values by property with their qualifiers (merges' value key), formula and table: one place each;
 - map: external_ids, one place per key;
 - own: key, provenance, confidence and scope.visibility always stay own; ref is dropped.
 
+Two values are compared in one form, the form of content.version_key: NFC, texts without spaces at line ends and blank
+edges, numbers by RFC 8785 (20.0 is 20), ent: written atm:, qualifiers as a sorted set. What is equal by the version
+key is never a place. The result keeps the original values.
+
 Without a base (no proven common past) sets are united and every other difference is a place with the own value
 preset, so nothing is taken silently and a bulk action can skip the record.
 
-Tag renames recorded on either side since the base are first replayed on the base and on the other side
-(migrate.writer.renamed), else every line with the tag would look changed.
+Tag renames are replayed first on the base and on the other side (migrate.writer.renamed), else every line with the
+tag would look changed. When both sides renamed one tag to different names, both new tags stay and the texts use the
+own name: no question.
 
-Choices: {place path: "own" | "cloud" | "both" | {"write": value}}; "both" (cloud then own) only for text places.
-Until every place is chosen, the body holds the own value there and Merge.done is false: it must not be written.
+The cost is bounded, so a hostile text cannot hold a server: a text with more than MAX_UNITS units on a side, or whose
+comparison would visit more than MAX_PAIRS pairs of equal lines, is one place when both sides changed it.
+
+Choices: {place path: "own" | "cloud" | "both" | {"write": value}}; "both" (cloud then own) only for text places; a
+written value must fit the place (a string for texts and titles, a list of values for content.values, never null).
+The path of a place ends with a digest of its three values, so a choice made for one text is never applied to
+another; Merge.digest covers the whole merge. Callers that apply a person's choices use merge_chosen, which refuses a
+moved version and every choice that matches no place. Until every place is chosen, the body holds the own value there
+and Merge.done is false: it must not be written.
 merges._merge_text is not used: it appends whole texts and has no base.
 """
 from __future__ import annotations
 
 import difflib
+import hashlib
 import json
 import re
+import unicodedata
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from .. import merges
+from .. import canon, merges
+from .. import tags as tags_
 from ..migrate import writer
 from . import content
 
@@ -47,14 +65,18 @@ _DIFFERENT_HERE = {"confidence": "own", "scope": "scope", "summary_plain": "lang
 RULES: dict[str, str] = {f: _DIFFERENT_HERE.get(f, _FROM_MERGES[r]) for f, r in merges.FIELD_RULES.items()}
 SCOPE_RULES = {"project": "single", "discipline": "single", "visibility": "own"}
 CONTENT_RULES = {"values": "values", "formula": "single", "table": "single"}
-MAX_UNITS = 5000                        # a longer text is one place when both sides changed it
+MAX_UNITS = 2000            # units of a text on one side; above it a text both changed is one place
+MAX_PAIRS = 50_000          # pairs of equal lines one comparison may visit (difflib's cost, about 0.25 s); above:
+                            # one place. 1000 repeated lines cost 500 000 pairs, which difflib needs some 15 s for
 CHOICES = ("own", "cloud", "both")
 EMPTY = (None, [], {}, "")
-_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+_FENCE_OPEN = re.compile(r"^ {0,3}(?:(`{3,})(?=[^`]*$)|(~{3,}))")
+_SETEXT = re.compile(r" {0,3}(?:-+|=+)[ \t]*")
 
 
 class MergeError(ValueError):
-    """A choice that cannot be applied: code bad_choice."""
+    """A choice that cannot be applied. code: bad_choice (does not fit its place), unknown_choice (matches no place:
+    made for another text), version_moved (the digest of the merge is another)."""
 
     def __init__(self, message: str, code: str = "bad_choice"):
         super().__init__(message)
@@ -63,9 +85,10 @@ class MergeError(ValueError):
 
 @dataclass(frozen=True)
 class Place:
-    """A place to choose: path names it (label.ru, kind, content.values[load@temperature=20Cel], body.ru@3-5 for
-    units 3 to 5 of the base text); base, own and cloud are the values there (for text: the text of the units);
-    preset is "own" when there is no base, else None (nothing is chosen in advance); text tells a text place."""
+    """A place to choose: path names it and ends with ~ and a digest of its three values (label.ru~…, kind~…,
+    content.values[load@temperature=20Cel]~…, body.ru@3-5~… for units 3 to 5 of the base text); base, own and cloud
+    are the values there (for text: the text of the units); preset is "own" when there is no base, else None (nothing
+    is chosen in advance); text tells a text place."""
     path: str
     base: Any
     own: Any
@@ -77,24 +100,64 @@ class Place:
 @dataclass
 class Merge:
     """The merged body; places still to choose; chosen — the choices applied, by path; both_added — text places where
-    both sides added units at one point (both kept, cloud first); unused — choices for no place."""
+    both sides added units at one point (both kept, cloud first); unused — choices for no place; digest — of the three
+    texts and the renames: what the person saw."""
     body: dict
     places: list[Place] = field(default_factory=list)
     chosen: dict[str, Any] = field(default_factory=dict)
     both_added: list[str] = field(default_factory=list)
     unused: list[str] = field(default_factory=list)
+    digest: str = ""
 
     @property
     def done(self) -> bool:
         return not self.places
 
 
+# --- one form of comparison ---
+
+def _tidy(value: Any) -> Any:
+    if isinstance(value, str):
+        return content.clean_text(value)
+    if isinstance(value, dict):
+        out = {k: _tidy(v) for k, v in value.items()}
+        if isinstance(out.get("qualifiers"), list):
+            out["qualifiers"] = content._sorted_set(out["qualifiers"])
+        return out
+    if isinstance(value, list):
+        return [_tidy(v) for v in value]
+    return value
+
+
+def _form(value: Any) -> Any:
+    """The value as the version key sees it (see the module text)."""
+    problems: list[str] = []
+    value = _tidy(content._ids(canon._normalize(value, problems), {}))
+    return None if value in EMPTY else value
+
+
 def _key(value: Any) -> str:
-    return merges._key(None if value in EMPTY else value)
+    try:
+        return content._jcs(_form(value)).decode()
+    except Exception:                               # a value RFC 8785 cannot write: compare it as it is
+        return json.dumps(value, ensure_ascii=False, sort_keys=True, default=str)
 
 
 def _same(a: Any, b: Any) -> bool:
     return _key(a) == _key(b)
+
+
+def _short(*values: Any) -> str:
+    return hashlib.sha256(_key(list(values)).encode()).hexdigest()[:10]
+
+
+def _digest(*values: Any) -> str:
+    problems: list[str] = []
+    try:
+        raw = content._jcs(canon._normalize(list(values), problems))
+    except Exception:
+        raw = json.dumps(values, ensure_ascii=False, sort_keys=True, default=str).encode()
+    return "sha256:" + hashlib.sha256(raw).hexdigest()
 
 
 class _Run:
@@ -103,20 +166,37 @@ class _Run:
         self.based = based
         self.out = Merge(body={})
         self.used: set[str] = set()
+        self.paths: set[str] = set()
 
-    def choice(self, path: str, text: bool) -> Any:
+    def path(self, where: str, base: Any, own: Any, cloud: Any) -> str:
+        path = f"{where}~{_short(base, own, cloud)}"
+        n = 2
+        while path in self.paths:                     # the same three values at two places: still two paths
+            path = f"{where}~{_short(base, own, cloud)}.{n}"
+            n += 1
+        self.paths.add(path)
+        return path
+
+    def choice(self, path: str, fits: str) -> Any:
+        """The choice for path, checked against what the place takes: text, string, values or value."""
         if path not in self.choices:
             return None
         self.used.add(path)
         pick = self.choices[path]
         if isinstance(pick, dict) and set(pick) == {"write"}:
+            value = pick["write"]
+            ok = {"text": isinstance(value, str), "string": isinstance(value, str) and value.strip() != "",
+                  "values": isinstance(value, list) and all(isinstance(v, dict) for v in value),
+                  "value": value is not None}[fits]
+            if not ok:
+                raise MergeError(f"{path}: the written value {value!r} does not fit this place")
             return pick
-        if pick not in CHOICES or (pick == "both" and not text):
-            raise MergeError(f"{path}: the choice {pick!r} — own, cloud{', both' if text else ''} or "
+        if pick not in CHOICES or (pick == "both" and fits != "text"):
+            raise MergeError(f"{path}: the choice {pick!r} — own, cloud{', both' if fits == 'text' else ''} or "
                              "{'write': value} is required")
         return pick
 
-    def place(self, path: str, base: Any, own: Any, cloud: Any) -> Any:
+    def place(self, where: str, base: Any, own: Any, cloud: Any, fits: str = "value") -> Any:
         """One place of a single value: the result, or own with the place listed."""
         if _same(own, cloud):
             return own
@@ -124,7 +204,8 @@ class _Run:
             return cloud
         if self.based and _same(cloud, base):
             return own
-        pick = self.choice(path, text=False)
+        path = self.path(where, base if self.based else None, own, cloud)
+        pick = self.choice(path, fits)
         if pick is None:
             self.out.places.append(Place(path, base if self.based else None, own, cloud,
                                          preset=None if self.based else "own"))
@@ -136,7 +217,7 @@ class _Run:
 # --- sets ---
 
 def _set_key(item: Any) -> str:
-    return content._jcs(content._file(item, {})).decode() if isinstance(item, dict) else merges._key(item)
+    return _key(content._file(item, {}) if isinstance(item, dict) else item)
 
 
 def _merge_set(base: list | None, own: list | None, cloud: list | None, based: bool) -> list:
@@ -163,7 +244,8 @@ def _merge_set(base: list | None, own: list | None, cloud: list | None, based: b
 
 def units(text: str) -> list[str]:
     """The units of a text: a line, or a fenced code block whole; blank lines after it belong to it. Blank lines at the
-    very start are a unit of their own. "\\n".join(units(t)) == t."""
+    very start are a unit of their own. "\\n".join(units(t)) == t. A backtick fence has no backtick after it (else it
+    is inline code); a closing fence is indented by at most three spaces."""
     lines = text.split("\n")
     out: list[str] = []
     i = 0
@@ -176,14 +258,14 @@ def units(text: str) -> list[str]:
         out.append("\n".join(lines[:j]))
         i = j
     while i < len(lines):
-        m = _FENCE.match(lines[i])
+        m = _FENCE_OPEN.match(lines[i])
         j = i + 1
         if m:
-            mark = m.group(1)
+            mark = m.group(1) or m.group(2)
+            closing = re.compile(rf"^ {{0,3}}{re.escape(mark[0])}{{{len(mark)},}}[ \t]*$")
             while j < len(lines):
-                closing = lines[j].strip()
                 j += 1
-                if closing and set(closing) == {mark[0]} and len(closing) >= len(mark):
+                if closing.match(lines[j - 1]):
                     break
         while j < len(lines) and not lines[j].strip():
             j += 1
@@ -193,17 +275,36 @@ def units(text: str) -> list[str]:
 
 
 def _ident(unit: str) -> str:
-    return unit.rstrip()
+    return unicodedata.normalize("NFC", unit).rstrip()
 
 
 def _words(region: list[str]) -> list[str]:
     """A region without its blank lines: two sides that differ only there made the same change."""
-    return [line.rstrip() for unit in region for line in unit.split("\n") if line.strip()]
+    return [_ident(line) for unit in region for line in unit.split("\n") if line.strip()]
 
 
-def _ops(base: list[str], side: list[str]) -> list[tuple[str, int, int, int, int]]:
-    return difflib.SequenceMatcher(None, [_ident(u) for u in base], [_ident(u) for u in side],
-                                   autojunk=False).get_opcodes()
+def _opcodes(a: list[str], b: list[str]) -> list[tuple[str, int, int, int, int]] | None:
+    """difflib's opcodes of two lists of idents, or None when the comparison would cost more than MAX_PAIRS: the
+    common beginning and end are cut first, and the cost of the rest is the sum over equal lines of the products of
+    their counts."""
+    start = 0
+    while start < len(a) and start < len(b) and a[start] == b[start]:
+        start += 1
+    end = 0
+    while end < len(a) - start and end < len(b) - start and a[-1 - end] == b[-1 - end]:
+        end += 1
+    mid_a, mid_b = a[start:len(a) - end], b[start:len(b) - end]
+    counts = Counter(mid_b)
+    if sum(counts[x] for x in mid_a) > MAX_PAIRS:
+        return None
+    ops: list[tuple[str, int, int, int, int]] = []
+    if start:
+        ops.append(("equal", 0, start, 0, start))
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, mid_a, mid_b, autojunk=False).get_opcodes():
+        ops.append((tag, i1 + start, i2 + start, j1 + start, j2 + start))
+    if end:
+        ops.append(("equal", len(a) - end, len(a), len(b) - end, len(b)))
+    return ops
 
 
 def _locate(ops, p: int, after_insert: bool, end: int) -> int:
@@ -217,75 +318,190 @@ def _locate(ops, p: int, after_insert: bool, end: int) -> int:
     return end
 
 
-def _touches(a1: int, a2: int, b1: int, b2: int) -> bool:
-    if a1 == a2 and b1 == b2:
-        return a1 == b1
-    if a1 == a2:
-        return b1 < a1 < b2
-    if b1 == b2:
-        return a1 < b1 < a2
-    return max(a1, b1) < min(a2, b2)
+def _joins(lo: int, hi: int, sides: set[str], i1: int, i2: int, side: str) -> bool:
+    """Whether an edit joins the region [lo, hi): it overlaps it, or it is an insertion at an edge of the other
+    side's change (or that change starts or ends at this side's insertion)."""
+    if lo == hi and i1 == i2:
+        return lo == i1
+    if lo == hi:
+        overlap = i1 < lo < i2
+    elif i1 == i2:
+        overlap = lo < i1 < hi
+    else:
+        overlap = max(lo, i1) < min(hi, i2)
+    if overlap:
+        return True
+    edge = (i1 == i2 and i1 in (lo, hi)) or (lo == hi and lo in (i1, i2))
+    return edge and (side not in sides or len(sides) == 2)
+
+
+def _apart(acc: list[str], theirs: list[str], mine: list[str]) -> list[str]:
+    """Both sides added at one point, cloud first: a blank line between the two additions when the text is in
+    paragraphs there or the own addition would turn the line above into a heading."""
+    if not theirs or not mine:
+        return theirs + mine
+    paragraphs = bool(acc) and acc[-1].endswith("\n")
+    heading = _SETEXT.fullmatch(mine[0].split("\n", 1)[0]) is not None
+    if (paragraphs or heading) and not theirs[-1].endswith("\n"):
+        theirs = theirs[:-1] + [theirs[-1] + "\n"]
+    return theirs + mine
 
 
 def _merge_lines(run: _Run, path: str, base: str, own: str, cloud: str) -> str:
     B, O, C = units(base), units(own), units(cloud)
     if max(len(B), len(O), len(C)) > MAX_UNITS:
         return _whole_text(run, path, base, own, cloud)
-    ops = {"own": _ops(B, O), "cloud": _ops(B, C)}
+    ib = [_ident(u) for u in B]
+    ops_o, ops_c = _opcodes(ib, [_ident(u) for u in O]), _opcodes(ib, [_ident(u) for u in C])
+    if ops_o is None or ops_c is None:
+        return _whole_text(run, path, base, own, cloud)
+    ops = {"own": ops_o, "cloud": ops_c}
     sides = {"own": O, "cloud": C}
     edits = sorted((i1, i2, side) for side, side_ops in ops.items()
                    for tag, i1, i2, _j1, _j2 in side_ops if tag != "equal")
-    clusters: list[list] = []                                   # [lo, hi, {sides}]
+    clusters: list[list] = []                                   # [lo, hi, {sides}, insertion at hi]
     for i1, i2, side in edits:
         last = clusters[-1] if clusters else None
-        if last is not None and _touches(last[0], last[1], i1, i2):
+        if last is not None and _joins(last[0], last[1], last[2], i1, i2, side):
+            old_hi = last[1]
             last[0], last[1] = min(last[0], i1), max(last[1], i2)
             last[2].add(side)
+            last[3] = (i1 == i2 == last[1]) or (last[3] and old_hi == last[1])
         else:
-            clusters.append([i1, i2, {side}])
+            clusters.append([i1, i2, {side}, i1 == i2])
 
-    def region(side: str, lo: int, hi: int) -> list[str]:
+    def region(side: str, lo: int, hi: int, hi_insert: bool) -> list[str]:
         X, side_ops = sides[side], ops[side]
-        if lo == hi:
-            return X[_locate(side_ops, lo, False, len(X)):_locate(side_ops, lo, True, len(X))]
-        return X[_locate(side_ops, lo, True, len(X)):_locate(side_ops, hi, False, len(X))]
+        return X[_locate(side_ops, lo, False, len(X)):_locate(side_ops, hi, hi_insert, len(X))]
 
     def kept(i: int) -> str:
         o = O[_locate(ops["own"], i, True, len(O))]
         c = C[_locate(ops["cloud"], i, True, len(C))]
         return c if o == B[i] else o
 
-    def settle(lo: int, hi: int, present: set[str]) -> list[str]:
-        if present == {"own"}:
-            return region("own", lo, hi)
-        if present == {"cloud"}:
-            return region("cloud", lo, hi)
-        mine, theirs = region("own", lo, hi), region("cloud", lo, hi)
-        if _words(mine) == _words(theirs):                     # the same change, maybe with other blank lines
-            return mine
-        if lo == hi:
-            run.out.both_added.append(f"{path}@{lo}")
-            return theirs + mine
-        where = f"{path}@{lo}-{hi}"
-        pick = run.choice(where, text=True)
+    def origins(side: str) -> list[tuple]:
+        """For every unit of a side: ("k", i) a base unit i it kept, or ("n", i1, i2) a unit it wrote over base
+        units i1..i2 (an insertion when i1 == i2)."""
+        out: list[tuple] = []
+        for tag, i1, i2, j1, j2 in ops[side]:
+            for j in range(j1, j2):
+                out.append(("k", i1 + j - j1) if tag == "equal" else ("n", i1, i2))
+        return out
+
+    where_from = {"own": origins("own"), "cloud": origins("cloud")}
+    changed = {side: {i for tag, i1, i2, _j1, _j2 in side_ops if tag != "equal" for i in range(i1, i2)}
+               for side, side_ops in ops.items()}
+
+    def conflict(acc: list[str], where: str, base_text: str, mine: list[str], theirs: list[str]) -> None:
+        if _words(mine) == _words([base_text]):              # own left it as the base was: the cloud's
+            acc.extend(theirs)
+            return
+        if _words(theirs) == _words([base_text]):
+            acc.extend(mine)
+            return
+        place = run.path(where, base_text, "\n".join(mine), "\n".join(theirs))
+        pick = run.choice(place, "text")
         if pick is None:
-            run.out.places.append(Place(where, "\n".join(B[lo:hi]), "\n".join(mine), "\n".join(theirs), text=True))
-            return mine
-        run.out.chosen[where] = pick
+            run.out.places.append(Place(place, base_text, "\n".join(mine), "\n".join(theirs), text=True))
+            acc.extend(mine)
+            return
+        run.out.chosen[place] = pick
         if isinstance(pick, dict):
-            return [pick["write"]] if isinstance(pick["write"], str) and pick["write"] else []
-        return {"own": mine, "cloud": theirs, "both": theirs + mine}[pick]
+            acc.extend([pick["write"]] if pick["write"] else [])
+        elif pick == "both":
+            acc.extend(_apart(acc, theirs, mine))
+        else:
+            acc.extend(mine if pick == "own" else theirs)
+
+    def ordered(acc: list[str], items: list[tuple]) -> None:
+        """Units of both sides in the order of the base: a kept base unit once; what both wrote at one point, the
+        cloud's first."""
+        def at(item):
+            origin = item[2]
+            if origin[0] == "k":
+                return origin[1]
+            return origin[1] - 0.5 if origin[1] == origin[2] else origin[1]
+        done: set[int] = set()
+        group: float | None = None
+        cloud_part: list[str] = []
+        own_part: list[str] = []
+        for item in sorted(items, key=lambda x: (at(x), x[2][0] == "k", x[0], x[1])):
+            if at(item) != group:
+                acc.extend(_apart(acc, cloud_part, own_part))
+                cloud_part, own_part, group = [], [], at(item)
+            origin = item[2]
+            if origin[0] == "n":
+                (cloud_part if item[0] == 0 else own_part).append(item[3])
+            elif origin[1] not in done:
+                acc.extend(_apart(acc, cloud_part, own_part))
+                cloud_part, own_part = [], []
+                done.add(origin[1])
+                acc.append(item[3])
+        acc.extend(_apart(acc, cloud_part, own_part))
+
+
+    def settle(acc: list[str], lo: int, hi: int, present: set[str], hi_insert: bool) -> None:
+        if present == {"own"}:
+            acc.extend(region("own", lo, hi, hi_insert))
+            return
+        if present == {"cloud"}:
+            acc.extend(region("cloud", lo, hi, hi_insert))
+            return
+        o1, o2 = _locate(ops["own"], lo, False, len(O)), _locate(ops["own"], hi, hi_insert, len(O))
+        c1, c2 = _locate(ops["cloud"], lo, False, len(C)), _locate(ops["cloud"], hi, hi_insert, len(C))
+        mine, theirs = O[o1:o2], C[c1:c2]
+        if _words(mine) == _words(theirs):                     # the same change, maybe with other blank lines
+            acc.extend(mine)
+            return
+        where = f"{path}@{lo}-{hi}"
+        base_text = "\n".join(B[lo:hi])
+        both = changed["own"] & changed["cloud"] & set(range(lo, hi))   # base units both sides changed
+        pairs = _opcodes([_ident(u) for u in mine], [_ident(u) for u in theirs])
+        if pairs is None:
+            conflict(acc, where, base_text, mine, theirs)
+            return
+        added = False
+        for tag, a1, a2, b1, b2 in pairs:
+            if tag == "equal":                                 # written by both: once
+                acc.extend(mine[a1:a2])
+                continue
+            # a base unit one side kept and the other changed: the change wins
+            m = [(1, j, where_from["own"][j], O[j]) for j in range(o1 + a1, o1 + a2)
+                 if not (where_from["own"][j][0] == "k" and where_from["own"][j][1] in changed["cloud"])]
+            t = [(0, j, where_from["cloud"][j], C[j]) for j in range(c1 + b1, c1 + b2)
+                 if not (where_from["cloud"][j][0] == "k" and where_from["cloud"][j][1] in changed["own"])]
+            m_new = [x for x in m if x[2][0] == "n"]
+            t_new = [x for x in t if x[2][0] == "n"]
+            if not m and not t:
+                continue
+            if _words([x[3] for x in m]) == _words([x[3] for x in t]):
+                acc.extend(x[3] for x in m)
+            elif m_new and t_new:
+                if both:
+                    conflict(acc, where, base_text, [x[3] for x in m], [x[3] for x in t])
+                else:                                          # two additions, no base unit changed by both
+                    ordered(acc, m + t)
+                    added = True
+            else:
+                wrote, removed = (m_new, b1 == b2) if m_new else (t_new, a1 == a2)
+                touched = {i for x in wrote for i in range(x[2][1], x[2][2])}
+                if both and removed and touched & both:        # changed on one side, removed on the other
+                    conflict(acc, where, base_text, [x[3] for x in m], [x[3] for x in t])
+                else:
+                    ordered(acc, m + t)
+        if added:
+            run.out.both_added.append(f"{path}@{lo}")
 
     out: list[str] = []
     k = 0
     i = 0
     while i <= len(B):
         while k < len(clusters) and clusters[k][0] == i and clusters[k][1] == i:
-            out.extend(settle(i, i, clusters[k][2]))
+            settle(out, i, i, clusters[k][2], clusters[k][3])
             k += 1
         if k < len(clusters) and clusters[k][0] == i:
-            lo, hi, present = clusters[k]
-            out.extend(settle(lo, hi, present))
+            lo, hi, present, hi_insert = clusters[k]
+            settle(out, lo, hi, present, hi_insert)
             k += 1
             i = hi
             continue
@@ -296,12 +512,13 @@ def _merge_lines(run: _Run, path: str, base: str, own: str, cloud: str) -> str:
 
 
 def _whole_text(run: _Run, path: str, base: Any, own: Any, cloud: Any) -> Any:
-    pick = run.choice(path, text=True)
+    shown_base = base if run.based else None
+    place = run.path(path, shown_base, own, cloud)
+    pick = run.choice(place, "text")
     if pick is None:
-        run.out.places.append(Place(path, base if run.based else None, own, cloud,
-                                    preset=None if run.based else "own", text=True))
+        run.out.places.append(Place(place, shown_base, own, cloud, preset=None if run.based else "own", text=True))
         return own
-    run.out.chosen[path] = pick
+    run.out.chosen[place] = pick
     if isinstance(pick, dict):
         return pick["write"]
     return {"own": own, "cloud": cloud, "both": f"{cloud}\n\n{own}"}[pick]
@@ -358,10 +575,32 @@ def _map(run: _Run, name: str, base: Any, own: Any, cloud: Any, rules: Mapping[s
 
 
 def _vkey(v: Any) -> str:
-    """merges' value key: a value is its property with its qualifiers."""
+    """merges' value key in the comparison form: a value is its property with its qualifiers (a sorted set)."""
     if not isinstance(v, dict):
-        return merges._key(v)
-    return merges._key([v.get("property"), v.get("qualifiers") or []])
+        return _key(v)
+    return _key([v.get("property"), v.get("qualifiers") or []])
+
+
+def _qualifier_name(q: Any) -> str:
+    if not isinstance(q, dict):
+        return _key(q)
+    if q.get("amount") is not None:
+        value = f"{q['amount']}"
+    elif q.get("value_text") is not None:
+        value = f"{q['value_text']}"
+    elif q.get("lower_bound") is not None or q.get("upper_bound") is not None:
+        value = f"{q.get('lower_bound', '')}..{q.get('upper_bound', '')}"
+    else:
+        value = f"{q.get('value_state') or ''}"
+    return f"{q.get('property')}={value}{q.get('unit') or ''}"
+
+
+def _value_name(v: Any) -> str:
+    """The name of a value in a place: property and every qualifier with its value, text, bounds or state."""
+    if not isinstance(v, dict):
+        return _key(v)
+    qualifiers = sorted(v.get("qualifiers") or [], key=_key)
+    return "@".join([str(v.get("property"))] + [_qualifier_name(q) for q in qualifiers])
 
 
 def _values(run: _Run, base: Any, own: Any, cloud: Any) -> list:
@@ -372,10 +611,14 @@ def _values(run: _Run, base: Any, own: Any, cloud: Any) -> list:
         return out
     b, o, c = groups(base), groups(own), groups(cloud)
     order = list(o) + [k for k in c if k not in o] + [k for k in b if k not in o and k not in c]
+    names: dict[str, str] = {}
     out: list = []
     for k in order:
         sample = (o.get(k) or c.get(k) or b.get(k))[0]
-        chosen = run.place(f"content.values[{merges._value_name(sample)}]", b.get(k), o.get(k), c.get(k))
+        name = _value_name(sample)
+        if names.setdefault(name, k) != k:                      # two groups print alike: tell them apart
+            name = f"{name}#{hashlib.sha256(k.encode()).hexdigest()[:6]}"
+        chosen = run.place(f"content.values[{name}]", b.get(k), o.get(k), c.get(k), fits="values")
         out.extend(chosen or [])
     return out
 
@@ -395,19 +638,69 @@ def _content(run: _Run, base: Any, own: Any, cloud: Any) -> Any:
     return out
 
 
+# --- tag renames ---
+
+def _final(pairs: Sequence[tuple[str, str]]) -> dict[str, str]:
+    """Folded source → final name of a list of renames in order, following chains (a→b, then b→c gives a→c)."""
+    out: dict[str, str] = {}
+    for a, b in pairs:
+        fa = tags_.fold(a)
+        for k, v in list(out.items()):
+            if tags_.fold(v) == fa:
+                out[k] = b
+        out.setdefault(fa, b)
+    return out
+
+
+def _replay(base: dict, own: dict, cloud: dict, renames_own: Sequence[tuple[str, str]],
+            renames_cloud: Sequence[tuple[str, str]], based: bool) -> tuple[dict, dict, dict]:
+    mine, theirs = _final(renames_own), _final(renames_cloud)
+    clash = {s: (mine[s], theirs[s]) for s in mine.keys() & theirs.keys()
+             if tags_.fold(mine[s]) != tags_.fold(theirs[s])}
+    skipped = set(clash)
+    cloud_pairs = []
+    for a, b in renames_cloud:                                  # the cloud's renames of a clashing tag stay unplayed
+        if tags_.fold(a) in skipped:
+            skipped.add(tags_.fold(b))
+            continue
+        cloud_pairs.append((a, b))
+    own_pairs = list(renames_own)
+    if based:
+        base = writer.renamed(writer.renamed(base, own_pairs), cloud_pairs)
+    own = writer.renamed(own, cloud_pairs)
+    cloud = writer.renamed(cloud, own_pairs)
+    for own_name, cloud_name in sorted(clash.values()):
+        # both names stay as tags: the own one counts as added; the texts use the own name
+        if based and isinstance(base.get("tags"), list):
+            base = {**base, "tags": [t for t in base["tags"] if tags_.fold(t) != tags_.fold(own_name)]}
+        kept_tags = cloud.get("tags")
+        cloud = tags_.rewrite(cloud, cloud_name, own_name)
+        if kept_tags is None:
+            cloud.pop("tags", None)
+        else:
+            cloud["tags"] = kept_tags
+    return base, own, cloud
+
+
+# --- the merge ---
+
 def merge3(base: Mapping[str, Any] | None, own: Mapping[str, Any], cloud: Mapping[str, Any], *,
            choices: Mapping[str, Any] | None = None, renames_own: Sequence[tuple[str, str]] = (),
            renames_cloud: Sequence[tuple[str, str]] = ()) -> Merge:
     """Merge the cloud version into the own one over their base (None: no proven common past); see the module text.
-    renames_own and renames_cloud: tag renames (from, to) recorded on each side since the base, in order."""
+
+    renames_own: every tag rename (from, to), in order, that is in the own text and not in the base text: the
+    renames recorded in the own history after the own revision whose text the base is, and since the last «Обновить»
+    (which made the own text the cloud text). «Оставить мою», «Объединить» and sending do not end this list: after
+    them the base is the cloud text, which does not have the own renames.
+    renames_cloud: the renames recorded in the cloud history after the cloud revision that is the base."""
     based = base is not None
+    digest = _digest(dict(base) if based else None, dict(own), dict(cloud), [list(p) for p in renames_own],
+                     [list(p) for p in renames_cloud])
     base = dict(base or {})
     own, cloud = dict(own), dict(cloud)
     if renames_own or renames_cloud:
-        if based:
-            base = writer.renamed(writer.renamed(base, list(renames_own)), list(renames_cloud))
-        own = writer.renamed(own, list(renames_cloud))
-        cloud = writer.renamed(cloud, list(renames_own))
+        base, own, cloud = _replay(base, own, cloud, renames_own, renames_cloud, based)
     run = _Run(choices or {}, based)
     body: dict[str, Any] = {}
     fields = list(RULES) + sorted(k for k in {*own, *cloud, *base} if k not in RULES)
@@ -421,7 +714,7 @@ def merge3(base: Mapping[str, Any] | None, own: Mapping[str, Any], cloud: Mappin
         elif rule == "set":
             value = _merge_set(b, o, c, based)
         elif rule == "lang":
-            value = _per_lang(run, name, b, o, c, lambda r, p, x, y, z: r.place(p, x, y, z))
+            value = _per_lang(run, name, b, o, c, lambda r, p, x, y, z: r.place(p, x, y, z, fits="string"))
         elif rule == "text":
             value = _per_lang(run, name, b, o, c, _text)
         elif rule == "content":
@@ -436,7 +729,40 @@ def merge3(base: Mapping[str, Any] | None, own: Mapping[str, Any], cloud: Mappin
             body[name] = value
     run.out.body = body
     run.out.unused = sorted(set(run.choices) - run.used)
+    run.out.digest = digest
     return run.out
+
+
+def merge_chosen(base: Mapping[str, Any] | None, own: Mapping[str, Any], cloud: Mapping[str, Any], *,
+                 choices: Mapping[str, Any], digest: str | None, renames_own: Sequence[tuple[str, str]] = (),
+                 renames_cloud: Sequence[tuple[str, str]] = ()) -> Merge:
+    """merge3 for a person's choices: MergeError version_moved when digest is not the digest of these texts (the
+    person chose on other texts; show the new places), unknown_choice when a choice matches no place. The result may
+    still have places the person has not chosen yet."""
+    result = merge3(base, own, cloud, choices=choices, renames_own=renames_own, renames_cloud=renames_cloud)
+    if digest != result.digest:
+        raise MergeError("the versions changed since the places were shown", code="version_moved")
+    if result.unused:
+        raise MergeError(f"choices for no place: {', '.join(result.unused)}", code="unknown_choice")
+    return result
+
+
+def take_whole(main: Mapping[str, Any], proposal: Mapping[str, Any]) -> dict:
+    """«Взять целиком»: the proposal's body, with every field that always stays own taken from the main version (key,
+    provenance, confidence, scope.visibility): its value, or no field when the main version has none."""
+    body = {k: v for k, v in proposal.items() if RULES.get(k) not in ("drop", "own") and k != "scope"}
+    for k, rule in RULES.items():
+        if rule == "own" and main.get(k) not in EMPTY:
+            body[k] = main[k]
+    scope = {k: v for k, v in (proposal.get("scope") or {}).items() if SCOPE_RULES.get(k) != "own"} \
+        if isinstance(proposal.get("scope"), dict) else {}
+    main_scope = main.get("scope") if isinstance(main.get("scope"), dict) else {}
+    for k, rule in SCOPE_RULES.items():
+        if rule == "own" and main_scope.get(k) not in EMPTY:
+            scope[k] = main_scope[k]
+    if scope:
+        body["scope"] = scope
+    return body
 
 
 def places_json(result: Merge) -> list[dict]:
