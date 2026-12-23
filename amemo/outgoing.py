@@ -266,14 +266,22 @@ def _mentions(conn, body: dict, *, crystal: uuid.UUID, together: set) -> tuple[l
                 "SELECT a.id, c.payload FROM atom a LEFT JOIN atom_current c ON c.atom_id = a.id "
                 "WHERE a.id = ANY(%s) AND a.crystal <> %s ORDER BY a.id", (sorted(ids), crystal)).fetchall():
             out[rid] = {"ref": f"atm:{rid}", "label": _label(payload), "how": "reference"}
-    keys = sorted({f"n:{names.norm(t)}" for t in titles if names.norm(t)})
-    if keys:
-        # record_name holds the titles and other names of every current revision, compared as names.norm does
+    if titles:
+        typed = sorted(titles)
+        lowered = sorted({t.lower() for t in titles})
+        keys = sorted({f"n:{names.norm(t)}" for t in titles if names.norm(t)})
+        # a title or another name (aliases) as typed or in other case (lower() of the base's locale; Python's for
+        # the typed side); record_name also finds the names of kinds that name a thing as names.norm compares them
         for rid, payload in conn.execute(
                 "SELECT a.id, c.payload FROM atom a JOIN atom_current c ON c.atom_id = a.id "
-                "WHERE a.id IN (SELECT k.record_id FROM record_name k WHERE k.key = ANY(%s)) "
-                "AND a.crystal <> %s AND NOT a.id = ANY(%s) ORDER BY a.id",
-                (keys, crystal, sorted(together))).fetchall():
+                "WHERE a.crystal <> %(c)s AND NOT a.id = ANY(%(t)s) AND (EXISTS (SELECT 1 FROM jsonb_each_text("
+                "CASE WHEN jsonb_typeof(c.payload->'label') = 'object' THEN c.payload->'label' ELSE '{}'::jsonb END) l "
+                "WHERE l.value = ANY(%(typed)s) OR lower(l.value) = ANY(%(lower)s)) "
+                "OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(c.payload->'aliases') = "
+                "'array' THEN c.payload->'aliases' ELSE '[]'::jsonb END) al "
+                "WHERE al = ANY(%(typed)s) OR lower(al) = ANY(%(lower)s)) "
+                "OR a.id IN (SELECT k.record_id FROM record_name k WHERE k.key = ANY(%(keys)s))) ORDER BY a.id",
+                {"c": crystal, "t": sorted(together), "typed": typed, "lower": lowered, "keys": keys}).fetchall():
             out.setdefault(rid, {"ref": f"atm:{rid}", "label": _label(payload), "how": "title"})
     rows = [out[k] for k in sorted(out)]
     return rows[:MENTIONS_MAX], len(rows)

@@ -2372,7 +2372,9 @@ def publish_preview(conn: psycopg.Connection, name: str, refs: list[str]) -> dic
     remote = get(conn, name)
     if not remote.sync:
         raise SyncError(f"synchronisation of {name} is off: turn it on first", code="sync_off", status=409)
+    from .sync_ids import Ids
     start = [records.resolve(conn, ref)[1] for ref in refs]
+    ids = Ids(conn, remote.id, remote.crystal)
 
     def targets(atom_id) -> set:
         out = {r[0] for r in conn.execute("SELECT dst_atom FROM link WHERE src_atom = %s AND retired_at IS NULL",
@@ -2384,7 +2386,8 @@ def publish_preview(conn: psycopg.Connection, name: str, refs: list[str]) -> dic
         personal = set()
         for t in out:
             home = conn.execute("SELECT crystal FROM atom WHERE id = %s", (t,)).fetchone()
-            if home is not None and home[0] != remote.crystal and t != atom_id:
+            # a record whose version is already in the cloud crystal counts as published, as in publish
+            if home is not None and home[0] != remote.crystal and t != atom_id and ids.record(t) is None:
                 personal.add(t)
         return personal
 
