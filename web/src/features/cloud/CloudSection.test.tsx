@@ -24,7 +24,7 @@ function status(body: Record<string, unknown>) {
   server.use(http.get("/api/v1/cloud-access", () => HttpResponse.json({ ...off, ...body })));
 }
 
-test("выключено: одна кнопка и одна фраза о стороннем сервисе; «Свой адрес» свёрнут", async () => {
+test("выключено: тот же переключатель и одна фраза о стороннем сервисе; «Свой адрес» свёрнут", async () => {
   status({});
   let started = false;
   server.use(
@@ -34,9 +34,10 @@ test("выключено: одна кнопка и одна фраза о сто
     }),
   );
   await renderWithApp(<CloudSection />);
-  const open = await screen.findByRole("button", { name: "Открыть доступ облачным чатам" });
+  const open = await screen.findByRole("switch", { name: "Открыть amemo облачным чатам" });
+  expect(open).not.toBeChecked();
   expect(screen.getByText(/сторонний сервис Tailscale/)).toBeInTheDocument();
-  expect(screen.getByText(/для личного пользования бесплатная/)).toBeInTheDocument();
+  expect(screen.getByText(/для личного пользования бесплатный/)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Свой адрес" })).toHaveAttribute("aria-expanded", "false");
   expect(screen.queryByText(/туннел|funnel/i)).toBeNull();
   await waitFor(() => expect(open).toBeEnabled());
@@ -106,19 +107,19 @@ test("готово, но с этого компьютера адрес не пр
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
-test("отказ: доступ выключен, причина одной фразой, кнопка снова доступна", async () => {
+test("отказ: доступ выключен, причина одной фразой, переключатель снова доступен", async () => {
   status({ detail: "this tailnet does not allow public addresses: its admin must turn on Funnel" });
   await renderWithApp(<CloudSection />);
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "В вашей сети Tailscale публичные адреса запрещены.",
   );
-  expect(screen.getByRole("button", { name: "Открыть доступ облачным чатам" })).toBeInTheDocument();
+  expect(screen.getByRole("switch", { name: "Открыть amemo облачным чатам" })).toBeEnabled();
 });
 
-test("без помощника: кнопка недоступна, «Свой адрес» раскрыт", async () => {
+test("без помощника: переключатель недоступен, «Свой адрес» раскрыт", async () => {
   status({ one_button: false });
   await renderWithApp(<CloudSection />);
-  expect(await screen.findByRole("button", { name: "Открыть доступ облачным чатам" })).toBeDisabled();
+  expect(await screen.findByRole("switch", { name: "Открыть amemo облачным чатам" })).toBeDisabled();
   expect(
     screen.getByText("На этом компьютере адрес одной кнопкой недоступен. Остаётся «Свой адрес»."),
   ).toBeInTheDocument();
@@ -228,11 +229,11 @@ test("клавиатура и чтение с экрана: фокус идёт 
   const opened = vi.spyOn(window, "open").mockImplementation(() => null);
   const user = userEvent.setup();
   const { container } = await renderWithApp(<CloudSection />);
-  const open = await screen.findByRole("button", { name: "Открыть доступ облачным чатам" });
+  const open = await screen.findByRole("switch", { name: "Открыть amemo облачным чатам" });
   await waitFor(() => expect(open).toBeEnabled());
   open.focus();
-  await user.keyboard("{Enter}");
-  // the pressed button is gone: focus is not lost but on the switch
+  await user.keyboard(" ");
+  // focus stays on the switch until the next action appears
   await waitFor(() => expect(screen.getByRole("switch")).toHaveFocus());
   const live = container.querySelector(".cloud-set__live");
   expect(live).toHaveAttribute("role", "status");
@@ -274,10 +275,10 @@ test("фокус не возвращается к переключателю, е
   );
   const user = userEvent.setup();
   await renderWithApp(<CloudSection />);
-  const open = await screen.findByRole("button", { name: "Открыть доступ облачным чатам" });
+  const open = await screen.findByRole("switch", { name: "Открыть amemo облачным чатам" });
   await waitFor(() => expect(open).toBeEnabled());
   open.focus();
-  await user.keyboard("{Enter}");
+  await user.keyboard(" ");
   await waitFor(() => expect(screen.getByRole("switch")).toHaveFocus());
   const own = screen.getByRole("button", { name: "Свой адрес" });
   own.focus();
