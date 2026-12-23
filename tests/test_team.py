@@ -80,7 +80,7 @@ def test_presented_uid_already_known_here_is_refused_and_the_code_is_kept(kb):
     local = ids.uuid7()                                         # человек этой службы (с агентом) — тоже не присвоить
     kb.execute("INSERT INTO agent (id) VALUES ('person:local')")
     kb.execute("INSERT INTO person (uid, name, agent) VALUES (%s, 'Хозяин', 'person:local')", (local,))
-    with pytest.raises(team.TeamError, match="already known"):
+    with pytest.raises(team.TeamError, match="already taken"):
         team.join(kb, invitation["code"], name="Mallory", uid=str(local))
     assert team.join(kb, invitation["code"], name="Boris")["member"]["role"] == "member"   # код не потрачен
 
