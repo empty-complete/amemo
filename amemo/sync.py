@@ -2180,6 +2180,12 @@ def home_of(conn: psycopg.Connection, source) -> uuid.UUID | None:
     return conn.execute("SELECT amemo_main_crystal()").fetchone()[0]
 
 
+# own rows of a crystal that carry the wire id of a record of the cloud crystal: the unique index atom_crystal_origin
+# would refuse the record's return home
+_TWIN_AT_HOME = ("SELECT o.id FROM atom o, atom a WHERE a.id = %(a)s AND o.crystal = %(t)s AND o.id <> a.id "
+                 "AND coalesce(o.origin, o.id) = coalesce(a.origin, a.id)")
+
+
 def go_home(conn: psycopg.Connection, atom_id, target, cloud, *, agent: str, reason: str) -> tuple[bool, str | None]:
     """Move a record of the cloud crystal back to its personal crystal target, in its own savepoint: (moved, note).
     A key the record holds that is taken in target is left off the returning row (the body keeps it), with a note
@@ -2189,11 +2195,19 @@ def go_home(conn: psycopg.Connection, atom_id, target, cloud, *, agent: str, rea
         key = conn.execute("SELECT key FROM atom WHERE id = %s AND crystal = %s", (atom_id, cloud)).fetchone()
         if key is None:
             return False, None
+        for (other,) in conn.execute(_TWIN_AT_HOME, {"a": atom_id, "t": target}).fetchall():
+            # an own row of target already carries this record's wire id (an own bundle imported beside the published
+            # record, fixes-storage-1): both texts stay, the imported one as an own record of its own
+            conn.execute("UPDATE atom SET origin = NULL WHERE id = %s", (other,))
+            conn.execute("DELETE FROM version_pair WHERE mine = %s AND crystal = %s", (other, cloud))
+            note = (f"atm:{atom_id}: its home crystal already holds an imported copy of it, atm:{other} — both texts "
+                    "stay there as two records")
         if key[0] is not None and conn.execute("SELECT 1 FROM atom WHERE crystal = %s AND key = %s AND id <> %s",
                                                (target, key[0], atom_id)).fetchone():
             conn.execute("UPDATE atom SET key = NULL WHERE id = %s", (atom_id,))
-            note = (f"atm:{atom_id}: the key {key[0]} is taken in its home crystal — the record came back without "
-                    "it (its text keeps it)")
+            note = "; ".join(filter(None, [note, (
+                f"atm:{atom_id}: the key {key[0]} is taken in its home crystal — the record came back without "
+                "it (its text keeps it)")]))
         conn.execute("UPDATE atom SET crystal = %s WHERE id = %s AND crystal = %s", (target, atom_id, cloud))
         conn.execute("INSERT INTO crystal_log (agent, action, crystal, source, atom_id, detail) "
                      "VALUES (%s, 'move', %s, %s, %s, %s)", (agent, target, cloud, atom_id, Jsonb({"reason": reason})))
@@ -2627,9 +2641,13 @@ def plan(conn: psycopg.Connection, name: str, action: str) -> dict:
             if any(conn.execute("SELECT src_atom FROM link WHERE id = %s", (link,)).fetchone()[0] not in moving
                    for link in links):
                 blocked = "unsent_links"
+    # a record going home whose home crystal holds an imported copy of it: both texts stay there (fixes-storage-1)
+    twins = sum(1 for atom_id, target in going_home.items()
+                if conn.execute(_TWIN_AT_HOME, {"a": atom_id, "t": target}).fetchone())
     return {"name": name, "action": action, "records": records_, "unsent_count": len(atoms), "unsent": unsent,
             "unsent_links": len(links), "move_required": action == "disable" and bool(atoms),
-            "copy_kept": action == "disconnect" and records_ > 0, "blocked": blocked, "home": len(going_home)}
+            "copy_kept": action == "disconnect" and records_ > 0, "blocked": blocked, "home": len(going_home),
+            "twins": twins}
 
 
 def record_states(conn: psycopg.Connection, crystal) -> list[dict]:

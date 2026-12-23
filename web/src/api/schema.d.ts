@@ -5811,6 +5811,8 @@ export interface components {
             blocked: "in_flight" | "unsent_links" | null;
             /** @description disable: records published from a personal crystal that go back there with their history (to the crystal it was merged into, else the main one); they need no move_to */
             home?: number;
+            /** @description disable: records going home whose home crystal holds an imported copy of them; both texts stay there as two records */
+            twins?: number;
         };
         SyncRecordState: {
             ref: string;
