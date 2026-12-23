@@ -481,7 +481,8 @@ kbd {
   font-size: var(--t-meta);
 }
 .folder-move,
-.folder-move label {
+.folder-move label,
+.folder-move__field {
   display: grid;
   gap: var(--s-xs);
   min-width: 0;
