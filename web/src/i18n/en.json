@@ -2661,7 +2661,7 @@
     },
     "mark_tip": "There is a version in “{{crystal}}”",
     "map_line": "There is a version in “{{crystal}}”",
-    "menu_own": "Keep my own version",
+    "menu_own": "Keep my own",
     "open": "Versions and history",
     "icon": "Versions",
     "icon_dot": "Versions: the cloud crystal has new changes",
