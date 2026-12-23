@@ -5,6 +5,7 @@ import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
 import type { components } from "../../api/schema";
 import { Fold } from "../../ui/Fold";
+import { usd } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { Select } from "../../ui/Select";
 import { ResourceDecision } from "../chat/ResourceDecision";
@@ -240,9 +241,9 @@ export function ResourceSettings({ scope }: { scope: unknown[] }) {
                         .join(" · ")}
                     >
                       {row.cost != null
-                        ? `$${(row.cost / 100).toFixed(2)}`
+                        ? usd(row.cost, i18n.language)
                         : row.cost_ceiling != null
-                          ? t("keeper.resource_ceiling", { amount: (row.cost_ceiling / 100).toFixed(2) })
+                          ? t("keeper.resource_ceiling", { cost: usd(row.cost_ceiling, i18n.language) })
                           : t("keeper.resource_unsettled")}
                       {row.accepted_fraction != null &&
                         t("keeper.resource_accepted", { percent: Math.round(row.accepted_fraction * 100) })}

@@ -118,7 +118,7 @@
     "resource_counts": "Завершено {{completed}} · Ошибок {{failed}} · Отказов {{refused}}",
     "resource_unsettled": "Стоимость неизвестна",
     "resource_measured": "Вызовов {{calls}} · Токенов {{tokens}}",
-    "resource_ceiling": "До ${{amount}}",
+    "resource_ceiling": "До {{cost}}",
     "resource_accepted": " · Принято {{percent}}%",
     "resource_economy": "Экономный",
     "resource_balanced": "Сбалансированный",

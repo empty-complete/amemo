@@ -248,7 +248,7 @@ export function OntologyWizard({ id, close }: { id: string; close: () => void })
             }}
           />
           <IconButton
-            icon="down"
+            icon="download"
             label={t("ontology.export")}
             onPress={() => window.location.assign(`/api/v1/crystals/${id}/ontology/export`)}
           />

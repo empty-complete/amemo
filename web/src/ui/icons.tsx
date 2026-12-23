@@ -212,6 +212,7 @@ const paths = {
   device: <path d="M3 4h10v6.4H3ZM1.6 12.4h12.8" />,
   pause: <path d="M6 3.6v8.8M10 3.6v8.8" />,
   upload: <path d="M8 10.4V2.8M4.6 6 8 2.6 11.4 6M3 10.6v2.6h10v-2.6" />,
+  download: <path d="M8 2.6v7.6M4.6 6.8 8 10.2l3.4-3.4M3 10.6v2.6h10v-2.6" />,
   help: (
     <>
       <circle cx="8" cy="8" r="6" />

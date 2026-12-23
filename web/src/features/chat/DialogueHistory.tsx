@@ -233,7 +233,10 @@ export function Result({ job, thread, refresh }: { job: DialogueJob; thread: str
       <p role="status" className="cat-result__state">
         {/* a job that asks a question says so in the question itself, not in a state line above it */}
         {[
-          job.state === "waiting_user" && job.proposal ? null : stateText(t, job.state, job.proposal),
+          (job.state === "waiting_user" && job.proposal) ||
+          (job.state === "waiting_budget" && job.proposal?.waiting)
+            ? null
+            : stateText(t, job.state, job.proposal),
           last && stepName(t, last),
         ]
           .filter(Boolean)

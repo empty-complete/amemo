@@ -118,7 +118,7 @@
     "resource_counts": "{{completed}} completed · {{failed}} failed · {{refused}} blocked",
     "resource_unsettled": "Cost unknown",
     "resource_measured": "{{calls}} calls · {{tokens}} tokens",
-    "resource_ceiling": "Up to ${{amount}}",
+    "resource_ceiling": "Up to {{cost}}",
     "resource_accepted": " · {{percent}}% accepted",
     "resource_economy": "Economy",
     "resource_balanced": "Balanced",

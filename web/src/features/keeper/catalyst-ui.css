@@ -1,8 +1,17 @@
 /* Экраны Каталиста (исследование, команда, ревизия, память, браузер, онтология, доступ к кристаллам):
    одна раскладка для простых элементов — кнопки идут в ряд, всё прочее занимает строку,
    поля выглядят как .fld, числа ревизии — таблица «подпись — значение». */
+/* the shared tabs keep their own row: the tab list and its tabs are left out (zero weight, :where) */
 .cat-ui,
-.cat-ui :is(section, fieldset, form, article, li, div:not(dl > div)) {
+.cat-ui
+  :is(
+    section,
+    fieldset,
+    form,
+    article,
+    li,
+    div:not(dl > div):not(:where([role="tablist"], [role="tablist"] *))
+  ) {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -13,7 +22,16 @@
   font-size: var(--t-label);
   line-height: 1.5;
 }
-.cat-ui :is(section, fieldset, form, article, li, div:not(dl > div)) > :not(button, label, select),
+.cat-ui
+  :is(
+    section,
+    fieldset,
+    form,
+    article,
+    li,
+    div:not(dl > div):not(:where([role="tablist"], [role="tablist"] *))
+  )
+  > :not(button, label, select),
 .cat-ui > :not(button, label, select) {
   flex: 1 1 100%;
   min-width: 0;
@@ -52,6 +70,13 @@
   gap: var(--s-3xs);
   min-width: 0;
   color: var(--muted);
+}
+/* the shared checkbox keeps its box and text in one row (the label rule above is a grid) */
+.cat-ui label.uicheck {
+  display: inline-flex;
+  flex: 1 1 100%;
+  gap: var(--s-xs);
+  color: var(--foreground);
 }
 .cat-ui label:has(> input:is([type="checkbox"], [type="radio"])) {
   display: flex;
