@@ -243,7 +243,7 @@ def take(conn: psycopg.Connection, ref, body, *, agent: str, objects=None) -> di
         rev = _write(conn, t, written, agent=agent, reason=reason, parents=[t.own_head, dot["wire"]], status=status)
         answer_id = None
         if not mine_dot:
-            keys = store.Keys(conn)
+            keys = store.Keys(conn, t.facts.pair.crystal)
             keys.prepare([dot["payload"]])
             answer_id = store.answer(conn, t.facts.pair, "update", agent=agent, seen_key=keys.key(dot["payload"]),
                                      seen_revision=dot["wire"], seen_body=dot["payload"], mine_before=t.own_head,
@@ -361,7 +361,7 @@ def merge(conn: psycopg.Connection, ref, body, *, agent: str, objects=None) -> d
         status = lower(t.own_status, dot["status"])
         rev = _write(conn, t, result.body, agent=agent, reason=f"versions: merge {dot['wire']} into atm:{t.mine}",
                      parents=[t.own_head, dot["wire"]], status=status)
-        keys = store.Keys(conn)
+        keys = store.Keys(conn, t.facts.pair.crystal)
         keys.prepare([dot["payload"]])
         answer_id = store.answer(conn, t.facts.pair, "merge", agent=agent, seen_key=keys.key(dot["payload"]),
                                  seen_revision=dot["wire"], seen_body=dot["payload"], mine_before=t.own_head,
@@ -449,7 +449,7 @@ def own(conn: psycopg.Connection, ref, body, *, agent: str, objects=None) -> dic
                                status=422) from None
         mine = uuid.UUID(done["records"][0]["ref"].split(":", 1)[1])
         pair = store.make_pair(conn, mine, cloud_crystal, wire, cloud_id, "own")
-        keys = store.Keys(conn)
+        keys = store.Keys(conn, pair.crystal)
         keys.prepare([dot["payload"]])
         made = conn.execute("SELECT id, n, changeset_id FROM atom_current WHERE atom_id = %s", (mine,)).fetchone()
         answer_id = store.answer(conn, pair, "own", agent=agent, seen_key=keys.key(dot["payload"]),
