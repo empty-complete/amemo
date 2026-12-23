@@ -2186,6 +2186,8 @@ paths:
                 outcome: { type: string, enum: [confirmed, partial, refuted, uncertain], description: "Человек — confirmed или refuted; модель (только пункты semantic) — любой из четырёх с confidence" }
                 note: { type: string, description: "Скрытое в <private>…</private> вырезается до записи (предупреждения в ответе нет)" }
                 confidence: { type: number, minimum: 0, maximum: 1, description: "Уверенность модели; у решения модели обязательна" }
+                choices: { type: object, additionalProperties: true, description: "Accepting a divergence or a proposed version merges it with the main version (three texts: its base, the main one, the proposal). Where both changed the same place: {place path: own | cloud | both | {write: value}}; own is the main version, cloud the proposal. Without them such a place gives 409 merge_places with places and whole_removes, and nothing is written" }
+                whole: { type: boolean, description: "«Взять целиком»: the text of the proposal whole; the 409 merge_places answer names what leaves the main text (whole_removes)" }
       responses:
         "200":
           description: OK

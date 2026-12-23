@@ -291,3 +291,70 @@ def test_an_old_server_gets_no_proposal():
         sync_docs.require_feature(old, "propose")
     assert e.value.code == "server_too_old" and e.value.status == 409 and "update" in str(e.value)
     sync_docs.require_feature({**old, "features": ["propose"]}, "propose")
+
+
+# --- accepting merges (the fault of main: accepting replaced the other person's edit) ---
+
+LINES = "Первая строка\nВторая строка\nТретья строка"
+
+
+def lines_doc(text: str) -> dict:
+    return {"kind": "document", "label": {"ru": "Журнал"}, "body": {"ru": text}}
+
+
+@pytest.fixture
+def three(server_, world, kb):
+    """One record (n = 1) and three proposals from it, each changing another line: Boris, Anna and Gleb."""
+    client = server_()
+    first = {**record("Журнал"), "payload": lines_doc(LINES)}
+    push(client, world, kb, first, role="admin")
+    rid, base = uuid.UUID(first["id"]), first["revision"]
+    gleb = team.join(kb, team.invite(kb, role="member")["code"], name="Gleb")
+
+    def proposal(old, new):
+        return {**version(kb, rid, base, ""), "payload": lines_doc(LINES.replace(old, new))}
+    push(client, world, kb, proposal("Первая строка", "Первая строка Бориса"))
+    push(client, world, kb, proposal("Вторая строка", "Вторая строка Анны"), role="admin")
+    push_token(client, kb, gleb["token"], proposal("Третья строка", "Третья строка Глеба"))
+    return {"client": client, "id": rid, "items": open_proposals(kb, rid)}
+
+
+@pytest.mark.parametrize("order", [(0, 1, 2), (2, 1, 0), (1, 2, 0)])
+def test_three_proposals_from_one_base_in_any_order_keep_every_edit(three, world, kb, order):
+    """Three answers, one per proposal; an older client's request (outcome alone) merges as well."""
+    client, rid = three["client"], three["id"]
+    for i in order:
+        answer = client.post(f"{V1}/review/items/{three['items'][i]['id']}/resolve", json={"outcome": "confirmed"},
+                             headers=auth(world, "member"))
+        assert answer.status_code == 200, answer.text
+    body = kb.execute("SELECT payload->'body'->>'ru' FROM atom_current WHERE atom_id = %s", (rid,)).fetchone()[0]
+    assert body == "Первая строка Бориса\nВторая строка Анны\nТретья строка Глеба"
+    assert open_proposals(kb, rid) == []
+    states = [s for _, s in texts(kb, rid).values()]
+    assert states.count("accepted") == 3 and "pending" not in states
+
+
+def test_a_failure_in_the_middle_of_accepting_leaves_nothing_half_done(three, world, kb, monkeypatch):
+    from amemo import review
+    client, rid = three["client"], three["id"]
+    first, second = three["items"][0], three["items"][1]
+    assert client.post(f"{V1}/review/items/{first['id']}/resolve", json={"outcome": "confirmed"},
+                       headers=auth(world, "member")).status_code == 200
+    before = (current(kb, rid), texts(kb, rid))
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("the disk is full")
+    monkeypatch.setattr(review.credits, "copy", broken)
+    with pytest.raises(RuntimeError):
+        review.resolve(kb, second["id"], "confirmed", agent=world["member"]["agent"])
+    assert (current(kb, rid), texts(kb, rid)) == before
+    assert kb.execute("SELECT state FROM review_item WHERE id = %s", (second["id"],)).fetchone()[0] == "queued"
+
+
+def test_accepting_never_raises_the_status(three, world, kb):
+    client, rid = three["client"], three["id"]
+    from amemo import records
+    records.set_status(kb, "atom", rid, "needs_review", agent="person:operator", reason="test")
+    client.post(f"{V1}/review/items/{three['items'][0]['id']}/resolve", json={"outcome": "confirmed"},
+                headers=auth(world, "member"))
+    assert kb.execute("SELECT status FROM atom WHERE id = %s", (rid,)).fetchone()[0] == "needs_review"

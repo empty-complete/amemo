@@ -11372,6 +11372,12 @@ export interface operations {
                     note?: string;
                     /** @description Уверенность модели; у решения модели обязательна */
                     confidence?: number;
+                    /** @description Accepting a divergence or a proposed version merges it with the main version (three texts: its base, the main one, the proposal). Where both changed the same place: {place path: own | cloud | both | {write: value}}; own is the main version, cloud the proposal. Without them such a place gives 409 merge_places with places and whole_removes, and nothing is written */
+                    choices?: {
+                        [key: string]: unknown;
+                    };
+                    /** @description «Взять целиком»: the text of the proposal whole; the 409 merge_places answer names what leaves the main text (whole_removes) */
+                    whole?: boolean;
                 };
             };
         };

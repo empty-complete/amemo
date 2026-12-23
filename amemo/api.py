@@ -2404,7 +2404,7 @@ def _catch_up(conn: psycopg.Connection, remote, store) -> None:
 
 
 def review_resolve(conn: psycopg.Connection, item_id, *, agent: str, outcome, note=None, confidence=None,
-                   store=None) -> dict:
+                   store=None, choices=None, whole=None) -> dict:
     """Решить пункт: verification_id, статус записи после решения и id новых пунктов (queued). Права — библиотека:
     человек решает всё (confirmed, refuted), модель — только semantic, не свой пакет и с уверенностью confidence.
     Пункт записи подключённого командного кристалла решается на сервере (нужна связь); копия догоняет сразу."""
@@ -2416,15 +2416,19 @@ def review_resolve(conn: psycopg.Connection, item_id, *, agent: str, outcome, no
         remote = sync.by_crystal(conn, row[0]) if row else None
         if remote is not None:
             body = {"outcome": outcome, **({"note": note} if note is not None else {}),
-                    **({"confidence": confidence} if confidence is not None else {})}
+                    **({"confidence": confidence} if confidence is not None else {}),
+                    **({"choices": choices} if choices is not None else {}),
+                    **({"whole": whole} if whole is not None else {})}
             result = sync.forward(conn, remote, "POST", f"/api/v1/review/items/{iid}/resolve", body, agent=agent)
             _catch_up(conn, remote, store)
             return result
     if outcome in (None, ""):
         raise BadRequest(f"outcome: an outcome is required — {', '.join(OUTCOMES)}")
+    if whole is not None and not isinstance(whole, bool):
+        raise BadRequest("whole: true or false")
     result = review.resolve(conn, iid, _enum(outcome, "outcome", OUTCOMES), agent=agent,
                             confidence=_number(confidence, "confidence", low=0, high=1),
-                            note=_note(note))
+                            note=_note(note), choices=choices, whole=bool(whole))
     return {"verification_id": str(result["verification_id"]), "status": result["status"],
             "queued": [str(q["id"]) for q in result["queued"]]}
 

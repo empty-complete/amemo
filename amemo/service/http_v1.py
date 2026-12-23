@@ -663,7 +663,8 @@ async def resolve_review_item(request: Request) -> JSONResponse:
             session.person_only(request, "resolving a divergence")
         return api.review_resolve(conn, request.path_params["id"], agent=request.state.agent,
                                   outcome=body.get("outcome"), note=body.get("note"),
-                                  confidence=body.get("confidence"), store=request.app.state.store)
+                                  confidence=body.get("confidence"), store=request.app.state.store,
+                                  choices=body.get("choices"), whole=body.get("whole"))
     return JSONResponse(await _call(request, run))
 
 
