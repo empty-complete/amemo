@@ -290,10 +290,14 @@ def _make_pairs(conn, found: Sequence[tuple]) -> int:
         "AND NOT EXISTS (SELECT 1 FROM version_pair v WHERE v.mine = q.mine AND v.crystal = q.crystal) "
         "ON CONFLICT DO NOTHING", cols).rowcount
     if made >= 500:
-        # many pairs at once (a first connection): the planner would still count the table as empty and choose
-        # nested loops over thousands of rows for the summary that follows
-        conn.execute("ANALYZE version_pair")
+        _analyze_pairs(conn)
     return made
+
+
+def _analyze_pairs(conn) -> None:
+    """Many pairs at once (a first connection): the planner would still count the table as empty and choose nested
+    loops over thousands of rows for the summary that follows."""
+    conn.execute("ANALYZE version_pair")
 
 
 # --- bodies between the two sides ---

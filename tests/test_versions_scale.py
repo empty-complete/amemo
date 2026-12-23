@@ -70,7 +70,7 @@ def test_twenty_thousand_records_answer_within_a_second(scale_kb, monkeypatch):
             finally:
                 parts[name] = parts.get(name, 0.0) + time.perf_counter() - t0
         monkeypatch.setattr(store, name, call)
-    for name in ("_found_in_crystal", "_make_pairs", "settle_sent", "crystal_pairs_split", "facts",
+    for name in ("_found_in_crystal", "_make_pairs", "_analyze_pairs", "settle_sent", "crystal_pairs_split", "facts",
                  "move_silently", "stamp", "equal_candidates"):
         timed_part(name)
     start = time.perf_counter()
