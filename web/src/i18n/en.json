@@ -1104,8 +1104,19 @@
       "valid_to": "Valid to",
       "qualifiers": "Own properties",
       "sources": "Sources",
-      "attachments": "Attachments"
+      "attachments": "Attachments",
+      "aliases": "Aliases",
+      "codes": "Codes",
+      "kind": "Kind",
+      "properties": "Properties",
+      "derived_from": "Derived from"
     },
+    "diff_removed": "removed:",
+    "diff_added": "added:",
+    "diff_unchanged_one": "{{count}} paragraph unchanged",
+    "diff_unchanged_few": "{{count}} paragraphs unchanged",
+    "diff_unchanged_many": "{{count}} paragraphs unchanged",
+    "diff_unchanged_other": "{{count}} paragraphs unchanged",
     "versions": "The source changed",
     "old": "Was (version {{n}})",
     "new": "Now (version {{n}})",
@@ -2282,11 +2293,7 @@
       "compare": "Compare the texts",
       "needs_server": "No connection to the team server. This record can change only with a connection.",
       "revoked": "Access to the crystal is revoked. Its records cannot change.",
-      "detached": "The crystal is disconnected. Its records cannot change. Connect it again.",
-      "copy_menu": "Make a personal copy",
-      "copy_existing": "The personal copy made before is open.",
-      "copy_as_note": "Copied as a note: a deviation needs a link to a record of the cloud crystal.",
-      "copy_review": "The copy waits for review: the original is not verified yet."
+      "detached": "The crystal is disconnected. Its records cannot change. Connect it again."
     },
     "publish": {
       "menu": "Publish to a crystal…",
@@ -2648,5 +2655,31 @@
       "changed": "Another administrator changed the list. Check the new list and try again.",
       "note_needed": "Without notes a deviation cannot take «Was» as text: only a chosen record."
     }
+  },
+  "version": {
+    "mark": {
+      "newer": "newer",
+      "mine_newer": "yours newer",
+      "apart": "apart",
+      "retired": "retired"
+    },
+    "mark_tip": "There is a version in “{{crystal}}”",
+    "map_line": "There is a version in “{{crystal}}”",
+    "menu_own": "Keep my own version",
+    "open": "Versions and history",
+    "icon": "Versions",
+    "icon_dot": "Versions: the cloud crystal has new changes",
+    "filter": "Versions",
+    "filter_any": "Any",
+    "row": {
+      "newer": "Newer there",
+      "mine_newer": "Yours are newer",
+      "sets_only": "Only tags differ",
+      "look": "Need a look",
+      "kept": "You kept yours",
+      "equal": "Recorded separately"
+    },
+    "own_made": "This is your version. Others will not see it.",
+    "own_existing": "You already had your version: it is open now."
   }
 }

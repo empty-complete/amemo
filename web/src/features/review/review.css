@@ -222,6 +222,30 @@
   background: color-mix(in oklab, var(--success) 18%, transparent);
   text-decoration: none;
 }
+/* sets (tags, sources, references): one chip per item, struck out or underlined */
+.diff__set {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  white-space: normal;
+}
+.diff__set del,
+.diff__set ins {
+  padding: 0 var(--s-2xs);
+  border-radius: var(--s-2xs);
+}
+.diff__fold {
+  display: block;
+  margin-block: var(--s-2xs);
+  color: var(--muted);
+  font-size: var(--t-meta);
+}
+.diff__slot {
+  text-transform: uppercase;
+}
 .vers {
   display: grid;
   grid-template-columns: 1fr 1fr;
