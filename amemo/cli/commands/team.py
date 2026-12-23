@@ -25,7 +25,9 @@ def register(sub, shared) -> None:
     p.add_argument("--role", choices=("reader", "member", "admin"),
                    help="the role of the new person; with --member of a removed member: the role they come back with")
     p.add_argument("--member", metavar="UID", help="another device of this member (keeps their role); for a removed "
-                   "member the invitation readmits them (their earlier role unless --role)")
+                   "member the invitation readmits them (their earlier role unless --role); for the person of this "
+                   "base who is not a member yet (amemo identity), an invitation only for that id (--role, default "
+                   "admin)")
     p.add_argument("--days", type=int, help="the lifetime in days (default: 7, a device invitation 1)")
     p.add_argument("--hours", type=int, help="the lifetime in hours")
     add(inner, shared, "members", "List the members with their roles.", run_members)
@@ -53,7 +55,12 @@ def _shown(ctx, made: dict) -> str:
     what = f"role {made['role']}" if made["role"] else f"another device of {made['member']}"
     if made.get("readmit"):
         what = f"readmits the removed member {made['member']} as {made['readmit']}"
+    if made.get("person"):
+        what = f"role {made['role']}, only for the person {made['person']} of this base"
     lines = [made["code"], f"Invitation ({what}), valid until {made['expires_at']}. The code is shown once."]
+    if made.get("person"):                    # браузер не присылает этот uid: только своё amemo этого человека
+        lines.append("Accept it from the amemo that holds this id: amemo remote add <address> <code>.")
+        return "\n".join(lines)
     lines.append(f"Link: {link}" if link else "Set AMEMO_PUBLIC_URL to get a link https://<address>/join#<code>.")
     lines.append("From amemo: amemo remote add <address> <code>.")
     return "\n".join(lines)
@@ -85,7 +92,7 @@ def run_invite(ctx, args) -> int:
         raise CliError("give --role (a new person) or --member (another device of a member)", exit=USAGE,
                        code="bad_request")
     made = team.invite(ctx.connect(), role=args.role, member=args.member, days=args.days, hours=args.hours)
-    made["link"] = _link(ctx, made["code"])
+    made["link"] = None if made.get("person") else _link(ctx, made["code"])   # браузер не присылает этот uid
     ctx.emit(made, lambda m: _shown(ctx, m))
     return 0
 
@@ -109,6 +116,8 @@ def _log_note(e: dict) -> str:
                      + (f", before: {d['as_author_name']}" if d.get("as_author_name") else ""))
     if d.get("readmitted"):
         notes.append(f"readmitted as {d['readmitted'].get('role')}")
+    if d.get("own_person"):
+        notes.append("the person of this base, invited from the server command line")
     if d.get("repeated"):
         notes.append("the same code again: the first answer did not arrive, a new token")
     return "  " + "; ".join(notes) if notes else ""

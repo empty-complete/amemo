@@ -302,6 +302,43 @@ def test_the_same_code_again_after_a_lost_answer_gives_a_new_token(kb):
     assert e.value.code == "invitation_invalid"
 
 
+def test_the_person_of_the_base_joins_under_their_id_only_with_a_server_cli_invitation(kb):
+    """Личная база стала сервером: её человек (с агентом, без строки member) входит под тем uid, которым писал
+    записи, только по приглашению CLI сервера (actor None), привязанному к этому uid. Веб (actor — участник) его не
+    делает; другой uid и вход без uid (браузер) — identity_mismatch, и код не тратится."""
+    world = initialised(kb)
+    owner = ids.uuid7()
+    kb.execute("INSERT INTO agent (id) VALUES ('person:owner')")
+    kb.execute("INSERT INTO person (uid, name, agent) VALUES (%s, 'Хозяин', 'person:owner')", (owner,))
+    with pytest.raises(team.TeamError) as e:                    # из веба (действует участник) — нельзя
+        team.invite(kb, member=str(owner), actor=world["admin"])
+    assert e.value.code == "not_found"
+    with pytest.raises(team.TeamError) as e:                    # обычное приглашение — по-прежнему отказ
+        joined(kb, "member", "Хозяин", uid=str(owner))
+    assert e.value.code == "identity_taken"
+    made = team.invite(kb, member=str(owner))
+    assert made["role"] == "admin" and made["member"] is None and made["person"] == str(owner)
+    for uid in (str(ids.uuid7()), None):
+        with pytest.raises(team.TeamError) as e:
+            team.join(kb, made["code"], name="Mallory", uid=uid, device="browser")
+        assert e.value.code == "identity_mismatch"
+    came = team.join(kb, made["code"], name="Филипп", uid=str(owner), device="laptop")
+    assert came["member"] == {"uid": str(owner), "name": "Филипп", "agent": "person:owner", "role": "admin"}
+    assert team.authenticate(kb, came["token"]).person == owner
+    assert kb.execute("SELECT count(*) FROM person WHERE agent = 'person:owner'").fetchone()[0] == 1
+    entry = team.access_log(kb)["entries"][0]
+    assert entry["action"] == "join" and entry["detail"]["own_person"] is True
+    again = team.join(kb, made["code"], name="Филипп", uid=str(owner), device="laptop")   # ответ не дошёл
+    assert again["member"]["uid"] == str(owner) and team.member(kb, owner)["tokens"] == 1
+    with pytest.raises(team.TeamError) as e:                    # теперь участник: приглашение устройства
+        team.invite(kb, member=str(owner), role="admin")
+    assert e.value.code == "bad_request"
+    assert team.invite(kb, member=str(owner))["member"] == str(owner)
+    with pytest.raises(team.TeamError) as e:                    # неизвестный uid — как раньше
+        team.invite(kb, member=str(ids.uuid7()))
+    assert e.value.code == "not_found"
+
+
 def test_wrong_codes_are_indistinguishable(kb):
     world = initialised(kb)
     expired = team.invite(kb, role="member", hours=1)
