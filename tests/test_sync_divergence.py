@@ -52,20 +52,40 @@ def test_a_stale_edit_waits_with_a_divergence_item_and_both_texts_are_kept(diver
     assert (details["base_revision"], details["current_revision"]) == (1, 2)
 
 
-def resolve(diverged, world, outcome, role="member"):
+def resolve(diverged, world, outcome, role="member", status=200, **extra):
     item_id = diverged["item"][0]["id"]
-    response = diverged["client"].post(f"{V1}/review/items/{item_id}/resolve", json={"outcome": outcome},
+    response = diverged["client"].post(f"{V1}/review/items/{item_id}/resolve", json={"outcome": outcome, **extra},
                                        headers=auth(world, role))
-    assert response.status_code == 200, response.text
+    assert response.status_code == status, response.text
     return response.json()
 
 
-def test_any_member_takes_the_divergent_edit(diverged, world, kb):
-    resolve(diverged, world, "confirmed")
+def test_taking_an_edit_that_changed_the_same_place_asks_and_writes_nothing(diverged, world, kb):
+    """Both changed the title since revision 1: accepting is a merge, and the place is named — today's request of an
+    older client gets the same answer instead of replacing the other person's text."""
+    record_id = diverged["record_id"]
+    before = labels(kb, record_id)
+    asked = resolve(diverged, world, "confirmed", status=409)
+    assert asked["code"] == "merge_places"
+    assert [p["path"] for p in asked["places"]] == ["label.ru"]
+    assert asked["places"][0]["own"] == "Правка участника" and asked["places"][0]["cloud"] == "Правка администратора"
+    assert "label" in asked["whole_removes"]
+    assert labels(kb, record_id) == before and current(kb, record_id) == 2
+    state = kb.execute("SELECT state FROM review_item WHERE id = %s", (diverged["item"][0]["id"],)).fetchone()[0]
+    assert state == "queued"
+
+
+def test_any_member_takes_the_divergent_edit_by_choosing_the_place(diverged, world, kb):
+    resolve(diverged, world, "confirmed", choices={"label.ru": "cloud"})
     record_id = diverged["record_id"]
     assert current(kb, record_id) == 3
     assert labels(kb, record_id)[3] == ("Правка администратора", "accepted")
     assert labels(kb, record_id)[2] == ("Правка участника", "none")              # текст участника — в истории
+
+
+def test_taking_the_proposal_whole_is_a_separate_choice(diverged, world, kb):
+    resolve(diverged, world, "confirmed", whole=True)
+    assert labels(kb, diverged["record_id"])[current(kb, diverged["record_id"])][0] == "Правка администратора"
 
 
 def test_declining_keeps_the_server_version_and_the_declined_text(diverged, world, kb):
@@ -75,27 +95,21 @@ def test_declining_keeps_the_server_version_and_the_declined_text(diverged, worl
     assert labels(kb, record_id)[3] == ("Правка администратора", "declined")
 
 
-def test_a_later_edit_does_not_close_the_divergence_and_taking_it_does_not_overwrite_it(diverged, world, kb):
-    """После расхождения вышла ещё одна правка (n=4): «принять» расходящуюся (n=3) не пишет её поверх n=4 молча —
-    её тело встаёт новой ждущей ревизией с новым пунктом divergence (решение после проверки, M3)."""
+def test_taking_a_proposal_after_another_edit_asks_again(diverged, world, kb):
+    """После расхождения вышла ещё одна правка (n=4): «принять» расходящуюся (n=3) объединяет её с n=4 от её базы
+    (n=1). Обе изменили название — место спора, ничего не записано; выбор — объединённая ревизия поверх n=4."""
     record_id = diverged["record_id"]
     edit(diverged["client"], world, "member", record_id, 2, "Ещё правка участника")
     assert current(kb, record_id) == 4
     state = kb.execute("SELECT state FROM review_item WHERE id = %s", (diverged["item"][0]["id"],)).fetchone()[0]
     assert state == "queued"
-    resolve(diverged, world, "confirmed")
+    asked = resolve(diverged, world, "confirmed", status=409)
+    assert [p["own"] for p in asked["places"]] == ["Ещё правка участника"]
+    assert current(kb, record_id) == 4
+    resolve(diverged, world, "confirmed", choices={"label.ru": "cloud"})
     texts = labels(kb, record_id)
-    assert current(kb, record_id) == 4 and texts[4][0] == "Ещё правка участника"
-    assert texts[5] == ("Правка администратора", "pending") and texts[3] == ("Правка администратора", "accepted")
-    again = kb.execute("SELECT details FROM review_item WHERE record_id = %s AND reason = 'divergence' "
-                       "AND state = 'queued'", (record_id,)).fetchone()[0]
-    assert (again["base_revision"], again["current_revision"]) == (2, 4)
-
-
-def test_taking_a_divergent_edit_right_after_it_writes_on_top(diverged, world, kb):
-    """Текущая — та, от которой правка разошлась: принятие делает правку текущей (n=3 > текущей 2)."""
-    resolve(diverged, world, "confirmed")
-    assert current(kb, diverged["record_id"]) == 3
+    assert current(kb, record_id) == 5 and texts[5] == ("Правка администратора", "none")
+    assert texts[4][0] == "Ещё правка участника" and texts[3] == ("Правка администратора", "accepted")
 
 
 def test_a_reader_does_not_resolve(diverged, world):

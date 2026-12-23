@@ -55,7 +55,7 @@ CLOUD = ("access from cloud chats (OAuth) is a feature of the person's local ame
 class Rule:
     role: int
     person: bool = False            # только сам человек, без X-Amemo-Agent
-    scope: str | None = None        # own_changeset, own_merge, own_merge_record
+    scope: str | None = None        # own_changeset, own_merge, own_merge_record, own_proposal
     why: str | None = None          # у OFF — почему выключено
 
 
@@ -111,6 +111,8 @@ HTTP: dict[tuple[str, str], Rule] = {
     # писать записи и связи, раскладывать по папкам, проверять черновики моделей
     ("POST", f"{V}/submit"): M, ("POST", f"{V}/records/move"): M, ("PATCH", f"{V}/records/{{ref}}/folder"): M,
     ("POST", f"{V}/objects"): M, ("POST", f"{V}/review/items/{{id}}/resolve"): M,
+    # отозвать предложенную версию: автор — свою, администратор — любую; только человек (спецификация версий записи)
+    ("POST", f"{V}/review/items/{{id}}/withdraw"): _r(MEMBER, person=True, scope="own_proposal"),
     # выключено: совет и отклонение Каталиста (на сервере команды Каталиста нет)
     ("GET", f"{V}/review/batch"): OWN, ("POST", f"{V}/review/batch"): OWN,
     ("POST", f"{V}/review/batch/{{id}}/undo"): OWN, ("POST", f"{V}/review/enqueue"): M,
@@ -421,6 +423,22 @@ def own_changeset(conn, principal: team.Principal, changeset_id) -> Refusal | No
     row = conn.execute("SELECT person FROM changeset WHERE id = %s", (cs,)).fetchone()
     if row is None or row[0] != principal.person:
         return Refusal(403, "forbidden", "a member reverts only their own batches; an administrator reverts any")
+    return None
+
+
+def own_proposal(conn, principal: team.Principal, item_id) -> Refusal | None:
+    """Отзыв предложенной версии: администратор — любую, участник — свою (details.person пункта — он сам). Чужая и
+    несуществующая участнику — один и тот же 403."""
+    if principal.role == "admin":
+        return None
+    try:
+        iid = uuid.UUID(str(item_id))
+    except ValueError:
+        return None                                   # неверный id разберёт обработчик (400)
+    row = conn.execute("SELECT details->>'person' FROM review_item WHERE id = %s AND reason = 'divergence' "
+                       "AND details->>'proposal' = 'true'", (iid,)).fetchone()
+    if row is None or row[0] != str(principal.person):
+        return Refusal(403, "forbidden", "a member withdraws only their own version; an administrator withdraws any")
     return None
 
 

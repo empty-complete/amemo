@@ -6,7 +6,7 @@ import uuid
 import pytest
 
 from amemo import sync
-from sync_support import doc
+from sync_support import doc, publish
 from conftest import app_connect
 
 pytest_plugins = ["test_team_service", "sync_support"]
@@ -181,7 +181,7 @@ def test_a_published_object_takes_no_versions_from_the_server(two):
     personal = records.commit(a.conn, [records.Item("atom", {**doc("С файлом"), "sources": [
         {"object": f"obj:{version.object_id}", "object_version": 1, "digest": version.digest,
          "quote": "Личный отчёт."}]})], agent=a.agent).revisions[0].record_id
-    sync.publish(a.conn, "team", [f"atm:{personal}"], with_links=False, agent=a.agent)
+    publish(a, [personal])
     remote = sync.get(a.conn, "team")
     batch = {"format": "amem.sync/1", "base": str(remote.base), "crystal": str(remote.crystal),
              "after": remote.cursor, "next": remote.cursor, "mark": str(remote.cursor_mark), "more": False,
@@ -351,7 +351,7 @@ def test_a_revision_the_server_lost_is_shown_and_sent_again_only_on_request(two)
     record_id = rid(a.write(doc("Было на сервере")))
     a.exchange()
     # ревизия, которую сервер знал до восстановления из копии: у сервера её больше нет
-    with sync.applying(a.conn):
+    with sync.applying(a.conn, a.crystal):
         lost = records.commit(a.conn, [records.Item("atom", doc("Потеряно сервером"), record_id, checkpoint=True)],
                               agent=a.agent).revisions[0].revision_id
         a.conn.execute("INSERT INTO sync_known (ref, remote, kind, confirmed) SELECT %s, id, 'revision', false "
@@ -494,7 +494,7 @@ def test_a_revision_the_server_does_not_have_is_found_from_data_not_flags(two):
     a = two["a"]
     record_id = rid(a.write(doc("На сервере")))
     a.exchange()
-    with sync.applying(a.conn):                              # ревизия без всякой пометки: сервер о ней не знает
+    with sync.applying(a.conn, a.crystal):                              # ревизия без всякой пометки: сервер о ней не знает
         records.commit(a.conn, [records.Item("atom", doc("Только здесь"), record_id, checkpoint=True)],
                        agent=a.agent)
     a.exchange()
@@ -692,7 +692,7 @@ def test_a_based_unit_takes_only_the_next_number_and_only_from_the_current_revis
 def _lost_revision(member, record_id, label, agent=None):
     """Ревизия, которую сервер знал до восстановления и потерял: в копии она есть, у сервера — нет."""
     from amemo import records
-    with sync.applying(member.conn):
+    with sync.applying(member.conn, member.crystal):
         lost = records.commit(member.conn, [records.Item("atom", doc(label), record_id, checkpoint=True)],
                               agent=agent or member.agent).revisions[0].revision_id
         member.conn.execute("INSERT INTO sync_known (ref, remote, kind, confirmed) SELECT %s, id, 'revision', false "

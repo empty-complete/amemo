@@ -8,7 +8,7 @@ import pytest
 
 from amemo import api, records, sync, team
 from amemo.ids import uuid7
-from sync_support import doc, snapshot
+from sync_support import doc, publish, snapshot
 
 pytest_plugins = ["test_team_service", "sync_support"]
 
@@ -208,9 +208,11 @@ def test_a_pulled_document_for_a_personal_record_is_refused(two):
     record = next(d for d in batch["documents"] if d["type"] == "record")
     batch["documents"].append({**record, "id": str(personal), "status": "rejected", "status_log": []})
     sync.apply_batch(b.conn, remote, batch)
+    # versions of one record: the document becomes a cloud row beside the personal one; the personal row stays
     assert b.conn.execute("SELECT status, crystal::text FROM atom WHERE id = %s", (personal,)).fetchone() == \
         ("verified", b.personal)
-    assert b.conn.execute("SELECT count(*) FROM sync_parked WHERE doc->>'id' = %s", (str(personal),)).fetchone()[0] == 1
+    assert b.conn.execute("SELECT status FROM atom WHERE origin = %s AND crystal = %s",
+                          (personal, b.crystal)).fetchone() == ("rejected",)
     assert b.conn.execute("SELECT 1 FROM sync_known WHERE ref = %s", (personal,)).fetchone() is None
 
 
@@ -229,18 +231,20 @@ def test_a_body_that_does_not_match_its_hash_is_refused(two):
 
 # --- состояние связи ---
 
-def test_server_restored_from_backup_stops_exchange_and_keeps_copy(two):
+def test_server_restored_from_backup_continues_and_keeps_copy(two):
+    # spec of versions: «Сервер восстановили из копии: подключение продолжается» — the copy reads the server again
     a, b = two["a"], two["b"]
     record_id = rid(a.write(doc("До восстановления")))
     a.exchange()
     b.exchange()
     b.conn.execute("UPDATE remote SET cursor_mark = %s WHERE name = 'team'", (uuid.uuid4(),))   # журнал «не тот»
-    a.write(doc("После"))
+    after = rid(a.write(doc("После")))
     a.exchange()
-    with pytest.raises(sync.SyncError):
-        b.exchange()
-    assert sync.get(b.conn, "team").state == "history_changed"
+    b.exchange()
+    assert sync.get(b.conn, "team").state == "in_sync"
     assert revisions(b.conn, record_id)[0][2] == "До восстановления"
+    assert revisions(b.conn, after)[0][2] == "После"
+    assert b.conn.execute("SELECT count(*) FROM sync_known WHERE NOT confirmed").fetchone()[0] == 0
 
 
 def test_other_base_stops_exchange(two):
@@ -350,9 +354,9 @@ def test_publish_moves_the_record_and_its_chain_and_sends_it(two):
     source = rid(a.write(doc("Источник"), crystal=None))
     records.commit(a.conn, [], [{"rel": "see_also", "src": f"atm:{source}", "dst": f"atm:{target}"}], agent=a.agent)
     with pytest.raises(sync.SyncError) as e:
-        sync.publish(a.conn, "team", [f"atm:{source}"], with_links=False, agent=a.agent)
+        publish(a, [source])
     assert e.value.code == "chain_required"
-    sync.publish(a.conn, "team", [f"atm:{source}"], with_links=True, agent=a.agent)
+    publish(a, [source], with_links=True)
     a.exchange()
     b.exchange()
     assert b.conn.execute("SELECT count(*) FROM atom WHERE id IN (%s, %s)", (source, target)).fetchone()[0] == 2
@@ -376,7 +380,7 @@ def test_a_file_with_a_wrong_hash_is_not_stored(two):
     b.conn.execute("INSERT INTO object_version (object_id, kind, n, digest, size, recorded_at) "
                    "VALUES (%s, 'file', 1, %s, %s, now())", (oid, digest, len(data)))
     b.conn.execute("INSERT INTO sync_object (object_id, remote, origin) SELECT %s, id, 'pulled' FROM remote", (oid,))
-    with sync.applying(b.conn):
+    with sync.applying(b.conn, b.crystal):
         made = records.commit(b.conn, [records.Item("atom", {**doc("С файлом"), "sources": [
             {"object": f"obj:{oid}", "object_version": 1, "digest": digest, "quote": "file"}]})], agent=b.agent,
             crystal=b.crystal)

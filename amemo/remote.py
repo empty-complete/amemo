@@ -101,29 +101,43 @@ def _name(value: str | None, fallback: str) -> str:
     return name
 
 
-def taken(conn: psycopg.Connection, url: str, crystal_id) -> str | None:
+def taken(conn: psycopg.Connection, url: str, crystal_id, *, moved: bool = False) -> str | None:
     """Почему этот сервер не может стать кристаллом id здесь, или None. Сервер сам называет id своего кристалла, а id
     кристаллов не секрет (base_id, .amemo.toml): сервер, назвавший id кристалла этого устройства, получил бы его записи
     первым же обменом. Подключение берёт только кристалл, которого здесь ещё нет, или копию этого же адреса (её
-    подключают снова); основной, личный кристалл и копию другого сервера — нет."""
+    подключают снова); основной, личный кристалл и копию другого сервера — нет.
+
+    moved — человек ответил «это тот же сервер по новому адресу»: тогда берётся и копия другого адреса, но только
+    остановленная (отключена, доступ отозван, другой сервер…): копию, которая обменивается, не уводят. Первый обмен
+    сначала читает сервер целиком и ничего не отправляет сам (sync._exchange)."""
+    from . import sync
+
     if not crystal_id:
         return None
-    held = conn.execute("SELECT url FROM remote WHERE crystal = %s", (str(crystal_id),)).fetchone()
+    adopt(conn)
+    held = conn.execute("SELECT url, sync, sync_state FROM remote WHERE crystal = %s", (str(crystal_id),)).fetchone()
     if held is not None:
-        return None if held[0] == url else "it is the copy of another team server's crystal on this device"
+        if held[0] == url:
+            return None
+        if moved and (not held[1] or held[2] in sync.STOPPED):
+            return None
+        if moved:
+            return "the copy of this crystal still exchanges with its address: turn it off first"
+        return ("it is the copy of another team server's crystal on this device (if this is the same server at a new "
+                "address, connect again with moved)")
     if conn.execute("SELECT 1 FROM crystal WHERE id = %s", (str(crystal_id),)).fetchone() is not None:
         return "it is a crystal of this device, not a copy of this server's crystal"
     return None
 
 
-def _refuse_taken(conn, url: str, crystal_id) -> None:
-    why = taken(conn, url, crystal_id)
+def _refuse_taken(conn, url: str, crystal_id, moved: bool = False) -> None:
+    why = taken(conn, url, crystal_id, moved=moved)
     if why:
         raise RemoteError(f"the server names the crystal {crystal_id}, but {why}: this invitation is refused, nothing "
                           "was sent", code="crystal_taken", status=409)
 
 
-def preview(conn: psycopg.Connection, address: str, code: str, *, opener=None) -> dict:
+def preview(conn: psycopg.Connection, address: str, code: str, *, opener=None, moved: bool = False) -> dict:
     """Что даст приглашение сервера address, не тратя код (POST /api/v1/join/preview): кристалл, роль, приглашение
     ли это устройства, срок; и что из этого следует здесь — имя, которое кристалл получит (свободное), подключён ли он
     уже. Сервер без предпросмотра (старее этой версии) — server_old; формат обмена новее своего — update_required."""
@@ -141,7 +155,7 @@ def preview(conn: psycopg.Connection, address: str, code: str, *, opener=None) -
         raise RemoteError(f"the server exchanges records in a newer format ({seen.get('format')}): update amemo",
                           code="update_required", status=409)
     crystal = seen.get("crystal") or {}
-    _refuse_taken(conn, url, crystal.get("id"))
+    _refuse_taken(conn, url, crystal.get("id"), moved)
     held = conn.execute("SELECT name, sync_state FROM remote WHERE crystal = %s", (crystal.get("id"),)).fetchone() \
         if crystal.get("id") else None
     wanted = _name(None, crystal.get("name") or urlsplit(url).hostname or "team")
@@ -180,7 +194,7 @@ def free_label(conn: psycopg.Connection, wanted: str) -> str:
 
 
 def add(conn: psycopg.Connection, address: str, code: str, *, agent: str, name: str | None = None,
-        device: str | None = None, opener=None, previewed: bool = False) -> dict:
+        device: str | None = None, opener=None, previewed: bool = False, moved: bool = False) -> dict:
     """Принять приглашение сервера address кодом code от человека agent этой базы и запомнить кристалл."""
     url = base_url(address)
     if name is not None and conn.execute("SELECT 1 FROM remote WHERE name = %s", (_name(name, ""),)).fetchone():
@@ -190,7 +204,7 @@ def add(conn: psycopg.Connection, address: str, code: str, *, agent: str, name: 
     # (старее) проверяется после входа и ещё раз при первом обмене (sync.attach)
     try:
         if not previewed:                     # api.remote_connect уже спросил предпросмотр тем же кодом
-            preview(conn, url, code, opener=opener)
+            preview(conn, url, code, opener=opener, moved=moved)
     except RemoteError as e:
         if e.code != "server_old":
             raise
@@ -200,7 +214,7 @@ def add(conn: psycopg.Connection, address: str, code: str, *, agent: str, name: 
     named = (made.get("crystal") or {}).get("id")
     before = conn.execute("SELECT name FROM remote WHERE crystal = %s", (named,)).fetchone() if named else None
     try:
-        return _store(conn, url, made, name)
+        return _store(conn, url, made, name, moved)
     except Exception as e:
         # код уже потрачен, а подключение здесь не записано: токен этого входа отзывается на сервере, здесь не
         # остаётся ничего наполовину. Новая строка удаляется; отключённая копия, которую подключали снова,
@@ -223,10 +237,10 @@ def add(conn: psycopg.Connection, address: str, code: str, *, agent: str, name: 
                           "invitation code is used — ask for a new one", code="connect_failed", status=500) from e
 
 
-def _store(conn: psycopg.Connection, url: str, made: dict, name: str | None) -> dict:
+def _store(conn: psycopg.Connection, url: str, made: dict, name: str | None, moved: bool = False) -> dict:
     """Запомнить подключение после входа (код уже потрачен): новая строка или копия того же кристалла снова."""
     crystal = made.get("crystal") or {}
-    _refuse_taken(conn, url, crystal.get("id"))      # сервер назвал при входе не тот кристалл, что в предпросмотре
+    _refuse_taken(conn, url, crystal.get("id"), moved)  # сервер назвал при входе не тот кристалл, что в предпросмотре
     wanted = _name(name, crystal.get("name") or urlsplit(url).hostname or "team")
     final, n = wanted, 1
     while conn.execute("SELECT 1 FROM remote WHERE name = %s", (final,)).fetchone():
@@ -252,6 +266,8 @@ def _store(conn: psycopg.Connection, url: str, made: dict, name: str | None) -> 
                          "WHERE name = %s)", (old[0],))
             conn.execute("DELETE FROM sync_parked WHERE remote = (SELECT id FROM remote WHERE name = %s)", (old[0],))
             conn.execute("DELETE FROM sync_fetch WHERE remote = (SELECT id FROM remote WHERE name = %s)", (old[0],))
+            from . import sync
+            sync.mirror(conn, conn.execute("SELECT id FROM remote WHERE name = %s", (old[0],)).fetchone()[0])
         return get(conn, old[0])
     rid = uuid7()
     # синхронизация включена по умолчанию (спецификация синхронизации, решение 8): копию заводит первый обмен
@@ -261,6 +277,44 @@ def _store(conn: psycopg.Connection, url: str, made: dict, name: str | None) -> 
                  (rid, final, url, made["token"], made.get("token_id"), crystal.get("id"), crystal.get("name"),
                   member.get("role"), member.get("uid")))
     return get(conn, final)
+
+
+def adopt(conn: psycopg.Connection) -> list[str]:
+    """Copies restored from a backup (crystal.mirror, 0059) without their connection: each gets a detached remote row
+    without a token, and all its records, revisions and links count as known but unconfirmed. The guard protects the
+    copy again, amemo remote add for the same address (or moved) connects it again, the first exchange reads the
+    server completely before anything is queued, and what the server does not have any more is sent only on request
+    (sync.resend_lost). The dump cannot tell the unsent texts of the copy apart: they wait for a look, not for a
+    push. Returns the names of the adopted connections."""
+    if conn.execute("SELECT to_regclass('sync_known'), "
+                    "(SELECT 1 FROM information_schema.columns WHERE table_name = 'crystal' AND column_name = 'mirror' "
+                    "AND table_schema = current_schema())").fetchone()[1] is None:
+        return []
+    rows = conn.execute("SELECT c.id, c.name, c.mirror FROM crystal c WHERE c.mirror IS NOT NULL AND NOT EXISTS "
+                        "(SELECT 1 FROM remote r WHERE r.crystal = c.id) ORDER BY c.id").fetchall()
+    out = []
+    for crystal_id, label, mirror in rows:
+        wanted = _name(None, (mirror or {}).get("name") or label or "team")
+        final, n = wanted, 1
+        while conn.execute("SELECT 1 FROM remote WHERE name = %s", (final,)).fetchone():
+            n += 1
+            final = f"{wanted[:60]}-{n}"
+        rid = uuid7()
+        base = (mirror or {}).get("base")
+        with conn.transaction():
+            conn.execute("INSERT INTO remote (id, name, url, token, crystal, crystal_name, base, sync, sync_state, "
+                         "state) VALUES (%s, %s, %s, '', %s, %s, %s, false, 'detached', 'removed')",
+                         (rid, final, (mirror or {}).get("url") or "", crystal_id, (mirror or {}).get("name"),
+                          base))
+            for kind, sql in (("atom", "SELECT id FROM atom WHERE crystal = %(c)s"),
+                              ("revision", "SELECT r.id FROM atom_revision r JOIN atom a ON a.id = r.atom_id "
+                                           "WHERE a.crystal = %(c)s"),
+                              ("link", "SELECT l.id FROM link l JOIN atom a ON a.id = l.src_atom "
+                                       "WHERE a.crystal = %(c)s")):
+                conn.execute(f"INSERT INTO sync_known (ref, remote, kind, confirmed) SELECT x.id, %(r)s, %(k)s, false "
+                             f"FROM ({sql}) x ON CONFLICT (ref) DO NOTHING", {"c": crystal_id, "r": rid, "k": kind})
+        out.append(final)
+    return out
 
 
 COLUMNS = "name, url, crystal, crystal_name, role, member, token_id, added_at, checked_at, state"

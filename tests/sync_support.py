@@ -22,10 +22,14 @@ class AppTransport(sync.Transport):
         self.repeat = 0               # столько раз каждый запрос отправляется ещё раз
         self.rewrite = None           # (method, path, Answer) → Answer: подменить ответ сервера
         self.calls: list[tuple[str, str]] = []
+        self.sent: list[dict] = []    # every request that left, whole: path, parameters, body, file bytes, headers
 
     def request(self, method, path, *, params=None, json_body=None, data=None, headers=None):
         if self.cut:
             raise sync.TransportError("the test cut the connection")
+        self.sent.append({"method": method, "path": path, "params": params, "json": json_body,
+                          "data": data.decode("utf-8", "replace") if isinstance(data, bytes) else data,
+                          "headers": headers})
         kw = {"params": params, "headers": {"Authorization": f"Bearer {self.token}", **(headers or {})}}
         if json_body is not None:
             kw["json"] = json_body
@@ -69,6 +73,14 @@ class Member:
 
     def exchange(self):
         return sync.exchange(self.conn, self.name, self.transport, store=self.store)
+
+
+def publish(member: "Member", refs, *, with_links: bool = False) -> dict:
+    """Publish as the window does: the preview first, then the click with its digest (required, amemo.outgoing)."""
+    refs = [r if str(r).startswith("atm:") else f"atm:{r}" for r in refs]
+    preview = sync.publish_preview(member.conn, member.name, refs)
+    return sync.publish(member.conn, member.name, refs, with_links=with_links, agent=member.agent,
+                        digest=preview["digest_with_links" if with_links else "digest"])
 
 
 def doc(label: str, **extra) -> dict:
@@ -126,3 +138,45 @@ def snapshot(conn) -> dict:
         rows = conn.execute(f"SELECT to_jsonb(t)::text FROM {table} t ORDER BY 1").fetchall()
         out[table] = [r[0] for r in rows]
     return out
+
+
+def outgoing(member: Member) -> str:
+    """Everything this member's amemo sent to the server, as one text (the traffic recorder)."""
+    import json
+    return json.dumps(member.transport.sent, ensure_ascii=False, default=str)
+
+
+PERSONAL_TABLES = (
+    ("atom", "SELECT to_jsonb(t)::text FROM atom t WHERE t.crystal <> ALL(%(c)s)"),
+    ("atom_revision", "SELECT to_jsonb(t)::text FROM atom_revision t JOIN atom a ON a.id = t.atom_id "
+                      "WHERE a.crystal <> ALL(%(c)s)"),
+    ("link", "SELECT to_jsonb(t)::text FROM link t JOIN atom a ON a.id = t.src_atom WHERE a.crystal <> ALL(%(c)s)"),
+    ("source", "SELECT to_jsonb(t)::text FROM source t JOIN atom_revision r ON r.id = t.atom_revision_id "
+               "JOIN atom a ON a.id = r.atom_id WHERE a.crystal <> ALL(%(c)s)"),
+    ("review_item", "SELECT to_jsonb(t)::text FROM review_item t JOIN atom a ON a.id = t.record_id "
+                    "WHERE a.crystal <> ALL(%(c)s)"),
+    ("status_log", "SELECT to_jsonb(t)::text FROM status_log t JOIN atom a ON a.id = t.record_id "
+                   "WHERE a.crystal <> ALL(%(c)s)"),
+    ("folder_log", "SELECT to_jsonb(t)::text FROM folder_log t JOIN atom a ON a.id = t.record_id "
+                   "WHERE a.crystal <> ALL(%(c)s)"),
+    ("object", "SELECT to_jsonb(t)::text FROM object t WHERE NOT EXISTS (SELECT 1 FROM sync_object s "
+               "WHERE s.object_id = t.id)"),
+)
+
+
+def personal_rows(conn) -> dict:
+    """Every row of every personal record, byte for byte (rows of connected crystals left out): «the exchange never
+    changes my rows» is checked against this."""
+    copies = [r[0] for r in conn.execute("SELECT crystal FROM remote WHERE crystal IS NOT NULL").fetchall()]
+    return {table: [r[0] for r in conn.execute(sql + " ORDER BY 1", {"c": copies}).fetchall()]
+            for table, sql in PERSONAL_TABLES}
+
+
+def upload(member: Member, server_kb, admin_agent: str, tmp_path, record_ids) -> None:
+    """The owner's own records go to the server as a bundle (scenario 1): an administrator imports them into the
+    team crystal, ids kept, revisions new."""
+    from amemo import bundle
+    folder = tmp_path / f"bundle-{len(list(tmp_path.glob('bundle-*')))}"
+    bundle.export(member.conn, store=member.store, folder=folder,
+                  selection=bundle.Selection(refs=tuple(f"atm:{r}" for r in record_ids)), agent=member.agent)
+    bundle.import_(server_kb, ObjectStore(tmp_path / "objects"), folder, agent=admin_agent)

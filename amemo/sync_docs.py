@@ -22,6 +22,9 @@ from .catalyst import credits
 import psycopg
 
 FORMAT = "amem.sync/1"
+# возможности сервера сверх amem.sync/1 — необязательное поле features в GET /sync/state (спецификация версий записи):
+# новый клиент без нужной возможности не отправляет и говорит «обновите сервер», старый клиент поле не читает
+FEATURES = ("propose", "withdraw", "branches")
 SYNC_LOCK = 0x616D656D00000007          # ключ pg_advisory_xact_lock журнала: «amemo» + 7 (0036_crystal_sync.sql)
 LIMIT_DEFAULT, LIMIT_MAX = 500, 1000   # строк журнала в порции
 LOG_TAIL = 50                           # строк журналов статуса и папок в документе записи
@@ -86,7 +89,21 @@ def state(conn: psycopg.Connection, role: str | None) -> dict:
     from . import team_kinds
     from .ontology import exchange
     return {"ontology": exchange.package(conn, crystal), "format": FORMAT, "base": str(crystal), "crystal": str(crystal), "last": seq,
-            "mark": str(mark) if mark else None, "role": role, "kinds": team_kinds.as_state(conn, crystal)}
+            "mark": str(mark) if mark else None, "role": role, "kinds": team_kinds.as_state(conn, crystal),
+            "features": list(FEATURES)}
+
+
+class ServerTooOld(SyncError):
+    """Сервер не умеет нужного (нет возможности в features его GET /sync/state): действие не выполняется, и человек
+    видит одну понятную строку — обновить сервер."""
+
+
+def require_feature(state: dict, feature: str) -> None:
+    """Новый клиент со старым сервером: возможность feature должна быть в features состояния сервера, иначе отказ
+    server_too_old (409) — версия не уходит туда, где сервер её не поймёт или сделает основной молча."""
+    if feature not in (state.get("features") or []):
+        raise ServerTooOld(f"the server of this cloud crystal is older and cannot take this ({feature}): ask its "
+                           "administrator to update amemo there", code="server_too_old", status=409)
 
 
 def changes(conn: psycopg.Connection, *, after: int = 0, mark: str | None = None,
@@ -306,10 +323,26 @@ def _revision_rows(conn, ids: list) -> list[dict]:
             "checked_at": _iso(s[12])})
     signatures = credits.revisions(conn, [r[0] for r in rows])
     pins = dict(conn.execute("SELECT revision::text,snapshot FROM revision_ontology WHERE revision=ANY(%s)", (ids,)))
+    branches = _branches(conn, ids)
     return [{"type": "revision", "ontology": pins.get(str(r[0])), "credit": signatures[str(r[0])], "id": r[0], "record": r[1], "n": r[2], "schema_version": r[3], "payload": r[4],
              "content_hash": r[5], "changeset": r[6], "valid_from": _iso(r[7]), "valid_to": _iso(r[8]),
              "recorded_at": _iso(r[9]), "review_state": r[10], "reviewed_by": r[11], "reviewed_at": _iso(r[12]),
-             "verbatim": r[13], "sources": sources.get(r[0], [])} for r in rows]
+             "verbatim": r[13], "sources": sources.get(r[0], []), **branches.get(r[0], {})} for r in rows]
+
+
+def _branches(conn, ids: list) -> dict:
+    """Необязательные поля parents и branch документа ревизии (features: branches): у предложенной версии — ревизия
+    сервера, от которой она начата, и ветка — автор и устройство (details её пункта). Прежний клиент лишние поля
+    документа не читает; ревизия без предложения их не несёт."""
+    out = {}
+    for revision, details in conn.execute(
+            "SELECT DISTINCT ON (atom_revision_id) atom_revision_id, details FROM review_item "
+            "WHERE atom_revision_id = ANY(%s) AND reason = 'divergence' AND details->>'proposal' = 'true' "
+            "ORDER BY atom_revision_id, created_at, id", (ids,)).fetchall():
+        out[revision] = {"parents": [details["base_revision_id"]],
+                         "branch": {"person": details.get("person"), "device": details.get("device"),
+                                    "device_name": details.get("device_name")}}
+    return out
 
 
 def _link_rows(conn, ids: list) -> list[dict]:
@@ -394,7 +427,7 @@ def _check_unit(unit) -> dict:
         raise SyncError("units[]: nothing to send", code="bad_request")
     out["records"] = []
     for r in records_:
-        if not isinstance(r, dict) or set(r) - {"id", "revision", "n", "payload", "base"} \
+        if not isinstance(r, dict) or set(r) - {"id", "revision", "n", "payload", "base", "propose", "parent"} \
                 or not isinstance(r.get("payload"), dict) or not isinstance(r.get("n"), int) \
                 or isinstance(r.get("n"), bool) or r["n"] < 1 \
                 or (r.get("base") is not None and (not isinstance(r["base"], int) or isinstance(r["base"], bool)
@@ -403,8 +436,19 @@ def _check_unit(unit) -> dict:
             # records._write_revision (следующий номер, не больше numbering.N_MAX: отказ revision_limit)
             raise SyncError("units[].records[]: {id, revision, n (from 1), payload, base?} is required",
                             code="bad_request")
+        # propose (FEATURES: propose) — версия ждёт решения участника при любой базе; parent — id ревизии сервера,
+        # от которой она начата (номер у двух историй может совпасть, id — нет). Прежний сервер такие поля отвергает
+        # целиком (bad_request), и версия не становится основной молча
+        propose = r.get("propose")
+        if propose is not None and (propose is not True or r.get("base") is not None or r.get("parent") is None):
+            raise SyncError("units[].records[]: propose is true, with parent (the server's revision id) and "
+                            "without base", code="bad_request")
+        if r.get("parent") is not None and propose is None:
+            raise SyncError("units[].records[]: parent goes only with propose", code="bad_request")
         out["records"].append({"id": _fresh(r["id"], "records[].id"), "revision": _fresh(r["revision"],
-                               "records[].revision"), "n": r["n"], "payload": r["payload"], "base": r.get("base")})
+                               "records[].revision"), "n": r["n"], "payload": r["payload"], "base": r.get("base"),
+                               "propose": propose is True,
+                               "parent": _uuid(r["parent"], "records[].parent") if propose else None})
     out["links"] = []
     for link in links_:
         if not isinstance(link, dict) or set(link) - {"id", "rel", "src", "dst", "note", "qualifiers", "confidence"} \
@@ -480,11 +524,11 @@ def _report(code: str, message: str, **details) -> dict:
 
 def _answer(conn, unit_id: uuid.UUID, *, replayed: bool) -> dict:
     state, report = conn.execute("SELECT state, check_report FROM changeset WHERE id = %s", (unit_id,)).fetchone()
-    rows = conn.execute("SELECT a.id, r.id, a.status FROM atom_revision r JOIN atom a ON a.id = r.atom_id "
-                        "WHERE r.changeset_id = %s ORDER BY a.id", (unit_id,)).fetchall()
+    rows = conn.execute("SELECT a.id, r.id, a.status, r.review_state FROM atom_revision r "
+                        "JOIN atom a ON a.id = r.atom_id WHERE r.changeset_id = %s ORDER BY a.id", (unit_id,)).fetchall()
     return {"id": str(unit_id), "state": "accepted" if state == "approved" else "rejected", "replayed": replayed,
             "report": report if state == "rejected" else None,
-            "records": [{"id": str(a), "revision": str(r), "status": s} for a, r, s in rows]}
+            "records": [{"id": str(a), "revision": str(r), "status": s, "review_state": rs} for a, r, s, rs in rows]}
 
 
 DIGEST = __import__("re").compile(r"sha256:[0-9a-f]{64}")
@@ -635,11 +679,19 @@ class _Undo(Exception):
 
 
 def push(conn: psycopg.Connection, store, docs, state_dir, body, *, agent: str, person: uuid.UUID,
-         provider=None) -> dict:
+         provider=None, token: uuid.UUID | None = None) -> dict:
     """POST /sync/push: единицы по порядку, каждая — в своей транзакции. Человек — владелец токена (agent и person
     задаёт служба по входу и X-Amemo-Agent), кристалл — командный. Единица с id уже записанного пакета этого
-    человека — его прежний ответ (replayed); пакет другого человека — отказ id_taken."""
+    человека — его прежний ответ (replayed); пакет другого человека — отказ id_taken.
+
+    Запись с propose — предложение версии (check.Proposal.propose): ветка подписана человеком и устройством —
+    токеном token (его имя — из access_token)."""
     from . import check, records
+
+    device = None
+    if token is not None:
+        row = conn.execute("SELECT device FROM access_token WHERE id = %s", (token,)).fetchone()
+        device = row[0] if row else None
 
     if not isinstance(body, dict) or body.get("format") != FORMAT:
         raise SyncError(f"format: {FORMAT} is required", code="format", status=400)
@@ -668,17 +720,18 @@ def push(conn: psycopg.Connection, store, docs, state_dir, body, *, agent: str, 
                 continue
             # base — ревизия, которую участник отправляет снова после восстановления сервера: правка существующей
             # записи от этой ревизии сервера, со своим id и номером (если сервер с тех пор не ушёл вперёд)
-            names = {f"atm:{r['id']}": f"@s{i}" for i, r in enumerate(unit["records"]) if r["base"] is None}
-            siblings = {r["id"] for r in unit["records"] if r["base"] is None}
+            names = {f"atm:{r['id']}": f"@s{i}" for i, r in enumerate(unit["records"])
+                     if r["base"] is None and not r["propose"]}
+            siblings = {r["id"] for r in unit["records"] if r["base"] is None and not r["propose"]}
             outside: set[uuid.UUID] = set()
             proposals, wanted = [], set()
             try:
                 for i, r in enumerate(unit["records"]):
-                    if r["base"] is None and r["n"] > numbering.NEW_N_MAX:
+                    if r["base"] is None and not r["propose"] and r["n"] > numbering.NEW_N_MAX:
                         raise SyncError(f"the record {r['id']} is new and its revision {r['n']} is above "
                                         f"{numbering.NEW_N_MAX}: a new record is sent with at most revision {numbering.NEW_N_MAX} — copy "
                                         "its text into a new record", code="revision_too_high")
-                    if r["base"] is not None:
+                    if r["base"] is not None or r["propose"]:
                         outside.add(r["id"])            # правка — только записи командного кристалла
                     for ref in _refs_in(r["payload"]):
                         target = _atm(ref, "payload reference")
@@ -688,7 +741,12 @@ def push(conn: psycopg.Connection, store, docs, state_dir, body, *, agent: str, 
                         if isinstance(s, dict) and isinstance(s.get("object"), str):
                             wanted.add((_uuid(s["object"].removeprefix("obj:"), "sources[].object"),
                                         s.get("object_version")))
-                    if r["base"] is not None:
+                    if r["propose"]:
+                        proposals.append(check.Proposal("atom", _rewrite(r["payload"], names), record_id=r["id"],
+                                                        propose={"base": r["parent"], "person": str(person),
+                                                                 "device": str(token) if token else None,
+                                                                 "device_name": device}))
+                    elif r["base"] is not None:
                         proposals.append(check.Proposal("atom", _rewrite(r["payload"], names), record_id=r["id"],
                                                         base_revision=r["base"]))
                     else:
@@ -733,7 +791,7 @@ def push(conn: psycopg.Connection, store, docs, state_dir, body, *, agent: str, 
                         if result.state == "rejected":
                             raise _Undo(result.report)
                         for record in unit["records"]:
-                            if record["base"] is None and record["n"] > 1:
+                            if record["base"] is None and not record["propose"] and record["n"] > 1:
                                 credits.save(conn, record["revision"], {"writer": None})
                     else:
                         _links_only(conn, links, agent=agent, reason=unit["reason"], crystal=crystal)

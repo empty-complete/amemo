@@ -32,7 +32,7 @@ from urllib.parse import urlencode
 import psycopg
 from psycopg.types.json import Jsonb
 
-from . import authorship, canon, records
+from . import authorship, canon, private, records
 from .catalyst import credits
 from .ids import uuid7
 
@@ -200,9 +200,11 @@ def local_writes(conn: psycopg.Connection, remote: "Remote | None" = None) -> It
 
 
 @contextlib.contextmanager
-def applying(conn: psycopg.Connection) -> Iterator[None]:
+def applying(conn: psycopg.Connection, crystal) -> Iterator[None]:
+    """A batch of the server: the guard (0059) lets through only rows of this connected crystal."""
     with conn.transaction():
-        conn.execute("SELECT set_config('amemo.sync', 'apply', true)")
+        conn.execute("SELECT set_config('amemo.sync', 'apply', true), set_config('amemo.sync_crystal', %s, true)",
+                     (str(crystal),))
         yield
 
 
@@ -461,6 +463,9 @@ class _Apply:
             except SyncError:
                 continue                         # испорченный документ отложит его собственная проверка
         self.agents: dict[str, str] = {}
+        from .sync_ids import Ids
+        self.ids = Ids(conn, remote.id, remote.crystal)     # wire ids of the server ↔ local rows of this crystal
+        self._fresh: dict[tuple, uuid.UUID] = {}
         self.seq: int | None = None          # отметка журнала, с которой пришёл применяемый документ
         self.page_next: int | None = None    # отметка, до которой дойдёт копия с этой порцией
 
@@ -511,74 +516,148 @@ class _Apply:
              Jsonb(d["check_report"]) if d.get("check_report") is not None else None, d["created_at"], d.get("person")))
 
     def object(self, d: dict) -> None:
-        row = self.conn.execute("SELECT kind FROM object WHERE id = %s", (d["id"],)).fetchone()
-        if row is None:
+        wire = _uuid(d["id"], "object.id")
+        local = self.ids.object(wire)
+        if local is None:
+            # a server object whose id is a personal object (or another server's object) here becomes an object of
+            # its own with wire = the server's id: the personal object is never changed and never sent
+            local, mark = self.ids.new_object(wire)
             self.conn.execute(
                 "INSERT INTO object (id, kind, original_name, media_type, format_puid, url, retrieved_at, created_at) "
                 "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
-                (d["id"], d["kind"], d.get("original_name"), d.get("media_type"), d.get("format_puid"), d.get("url"),
+                (local, d["kind"], d.get("original_name"), d.get("media_type"), d.get("format_puid"), d.get("url"),
                  d.get("retrieved_at"), d["created_at"]))
-            self.conn.execute("INSERT INTO sync_object (object_id, remote, origin) VALUES (%s, %s, 'pulled') "
-                              "ON CONFLICT (object_id, remote) DO NOTHING", (d["id"], self.remote.id))
-        elif self.conn.execute("SELECT 1 FROM sync_object WHERE object_id = %s AND remote = %s",
-                               (d["id"], self.remote.id)).fetchone() is None:
-            raise SyncError(f"the object {d['id']} is a personal object here: the server does not change it")
-        elif self.conn.execute("SELECT origin FROM sync_object WHERE object_id = %s AND remote = %s",
-                                   (d["id"], self.remote.id)).fetchone()[0] \
-                != "pulled" and any(v["n"] not in {r[0] for r in self.conn.execute(
-                    "SELECT n FROM object_version WHERE object_id = %s", (d["id"],))} for v in d.get("versions") or []):
-            # объект этого устройства (заведённый для командной записи или опубликованный личный): сервер не добавляет
-            # ему версий — личные записи, которые на него ссылаются, не увидят чужую «последнюю версию»
-            raise SyncError(f"the object {d['id']} was made on this device: the server does not add versions to it")
-        elif row[0] != d["kind"]:
-            raise SyncError(f"the object {d['id']} is of another kind here")
+            self.conn.execute("INSERT INTO sync_object (object_id, remote, origin, wire) VALUES (%s, %s, 'pulled', %s) "
+                              "ON CONFLICT (object_id, remote) DO NOTHING", (local, self.remote.id, mark))
+        else:
+            row = self.conn.execute("SELECT o.kind, so.origin FROM object o JOIN sync_object so ON so.object_id = o.id "
+                                    "AND so.remote = %s WHERE o.id = %s", (self.remote.id, local)).fetchone()
+            if row[1] != "pulled" and any(v["n"] not in {r[0] for r in self.conn.execute(
+                    "SELECT n FROM object_version WHERE object_id = %s", (local,))} for v in d.get("versions") or []):
+                # объект этого устройства (заведённый для командной записи или опубликованный личный): сервер не
+                # добавляет ему версий — личные записи, которые на него ссылаются, не увидят чужую «последнюю версию»
+                raise SyncError(f"the object {wire} was made on this device: the server does not add versions to it")
+            if row[0] != d["kind"]:
+                raise SyncError(f"the object {wire} is of another kind here")
         for v in d.get("versions") or []:
             have = self.conn.execute("SELECT digest FROM object_version WHERE object_id = %s AND n = %s",
-                                     (d["id"], v["n"])).fetchone()
+                                     (local, v["n"])).fetchone()
             if have is None:
                 self.conn.execute("INSERT INTO object_version (object_id, kind, n, digest, size, recorded_at) "
                                   "VALUES (%s, %s, %s, %s, %s, %s)",
-                                  (d["id"], d["kind"], v["n"], v.get("digest"), v.get("size"), v["recorded_at"]))
+                                  (local, d["kind"], v["n"], v.get("digest"), v.get("size"), v["recorded_at"]))
             elif have[0] != v.get("digest"):
-                raise SyncError(f"the object {d['id']} has another file in version {v['n']} here")
+                raise SyncError(f"the object {wire} has another file in version {v['n']} here")
 
     def folder(self, d: dict) -> None:
         self.conn.execute("INSERT INTO folder (path, created_at, created_by) VALUES (%s, %s, %s) "
                           "ON CONFLICT (path) DO NOTHING", (d["path"], d["created_at"], self.agent(SYNC_AGENT)))
 
+    def _move_back(self, local) -> bool:
+        """A row of this crystal with this id that was moved in from a personal crystal (publish) and that the server
+        never accepted goes back to that crystal (plan, part 2 (g)): the server already holds a record with this id,
+        so the cloud row is inserted beside it. Its text and history stay as they were."""
+        if self.conn.execute("SELECT 1 FROM sync_known WHERE ref = %s", (local,)).fetchone():
+            return False
+        home = self.conn.execute(
+            "SELECT l.source FROM crystal_log l JOIN crystal c ON c.id = l.source WHERE l.atom_id = %s "
+            "AND l.action IN ('move', 'merge') AND l.crystal = %s AND l.source IS NOT NULL AND c.retired_at IS NULL "
+            "AND c.mirror IS NULL AND NOT EXISTS (SELECT 1 FROM remote r WHERE r.crystal = c.id) "
+            "ORDER BY l.at DESC, l.id DESC LIMIT 1", (local, self.remote.crystal)).fetchone()
+        if home is None:
+            return False
+        if self.conn.execute("SELECT 1 FROM sync_outbox WHERE remote = %s AND state = 'sent' AND %s = ANY(records)",
+                             (self.remote.id, local)).fetchone():
+            # it left without an answer: the server's record may be this very one — wait for the answer (the document
+            # is parked and retried after it, see push)
+            raise SyncError(f"the record {local} was sent and the server has not answered yet")
+        self.conn.execute("SELECT set_config('amemo.sync', 'local', true)")
+        try:
+            self.conn.execute("UPDATE atom SET crystal = %s WHERE id = %s", (home[0], local))
+            self.conn.execute("INSERT INTO crystal_log (agent, action, crystal, source, atom_id, detail) "
+                              "VALUES (%s, 'move', %s, %s, %s, %s)",
+                              (self.agent(SYNC_AGENT), home[0], self.remote.crystal, local,
+                               Jsonb({"reason": "the server already holds a record with this id"})))
+            self.conn.execute("UPDATE sync_outbox SET state = 'rejected', answered_at = now(), reason = %s "
+                              "WHERE remote = %s AND state = 'unsent' AND %s = ANY(records)",
+                              (Jsonb(_local_report("id_taken", "the server already holds a record with this id: "
+                                                   "the record went back to its crystal; send your version instead")),
+                               self.remote.id, local))
+        finally:
+            self.conn.execute("SELECT set_config('amemo.sync', 'apply', true)")
+        self.ids._records_in.clear()
+        self.ids._records_out.clear()
+        return True
+
+    def _pair(self, wire, cloud, found: str = "id") -> None:
+        """A cloud row met an own row with the same wire id: one pair per own record and cloud crystal (found = id).
+        A pair whose cloud row was removed (disconnected, purged) gets the new row."""
+        for (mine,) in self.conn.execute(
+                "SELECT a.id FROM atom a JOIN crystal c ON c.id = a.crystal WHERE (a.id = %(w)s OR a.origin = %(w)s) "
+                "AND a.id <> %(cloud)s AND c.mirror IS NULL AND NOT EXISTS (SELECT 1 FROM remote r "
+                "WHERE r.crystal = a.crystal) ORDER BY a.id", {"w": wire, "cloud": cloud}).fetchall():
+            self.conn.execute(
+                "INSERT INTO version_pair (id, mine, crystal, wire, cloud, found) VALUES (%s, %s, %s, %s, %s, %s) "
+                "ON CONFLICT (mine, crystal) DO UPDATE SET cloud = EXCLUDED.cloud WHERE version_pair.cloud IS NULL",
+                (uuid7(), mine, self.remote.crystal, wire, cloud, found))
+
     def record(self, d: dict) -> None:
-        row = self.conn.execute("SELECT crystal FROM atom WHERE id = %s", (d["id"],)).fetchone()
-        if row is not None and row[0] != self.remote.crystal:
-            raise SyncError(f"the record {d['id']} exists here in another crystal: the batch is not applied")
-        if row is None:
-            self.conn.execute("INSERT INTO atom (id, kind, status, created_at, status_changed_at, folder, crystal) "
-                              "VALUES (%s, %s, %s, %s, %s, %s, %s)",
-                              (d["id"], d["kind"], d["status"], d["created_at"], d["status_changed_at"],
-                               d.get("folder"), self.remote.crystal))
+        wire = _uuid(d["id"], "record.id")
+        local = self.ids.record(wire)
+        moved = local is not None and self._move_back(local)
+        if moved:
+            local = None
+        if local is None:
+            local, origin = self.ids.new_record(wire)
+            self.conn.execute("INSERT INTO atom (id, kind, status, created_at, status_changed_at, folder, crystal, origin) "
+                              "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+                              (local, d["kind"], d["status"], d["created_at"], d["status_changed_at"],
+                               d.get("folder"), self.remote.crystal, origin))
+            self._pair(wire, local, "publish" if moved else "id")
         else:
             # документ, пришедший с журнала раньше уже применённого (отложенный и применённый позже), не возвращает
             # прежние статус и папку. Порядок — по отметке журнала сервера; время сервера с часами устройства не
             # сравнивается (у устройства с часами впереди иначе не дошёл бы ни один статус сервера)
-            stored = self.conn.execute("SELECT seq FROM sync_known WHERE ref = %s", (d["id"],)).fetchone()
+            stored = self.conn.execute("SELECT seq FROM sync_known WHERE ref = %s", (local,)).fetchone()
             # позиция дальше отметки копии — из другого (прежнего) журнала: она ничего не упорядочивает
             if stored is not None and stored[0] is not None and stored[0] > (self.page_next or 0):
                 stored = None
             if stored is None or stored[0] is None or self.seq is None or self.seq >= stored[0]:
                 self.conn.execute("UPDATE atom SET status = %s, status_changed_at = %s, folder = %s WHERE id = %s "
                                   "AND (status, status_changed_at, folder) IS DISTINCT FROM (%s, %s::timestamptz, %s)",
-                                  (d["status"], d["status_changed_at"], d.get("folder"), d["id"], d["status"],
+                                  (d["status"], d["status_changed_at"], d.get("folder"), local, d["status"],
                                    d["status_changed_at"], d.get("folder")))
         for s in d.get("status_log") or []:
-            self.conn.execute("INSERT INTO status_log (id, target, record_id, status, agent, reason, changed_at) "
-                              "VALUES (%s, 'atom', %s, %s, %s, %s, %s) ON CONFLICT (id) DO NOTHING",
-                              (s["id"], d["id"], s["status"], self.agent(s["agent"]), s.get("reason"),
-                               s["changed_at"]))
+            if self._log_id("status_log", s, local, "status", s["status"]) is not None:
+                self.conn.execute("INSERT INTO status_log (id, target, record_id, status, agent, reason, changed_at) "
+                                  "VALUES (%s, 'atom', %s, %s, %s, %s, %s) ON CONFLICT (id) DO NOTHING",
+                                  (self._log_id("status_log", s, local, "status", s["status"]), local, s["status"],
+                                   self.agent(s["agent"]), s.get("reason"), s["changed_at"]))
         for s in d.get("folder_log") or []:
-            self.conn.execute("INSERT INTO folder_log (id, target, record_id, folder_from, folder_to, agent, changed_at)"
-                              " VALUES (%s, 'atom', %s, %s, %s, %s, %s) ON CONFLICT (id) DO NOTHING",
-                              (s["id"], d["id"], s.get("folder_from"), s.get("folder_to"), self.agent(s["agent"]),
-                               s["changed_at"]))
-        self.known(d["id"], "atom")
+            if self._log_id("folder_log", s, local, "folder_to", s.get("folder_to")) is not None:
+                self.conn.execute("INSERT INTO folder_log (id, target, record_id, folder_from, folder_to, agent, "
+                                  "changed_at) VALUES (%s, 'atom', %s, %s, %s, %s, %s) ON CONFLICT (id) DO NOTHING",
+                                  (self._log_id("folder_log", s, local, "folder_to", s.get("folder_to")), local,
+                                   s.get("folder_from"), s.get("folder_to"), self.agent(s["agent"]),
+                                   s["changed_at"]))
+        self.known(local, "atom")
+
+    def _log_id(self, table: str, s: dict, local, column: str, value):
+        """Id of a status or folder log row of a received record, or None when it is already here. The server's id
+        when it is free; a row with that id that belongs to another record (an own record with the same history)
+        does not swallow the cloud row: it gets a new id, and is recognised again by (record, value, time)."""
+        wire = _uuid(s.get("id"), f"{table}.id")
+        row = self.conn.execute(f"SELECT record_id FROM {table} WHERE id = %s", (wire,)).fetchone()
+        if row is None:
+            return wire
+        if row[0] == local:
+            return None
+        if self.conn.execute(f"SELECT 1 FROM {table} WHERE record_id = %s AND {column} IS NOT DISTINCT FROM %s "
+                             "AND changed_at = %s::timestamptz", (local, value, s["changed_at"])).fetchone():
+            return None
+        key = (table, wire, local)
+        self._fresh.setdefault(key, uuid7())
+        return self._fresh[key]
 
     def known(self, ref, kind: str) -> None:
         # позиция из прежнего журнала (дальше отметки этой порции) заменяется, а не берётся наибольшей
@@ -588,67 +667,87 @@ class _Apply:
                           "ELSE greatest(sync_known.seq, EXCLUDED.seq) END",
                           (ref, self.remote.id, kind, self.seq, self.page_next if self.page_next is not None else 0))
 
-    def _credit(self, d, *, new=False):
+    def _credit(self, d, local, *, new=False):
         credit = d.get("credit")
         if credit is None:
             # Older servers attest the operation actor, but not who wrote a transferred edit.
             if new and d["n"] > 1:
-                credits.save(self.conn, d["id"], {"writer": None})
+                credits.save(self.conn, local, {"writer": None})
             return
         writer = credit["writer"]
         if writer and writer.startswith("person:"):
             person = credit.get("person")
             uid = _uuid(person["uid"], "credit.person.uid") if person else None
             writer = self._local_agent(writer, uid)
-        credits.save(self.conn, d["id"], {**credit, "writer": writer})
+        credits.save(self.conn, local, {**credit, "writer": writer})
 
     def revision(self, d: dict) -> None:
-        have = self.conn.execute("SELECT atom_id, n, content_hash, review_state FROM atom_revision WHERE id = %s",
-                                 (d["id"],)).fetchone()
-        record_id = _uuid(d["record"], "revision.record")
-        if have is not None:
-            if (have[0], have[1], have[2]) != (record_id, d["n"], d["content_hash"]):
-                raise SyncError(f"the revision {d['id']} differs here: the batch is not applied")
-            if have[3] == "pending" and d["review_state"] in ("accepted", "declined"):
+        wire = _uuid(d["id"], "revision.id")
+        record_id = self.ids.record(d["record"])
+        if record_id is None:
+            raise SyncError(f"revision {wire}: its record {d['record']} is not here")
+        local = self.ids.revision(record_id, wire)
+        if local is None and self.conn.execute(
+                "SELECT 1 FROM atom_revision r JOIN atom a ON a.id = r.atom_id WHERE a.crystal = %s "
+                "AND coalesce(r.origin, r.id) = %s", (self.remote.crystal, wire)).fetchone():
+            raise SyncError(f"the revision {wire} differs here: the batch is not applied")
+        if local is not None:
+            have = self.conn.execute("SELECT n, payload, content_hash, origin_hash, review_state FROM atom_revision "
+                                     "WHERE id = %s", (local,)).fetchone()
+            if (have[0], self.ids.wire_hash(have[1], have[2], have[3])) != (d["n"], d["content_hash"]):
+                raise SyncError(f"the revision {wire} differs here: the batch is not applied")
+            if have[4] == "pending" and d["review_state"] in ("accepted", "declined"):
                 self.conn.execute("UPDATE atom_revision SET review_state = %s, reviewed_by = %s, reviewed_at = %s "
                                   "WHERE id = %s", (d["review_state"], self.agent(d["reviewed_by"]),
-                                                    d["reviewed_at"], d["id"]))
+                                                    d["reviewed_at"], local))
                 self.project(record_id)
-            self._credit(d)
-            self.known(d["id"], "revision")
+            self._credit(d, local)
+            self.known(local, "revision")
             return
         clash = self.conn.execute("SELECT id FROM atom_revision WHERE atom_id = %s AND n = %s",
                                   (record_id, d["n"])).fetchone()
         if clash is not None:
-            raise SyncError(f"the record {record_id} has another revision {d['n']} here: the batch is not applied")
-        body = d["payload"]
+            raise SyncError(f"the record {d['record']} has another revision {d['n']} here: the batch is not applied")
+        local, origin = self.ids.fresh("atom_revision", wire)
+        body = self.ids.body_in(d["payload"])
+        content_hash = d["content_hash"] if body == d["payload"] else canon.content_hash(body)
+        parents = d.get("parents")
+        parents = [_uuid(p, "revision.parents") for p in parents] if isinstance(parents, list) else None
         self.conn.execute(
             "INSERT INTO atom_revision (id, atom_id, n, schema_version, payload, content_hash, changeset_id, "
-            "valid_from, valid_to, recorded_at, review_state, reviewed_by, reviewed_at) "
-            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
-            (d["id"], record_id, d["n"], d["schema_version"], Jsonb(body), d["content_hash"], d["changeset"],
+            "valid_from, valid_to, recorded_at, review_state, reviewed_by, reviewed_at, origin, origin_hash, parents) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+            (local, record_id, d["n"], d["schema_version"], Jsonb(body), content_hash, d["changeset"],
              d.get("valid_from"), d.get("valid_to"), d["recorded_at"], d["review_state"],
-             self.agent(d.get("reviewed_by")), d.get("reviewed_at")))
+             self.agent(d.get("reviewed_by")), d.get("reviewed_at"), origin,
+             d["content_hash"] if content_hash != d["content_hash"] else None, parents))
         if d.get('ontology') is None:
-            self.conn.execute('DELETE FROM revision_ontology WHERE revision=%s', (d['id'],))
+            self.conn.execute('DELETE FROM revision_ontology WHERE revision=%s', (local,))
         else:
-            self.conn.execute('UPDATE revision_ontology SET snapshot=%s WHERE revision=%s', (d['ontology'], d['id']))
-        self._credit(d, new=True)
+            self.conn.execute('UPDATE revision_ontology SET snapshot=%s WHERE revision=%s', (d['ontology'], local))
+        self._credit(d, local, new=True)
         if d.get("verbatim"):
             self.conn.execute("INSERT INTO revision_verbatim (revision_id, target, strings) VALUES (%s, 'atom', %s)",
-                              (d["id"], Jsonb(d["verbatim"])))
-        records._project_atom(self.conn, _uuid(d["id"], "revision.id"), body)
+                              (local, Jsonb(d["verbatim"])))
+        records._project_atom(self.conn, local, body)
         for s in d.get("sources") or []:
+            source_id, _ = self.ids.fresh("source", s["id"])
+            edition = self.ids.record(s["edition_id"]) if s.get("edition_id") is not None else None
+            if s.get("edition_id") is not None and edition is None:
+                raise SyncError(f"revision {wire}: the edition {s['edition_id']} is not here")
+            obj = self.ids.object(s["object_id"])
+            if obj is None:
+                raise SyncError(f"revision {wire}: the source object {s['object_id']} is not here")
             self.conn.execute(
                 "INSERT INTO source (id, atom_revision_id, position, object_id, object_version, selectors, quote, "
                 "edition_id, role, verdict, page, anchor, checked_at) "
                 "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
-                (s["id"], d["id"], s["position"], s["object_id"], s["object_version"],
+                (source_id, local, s["position"], obj, s["object_version"],
                  Jsonb(s["selectors"]) if s.get("selectors") is not None else None, s.get("quote"),
-                 s.get("edition_id"), s.get("role"), s.get("verdict"), s.get("page"), s.get("anchor"),
+                 edition, s.get("role"), s.get("verdict"), s.get("page"), s.get("anchor"),
                  s.get("checked_at")))
         self.project(record_id)
-        self.known(d["id"], "revision")
+        self.known(local, "revision")
 
     def project(self, record_id: uuid.UUID) -> None:
         """Проекции записи из её текущей ревизии (ключ, вид, редакция, поиск). Ключ, который в кристалле занят
@@ -673,29 +772,34 @@ class _Apply:
         search.refresh_record(self.conn, "atom", record_id)
 
     def link(self, d: dict) -> None:
-        have = self.conn.execute("SELECT l.retired_at, a.crystal FROM link l JOIN atom a ON a.id = l.src_atom "
-                                 "WHERE l.id = %s", (d["id"],)).fetchone()
-        if have is not None and have[1] != self.remote.crystal:
-            raise SyncError(f"the link {d['id']} is a personal link here: the server does not change it")
-        if have is None:
+        wire = _uuid(d["id"], "link.id")
+        src, dst = self.ids.record(d["src"]), self.ids.record(d["dst"])
+        if src is None or dst is None:
+            raise SyncError(f"the link {wire}: its records are not here")
+        local = self.ids.link(wire)
+        if local is None:
+            local, origin = self.ids.fresh("link", wire)
+            row = {**d, "id": local, "src": src, "dst": dst, "origin": origin}
             try:
                 with self.conn.transaction():
-                    self._insert_link(d)
+                    self._insert_link(row)
             except psycopg.errors.UniqueViolation:
-                self._retire_local_duplicate(d)
-                self._insert_link(d)
-        elif have[0] is None and d.get("retired_at") is not None:
+                self._retire_local_duplicate(row)
+                self._insert_link(row)
+        elif d.get("retired_at") is not None and self.conn.execute(
+                "SELECT retired_at IS NULL FROM link WHERE id = %s", (local,)).fetchone()[0]:
             self.conn.execute("UPDATE link SET retired_at = %s, retired_by = %s WHERE id = %s",
-                              (d["retired_at"], d["retired_by"], d["id"]))
-        self.known(d["id"], "link")
+                              (d["retired_at"], d["retired_by"], local))
+        self.known(local, "link")
 
     def _insert_link(self, d: dict) -> None:
         self.conn.execute(
             "INSERT INTO link (id, rel, src_atom, dst_atom, note, qualifiers, confidence, changeset_id, agent, "
-            "created_at, retired_at, retired_by) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+            "created_at, retired_at, retired_by, origin) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
             (d["id"], d["rel"], d["src"], d["dst"], Jsonb(d["note"]) if d.get("note") is not None else None,
              Jsonb(d["qualifiers"]) if d.get("qualifiers") is not None else None, d.get("confidence"),
-             d["changeset"], self.agent(d["agent"]), d["created_at"], d.get("retired_at"), d.get("retired_by")))
+             d["changeset"], self.agent(d["agent"]), d["created_at"], d.get("retired_at"), d.get("retired_by"),
+             d.get("origin")))
 
     def _retire_local_duplicate(self, d: dict) -> None:
         """Та же действующая связь уже есть здесь неотправленной (сделана без сети): она выводится из оборота пакетом
@@ -712,30 +816,41 @@ class _Apply:
                           (cs, row[0]))
 
     def review(self, d: dict) -> None:
-        have = self.conn.execute("SELECT i.state, a.crystal FROM review_item i JOIN atom a ON a.id = i.record_id "
-                                 "WHERE i.id = %s", (d["id"],)).fetchone()
-        if have is not None and have[1] != self.remote.crystal:
-            raise SyncError(f"the review item {d['id']} belongs to a personal record here: the server does not change it")
+        wire = _uuid(d["id"], "review.id")
+        record_id = self.ids.record(d["record"])
+        if record_id is None:
+            raise SyncError(f"the review item {wire}: its record is not here")
+        local = self.ids.review(wire)
+        have = self.conn.execute("SELECT state FROM review_item WHERE id = %s", (local,)).fetchone() \
+            if local is not None else None
         if have is None:
+            revision = self.ids.revision(record_id, d["revision"])
+            if revision is None:
+                raise SyncError(f"the review item {wire}: its revision {d['revision']} is not here")
+            local, origin = self.ids.fresh("review_item", wire)
             self.conn.execute(
                 "INSERT INTO review_item (id, target, record_id, atom_revision_id, reason, state, changeset_id, "
-                "details, created_at, created_by) VALUES (%s, 'atom', %s, %s, %s, 'queued', %s, %s, %s, %s)",
-                (d["id"], d["record"], d["revision"], d["reason"], d.get("changeset"), Jsonb(d.get("details") or {}),
-                 d["created_at"], self.agent(d["created_by"])))
+                "details, created_at, created_by, origin) VALUES (%s, 'atom', %s, %s, %s, 'queued', %s, %s, %s, %s, %s)",
+                (local, record_id, revision, d["reason"], d.get("changeset"), Jsonb(d.get("details") or {}),
+                 d["created_at"], self.agent(d["created_by"]), origin))
             have = ("queued",)
         if have[0] in ("queued", "claimed") and d["state"] != have[0]:
             claimed = d["state"] == "claimed"
             self.conn.execute(
                 "UPDATE review_item SET state = %s, claimed_by = %s, claimed_until = %s, closed_at = %s WHERE id = %s",
                 (d["state"], self.agent(d.get("claimed_by")) if claimed else None,
-                 d.get("claimed_until") if claimed else None, d.get("closed_at"), d["id"]))
+                 d.get("claimed_until") if claimed else None, d.get("closed_at"), local))
         v = d.get("verification")
         if v:
-            self.conn.execute(
-                "INSERT INTO verification (id, review_item_id, method, outcome, confidence, agent, note, created_at) "
-                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING",
-                (v["id"], d["id"], v["method"], v["outcome"], v.get("confidence"), self.agent(v["agent"]),
-                 v.get("note"), v["created_at"]))
+            taken = self.conn.execute("SELECT review_item_id FROM verification WHERE id = %s", (v["id"],)).fetchone()
+            if taken is None or (taken[0] != local and not self.conn.execute(
+                    "SELECT 1 FROM verification WHERE review_item_id = %s AND method = %s AND created_at = "
+                    "%s::timestamptz", (local, v["method"], v["created_at"])).fetchone()):
+                self.conn.execute(
+                    "INSERT INTO verification (id, review_item_id, method, outcome, confidence, agent, note, "
+                    "created_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING",
+                    (v["id"] if taken is None else uuid7(), local, v["method"], v["outcome"], v.get("confidence"),
+                     self.agent(v["agent"]), v.get("note"), v["created_at"]))
 
 
 APPLY_ERRORS = (SyncError, psycopg.errors.IntegrityError, psycopg.errors.DataError, psycopg.errors.RaiseException,
@@ -777,7 +892,7 @@ def apply_batch(conn: psycopg.Connection, remote: Remote, batch: dict, *, retry_
     ничего. Вернуть число применённых документов."""
     docs = _check_batch(batch, remote)
     seq = batch["next"]
-    with applying(conn):
+    with applying(conn, remote.crystal):
         row = conn.execute("SELECT cursor FROM remote WHERE id = %s FOR UPDATE", (remote.id,)).fetchone()
         if row is None or row[0] != batch["after"]:
             return 0
@@ -804,9 +919,11 @@ def apply_batch(conn: psycopg.Connection, remote: Remote, batch: dict, *, retry_
                      [(d, None) for d in docs]
         everything.sort(key=lambda item: (rank[item[0]["type"]], str(item[0].get("record") or ""),
                                           item[0].get("n") if isinstance(item[0].get("n"), int) else 0))
-        inside = {r[0] for r in conn.execute("SELECT ref FROM sync_known WHERE remote = %s AND kind = 'atom'",
-                                             (remote.id,)).fetchall()}
-        objects_ = {r[0] for r in conn.execute("SELECT object_id FROM sync_object WHERE remote = %s",
+        # wire ids: documents name rows by the server's ids (amemo/sync_ids.py)
+        inside = {r[0] for r in conn.execute(
+            "SELECT coalesce(a.origin, a.id) FROM sync_known k JOIN atom a ON a.id = k.ref AND a.crystal = %s "
+            "WHERE k.remote = %s AND k.kind = 'atom'", (remote.crystal, remote.id)).fetchall()}
+        objects_ = {r[0] for r in conn.execute("SELECT coalesce(wire, object_id) FROM sync_object WHERE remote = %s",
                                                (remote.id,)).fetchall()}
         for d, _ in everything:                     # записи и объекты, которые прошли проверку
             if d["type"] in ("record", "object"):
@@ -850,6 +967,25 @@ def apply_batch(conn: psycopg.Connection, remote: Remote, batch: dict, *, retry_
         settle(conn, remote)
     remote.cursor = batch["next"]
     remote.cursor_mark = batch.get("mark") or remote.cursor_mark
+    return applied
+
+
+def restart(conn: psycopg.Connection, remote: Remote) -> None:
+    """Read the server again from the start (its journal is not the one this copy followed): everything known becomes
+    unconfirmed, positions and parked documents of the old journal are forgotten. No row of the copy is removed."""
+    with conn.transaction():
+        conn.execute("UPDATE sync_known SET confirmed = false, seq = NULL WHERE remote = %s", (remote.id,))
+        conn.execute("DELETE FROM sync_parked WHERE remote = %s", (remote.id,))
+        conn.execute("DELETE FROM sync_fetch WHERE remote = %s", (remote.id,))
+        conn.execute("UPDATE remote SET cursor = 0, cursor_mark = NULL WHERE id = %s", (remote.id,))
+
+
+def retry_parked(conn: psycopg.Connection, remote: Remote) -> int:
+    """Apply what is parked once more with an empty batch at the position of the copy; clears remote.retry."""
+    applied = apply_batch(conn, remote, {"format": FORMAT, "base": str(remote.base), "crystal": str(remote.crystal),
+                                         "after": remote.cursor, "next": remote.cursor, "mark": None, "more": False,
+                                         "documents": []}, retry_parked=True)
+    conn.execute("UPDATE remote SET retry = false WHERE id = %s", (remote.id,))
     return applied
 
 
@@ -898,6 +1034,12 @@ def pull(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
     try:
         _state(conn, remote, transport)
         applied = batches = 0
+        restarted = False
+        if conn.execute("SELECT retry FROM remote WHERE id = %s", (remote.id,)).fetchone()[0]:
+            # documents parked by an older version (a record whose id is taken here) apply now as cloud rows beside
+            # the own ones: one empty batch at the same position retries them (0059 sets the flag)
+            retry_parked(conn, remote)
+            remote = get(conn, name)
         while True:
             params = {"after": remote.cursor, "limit": limit}
             if remote.cursor:
@@ -911,6 +1053,13 @@ def pull(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
             except SyncError as e:
                 if e.code == "page_too_large" and limit > 1:
                     limit = max(1, limit // 2)
+                    continue
+                if e.code == "history_changed" and not restarted:
+                    # the server was restored from its backup (same base, another journal): the connection goes on.
+                    # The copy reads it again from the start; what the server still has is confirmed again, what
+                    # it lost stays here and is sent only on request («есть только у вас», resend_lost)
+                    restart(conn, remote)
+                    remote, restarted = get(conn, name), True
                     continue
                 raise
             applied += apply_batch(conn, remote, batch)
@@ -966,6 +1115,18 @@ def fetch_files(conn: psycopg.Connection, remote: Remote, transport: Transport, 
         except StoreError:
             pass
         error = None
+        local = _local_copy(conn, store, object_id, digest)
+        if local is not None:
+            # the same content is already in the store (a personal object with the same file, the same file of
+            # another server): copied from there instead of downloaded; add_version checks the digest again
+            try:
+                store.add_version(object_id, n, local, name or "file", digest, user=SYNC_AGENT,
+                                  message=f"amemo sync: obj:{object_id}")
+                stored += 1
+                conn.execute("DELETE FROM sync_fetch WHERE remote = %s AND digest = %s", (remote.id, digest))
+                continue
+            except (StoreError, OSError):
+                pass
         if not DIGEST.fullmatch(digest or ""):
             error = "not a sha256 digest"
         else:
@@ -999,6 +1160,19 @@ def fetch_files(conn: psycopg.Connection, remote: Remote, transport: Transport, 
     return stored
 
 
+def _local_copy(conn, store, object_id, digest):
+    """A file in the store with this digest under another object, or None."""
+    from .ocfl_store import StoreError
+
+    for other, n in conn.execute("SELECT object_id, n FROM object_version WHERE digest = %s AND object_id <> %s "
+                                 "ORDER BY object_id, n LIMIT 5", (digest, object_id)).fetchall():
+        try:
+            return store.content(other, n)
+        except (StoreError, OSError):
+            continue
+    return None
+
+
 def _refs_of(conn, revisions: list) -> dict:
     """atom → записи, на которые ссылаются тела этих ревизий (для порядка единиц)."""
     out: dict = {}
@@ -1015,6 +1189,8 @@ def queue_units(conn: psycopg.Connection, remote: Remote) -> int:
     единице (unsent). Ревизия другого агента (модель правит запись человека или наоборот) не заменяет её: запись
     уходит из той единицы в новую — от агента этой ревизии, и сервер проверяет её как запись этого агента (модель — не
     от имени человека, со своими правилами статуса и очереди);
+    запись или связь, которую сервер знал (sync_known, подтверждено или нет), не уходит никогда: после
+    переподключения и восстановления сервера то, чего у него нет, отправляет только resend_lost по просьбе человека;
     единица, ушедшая без ответа (sent), не меняется — сторож не даёт править её записи до ответа; после отказа (rejected)
     новая ревизия встаёт новой единицей. Единицы — по агенту и локальному пакету, не больше пределов сервера, в порядке
     ссылок: единица, на записи которой ссылаются тела или связи другой, уходит раньше. Вернуть число новых единиц."""
@@ -1033,7 +1209,7 @@ def queue_units(conn: psycopg.Connection, remote: Remote) -> int:
             f"SELECT c.atom_id, c.id, c.changeset_id, coalesce({authorship.text_agent_sql('c.atom_id', 'c.n')}, "
             "cs.agent) FROM atom a JOIN atom_current c ON c.atom_id = a.id "
             "JOIN changeset cs ON cs.id = c.changeset_id WHERE a.crystal = %s AND NOT EXISTS "
-            "(SELECT 1 FROM sync_known k WHERE k.ref = a.id AND k.confirmed) ORDER BY cs.created_at, c.id",
+            "(SELECT 1 FROM sync_known k WHERE k.ref = a.id) ORDER BY cs.created_at, c.id",
             (remote.crystal,)).fetchall()
         items: dict = {}
         for atom_id, rev_id, cs, agent in revs:
@@ -1056,7 +1232,7 @@ def queue_units(conn: psycopg.Connection, remote: Remote) -> int:
             items[(agent, cs)]["revisions"].append(rev_id)
         for link_id, cs, agent in conn.execute(
                 "SELECT l.id, l.changeset_id, l.agent FROM link l JOIN atom a ON a.id = l.src_atom WHERE a.crystal = %s "
-                "AND l.retired_at IS NULL AND NOT EXISTS (SELECT 1 FROM sync_known k WHERE k.ref = l.id AND k.confirmed)"
+                "AND l.retired_at IS NULL AND NOT EXISTS (SELECT 1 FROM sync_known k WHERE k.ref = l.id)"
                 " ORDER BY l.created_at, l.id", (remote.crystal,)).fetchall():
             if link_id not in taken:
                 items.setdefault((agent, cs), {"records": [], "revisions": [], "links": []})["links"].append(link_id)
@@ -1164,20 +1340,53 @@ def resend(conn: psycopg.Connection, name: str, atom_id) -> uuid.UUID:
     return unit
 
 
-def _unit_body(conn, remote: Remote, unit: dict) -> tuple[dict, list[tuple[uuid.UUID, int, str]], str | None]:
-    """Тело единицы push, файлы для загрузки и причина отказа, если единицу нельзя отправить. Уходят только объекты
-    копии командного кристалла (sync_object) и только версии, на которые ссылаются источники и вложения ревизий
-    единицы: имя, другие версии и черновики личного объекта с тем же содержимым — никогда."""
-    recs = conn.execute("SELECT atom_id, id, n, payload FROM atom_revision WHERE id = ANY(%s) ORDER BY id",
-                        (unit["revisions"],)).fetchall()
+def _unit_body(conn, remote: Remote, unit: dict) -> tuple[dict, list[tuple[uuid.UUID, int, str]],
+                                                         tuple[str, str] | None]:
+    """Тело единицы push, файлы для загрузки и отказ (код, текст), если единицу нельзя отправить. Тело каждой
+    записи, связи и файла — то, что строит amemo.outgoing для предпросмотра (wire, link_wire, object_wire): поля
+    импорта и происхождения не уходят; личная запись, метка <private> (в тексте, заметке связи, имени файла),
+    структурная ссылка на личную запись и запись о человеке, перенесённая из личного кристалла, — отказ, и ничего не
+    уходит. Уходят только объекты копии командного кристалла (sync_object) и только версии, на которые ссылаются
+    источники и вложения ревизий единицы: другие версии и черновики личного объекта с тем же содержимым — никогда.
+    wire_hashes — хэш тела на проводе у ревизий, чьё тело отличается от своего (push пишет его в origin_hash)."""
+    from . import outgoing
+    from .sync_ids import Ids
+    ids = Ids(conn, remote.id, remote.crystal)
+    recs = conn.execute("SELECT r.atom_id, r.id, r.n, r.payload, r.content_hash, r.origin_hash, a.kind, "
+                        "EXISTS (SELECT 1 FROM crystal_log l WHERE l.atom_id = r.atom_id AND l.action = 'move' "
+                        "AND l.crystal = %s) FROM atom_revision r JOIN atom a ON a.id = r.atom_id "
+                        "WHERE r.id = ANY(%s) ORDER BY r.id", (remote.crystal, unit["revisions"])).fetchall()
     links = conn.execute("SELECT id, rel, src_atom, dst_atom, note, qualifiers, confidence FROM link "
                          "WHERE id = ANY(%s) ORDER BY id", (unit["links"],)).fetchall()
+    inside = {r[0] for r in recs}
+    out_records, hashes = [], {}
+    for atom_id, rev_id, n, payload, content_hash, origin_hash, kind, moved in recs:
+        body, _ = outgoing.wire(payload)
+        refused, _ = outgoing.refusals(conn, kind=kind, source=payload, body=body, crystal=remote.crystal,
+                                       together=inside, person=moved)
+        if refused:
+            return {}, [], (refused[0], f"atm:{atom_id}: {outgoing.message(refused[0])} — nothing was sent")
+        on_wire = ids.body_out(body)
+        if origin_hash is None and on_wire != payload:
+            wire_hash = canon.content_hash(on_wire)
+            if wire_hash != content_hash:
+                hashes[rev_id] = wire_hash
+        out_records.append({"id": str(ids.record_wire(atom_id)), "revision": str(ids.revision_wire(rev_id)), "n": n,
+                            "payload": on_wire})
+    out_links = []
+    for i, rel, src, dst, note, q, c in links:
+        fields = outgoing.link_wire(note, q, c)
+        if private.marked_fields(fields):
+            return {}, [], ("private_mark", f"the link {i} holds a <private> mark in its note: remove it — nothing "
+                                            "was sent")
+        out_links.append({"id": str(ids.link_wire(i)), "rel": rel, "src": f"atm:{ids.record_wire(src)}",
+                          "dst": f"atm:{ids.record_wire(dst)}", **fields})
     cited: set[tuple[uuid.UUID, int]] = set()
     for object_id, n in conn.execute("SELECT object_id, object_version FROM source WHERE atom_revision_id = ANY(%s)",
                                      (unit["revisions"],)).fetchall():
         cited.add((object_id, n))
-    for _, _, _, payload in recs:
-        for a in payload.get("attachments") or []:
+    for rec in recs:
+        for a in rec[3].get("attachments") or []:
             if isinstance(a, dict) and isinstance(a.get("object"), str) and isinstance(a.get("object_version"), int):
                 cited.add((_safe_uuid(a["object"].removeprefix("obj:")), a["object_version"]))
     objects_, files = [], []
@@ -1185,24 +1394,38 @@ def _unit_body(conn, remote: Remote, unit: dict) -> tuple[dict, list[tuple[uuid.
                                         (remote.id, sorted({o for o, _ in cited if o}))).fetchall()}
     foreign = sorted({str(o) for o, _ in cited if o not in owned})
     if foreign:
-        return {}, [], (f"the records cite files that are not files of the team crystal ({', '.join(foreign)}): "
-                        "cite them by path again so that the team crystal gets its own copy")
+        return {}, [], ("personal_file", f"the records cite files that are not files of the team crystal "
+                                         f"({', '.join(foreign)}): cite them by path again so that the team crystal "
+                                         "gets its own copy")
     for object_id in sorted(owned):
-        o = conn.execute("SELECT kind, original_name, media_type, url, retrieved_at FROM object WHERE id = %s",
-                         (object_id,)).fetchone()
+        meta = outgoing.object_wire(conn, object_id)
+        if private.marked_fields(meta):
+            return {}, [], ("private_mark", f"the file obj:{object_id} holds a <private> mark in its name or address "
+                                            "— nothing was sent")
         wanted = sorted(n for oid, n in cited if oid == object_id)
         versions = conn.execute("SELECT n, digest, size FROM object_version WHERE object_id = %s AND n = ANY(%s) "
                                 "ORDER BY n", (object_id, wanted)).fetchall()
-        objects_.append({"id": str(object_id), "kind": o[0], "original_name": o[1], "media_type": o[2], "url": o[3],
-                         "retrieved_at": o[4].isoformat() if o[4] else None,
+        objects_.append({"id": str(ids.object_wire(object_id)), "kind": meta["kind"],
+                         "original_name": meta["name"], "media_type": meta["media_type"], "url": meta["url"],
+                         "retrieved_at": meta["retrieved_at"],
                          "versions": [{"n": n, "digest": dg, "size": sz} for n, dg, sz in versions]})
         files += [(object_id, n, dg) for n, dg, _ in versions if dg]
-    body = {"id": str(unit["id"]),
-            "records": [{"id": str(a), "revision": str(r), "n": n, "payload": p} for a, r, n, p in recs],
-            "links": [{"id": str(i), "rel": rel, "src": f"atm:{s}", "dst": f"atm:{d}", "note": note,
-                       "qualifiers": q, "confidence": c} for i, rel, s, d, note, q, c in links],
-            "objects": objects_}
+    # wire ids only (amemo/sync_ids.py): rows of this crystal that got a local id leave with the server's id
+    body = {"id": str(unit["id"]), "records": out_records, "links": out_links, "objects": objects_}
+    unit["wire_hashes"] = hashes
     return body, files, None
+
+
+def _keep_wire_hashes(conn, remote: Remote, hashes: dict) -> None:
+    """The hash of a body that left differently from the own revision (outgoing.wire, translated ids) — in
+    origin_hash (0060, set once): the revision the server returns has this hash, and _Apply.revision then sees the
+    same revision, not another one."""
+    if not hashes:
+        return
+    with applying(conn, remote.crystal):
+        for rev_id, wire_hash in hashes.items():
+            conn.execute("UPDATE atom_revision SET origin_hash = %s WHERE id = %s AND origin_hash IS NULL",
+                         (wire_hash, rev_id))
 
 
 def _reject_unit(conn, unit_id, report: dict) -> None:
@@ -1254,9 +1477,10 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
         unit = {"id": unit_id, "revisions": list(revs), "links": list(links)}
         body, files, problem = _unit_body(conn, remote, unit)
         if problem is not None:
-            _reject_unit(conn, unit_id, _local_report("personal_file", problem))
+            _reject_unit(conn, unit_id, _local_report(*problem))
             rejected += 1
             continue
+        _keep_wire_hashes(conn, remote, unit["wire_hashes"])
         headers = {} if agent.startswith("person:") else {"X-Amemo-Agent": agent}
         # ушла — только если всё ещё ждёт и её записи всё ещё в кристалле (их могли вынести, пока собиралось тело)
         marked = conn.execute(
@@ -1306,6 +1530,9 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
                     rejected += 1
                     _reject_unit(conn, unit_id, got.get("report") or _local_report("rejected", "refused"))
                     blocked |= set(recs)
+                    # a document parked while this unit waited for its answer (_Apply._move_back) applies now
+                    conn.execute("UPDATE remote SET retry = true WHERE id = %s AND EXISTS (SELECT 1 FROM sync_parked "
+                                 "WHERE remote = %s)", (remote.id, remote.id))
     return {"sent": sent, "accepted": accepted, "rejected": rejected}
 
 
@@ -1345,6 +1572,12 @@ def _exchange(conn: psycopg.Connection, name: str, transport: Transport | None =
         set_state(conn, remote.id, e.state, str(e))
         raise
     failed = None
+    if remote.cursor == 0 or conn.execute("SELECT 1 FROM sync_known WHERE remote = %s AND NOT confirmed LIMIT 1",
+                                          (remote.id,)).fetchone():
+        # a new or renewed connection (reconnect, restore, a server at a new address) first reads the server
+        # completely: what it still has is confirmed, own twins become cloud rows beside the own ones, and only
+        # then anything is queued (plan decision 4)
+        pull(conn, name, transport, store=store)
     try:
         pushed = push(conn, name, transport, store=store)
     except SyncError as e:
@@ -1380,9 +1613,23 @@ def adopt_ontology(conn: psycopg.Connection, name: str, transport: Transport | N
 def forward(conn: psycopg.Connection, remote: Remote, method: str, path: str, body, *, agent: str,
             transport: Transport | None = None, params: dict | None = None) -> dict:
     """Действие над записью, которую знает сервер, — на адрес API сервера от имени владельца токена (модель — по
-    X-Amemo-Agent). Ответ сервера возвращается как есть; ошибка — SyncError с кодом и статусом сервера."""
+    X-Amemo-Agent). Тело уходит через outgoing.forwarded (без частей <private>, без полей импорта в тексте правки;
+    личная запись — отказ private_record); вырезанное — предупреждения private_removed в ответе. Ответ сервера
+    возвращается как есть; ошибка — SyncError с кодом и статусом сервера."""
+    from . import outgoing
+    from .sync_ids import Ids
+    # what leaves is filtered here for every forwarded action (review outgoing-5, -6): no <private> part of any
+    # string (an edit, a review note and choices, a merge text, a reason), no import or origin field of a proposed
+    # text; a private record does not leave
+    try:
+        body, warnings = outgoing.forwarded(path, body)
+    except outgoing.Refused as e:
+        raise SyncError(str(e), code=e.code, status=409) from None
     transport = transport or transport_for(conn, remote.name)
     headers = {} if agent.startswith("person:") else {"X-Amemo-Agent": agent}
+    # local ids of rows that got one on collision go out as the server's ids, and come back as local ids
+    ids = Ids(conn, remote.id, remote.crystal)
+    path, body, params = ids.outward(path), ids.outward(body), ids.outward(params)
     try:
         answer = transport.request(method, path, json_body=body, headers=headers, params=params)
     except TransportError as e:
@@ -1396,7 +1643,10 @@ def forward(conn: psycopg.Connection, remote: Remote, method: str, path: str, bo
         problem = answer.json() if answer.body else {}
         raise SyncError(str((problem or {}).get("detail") or err), state=err.state,
                         code=(problem or {}).get("code") or err.code, status=answer.status)
-    return answer.json()
+    result = ids.inward(answer.json())
+    if warnings and isinstance(result, dict):
+        result = {**result, "warnings": [*warnings, *(result.get("warnings") or [])]}
+    return result
 
 
 # отложено из-за кода, которого эта версия не знает: вид связи или записи (внешний ключ на словарь), значение
@@ -1444,6 +1694,10 @@ def _gaps(conn, remote: Remote) -> list[str]:
         if needs_update([parked[1]]):
             out.append("the server writes kinds or values this version of amemo does not know: update amemo, then "
                        "the set-aside documents apply by themselves")
+    gone = len(lost_records(conn, remote))
+    if gone:
+        out.append(f"{gone} records the server had are not on it any more (restored from a backup?): they stay "
+                   "here — send them again with amemo remote sync NAME --resend-lost")
     lost = len(lost_revisions(conn, remote))
     if lost:
         out.append(f"{lost} revisions the server had are not on it any more (restored from a backup?): they stay "
@@ -1466,15 +1720,37 @@ def lost_revisions(conn, remote: Remote) -> list[tuple[uuid.UUID, uuid.UUID]]:
     return [(a, r) for a, r in rows]
 
 
+def lost_records(conn, remote: Remote) -> list[uuid.UUID]:
+    """Records the server knew before reconnecting (sync_known confirmed = false) and did not bring back in the
+    complete read after it: the server lost them (restored from an older backup). They stay here as they are, are
+    never queued by themselves (queue_units skips every known row) and go back only by resend_lost — «есть только
+    у вас». While the first complete read is under way (position 0) nothing counts as lost."""
+    if remote.cursor == 0:
+        return []
+    return [r[0] for r in conn.execute(
+        "SELECT a.id FROM atom a JOIN sync_known k ON k.ref = a.id AND k.remote = %s AND NOT k.confirmed "
+        "WHERE a.crystal = %s ORDER BY a.id", (remote.id, remote.crystal)).fetchall()]
+
+
 def resend_lost(conn: psycopg.Connection, name: str, *, agent: str, transport: Transport | None = None) -> dict:
     """Отправить снова ревизии, которые сервер потерял: тело последней такой ревизии записи — правкой на сервер от
     его текущей ревизии (она станет ревизией сервера или расхождением). Здесь ревизия остаётся как была (её текст не
     удаляется) и перестаёт числиться потерянной."""
+    from . import outgoing
     transport = transport or transport_for(conn, name)
     # сначала получить: ревизии, которые сервер ещё не успел подтвердить после переподключения, — не потеряны
     pull(conn, name, transport)
     remote = get(conn, name)
     sent, skipped = [], []
+    lost = lost_records(conn, remote)
+    if lost:
+        # whole records the server lost: they become unsent again (their rows, revisions and links stay as they are)
+        # and leave as new records with this exchange — by this click only
+        conn.execute("DELETE FROM sync_known k WHERE k.remote = %(r)s AND NOT k.confirmed AND (k.ref = ANY(%(a)s) "
+                     "OR k.ref IN (SELECT id FROM atom_revision WHERE atom_id = ANY(%(a)s)) "
+                     "OR k.ref IN (SELECT id FROM link WHERE src_atom = ANY(%(a)s)))", {"r": remote.id, "a": lost})
+        push(conn, name, transport)
+        sent += [f"atm:{a}" for a in lost]
     for atom_id, rev_id in lost_revisions(conn, remote):
         payload, n, author = conn.execute(
             "SELECT r.payload, r.n, c.agent FROM atom_revision r JOIN changeset c ON c.id = r.changeset_id "
@@ -1493,10 +1769,17 @@ def resend_lost(conn: psycopg.Connection, name: str, *, agent: str, transport: T
         headers = {} if sender.startswith("person:") else {"X-Amemo-Agent": sender}
         # сначала — та же ревизия с её id и номером (сервер не ушёл вперёд: копия и сервер снова совпадают); иначе —
         # обычной правкой от текущей ревизии сервера (станет его ревизией или расхождением)
-        unit = {"id": str(uuid7()), "records": [{"id": str(atom_id), "revision": str(rev_id), "n": n,
-                                                  "payload": payload, "base": base}], "links": []}
+        # the same body every road sends (outgoing.wire through _unit_body): no import or origin fields, and a
+        # revision that may not leave (private record, <private> mark, …) is skipped with its reason
+        probe = {"id": uuid7(), "revisions": [rev_id], "links": []}
+        built, _, problem = _unit_body(conn, remote, probe)
+        if problem is not None:
+            skipped.append(f"atm:{atom_id}")
+            continue
+        unit = {"id": str(uuid7()), "records": [{**built["records"][0], "base": base}], "links": []}
         same = False
         if base is not None and base < n:
+            _keep_wire_hashes(conn, remote, probe["wire_hashes"])
             answer = _call(transport, "POST", "/api/v1/sync/push", headers=headers, json_body={
                 "format": FORMAT, "base": str(remote.base), "crystal": str(remote.crystal), "units": [unit]}).json()
             same = any(u.get("state") == "accepted" for u in answer.get("units") or [])
@@ -1504,7 +1787,7 @@ def resend_lost(conn: psycopg.Connection, name: str, *, agent: str, transport: T
             conn.execute("UPDATE sync_known SET confirmed = true WHERE ref = %s", (rev_id,))
         else:
             body = {"proposals": [{"target": "atom", "record_id": str(atom_id), "base_revision": base,
-                                   "payload": payload}],
+                                   "payload": outgoing.wire(payload)[0]}],    # forward maps the ids to the server's
                     "reason": f"sent again after the server lost revision {rev_id}"}
             forward(conn, remote, "POST", "/api/v1/submit", body, agent=sender, transport=transport)
             # сервер ушёл вперёд: текст стал его ревизией или расхождением, которое решает человек. Как только сервер
@@ -1521,7 +1804,9 @@ def _drop_if_held(conn, remote: Remote, atom_id, rev_id) -> bool:
     """Снять местную ревизию rev_id, если сервер держит её текст (ревизия записи с тем же content_hash, другим id,
     подтверждённая сервером), и применить отложенное заново. Текст не теряется: он на сервере и в копии — ревизией
     сервера. Триггеры неизменяемости выключаются только на эту транзакцию, как у purge."""
-    row = conn.execute("SELECT content_hash FROM atom_revision WHERE id = %s", (rev_id,)).fetchone()
+    # only the very same text: a revision whose fields did not leave (import path, outgoing.wire) is never dropped
+    row = conn.execute("SELECT r.content_hash FROM atom_revision r JOIN atom a ON a.id = r.atom_id "
+                       "WHERE r.id = %s AND r.atom_id = %s AND a.crystal = %s", (rev_id, atom_id, remote.crystal)).fetchone()
     if row is None or conn.execute(
             "SELECT 1 FROM atom_revision r JOIN sync_known k ON k.ref = r.id AND k.confirmed WHERE r.atom_id = %s "
             "AND r.content_hash = %s AND r.id <> %s", (atom_id, row[0], rev_id)).fetchone() is None:
@@ -1543,13 +1828,10 @@ def _drop_if_held(conn, remote: Remote, atom_id, rev_id) -> bool:
         conn.execute("DELETE FROM atom_revision WHERE id = %s", (rev_id,))
         for table in tables:
             conn.execute(f"ALTER TABLE {table} ENABLE TRIGGER USER")
-        with applying(conn):
+        with applying(conn, remote.crystal):
             records._refresh(conn, "atom", atom_id)
             search.refresh_record(conn, "atom", atom_id)
-    remote = get(conn, remote.name)
-    apply_batch(conn, remote, {"format": FORMAT, "base": str(remote.base), "crystal": str(remote.crystal),
-                               "after": remote.cursor, "next": remote.cursor, "mark": None, "more": False,
-                               "documents": []}, retry_parked=True)
+    retry_parked(conn, get(conn, remote.name))
     return True
 
 
@@ -1595,7 +1877,8 @@ def summary(conn: psycopg.Connection, crystal) -> dict | None:
             "state": remote.state, "error": row[1], "unsent": unsent, "rejected": rejected, "diverged": diverged, "parked": parked,
             "parked_reasons": reasons, "incomplete": [f"atm:{r}" for r in incomplete],
             "needs_update": needs_update([r["reason"] for r in reasons]),
-            "lost": len(lost_revisions(conn, remote)),
+            # revisions and whole records the server lost: «есть только у вас», sent again only on request
+            "lost": len(lost_revisions(conn, remote)) + len(lost_records(conn, remote)),
             "synced_at": row[0].isoformat() if row[0] else None}
 
 
@@ -1649,7 +1932,15 @@ def attach(conn: psycopg.Connection, name: str, transport: Transport | None = No
             conn.execute("INSERT INTO crystal (id, name) VALUES (%s, %s)", (crystal, final))
         conn.execute("UPDATE remote SET base = %s, crystal = %s, sync = true, sync_state = NULL, sync_error = NULL, "
                      "role = coalesce(%s, role) WHERE id = %s", (base, crystal, state.get("role"), remote.id))
+        mirror(conn, remote.id)
     return crystal
+
+
+def mirror(conn: psycopg.Connection, remote_id) -> None:
+    """The crystal row of a copy names the cloud crystal it follows (0059): it travels in a backup, the remote row
+    with its token does not — after a restore the copy is guarded and can be connected again (remote.adopt)."""
+    conn.execute("UPDATE crystal c SET mirror = jsonb_build_object('url', r.url, 'base', r.base, 'name', "
+                 "r.crystal_name) FROM remote r WHERE r.id = %s AND c.id = r.crystal", (remote_id,))
 
 
 def _unsent(conn, remote: Remote) -> tuple[list[uuid.UUID], list[uuid.UUID]]:
@@ -1662,10 +1953,24 @@ def _unsent(conn, remote: Remote) -> tuple[list[uuid.UUID], list[uuid.UUID]]:
     return atoms, links
 
 
-def disable(conn: psycopg.Connection, name: str, *, confirm: bool, move_to=None, agent: str) -> dict:
-    """Выключить синхронизацию и удалить локальную копию. Неотправленные записи — перенести в личный кристалл move_to
-    (иначе отказ unsent_records: их сначала отправляют обменом); неотправленные связи известных серверу записей
-    перенести нельзя — отказ unsent_links. Без confirm — отказ confirm_required со сводкой того, что удалится."""
+def homes(conn: psycopg.Connection, remote: Remote) -> dict:
+    """Records of the copy that were published from a personal crystal: record → that crystal (the newest move into
+    the cloud crystal, crystal_log). Only an active personal crystal counts, not another copy."""
+    return dict(conn.execute(
+        "SELECT DISTINCT ON (l.atom_id) l.atom_id, l.source FROM crystal_log l "
+        "JOIN atom a ON a.id = l.atom_id AND a.crystal = %(c)s JOIN crystal h ON h.id = l.source "
+        "WHERE l.crystal = %(c)s AND l.action IN ('move', 'merge') AND h.retired_at IS NULL AND h.mirror IS NULL "
+        "AND NOT EXISTS (SELECT 1 FROM remote r WHERE r.crystal = h.id) ORDER BY l.atom_id, l.at DESC, l.id DESC",
+        {"c": remote.crystal}).fetchall())
+
+
+def disable(conn: psycopg.Connection, name: str, *, confirm: bool, move_to=None, agent: str,
+            home: bool = True) -> dict:
+    """Выключить синхронизацию и удалить локальную копию. С home (по умолчанию) записи, опубликованные из личного
+    кристалла, возвращаются туда с тем же id и всей историей (спецификация версий: «каждый идёт дальше сам»).
+    Остальные неотправленные записи — перенести в личный кристалл move_to (иначе отказ unsent_records: их сначала
+    отправляют обменом); неотправленные связи известных серверу записей перенести нельзя — отказ unsent_links. Без
+    confirm — отказ confirm_required со сводкой того, что удалится."""
     from . import crystals
 
     remote = get(conn, name)
@@ -1675,6 +1980,8 @@ def disable(conn: psycopg.Connection, name: str, *, confirm: bool, move_to=None,
         raise SyncError(f"records of {name} were sent and the server has not answered yet: exchange first",
                         code="in_flight", status=409)
     atoms, links = _unsent(conn, remote)
+    going_home = homes(conn, remote) if home else {}
+    atoms = [a for a in atoms if a not in going_home]
     if atoms and move_to is None:
         raise SyncError(f"{len(atoms)} records of {name} are not sent: exchange first, or move them to a personal "
                         "crystal (move_to)", code="unsent_records", status=409)
@@ -1683,7 +1990,7 @@ def disable(conn: psycopg.Connection, name: str, *, confirm: bool, move_to=None,
         if by_crystal(conn, move_to) is not None:
             raise SyncError("move_to: a personal crystal is required", code="bad_request", status=400)
         crystals.require_active(conn, move_to)
-    moving = set(atoms)
+    moving = set(atoms) | set(going_home)
     stuck = [link for link in links if conn.execute("SELECT src_atom FROM link WHERE id = %s",
                                                     (link,)).fetchone()[0] not in moving]
     if stuck:
@@ -1692,8 +1999,8 @@ def disable(conn: psycopg.Connection, name: str, *, confirm: bool, move_to=None,
     if not confirm:
         count = conn.execute("SELECT count(*) FROM atom WHERE crystal = %s", (remote.crystal,)).fetchone()[0]
         raise SyncError(f"turning synchronisation off removes the local copy of {name} ({count} records, "
-                        f"{len(atoms)} of them moved to the personal crystal): confirm", code="confirm_required",
-                        status=400)
+                        f"{len(atoms)} of them moved to the personal crystal, {len(going_home)} go back to the "
+                        "crystals they were published from): confirm", code="confirm_required", status=400)
     moved = []
     if atoms:
         with local_writes(conn):
@@ -1704,8 +2011,9 @@ def disable(conn: psycopg.Connection, name: str, *, confirm: bool, move_to=None,
                          "WHERE remote = %s AND state IN ('unsent', 'sent') AND records && %s::uuid[]",
                          (Jsonb(_local_report("withdrawn", "moved to a personal crystal when synchronisation was "
                                                            "turned off")), remote.id, atoms))
-    kept = purge(conn, remote, expect_unsent=set())
-    return {"name": name, "moved": len([m for m in moved if m.get("moved")]), "kept": kept, "sync": False}
+    kept = purge(conn, remote, expect_unsent=set(), home=going_home, agent=agent)
+    return {"name": name, "moved": len([m for m in moved if m.get("moved")]), "home": len(going_home), "kept": kept,
+            "sync": False}
 
 
 PURGE_TABLES = ("atom", "atom_revision", "link", "changeset", "status_log", "folder_log", "atom_about",
@@ -1713,7 +2021,8 @@ PURGE_TABLES = ("atom", "atom_revision", "link", "changeset", "status_log", "fol
                 "object", "object_version", "object_status", "atom_use")
 
 
-def purge(conn: psycopg.Connection, remote: Remote, *, expect_unsent: set | None = None) -> int:
+def purge(conn: psycopg.Connection, remote: Remote, *, expect_unsent: set | None = None, home: dict | None = None,
+          agent: str = SYNC_AGENT) -> int:
     """Удалить локальную копию кристалла одной транзакцией (только по явному выключению — disable). Триггеры
     пользователя неизменяемых таблиц выключаются на время этой транзакции и включаются в ней же: другие сессии ждут
     блокировки таблиц до её конца, другой путь удаления не появляется. Сначала — связи из командных записей и
@@ -1724,11 +2033,23 @@ def purge(conn: psycopg.Connection, remote: Remote, *, expect_unsent: set | None
 
     Текст, которого нет на сервере, не удаляется никогда: после блокировок неотправленное считается заново (запись,
     появившаяся после проверки disable, — отказ unsent_records, всё откатывается), а запись, у которой есть ревизия,
-    не подтверждённая сервером (ранняя отклонённая, известная до переподключения), остаётся целиком, как якорь."""
+    не подтверждённая сервером (ранняя отклонённая, известная до переподключения), остаётся целиком, как якорь.
+
+    home — запись → личный кристалл: такие записи сначала возвращаются туда (тот же id, все ревизии, связи из них и
+    пункты очереди) и не удаляются; связь из такой записи на удаляемую запись копии оставляет ту якорем."""
     crystal = remote.crystal
     with conn.transaction():
         for table in PURGE_TABLES:
             conn.execute(f"ALTER TABLE {table} DISABLE TRIGGER USER")
+        if home:
+            conn.execute("INSERT INTO agent (id) VALUES (%s) ON CONFLICT (id) DO NOTHING", (agent,))
+            for atom_id, target in sorted(home.items(), key=lambda pair: str(pair[0])):
+                if conn.execute("UPDATE atom SET crystal = %s WHERE id = %s AND crystal = %s",
+                                (target, atom_id, crystal)).rowcount:
+                    conn.execute("INSERT INTO crystal_log (agent, action, crystal, source, atom_id, detail) "
+                                 "VALUES (%s, 'move', %s, %s, %s, %s)",
+                                 (agent, target, crystal, atom_id,
+                                  Jsonb({"reason": "synchronisation turned off: back home with its history"})))
         atoms, links = _unsent(conn, remote)
         if expect_unsent is not None and (set(atoms) | set(links)) - expect_unsent:
             raise SyncError(f"new records of {remote.name} appeared while synchronisation was being turned off: "
@@ -1823,51 +2144,105 @@ def purge(conn: psycopg.Connection, remote: Remote, *, expect_unsent: set | None
     return kept
 
 
-def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links: bool, agent: str) -> dict:
+def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links: bool, agent: str,
+            digest: str | None, transport: Transport | None = None) -> dict:
     """Опубликовать личные записи в командный кристалл: та же запись (id, ревизии, автор) переходит в кристалл и при
     обмене уходит на сервер как новая. Записи, на которые она ссылается (связи из неё, «о чём», «выведено из»), из
     личных кристаллов: без with_links — отказ chain_required со списком; с with_links — переходят вместе, кроме
-    записей о человеке (их не публикуют: ссылка на них — отказ person_in_chain). Вернуть, что перенесено."""
-    from . import crystals
+    записей о человеке (их не публикуют: ссылка на них — отказ person_in_chain). Вернуть, что перенесено.
 
+    Что уходит, решает amemo.outgoing, как и для предпросмотра: личная запись, запись о человеке и метка <private>
+    не публикуются и выбранные прямо (отказ 409 с кодом outgoing). Своя запись остаётся как есть (путь импорта,
+    автор, проверки источников, связи): иным уходит только тело на проводе (outgoing.wire, sync.push). digest —
+    отпечаток предпросмотра (publish_preview: digest или digest_with_links), обязателен: другой — отказ
+    version_moved. Цепочка, тела, отпечаток и всё, что проверит отправка (файлы, связи), считаются под блокировкой
+    записей в той же транзакции, что и перенос: правка в другом окне ждёт её конца или отказывает публикации, и отказ
+    оставляет всё как было."""
+    from . import crystals, outgoing
+
+    from .sync_ids import Ids
+
+    if not isinstance(digest, str) or not digest:
+        raise SyncError("publishing needs the digest of its preview (publish_preview: digest or digest_with_links): "
+                        "look at what leaves first", code=outgoing.MOVED, status=409)
     remote = get(conn, name)
     if not remote.sync:
         raise SyncError(f"synchronisation of {name} is off: turn it on first", code="sync_off", status=409)
+    if remote.state not in STOPPED:
+        # pull first: the server may already hold one of these records (uploaded as a bundle, published from another
+        # computer). Without a connection publishing still works; a collision is then settled when the record
+        # arrives (_Apply._move_back)
+        try:
+            pull(conn, name, transport or transport_for(conn, name))
+        except SyncError as e:
+            if e.state != "offline":
+                raise
+        remote = get(conn, name)
     start = {records.resolve(conn, ref)[1] for ref in refs}
-    chosen, frontier = set(start), list(start)
-    chain: set[uuid.UUID] = set()
-    while frontier:
-        atom_id = frontier.pop()
-        targets = {r[0] for r in conn.execute(
-            "SELECT dst_atom FROM link WHERE src_atom = %(a)s AND retired_at IS NULL", {"a": atom_id})}
-        body = conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (atom_id,)).fetchone()
-        for ref in body_refs(body[0]) if body else []:          # about, derived_from, edition_of, проект, редакции
-            if ref.startswith(("atm:", "ent:")) and _safe_uuid(ref[4:]) is not None:
-                targets.add(_safe_uuid(ref[4:]))
-        for t in targets:
-            home = conn.execute("SELECT crystal, kind FROM atom WHERE id = %s", (t,)).fetchone()
-            if home is None or home[0] == remote.crystal or t in chosen:
-                continue
-            if not with_links:
-                chain.add(t)
-                continue
-            if home[1] == "person":
-                raise SyncError(f"atm:{t} is a record about a person: it is not published — remove the reference "
-                                "first", code="person_in_chain", status=409)
-            chosen.add(t)
-            frontier.append(t)
-    if chain:
-        raise SyncError(f"the records refer to {len(chain)} personal records: publish the chain (with_links) or "
-                        f"remove the references: {', '.join(f'atm:{c}' for c in sorted(chain))}",
-                        code="chain_required", status=409)
     with local_writes(conn):
+        # one lock for the chain, the bodies, the digest and the move (review outgoing-3): an edit saved between the
+        # preview and the click changes the digest and is refused here; one saved after waits for this transaction
+        records._lock_many(conn, [("atom", a) for a in sorted(start, key=str)])
+        ids = Ids(conn, remote.id, remote.crystal)
+        there = sorted((a for a in start if ids.record(a) is not None), key=str)
+        if there:
+            raise SyncError(f"the crystal {name} already has a version of "
+                            f"{', '.join(f'atm:{a}' for a in there[:5])}: compare the versions and send yours "
+                            "instead of publishing", code="version_there", status=409)
+        chosen, frontier = set(start), list(start)
+        chain: set[uuid.UUID] = set()
+        while frontier:
+            atom_id = frontier.pop()
+            targets = {r[0] for r in conn.execute(
+                "SELECT dst_atom FROM link WHERE src_atom = %(a)s AND retired_at IS NULL", {"a": atom_id})}
+            body = conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (atom_id,)).fetchone()
+            for ref in body_refs(body[0]) if body else []:          # about, derived_from, edition_of, проект, редакции
+                if ref.startswith(("atm:", "ent:")) and _safe_uuid(ref[4:]) is not None:
+                    targets.add(_safe_uuid(ref[4:]))
+            for t in targets:
+                home = conn.execute("SELECT crystal, kind FROM atom WHERE id = %s", (t,)).fetchone()
+                if home is None or home[0] == remote.crystal or t in chosen:
+                    continue
+                if ids.record(t) is not None:
+                    continue                  # its version is already in the cloud crystal: counts as published
+                if not with_links:
+                    chain.add(t)
+                    continue
+                if home[1] == "person":
+                    raise SyncError(f"atm:{t} is a record about a person: it is not published — remove the "
+                                    "reference first", code="person_in_chain", status=409)
+                records._lock(conn, "atom", t)
+                chosen.add(t)
+                frontier.append(t)
+        if chain:
+            raise SyncError(f"the records refer to {len(chain)} personal records: publish the chain (with_links) or "
+                            f"remove the references: {', '.join(f'atm:{c}' for c in sorted(chain))}",
+                            code="chain_required", status=409)
+        leaving = outgoing.batch(conn, sorted(chosen), crystal=remote.crystal)
+        try:
+            outgoing.require_allowed(leaving["items"])
+            outgoing.require_digest(digest, leaving["items"])
+        except outgoing.Refused as e:
+            raise SyncError(str(e), code=e.code, status=409) from None
         moved = crystals.move(conn, remote.crystal, [f"atm:{a}" for a in sorted(chosen)], agent=agent)
-        # файлы, на которые ссылаются текущие ревизии опубликованных записей, публикуются вместе с ними: человек сам
-        # выбрал эти записи. Уйдут только версии, на которые они ссылаются (_unit_body), не другие версии объекта
-        conn.execute(
-            "INSERT INTO sync_object (object_id, remote, origin) SELECT DISTINCT s.object_id, %s, 'local' FROM source s "
-            "JOIN atom_current c ON c.id = s.atom_revision_id WHERE c.atom_id = ANY(%s) ON CONFLICT DO NOTHING",
-            (remote.id, sorted(chosen)))
+        # файлы, на которые ссылаются текущие ревизии опубликованных записей (источники и вложения), публикуются
+        # вместе с ними: человек сам выбрал эти записи и видел их имена. Уйдут только версии, на которые они
+        # ссылаются (_unit_body), не другие версии объекта
+        cited = sorted({uuid.UUID(o) for item in leaving["items"] for o in outgoing.objects_of(item["body"])}
+                       | {r[0] for r in conn.execute(
+                           "SELECT DISTINCT s.object_id FROM source s JOIN atom_current c ON c.id = s.atom_revision_id "
+                           "WHERE c.atom_id = ANY(%s)", (sorted(chosen),)).fetchall()}, key=str)
+        conn.execute("INSERT INTO sync_object (object_id, remote, origin) SELECT o.id, %s, 'local' FROM object o "
+                     "WHERE o.id = ANY(%s) ON CONFLICT DO NOTHING", (remote.id, cited))
+        # everything the sending checks, before anything is final (review outgoing-8): a unit that would be refused
+        # later refuses the publishing now, and the transaction leaves all as it was
+        revisions = [r[0] for r in conn.execute("SELECT id FROM atom_current WHERE atom_id = ANY(%s) ORDER BY atom_id",
+                                                (sorted(chosen),)).fetchall()]
+        links = [r[0] for r in conn.execute("SELECT id FROM link WHERE src_atom = ANY(%s) AND retired_at IS NULL "
+                                            "ORDER BY id", (sorted(chosen),)).fetchall()]
+        _, _, problem = _unit_body(conn, remote, {"id": uuid7(), "revisions": revisions, "links": links})
+        if problem is not None:
+            raise SyncError(problem[1], code=problem[0], status=409)
     return {"name": name, "published": [m["ref"] for m in moved if m.get("moved")]}
 
 
@@ -1997,7 +2372,9 @@ def publish_preview(conn: psycopg.Connection, name: str, refs: list[str]) -> dic
     remote = get(conn, name)
     if not remote.sync:
         raise SyncError(f"synchronisation of {name} is off: turn it on first", code="sync_off", status=409)
+    from .sync_ids import Ids
     start = [records.resolve(conn, ref)[1] for ref in refs]
+    ids = Ids(conn, remote.id, remote.crystal)
 
     def targets(atom_id) -> set:
         out = {r[0] for r in conn.execute("SELECT dst_atom FROM link WHERE src_atom = %s AND retired_at IS NULL",
@@ -2009,7 +2386,8 @@ def publish_preview(conn: psycopg.Connection, name: str, refs: list[str]) -> dic
         personal = set()
         for t in out:
             home = conn.execute("SELECT crystal FROM atom WHERE id = %s", (t,)).fetchone()
-            if home is not None and home[0] != remote.crystal and t != atom_id:
+            # a record whose version is already in the cloud crystal counts as published, as in publish
+            if home is not None and home[0] != remote.crystal and t != atom_id and ids.record(t) is None:
                 personal.add(t)
         return personal
 
@@ -2032,6 +2410,13 @@ def publish_preview(conn: psycopg.Connection, name: str, refs: list[str]) -> dic
             out["refers"] = [f"atm:{t}" for t in sorted(targets(a), key=str)]
         return out
 
+    # что уйдёт на сервер (amemo.outgoing — та же функция, что у publish): тела записей и цепочки, отказы, новые
+    # теги, файлы, упоминания личных записей; digest — отпечаток без цепочки, digest_with_links — с ней
+    from . import outgoing
+    leaving = outgoing.batch(conn, sorted(chain, key=str), crystal=remote.crystal)
+    alone = [i for i in leaving["items"] if i["record"] in set(start)]
     return {"name": name, "records": [row(a) for a in start],
             "missing": [row(a, refers=True) for a in sorted(missing, key=str)],
-            "chain": [row(a, refers=True) for a in sorted(chain - set(start), key=str)]}
+            "chain": [row(a, refers=True) for a in sorted(chain - set(start), key=str)],
+            "outgoing": [outgoing.as_json(i) for i in leaving["items"]],
+            "digest": outgoing.batch_digest(alone), "digest_with_links": leaving["digest"]}

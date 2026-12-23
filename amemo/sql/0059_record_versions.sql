@@ -92,3 +92,102 @@ BEGIN
 END $$;
 CREATE TRIGGER version_answer_append_only BEFORE UPDATE ON version_answer
     FOR EACH ROW EXECUTE FUNCTION amemo_version_answer_append_only();
+
+-- 7. The guard of a copy (0036) is stricter in apply mode: before, a batch passed everything and only the Python
+--    checks of sync._Apply kept personal rows safe. Now the database itself refuses, also in apply mode, every write
+--    to a row outside the crystal being exchanged (plan decision 3). Purge does not use apply mode.
+CREATE OR REPLACE FUNCTION amemo_sync_guard() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+    mode text := coalesce(current_setting('amemo.sync', true), '');
+    rid uuid;
+    home uuid;
+    old_home uuid;
+    r record;
+    dst_home uuid;
+    target uuid;
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM remote WHERE crystal IS NOT NULL) THEN
+        RETURN NEW;
+    END IF;
+    IF TG_TABLE_NAME = 'atom' THEN
+        rid := NEW.id;
+        home := NEW.crystal;
+        IF TG_OP = 'UPDATE' THEN
+            old_home := OLD.crystal;
+        END IF;
+    ELSIF TG_TABLE_NAME = 'atom_revision' THEN
+        rid := NEW.atom_id;
+    ELSIF TG_TABLE_NAME = 'link' THEN
+        rid := NEW.src_atom;
+    ELSIF TG_TABLE_NAME = 'source' THEN
+        SELECT atom_id INTO rid FROM atom_revision WHERE id = NEW.atom_revision_id;
+    ELSE
+        rid := NEW.record_id;
+    END IF;
+    IF home IS NULL THEN
+        SELECT crystal INTO home FROM atom WHERE id = rid;
+    END IF;
+    IF TG_TABLE_NAME = 'link' THEN
+        SELECT crystal INTO dst_home FROM atom WHERE id = NEW.dst_atom;
+    END IF;
+    -- a batch of the server writes only rows of the connected crystal it belongs to (amemo.sync_crystal, set by
+    -- sync.applying): never a personal row, never a row of another copy, never a link that leaves the crystal
+    IF mode = 'apply' THEN
+        target := nullif(current_setting('amemo.sync_crystal', true), '')::uuid;
+        IF target IS NULL OR NOT EXISTS (SELECT 1 FROM remote WHERE crystal = target)
+           OR home IS DISTINCT FROM target OR (old_home IS NOT NULL AND old_home IS DISTINCT FROM target)
+           OR (TG_TABLE_NAME = 'link' AND dst_home IS DISTINCT FROM target) THEN
+            RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'amemo_sync: the exchange of a connected crystal '
+                'writes only rows of that crystal; this row belongs to another crystal';
+        END IF;
+        RETURN NEW;
+    END IF;
+    IF TG_TABLE_NAME = 'link' THEN
+        IF EXISTS (SELECT 1 FROM remote WHERE crystal = home) AND dst_home IS DISTINCT FROM home THEN
+            RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'amemo_sync: a team record cannot link to a record '
+                'of another crystal: publish that record into the team crystal first';
+        END IF;
+    END IF;
+    FOR r IN SELECT * FROM remote WHERE crystal IN (home, old_home) LOOP
+        IF mode <> 'local' THEN
+            RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'amemo_sync: the crystal ' || r.name
+                || ' is synchronised with a team server: change its records through the server';
+        END IF;
+        -- запрет новых записей читателю и отозванному — только на запись в командный кристалл; вынести свою
+        -- неотправленную запись в личный кристалл можно всегда: ни одно состояние не запирает свой текст
+        IF r.role = 'reader' AND home = r.crystal AND (TG_OP = 'INSERT' OR old_home IS DISTINCT FROM home) THEN
+            RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'amemo_sync: the role in the crystal ' || r.name
+                || ' is reader: a reader does not write into the team crystal';
+        END IF;
+        -- запись в единице, ушедшей без ответа: сервер, может быть, уже принял её — правка ждёт ответа. Если обмен
+        -- остановлен (отзыв, другой сервер, отключено…), ответа не будет: тогда запись можно только вынести в личный
+        -- кристалл (и править там), но не править на месте — правка на месте не ушла бы на сервер никогда
+        IF EXISTS (SELECT 1 FROM sync_outbox o WHERE o.remote = r.id AND o.state = 'sent'
+                   AND (rid = ANY(o.records) OR (TG_TABLE_NAME = 'link' AND NEW.id = ANY(o.links)))) THEN
+            IF coalesce(r.sync_state, '') NOT IN ('revoked', 'other_server', 'history_changed', 'format_newer',
+                                                  'detached') THEN
+                RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'amemo_sync: the record ' || rid
+                    || ' was sent and the server has not answered yet: exchange first';
+            ELSIF NOT (TG_TABLE_NAME = 'atom' AND TG_OP = 'UPDATE' AND old_home = r.crystal
+                       AND home IS DISTINCT FROM r.crystal) THEN
+                RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'amemo_sync: the exchange of ' || r.name
+                    || ' is stopped and the record ' || rid || ' was sent without an answer: move it to a personal '
+                    || 'crystal to edit it';
+            END IF;
+        END IF;
+        IF r.sync_state = 'revoked' AND home = r.crystal AND (TG_OP = 'INSERT' OR old_home IS DISTINCT FROM home) THEN
+            RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'amemo_sync: access to the crystal ' || r.name
+                || ' was revoked: new records are not accepted';
+        END IF;
+        IF EXISTS (SELECT 1 FROM sync_known WHERE ref = rid)
+           AND NOT (TG_TABLE_NAME = 'link' AND TG_OP = 'INSERT') THEN
+            RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'amemo_sync: the record ' || rid
+                || ' is already on the team server: change it through the server (a connection is needed)';
+        END IF;
+        IF TG_TABLE_NAME = 'link' AND TG_OP = 'UPDATE' AND EXISTS (SELECT 1 FROM sync_known WHERE ref = NEW.id) THEN
+            RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'amemo_sync: the link ' || NEW.id
+                || ' is already on the team server: change it through the server';
+        END IF;
+    END LOOP;
+    RETURN NEW;
+END $$;

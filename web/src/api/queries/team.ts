@@ -59,9 +59,13 @@ export const remoteApi = {
         } as never,
       }),
     ),
-  publish: async (crystal: string, refs: string[], withLinks: boolean) =>
+  /** digest — of the preview the person saw (digest; digest_with_links with withLinks): required. */
+  publish: async (crystal: string, refs: string[], withLinks: boolean, digest: string) =>
     data(
-      await api.POST("/crystals/{id}/publish", { ...path(crystal), body: { refs, with_links: withLinks } }),
+      await api.POST("/crystals/{id}/publish", {
+        ...path(crystal),
+        body: { refs, with_links: withLinks, digest },
+      }),
     ),
 };
 
