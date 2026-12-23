@@ -235,9 +235,7 @@ test("again into an existing crystal: a taken name leads there; changed and edit
     expect(within(changes).queryByText("Эти записи остаются в кристалле")).not.toBeInTheDocument();
     const box = within(changes).getByRole("checkbox", { name: "Заменить и изменённые в amemo" });
     expect(box).not.toBeChecked();
-    expect(
-      within(changes).queryByRole("checkbox", { name: "Заменить заметки другой папки" }),
-    ).toBeNull();
+    expect(within(changes).queryByRole("checkbox", { name: "Заменить заметки другой папки" })).toBeNull();
     expect(screen.getByRole("button", { name: "Подтянуть 8 изменений" })).toBeEnabled();
     await user.click(box);
     // the sentence that says the opposite of the ticked box goes away
@@ -377,7 +375,8 @@ test("notes of another vault at the same paths get their own box; a first move c
     other_list: ["README.md", "index.md"],
     foreign: true,
   });
-  const other = "2 заметки с теми же путями есть в другой папке Obsidian этого кристалла: будут записаны отдельно";
+  const other =
+    "2 заметки с теми же путями есть в другой папке Obsidian этого кристалла: будут записаны отдельно";
   const foreign = "В кристалле есть заметки другого источника: они не трогаются.";
   expect(await screen.findByText(other)).toBeInTheDocument();
   expect(screen.getByText(foreign)).toBeInTheDocument();

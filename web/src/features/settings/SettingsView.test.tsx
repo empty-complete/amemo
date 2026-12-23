@@ -2,6 +2,7 @@ import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { db } from "../../mocks/db";
 import { renderWithApp } from "../../test/render";
+import { selectTrigger } from "../../test/select";
 import { keyChords, SettingsView } from "./SettingsView";
 import { MY_KINDS, settingsWindow } from "./store";
 
@@ -16,7 +17,7 @@ test("Profile holds what General had: name, language, updates and who is signed 
   expect(within(nav).getByRole("button", { name: "Профиль" })).toHaveAttribute("aria-current", "page");
   const profile = screen.getByRole("region", { name: "Профиль" });
   expect(within(profile).getByRole("textbox", { name: "Имя" })).toBeInTheDocument();
-  expect(within(profile).getByRole("combobox", { name: "Язык" })).toBeInTheDocument();
+  expect(selectTrigger("Язык", profile)).toBeInTheDocument();
   expect(await within(profile).findByRole("region", { name: "Версия и обновления" })).toBeInTheDocument();
   expect(await within(profile).findByText("Вы вошли как")).toBeInTheDocument();
 });

@@ -24,6 +24,7 @@ import {
 } from "../../ui/motion/effects";
 import { MOD } from "../../ui/platform";
 import { RegionState } from "../../ui/RegionState";
+import { Select } from "../../ui/Select";
 import { BundleTabs } from "../bundles/BundlesPage";
 import { ConnectionsSection } from "../connections/ConnectionsSection";
 import { useCanConnect } from "../connections/connections";
@@ -135,15 +136,14 @@ function DisplayName() {
 function Language() {
   const { t, i18n } = useTranslation();
   return (
-    <select
-      className="fld"
-      aria-label={t("settings.language")}
+    <Select
+      label={t("settings.language")}
       value={i18n.language.startsWith("en") ? "en" : "ru"}
-      onChange={(e) => changeLocale(e.target.value as Locale)}
+      onChange={(v) => changeLocale(v as Locale)}
     >
       <option value="ru">{t("lang.ru")}</option>
       <option value="en">{t("lang.en")}</option>
-    </select>
+    </Select>
   );
 }
 
@@ -151,12 +151,11 @@ function ThemeSelect() {
   const { t } = useTranslation();
   const [theme, setTheme] = useState<Theme>(readTheme);
   return (
-    <select
-      className="fld"
-      aria-label={t("settings.theme")}
+    <Select
+      label={t("settings.theme")}
       value={theme}
-      onChange={(e) => {
-        const v = e.target.value as Theme;
+      onChange={(value) => {
+        const v = value as Theme;
         setTheme(v);
         applyTheme(v);
       }}
@@ -166,7 +165,7 @@ function ThemeSelect() {
           {t(`theme.${v}`)}
         </option>
       ))}
-    </select>
+    </Select>
   );
 }
 
@@ -175,18 +174,13 @@ function EffectsSelect() {
   const { t } = useTranslation();
   const level = useEffectsLevel();
   return (
-    <select
-      className="fld"
-      aria-label={t("settings.effects")}
-      value={level}
-      onChange={(e) => setEffectsChoice(e.target.value as EffectsLevel)}
-    >
+    <Select label={t("settings.effects")} value={level} onChange={(v) => setEffectsChoice(v as EffectsLevel)}>
       {EFFECTS_LEVELS.map((v) => (
         <option key={v} value={v}>
           {t(`effects.${v}`)}
         </option>
       ))}
-    </select>
+    </Select>
   );
 }
 
@@ -246,18 +240,13 @@ function MentionKind() {
     .sort((a, b) => byName.compare(a.label, b.label));
   if (!rows.some((r) => r.code === kind)) rows.unshift({ code: kind, label: kind });
   return (
-    <select
-      className="fld"
-      aria-label={t("settings.mention_kind")}
-      value={kind}
-      onChange={(e) => setKind(e.target.value)}
-    >
+    <Select label={t("settings.mention_kind")} value={kind} onChange={(v) => setKind(v)}>
       {rows.map((r) => (
         <option key={r.code} value={r.code}>
           {r.label}
         </option>
       ))}
-    </select>
+    </Select>
   );
 }
 
