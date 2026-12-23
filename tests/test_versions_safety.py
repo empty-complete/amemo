@@ -206,14 +206,10 @@ def _park_like_before(b, server, tmp_path, admin, own):
     upload(b, server, admin, tmp_path, own)
     remote = sync.get(b.conn, "team")
     batch = changes(b, remote.cursor, remote.cursor_mark)
-    wanted = {str(o) for o in own}
-    for d in batch["documents"]:
-        if (d["type"] == "record" and d["id"] in wanted) or (d["type"] == "revision" and d["record"] in wanted):
-            sync._park(b.conn, remote, d, "the record exists here in another crystal: the batch is not applied",
-                       batch["next"])
-    rest = {**batch, "documents": [d for d in batch["documents"]
-                                   if d.get("id") not in wanted and d.get("record") not in wanted]}
-    sync.apply_batch(b.conn, remote, rest)
+    for d in batch["documents"]:            # the whole batch is parked, the position moves on
+        sync._park(b.conn, remote, d, "the record exists here in another crystal: the batch is not applied",
+                   batch["next"])
+    sync.apply_batch(b.conn, remote, {**batch, "documents": []})
     b.conn.execute("UPDATE remote SET retry = true")             # what 0059 does for a copy with parked rows
 
 

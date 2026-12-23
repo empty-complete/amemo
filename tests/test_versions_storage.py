@@ -74,7 +74,7 @@ def test_there_and_back_gives_the_server_hash(twins):
         wire = {"kind": "document", "label": {"ru": f"см. {refs[0]} и {refs[1]}"}, "about": refs[:rng.randint(0, 3)],
                 "derived_from": [f"atm:{p}"] if rng.random() < .5 else []}
         local = ids.body_in(wire)
-        assert f"atm:{t}" in str(local) and f"atm:{p}" not in str(local)
+        assert str(p) not in str(local) and (str(t) in str(local)) == (str(p) in str(wire))
         assert ids.body_out(local) == wire
         assert canon.content_hash(ids.body_out(local)) == canon.content_hash(wire)
         assert ids.wire_hash(local, canon.content_hash(local), None) == canon.content_hash(wire)
@@ -162,13 +162,13 @@ def test_disconnect_sends_published_records_home_and_a_reunion_pairs_them(two):
     a.write(records=[(p, 2, doc("Анна, месяц спустя"))])
     a.exchange()
     before = personal_rows(b.conn)
+    b.transport.sent.clear()
     sync.enable(b.conn, "team", b.transport)                                # meet again
     assert personal_rows(b.conn) == before
     t = twin(b, p)
     assert labels(b.conn, t) == ["Моя ветка", "Анна продолжила", "Анна, месяц спустя"]
     assert b.conn.execute("SELECT found, cloud FROM version_pair WHERE mine = %s", (p,)).fetchone() == ("id", t)
-    assert [s for s in b.transport.sent if s["path"].endswith("/sync/push")] == [] or \
-        all(str(p) not in str(s["json"]) for s in b.transport.sent if s["path"].endswith("/sync/push"))
+    assert [s for s in b.transport.sent if s["path"].endswith("/sync/push")] == []
 
 
 def test_disconnect_without_home_keeps_todays_behaviour(two):
@@ -188,9 +188,9 @@ def test_restore_then_connect_keeps_both_versions_and_sends_nothing(twins):
     token, token_id, member, crystal_name = b.conn.execute(
         "SELECT token, token_id, member, crystal_name FROM remote WHERE name = 'team'").fetchone()
     assert b.conn.execute("SELECT mirror->>'url' FROM crystal WHERE id = %s", (b.crystal,)).fetchone()[0]
+    before = personal_rows(b.conn)
     # a dump has no remote row and no exchange tables (backup.NO_DATA)
     b.conn.execute("DELETE FROM remote WHERE name = 'team'")
-    before = personal_rows(b.conn)
     adopted = remote.adopt(b.conn)
     assert len(adopted) == 1
     b.conn.execute("UPDATE remote SET name = 'team' WHERE name = %s", (adopted[0],))

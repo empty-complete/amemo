@@ -1115,6 +1115,18 @@ def fetch_files(conn: psycopg.Connection, remote: Remote, transport: Transport, 
         except StoreError:
             pass
         error = None
+        local = _local_copy(conn, store, object_id, digest)
+        if local is not None:
+            # the same content is already in the store (a personal object with the same file, the same file of
+            # another server): copied from there instead of downloaded; add_version checks the digest again
+            try:
+                store.add_version(object_id, n, local, name or "file", digest, user=SYNC_AGENT,
+                                  message=f"amemo sync: obj:{object_id}")
+                stored += 1
+                conn.execute("DELETE FROM sync_fetch WHERE remote = %s AND digest = %s", (remote.id, digest))
+                continue
+            except (StoreError, OSError):
+                pass
         if not DIGEST.fullmatch(digest or ""):
             error = "not a sha256 digest"
         else:
@@ -1146,6 +1158,19 @@ def fetch_files(conn: psycopg.Connection, remote: Remote, transport: Transport, 
                 "least(%s * power(2, sync_fetch.attempts), %s))",
                 (remote.id, digest, FETCH_PAUSE, error[:2000], FETCH_PAUSE, FETCH_PAUSE_MAX))
     return stored
+
+
+def _local_copy(conn, store, object_id, digest):
+    """A file in the store with this digest under another object, or None."""
+    from .ocfl_store import StoreError
+
+    for other, n in conn.execute("SELECT object_id, n FROM object_version WHERE digest = %s AND object_id <> %s "
+                                 "ORDER BY object_id, n LIMIT 5", (digest, object_id)).fetchall():
+        try:
+            return store.content(other, n)
+        except (StoreError, OSError):
+            continue
+    return None
 
 
 def _refs_of(conn, revisions: list) -> dict:
