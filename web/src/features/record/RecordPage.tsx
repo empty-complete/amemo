@@ -507,7 +507,11 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                     revision: view.revision,
                   }
                 }
-                labels={Object.fromEntries((view.about ?? []).map((a) => [a.ref, a.label]))}
+                // «About» and the linked records: a [[label]] of a later edit keeps the record it links to now
+                labels={Object.fromEntries([
+                  ...(links.data ?? []).map((x) => [x.other.ref, x.other.label]),
+                  ...(view.about ?? []).map((a) => [a.ref, a.label]),
+                ])}
                 onBodySelection={(value, from, to) => {
                   const range = selectionRange(value, from, to);
                   pick(range, range && (queued || value !== body) ? range.quote : "");

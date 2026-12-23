@@ -535,6 +535,30 @@ kbd {
 .signin__box > .pillbtn {
   justify-self: start;
 }
+/* черновики, оставшиеся в браузере: имя и две кнопки-значка в строке */
+.signin {
+  align-content: center;
+  gap: var(--s-sm);
+}
+.signin__drafts ul {
+  display: grid;
+  gap: var(--s-3xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.signin__drafts li {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3xs);
+}
+.signin__name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 /* выбор заметок в дереве (Ctrl, Shift), как в Obsidian */
 .sidebar li[data-picked] > .frec {

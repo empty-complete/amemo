@@ -27,7 +27,7 @@ import { dropDraft, saveDraft } from "./drafts";
 import { PropertyEditor } from "./fields";
 import { KindPicker } from "./KindPicker";
 import { fetchMentions, useMentionKind } from "./mentionKind";
-import { type Draft, type FieldIssues, issuesToFields, type Template, toProposal } from "./proposal";
+import { type Draft, type FieldIssues, issuesToFields, type Template, toProposal, wikiKey } from "./proposal";
 import { SameNameHint } from "./SameNameHint";
 import { SourcePicker } from "./SourcePicker";
 import { SourcesEditor } from "./SourcesEditor";
@@ -269,16 +269,18 @@ export function RecordEditor(p: RecordEditorProps) {
   const pickRef = useRef<(hit: Hit, via: "[[" | "@") => void>(() => {});
   pickRef.current = (hit, via) => {
     setLabels((prev) => ({ ...prev, [hit.ref]: hit.label }));
-    if (via === "@" && aboutKey) {
-      setD((prev) => {
-        const cur = (prev.values[aboutKey] as string[] | undefined) ?? [];
-        if (cur.includes(hit.ref)) return prev;
-        const next = { ...prev, values: { ...prev.values, [aboutKey]: [...cur, hit.ref] } };
-        latest.current = next;
-        saveDraft(p.draftKey, next);
-        return next;
-      });
-    }
+    // the pick is kept in the draft itself (Draft.wiki), so it outlives the open editor
+    setD((prev) => {
+      const key = wikiKey(hit.label);
+      const cur = (prev.values[aboutKey ?? ""] as string[] | undefined) ?? [];
+      const addAbout = via === "@" && !!aboutKey && !cur.includes(hit.ref);
+      if (prev.wiki?.[key] === hit.ref && !addAbout) return prev;
+      let next: Draft = { ...prev, wiki: { ...prev.wiki, [key]: hit.ref } };
+      if (addAbout && aboutKey) next = { ...next, values: { ...next.values, [aboutKey]: [...cur, hit.ref] } };
+      latest.current = next;
+      saveDraft(p.draftKey, next);
+      return next;
+    });
   };
   const suggest: Suggest = useMemo(() => {
     // @ предлагает атомы вида, выбранного в настройках (по умолчанию человек), как в быстрой записи: из записей
@@ -302,9 +304,13 @@ export function RecordEditor(p: RecordEditorProps) {
   }, [qc]);
 
   /** [[подписи]] текста без известной ссылки — по точному названию записи или объекта в базе (как в Obsidian). */
-  const resolveWiki = async (body: string, known: Record<string, string>) => {
+  const resolveWiki = async (
+    body: string,
+    known: Record<string, string>,
+    picked?: Record<string, string>,
+  ) => {
     const out = { ...known };
-    const have = new Set(Object.values(out).map((l) => l.toLowerCase()));
+    const have = new Set([...Object.values(out).map((l) => l.toLowerCase()), ...Object.keys(picked ?? {})]);
     const want = [
       ...new Set([...body.matchAll(/\[\[([^\]\n|]+)(?:\|[^\]\n]*)?\]\]/g)].map((m) => (m[1] ?? "").trim())),
     ].filter((l) => l && !have.has(l.toLowerCase()));
@@ -392,7 +398,7 @@ export function RecordEditor(p: RecordEditorProps) {
         );
         const typedTags = [...field, ...added];
         [known, tags] = await Promise.all([
-          resolveWiki(now.body, labels),
+          resolveWiki(now.body, labels, now.wiki),
           typedTags.length ? poolSpelling(qc, typedTags) : undefined,
         ]);
         draft = now;
@@ -404,8 +410,14 @@ export function RecordEditor(p: RecordEditorProps) {
       setBusy(false);
     }
     if (tags) draft = { ...draft, values: { ...draft.values, tags } };
-    const resolve = (label: string) =>
-      Object.entries(known).find(([, l]) => l.trim().toLowerCase() === label.trim().toLowerCase())?.[0];
+    // the record picked for this [[label]] first (Draft.wiki), then the known labels and the lookup by name
+    const picked = draft.wiki ?? {};
+    const resolve = (text: string) => {
+      const label = text.split("|")[0] ?? text;
+      return (
+        picked[wikiKey(label)] ?? Object.entries(known).find(([, l]) => wikiKey(l) === wikiKey(label))?.[0]
+      );
+    };
     const { proposal, links } = toProposal(draft, tpl, { recordId: p.recordId, base: p.base, resolve });
     const about = (draft.values.about as string[]) ?? [];
     // a [[…]] target already named in «About» (picked via @) is not linked a second time with see_also

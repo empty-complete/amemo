@@ -2474,6 +2474,24 @@ const scenes = {
     await page.getByRole("alert").waitFor();
     await shot(page, "18-join-refused", { alert: await page.getByRole("alert").textContent() });
   },
+  // 18b. доступ к облачному кристаллу потерян (ответ 401): экран входа и черновики, оставшиеся в этом браузере
+  async "18-signin-drafts"(page) {
+    await page.route("**/api/v1/**", (route) =>
+      route.fulfill({
+        status: 401,
+        contentType: "application/problem+json",
+        body: JSON.stringify({ type: "about:blank", title: "Нужен вход", status: 401, code: "unauthorized" }),
+      }),
+    );
+    await page.goto(`${base}/ui/`);
+    const drafts = page.getByRole("region", { name: t("signin.drafts") });
+    await drafts.waitFor();
+    await page.waitForTimeout(600);
+    await shot(page, "18-signin-drafts", {
+      names: await drafts.getByRole("listitem").allTextContents(),
+      box: await box(drafts),
+    });
+  },
   // 30. переключатель кристалла: поиск со всеми кристаллами, открытый список, один выбранный кристалл
   async "30-crystal-search"(page) {
     const made = await ensureCrystals(page);
@@ -5413,6 +5431,23 @@ const ONLY = { "11-nav-rail": "desktop", "15-phone-menu": "phone" };
 const FX = (level) => ({ "amemo.effects": level, "amemo.effects.still": "1" });
 const STORAGE = {
   "03-quick-suggestions": { "amemo.capture.mention-kind": "sensor" },
+  "18-signin-drafts": {
+    "amemo.draft:new:none": JSON.stringify({
+      kind: "note",
+      label: "Замер у мачты после бури",
+      body: "Ветер 18 м/с.",
+    }),
+    "amemo.draft:edit:atm:0193b7c2-5e1a-7d40-9f2e-00000000001e": JSON.stringify({
+      kind: "note",
+      label: "Очень длинное название черновика про сравнение датчиков влажности зимой и летом",
+      body: "Текст.",
+    }),
+    "amemo.draft:new:ent:0193b7c2-5e1a-7d40-9f2e-000000000003": JSON.stringify({
+      kind: "note",
+      label: "",
+      body: "Без заголовка.",
+    }),
+  },
   ...Object.fromEntries(
     ["all", "off"].flatMap((level) =>
       ["41-fx-dictation", "42-fx-save", "43-fx-catalyst"].map((scene) => [`${scene}-${level}`, FX(level)]),
