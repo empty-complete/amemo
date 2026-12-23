@@ -197,6 +197,51 @@ def get_session(request: Request) -> JSONResponse:
                          "local": _local_owner(request)})
 
 
+# --- человек этой базы (amemo.identity; спецификация 2026-12-13-amemo-person-identity-design) ---
+
+def get_identity(request: Request) -> JSONResponse:
+    """Человек службы: uid, имя для показа и агент (строки ещё нет — она создаётся, как у amemo identity). Только
+    человек в своей сессии приложения; на сервере команды выключено (access.HTTP)."""
+    session.person_only(request, "showing the identity of the crystal")
+    owner = request.app.state.settings.agent
+    return JSONResponse(_identity(request, lambda conn, identity: identity.show(conn, owner)))
+
+
+async def rename_identity(request: Request) -> JSONResponse:
+    """Имя для показа человека службы — то, которым подписаны его записи (person.name). Только человек в приложении:
+    модель, сменившая имя, переписала бы авторство владельца."""
+    session.person_only(request, "renaming the person of the crystal")
+    body = await _body(request)
+    owner = request.app.state.settings.agent
+    return JSONResponse(await run_in_threadpool(
+        _identity, request, lambda conn, identity: identity.rename(conn, owner, body.get("name"))))
+
+
+async def adopt_identity(request: Request) -> JSONResponse:
+    """«Это я на другой машине» (amemo identity adopt): uid человека службы — тот, что у него уже есть в другом
+    кристалле; ссылки пакетов обновляются сами. uid другого человека этого кристалла — 409 identity_taken. Только
+    человек в приложении: модель, сменившая uid, переписала бы авторство владельца."""
+    session.person_only(request, "adopting the id of another crystal")
+    body = await _body(request)
+    owner = request.app.state.settings.agent
+    return JSONResponse(await run_in_threadpool(
+        _identity, request, lambda conn, identity: identity.adopt(conn, owner, body.get("uid"))))
+
+
+def _identity(request: Request, operation) -> dict:
+    """operation(conn, amemo.identity) с переводом отказа: identity_taken и identity_remote (с именами облачных
+    кристаллов в crystals) — 409, прочее — 400."""
+    from .. import identity
+
+    with connection(request) as conn:
+        try:
+            return operation(conn, identity)
+        except identity.IdentityError as e:
+            if e.code == "identity_remote":
+                raise problems.Problem(409, e.code, str(e), crystals=e.crystals) from None
+            raise problems.Problem(409 if e.code == "identity_taken" else 400, e.code, str(e)) from None
+
+
 def _journal(request: Request, result: dict, query: str, started: float) -> None:
     """Строка журнала запросов о явном поиске (amemo/journal.py): текст после private.strip, без находок."""
     state = request.app.state
@@ -903,8 +948,44 @@ async def decide_project(request: Request) -> JSONResponse:
         crystal_id = uuid.UUID(str(crystal))
     except ValueError:
         raise api.BadRequest("crystal: the UUID of a crystal is required") from None
-    return JSONResponse(await _call(request, lambda conn: binding.decide(
-        conn, root, crystal_id, body.get("decision"), agent=request.state.agent)))
+    decided = await _call(request, lambda conn: binding.decide(
+        conn, root, crystal_id, body.get("decision"), agent=request.state.agent))
+    _forget_sessions(request, decided["root"])
+    return JSONResponse(decided)
+
+
+def _forget_sessions(request: Request, root: str) -> None:
+    """Открытые сессии агентов в этой папке забывают привязку, которую запомнила служба: следующая запись без
+    crystal идёт, как без привязки, пока хук начала сессии не прочтёт её заново."""
+    endpoint = getattr(request.app.state, "mcp", None)
+    if endpoint is not None:
+        endpoint.runtime.forget(root)
+
+
+async def bind_project(request: Request) -> JSONResponse:
+    """Привязать папку-репозиторий к кристаллу из приложения (amemo project bind): файл .amemo.toml пишется на машине
+    службы — только человек своей локальной службы (cookie сессии, без токенов); на сервере команды выключено."""
+    session.person_only(request, "binding a project")
+    if not _local_owner(request):
+        raise api.Forbidden("a folder on this computer is bound only by the person of the local service")
+    body = await _body(request)
+    bound = await _call(request, lambda conn: binding.bind(
+        conn, body.get("path"), body.get("crystal"), agent=request.state.agent, force=body.get("force") is True))
+    _forget_sessions(request, bound["root"])
+    return JSONResponse(bound)
+
+
+async def unbind_project(request: Request) -> JSONResponse:
+    """Отвязать проект: доверие снимается, файл .amemo.toml этого кристалла удаляется — как bind, только человек
+    своей локальной службы."""
+    session.person_only(request, "unbinding a project")
+    if not _local_owner(request):
+        raise api.Forbidden("a folder on this computer is unbound only by the person of the local service")
+    body = await _body(request)
+    gone = await _call(request, lambda conn: binding.unbind(
+        conn, body.get("root"), body.get("crystal"), agent=request.state.agent))
+    _forget_sessions(request, gone["root"])
+    return JSONResponse(gone)
 
 
 # --- папки ---
@@ -1269,7 +1350,7 @@ async def inspect_migration(request: Request) -> JSONResponse:
     return JSONResponse(await _call(request, lambda conn: api.migration_inspect(
         conn, state.settings.state, agent=request.state.agent, owner=session.owner(request),
         local_owner=_local_owner(request), source=body.get("source"), path=body.get("path"),
-        upload_id=body.get("upload_id"))))
+        upload_id=body.get("upload_id"), crystal=body.get("crystal"))))
 
 
 async def start_migration(request: Request) -> JSONResponse:
@@ -1278,7 +1359,8 @@ async def start_migration(request: Request) -> JSONResponse:
     started = await _call(request, lambda conn: api.migration_start(
         conn, state.migrations, state.settings.state, agent=request.state.agent, owner=session.owner(request),
         local_owner=_local_owner(request), can_write=request.state.can_write, source=body.get("source"),
-        path=body.get("path"), upload_id=body.get("upload_id"), name=body.get("name"), crystal=body.get("crystal")))
+        path=body.get("path"), upload_id=body.get("upload_id"), name=body.get("name"), crystal=body.get("crystal"),
+        overwrite=body.get("overwrite"), again_of=body.get("again_of"), replace_other=body.get("replace_other")))
     return JSONResponse(started, status_code=202)
 
 
@@ -1341,6 +1423,9 @@ def get_openapi(request: Request) -> JSONResponse:
 
 ROUTES = [
     Route(f"{API}/session", get_session, methods=["GET"]),
+    Route(f"{API}/identity", get_identity, methods=["GET"]),
+    Route(f"{API}/identity", rename_identity, methods=["PATCH"]),
+    Route(f"{API}/identity/adopt", adopt_identity, methods=["POST"]),
     Route(f"{API}/search", search, methods=["GET"]),
     Route(f"{API}/thought-suggestions", thought_suggestions, methods=["POST"]),
     Route(f"{API}/similar", similar, methods=["GET"]),
@@ -1355,6 +1440,8 @@ ROUTES = [
     Route(f"{API}/crystals/{{id}}/read", post_crystal_read, methods=["POST"]),
     Route(f"{API}/projects", get_projects, methods=["GET"]),
     Route(f"{API}/projects/decide", decide_project, methods=["POST"]),
+    Route(f"{API}/projects/bind", bind_project, methods=["POST"]),
+    Route(f"{API}/projects/unbind", unbind_project, methods=["POST"]),
     Route(f"{API}/folders", get_folders, methods=["GET"]),
     Route(f"{API}/folders", create_folder, methods=["POST"]),
     Route(f"{API}/folders/{{path:path}}", delete_folder, methods=["DELETE"]),

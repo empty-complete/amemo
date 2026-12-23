@@ -162,10 +162,30 @@ pub fn setup_check_folder(path: String) -> FolderCheck {
 
 #[tauri::command]
 pub async fn setup_pick_folder(app: AppHandle, initial: Option<String>) -> Option<String> {
+    pick_folder_over(app, None, initial).await
+}
+
+/// The native folder dialog; with `parent` it is modal over that window (Windows, macOS), so it cannot fall behind
+/// the window the person pressed the button in.
+pub async fn pick_folder_over(
+    app: AppHandle,
+    parent: Option<tauri::WebviewWindow>,
+    initial: Option<String>,
+) -> Option<String> {
     use tauri_plugin_dialog::DialogExt;
 
     let (tx, rx) = tokio::sync::oneshot::channel();
     let mut dialog = app.dialog().file();
+    #[cfg(any(windows, target_os = "macos"))]
+    {
+        if let Some(window) = parent.as_ref() {
+            dialog = dialog.set_parent(window);
+        }
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        let _ = &parent;
+    }
     if let Some(start) = initial.as_deref().and_then(|p| winpath::existing_ancestor(Path::new(p))) {
         dialog = dialog.set_directory(start);
     }

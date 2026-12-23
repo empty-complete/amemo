@@ -45,6 +45,12 @@ def _session(data: Mapping) -> str | None:
     return session if isinstance(session, str) and hooks._SESSION_ID.fullmatch(session) else None
 
 
+def root(data: Mapping) -> str | None:
+    """Корень репозитория сессии в той форме, в какой его видит хук (ключ доверия amemo.binding); нет — None."""
+    found = hooks.project_root(hostpath.local(_value(data, "cwd")))
+    return str(found) if found is not None else None
+
+
 def _start(conn, data: Mapping, env: Mapping[str, str], bind: Callable | None = None) -> str:
     """Текст начала сессии; привязка проекта (amemo.binding) запоминается службой для этой сессии MCP (bind)."""
     return hooks.session_start(conn, hostpath.local(_value(data, "cwd")), env, session=_session(data),
