@@ -174,8 +174,7 @@ def _mentions(conn, body: dict, *, crystal: uuid.UUID, together: set) -> list[di
     for _, text in _strings(body):
         ids |= {uuid.UUID(m.group(2)) for m in _UUID_REF.finditer(text)}
         for m in _WIKI.finditer(text):
-            name = m.group(1).strip()
-            titles.add(name.rsplit("/", 1)[-1].lower())       # [[Folder/Note]] — the note's own name
+            titles.add(m.group(1).strip().rsplit("/", 1)[-1])     # [[Folder/Note]] — the note's own name
     ids -= together | _structured_refs(body)          # structured references are checked and listed apart
     out: dict[uuid.UUID, dict] = {}
     if ids:
@@ -187,8 +186,11 @@ def _mentions(conn, body: dict, *, crystal: uuid.UUID, together: set) -> list[di
         for rid, payload in conn.execute(
                 "SELECT a.id, c.payload FROM atom a JOIN atom_current c ON c.atom_id = a.id "
                 "WHERE a.crystal <> %s AND NOT a.id = ANY(%s) AND jsonb_typeof(c.payload->'label') = 'object' "
-                "AND EXISTS (SELECT 1 FROM jsonb_each_text(c.payload->'label') l WHERE lower(l.value) = ANY(%s)) "
-                "ORDER BY a.id LIMIT %s", (crystal, sorted(together), sorted(titles), MENTIONS_MAX + 1)).fetchall():
+                # the title as typed, or in other case (lower() of the base's locale; Python's for the typed side)
+                "AND EXISTS (SELECT 1 FROM jsonb_each_text(c.payload->'label') l "
+                "WHERE l.value = ANY(%s) OR lower(l.value) = ANY(%s)) ORDER BY a.id LIMIT %s",
+                (crystal, sorted(together), sorted(titles), sorted({t.lower() for t in titles}),
+                 MENTIONS_MAX + 1)).fetchall():
             out.setdefault(rid, {"ref": f"atm:{rid}", "label": _label(payload), "how": "title"})
     return [out[k] for k in sorted(out)][:MENTIONS_MAX]
 

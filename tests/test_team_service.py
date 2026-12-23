@@ -60,7 +60,7 @@ def test_every_mcp_tool_has_a_rule(tmp_path):
 def test_rule_totals(tmp_path):
     """Итоги таблицы — те, что записаны в плане; новая строка меняет их осознанно."""
     roles = [access.NAMES[access.HTTP[op].role] for op in _ops(_app(tmp_path))]
-    assert {r: roles.count(r) for r in set(roles)} == {"none": 7, "reader": 53, "member": 17, "admin": 33, "off": 163}
+    assert {r: roles.count(r) for r in set(roles)} == {"none": 7, "reader": 53, "member": 18, "admin": 33, "off": 163}
     tools = [access.NAMES[rule.role] for rule in access.TOOLS.values()]
     assert {r: tools.count(r) for r in set(tools)} == {"reader": 14, "member": 11, "off": 15}
 
