@@ -349,3 +349,32 @@ def test_a_record_paired_by_its_own_version_counts_as_held(two):
                           (y,)).fetchone()[0] == [f"atm:{c}"]
     assert server.execute("SELECT dst_atom FROM link WHERE src_atom = %s", (y,)).fetchone()[0] == c
     assert server.execute("SELECT count(*) FROM atom WHERE id = %s", (m,)).fetchone()[0] == 0
+
+
+def test_a_new_cloud_record_about_an_own_version_of_another_id_names_the_cloud_row(two):
+    from amemo.versions import actions
+
+    a, b = two["a"], two["b"]
+    c = rid(a.write(doc("Облачная запись")))
+    a.exchange()
+    b.exchange()
+    m = actions.own(b.conn, f"atm:{c}", {}, agent=b.agent)["ref"]
+    new = rid(b.write(doc("Новая облачная", about=[m])))
+    body = b.conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (new,)).fetchone()[0]
+    assert body["about"] == [f"atm:{c}"]
+
+
+def test_an_edit_waits_for_the_first_read_after_a_reconnect(two):
+    a, b = two["a"], two["b"]
+    record_id = rid(a.write(doc("Общая")))
+    a.write(records=[(record_id, 1, doc("Вторая"))])
+    a.exchange()
+    b.exchange()
+    proposal = [{"record_id": str(record_id), "base_revision": 2}]
+    assert sync.server_numbers(b.conn, proposal) == proposal          # a connection read to the end: as it is
+    sync.restart(b.conn, sync.get(b.conn, "team"))                      # reconnect: nothing confirmed, read not ended
+    with pytest.raises(sync.SyncError) as e:
+        sync.server_numbers(b.conn, proposal)
+    assert e.value.code == "first_read_running"
+    sync.pull(b.conn, "team", b.transport)
+    assert sync.server_numbers(b.conn, proposal) == proposal

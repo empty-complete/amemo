@@ -480,9 +480,14 @@ def _to_versions_there(conn, payload, crystal: uuid.UUID | None):
     collect(payload)
     if not found:
         return payload
+    # the rule of sync_ids.held: the same wire id, or a pair with a cloud row of another id (version_pair, not marked
+    # different)
     there = {str(a): str(t) for a, t in conn.execute(
-        "SELECT a.id, t.id FROM atom a JOIN atom t ON t.crystal = %s AND coalesce(t.origin, t.id) = "
-        "coalesce(a.origin, a.id) WHERE a.id = ANY(%s) AND a.crystal <> %s", (home, list(found), home)).fetchall()}
+        "SELECT p.mine, c.id FROM version_pair p JOIN atom c ON c.id = p.cloud AND c.crystal = %(h)s "
+        "WHERE p.crystal = %(h)s AND p.different IS NULL AND p.mine = ANY(%(ids)s) "
+        "UNION ALL SELECT a.id, t.id FROM atom a JOIN atom t ON t.crystal = %(h)s AND coalesce(t.origin, t.id) = "
+        "coalesce(a.origin, a.id) WHERE a.id = ANY(%(ids)s) AND a.crystal <> %(h)s",
+        {"h": home, "ids": list(found)}).fetchall()}
     if not there:
         return payload
 
