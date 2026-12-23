@@ -239,4 +239,6 @@ def test_a_place_is_only_where_both_changed():
 
 def test_sides_that_differ_only_in_blank_lines_made_the_same_change():
     out = merge.merge3(body("один\nдва\nтри"), body("один\nтри"), body("один\n\nтри"))
-    assert out.done and out.body["body"]["ru"] == "один\nтри"
+    assert out.done and out.body["body"]["ru"] == "один\n\nтри"       # the blank line belongs to the line above
+    blanked = merge.merge3(body("один\nдва\nтри"), body("один\nтри"), body("один\n \nтри"))
+    assert blanked.done and not blanked.places
