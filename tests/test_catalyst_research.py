@@ -308,7 +308,8 @@ def test_dynamic_pages_are_decided_by_a_real_trial_and_a_failure_is_tried_again_
 
 
 @pytest.mark.parametrize(("moment", "paid", "end"), [
-    ("literature", 0, "failed"),       # the job ends before the critique is sent: nothing is paid
+    ("literature", None, None),        # ends at the literature step: the critique lane, run at the same time,
+                                       # may have sent its call already (then kept and shown) or not (nothing paid)
     ("critique", 1, "partial"),        # the critique answer that was being received is kept and shown
     ("after_lanes", 1, "partial"),     # both lanes answered, the next step never starts
 ])
@@ -352,6 +353,9 @@ def test_browser_rules_saved_during_a_research_end_it_and_keep_what_it_found(cas
     finished = client.get(BASE + "jobs/" + job)
     assert finished.status_code == 200, finished.text
     value = finished.json()
+    if paid is None:
+        paid, end = len(calls), ("partial" if calls else "failed")
+        assert paid <= 1
     assert value["state"] == end and value["ended"] == "browser_policy_changed"
     # a paid answer that arrived is kept and shown, and nothing was paid twice
     assert len(calls) == paid

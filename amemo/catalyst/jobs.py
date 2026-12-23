@@ -881,7 +881,14 @@ def fenced(conn, registry, ticket, live):
     if row["intent"] == "deep_revision":
         from .revision import runtime
         runtime.fence(conn, registry, ticket)
-    snap = verify(conn, registry, row)
+    try:
+        snap = verify(conn, registry, row)
+    except Refused as exc:
+        # new browser rules end a research, but a step under way that reads no web page (its read is checked by
+        # the rules themselves) still stores its answer: the job ends at its next claim and shows it
+        if exc.code != "browser_policy_changed":
+            raise
+        snap = row["snapshot"]
     team_runtime.check_roles(conn, row["owner"], row["plan"], snap, job=row["id"])
     return snap
 
