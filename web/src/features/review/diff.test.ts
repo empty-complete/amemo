@@ -1,4 +1,4 @@
-import { fieldDiff, wordDiff } from "./diff";
+import { fieldDiff, fromServiceChanges, paragraphs, wordDiff } from "./diff";
 
 test("пословно: из частей собираются обе версии, добавленное помечено", () => {
   const a = "Хомуты верхний и средний.";
@@ -59,4 +59,39 @@ test("a move between language slots is visible even if the spelling stays the sa
     { op: "add", text: "ru" },
     { op: "same", text: ": Dylan" },
   ]);
+});
+
+test("lists are sets: what was added and taken away, never JSON", () => {
+  const r = fieldDiff(
+    { tags: ["ветер", "мачта"], sources: [{ object: "obj:1", locator: "с. 2" }] },
+    {
+      tags: ["ветер", "буря"],
+      sources: [{ object: "obj:1", locator: "с. 2" }, { label: { ru: "Паспорт" } }],
+    },
+  );
+  expect(r).toEqual([
+    { field: "tags", pieces: [], added: ["буря"], removed: ["мачта"] },
+    { field: "sources", pieces: [], added: ["Паспорт"], removed: [] },
+  ]);
+  expect(JSON.stringify(r)).not.toContain('{\\"');
+});
+
+test("an object value reads as key: value lines", () => {
+  const r = fieldDiff({ properties: { толщина: "4 мм" } }, { properties: { толщина: "6 мм" } });
+  expect(r[0]?.pieces.map((p) => p.text).join("")).not.toContain("{");
+});
+
+test("the service's changes: text is marked by words, sets come as chips", () => {
+  const r = fromServiceChanges([
+    { field: "text", slot: "ru", kind: "text", from: "6 мм", to: "8 мм", added: [], removed: [] },
+    { field: "tags", slot: null, kind: "set", added: [{ label: "закалка" }], removed: [] },
+  ]);
+  expect(r[0]).toMatchObject({ field: "text", slot: "ru" });
+  expect(r[0]?.pieces.some((p) => p.op === "add" && p.text.includes("8"))).toBe(true);
+  expect(r[1]).toEqual({ field: "tags", slot: null, pieces: [], added: ["закалка"], removed: [] });
+});
+
+test("paragraphs: unchanged ones are marked so a run of them can fold", () => {
+  const p = paragraphs(wordDiff("один\n\nдва\n\nтри", "один\n\nдва\n\nчетыре"));
+  expect(p.map((x) => x.same)).toEqual([true, true, false]);
 });
