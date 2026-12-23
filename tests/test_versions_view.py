@@ -343,3 +343,62 @@ def test_the_credit_of_a_revision_names_the_model_and_its_effort(kb):
     other = view.record_versions(kb, mine, agent=PERSON)["other"]
     assert other["who"]["agent"] == "model:claude-code"
     assert other["who"]["observed_model"] == "claude-opus-5-6" and other["who"]["effort"] == "xhigh"
+
+
+# --- one own record with a version in each of two cloud crystals, the own row not among the rows ---
+
+def two_clouds(kb, body):
+    """An own record with a version in lab and in team: (mine, first, second), first being the cloud version that
+    stands for both (in use, then the smaller id)."""
+    lab, team = cloud_crystal(kb), cloud_crystal(kb, "team")
+    mine = write(kb, body, status="verified")
+    clouds = sorted([twin(kb, mine, lab), twin(kb, mine, team)])
+    return mine, clouds[0], clouds[1]
+
+
+def test_two_cloud_versions_fold_into_one_in_the_python_folds(kb):
+    mine, first, second = two_clouds(kb, note("Насос"))
+    other = write(kb, note("Другая запись"), status="verified")
+    assert view.fold_ids(kb, [second, other, first]) == {second}
+    assert view.fold_refs(kb, [ref(second), ref(other), ref(first)]) == [ref(other), ref(first)]
+    assert view.stepping_back(kb, [mine, first, second]) == {first: mine, second: mine}
+
+    def row(r, rank):
+        return {"target": "atom", "record_id": str(r), "revision_id": str(r), "ref": ref(r), "rank": rank,
+                "source_rank": None}
+    out = view.fold_channels(kb, {"fts": [row(second, 1), row(other, 2), row(first, 3)], "vector": None})
+    assert [r["ref"] for r in out["fts"]] == [ref(first), ref(other)] and out["fts"][0]["rank"] == 1
+    # the own one only by meaning, the second cloud one by its words: that one stands for all three
+    out = view.fold_channels(kb, {"fts": [row(second, 2)], "vector": [row(mine, 1), row(first, 3)]})
+    assert [r["ref"] for r in out["fts"]] == [ref(second)]
+    assert [(r["ref"], r["rank"]) for r in out["vector"]] == [(ref(second), 1)]
+
+
+def test_a_tag_only_in_two_cloud_versions_lists_and_counts_the_record_once(kb):
+    mine, first, second = two_clouds(kb, note("Насос", tags=["общий"]))
+    for cloud in (first, second):
+        cloud_edit(kb, cloud, {"tags": ["общий", "срочно"]})
+    page = api.record_list(kb, tag="срочно")
+    assert listed(page) == [ref(first)] and page["total"] == 1
+    counts = {t["tag"]: t["count"] for t in api.tag_counts(kb, all=True)}
+    assert counts["срочно"] == 1 and counts["общий"] == 1
+
+
+def test_a_retired_own_copy_with_two_cloud_versions_shows_one_row_in_lists_and_the_map(kb):
+    mine, first, second = two_clouds(kb, note("Дубликат", tags=["метка"]))
+    kb.execute("UPDATE atom SET status = 'rejected' WHERE id = %s", (mine,))
+    page = api.record_list(kb, status=["verified"])
+    assert listed(page) == [ref(first)] and page["total"] == 1
+    shown = api.graph(kb)
+    assert {n["ref"] for n in shown["nodes"]} & {ref(first), ref(second)} == {ref(first)}
+    assert shown["total"] == 1
+    assert {t["tag"]: t["count"] for t in api.tag_counts(kb, all=True)}["метка"] == 1
+
+
+def test_two_cloud_versions_in_another_folder_count_once_in_the_folder_tree(kb):
+    mine, first, second = two_clouds(kb, note("В папке"))
+    kb.execute("UPDATE atom SET folder = 'Свои' WHERE id = %s", (mine,))
+    kb.execute("UPDATE atom SET folder = 'Общие' WHERE id = ANY(%s)", ([first, second],))
+    tree = folders.tree(kb)
+    counts = {f["path"]: f["count"] for f in tree["folders"]}
+    assert counts["Общие"] == 1 and counts["Свои"] == 1 and tree["total"] == 1

@@ -1110,12 +1110,10 @@ def _fold_versions(conn: psycopg.Connection, nodes: list[dict], edges: list[dict
             ids[uuid.UUID(node["ref"].split(":", 1)[1])] = node["ref"]
         except (ValueError, IndexError):
             pass
-    folded = versions_view.fold_ids(conn, ids)
+    folded = versions_view.stepping_back(conn, ids)
     if not folded:
         return nodes, edges, {node["ref"] for node in nodes}
-    into = {f"atm:{c}": f"atm:{m}" for m, c in conn.execute(
-        "SELECT mine, cloud FROM version_pair WHERE different IS NULL AND cloud = ANY(%s::uuid[]) "
-        "AND mine = ANY(%s::uuid[])", (list(folded), list(ids)))}
+    into = {f"atm:{c}": f"atm:{m}" for c, m in folded.items()}
     into.pop(start, None)                       # the record the map is about stays itself
     nodes = [node for node in nodes if node["ref"] not in into]
     seen, out = set(), []
