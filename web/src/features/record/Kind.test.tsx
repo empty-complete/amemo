@@ -124,6 +124,7 @@ test("owner changes the kind of the revision shown; the choice is pinned and rec
   expect(puts).toEqual([{ kind: "question", revision: 1 }]);
   expect(await within(kind).findByText("Вопрос")).toBeInTheDocument();
   expect(within(kind).getByText(/закреплён вами/)).toBeInTheDocument();
+  await userEvent.click(within(kind).getByRole("button", { name: "История вида" }));
   expect(within(kind).getByRole("list", { name: "История вида" })).toBeInTheDocument();
   await userEvent.click(within(kind).getByRole("button", { name: "Разрешить предложения агентов" }));
   expect(await within(kind).findByRole("button", { name: "Закрепить вид" })).toBeInTheDocument();

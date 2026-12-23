@@ -13,6 +13,7 @@ import { recordPath } from "../records/RecordList";
 import { parts as makeParts, type Part, requestKey, segments } from "./segments";
 import "./derived.css";
 import { Check } from "../../ui/Check";
+import { Fold } from "../../ui/Fold";
 import { Select } from "../../ui/Select";
 
 type S = components["schemas"];
@@ -651,8 +652,7 @@ function MoleculeDialog({ id, recordRef, onClose }: { id: string; recordRef: str
               <span role="status" aria-live="polite" className={error ? "derived__error" : "sr-only"}>
                 {error}
               </span>
-              <details className="derived__history">
-                <summary>{t("derived.history")}</summary>
+              <Fold className="derived__history" summary={t("derived.history")}>
                 <ol>
                   {v.history.map((h) => (
                     <li key={h.version}>
@@ -662,7 +662,7 @@ function MoleculeDialog({ id, recordRef, onClose }: { id: string; recordRef: str
                     </li>
                   ))}
                 </ol>
-              </details>
+              </Fold>
             </>
           )}
           <div className="editor__foot">
