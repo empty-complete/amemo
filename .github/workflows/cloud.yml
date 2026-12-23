@@ -1,0 +1,124 @@
+name: cloud
+# The team server started for real, as docs/team-server.md tells an operator: .env.team, build, amemo init && amemo
+# team init, up --wait, HTTPS through Caddy (a certificate of Caddy's own authority for a test domain: the clients
+# check it through SSL_CERT_FILE), and members as separate installations of the built wheel, driven through the
+# routes of the app (tests/cloud). cloud — the scenarios s*.py; cloud-upgrade — a server and members made by
+# 0.1.0a18 updated to this build (u*.py). release.yml calls this workflow before anything is published.
+on:
+  pull_request:
+    paths: ["amemo/**", "docker-compose.team.yml", "deploy/team/**", "Dockerfile", ".env.team.example",
+            "docs/team-server.md", "pyproject.toml", "web/python/**", "tests/cloud/**", ".github/workflows/cloud.yml"]
+  push:
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:
+
+# A newer push to a pull request cancels the run it replaces; runs on main, tags, schedules and manual runs each
+# get a group of their own and are never cancelled. The workflow name keeps a called run (workflow_call) apart from
+# the same workflow run directly for the same pull request.
+concurrency:
+  group: cloud-${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CLOUD_DOMAIN: team.amemo.test
+  CLOUD_MEMBERS_PG: postgresql://members:members@127.0.0.1:5434
+
+jobs:
+  cloud:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      # the members' own databases (one per member, made by the scenarios); the server has its own in compose
+      members-pg:
+        image: pgvector/pgvector:0.8.1-pg18
+        env: {POSTGRES_DB: members, POSTGRES_USER: members, POSTGRES_PASSWORD: members}
+        ports: ["5434:5432"]
+        options: >-
+          --health-cmd "pg_isready -U members -d members"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: The test domain points at this machine (the DNS record of a VPS)
+        run: |
+          echo "127.0.0.1 $CLOUD_DOMAIN" | sudo tee -a /etc/hosts
+          echo "CLOUD_WORK=$RUNNER_TEMP/cloud" >> "$GITHUB_ENV"
+          echo "CLOUD_CADDYFILE=$RUNNER_TEMP/cloud/Caddyfile" >> "$GITHUB_ENV"
+      - name: The wheel of this build, installed for the members
+        run: |
+          python -m pip install -q build
+          python -m build --wheel -o "$RUNNER_TEMP/dist" .
+          python -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install -q --disable-pip-version-check "$RUNNER_TEMP"/dist/amemo-*.whl
+          echo "CLOUD_VENV=$RUNNER_TEMP/venv" >> "$GITHUB_ENV"
+      - name: .env.team and the test Caddyfile
+        run: python3 tests/cloud/run.py prepare
+      - name: docker compose build — time and memory (the size of a small VPS)
+        run: |
+          echo "### Build and run on a runner" >> "$GITHUB_STEP_SUMMARY"
+          python3 tests/cloud/measure.py image-build -- docker compose -f docker-compose.team.yml \
+            -f "$CLOUD_WORK/compose.ci.yml" --env-file .env.team build
+      - name: Scenarios (tests/cloud/s*.py)
+        run: python3 tests/cloud/run.py main
+      - if: failure()
+        run: docker compose -f docker-compose.team.yml -f "$CLOUD_WORK/compose.ci.yml" --env-file .env.team logs --no-color
+      - if: always()
+        run: docker compose -f docker-compose.team.yml -f "$CLOUD_WORK/compose.ci.yml" --env-file .env.team down -v
+
+  cloud-upgrade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      members-pg:
+        image: pgvector/pgvector:0.8.1-pg18
+        env: {POSTGRES_DB: members, POSTGRES_USER: members, POSTGRES_PASSWORD: members}
+        ports: ["5434:5432"]
+        options: >-
+          --health-cmd "pg_isready -U members -d members"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    env:
+      FROM: 0.1.0a18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0                 # the server checkout of the release is updated to this commit (git pull)
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: The test domain, the server checkout of the release, members of the release from PyPI
+        run: |
+          echo "127.0.0.1 $CLOUD_DOMAIN" | sudo tee -a /etc/hosts
+          echo "CLOUD_WORK=$RUNNER_TEMP/cloud" >> "$GITHUB_ENV"
+          echo "CLOUD_CADDYFILE=$RUNNER_TEMP/cloud/Caddyfile" >> "$GITHUB_ENV"
+          echo "CLOUD_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+          git worktree add --detach "$RUNNER_TEMP/server" "v$FROM"
+          echo "CLOUD_A18_REPO=$RUNNER_TEMP/server" >> "$GITHUB_ENV"
+          for who in a18 a18q; do
+            python -m venv "$RUNNER_TEMP/venv-$who"
+            "$RUNNER_TEMP/venv-$who/bin/pip" install -q --disable-pip-version-check "amemo==$FROM"
+          done
+          echo "CLOUD_VENV_A18=$RUNNER_TEMP/venv-a18" >> "$GITHUB_ENV"
+          echo "CLOUD_VENV_A18Q=$RUNNER_TEMP/venv-a18q" >> "$GITHUB_ENV"
+      - name: The wheel of this build
+        run: |
+          python -m pip install -q build
+          python -m build --wheel -o "$RUNNER_TEMP/dist" .
+          echo "CLOUD_WHEEL=$(ls "$RUNNER_TEMP"/dist/amemo-*.whl)" >> "$GITHUB_ENV"
+      - name: From 0.1.0a18 to this build (tests/cloud/u*.py)
+        run: python3 tests/cloud/run.py upgrade
+      - if: failure()
+        working-directory: ${{ runner.temp }}/server
+        run: docker compose -f docker-compose.team.yml -f "$CLOUD_WORK/compose.ci.yml" --env-file .env.team logs --no-color
+      - if: always()
+        working-directory: ${{ runner.temp }}/server
+        run: docker compose -f docker-compose.team.yml -f "$CLOUD_WORK/compose.ci.yml" --env-file .env.team down -v
