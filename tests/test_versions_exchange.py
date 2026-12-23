@@ -122,7 +122,9 @@ def test_send_waits_as_a_proposal_and_changes_nothing_here(uploaded):
     assert other_state(b.conn, p, b.agent) == "suggested_mine"
     # an accepted proposal moves the base to my text: no question afterwards
     admin = uploaded["world"]["admin"]["agent"]
-    actions.proposal_answer(server, f"atm:{p}", done["proposal"], {"answer": "take"}, agent=admin)
+    shown = actions.proposal_preview(server, f"atm:{p}", done["proposal"], agent=admin)
+    actions.proposal_answer(server, f"atm:{p}", done["proposal"], {"answer": "take", "heads": shown["heads"]},
+                            agent=admin)
     b.exchange()
     assert other_state(b.conn, p, b.agent) in (None, "same")
 
