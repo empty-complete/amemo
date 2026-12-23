@@ -129,7 +129,7 @@ test("«Важное» не отмечает заметки, которых не
   teamWorkMock.state.news.set(MAIN_CRYSTAL, { events: [{ ...EVENTS[0] }, { ...note }] });
   await renderWithApp(<NewsPage />, "/");
   await screen.findByRole("link", { name: /Фасад крепим/ });
-  expect(screen.getByText(/Заметки и другие записи — во «Всё»/)).toBeInTheDocument();
+  expect(screen.getByText(/Заметки и прочее — во «Всё»/)).toBeInTheDocument();
   expect(teamWorkMock.state.reads).toEqual([]);
 });
 
@@ -157,7 +157,7 @@ test("«Отметить всё прочитанным» работает и з�
 test("без связи «Всё» недоступно: показано только важное, и это сказано", async () => {
   teamWorkMock.state.news.set(MAIN_CRYSTAL, { events: [{ ...EVENTS[0] }], offline: true });
   const { unmount } = await renderWithApp(<NewsPage all />, "/");
-  expect(await screen.findByText("Без связи «Всё» недоступно: показано только важное.")).toBeInTheDocument();
+  expect(await screen.findByText("Без связи «Всё» недоступно, только важное.")).toBeInTheDocument();
   unmount();
   await renderWithApp(<NewsPage />, "/");
   await screen.findByText("Нет связи. Список может быть неполным.");

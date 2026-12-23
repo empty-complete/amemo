@@ -186,7 +186,7 @@ test("the reasons a record kept the tag are links to those records, and the link
   const team = within(status).getByRole("link", { name: "«Команда» — облачный кристалл, тег остался: 2" });
   // the records of the cloud crystal open there, whatever the switcher says
   expect(team.getAttribute("href")).toContain(`crystal=${TEAM}`);
-  expect(status).toHaveTextContent("Снято связей Каталиста: 2. В их цитатах был этот тег.");
+  expect(status).toHaveTextContent("Снято связей Каталиста с этим тегом: 2.");
   rememberCrystal(TEAM);
   await user.click(pending);
   expect(close).toHaveBeenCalled();
@@ -274,7 +274,7 @@ test("a merge into a tag with a space asks to rename that tag first", async () =
   await user.clear(screen.getByRole("textbox"));
   await user.type(screen.getByRole("textbox"), "два слова{Enter}");
   expect(await screen.findByRole("alert")).toHaveTextContent(
-    "Сначала переименуйте «два слова»: в #теге не бывает пробелов и таких знаков.",
+    "Сначала переименуйте «два слова»: в #теге нет пробелов и знаков.",
   );
   expect(screen.queryByRole("alertdialog")).toBeNull();
   expect(db.records[0]?.tags).toEqual(["yfxer"]);

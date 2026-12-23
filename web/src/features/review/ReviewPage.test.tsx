@@ -103,9 +103,7 @@ test("вкладка «Разбирает модель»: смысловая п�
     "aria-selected",
     "true",
   );
-  expect(
-    await screen.findByText(/^Смысловую проверку разбирает проверяющая модель\. Последний проход/),
-  ).toBeInTheDocument();
+  expect(await screen.findByText(/^Проверяющая модель: /)).toBeInTheDocument();
   const list = await screen.findByRole("listbox", { name: "Очередь проверки" });
   expect(within(list).getAllByRole("option")).toHaveLength(1);
   expect(within(list).getByText("Смысл для модели")).toBeInTheDocument();

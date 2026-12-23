@@ -3759,7 +3759,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Open amemo to cloud chats. With the person's own address: switch on and check it. Otherwise start the public address helper (state starting, needs_sign_in, needs_approval, then on). If it cannot start, access stays off and detail says why. Idempotent. Only the person signed in to the app */
+        /** Cloud chats. With the person's own address: switch on and check it. Otherwise start the public address helper (state starting, needs_sign_in, needs_approval, then on). If it cannot start, access stays off and detail says why. Idempotent. Only the person signed in to the app */
         post: operations["startCloudAccess"];
         delete?: never;
         options?: never;

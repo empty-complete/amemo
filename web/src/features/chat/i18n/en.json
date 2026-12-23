@@ -1,7 +1,7 @@
 {
   "chat": {
     "connect": "Connect a model",
-    "owner": "Agent connections and conversations are available to the crystal owner.",
+    "owner": "Only the crystal owner can see this.",
     "conversation": "Conversation",
     "thinking": "Catalyst is working…",
     "question": "Ask about your records",
@@ -10,13 +10,13 @@
     "empty": "Catalyst has no model yet.",
     "close": "Close Catalyst",
     "errors": {
-      "private_message": "Remove private spans before sending the message to your agent.",
-      "stale_grouping": "A proposed note changed or became unavailable. Ask Catalyst for a new grouping.",
-      "not_connected": "These notes are no longer connected. Ask Catalyst for a new grouping.",
+      "private_message": "Remove private spans before sending.",
+      "stale_grouping": "A note changed. Ask for a new grouping.",
+      "not_connected": "The notes are no longer linked. Ask for a new grouping.",
       "no_grouping": "This proposal is no longer available in this conversation.",
-      "auth_required": "Sign in to the selected client on the service computer and try again.",
-      "usage_limit": "This model has reached its limit. Try again later or choose another agent.",
-      "model_unavailable": "This model is unavailable. Choose another in the Catalyst settings.",
+      "auth_required": "Sign in to the client on the service computer and retry.",
+      "usage_limit": "Model limit reached. Wait or choose another agent.",
+      "model_unavailable": "Model unavailable. Choose another in the Catalyst settings.",
       "agent_changed": "The connection changed. Open the Catalyst settings.",
       "chat_busy": "Catalyst is already answering. Try again after the answer.",
       "client_error": "The agent did not reply. Check the provider sign-in.",
@@ -32,11 +32,11 @@
       "confirm": "Create a group in your crystal with the notes listed above?",
       "create": "Create group",
       "created": "Group created.",
-      "open": "Show group on map"
+      "open": "Show on map"
     },
     "counts": {
       "atoms": "Atoms",
-      "atoms_hint": "An atom is one thought, fact or decision, stored on its own with its source.",
+      "atoms_hint": "One thought, fact or decision with its source.",
       "objects": "Files",
       "objects_hint": "Files are the documents that records come from.",
       "links": "Links",
@@ -44,13 +44,13 @@
       "review_open": "Wait for review",
       "review_open_hint": "Records and edits that a person must check.",
       "pending_proposals": "Catalyst's proposals",
-      "pending_proposals_hint": "Links and fields that Catalyst proposed and has not yet checked in a separate run.",
+      "pending_proposals_hint": "Links and fields from Catalyst, not yet checked.",
       "open_review": "Open the review",
       "run_review": "Start a pass",
-      "run_review_hint": "Catalyst checks model drafts against their sources and advises on the rest. You decide."
+      "run_review_hint": "Catalyst checks drafts against sources. You decide."
     },
     "runPass": "Find and check links",
-    "passHelp": "Catalyst looks for links between records in the background. The links it finds come to you for review.",
+    "passHelp": "Links Catalyst finds come to you for review.",
     "greeting": "Hello. I am Catalyst, and I answer from your records.",
     "new": "New chat",
     "threads": "Chats",
@@ -86,7 +86,7 @@
       "done_none": "The search is over. No new links.",
       "review": "Open the review",
       "hide": "Hide",
-      "failed": "The search for links failed: {{reason}} Check the connection in Settings.",
+      "failed": "Link search failed: {{reason}} Check the connection.",
       "hours_one": "{{count}} h so far",
       "hours_other": "{{count}} h so far",
       "minutes_few": "{{count}} min so far",

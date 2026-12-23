@@ -153,7 +153,7 @@ test("правка записи модели: новая ревизия, ста�
   const status = page.locator(".note__bar").getByText("Ждёт проверки");
   await expect(status).toBeVisible();
   await page.getByRole("button", { name: /^Править, (⌘|Ctrl\+)E$/ }).click();
-  await expect(page.getByText(/статус записи не изменится/)).toBeVisible();
+  await expect(page.getByText(/статус не изменится/)).toBeVisible();
   await page.getByRole("textbox", { name: "Заголовок" }).fill("Погрешность влажности: ±2 %");
   await page.getByRole("main").getByRole("button", { name: "Записать" }).click();
   await page.waitForTimeout(WINDOW);

@@ -25,23 +25,23 @@
   },
   "lang": {
     "title": "amemo language",
-    "lead": "amemo labels and hints for agents use this language. You can change it later in Settings.",
+    "lead": "Language of amemo and of hints for agents. Change it later in Settings.",
     "ru": "Русский",
     "en": "English"
   },
   "data": {
     "title": "Where to keep the crystal",
-    "lead": "The crystal lives here: your records and copies of the files they cite. You can move it later with a backup.",
+    "lead": "Your records and file copies live here.",
     "choose": "Choose…",
     "space": "{{free}} free, about {{need}} needed",
-    "low": "Not enough space: {{free}} free, about {{need}} needed. Choose a folder on another drive.",
-    "notEmpty": "The folder already has files. amemo puts its own next to them, but an empty folder is better.",
-    "ansi": "PostgreSQL cannot open this path: it is too long or has characters outside the Windows code page. Choose a shorter folder with Latin letters.",
+    "low": "Low space: {{free}} free, ~{{need}} needed. Choose another drive.",
+    "notEmpty": "The folder has files. An empty one is better.",
+    "ansi": "PostgreSQL cannot open this path. Choose a short one with Latin letters.",
     "useFallback": "Use {{path}}"
   },
   "docs": {
     "title": "Documents folder",
-    "lead": "amemo quotes files from here: standards, calculations, letters. Records point to a page and a line instead of retelling the document.",
+    "lead": "amemo quotes files from here: standards, calculations, letters.",
     "none": "Not chosen — you can set it later in Settings",
     "choose": "Choose…",
     "clear": "Not now"
@@ -50,9 +50,9 @@
     "title": "Features",
     "lead": "What amemo can do right after installation.",
     "search": "Semantic search",
-    "searchNote": "Finds records by meaning, not only by words. Always installed: it is part of amemo, the ~250 MB model comes with the program.",
+    "searchNote": "Search by meaning. Always installed, a ~250 MB model.",
     "ocr": "Recognise scans",
-    "ocrNote": "PDFs without a text layer become quotable. Tick the languages of your documents.",
+    "ocrNote": "Quotes from PDFs without a text layer. Tick the languages.",
     "ocrLangs": "Scan languages",
     "langs": {
       "rus": "Russian",
@@ -61,15 +61,15 @@
   },
   "agents": {
     "title": "Connect agents",
-    "lead": "amemo becomes the agent's memory: it finds records on a topic and proposes new ones with sources.",
+    "lead": "amemo becomes your agent's memory.",
     "claude": "Claude app",
-    "claudeNote": "Cowork and Claude Code: the amemo server, skills and hooks. At the end the wizard shows where to upload the plugin.",
+    "claudeNote": "The amemo server, skills and hooks for Cowork and Claude Code.",
     "opencode": "OpenCode",
     "opencodeNote": "The amemo MCP server and skills for OpenCode 2.",
     "codex": "Codex",
     "codexNote": "The amemo server and instructions in AGENTS.md.",
     "orca": "Orca IDE",
-    "orcaNote": "A sidebar for searching memory, reading sources and checking the review queue.",
+    "orcaNote": "A sidebar: search, sources, review.",
     "found": "found on this computer",
     "notFound": "not found"
   },
@@ -103,18 +103,18 @@
     "pause": "Pause",
     "play": "Play",
     "go": "Example {{n}}",
-    "map": "The memory map shows atoms, objects and the links between them.",
-    "write": "Write in one line: claim, source, page — amemo checks the rest.",
-    "source": "The claim beside its source: the quote is highlighted on the real PDF page.",
-    "review": "Review: a person confirms or fixes what an agent proposed.",
-    "card": "Object card: everything known about a building, a joint or a material."
+    "map": "Atoms, objects and their links.",
+    "write": "One line: claim, source, page.",
+    "source": "The quote highlighted on the PDF page.",
+    "review": "A person confirms or fixes an agent's proposals.",
+    "card": "Everything about a building, joint or material."
   },
   "done": {
     "title": "amemo is ready",
     "lead": "Where to start:",
-    "find": "Find — ask your agent about a topic or search in amemo.",
+    "find": "Find — ask your agent or search in amemo.",
     "write": "Write — ask your agent to remember a finding with its source.",
-    "check": "Check — confirm what agents proposed in Review.",
+    "check": "Check — confirm proposals in Review.",
     "shortcut": "Desktop shortcut",
     "autostart": "Start when I sign in to Windows",
     "open": "Open amemo"
@@ -137,15 +137,15 @@
   "start": {
     "starting": {
       "title": "amemo is starting",
-      "lead": "Bringing up the base and the service takes a few seconds. The window opens by itself."
+      "lead": "Starting the base and the service. The window opens by itself."
     },
     "failed": {
       "title": "amemo did not start",
-      "lead": "The base or the service did not come up. Your records are safe: this is a start-up error, not a data one."
+      "lead": "The base or the service did not start. Your records are safe."
     },
     "paused": {
       "title": "amemo is paused",
-      "lead": "The base and the service were stopped from the tray icon. While amemo is paused, agents cannot see it."
+      "lead": "amemo is paused: agents cannot see it."
     },
     "retry": "Try again",
     "resume": "Resume",
@@ -153,18 +153,18 @@
       "title": "Updating amemo to {{version}}",
       "backup": "Saving a backup of the crystal — your records are safe.",
       "download": "Downloading the new amemo runtime.",
-      "migrate": "Moving the crystal to the new version. If anything goes wrong, amemo returns to the previous one."
+      "migrate": "Updating the crystal. On failure, the old version returns."
     },
     "retry_short": "Retry",
     "drafts": {
       "title": "Write while amemo is stopped",
-      "lead": "Drafts are saved on this device. amemo adds each one to your memory once when it starts again.",
+      "lead": "Drafts are kept here and go to memory after start-up.",
       "text": "Thought",
       "save": "Save on device",
       "new": "New draft",
       "saving": "Saving…",
       "saved": "Saved on device",
-      "failed": "Could not save on this device: {{message}}. The text stays here.",
+      "failed": "Not saved: {{message}}. The text stays here.",
       "list": "Drafts on this device",
       "state": {
         "pending": "Goes to memory when amemo starts",
@@ -181,24 +181,24 @@
   },
   "orca": {
     "title": "Connect Orca IDE",
-    "lead": "Open Orca IDE, then install the bundled amemo plugin. You can also finish setup and install it later.",
+    "lead": "Install the amemo plugin in Orca IDE. You can do it later.",
     "prepare": "Check plugin access",
     "permission": "Permission requested by Orca",
-    "access": "The amemo panel reads the local amemo service on port 8767.",
+    "access": "The panel reads the amemo service on port 8767.",
     "approve": "Approve and install",
-    "installed": "amemo is installed in Orca IDE. Open the amemo panel in its right sidebar."
+    "installed": "amemo is in Orca IDE: open it in the right sidebar."
   },
   "plugin": {
     "title": "Connect the Claude app",
-    "lead": "You do this once yourself: Anthropic allows adding a plugin only in the app itself. Once uploaded, amemo appears in Cowork and in Claude Code on all your computers.",
+    "lead": "Upload the plugin in Claude yourself, once. It appears on all your computers.",
     "open": "Open the Claude app",
     "openButton": "Open Claude",
     "menu": "Customize → Plugins → Add → Upload plugin",
     "path": "in the left menu",
     "file": "Choose the file {{file}}",
     "show": "Show the file",
-    "waiting": "Claude Code already works with amemo. Once the plugin arrives, the amemo app switches it to the plugin by itself — you can also do this step later.",
-    "synced": "The plugin is uploaded: amemo works in Cowork and in Claude Code.",
+    "waiting": "Claude Code already works with amemo. You can upload the plugin later.",
+    "synced": "Plugin uploaded: amemo works in Cowork and Claude Code.",
     "howto": {
       "label": "Where to click in the Claude app",
       "0": "On the left — Customize.",

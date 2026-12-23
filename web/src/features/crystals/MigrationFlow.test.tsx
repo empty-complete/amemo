@@ -19,7 +19,7 @@ afterEach(() => {
 async function openFlow() {
   const user = userEvent.setup();
   await renderWithApp(<CrystalsSection />);
-  await user.click(await screen.findByRole("button", { name: "Переехать из другого приложения" }));
+  await user.click(await screen.findByRole("button", { name: "Переезд" }));
   expect(await screen.findByRole("heading", { name: "Переезд из другого приложения" })).toBeInTheDocument();
   return user;
 }
@@ -48,9 +48,7 @@ test("the first step offers three apps; Obsidian is chosen, the others change th
   const files = screen.getByLabelText("Файлы .enex");
   expect(files).toHaveAttribute("accept", ".enex,.zip,application/zip");
   expect(files).toHaveAttribute("multiple");
-  expect(
-    screen.getByText("Зашифрованный текст, напоминания и история заметок не переносятся."),
-  ).toBeInTheDocument();
+  expect(screen.getByText("Не переносятся: шифрованный текст, напоминания, история.")).toBeInTheDocument();
 });
 
 test("several .enex files are uploaded one by one and previewed as one Evernote source", async () => {
@@ -378,9 +376,8 @@ test("notes of another vault at the same paths get their own box; a first move c
     other_list: ["README.md", "index.md"],
     foreign: true,
   });
-  const other =
-    "2 заметки с теми же путями есть в другой папке Obsidian этого кристалла: будут записаны отдельно";
-  const foreign = "В кристалле есть заметки другого источника: они не трогаются.";
+  const other = "2 заметки с теми же путями есть в другой папке: запишутся отдельно";
+  const foreign = "Заметки другого источника не тронутся.";
   expect(await screen.findByText(other)).toBeInTheDocument();
   expect(screen.getByText(foreign)).toBeInTheDocument();
   // «Новые» counts the notes written apart; one identical file does not make it a pull of changes
@@ -417,9 +414,7 @@ test("notes moved in the source count as changed; the box names the records of o
   expect(screen.getByText("Архив/А.md")).toBeInTheDocument();
   expect(line("Уже есть в других кристаллах, без изменений")).toHaveTextContent("1");
   expect(
-    screen.getByText(
-      "1 заметка относится к отключённому облачному кристаллу: подключите его, чтобы изменить",
-    ),
+    screen.getByText("1 заметка из отключённого облачного кристалла: подключите его"),
   ).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Подтянуть 2 изменения" })).toBeEnabled();
   expect(screen.queryByText("Изменятся в других кристаллах")).toBeNull();
@@ -515,7 +510,7 @@ test("the result of a created crystal says which notes were kept and why others 
   expect(screen.getByText("Справочник.md — лежит в кристалле «Команда»")).toBeInTheDocument();
   // the warnings of the run are on the result too, not only in the preview
   expect(
-    screen.getByText("Книга.md: текст под отметкой amemo не перенесён: поставьте его выше отметки"),
+    screen.getByText("Книга.md: текст под отметкой amemo не перенесён: поднимите его выше"),
   ).toBeInTheDocument();
 });
 
@@ -537,7 +532,7 @@ test("the result of a run into an existing crystal says the changes were moved a
     await screen.findByText("Изменения перенесены в «Vault»", {}, { timeout: 8000 }),
   ).toBeInTheDocument();
   expect(screen.getByText("1 запись осталась как есть: изменена в amemo")).toBeInTheDocument();
-  expect(screen.queryByText(/Позже его можно влить/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/Влить его в основной/)).not.toBeInTheDocument();
 }, 15_000);
 
 test("«Новый кристалл» goes back to the name", async () => {
@@ -615,9 +610,7 @@ test("a new crystal tells which records of other crystals the notes with amemo_i
   const stays = screen.getByText("Останутся как есть").closest(".migr__line") as HTMLElement;
   expect(stays).toHaveTextContent("1");
   expect(screen.getByText("Своя.md")).toBeInTheDocument();
-  expect(
-    screen.getByText("1 заметка относится к облачному кристаллу: пропускается, меняйте её там"),
-  ).toBeInTheDocument();
+  expect(screen.getByText("1 заметка из облачного кристалла пропущена: меняйте её там")).toBeInTheDocument();
   // the button counts only the notes the new crystal gets
   expect(screen.getByRole("button", { name: "Перенести 3 заметки" })).toBeEnabled();
 });

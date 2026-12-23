@@ -87,9 +87,9 @@ const CASES: [LinkState, Record<string, unknown>, RegExp | null][] = [
     /2 документа сервера отложено: a reference outside the crystal.*1 ревизии нет на сервере/,
   ],
   ["offline", { state: "offline", unsent: 1 }, /уйдут при связи/],
-  ["revoked", { state: "revoked" }, /перенесите их в личный кристалл/],
-  ["other_server", { state: "other_server" }, /Подключите кристалл снова/],
-  ["history_changed", { state: "history_changed" }, /Подключите кристалл снова/],
+  ["revoked", { state: "revoked" }, /Перенесите записи в личный кристалл/],
+  ["other_server", { state: "other_server" }, /Подключитесь по новому приглашению/],
+  ["history_changed", { state: "history_changed" }, /Подключитесь по новому приглашению/],
   ["format_newer", { state: "format_newer" }, /Обновите amemo/],
   ["conflict", { state: "conflict", error: "the base differs" }, /Причина: the base differs/],
   ["detached", { state: "detached", sync: false }, /подключите кристалл снова/],
@@ -127,7 +127,7 @@ test("a stop on a changed server schema offers to take it", async () => {
   connectTeam({ state: "ontology_changed", unsent: 2 });
   await renderWithApp(<CrystalsSection />);
   const row = await teamRow();
-  expect(row).toHaveTextContent("Схема на сервере изменилась");
+  expect(row).toHaveTextContent("Схема сервера изменилась");
   await user.click(within(row).getByRole("button", { name: "Принять схему сервера" }));
   expect(await screen.findByText("Схема сервера принята.")).toBeInTheDocument();
 });
@@ -455,7 +455,7 @@ test("publish: the chain, by hand with what is still missing, then a confirmatio
   expect(within(dialog).getByText(ru.team.publish.only_off)).toBeInTheDocument();
   await user.click(within(dialog).getByRole("radio", { name: "Выбрать вручную" }));
   await user.click(within(dialog).getByRole("checkbox", { name: "Метеостанция МС-1" }));
-  expect(await within(dialog).findByText(/ссылаются ещё на 1 личную запись/)).toBeInTheDocument();
+  expect(await within(dialog).findByText(/Ссылки ведут ещё на 1 личную запись/)).toBeInTheDocument();
   await user.click(within(dialog).getByRole("checkbox", { name: "Площадка" }));
   await waitFor(() => expect(within(dialog).getByRole("button", { name: "Опубликовать…" })).toBeEnabled());
   await user.click(within(dialog).getByRole("button", { name: "Опубликовать…" }));
@@ -578,7 +578,7 @@ test("removing a member asks once and says what happens", async () => {
   const buttons = await within(members).findAllByRole("button", { name: "Исключить" });
   await user.click(buttons[0] as HTMLElement);
   const dialog = await screen.findByRole("alertdialog", { name: "Исключить Борис?" });
-  expect(dialog).toHaveTextContent(/токены всех устройств будут отозваны/);
+  expect(dialog).toHaveTextContent(/сразу потеряет доступ на всех устройствах/);
   await user.click(within(dialog).getByRole("button", { name: "Исключить" }));
   await waitFor(() => expect(team.members[1]?.removed_at).toBeTruthy());
 });
