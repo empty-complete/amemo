@@ -145,7 +145,7 @@ class Runtime:
         self._activities: collections.OrderedDict[str, uuid.UUID] = collections.OrderedDict()
         self._lock = threading.Lock()
         self._opened: collections.OrderedDict[str, list[str]] = collections.OrderedDict()
-        self._bound: collections.OrderedDict[str, uuid.UUID] = collections.OrderedDict()
+        self._bound: collections.OrderedDict[str, tuple[uuid.UUID, str | None]] = collections.OrderedDict()
         self.read_receipts = mcp_explorer.ReadReceipts()
 
     settings: settings_.Settings
@@ -225,22 +225,33 @@ class Runtime:
         with self._lock:
             return list(self._opened.get(session, []))
 
-    def bind(self, session: str, crystal: uuid.UUID | None) -> None:
+    def bind(self, session: str, crystal: uuid.UUID | None, root: str | None = None) -> None:
         """Запомнить привязку проекта этой сессии MCP (хук плагина, amemo.binding): amemo_submit и amemo_news без
         crystal берут её. Только действующая привязка (bound); None — забыть (файла нет, он другой, не подтверждён).
-        В памяти процесса, старые вытесняются."""
+        root — корень репозитория в форме хука: по нему forget снимает привязку, когда человек меняет её в
+        приложении. В памяти процесса, старые вытесняются."""
         with self._lock:
             if crystal is None:
                 self._bound.pop(session, None)
                 return
-            self._bound[session] = crystal
+            self._bound[session] = (crystal, root)
             self._bound.move_to_end(session)
             while len(self._bound) > SESSIONS_KEPT:
                 self._bound.popitem(last=False)
 
     def bound(self, session: str) -> uuid.UUID | None:
         with self._lock:
-            return self._bound.get(session)
+            found = self._bound.get(session)
+            return found[0] if found else None
+
+    def forget(self, root: str) -> int:
+        """Человек привязал, отвязал или решил о папке root в приложении: открытые сессии этой папки забывают
+        привязку и пишут, как без неё, пока хук начала сессии не прочтёт её заново. Ответ — сколько сессий."""
+        with self._lock:
+            gone = [s for s, (_, r) in self._bound.items() if r == root]
+            for session in gone:
+                self._bound.pop(session, None)
+            return len(gone)
 
 
 class _Refused(Exception):
@@ -595,7 +606,8 @@ def build(runtime: Runtime) -> MCPServer:
                 "transcript_path": transcript_path, "stop_hook_active": stop_hook_active}
         return await call(ctx, lambda conn, caller: hook_tool.answer(
             conn, event, data, hook_tool.environ(runtime.settings), opened=runtime.opened(caller.session),
-            bind=(lambda crystal: runtime.bind(caller.session, crystal)) if caller.bindable else None))
+            bind=(lambda crystal: runtime.bind(caller.session, crystal, hook_tool.root(data)))
+            if caller.bindable else None))
 
     @server.tool(annotations=READ, description=(
         "Свойства записи по профилю её вида (amem.card/2): поля профиля с подписями. / Property view of a record."))
@@ -1394,7 +1406,7 @@ def open_stdio(settings: settings_.Settings, *, agent: str, provider=None, ready
     if not settings_.MODEL.fullmatch(agent):
         raise ValueError(f"MCP agent {agent!r}: model:<name> is required")
     pool = ConnectionPool(settings.dsn, kwargs={"autocommit": True}, min_size=STDIO_POOL[0], max_size=STDIO_POOL[1],
-                          open=False, timeout=POOL_TIMEOUT, check=ConnectionPool.check_connection, name="amemo-mcp")
+                          open=False, timeout=POOL_TIMEOUT, check=ConnectionPool.check_connection, name="amemo-mcp", configure=db.configure)
     pool.open(wait=True, timeout=OPEN_TIMEOUT)
     try:
         with pool.connection() as conn:

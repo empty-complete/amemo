@@ -3,7 +3,8 @@ name: ui-review
 # проверки перед выпуском: web/tools/ui-review.mjs, темы light/dark × окна desktop 1440×900 / phone 390×844.
 # Визуальные различия прогон не роняют: он лишь выкладывает артефакт ui-review (снимки и замеры JSON по папкам
 # ui-review-<тема>-<окно>). Падает, если служба не поднялась, сцена не нашла свой элемент (failed-<сцена>.png) или
-# ширина содержимого изменилась, когда страница стала прокручиваться (failures в layout-shift.json).
+# ширина содержимого изменилась, когда страница стала прокручиваться (failures в layout-shift.json), запрос страницы
+# остался без ответа дольше 4 с (slow в scenes.json) или медиана GET-запроса страниц выше 2 с (request-times.json).
 on:
   workflow_dispatch:
   pull_request:
@@ -116,6 +117,10 @@ jobs:
       - name: Screens
         working-directory: web
         run: node tools/ui-review.mjs http://127.0.0.1:8770 "$REVIEW_THEME" "$REVIEW_VIEWPORT" "$REVIEW_OUT"
+      # every GET the pages asked for (requests.json) and the main pages' list, three times each: request-times.json
+      - name: Request times
+        if: ${{ !cancelled() }}
+        run: /tmp/amemo/bin/python tools/time_requests.py http://127.0.0.1:8770 "$REVIEW_OUT" --limit 2000
       # страница-образец аморфной оболочки: снимки 60-shell-* и shell-perf.json в тот же артефакт
       - name: Shell sample
         if: ${{ !cancelled() }}

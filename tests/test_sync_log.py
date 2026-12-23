@@ -2,11 +2,11 @@
 import threading
 import uuid
 
-import psycopg
 import pytest
 
 from amemo import crystals, db, sync_docs, team
 from amemo.records import Item, commit, set_status
+from conftest import app_connect
 
 AGENT = "model:claude"
 
@@ -52,7 +52,7 @@ def test_an_uncommitted_write_gets_its_number_only_at_commit(server, dsn):
     """Номер выдаётся при фиксации: транзакция, начатая раньше, но зафиксированная позже, получает номер больше —
     читатель, уже прочитавший «до N», увидит её после N."""
     commit(server, [Item("atom", doc("Агент уже есть"))], agent=AGENT)     # иначе быстрая ждала бы строку agent
-    slow = psycopg.connect(dsn, autocommit=True)
+    slow = app_connect(dsn, autocommit=True)
     try:
         with slow.transaction():
             commit(slow, [Item("atom", doc("Медленная"))], agent=AGENT)
@@ -78,7 +78,7 @@ def test_log_misses_nothing_under_concurrent_writers(server, dsn):
 
     def writer(i: int) -> None:
         try:
-            with psycopg.connect(dsn, autocommit=True) as conn:
+            with app_connect(dsn, autocommit=True) as conn:
                 for k in range(15):
                     rev = commit(conn, [Item("atom", doc(f"{i}-{k}"))], agent=AGENT).revisions[0]
                     with lock:
@@ -91,7 +91,7 @@ def test_log_misses_nothing_under_concurrent_writers(server, dsn):
     threads = [threading.Thread(target=writer, args=(i,)) for i in range(8)]
     for t in threads:
         t.start()
-    with psycopg.connect(dsn, autocommit=True) as reader:
+    with app_connect(dsn, autocommit=True) as reader:
         while True:
             alive = any(t.is_alive() for t in threads)
             batch = sync_docs.changes(reader, after=cursor, mark=mark, limit=7)

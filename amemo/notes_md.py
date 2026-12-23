@@ -175,6 +175,7 @@ def export(conn: psycopg.Connection, *, store, out: Path, selection: bundle.Sele
             if text:
                 lines += [text.rstrip(), ""]
             content = p.get("content") or {}
+            generated = len(lines)
             lines += _values(content.get("values") or [], lang, head)
             if (formula := content.get("formula")) and formula.get("latex"):
                 lines += [f"## {head[1]}", "", "$$", formula["latex"], "$$", ""]
@@ -198,9 +199,14 @@ def export(conn: psycopg.Connection, *, store, out: Path, selection: bundle.Sele
                     ref = (f"[[{rel}{f'#page={page}' if page else ''}]]"
                            if rel else o.get("url") or o.get("original_name") or s["object"])
                     where = f", {head[5]} {page}" if page else ""
-                    quote = f" — «{s['quote']}»" if s.get("quote") else ""
+                    # one line per source: a quote over several lines of a PDF comes as one line
+                    quote = f" — «{' '.join(str(s['quote']).split())}»" if s.get("quote") else ""
                     lines.append(f"- {ref}{where}{quote}")
                 lines.append("")
+            # what the export writes itself (values, formula, table, links, sources) stands under a marker, also
+            # when there is none: a repeated import cuts only there, so a person's own «## Источники» stays theirs
+            # with the number of non-empty lines it writes below: more lines there were typed by a person
+            lines[generated:generated] = [mark(sum(1 for x in "\n".join(lines[generated:]).splitlines() if x.strip())), ""]
             file = work / path_of[rid]
             file.parent.mkdir(parents=True, exist_ok=True)
             file.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
@@ -229,6 +235,37 @@ def export(conn: psycopg.Connection, *, store, out: Path, selection: bundle.Sele
 _FRONT = re.compile(r"\A---\r?\n(.*?)\r?\n---\r?\n?", re.S)
 _H1 = re.compile(r"^#\s+(.+?)\s*$", re.M)
 _GENERATED = re.compile(r"^## (?:" + "|".join(re.escape(h) for hs in HEAD.values() for h in hs[:5]) + r")\s*$", re.M)
+# the export puts it before the parts it writes itself; older exports have no marker
+MARK = "<!-- amemo: generated below -->"           # exports of 445b03d4: without the number of lines
+
+
+def mark(lines: int) -> str:
+    return f"<!-- amemo: generated below: {lines} -->"
+
+BELOW = "the text below the amemo marker is not brought in: move it above the marker"
+_MARK = re.compile(r"^<!-- amemo: generated below(?:: (\d+))? -->\s*$", re.M)
+
+
+def typed_below(tail: str) -> bool:
+    """Below the marker are lines the export never writes (a person typed them there): they are not brought in, and
+    the import says so. The export writes generated headings, list items, table rows and a $$ block."""
+    formula = False
+    for line in (tail or "").splitlines():
+        bare = line.strip()
+        if bare == "$$":
+            formula = not formula
+            continue
+        if formula or not bare or _MARK.match(bare) or _GENERATED.match(bare) or bare.startswith(("- ", "|")):
+            continue
+        return True
+    return False
+
+
+def split_generated(text: str) -> tuple[str, str]:
+    """A text of an older export cut by the rule it was read with: the part before the first heading that looks
+    generated, and the rest (a person's own «## Источники» cannot be told apart there)."""
+    cut = _GENERATED.search(text or "")
+    return ((text[:cut.start()], text[cut.start():]) if cut else (text or "", ""))
 SKIP_DIRS = {".obsidian", ".trash", ".git"}
 
 
@@ -307,14 +344,24 @@ def parse(text: str, stem: str) -> dict:
         except yaml.YAMLError:
             meta = {}
         text = text[m.end():]
+    cut_by, tail, typed = None, "", False
     if meta.get("amemo_id"):
-        cut = _GENERATED.search(text)
+        mark = _MARK.search(text)
+        cut = mark or _GENERATED.search(text)
         if cut:
-            text = text[:cut.start()]
+            text, tail, cut_by = text[:cut.start()], text[cut.start():], "marker" if mark else "heading"
+            if mark:
+                below = tail[mark.end() - mark.start():]
+                written = mark.group(1)
+                typed = (sum(1 for x in below.splitlines() if x.strip()) > int(written) if written is not None
+                         else typed_below(below))
     title = str(meta.get("title") or "").strip()
     if not title and (h1 := _H1.search(text)) and not text[:h1.start()].strip():
         title, text = h1.group(1), text[h1.end():]
-    return {"meta": meta, "title": title or stem, "body": text.strip(), "tags": _tags(meta.get("tags"))}
+    # tail — the part cut off by a heading (an older export): a note that becomes a new record gets it back;
+    # typed — a person wrote text below the marker, which is not brought in
+    return {"meta": meta, "title": title or stem, "body": text.strip(), "tags": _tags(meta.get("tags")), "cut": cut_by,
+            "tail": tail.strip() if cut_by == "heading" else "", "typed": typed}
 
 
 def summary(given: str, body: str, title: str) -> str:
@@ -343,6 +390,8 @@ def import_(conn: psycopg.Connection, store, docs, root: Path, *, agent: str, dr
     for f, rel in _notes(root):
         note = parse(f.read_text(encoding="utf-8", errors="replace"), f.stem)
         meta = note["meta"]
+        if note["typed"]:
+            warnings.append(f"{rel.as_posix()}: {BELOW}")
         folder = rel.parent.as_posix() if rel.parent.as_posix() != "." else None
         if meta.get("class"):
             counts["skipped"] += 1
@@ -360,23 +409,32 @@ def import_(conn: psycopg.Connection, store, docs, root: Path, *, agent: str, dr
             p = dict(current["payload"])
             # текст заметки объекта без body — его описание (как в выгрузке): тот же текст — не правка
             shown = _text(p.get("body"), lang) or _text(p.get("description"), lang)
+            # an older export cut at the first heading that looked generated: compare with the record cut the same
+            # way, and keep its tail when writing, so a person's own section after such a heading stays
+            tail = ""
+            if note.get("cut") == "heading":
+                shown, tail = split_generated(shown)
+                shown = shown.strip()
             # #теги текста — только те, которых в тексте записи не было: выгрузка обратно без правок — не правка
             had = {t.lower() for t in body_tags(shown or "")}
             # теги, что уже стоят на записи, — как стоят: пул без выведенных записей переписал бы их без правки
             own = set(p.get("tags") or [])
             tags = merge(note["tags"], [t for t in body_tags(note["body"]) if t.lower() not in had])
             note["tags"] = merge([], [t if t in own else spell([t])[0] for t in tags])
-            before = (_text(p.get("label"), lang), shown, p.get("tags") or [])
-            if before == (note["title"], note["body"], note["tags"]):
+            before = (_text(p.get("label"), lang).strip(), shown.strip(), p.get("tags") or [])
+            if before == (note["title"].strip(), note["body"].strip(), note["tags"]):
                 counts["same"] += 1
                 continue
             p["label"] = {**(p.get("label") or {}), lang: note["title"]}
             if note["body"] != shown or p.get("body"):
-                p["body"] = {**(p.get("body") or {}), lang: note["body"]} if note["body"] else p.get("body")
+                text = note["body"] + (f"\n\n{tail.strip()}" if tail.strip() else "")
+                p["body"] = {**(p.get("body") or {}), lang: text} if text else p.get("body")
             p["tags"] = note["tags"] or None
             proposals.append(Proposal("atom", {k: v for k, v in p.items() if v is not None}, current["record_id"]))
             counts["changed"] += 1
         else:
+            if note["tail"]:                  # an older export becomes a new record: nothing of its text is lost
+                note["body"] = f"{note['body']}\n\n{note['tail']}".strip()
             note["tags"] = spell(merge(note["tags"], body_tags(note["body"])))
             plain = summary(str(meta.get("summary") or meta.get("description") or ""), note["body"], note["title"])
             payload = {"ref": f"@n{len(proposals)}", "kind": str(meta.get("kind") or "note"),

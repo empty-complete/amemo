@@ -1,13 +1,14 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "service",
-  "description": "The amemo web UI served by amemo serve on 127.0.0.1: window controls, single-use owner-approved document tickets (open, show in folder) and external web pages opened in the browser.",
+  "description": "The amemo web UI served by amemo serve on 127.0.0.1: window controls, single-use owner-approved document tickets (open, show in folder), external web pages opened in the browser and the native folder dialog of the settings.",
   "windows": ["main"],
   "remote": { "urls": ["http://127.0.0.1:*/*"] },
   "permissions": [
     "allow-open-document",
     "allow-show-document",
     "allow-open-link",
+    "allow-pick-folder",
     "core:window:allow-close",
     "core:window:allow-minimize",
     "core:window:allow-toggle-maximize",

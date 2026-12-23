@@ -125,3 +125,119 @@ test("projects: a waiting one is trusted or declined here, a trusted one is with
     expect(decided).toEqual([{ root: "/home/ann/robot", crystal: WORK, decision: "trust" }]),
   );
 });
+
+test("projects: the person of the local service binds a folder, replaces another binding and unbinds", async () => {
+  const { http, HttpResponse } = await import("msw");
+  const { server } = await import("../../mocks/node");
+  const session = (await import("../../mocks/fixtures/session.json")).default;
+  server.use(http.get("*/api/v1/session", () => HttpResponse.json({ ...session, local: true })));
+  db.crystals.push({ id: WORK, name: "Манипулятор", main: false, created_at: "2026-12-01T10:00:00Z" });
+  db.projects = [
+    {
+      root: "/home/ann/robot",
+      crystal: WORK,
+      crystal_name: "Манипулятор",
+      state: "trusted",
+      requested_at: "2026-12-14T10:00:00Z",
+      decided_at: "2026-12-14T10:05:00Z",
+    },
+  ];
+  const user = userEvent.setup();
+  await renderWithApp(<CrystalsSection />);
+  await user.click(await screen.findByRole("button", { name: "Привязать папку" }));
+  const form = screen.getByRole("form", { name: "Привязать папку" });
+  await user.type(within(form).getByRole("textbox", { name: "Папка проекта" }), "/home/ann/robot");
+  await user.selectOptions(within(form).getByRole("combobox", { name: "Кристалл" }), "Основной");
+  await user.click(within(form).getByRole("button", { name: "Привязать" }));
+  expect(await within(form).findByRole("alert")).toHaveTextContent(
+    "Папка привязана к «Манипулятор». Привязать к «Основной» вместо него?",
+  );
+  expect(db.projects[0]?.crystal).toBe(WORK);
+  await user.click(within(form).getByRole("button", { name: "Заменить" }));
+  await waitFor(() => expect(db.projects.map((p) => p.crystal_name)).toEqual(["Основной"]));
+  expect(
+    await screen.findByText("Папка привязана к «Основной». Закоммитьте .amemo.toml."),
+  ).toBeInTheDocument();
+  const list = await screen.findByRole("list", { name: "Проекты" });
+  const [row] = within(list).getAllByRole("listitem");
+  await user.click(within(row as HTMLElement).getByRole("button", { name: "Отвязать" }));
+  expect(within(row as HTMLElement).getByRole("alert")).toHaveTextContent("Удалить .amemo.toml");
+  await user.click(
+    within(within(row as HTMLElement).getByRole("alert")).getByRole("button", { name: "Отвязать" }),
+  );
+  await waitFor(() => expect(db.projects).toEqual([]));
+  expect(
+    await screen.findByText("Папка отвязана: .amemo.toml удалён. Закоммитьте удаление."),
+  ).toBeInTheDocument();
+});
+
+test("projects: without the local service there is nothing to bind", async () => {
+  await renderWithApp(<CrystalsSection />);
+  await screen.findByRole("list", { name: "Кристаллы" });
+  expect(screen.queryByRole("button", { name: "Привязать папку" })).not.toBeInTheDocument();
+});
+
+test("projects: an empty list says what binding gives; the form takes focus, Esc closes it and gives focus back", async () => {
+  const { http, HttpResponse } = await import("msw");
+  const { server } = await import("../../mocks/node");
+  const session = (await import("../../mocks/fixtures/session.json")).default;
+  server.use(http.get("*/api/v1/session", () => HttpResponse.json({ ...session, local: true })));
+  const user = userEvent.setup();
+  await renderWithApp(<CrystalsSection />);
+  expect(await screen.findByText(/Привяжите папку проекта/)).toBeInTheDocument();
+  const open = screen.getByRole("button", { name: "Привязать папку" });
+  await user.click(open);
+  const form = screen.getByRole("form", { name: "Привязать папку" });
+  expect(within(form).getByRole("textbox", { name: "Папка проекта" })).toHaveFocus();
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("form", { name: "Привязать папку" })).not.toBeInTheDocument();
+  await waitFor(() => expect(screen.getByRole("button", { name: "Привязать папку" })).toHaveFocus());
+});
+
+test("projects: refusals in the person's language, and a stale project unbinds with a true sentence", async () => {
+  const { http, HttpResponse } = await import("msw");
+  const { server } = await import("../../mocks/node");
+  const session = (await import("../../mocks/fixtures/session.json")).default;
+  const refuse = (code: string) =>
+    HttpResponse.json(
+      { type: "about:blank", title: "x", status: 422, code, detail: "english detail" },
+      { status: 422, headers: { "content-type": "application/problem+json" } },
+    );
+  let code = "not_a_repository";
+  server.use(
+    http.get("*/api/v1/session", () => HttpResponse.json({ ...session, local: true })),
+    http.post("*/api/v1/projects/bind", () => refuse(code)),
+    http.post("*/api/v1/projects/unbind", async ({ request }) => {
+      const body = (await request.json()) as { root: string; crystal: string };
+      return HttpResponse.json({ ...body, removed: false, file: "absent" });
+    }),
+  );
+  db.projects = [
+    {
+      root: "/home/ann/gone",
+      crystal: "0193b000-0000-7000-8000-000000000001",
+      crystal_name: "Основной",
+      state: "trusted",
+      requested_at: "2026-12-14T10:00:00Z",
+      decided_at: "2026-12-14T10:05:00Z",
+    },
+  ];
+  const user = userEvent.setup();
+  await renderWithApp(<CrystalsSection />);
+  await user.click(await screen.findByRole("button", { name: "Привязать папку" }));
+  const form = screen.getByRole("form", { name: "Привязать папку" });
+  await user.type(within(form).getByRole("textbox", { name: "Папка проекта" }), "/home/ann/plain");
+  await user.click(within(form).getByRole("button", { name: "Привязать" }));
+  expect(await within(form).findByRole("alert")).toHaveTextContent(
+    "Это не репозиторий git: выберите папку проекта с .git.",
+  );
+  code = "folder_missing";
+  await user.click(within(form).getByRole("button", { name: "Привязать" }));
+  expect(await within(form).findByText("Папка не найдена.")).toBeInTheDocument();
+  const [row] = within(screen.getByRole("list", { name: "Проекты" })).getAllByRole("listitem");
+  await user.click(within(row as HTMLElement).getByRole("button", { name: "Отвязать" }));
+  await user.click(
+    within(within(row as HTMLElement).getByRole("alert")).getByRole("button", { name: "Отвязать" }),
+  );
+  expect(await screen.findByText("Папка отвязана: файла .amemo.toml в ней уже нет.")).toBeInTheDocument();
+});

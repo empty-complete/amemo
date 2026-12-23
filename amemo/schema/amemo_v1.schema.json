@@ -2228,6 +2228,13 @@
             "null"
           ]
         },
+        "import_vault": {
+          "description": "Какой источник программы: имя хранилища Obsidian, верхняя страница выгрузки Notion, блокнот Evernote. Повторный перенос сопоставляет заметку по пути только внутри того же источника.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "origin_agent": {
           "pattern": "^(person|model):[a-z0-9_.-]+$",
           "type": [

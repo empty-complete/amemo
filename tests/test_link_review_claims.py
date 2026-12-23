@@ -5,13 +5,13 @@ staged link_review row waits until the runner seals both runs with their model e
 import threading
 import uuid
 
-import psycopg
 import pytest
 
 from maintenance_support import run_id
 
 from amemo import db, link_review, link_review_claims as claims
 from test_link_review import ANSWER, OWNER, QUESTION, Run, active_links, edit, end, linker, note, propose, reviewer
+from conftest import app_connect
 
 
 @pytest.fixture
@@ -166,7 +166,7 @@ def _second_connection(kb):
     from conftest import TEST_DSNS
     path = kb.execute("SHOW search_path").fetchone()[0]
     dsn = next(d for d in TEST_DSNS if d.rsplit(":", 1)[-1].split("/")[0] == str(kb.info.port))
-    return psycopg.connect(dsn, autocommit=True, options=f"-c search_path={path}")
+    return app_connect(dsn, autocommit=True, options=f"-c search_path={path}")
 
 
 def test_a_locked_proposal_is_skipped_not_waited_for(kb, pair):

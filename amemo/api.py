@@ -3473,6 +3473,7 @@ def bundle_import(conn: psycopg.Connection, store: ObjectStore, state: Path, upl
     crystal = _crystal(conn, crystal)
     if crystal is not None:
         crystals.require_active(conn, crystal)
+        _not_service(conn, crystal)
     trust = _enum(trust, "trust", bundle.TRUST, default="keep")
     if not dry and not can_write:
         raise ReadOnly(f"the login {agent} is read-only: a trial import is available (dry_run: true)")
@@ -3585,11 +3586,25 @@ def _migration_source(state: Path, *, source, path, upload_id, owner: str, local
 
 
 def migration_inspect(conn: psycopg.Connection, state: Path, *, agent: str, owner: str, local_owner: bool,
-                      source=None, path=None, upload_id=None, paths=None, work: Path | None = None) -> dict:
-    """MigrationPreview: что перенос заберёт и что не сможет; в базу ничего не пишет."""
+                      source=None, path=None, upload_id=None, paths=None, work: Path | None = None,
+                      crystal=None) -> dict:
+    """MigrationPreview: что перенос заберёт и что не сможет; в базу ничего не пишет. crystal — повторный перенос в
+    действующий кристалл: into — новые, изменённые, без изменений и пропавшие из источника."""
+    crystal_id = _crystal(conn, crystal)
+    if crystal_id is not None:
+        crystals.require_active(conn, crystal_id)
+        _not_service(conn, crystal_id)
     read = _migration_source(state, source=source, path=path, upload_id=upload_id, owner=owner,
                              local_owner=local_owner, paths=paths, work=work)
-    return _jsonable(migrate_writer.preview(conn, read, agent=agent))
+    return _jsonable(migrate_writer.preview(conn, read, agent=agent, crystal=crystal_id))
+
+
+def _not_service(conn: psycopg.Connection, crystal_id) -> None:
+    """Кристалл памяти Каталиста принимает только память (destinations.for_submit): перенос и импорт — туда нет."""
+    from . import binding
+
+    if binding.service_crystal(conn, crystal_id):
+        raise crystals.CrystalError("Catalyst's memory crystal takes no imported records", code="service")
 
 
 def _migration_target(conn: psycopg.Connection, *, agent: str, can_write: bool, name, crystal) -> dict:
@@ -3603,19 +3618,38 @@ def _migration_target(conn: psycopg.Connection, *, agent: str, can_write: bool, 
     if crystal is not None:
         crystal_id = _crystal(conn, crystal)
         crystals.require_active(conn, crystal_id)
+        _not_service(conn, crystal_id)
         made = crystals.get(conn, crystal_id)
     else:
         made = crystals.create(conn, _str(name, "name") or "", agent=agent)
-    return {"id": made["id"], "name": made["name"]}
+    return {"id": made["id"], "name": made["name"], "existing": crystal is not None}
 
 
 def migration_start(conn: psycopg.Connection, runs, state: Path, *, agent: str, owner: str, local_owner: bool,
-                    can_write: bool = True, source=None, path=None, upload_id=None, name=None, crystal=None) -> dict:
-    """Migration: источник читается сразу (ошибка — ответом), кристалл создаётся, перенос идёт в фоне (runs)."""
+                    can_write: bool = True, source=None, path=None, upload_id=None, name=None, crystal=None,
+                    overwrite=None, again_of=None, replace_other=None) -> dict:
+    """Migration: источник читается сразу (ошибка — ответом), кристалл создаётся, перенос идёт в фоне (runs).
+    overwrite — взять текст источника и для записей, правленных в amemo (writer.write). again_of — продолжение
+    своего запуска: его выбор (был ли кристалл до него, overwrite) переходит к новому, если не задан заново."""
+    if overwrite is not None and not isinstance(overwrite, bool):
+        raise BadRequest("overwrite: true or false")
+    if replace_other is not None and not isinstance(replace_other, bool):
+        raise BadRequest("replace_other: true or false")
+    before = runs.get(again_of, owner=owner) if isinstance(again_of, str) and again_of else None
+    if again_of and before is None:
+        raise Missing(f"no migration {str(again_of)[:80]!r} to continue")
     read = _migration_source(state, source=source, path=path, upload_id=upload_id, owner=owner,
                              local_owner=local_owner)
     target = _migration_target(conn, agent=agent, can_write=can_write, name=name, crystal=crystal)
-    return runs.start(read, crystal=target, agent=agent, owner=owner)
+    existing = target.pop("existing")
+    if before is not None:
+        existing = bool(before.get("existing"))
+        if overwrite is None:
+            overwrite = bool(before.get("overwrite"))
+        if replace_other is None:
+            replace_other = bool(before.get("replace_other"))
+    return runs.start(read, crystal=target, agent=agent, owner=owner, existing=existing, overwrite=bool(overwrite),
+                      replace_other=bool(replace_other))
 
 
 def migration_get(runs, run_id, *, owner: str) -> dict:
@@ -3635,10 +3669,12 @@ def migration_stop(runs, run_id, *, owner: str) -> dict:
 
 
 def migration_run(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, agent: str, path=None,
-                  name=None, crystal=None, source=None, paths=None, work: Path | None = None) -> dict:
+                  name=None, crystal=None, source=None, paths=None, work: Path | None = None,
+                  overwrite: bool = False, replace_other: bool = False) -> dict:
     """Перенос с этой машины сразу, без фона (CLI amemo migrate): папка path (Obsidian) или файлы и папки paths с
     рабочей папкой work (Notion, Evernote); ответ — итоговый отчёт writer.write."""
     read = _migration_source(Path("."), source=source, path=path, upload_id=None, owner=agent, local_owner=True,
                              paths=paths, work=work)
     target = _migration_target(conn, agent=agent, can_write=True, name=name, crystal=crystal)
-    return _jsonable(migrate_writer.write(conn, store, docs, read, crystal=target["id"], agent=agent))
+    return _jsonable(migrate_writer.write(conn, store, docs, read, crystal=target["id"], agent=agent,
+                                          overwrite=overwrite, replace_other=replace_other))

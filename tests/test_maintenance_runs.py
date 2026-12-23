@@ -1,11 +1,11 @@
 """Singleton lease, checkpoint, run rows and one-run credentials of the background pass (migration 0015)."""
 from datetime import datetime, timedelta, timezone
 
-import psycopg
 import pytest
 
 from amemo import db
 from amemo.maintenance import runs, scan
+from conftest import app_connect
 
 
 @pytest.fixture
@@ -16,7 +16,7 @@ def kb(pg):
 
 @pytest.fixture
 def other(kb, dsn):
-    conn = psycopg.connect(dsn, autocommit=True)
+    conn = app_connect(dsn, autocommit=True)
     yield conn
     conn.close()
 

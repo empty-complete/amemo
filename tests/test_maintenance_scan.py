@@ -1,12 +1,12 @@
 """The linker's server-side scan of the changed window: the checkpoint moves only after the whole window was paged."""
 from datetime import timedelta
 
-import psycopg
 import pytest
 
 from amemo import api, db, records
 from amemo.maintenance import runs, scan
 from amemo.records import Item
+from conftest import app_connect
 
 OWNER = "person:ann"
 
@@ -140,7 +140,7 @@ def test_linker_with_no_window_does_not_mark_a_scan_complete(kb):
 
 
 def test_window_end_precedes_open_transactions(kb, dsn):
-    other = psycopg.connect(dsn)
+    other = app_connect(dsn)
     try:
         other.execute("SELECT 1")                       # opens a transaction (autocommit off)
         started = other.execute("SELECT now()").fetchone()[0]
