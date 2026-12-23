@@ -66,3 +66,35 @@ def test_one_slow_crystal_does_not_hold_the_exchange_of_the_others(monkeypatch):
     release.set()
     runner.join(10)
     assert "slow" in done
+
+
+def test_a_record_the_server_refuses_does_not_keep_the_others_of_its_unit_from_going(two):
+    import json
+    import uuid
+
+    from amemo import sync
+
+    b, server = two["b"], two["server"]
+    done = b.write(doc("Первая"), doc("Вторая"))                   # one batch: one unit of two records
+    ids = [uuid.UUID(r["ref"].split(":", 1)[1]) for r in done["records"]]
+    plain, refused = b.transport.request, []
+
+    def refuse_the_second(method, path, **kw):
+        if path.endswith("/sync/push") and not refused:
+            unit = kw["json_body"]["units"][0]
+            refused.append(unit["records"][1]["id"])
+            answer = {"format": sync.FORMAT, "units": [{"id": unit["id"], "state": "rejected", "records": [],
+                      "report": {"schema": "amem.check/1", "issues": [
+                          {"level": 1, "severity": "violation", "code": "schema", "where": "@s1: label",
+                           "message": "refused by the test"}]}}]}
+            return sync.Answer(200, json.dumps(answer).encode(), "application/json")
+        return plain(method, path, **kw)
+    b.transport.request = refuse_the_second
+    b.exchange()
+    first, second = (ids if str(ids[1]) == refused[0] else ids[::-1])
+    units = b.conn.execute("SELECT records, state FROM sync_outbox ORDER BY created_at").fetchall()
+    assert ([second], "rejected") in [(list(r), s) for r, s in units]
+    assert ([first], "unsent") in [(list(r), s) for r, s in units]
+    b.exchange()                                                   # the rest goes by itself
+    assert server.execute("SELECT 1 FROM atom WHERE id = %s", (first,)).fetchone() is not None
+    assert server.execute("SELECT 1 FROM atom WHERE id = %s", (second,)).fetchone() is None

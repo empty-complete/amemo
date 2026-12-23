@@ -1635,10 +1635,48 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
                     _retry_after_answer(conn, remote)
                 else:
                     rejected += 1
-                    _reject_unit(conn, unit_id, got.get("report") or _local_report("rejected", "refused"))
-                    blocked |= set(recs)
+                    report = got.get("report") or _local_report("rejected", "refused")
+                    _reject_unit(conn, unit_id, report)
+                    # the records the report names stay refused; the rest of the unit goes again by itself
+                    blocked |= _split_refused(conn, remote, unit_id, body, recs, revs, links, report)
                     _retry_after_answer(conn, remote)
     return {"sent": sent, "accepted": accepted, "rejected": rejected}
+
+
+_AT_RECORD = __import__("re").compile(r"^(?:@s(\d+)|items\[(\d+)\])(?::|$)")
+
+
+def _split_refused(conn, remote: Remote, unit_id, body: dict, recs, revs, links, report) -> set:
+    """A refused unit whose report puts every violation on records of it (@s<i>, items[<i>]: the i-th record the unit
+    sent) keeps only those records, their revisions and the links that touch them; the other records, revisions and
+    links go into a new unsent unit (loss-26). A violation of the unit as a whole, of a link or of every record
+    refuses it all, as before. Return the records that stay refused."""
+    issues = [i for i in (report or {}).get("issues") or [] if isinstance(i, dict) and i.get("severity") == "violation"]
+    sent = body.get("records") or []
+    at: set[int] = set()
+    for issue in issues:
+        m = _AT_RECORD.match(str(issue.get("where") or ""))
+        if m is None or int(m.group(1) or m.group(2)) >= len(sent):
+            return set(recs)
+        at.add(int(m.group(1) or m.group(2)))
+    wires = [str(sent[i].get("id")) for i in at]
+    faulty = {r[0] for r in conn.execute("SELECT id FROM atom WHERE id = ANY(%s) AND coalesce(origin, id)::text = "
+                                         "ANY(%s)", (list(recs), wires)).fetchall()}
+    if not at or not faulty or faulty >= set(recs):
+        return set(recs)
+    of = dict(conn.execute("SELECT id, atom_id FROM atom_revision WHERE id = ANY(%s)", (list(revs),)).fetchall())
+    ends = {i: {s, d} for i, s, d in conn.execute("SELECT id, src_atom, dst_atom FROM link WHERE id = ANY(%s)",
+                                                  (list(links),)).fetchall()}
+    keep_revs = [r for r in revs if of.get(r) in faulty]
+    keep_links = [x for x in links if ends.get(x, set()) & faulty]
+    rest = ([r for r in recs if r not in faulty], [r for r in revs if r not in keep_revs],
+            [x for x in links if x not in keep_links])
+    row = conn.execute("UPDATE sync_outbox SET records = %s, revisions = %s, links = %s WHERE id = %s "
+                       "RETURNING changeset, agent", (sorted(faulty, key=str), keep_revs, keep_links, unit_id)).fetchone()
+    conn.execute("INSERT INTO sync_outbox (id, remote, changeset, agent, records, revisions, links, state, created_at) "
+                 "VALUES (%s, %s, %s, %s, %s, %s, %s, 'unsent', clock_timestamp())",
+                 (uuid7(), remote.id, row[0], row[1], *rest))
+    return faulty
 
 
 def _retry_after_answer(conn, remote: Remote) -> None:
