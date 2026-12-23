@@ -22,12 +22,36 @@ def bind(conn, registry, owner, context, job):
     selection, mode, baseline = row
     # a record the Catalyst may not read now skips only itself: it is no neighbour of another record (one set)
     with registry.boundary(conn, owner, context):
-        unreadable = [a for (a,) in conn.execute(
-            "SELECT i.atom FROM catalyst_snapshot_item i WHERE i.report=%s AND NOT " + item_visible("i"), (report,))]
+        unreadable = unreadable_items(conn, report)
     incremental.dependencies(conn, report, selection, unreadable)
     if mode == "incremental" and baseline:
         with registry.boundary(conn, owner, context):
             incremental.reuse(conn, report, baseline)
+
+
+def unreadable_items(conn, report):
+    """The snapshot records a page may not show now, read once: their pinned revision or document is hidden, or
+    an excerpt of them does not pass the visibility check (it names a record the reader may not see). Each excerpt
+    sits in a list of its own, so one check covers all of them."""
+    rows = conn.execute(
+        "SELECT i.atom::text,i.crystal,i.revision,r.n,r.payload,r.recorded_at,i.fragments,p.language,"
+        + item_visible("i") + " FROM catalyst_snapshot_item i JOIN atom_revision r ON r.id=i.revision "
+        "JOIN catalyst_report p ON p.id=i.report WHERE i.report=%s",
+        (report,),
+    ).fetchall()
+    hidden = {r[0] for r in rows if not r[8]}
+    exact = verbatim.load(conn, "atom", [r[2] for r in rows if r[8]])
+    flat = []
+    for aid, crystal, rev, n, payload, at, parts, lang, _ in (r for r in rows if r[8]):
+        try:
+            flat += [(aid, c) for c in excerpts(aid, crystal, rev, n, verbatim.apply(payload, exact.get(rev)), at,
+                                               parts, lang)]
+        except Refused:
+            hidden.add(aid)
+    if flat:
+        kept = visibility.clean(conn, [[c] for _, c in flat])
+        hidden |= {a for (a, c), k in zip(flat, kept, strict=True) if k != [c]}
+    return sorted(hidden)
 
 
 def authorized(conn, report, unit):
