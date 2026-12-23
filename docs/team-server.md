@@ -21,8 +21,8 @@ amemo. Each refused route answers `403 off_in_team` with the reason.
 
 ## Requirements
 
-- A VPS with a public IPv4 or IPv6 address, 2 GB of RAM and 20 GB of disk to start with (see "Size of the server"
-  below for what the build and the running server take).
+- A VPS with a public IPv4 or IPv6 address, 2 GB of RAM and 20 GB of disk to start with; with 2 GB, add a swap file
+  for the build ("Size of the server" below has the measured numbers).
 - Docker Engine with the Compose plugin and git, for example on Debian or Ubuntu:
   `curl -fsSL https://get.docker.com | sudo sh && sudo apt-get install -y git`.
 - A domain name whose A/AAAA record points at the server. Check it before the first start: `dig +short
@@ -223,6 +223,24 @@ docker compose -f docker-compose.team.yml --env-file .env.team up -d --wait
 ```
 
 The service applies database migrations when it starts. The image does not update itself.
+
+## Size of the server
+
+Measured by the `cloud` job of CI (`.github/workflows/cloud.yml`, a 4-core runner) on every change of the server:
+
+- **Building the image** (`docker compose … build`, the web interface included) takes about 75 seconds there and
+  about 1.5 GB of memory above an idle machine at its peak: the web build (Node, `vite build`) alone reaches 1.3 GB,
+  `npm ci` 0.6 GB before it, the Python install 0.2 GB. On one or two cores expect a few minutes.
+- **The running server** with a small crystal: the service about 90 MB, PostgreSQL about 60 MB, Caddy about 15 MB.
+
+So 2 GB of RAM is enough to run the server, and enough to build on a clean machine, but an update builds while the
+server keeps running: on a 2 GB VPS add a swap file once before the first build, so that a peak of the web build does
+not stop the build or the server:
+
+```sh
+sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile
+echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
+```
 
 ## What is logged
 
