@@ -32,7 +32,7 @@ from urllib.parse import urlencode
 import psycopg
 from psycopg.types.json import Jsonb
 
-from . import authorship, canon, records
+from . import authorship, canon, private, records
 from .catalyst import credits
 from .ids import uuid7
 
@@ -1340,22 +1340,53 @@ def resend(conn: psycopg.Connection, name: str, atom_id) -> uuid.UUID:
     return unit
 
 
-def _unit_body(conn, remote: Remote, unit: dict) -> tuple[dict, list[tuple[uuid.UUID, int, str]], str | None]:
-    """Тело единицы push, файлы для загрузки и причина отказа, если единицу нельзя отправить. Уходят только объекты
-    копии командного кристалла (sync_object) и только версии, на которые ссылаются источники и вложения ревизий
-    единицы: имя, другие версии и черновики личного объекта с тем же содержимым — никогда."""
+def _unit_body(conn, remote: Remote, unit: dict) -> tuple[dict, list[tuple[uuid.UUID, int, str]],
+                                                         tuple[str, str] | None]:
+    """Тело единицы push, файлы для загрузки и отказ (код, текст), если единицу нельзя отправить. Тело каждой
+    записи, связи и файла — то, что строит amemo.outgoing для предпросмотра (wire, link_wire, object_wire): поля
+    импорта и происхождения не уходят; личная запись, метка <private> (в тексте, заметке связи, имени файла),
+    структурная ссылка на личную запись и запись о человеке, перенесённая из личного кристалла, — отказ, и ничего не
+    уходит. Уходят только объекты копии командного кристалла (sync_object) и только версии, на которые ссылаются
+    источники и вложения ревизий единицы: другие версии и черновики личного объекта с тем же содержимым — никогда.
+    wire_hashes — хэш тела на проводе у ревизий, чьё тело отличается от своего (push пишет его в origin_hash)."""
+    from . import outgoing
     from .sync_ids import Ids
     ids = Ids(conn, remote.id, remote.crystal)
-    recs = conn.execute("SELECT atom_id, id, n, payload FROM atom_revision WHERE id = ANY(%s) ORDER BY id",
-                        (unit["revisions"],)).fetchall()
+    recs = conn.execute("SELECT r.atom_id, r.id, r.n, r.payload, r.content_hash, r.origin_hash, a.kind, "
+                        "EXISTS (SELECT 1 FROM crystal_log l WHERE l.atom_id = r.atom_id AND l.action = 'move' "
+                        "AND l.crystal = %s) FROM atom_revision r JOIN atom a ON a.id = r.atom_id "
+                        "WHERE r.id = ANY(%s) ORDER BY r.id", (remote.crystal, unit["revisions"])).fetchall()
     links = conn.execute("SELECT id, rel, src_atom, dst_atom, note, qualifiers, confidence FROM link "
                          "WHERE id = ANY(%s) ORDER BY id", (unit["links"],)).fetchall()
+    inside = {r[0] for r in recs}
+    out_records, hashes = [], {}
+    for atom_id, rev_id, n, payload, content_hash, origin_hash, kind, moved in recs:
+        body, _ = outgoing.wire(payload)
+        refused, _ = outgoing.refusals(conn, kind=kind, source=payload, body=body, crystal=remote.crystal,
+                                       together=inside, person=moved)
+        if refused:
+            return {}, [], (refused[0], f"atm:{atom_id}: {outgoing.message(refused[0])} — nothing was sent")
+        on_wire = ids.body_out(body)
+        if origin_hash is None and on_wire != payload:
+            wire_hash = canon.content_hash(on_wire)
+            if wire_hash != content_hash:
+                hashes[rev_id] = wire_hash
+        out_records.append({"id": str(ids.record_wire(atom_id)), "revision": str(ids.revision_wire(rev_id)), "n": n,
+                            "payload": on_wire})
+    out_links = []
+    for i, rel, src, dst, note, q, c in links:
+        fields = outgoing.link_wire(note, q, c)
+        if private.marked_fields(fields):
+            return {}, [], ("private_mark", f"the link {i} holds a <private> mark in its note: remove it — nothing "
+                                            "was sent")
+        out_links.append({"id": str(ids.link_wire(i)), "rel": rel, "src": f"atm:{ids.record_wire(src)}",
+                          "dst": f"atm:{ids.record_wire(dst)}", **fields})
     cited: set[tuple[uuid.UUID, int]] = set()
     for object_id, n in conn.execute("SELECT object_id, object_version FROM source WHERE atom_revision_id = ANY(%s)",
                                      (unit["revisions"],)).fetchall():
         cited.add((object_id, n))
-    for _, _, _, payload in recs:
-        for a in payload.get("attachments") or []:
+    for rec in recs:
+        for a in rec[3].get("attachments") or []:
             if isinstance(a, dict) and isinstance(a.get("object"), str) and isinstance(a.get("object_version"), int):
                 cited.add((_safe_uuid(a["object"].removeprefix("obj:")), a["object_version"]))
     objects_, files = [], []
@@ -1363,27 +1394,38 @@ def _unit_body(conn, remote: Remote, unit: dict) -> tuple[dict, list[tuple[uuid.
                                         (remote.id, sorted({o for o, _ in cited if o}))).fetchall()}
     foreign = sorted({str(o) for o, _ in cited if o not in owned})
     if foreign:
-        return {}, [], (f"the records cite files that are not files of the team crystal ({', '.join(foreign)}): "
-                        "cite them by path again so that the team crystal gets its own copy")
+        return {}, [], ("personal_file", f"the records cite files that are not files of the team crystal "
+                                         f"({', '.join(foreign)}): cite them by path again so that the team crystal "
+                                         "gets its own copy")
     for object_id in sorted(owned):
-        o = conn.execute("SELECT kind, original_name, media_type, url, retrieved_at FROM object WHERE id = %s",
-                         (object_id,)).fetchone()
+        meta = outgoing.object_wire(conn, object_id)
+        if private.marked_fields(meta):
+            return {}, [], ("private_mark", f"the file obj:{object_id} holds a <private> mark in its name or address "
+                                            "— nothing was sent")
         wanted = sorted(n for oid, n in cited if oid == object_id)
         versions = conn.execute("SELECT n, digest, size FROM object_version WHERE object_id = %s AND n = ANY(%s) "
                                 "ORDER BY n", (object_id, wanted)).fetchall()
-        objects_.append({"id": str(ids.object_wire(object_id)), "kind": o[0], "original_name": o[1], "media_type": o[2], "url": o[3],
-                         "retrieved_at": o[4].isoformat() if o[4] else None,
+        objects_.append({"id": str(ids.object_wire(object_id)), "kind": meta["kind"],
+                         "original_name": meta["name"], "media_type": meta["media_type"], "url": meta["url"],
+                         "retrieved_at": meta["retrieved_at"],
                          "versions": [{"n": n, "digest": dg, "size": sz} for n, dg, sz in versions]})
         files += [(object_id, n, dg) for n, dg, _ in versions if dg]
     # wire ids only (amemo/sync_ids.py): rows of this crystal that got a local id leave with the server's id
-    body = {"id": str(unit["id"]),
-            "records": [{"id": str(ids.record_wire(a)), "revision": str(ids.revision_wire(r)), "n": n,
-                         "payload": ids.body_out(p)} for a, r, n, p in recs],
-            "links": [{"id": str(ids.link_wire(i)), "rel": rel, "src": f"atm:{ids.record_wire(s)}",
-                       "dst": f"atm:{ids.record_wire(d)}", "note": note, "qualifiers": q, "confidence": c}
-                      for i, rel, s, d, note, q, c in links],
-            "objects": objects_}
+    body = {"id": str(unit["id"]), "records": out_records, "links": out_links, "objects": objects_}
+    unit["wire_hashes"] = hashes
     return body, files, None
+
+
+def _keep_wire_hashes(conn, remote: Remote, hashes: dict) -> None:
+    """The hash of a body that left differently from the own revision (outgoing.wire, translated ids) — in
+    origin_hash (0060, set once): the revision the server returns has this hash, and _Apply.revision then sees the
+    same revision, not another one."""
+    if not hashes:
+        return
+    with applying(conn, remote.crystal):
+        for rev_id, wire_hash in hashes.items():
+            conn.execute("UPDATE atom_revision SET origin_hash = %s WHERE id = %s AND origin_hash IS NULL",
+                         (wire_hash, rev_id))
 
 
 def _reject_unit(conn, unit_id, report: dict) -> None:
@@ -1435,9 +1477,10 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
         unit = {"id": unit_id, "revisions": list(revs), "links": list(links)}
         body, files, problem = _unit_body(conn, remote, unit)
         if problem is not None:
-            _reject_unit(conn, unit_id, _local_report("personal_file", problem))
+            _reject_unit(conn, unit_id, _local_report(*problem))
             rejected += 1
             continue
+        _keep_wire_hashes(conn, remote, unit["wire_hashes"])
         headers = {} if agent.startswith("person:") else {"X-Amemo-Agent": agent}
         # ушла — только если всё ещё ждёт и её записи всё ещё в кристалле (их могли вынести, пока собиралось тело)
         marked = conn.execute(
@@ -1570,8 +1613,18 @@ def adopt_ontology(conn: psycopg.Connection, name: str, transport: Transport | N
 def forward(conn: psycopg.Connection, remote: Remote, method: str, path: str, body, *, agent: str,
             transport: Transport | None = None, params: dict | None = None) -> dict:
     """Действие над записью, которую знает сервер, — на адрес API сервера от имени владельца токена (модель — по
-    X-Amemo-Agent). Ответ сервера возвращается как есть; ошибка — SyncError с кодом и статусом сервера."""
+    X-Amemo-Agent). Тело уходит через outgoing.forwarded (без частей <private>, без полей импорта в тексте правки;
+    личная запись — отказ private_record); вырезанное — предупреждения private_removed в ответе. Ответ сервера
+    возвращается как есть; ошибка — SyncError с кодом и статусом сервера."""
+    from . import outgoing
     from .sync_ids import Ids
+    # what leaves is filtered here for every forwarded action (review outgoing-5, -6): no <private> part of any
+    # string (an edit, a review note and choices, a merge text, a reason), no import or origin field of a proposed
+    # text; a private record does not leave
+    try:
+        body, warnings = outgoing.forwarded(path, body)
+    except outgoing.Refused as e:
+        raise SyncError(str(e), code=e.code, status=409) from None
     transport = transport or transport_for(conn, remote.name)
     headers = {} if agent.startswith("person:") else {"X-Amemo-Agent": agent}
     # local ids of rows that got one on collision go out as the server's ids, and come back as local ids
@@ -1590,7 +1643,10 @@ def forward(conn: psycopg.Connection, remote: Remote, method: str, path: str, bo
         problem = answer.json() if answer.body else {}
         raise SyncError(str((problem or {}).get("detail") or err), state=err.state,
                         code=(problem or {}).get("code") or err.code, status=answer.status)
-    return ids.inward(answer.json())
+    result = ids.inward(answer.json())
+    if warnings and isinstance(result, dict):
+        result = {**result, "warnings": [*warnings, *(result.get("warnings") or [])]}
+    return result
 
 
 # отложено из-за кода, которого эта версия не знает: вид связи или записи (внешний ключ на словарь), значение
@@ -1680,6 +1736,7 @@ def resend_lost(conn: psycopg.Connection, name: str, *, agent: str, transport: T
     """Отправить снова ревизии, которые сервер потерял: тело последней такой ревизии записи — правкой на сервер от
     его текущей ревизии (она станет ревизией сервера или расхождением). Здесь ревизия остаётся как была (её текст не
     удаляется) и перестаёт числиться потерянной."""
+    from . import outgoing
     transport = transport or transport_for(conn, name)
     # сначала получить: ревизии, которые сервер ещё не успел подтвердить после переподключения, — не потеряны
     pull(conn, name, transport)
@@ -1712,13 +1769,17 @@ def resend_lost(conn: psycopg.Connection, name: str, *, agent: str, transport: T
         headers = {} if sender.startswith("person:") else {"X-Amemo-Agent": sender}
         # сначала — та же ревизия с её id и номером (сервер не ушёл вперёд: копия и сервер снова совпадают); иначе —
         # обычной правкой от текущей ревизии сервера (станет его ревизией или расхождением)
-        from .sync_ids import Ids
-        ids = Ids(conn, remote.id, remote.crystal)
-        unit = {"id": str(uuid7()), "records": [{"id": str(ids.record_wire(atom_id)),
-                                                  "revision": str(ids.revision_wire(rev_id)), "n": n,
-                                                  "payload": ids.body_out(payload), "base": base}], "links": []}
+        # the same body every road sends (outgoing.wire through _unit_body): no import or origin fields, and a
+        # revision that may not leave (private record, <private> mark, …) is skipped with its reason
+        probe = {"id": uuid7(), "revisions": [rev_id], "links": []}
+        built, _, problem = _unit_body(conn, remote, probe)
+        if problem is not None:
+            skipped.append(f"atm:{atom_id}")
+            continue
+        unit = {"id": str(uuid7()), "records": [{**built["records"][0], "base": base}], "links": []}
         same = False
         if base is not None and base < n:
+            _keep_wire_hashes(conn, remote, probe["wire_hashes"])
             answer = _call(transport, "POST", "/api/v1/sync/push", headers=headers, json_body={
                 "format": FORMAT, "base": str(remote.base), "crystal": str(remote.crystal), "units": [unit]}).json()
             same = any(u.get("state") == "accepted" for u in answer.get("units") or [])
@@ -1726,7 +1787,7 @@ def resend_lost(conn: psycopg.Connection, name: str, *, agent: str, transport: T
             conn.execute("UPDATE sync_known SET confirmed = true WHERE ref = %s", (rev_id,))
         else:
             body = {"proposals": [{"target": "atom", "record_id": str(atom_id), "base_revision": base,
-                                   "payload": payload}],         # forward maps the ids to the server's
+                                   "payload": outgoing.wire(payload)[0]}],    # forward maps the ids to the server's
                     "reason": f"sent again after the server lost revision {rev_id}"}
             forward(conn, remote, "POST", "/api/v1/submit", body, agent=sender, transport=transport)
             # сервер ушёл вперёд: текст стал его ревизией или расхождением, которое решает человек. Как только сервер
@@ -1743,6 +1804,7 @@ def _drop_if_held(conn, remote: Remote, atom_id, rev_id) -> bool:
     """Снять местную ревизию rev_id, если сервер держит её текст (ревизия записи с тем же content_hash, другим id,
     подтверждённая сервером), и применить отложенное заново. Текст не теряется: он на сервере и в копии — ревизией
     сервера. Триггеры неизменяемости выключаются только на эту транзакцию, как у purge."""
+    # only the very same text: a revision whose fields did not leave (import path, outgoing.wire) is never dropped
     row = conn.execute("SELECT r.content_hash FROM atom_revision r JOIN atom a ON a.id = r.atom_id "
                        "WHERE r.id = %s AND r.atom_id = %s AND a.crystal = %s", (rev_id, atom_id, remote.crystal)).fetchone()
     if row is None or conn.execute(
@@ -2083,20 +2145,26 @@ def purge(conn: psycopg.Connection, remote: Remote, *, expect_unsent: set | None
 
 
 def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links: bool, agent: str,
-            digest: str | None = None, transport: Transport | None = None) -> dict:
+            digest: str | None, transport: Transport | None = None) -> dict:
     """Опубликовать личные записи в командный кристалл: та же запись (id, ревизии, автор) переходит в кристалл и при
     обмене уходит на сервер как новая. Записи, на которые она ссылается (связи из неё, «о чём», «выведено из»), из
     личных кристаллов: без with_links — отказ chain_required со списком; с with_links — переходят вместе, кроме
     записей о человеке (их не публикуют: ссылка на них — отказ person_in_chain). Вернуть, что перенесено.
 
     Что уходит, решает amemo.outgoing, как и для предпросмотра: личная запись, запись о человеке и метка <private>
-    не публикуются и выбранные прямо (отказ 409 с кодом outgoing); путь импорта и поля происхождения не уходят —
-    чистый текст становится новой ревизией до переноса (её автор — автор текста, авторство не меняется). digest —
-    отпечаток предпросмотра (publish_preview: digest или digest_with_links): другой — отказ preview_changed."""
+    не публикуются и выбранные прямо (отказ 409 с кодом outgoing). Своя запись остаётся как есть (путь импорта,
+    автор, проверки источников, связи): иным уходит только тело на проводе (outgoing.wire, sync.push). digest —
+    отпечаток предпросмотра (publish_preview: digest или digest_with_links), обязателен: другой — отказ
+    version_moved. Цепочка, тела, отпечаток и всё, что проверит отправка (файлы, связи), считаются под блокировкой
+    записей в той же транзакции, что и перенос: правка в другом окне ждёт её конца или отказывает публикации, и отказ
+    оставляет всё как было."""
     from . import crystals, outgoing
 
     from .sync_ids import Ids
 
+    if not isinstance(digest, str) or not digest:
+        raise SyncError("publishing needs the digest of its preview (publish_preview: digest or digest_with_links): "
+                        "look at what leaves first", code=outgoing.MOVED, status=409)
     remote = get(conn, name)
     if not remote.sync:
         raise SyncError(f"synchronisation of {name} is off: turn it on first", code="sync_off", status=409)
@@ -2110,73 +2178,72 @@ def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links:
             if e.state != "offline":
                 raise
         remote = get(conn, name)
-    ids = Ids(conn, remote.id, remote.crystal)
     start = {records.resolve(conn, ref)[1] for ref in refs}
-    there = sorted((a for a in start if ids.record(a) is not None), key=str)
-    if there:
-        raise SyncError(f"the crystal {name} already has a version of {', '.join(f'atm:{a}' for a in there[:5])}: "
-                        "compare the versions and send yours instead of publishing", code="version_there", status=409)
-    chosen, frontier = set(start), list(start)
-    chain: set[uuid.UUID] = set()
-    while frontier:
-        atom_id = frontier.pop()
-        targets = {r[0] for r in conn.execute(
-            "SELECT dst_atom FROM link WHERE src_atom = %(a)s AND retired_at IS NULL", {"a": atom_id})}
-        body = conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (atom_id,)).fetchone()
-        for ref in body_refs(body[0]) if body else []:          # about, derived_from, edition_of, проект, редакции
-            if ref.startswith(("atm:", "ent:")) and _safe_uuid(ref[4:]) is not None:
-                targets.add(_safe_uuid(ref[4:]))
-        for t in targets:
-            home = conn.execute("SELECT crystal, kind FROM atom WHERE id = %s", (t,)).fetchone()
-            if home is None or home[0] == remote.crystal or t in chosen:
-                continue
-            if ids.record(t) is not None:
-                continue                  # its version is already in the cloud crystal: counts as published
-            if not with_links:
-                chain.add(t)
-                continue
-            if home[1] == "person":
-                raise SyncError(f"atm:{t} is a record about a person: it is not published — remove the reference "
-                                "first", code="person_in_chain", status=409)
-            chosen.add(t)
-            frontier.append(t)
-    if chain:
-        raise SyncError(f"the records refer to {len(chain)} personal records: publish the chain (with_links) or "
-                        f"remove the references: {', '.join(f'atm:{c}' for c in sorted(chain))}",
-                        code="chain_required", status=409)
-    leaving = outgoing.batch(conn, sorted(chosen), crystal=remote.crystal)
-    try:
-        outgoing.require_allowed(leaving["items"])
-        if digest is not None:
-            outgoing.require_digest(digest, leaving["items"])
-    except outgoing.Refused as e:
-        raise SyncError(str(e), code=e.code, status=409) from None
     with local_writes(conn):
-        _clean_revisions(conn, leaving["items"])
+        # one lock for the chain, the bodies, the digest and the move (review outgoing-3): an edit saved between the
+        # preview and the click changes the digest and is refused here; one saved after waits for this transaction
+        records._lock_many(conn, [("atom", a) for a in sorted(start, key=str)])
+        ids = Ids(conn, remote.id, remote.crystal)
+        there = sorted((a for a in start if ids.record(a) is not None), key=str)
+        if there:
+            raise SyncError(f"the crystal {name} already has a version of "
+                            f"{', '.join(f'atm:{a}' for a in there[:5])}: compare the versions and send yours "
+                            "instead of publishing", code="version_there", status=409)
+        chosen, frontier = set(start), list(start)
+        chain: set[uuid.UUID] = set()
+        while frontier:
+            atom_id = frontier.pop()
+            targets = {r[0] for r in conn.execute(
+                "SELECT dst_atom FROM link WHERE src_atom = %(a)s AND retired_at IS NULL", {"a": atom_id})}
+            body = conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (atom_id,)).fetchone()
+            for ref in body_refs(body[0]) if body else []:          # about, derived_from, edition_of, проект, редакции
+                if ref.startswith(("atm:", "ent:")) and _safe_uuid(ref[4:]) is not None:
+                    targets.add(_safe_uuid(ref[4:]))
+            for t in targets:
+                home = conn.execute("SELECT crystal, kind FROM atom WHERE id = %s", (t,)).fetchone()
+                if home is None or home[0] == remote.crystal or t in chosen:
+                    continue
+                if ids.record(t) is not None:
+                    continue                  # its version is already in the cloud crystal: counts as published
+                if not with_links:
+                    chain.add(t)
+                    continue
+                if home[1] == "person":
+                    raise SyncError(f"atm:{t} is a record about a person: it is not published — remove the "
+                                    "reference first", code="person_in_chain", status=409)
+                records._lock(conn, "atom", t)
+                chosen.add(t)
+                frontier.append(t)
+        if chain:
+            raise SyncError(f"the records refer to {len(chain)} personal records: publish the chain (with_links) or "
+                            f"remove the references: {', '.join(f'atm:{c}' for c in sorted(chain))}",
+                            code="chain_required", status=409)
+        leaving = outgoing.batch(conn, sorted(chosen), crystal=remote.crystal)
+        try:
+            outgoing.require_allowed(leaving["items"])
+            outgoing.require_digest(digest, leaving["items"])
+        except outgoing.Refused as e:
+            raise SyncError(str(e), code=e.code, status=409) from None
         moved = crystals.move(conn, remote.crystal, [f"atm:{a}" for a in sorted(chosen)], agent=agent)
-        # файлы, на которые ссылаются текущие ревизии опубликованных записей, публикуются вместе с ними: человек сам
-        # выбрал эти записи. Уйдут только версии, на которые они ссылаются (_unit_body), не другие версии объекта
-        conn.execute(
-            "INSERT INTO sync_object (object_id, remote, origin) SELECT DISTINCT s.object_id, %s, 'local' FROM source s "
-            "JOIN atom_current c ON c.id = s.atom_revision_id WHERE c.atom_id = ANY(%s) ON CONFLICT DO NOTHING",
-            (remote.id, sorted(chosen)))
+        # файлы, на которые ссылаются текущие ревизии опубликованных записей (источники и вложения), публикуются
+        # вместе с ними: человек сам выбрал эти записи и видел их имена. Уйдут только версии, на которые они
+        # ссылаются (_unit_body), не другие версии объекта
+        cited = sorted({uuid.UUID(o) for item in leaving["items"] for o in outgoing.objects_of(item["body"])}
+                       | {r[0] for r in conn.execute(
+                           "SELECT DISTINCT s.object_id FROM source s JOIN atom_current c ON c.id = s.atom_revision_id "
+                           "WHERE c.atom_id = ANY(%s)", (sorted(chosen),)).fetchall()}, key=str)
+        conn.execute("INSERT INTO sync_object (object_id, remote, origin) SELECT o.id, %s, 'local' FROM object o "
+                     "WHERE o.id = ANY(%s) ON CONFLICT DO NOTHING", (remote.id, cited))
+        # everything the sending checks, before anything is final (review outgoing-8): a unit that would be refused
+        # later refuses the publishing now, and the transaction leaves all as it was
+        revisions = [r[0] for r in conn.execute("SELECT id FROM atom_current WHERE atom_id = ANY(%s) ORDER BY atom_id",
+                                                (sorted(chosen),)).fetchall()]
+        links = [r[0] for r in conn.execute("SELECT id FROM link WHERE src_atom = ANY(%s) AND retired_at IS NULL "
+                                            "ORDER BY id", (sorted(chosen),)).fetchall()]
+        _, _, problem = _unit_body(conn, remote, {"id": uuid7(), "revisions": revisions, "links": links})
+        if problem is not None:
+            raise SyncError(problem[1], code=problem[0], status=409)
     return {"name": name, "published": [m["ref"] for m in moved if m.get("moved")]}
-
-
-def _clean_revisions(conn, items: list[dict]) -> None:
-    """Текст, который уходит (outgoing.build), — новой ревизией записи, если он не равен текущему: сервер ответит
-    тем же id ревизии, и ревизия с другим хэшем была бы отложена при следующем получении. Пишет автор текста
-    текущей ревизии (authorship.text_agent_sql), подпись ревизии копируется: убраны только поля происхождения."""
-    for item in items:
-        if not item["removed"]:
-            continue
-        writer = conn.execute(
-            f"SELECT coalesce({authorship.text_agent_sql('c.atom_id', 'c.n')}, cs.agent) FROM atom_current c "
-            "JOIN changeset cs ON cs.id = c.changeset_id WHERE c.atom_id = %s", (item["record"],)).fetchone()[0]
-        made = records.commit(conn, [records.Item("atom", item["body"], item["record"])], agent=writer,
-                              reason="publish: the text that leaves, without import and origin fields")
-        if made.revisions and made.revisions[0].created:
-            credits.copy(conn, made.revisions[0].revision_id, item["revision"])
 
 
 _BACKOFF: dict[str, tuple[int, float]] = {}      # имя подключения → (сбоев подряд, не раньше этого time.monotonic)
