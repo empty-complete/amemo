@@ -41,8 +41,9 @@ def run(world):
                                                                           "label": {"ru": own_label}}}]})
         p.cli("submit", "-", input=batch)
         own_before = p.sql("SELECT count(*) FROM atom").strip()
-    with step("P updates first (pip install of this build into the same venv): the app says the server is old"):
-        sh(p.venv / "bin" / "pip", "install", "-q", "--disable-pip-version-check", os.environ["CLOUD_WHEEL"])
+    with step("P updates first (pip install --force-reinstall of this build, the same version number): the app says the server is old"):
+        sh(p.venv / "bin" / "pip", "install", "-q", "--disable-pip-version-check", "--force-reinstall",
+           os.environ["CLOUD_WHEEL"])
         p.start()
         listed = p.crystals()
         log(json.dumps(listed, ensure_ascii=False)[:2000])
@@ -90,7 +91,8 @@ def run(world):
         check(server.sql("SELECT count(*) FROM atom").strip() != "0", "the updated server has no records")
     with step("Q updates too and connects its kept connection"):
         q.stop()
-        sh(q.venv / "bin" / "pip", "install", "-q", "--disable-pip-version-check", os.environ["CLOUD_WHEEL"])
+        sh(q.venv / "bin" / "pip", "install", "-q", "--disable-pip-version-check", "--force-reinstall",
+           os.environ["CLOUD_WHEEL"])
         q.start()
         pending = q.crystals().get("unfinished") or []
         check(pending, "the connection Q made under 0.1.0a18 is not offered to finish", q.crystals())

@@ -22,6 +22,7 @@ def used_mb() -> int:
 
 
 def rss_by_name() -> dict[str, int]:
+    """Resident memory in MB summed by process name (comm), every process of the machine (run as root)."""
     out: dict[str, int] = {}
     for d in Path("/proc").iterdir():
         if not d.name.isdigit():
@@ -32,9 +33,18 @@ def rss_by_name() -> dict[str, int]:
                        if line.startswith("VmRSS:"))
         except (OSError, StopIteration, ValueError):
             continue
-        key = "node" if name.startswith("node") else "python" if name.startswith(("python", "pip")) else None
-        if key:
-            out[key] = out.get(key, 0) + rss // 1024
+        out[name] = out.get(name, 0) + rss // 1024
+    return out
+
+
+def group(by_name: dict[str, int]) -> dict[str, int]:
+    """The web build (node, npm, esbuild) and the Python install (python, pip)."""
+    out = {"node": 0, "python": 0}
+    for name, mb in by_name.items():
+        if name.startswith(("node", "npm", "esbuild")):
+            out["node"] += mb
+        elif name.startswith(("python", "pip")):
+            out["python"] += mb
     return out
 
 
@@ -42,13 +52,17 @@ def main(argv: list[str]) -> int:
     name, command = argv[0], argv[argv.index("--") + 1:]
     base = used_mb()
     peak = {"machine": 0, "node": 0, "python": 0}
+    top: dict[str, int] = {}
     done = threading.Event()
 
     def sample():
         while not done.is_set():
             peak["machine"] = max(peak["machine"], used_mb() - base)
-            for key, value in rss_by_name().items():
-                peak[key] = max(peak.get(key, 0), value)
+            by_name = rss_by_name()
+            for key, value in group(by_name).items():
+                peak[key] = max(peak[key], value)
+            for name, mb in by_name.items():
+                top[name] = max(top.get(name, 0), mb)
             time.sleep(0.5)
     t = threading.Thread(target=sample, daemon=True)
     started = time.monotonic()
@@ -58,7 +72,8 @@ def main(argv: list[str]) -> int:
     t.join()
     seconds = round(time.monotonic() - started)
     result = {"name": name, "seconds": seconds, "exit": code, "baseline_mb": base, "peak_above_baseline_mb":
-              peak["machine"], "peak_node_mb": peak["node"], "peak_python_mb": peak["python"]}
+              peak["machine"], "peak_node_mb": peak["node"], "peak_python_mb": peak["python"],
+              "largest_processes_mb": dict(sorted(top.items(), key=lambda kv: -kv[1])[:8])}
     work = Path(os.environ.get("CLOUD_WORK", "/tmp/amemo-cloud"))
     work.mkdir(parents=True, exist_ok=True)
     (work / f"{name}.json").write_text(json.dumps(result, indent=1))

@@ -66,7 +66,7 @@ jobs:
       - name: docker compose build — time and memory (the size of a small VPS)
         run: |
           echo "### Build and run on a runner" >> "$GITHUB_STEP_SUMMARY"
-          python3 tests/cloud/measure.py image-build -- docker compose -f docker-compose.team.yml \
+          sudo -E env "PATH=$PATH" python3 tests/cloud/measure.py image-build -- docker compose -f docker-compose.team.yml \
             -f "$CLOUD_WORK/compose.ci.yml" --env-file .env.team build
       - name: Scenarios (tests/cloud/s*.py)
         run: python3 tests/cloud/run.py main
