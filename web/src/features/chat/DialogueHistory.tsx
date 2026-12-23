@@ -231,7 +231,13 @@ export function Result({ job, thread, refresh }: { job: DialogueJob; thread: str
     <>
       {/* the state and who answered in one line */}
       <p role="status" className="cat-result__state">
-        {[stateText(t, job.state, job.proposal), last && stepName(t, last)].filter(Boolean).join(" · ")}
+        {/* a job that asks a question says so in the question itself, not in a state line above it */}
+        {[
+          job.state === "waiting_user" && job.proposal ? null : stateText(t, job.state, job.proposal),
+          last && stepName(t, last),
+        ]
+          .filter(Boolean)
+          .join(" · ")}
       </p>
       {job.ended && <p>{t(`error.code.${job.ended}`)}</p>}
       {refusals(job).map(({ shown, done }) => {

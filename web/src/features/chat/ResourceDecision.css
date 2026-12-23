@@ -24,3 +24,9 @@
   border-top: 1px solid var(--border);
   padding-top: var(--s-xs);
 }
+.resource-decision__acts {
+  align-items: center;
+}
+.resource-decision__stop {
+  margin-left: auto;
+}

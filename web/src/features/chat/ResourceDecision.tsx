@@ -6,6 +6,8 @@ import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
 import type { components } from "../../api/schema";
 import { CRYSTAL_JOBS } from "../../ui/crystal/jobs";
+import { usd } from "../../ui/format";
+import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
 import "./ResourceDecision.css";
 import "./dialogue-i18n/CatalystTexts";
@@ -198,30 +200,48 @@ export function ResourceDecision({
         <p className="muted">
           {p.cost == null
             ? t("dialogue.resource.switch_detail_unknown", { clients: names })
-            : t("dialogue.resource.switch_detail", { clients: names, cost: p.cost })}
+            : t("dialogue.resource.switch_detail", { clients: names, cost: usd(p.cost, i18n.language) })}
         </p>
       )}
+      {/* the answers in one row: the free one first, the paid one apart, stopping as an icon at the end */}
       <div className="resource-decision__acts">
-        {actions.map((action) => (
-          <Button
-            key={action}
-            size="sm"
-            variant={action === "wait" ? "secondary" : action === "confirm" ? "outline" : "ghost"}
-            aria-disabled={decide.isPending || undefined}
-            onPress={() => {
-              // repeated presses while the answer is sent are ignored; the button keeps the focus
-              if (decide.isPending) return;
-              answered.current = {
-                version: job.version,
-                around: box.current?.closest("section, article, li") ?? box.current?.parentElement ?? null,
-              };
-              decide.mutate({ action, version: job.version });
-            }}
-          >
-            {action === "wait" && <Icon name="clock" />}
-            {t(p && action !== "cancel" ? `dialogue.resource.switch_${action}` : "dialogue.resource.cancel")}
-          </Button>
-        ))}
+        {actions.map((action) => {
+          const press = () => {
+            // repeated presses while the answer is sent are ignored; the button keeps the focus
+            if (decide.isPending) return;
+            answered.current = {
+              version: job.version,
+              around: box.current?.closest("section, article, li") ?? box.current?.parentElement ?? null,
+            };
+            decide.mutate({ action, version: job.version });
+          };
+          const label = t(
+            p && action !== "cancel" ? `dialogue.resource.switch_${action}` : "dialogue.resource.cancel",
+          );
+          if (action === "cancel" && actions.length > 1)
+            return (
+              <IconButton
+                key={action}
+                icon="cross"
+                label={label}
+                className="resource-decision__stop"
+                aria-disabled={decide.isPending || undefined}
+                onPress={press}
+              />
+            );
+          return (
+            <Button
+              key={action}
+              size="sm"
+              variant={action === "wait" ? "secondary" : action === "confirm" ? "outline" : "ghost"}
+              aria-disabled={decide.isPending || undefined}
+              onPress={press}
+            >
+              {action === "wait" && <Icon name="clock" />}
+              {label}
+            </Button>
+          );
+        })}
       </div>
       {/* an answer refused for an older version of the job says nothing once the job has moved on */}
       {decide.error && decide.variables?.version === job.version && (
