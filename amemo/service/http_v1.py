@@ -300,13 +300,14 @@ def list_records(request: Request) -> JSONResponse:
                                             about=_q(request, "about"), limit=_q(request, "limit"),
                                             cursor=_q(request, "cursor"), nested=_q(request, "nested"),
                                             author=_q(request, "author"), owner=_owner(request),
-                                            crystal=_q(request, "crystal")),
+                                            crystal=_q(request, "crystal"), versions=_q(request, "versions")),
                             headers=_deprecated(request))
 
 
 def get_record(request: Request) -> JSONResponse:
     with connection(request) as conn:
-        return JSONResponse(api.record(conn, request.path_params["ref"], revision=_q(request, "revision")))
+        return JSONResponse(api.record(conn, request.path_params["ref"], revision=_q(request, "revision"),
+                                       agent=request.state.agent))
 
 
 def get_history(request: Request) -> JSONResponse:
@@ -664,7 +665,7 @@ async def resolve_review_item(request: Request) -> JSONResponse:
         return api.review_resolve(conn, request.path_params["id"], agent=request.state.agent,
                                   outcome=body.get("outcome"), note=body.get("note"),
                                   confidence=body.get("confidence"), store=request.app.state.store,
-                                  choices=body.get("choices"), whole=body.get("whole"))
+                                  choices=body.get("choices"), whole=body.get("whole"), shown=body.get("shown"))
     return JSONResponse(await _call(request, run))
 
 

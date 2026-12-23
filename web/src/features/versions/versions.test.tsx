@@ -113,6 +113,7 @@ test("merge: nothing is chosen for me and saving waits until every place is chos
   expect(calls("merge")[0]?.body).toMatchObject({
     with: R.lab3,
     heads: { mine: R.mine3, other: R.lab3 },
+    digest: "sha256:mock",
     choices: [
       { id: "p1", take: "mine" },
       { id: "p2", take: "other" },
@@ -130,7 +131,7 @@ test("merge: a version that moved writes nothing and keeps the choices that stil
   await user.click(within(group).getByRole("radio", { name: new RegExp(`^${V.merge.mine}`) }));
   versionsMock.fail = "version_moved";
   await user.click(screen.getByRole("button", { name: V.merge.save }));
-  expect(await screen.findByRole("alert")).toBeInTheDocument();
+  expect(await screen.findByRole("alert")).toHaveTextContent(V.merge.moved);
   expect(onDone).not.toHaveBeenCalled();
   // the places were read again and my choice is still there
   await waitFor(() => expect(calls("merge/preview").length).toBeGreaterThan(1));

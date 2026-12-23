@@ -172,11 +172,12 @@ def personal_rows(conn) -> dict:
             for table, sql in PERSONAL_TABLES}
 
 
-def upload(member: Member, server_kb, admin_agent: str, tmp_path, record_ids) -> None:
+def upload(member: Member, server_kb, admin_agent: str, tmp_path, record_ids, *, with_files: bool = False) -> None:
     """The owner's own records go to the server as a bundle (scenario 1): an administrator imports them into the
     team crystal, ids kept, revisions new."""
     from amemo import bundle
     folder = tmp_path / f"bundle-{len(list(tmp_path.glob('bundle-*')))}"
     bundle.export(member.conn, store=member.store, folder=folder,
-                  selection=bundle.Selection(refs=tuple(f"atm:{r}" for r in record_ids)), agent=member.agent)
+                  selection=bundle.Selection(refs=tuple(f"atm:{r}" for r in record_ids)), agent=member.agent,
+                  with_files=with_files)
     bundle.import_(server_kb, ObjectStore(tmp_path / "objects"), folder, agent=admin_agent)

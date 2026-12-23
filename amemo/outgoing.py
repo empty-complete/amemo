@@ -31,6 +31,7 @@ import psycopg
 import rfc8785
 
 from . import authorship, canon, private
+from .sync_ids import held
 
 # provenance fields that never leave: where the note came from on this computer and in which earlier base
 IMPORT_FIELDS = ("import_source", "import_path", "import_vault", "import_hash", "import_created", "import_updated",
@@ -165,15 +166,17 @@ def objects_of(body: dict) -> list[str]:
 
 
 def links_of(conn, record: uuid.UUID, *, crystal: uuid.UUID, together: set) -> list[dict]:
-    """The live links from record that leave with it: their other end is in the cloud crystal or leaves in the same
-    batch (a link to a personal record that stays is a chain, refused before: sync.publish)."""
+    """The live links from record that leave with it: their other end leaves in the same batch or the crystal holds
+    it (sync_ids.held: a row of the crystal, or a record whose version is already there — such a link leaves with
+    that wire id, so it is shown and under the digest). A link to a personal record that stays is a chain, refused
+    before: sync.publish."""
     rows = conn.execute(
         "SELECT l.rel, l.dst_atom, l.note, l.qualifiers, l.confidence, c.payload FROM link l "
-        "JOIN atom d ON d.id = l.dst_atom LEFT JOIN atom_current c ON c.atom_id = d.id "
-        "WHERE l.src_atom = %s AND l.retired_at IS NULL AND (d.crystal = %s OR d.id = ANY(%s)) "
-        "ORDER BY l.rel, l.dst_atom, l.id", (record, crystal, sorted(together))).fetchall()
+        "LEFT JOIN atom_current c ON c.atom_id = l.dst_atom WHERE l.src_atom = %s AND l.retired_at IS NULL "
+        "ORDER BY l.rel, l.dst_atom, l.id", (record,)).fetchall()
+    there = held(conn, crystal, {r[1] for r in rows} - set(together))
     return [{"rel": rel, "target": f"atm:{dst}", "label": _label(payload), **link_wire(note, q, conf)}
-            for rel, dst, note, q, conf, payload in rows]
+            for rel, dst, note, q, conf, payload in rows if dst in together or dst in there]
 
 
 def files_of(conn, body: dict) -> list[dict]:
@@ -197,8 +200,10 @@ def refusals(conn, *, kind: str | None, source: dict, body: dict, crystal: uuid.
         refused.append("person_record")
     if private.marked_fields(source) or private.marked_fields(list(links)) or private.marked_fields(list(files)):
         refused.append("private_mark")
-    # structured references: a record of another crystal that does not leave with this one is personal
+    # structured references: a record of another crystal that does not leave with this one is personal, unless its
+    # version is already in the crystal (sync_ids.held: it counts as published and leaves with that wire id)
     targets = _structured_refs(body) - together
+    targets -= set(held(conn, crystal, targets))
     personal_refs = []
     if targets:
         for target, label in conn.execute(
@@ -283,6 +288,8 @@ def _mentions(conn, body: dict, *, crystal: uuid.UUID, together: set) -> tuple[l
                 "OR a.id IN (SELECT k.record_id FROM record_name k WHERE k.key = ANY(%(keys)s))) ORDER BY a.id",
                 {"c": crystal, "t": sorted(together), "typed": typed, "lower": lowered, "keys": keys}).fetchall():
             out.setdefault(rid, {"ref": f"atm:{rid}", "label": _label(payload), "how": "title"})
+    for rid in held(conn, crystal, out):           # its version is already in the crystal: not a personal record
+        out.pop(rid)
     rows = [out[k] for k in sorted(out)]
     return rows[:MENTIONS_MAX], len(rows)
 

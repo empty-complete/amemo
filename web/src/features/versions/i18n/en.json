@@ -138,7 +138,8 @@
       "left_few": "Left to choose: {{count}}",
       "left_many": "Left to choose: {{count}}",
       "left_other": "Left to choose: {{count}}",
-      "all_chosen": "Everything is chosen."
+      "all_chosen": "Everything is chosen.",
+      "moved": "The text changed while you were choosing. Places it did not touch keep your choice."
     },
     "send": {
       "title": "Send my version",

@@ -24,7 +24,7 @@ export const R = {
   branch: rev(21),
   proposal: rev(22),
 };
-const ITEM = "0193b7c2-0000-7000-8000-0000000e0b01";
+export const ITEM = "0193b7c2-0000-7000-8000-0000000e0b01";
 const ANNA: S["VersionPerson"] = { name: "Анна", others: false };
 const ME_PERSON: S["VersionPerson"] = { name: "Вы", others: false };
 const PETR: S["VersionPerson"] = { name: "Пётр", others: false };
@@ -332,6 +332,7 @@ function mergePreview(): S["VersionMergePreview"] {
       : [];
   return {
     base: point(R.shared),
+    digest: "sha256:mock",
     heads: { mine: R.mine3, other: R.lab3 },
     joined: 4,
     places,

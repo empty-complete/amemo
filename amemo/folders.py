@@ -304,6 +304,9 @@ def tree(conn: psycopg.Connection, *, crystal: uuid.UUID | None = None, author: 
         where.append("a.crystal = %(crystal)s")
         params["crystal"] = crystal
     counted = list(where)
+    if crystal is None:                     # all crystals: a record and its cloud version count once (versions)
+        from .versions import view as versions_view
+        counted.append(versions_view.folded_sql("a"))
     authorship.scope_condition(conn, "atom", "a.id", scope, owner, counted, params)
     keeper = authorship.memory_sql("a.id", owner=owner, active=True, params=params)
     visible = visibility.sql("a")

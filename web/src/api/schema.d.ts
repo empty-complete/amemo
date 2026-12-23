@@ -3440,7 +3440,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Connect a crystal», step 2: accept the invitation (amemo remote add), make the crystal here under label and start the first exchange in the background (busy in GET /crystals). Everything is checked before the code is spent: a crystal connected already — 409 already_connected; a server naming a crystal of this device — 409 crystal_taken; a label taken here — 409 crystal_exists. After the code is spent: the device cannot record the connection — 500 connect_failed (nothing is kept, the new token is revoked); the crystal cannot be set up — 409 connect_unfinished (the connection is listed as unfinished). The same errors as /remotes/preview. Only a person. Off on a team server */
+        /** «Connect a crystal», step 2: accept the invitation (amemo remote add), make the crystal here under label and start the first exchange in the background (busy in GET /crystals). Everything is checked before the code is spent: a crystal connected already — 409 already_connected; a server naming a crystal of this device — 409 crystal_taken; a label taken here — 409 crystal_exists. After the code is spent: the device cannot record the connection — 500 connect_failed (nothing is kept, the new token is revoked); the crystal cannot be set up — 409 connect_unfinished, or 409 server_old when the server runs an older amemo without synchronisation (the connection is listed as unfinished either way). The same errors as /remotes/preview. Only a person. Off on a team server */
         post: operations["connectRemote"];
         delete?: never;
         options?: never;
@@ -3457,7 +3457,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Finish an unfinished connection (GET /crystals, unfinished): set the crystal up here without the invitation code and start the first exchange in the background. A server naming a crystal of this device — 409 crystal_taken; another failure — 409 connect_unfinished, the connection stays listed. Only the person signed in to the app. Off on a team server */
+        /** Finish an unfinished connection (GET /crystals, unfinished): set the crystal up here without the invitation code and start the first exchange in the background. A server naming a crystal of this device — 409 crystal_taken; a server of an older amemo without synchronisation — 409 server_old (update the server, then finish); another failure — 409 connect_unfinished; the connection stays listed either way. Only the person signed in to the app. Off on a team server */
         post: operations["finishRemote"];
         delete?: never;
         options?: never;
@@ -5250,6 +5250,8 @@ export interface components {
             base: string;
             /** Format: uuid */
             crystal: string;
+            /** @description A stable id of this computer for this server: a proposed version from the same computer stays one branch after it disconnects and joins again */
+            installation?: string;
             units: {
                 /** Format: uuid */
                 id: string;
@@ -5259,6 +5261,7 @@ export interface components {
                     id: string;
                     /** Format: uuid */
                     revision: string;
+                    /** @description With propose a hint only: the server gives the number */
                     n: number;
                     payload: Record<string, never>;
                     /** @description An edit of a record the server knows, from this revision number (sending again after a restore) */
@@ -5302,12 +5305,19 @@ export interface components {
                 records: {
                     id: string;
                     revision: string;
-                    status: string;
+                    status: string | null;
                     /**
                      * @description pending — the revision waits for a decision (a proposed version)
                      * @enum {string}
                      */
                     review_state?: "none" | "pending" | "accepted" | "declined";
+                    /** @description The number of the revision on the server */
+                    n?: number | null;
+                    /**
+                     * @description The proposed version equals the main one: nothing new was written, revision is the main revision
+                     * @enum {string}
+                     */
+                    same?: "main";
                 }[];
             }[];
         };
@@ -5740,6 +5750,8 @@ export interface components {
             expires_at: string;
             /** @description The exchange format of the server (amem.sync/1) */
             format: string;
+            /** @description Up to 200 record ids of the crystal, no text: the device sees whether the crystal was rebuilt from a bundle of a crystal it keeps a copy of */
+            records?: string[];
         };
         RemotePreview: {
             /** @description The address as it will be stored: https://host[:port] */
@@ -5762,6 +5774,21 @@ export interface components {
             connected: boolean;
             /** @description This crystal is here with its exchange stopped (disconnected, access revoked, the server restored): connecting again resumes it with the copy kept */
             detached: boolean;
+            /** @description Another crystal id, but the address of a copy kept here or most of its record ids match one: «это тот же кристалл, созданный заново?» — /remotes needs the answer (rebuilt true or false). Absent when nothing matches */
+            rebuilt?: {
+                /**
+                 * Format: uuid
+                 * @description The crystal of the copy kept here
+                 */
+                crystal: string;
+                name: string;
+                /** @description The address of that copy */
+                url: string;
+                /** @enum {string} */
+                by: "address" | "records";
+                /** @description Record ids of the preview sample found in that copy */
+                matched: number;
+            };
         };
         CrystalSyncPlan: {
             name: string;
@@ -5782,6 +5809,8 @@ export interface components {
              * @enum {string|null}
              */
             blocked: "in_flight" | "unsent_links" | null;
+            /** @description disable: records published from a personal crystal that go back there with their history (to the crystal it was merged into, else the main one); they need no move_to */
+            home?: number;
         };
         SyncRecordState: {
             ref: string;
@@ -6432,6 +6461,8 @@ export interface components {
             }[];
             /** @description Сколько связей пакета выведено из оборота */
             links: number;
+            /** @description Записи, где отменено принятие предложенной версии: она снова ждёт решения */
+            reopened?: string[];
         };
         ChangesResult: {
             ref?: string | null;
@@ -8213,6 +8244,8 @@ export interface components {
             both_allowed: boolean;
         };
         VersionMergePreview: {
+            /** @description Of the three texts and the renames (merge.Merge.digest): the choices carry it back; another one answers 409 version_moved */
+            digest: string;
             /** @description null — no shared past proven */
             base: components["schemas"]["VersionPoint"] | null;
             heads: components["schemas"]["VersionHeads"];
@@ -12005,8 +12038,16 @@ export interface operations {
                     choices?: {
                         [key: string]: unknown;
                     };
-                    /** @description «Взять целиком»: the text of the proposal whole; the 409 merge_places answer names what leaves the main text (whole_removes) */
+                    /** @description «Взять целиком»: the text of the proposal whole; key, provenance, confidence and the private mark stay those of the main version. The 409 merge_places answer names what leaves the main text (whole_removes) */
                     whole?: boolean;
+                    /** @description The ids of the two texts that were shown (main and proposal of the 409 answer or of the item view), and with choices the digest of the places of that 409 answer; required with choices and whole. If the texts moved since, 409 version_moved with the new places, digest, main and proposal, and nothing is written. Place paths end with ~ and a digest of the place. Without shown (an older client) accepting merges only when the main version is the one the item was asked with and no place is in dispute */
+                    shown?: {
+                        /** Format: uuid */
+                        main: string;
+                        /** Format: uuid */
+                        proposal: string;
+                        digest?: string;
+                    };
                 };
             };
         };
@@ -12022,6 +12063,8 @@ export interface operations {
                         verification_id: string;
                         status: components["schemas"]["Status"];
                         queued?: string[];
+                        /** @description private_removed and secret_like in the text written in a place, as for an edit */
+                        warnings?: Record<string, never>[];
                     };
                 };
             };
@@ -13770,7 +13813,7 @@ export interface operations {
                 content: {
                     "application/json": {
                         id: string;
-                        /** @description format, created_at, counts (у заметок Markdown — notes, objects, files), packs (имена), with_files, with_packs, selection, anthology */
+                        /** @description format, created_at, counts (у заметок Markdown — notes, objects, files; left_out — other versions of records left out: one version per record), packs (имена), with_files, with_packs, selection, anthology, warnings (when versions were left out) */
                         summary: Record<string, never>;
                         download: string;
                         report?: string | null;
@@ -15044,6 +15087,8 @@ export interface operations {
                      * @default false
                      */
                     moved?: boolean;
+                    /** @description The answer to RemotePreview.rebuilt. true: the copy kept here stays readable as it is, and the pairs of own records and their answers move to the new crystal by record id; false: a new cloud crystal. Required when the preview names rebuilt — otherwise 409 rebuilt_question, before the code is spent */
+                    rebuilt?: boolean | null;
                 };
             };
         };
@@ -15914,6 +15959,8 @@ export interface operations {
                     with: string;
                     heads: components["schemas"]["VersionHeads"];
                     choices: components["schemas"]["VersionChoice"][];
+                    /** @description VersionMergePreview.digest; required with choices */
+                    digest?: string;
                 };
             };
         };
@@ -16194,6 +16241,8 @@ export interface operations {
                     answer: "accept" | "take" | "branch" | "withdraw";
                     heads?: components["schemas"]["VersionHeads"];
                     choices?: components["schemas"]["VersionChoice"][];
+                    /** @description VersionMergePreview.digest; required with choices */
+                    digest?: string;
                 };
             };
         };

@@ -39,11 +39,11 @@ def test_only_newer_and_both_changed_ask():
 
 
 def test_after_keep_mine_newer_texts_are_only_a_dot():
-    for facts in (Facts(own_key=A, cloud_key=B, base_key=A, last_answer="kept"),
-                  Facts(own_key=A, cloud_key=B, base_key=C, last_answer="kept", places=1)):
+    for facts in (Facts(own_key=A, cloud_key=B, base_key=A, last_answer="keep"),
+                  Facts(own_key=A, cloud_key=B, base_key=C, last_answer="keep", places=1)):
         s = state(facts)
         assert s.kind in (Kind.CLOUD_NEWER, Kind.BOTH_CHANGED) and s.quiet and not s.asks
-    assert state(Facts(own_key=A, cloud_key=B, base_key=A, last_answer="updated")).asks
+    assert state(Facts(own_key=A, cloud_key=B, base_key=A, last_answer="update")).asks
 
 
 def test_both_changed_in_different_places_can_be_merged():
@@ -55,7 +55,40 @@ def test_both_changed_in_different_places_can_be_merged():
 def test_the_base_is_the_text_of_the_newest_answer_that_is_not_undone():
     assert base_of([], C) == C
     assert base_of([], None) is None
-    answers = [Answer("kept", A), Answer("merged", B)]
+    answers = [Answer("keep", A), Answer("merge", B)]
     assert base_of(answers, C) == B
-    assert base_of([*answers[:1], Answer("merged", B, undone=True)], C) == A
-    assert base_of([Answer("kept", A, undone=True)], C) == C
+    assert base_of([*answers[:1], Answer("merge", B, undone=True)], C) == A
+    assert base_of([Answer("keep", A, undone=True)], C) == C
+
+
+@pytest.mark.parametrize("status", [s.value for s in __import__("amemo.model_v1", fromlist=["Status"]).Status])
+def test_every_status_of_the_schema_is_live_or_retired(status):
+    """The real statuses (model_v1.Status): rejected, deprecated and superseded take a record out of use, the others
+    do not; a retired own record is state 1 and a retired cloud one state 4."""
+    from amemo.versions import state as states
+    out = status in ("rejected", "deprecated", "superseded")
+    assert states.retired(status) is out
+    own = state(Facts(own_key=A, cloud_key=B, base_key=A, own_retired=states.retired(status)))
+    cloud = state(Facts(own_key=A, cloud_key=B, base_key=A, cloud_retired=states.retired(status)))
+    assert (own.kind == Kind.OWN_RETIRED) is out
+    assert (cloud.kind == Kind.CLOUD_RETIRED) is out
+
+
+def test_answer_names_are_those_of_migration_0059():
+    import re
+    from pathlib import Path
+
+    from amemo.versions import state as states
+    sql = (Path(__file__).parents[1] / "amemo" / "sql" / "0059_record_versions.sql").read_text()
+    allowed = re.search(r"answer\s+text NOT NULL CHECK \(answer IN \(([^)]*)\)\)", sql).group(1)
+    assert set(states.ANSWERS) == {a.strip(" '") for a in allowed.split(",")}
+    assert states.KEPT in states.ANSWERS
+
+
+def test_retired_statuses_are_statuses_of_the_schema():
+    """merge-5: deprecated takes a record out of use; outdated does not exist."""
+    from amemo import model_v1
+    from amemo.versions.state import RETIRED, retired
+    assert set(RETIRED) <= {s.value for s in model_v1.Status}
+    assert retired("deprecated") and retired("rejected") and retired("superseded")
+    assert not retired("verified") and not retired("outdated")

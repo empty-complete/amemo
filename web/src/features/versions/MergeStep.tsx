@@ -36,11 +36,18 @@ export type MergeAim =
   | { kind: "merge"; recordRef: string; other: string; otherName: string }
   | { kind: "proposal"; recordRef: string; item: string; otherName: string };
 
-/** The choices that still fit a new preview: same place id and the same two texts. */
+/** A place id without its end «~<digest>»: the same place keeps it when the texts around it moved. */
+const placeKey = (id: string) => {
+  const i = id.lastIndexOf("~");
+  return i < 0 ? id : id.slice(0, i);
+};
+
+/** The choices that still fit a new preview: the same place (id up to «~») and the same two texts. */
 export function keptChoices(old: Record<string, Picked>, places: VersionPlace[]): Record<string, Picked> {
+  const byKey = new Map(Object.entries(old).map(([id, c]) => [placeKey(id), c]));
   const out: Record<string, Picked> = {};
   for (const p of places) {
-    const c = old[p.id];
+    const c = byKey.get(placeKey(p.id));
     if (c && c.mine === p.mine && c.other === p.other) out[p.id] = c;
   }
   return out;
@@ -117,20 +124,23 @@ export function MergeStep({
     try {
       const r =
         aim.kind === "merge"
-          ? await versionsApi.merge(aim.recordRef, aim.other, p.heads, list)
+          ? await versionsApi.merge(aim.recordRef, aim.other, p.heads, list, p.digest)
           : await versionsApi.answer(
               aim.recordRef,
               aim.item,
               what === "take_whole" ? "take" : "accept",
               p.heads,
               what === "take_whole" ? undefined : list,
+              p.digest,
             );
       refreshVersions(qc, aim.recordRef);
       onDone(r, what);
     } catch (e) {
-      setFailure(versionError(e, t));
       // a head moved: nothing was written; read the places again, the fitting choices stay
-      if (codeOf(e) === "version_moved") void preview.refetch();
+      if (codeOf(e) === "version_moved") {
+        setFailure(t("versions.merge.moved"));
+        void preview.refetch();
+      } else setFailure(versionError(e, t));
     } finally {
       setBusy(false);
     }

@@ -2190,7 +2190,8 @@ paths:
                 note: { type: string, description: "Скрытое в <private>…</private> вырезается до записи (предупреждения в ответе нет)" }
                 confidence: { type: number, minimum: 0, maximum: 1, description: "Уверенность модели; у решения модели обязательна" }
                 choices: { type: object, additionalProperties: true, description: "Accepting a divergence or a proposed version merges it with the main version (three texts: its base, the main one, the proposal). Where both changed the same place: {place path: own | cloud | both | {write: value}}; own is the main version, cloud the proposal. Without them such a place gives 409 merge_places with places and whole_removes, and nothing is written" }
-                whole: { type: boolean, description: "«Взять целиком»: the text of the proposal whole; the 409 merge_places answer names what leaves the main text (whole_removes)" }
+                whole: { type: boolean, description: "«Взять целиком»: the text of the proposal whole; key, provenance, confidence and the private mark stay those of the main version. The 409 merge_places answer names what leaves the main text (whole_removes)" }
+                shown: { type: object, required: [main, proposal], additionalProperties: false, description: "The ids of the two texts that were shown (main and proposal of the 409 answer or of the item view), and with choices the digest of the places of that 409 answer; required with choices and whole. If the texts moved since, 409 version_moved with the new places, digest, main and proposal, and nothing is written. Place paths end with ~ and a digest of the place. Without shown (an older client) accepting merges only when the main version is the one the item was asked with and no place is in dispute", properties: { main: { type: string, format: uuid }, proposal: { type: string, format: uuid }, digest: { type: string } } }
       responses:
         "200":
           description: OK
@@ -2203,6 +2204,7 @@ paths:
                   verification_id: { type: string, format: uuid }
                   status: { $ref: "#/components/schemas/Status" }
                   queued: { type: array, items: { type: string, format: uuid } }
+                  warnings: { type: array, items: { type: object }, description: "private_removed and secret_like in the text written in a place, as for an edit" }
         "409": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
@@ -3289,7 +3291,7 @@ paths:
                 required: [id, summary, download]
                 properties:
                   id: { type: string }
-                  summary: { type: object, description: "format, created_at, counts (у заметок Markdown — notes, objects, files), packs (имена), with_files, with_packs, selection, anthology" }
+                  summary: { type: object, description: "format, created_at, counts (у заметок Markdown — notes, objects, files; left_out — other versions of records left out: one version per record), packs (имена), with_files, with_packs, selection, anthology, warnings (when versions were left out)" }
                   download: { type: string }
                   report: { type: [string, "null"] }
         default: { $ref: "#/components/responses/Problem" }
@@ -3969,7 +3971,7 @@ paths:
     post:
       tags: [sync]
       operationId: connectRemote
-      summary: "«Connect a crystal», step 2: accept the invitation (amemo remote add), make the crystal here under label and start the first exchange in the background (busy in GET /crystals). Everything is checked before the code is spent: a crystal connected already — 409 already_connected; a server naming a crystal of this device — 409 crystal_taken; a label taken here — 409 crystal_exists. After the code is spent: the device cannot record the connection — 500 connect_failed (nothing is kept, the new token is revoked); the crystal cannot be set up — 409 connect_unfinished (the connection is listed as unfinished). The same errors as /remotes/preview. Only a person. Off on a team server"
+      summary: "«Connect a crystal», step 2: accept the invitation (amemo remote add), make the crystal here under label and start the first exchange in the background (busy in GET /crystals). Everything is checked before the code is spent: a crystal connected already — 409 already_connected; a server naming a crystal of this device — 409 crystal_taken; a label taken here — 409 crystal_exists. After the code is spent: the device cannot record the connection — 500 connect_failed (nothing is kept, the new token is revoked); the crystal cannot be set up — 409 connect_unfinished, or 409 server_old when the server runs an older amemo without synchronisation (the connection is listed as unfinished either way). The same errors as /remotes/preview. Only a person. Off on a team server"
       requestBody:
         required: true
         content:
@@ -3982,6 +3984,7 @@ paths:
                 code: { type: string }
                 label: { type: [string, "null"], description: "The name of the crystal here (1–80 characters); without it — the one /remotes/preview proposes" }
                 moved: { type: boolean, default: false, description: "The same server at a new address: connect the stopped copy of this crystal kept for another address (pulls before anything is sent)" }
+                rebuilt: { type: [boolean, "null"], description: "The answer to RemotePreview.rebuilt. true: the copy kept here stays readable as it is, and the pairs of own records and their answers move to the new crystal by record id; false: a new cloud crystal. Required when the preview names rebuilt — otherwise 409 rebuilt_question, before the code is spent" }
       responses:
         "201":
           description: Connected
@@ -4000,7 +4003,7 @@ paths:
     post:
       tags: [sync]
       operationId: finishRemote
-      summary: "Finish an unfinished connection (GET /crystals, unfinished): set the crystal up here without the invitation code and start the first exchange in the background. A server naming a crystal of this device — 409 crystal_taken; another failure — 409 connect_unfinished, the connection stays listed. Only the person signed in to the app. Off on a team server"
+      summary: "Finish an unfinished connection (GET /crystals, unfinished): set the crystal up here without the invitation code and start the first exchange in the background. A server naming a crystal of this device — 409 crystal_taken; a server of an older amemo without synchronisation — 409 server_old (update the server, then finish); another failure — 409 connect_unfinished; the connection stays listed either way. Only the person signed in to the app. Off on a team server"
       requestBody:
         required: true
         content:
@@ -4494,6 +4497,7 @@ paths:
                 with: { type: string, format: uuid }
                 heads: { $ref: "#/components/schemas/VersionHeads" }
                 choices: { type: array, items: { $ref: "#/components/schemas/VersionChoice" } }
+                digest: { type: string, description: "VersionMergePreview.digest; required with choices" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/VersionActionResult" } } } }
         "400": { $ref: "#/components/responses/Problem" }
@@ -4656,6 +4660,7 @@ paths:
                 answer: { type: string, enum: [accept, take, branch, withdraw] }
                 heads: { $ref: "#/components/schemas/VersionHeads" }
                 choices: { type: array, items: { $ref: "#/components/schemas/VersionChoice" } }
+                digest: { type: string, description: "VersionMergePreview.digest; required with choices" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/VersionActionResult" } } } }
         "403": { $ref: "#/components/responses/Problem" }
@@ -6214,6 +6219,7 @@ components:
         format: { type: string, const: "amem.sync/1" }
         base: { type: string, format: uuid }
         crystal: { type: string, format: uuid }
+        installation: { type: string, pattern: "^sha256:[0-9a-f]{64}$", description: "A stable id of this computer for this server: a proposed version from the same computer stays one branch after it disconnects and joins again" }
         units:
           type: array
           minItems: 1
@@ -6225,7 +6231,7 @@ components:
             properties:
               id: { type: string, format: uuid }
               reason: { type: [string, "null"] }
-              records: { type: array, items: { type: object, required: [id, revision, n, payload], additionalProperties: false, properties: { id: { type: string, format: uuid }, revision: { type: string, format: uuid }, n: { type: integer, minimum: 1 }, payload: { type: object }, base: { type: integer, minimum: 1, description: "An edit of a record the server knows, from this revision number (sending again after a restore)" }, propose: { type: boolean, const: true, description: "A proposed version (features: propose): it waits for a member's decision whatever its base; only a person" }, parent: { type: string, format: uuid, description: "With propose: the server's revision this version starts from" } } } }
+              records: { type: array, items: { type: object, required: [id, revision, n, payload], additionalProperties: false, properties: { id: { type: string, format: uuid }, revision: { type: string, format: uuid }, n: { type: integer, minimum: 1, description: "With propose a hint only: the server gives the number" }, payload: { type: object }, base: { type: integer, minimum: 1, description: "An edit of a record the server knows, from this revision number (sending again after a restore)" }, propose: { type: boolean, const: true, description: "A proposed version (features: propose): it waits for a member's decision whatever its base; only a person" }, parent: { type: string, format: uuid, description: "With propose: the server's revision this version starts from" } } } }
               links: { type: array, items: { type: object, required: [id, rel, src, dst], properties: { id: { type: string, format: uuid }, rel: { type: string }, src: { type: string }, dst: { type: string } } } }
               objects: { type: array, items: { type: object, required: [id, kind], properties: { id: { type: string, format: uuid }, kind: { type: string, enum: [file, web, message] } } } }
     SyncPushed:
@@ -6243,7 +6249,7 @@ components:
               state: { type: string, enum: [accepted, rejected] }
               replayed: { type: boolean }
               report: { type: [object, "null"] }
-              records: { type: array, items: { type: object, required: [id, revision, status], properties: { id: { type: string }, revision: { type: string }, status: { type: string }, review_state: { type: string, enum: [none, pending, accepted, declined], description: "pending — the revision waits for a decision (a proposed version)" } } } }
+              records: { type: array, items: { type: object, required: [id, revision, status], properties: { id: { type: string }, revision: { type: string }, status: { type: [string, "null"] }, review_state: { type: string, enum: [none, pending, accepted, declined], description: "pending — the revision waits for a decision (a proposed version)" }, n: { type: [integer, "null"], description: "The number of the revision on the server" }, same: { type: string, enum: [main], description: "The proposed version equals the main one: nothing new was written, revision is the main revision" } } } }
     Connections:
       type: object
       required: [amemo_version, plugin_api, min_plugin_api, wizard_due, autostart, checked_at, programs]
@@ -6641,6 +6647,7 @@ components:
         device: { type: boolean, description: "A device invitation: it adds this device to an existing member" }
         expires_at: { type: string, format: date-time }
         format: { type: string, description: "The exchange format of the server (amem.sync/1)" }
+        records: { type: array, items: { type: string, format: uuid }, maxItems: 200, description: "Up to 200 record ids of the crystal, no text: the device sees whether the crystal was rebuilt from a bundle of a crystal it keeps a copy of" }
 
     RemotePreview:
       type: object
@@ -6660,6 +6667,16 @@ components:
         name: { type: string, description: "The connection name it would get (amemo remote list)" }
         connected: { type: boolean, description: "This crystal is connected here already" }
         detached: { type: boolean, description: "This crystal is here with its exchange stopped (disconnected, access revoked, the server restored): connecting again resumes it with the copy kept" }
+        rebuilt:
+          type: object
+          description: "Another crystal id, but the address of a copy kept here or most of its record ids match one: «это тот же кристалл, созданный заново?» — /remotes needs the answer (rebuilt true or false). Absent when nothing matches"
+          required: [crystal, name, url, by, matched]
+          properties:
+            crystal: { type: string, format: uuid, description: "The crystal of the copy kept here" }
+            name: { type: string }
+            url: { type: string, description: "The address of that copy" }
+            by: { type: string, enum: [address, records] }
+            matched: { type: integer, description: "Record ids of the preview sample found in that copy" }
 
     CrystalSyncPlan:
       type: object
@@ -6674,6 +6691,7 @@ components:
         move_required: { type: boolean, description: "disable: records not sent must go to a personal crystal (move_to)" }
         copy_kept: { type: boolean, description: "disconnect: the copy stays here, readable" }
         blocked: { type: [string, "null"], enum: [in_flight, unsent_links, null], description: "in_flight — sent records wait for the answer; unsent_links — links of records on the server are not sent: exchange first" }
+        home: { type: integer, description: "disable: records published from a personal crystal that go back there with their history (to the crystal it was merged into, else the main one); they need no move_to" }
 
     SyncRecordState:
       type: object
@@ -7266,6 +7284,7 @@ components:
               ref: { type: string }
               why: { type: string, enum: [changed_later, retired, declined] }
         links: { type: integer, minimum: 0, description: "Сколько связей пакета выведено из оборота" }
+        reopened: { type: array, items: { type: string }, description: "Записи, где отменено принятие предложенной версии: она снова ждёт решения" }
 
     ChangesResult:
       type: object
@@ -8901,8 +8920,9 @@ components:
 
     VersionMergePreview:
       type: object
-      required: [base, heads, joined, places, result, status, exposes]
+      required: [base, heads, joined, places, result, status, exposes, digest]
       properties:
+        digest: { type: string, description: "Of the three texts and the renames (merge.Merge.digest): the choices carry it back; another one answers 409 version_moved" }
         base: { oneOf: [{ $ref: "#/components/schemas/VersionPoint" }, { type: "null" }], description: "null — no shared past proven" }
         heads: { $ref: "#/components/schemas/VersionHeads" }
         joined: { type: integer, minimum: 0, description: "Places joined by themselves" }

@@ -96,9 +96,19 @@ export const versionsApi = {
     data(await api.POST("/records/{ref}/versions/keep", { ...rec(ref), body: { with: other } })),
   own: async (ref: string, from?: string) =>
     data(await api.POST("/records/{ref}/versions/own", { ...rec(ref), body: from ? { from } : {} })),
-  merge: async (ref: string, other: string, heads: S["VersionHeads"], choices: VersionChoice[]) =>
+  /** digest: VersionMergePreview.digest, sent back exactly as received next to the choices */
+  merge: async (
+    ref: string,
+    other: string,
+    heads: S["VersionHeads"],
+    choices: VersionChoice[],
+    digest: string,
+  ) =>
     data(
-      await api.POST("/records/{ref}/versions/merge", { ...rec(ref), body: { with: other, heads, choices } }),
+      await api.POST("/records/{ref}/versions/merge", {
+        ...rec(ref),
+        body: { with: other, heads, choices, digest },
+      }),
     ),
   send: async (ref: string, crystal: string, digest: string, head: string) =>
     data(await api.POST("/records/{ref}/versions/send", { ...rec(ref), body: { crystal, digest, head } })),
@@ -110,11 +120,17 @@ export const versionsApi = {
     answer: "accept" | "take" | "branch" | "withdraw",
     heads?: S["VersionHeads"],
     choices?: VersionChoice[],
+    digest?: string,
   ) =>
     data(
       await api.POST("/records/{ref}/versions/proposals/{id}", {
         params: { path: { ref, id: item } },
-        body: { answer, ...(heads ? { heads } : {}), ...(choices ? { choices } : {}) },
+        body: {
+          answer,
+          ...(heads ? { heads } : {}),
+          ...(choices ? { choices } : {}),
+          ...(digest ? { digest } : {}),
+        },
       }),
     ),
   undo: async (by: { changeset?: string; answer?: string; pairing?: string }) =>

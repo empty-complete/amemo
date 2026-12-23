@@ -141,12 +141,25 @@ def test_two_edits_of_one_revision_diverge_and_keep_both_texts(two):
         assert sync.summary(member.conn, member.crystal)["diverged"] == 1
     item_id = a.conn.execute("SELECT id FROM review_item WHERE record_id = %s AND reason = 'divergence'",
                              (record_id,)).fetchone()[0]
-    api.review_resolve(a.conn, item_id, agent=a.agent, outcome="confirmed", store=a.store)
+    # both changed the title since 1: accepting is a merge, the place is chosen against the texts that were shown
+    asked = None
+    try:
+        api.review_resolve(a.conn, item_id, agent=a.agent, outcome="confirmed", store=a.store)
+    except sync.SyncError as e:
+        asked = e
+    place = asked.extra["places"][0]["path"] if asked is not None else ""
+    assert asked.code == "merge_places" and place.startswith("label.ru")
+    api.review_resolve(a.conn, item_id, agent=a.agent, outcome="confirmed", store=a.store,
+                       choices={place: "cloud"},
+                       shown={"main": asked.extra["main"], "proposal": asked.extra["proposal"],
+                              "digest": asked.extra["digest"]})
     b.exchange()
     for member in (a, b):
         current = member.conn.execute("SELECT n FROM atom_current WHERE atom_id = %s", (record_id,)).fetchone()[0]
-        assert current == 3
-        assert revisions(member.conn, record_id)[1][2] == "Правка Алекса"
+        assert current == 4
+        texts = revisions(member.conn, record_id)
+        assert texts[3][2:] == ("Правка Беллы", "none") and texts[2][2:] == ("Правка Беллы", "accepted")
+        assert texts[1][2] == "Правка Алекса"
 
 
 # --- отказы ---
@@ -441,3 +454,15 @@ def test_server_ontology_change_preserves_offline_record(two):
     with pytest.raises(sync.SyncError) as exc:
         sync.adopt_ontology(a.conn, "team", a.transport, store=a.store)
     assert exc.value.code == "ontology_not_stopped"
+
+
+def test_a_server_without_synchronisation_is_named_old():
+    """Сервер 0.1.0a18 не знает /sync/state (404 not_found): участник слышит, что сервер старый и его надо обновить,
+    а не «сервер ответил 404» (живая проверка обновления с 0.1.0a18)."""
+    class Old(sync.Transport):
+        def request(self, method, path, *, params=None, json_body=None, data=None, headers=None):
+            return sync.Answer(404, b'{"code": "not_found", "title": "Not found"}', "application/problem+json")
+
+    with pytest.raises(sync.SyncError) as e:
+        sync.server_state(Old())
+    assert e.value.code == "server_old" and "update it" in str(e.value)

@@ -97,6 +97,9 @@ export function LeaveDialog({
                   : t(p.copy_kept ? "team.disconnect_text" : "team.disconnect_empty")}
               </p>
               {action === "disable" && <p className="teamdlg__note">{t("team.off_anchors")}</p>}
+              {action === "disable" && !!p.home && (
+                <p className="teamdlg__note">{t("team.off_home", { count: p.home })}</p>
+              )}
               {unsentLine && (
                 <div className="teamdlg__unsent">
                   <p>{unsentLine}</p>

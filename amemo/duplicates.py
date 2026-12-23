@@ -57,8 +57,12 @@ def search_candidates(conn: psycopg.Connection, payload: dict, *, crystal=None, 
            "AND NOT a.id = ANY(%s::uuid[]) AND " + visibility.sql("a") + " "
            f"AND {access.references_sql('c.payload')} "
            "AND NOT EXISTS (SELECT 1 FROM distinct_pair d WHERE d.withdrawn_at IS NULL "
-           "  AND (d.a, d.b) = (least(a.id, %s::uuid), greatest(a.id, %s::uuid))) ORDER BY a.id")
-    base = (kind, list(LIVE), crystal, [str(x) for x in exclude], of, of)
+           "  AND (d.a, d.b) = (least(a.id, %s::uuid), greatest(a.id, %s::uuid))) "
+           # a version of the same record (amemo/versions) is that record, not a duplicate of it
+           "AND NOT EXISTS (SELECT 1 FROM version_pair vp WHERE vp.different IS NULL "
+           "  AND ((vp.mine = a.id AND vp.cloud = %s::uuid) OR (vp.cloud = a.id AND vp.mine = %s::uuid))) "
+           "ORDER BY a.id")
+    base = (kind, list(LIVE), crystal, [str(x) for x in exclude], of, of, of, of)
     rows = conn.execute(sql, ([k for k in keys if k.startswith("n:")], *base)).fetchall()
     seen = {r[0] for r in rows}
     truncated = False

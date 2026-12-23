@@ -12,7 +12,9 @@ init() без блокировки базы не разбирал чужую з�
 
 Запись устроена так, чтобы сбой в любом месте не портил корень надолго:
 - работа идёт во временной папке <корень>.tmp — на той же файловой системе, что корень; первым в неё пишется
-  отметка, какой объект пишется;
+  отметка, какой объект пишется. Корень — точка монтирования (том Docker на /var/lib/amemo/objects): соседняя папка
+  лежит на другой файловой системе, переименование оттуда невозможно (EXDEV), и временная папка — внутри корня
+  (.deposit.tmp); после записи она удаляется, так что в покое корень — чистый OCFL;
 - файл копируется туда с подсчётом хэша; файлы и папки сбрасываются на диск (fsync) до переименований;
 - новый объект собирается там целиком и встаёт на место одним переименованием;
 - у существующего объекта vN (её inventory.json уже внутри) переносится в объект, затем заменяются корневой
@@ -50,6 +52,7 @@ INVENTORY_TYPE = "https://ocfl.io/1.1/spec/#inventory"
 DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
 VERSION_DIR = re.compile(r"^v[1-9][0-9]*$")
 MARK = "object"                # файл-отметка во временной папке: id объекта, который пишется
+INNER_DEPOSIT = ".deposit.tmp"  # временная папка внутри корня, когда корень — точка монтирования
 NAME_BYTES = 255               # предел длины имени файла (ext4)
 CHUNK = 1 << 20
 
@@ -104,11 +107,32 @@ def _write(path: Path, raw: bytes) -> None:
     _fsync_dir(path.parent)
 
 
+def _same_device(a: Path, b: Path) -> bool:
+    try:
+        return os.stat(a).st_dev == os.stat(b).st_dev
+    except OSError:
+        return True
+
+
 class ObjectStore:
     def __init__(self, root: Path):
         self.root = Path(root)
-        self.deposit = self.root.with_name(self.root.name + ".tmp")
         self.lockfile = self.root.with_name(self.root.name + ".lock")
+
+    @property
+    def deposit(self) -> Path:
+        """Временная папка записи — на той же файловой системе, что корень: рядом с ним (<корень>.tmp), а у корня —
+        точки монтирования — внутри него (INNER_DEPOSIT)."""
+        if self.root.is_dir() and not _same_device(self.root, self.root.parent):
+            return self.root / INNER_DEPOSIT
+        return self.root.with_name(self.root.name + ".tmp")
+
+    def _drop_inner_deposit(self) -> None:
+        if self.deposit.name == INNER_DEPOSIT:
+            try:
+                self.deposit.rmdir()
+            except OSError:
+                pass                  # нет её или в ней след прерванной записи — его разберёт _recover
 
     @contextmanager
     def _locked(self):
@@ -141,7 +165,7 @@ class ObjectStore:
     def _create(self) -> None:
         leftovers = {"0=ocfl_1.1.tmp", "ocfl_layout.json.tmp"}  # временные файлы прерванного создания
         names = {p.name for p in self.root.iterdir()} if self.root.exists() else set()
-        if names - {"extensions", "ocfl_layout.json"} - leftovers:       # недостроенный корень достраивается
+        if names - {"extensions", "ocfl_layout.json", INNER_DEPOSIT} - leftovers:       # недостроенный корень достраивается
             raise StoreError(f"{self.root}: the folder is not empty and is not an OCFL root — it cannot be written to")
         for name in leftovers:
             (self.root / name).unlink(missing_ok=True)
@@ -160,6 +184,7 @@ class ObjectStore:
             if mark.is_file():
                 self._repair(uuid.UUID(mark.read_text(encoding="utf-8").strip()))
             shutil.rmtree(work, ignore_errors=True)
+        self._drop_inner_deposit()
 
     def _repair(self, object_id: uuid.UUID) -> None:
         """Объект — к его корневому inventory: лишние vN прочь, sidecar — по inventory. Записанное не удаляется:
@@ -261,6 +286,7 @@ class ObjectStore:
                 raise
             finally:
                 shutil.rmtree(work, ignore_errors=True)
+                self._drop_inner_deposit()
 
     def _add(self, object_id: uuid.UUID, n: int, src: Path, name: str, hexdigest: str, work: Path, *, user: str,
              message: str) -> None:
