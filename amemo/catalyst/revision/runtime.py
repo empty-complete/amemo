@@ -20,16 +20,55 @@ def bind(conn, registry, owner, context, job):
     if not row:
         raise Refused("preview_consumed", 409)
     selection, mode, baseline = row
-    incremental.dependencies(conn, report, selection)
+    # a record the Catalyst may not read now skips only itself: it is no neighbour of another record (one set)
+    with registry.boundary(conn, owner, context):
+        unreadable = unreadable_items(conn, report)
+    incremental.dependencies(conn, report, selection, unreadable)
     if mode == "incremental" and baseline:
         with registry.boundary(conn, owner, context):
             incremental.reuse(conn, report, baseline)
+
+
+def unreadable_items(conn, report):
+    """The snapshot records a page may not show now, read once: their pinned revision or document is hidden, or
+    an excerpt of them does not pass the visibility check (it names a record the reader may not see). Each excerpt
+    sits in a list of its own, so one check covers all of them."""
+    rows = conn.execute(
+        "SELECT i.atom::text,i.crystal,i.revision,r.n,r.payload,r.recorded_at,i.fragments,p.language,"
+        + item_visible("i") + " FROM catalyst_snapshot_item i JOIN atom_revision r ON r.id=i.revision "
+        "JOIN catalyst_report p ON p.id=i.report WHERE i.report=%s",
+        (report,),
+    ).fetchall()
+    hidden = {r[0] for r in rows if not r[8]}
+    exact = verbatim.load(conn, "atom", [r[2] for r in rows if r[8]])
+    flat = []
+    for aid, crystal, rev, n, payload, at, parts, lang, _ in (r for r in rows if r[8]):
+        try:
+            flat += [(aid, c) for c in excerpts(aid, crystal, rev, n, verbatim.apply(payload, exact.get(rev)), at,
+                                               parts, lang)]
+        except Refused:
+            hidden.add(aid)
+    if flat:
+        kept = visibility.clean(conn, [[c] for _, c in flat])
+        hidden |= {a for (a, c), k in zip(flat, kept, strict=True) if k != [c]}
+    return sorted(hidden)
 
 
 def authorized(conn, report, unit):
     # Every input to every specialist is a dependency, including neighbours the
     # reviewer ultimately chose not to cite in the prose.
     return conn.execute("SELECT " + visible_unit("%s::uuid", "%s::uuid"), (report, unit)).fetchone()[0]
+
+
+def item_visible(item):
+    """The pinned record of a snapshot item, as the reader may read it now (the same tests as visible_unit)."""
+    return f"""EXISTS (
+          SELECT FROM atom a JOIN atom_revision r ON r.id={item}.revision AND r.atom_id={item}.atom
+          WHERE a.id={item}.atom AND a.crystal={item}.crystal
+            AND EXISTS (SELECT FROM atom_current cur_rev WHERE cur_rev.atom_id={item}.atom)
+            AND {visibility.sql("a")} AND {visibility.revision_sql("r")} AND NOT EXISTS (
+              SELECT FROM jsonb_array_elements({item}.metadata->'documents') doc
+              WHERE NOT {visibility.object_sql("(doc->>'object')::uuid", "(doc->>'edition')::int")}))"""
 
 
 def visible_unit(report, unit, *, self_only=False):
