@@ -2,13 +2,19 @@
 
 The server knows the person's uid only as the author of the imported records, so the invitation is accepted under
 that uid: the person becomes a member, the records keep their author, the access log says «joined as the author of N
-imported records». Where the own records end up afterwards is the state that will change:
-
-STATE THAT WILL CHANGE: docs/superpowers/specs/2026-12-23-amemo-record-versions-design.md gives a record one identity
-across the own and the cloud crystal. Until then this scenario writes down what happens and checks only that nothing
-is lost; when the record versions land, replace the observations with the assertions of that design.
+imported records». Then the record versions (docs/superpowers/specs/2026-12-23-amemo-record-versions-design.md):
+each own record imported on the server and then connected is one record in the list, the search and the map, it is
+paired with its cloud copy by id («одинаковые» in the summary), and nothing own changed by connecting.
 """
+import versions
 from live import WORK, check, log, step, unique
+
+
+def own_now(d) -> str:
+    """The current revision of each own record of D, as one text to compare."""
+    return d.sql("SELECT a.id, r.id FROM atom a JOIN atom_revision r ON r.atom_id = a.id AND r.n = "
+                 f"(SELECT max(n) FROM atom_revision x WHERE x.atom_id = a.id) WHERE a.crystal = '{d.personal}' "
+                 "ORDER BY 1")
 
 
 def run(world):
@@ -32,6 +38,7 @@ def run(world):
                                 f"WHERE r.payload->'label'->>'ru' = '{label}'").strip() for label in labels]
         check(all(n == "1" for n in on_server), "the imported records are not on the server once each", on_server)
     with step("D connects with an ordinary invitation: the server knows D's uid only as the author"):
+        before = own_now(d)
         d.connect(server.invite(role="member"))
         joined = server.sql(f"SELECT detail->>'as_author' FROM access_log WHERE action = 'join' "
                             f"AND person = '{d.uid}'").strip()
@@ -51,13 +58,19 @@ def run(world):
         person = server.sql("SELECT DISTINCT c.person FROM atom_revision r JOIN changeset c ON c.id = r.changeset_id "
                             f"WHERE r.payload->'label'->>'ru' = '{later}'").strip()
         check(person == d.uid, "a record of D reached the server under another person", person)
-    with step("what happens to the own records today (state that will change)"):
-        observed = {label: {"own": d.count(label, d.personal), "cloud": d.count(label)} for label in labels}
-        log(f"observed: {observed}")
-        same_ids = all(d.sql(f"SELECT crystal FROM atom WHERE id = '{r.removeprefix('atm:')}'").strip()
-                       == d.personal for r in refs)
+    with step("own records imported, then connected: one record each, paired, nothing own changed"):
+        d.exchange()
+        for label in labels:
+            for where in ("list", "search", "map"):
+                n = versions.count_in(d, label, where)
+                check(n == 1, f"«{label}» is {n} records in the {where} after importing and connecting", n)
+        s = versions.summary(d)
+        check(s["counts"]["same"] >= len(labels), "the imported records are not «одинаковые» in the summary", s)
+        for ref in refs:
+            check(versions.pair_of(d, ref), "an own record is not paired with its imported cloud copy", ref)
+            check(d.sql(f"SELECT crystal FROM atom WHERE id = '{ref.removeprefix('atm:')}'").strip() == d.personal,
+                  "an own record left the own crystal on connecting", ref)
+        after = own_now(d)
+        check(before == after, "connecting changed an own record", {"before": before[:300], "after": after[:300]})
         world.report.append(f"- bundle import, then connect: joined as the author of {joined} imported records; "
-                            f"records (state that will change) {observed}; the own records keep their ids in the "
-                            f"own crystal: {bool(same_ids)}")
-        check(all(v["own"] >= 1 or v["cloud"] >= 1 for v in observed.values()),
-              "after importing a bundle and connecting, a record of D is in neither crystal", observed)
+                            f"each one record in list, search and map, paired «одинаковые»; nothing own changed")
