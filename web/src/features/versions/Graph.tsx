@@ -9,61 +9,64 @@ export function RowPicture({ g, lanes, width }: { g: RowGraph; lanes: Lane[]; wi
   const w = xOf(width - 1) + GEOM.pad;
   const y = GEOM.dotY;
   return (
-    <svg className="vgraph" width={w} height="100%" aria-hidden="true" focusable="false">
-      {g.segs.map((s) => (
-        <line
-          key={`${s.col}-${s.part}`}
-          x1={xOf(s.col)}
-          x2={xOf(s.col)}
-          y1={s.part === "bottom" ? y : 0}
-          y2={s.part === "top" ? y : "100%"}
-          stroke={stroke(tone(lanes, s.col))}
-          strokeDasharray={s.dotted ? "2 3" : undefined}
-        />
-      ))}
-      {g.bends.map((b) => {
-        const from = xOf(b.from);
-        const to = xOf(b.to);
-        const t = stroke(tone(lanes, b.from));
-        return b.at === "top" ? (
-          <path
-            key={`t${b.from}-${b.to}`}
-            d={`M${from} 0 C${from} ${y * 0.7} ${to} ${y * 0.4} ${to} ${y}`}
-            stroke={t}
+    // the box stretches with the row; the picture fills it (an SVG alone would take its default 150 px height)
+    <span className="vgraph-box" style={{ width: w }} aria-hidden="true">
+      <svg className="vgraph" width={w} height="100%" focusable="false">
+        {g.segs.map((s) => (
+          <line
+            key={`${s.col}-${s.part}`}
+            x1={xOf(s.col)}
+            x2={xOf(s.col)}
+            y1={s.part === "bottom" ? y : 0}
+            y2={s.part === "top" ? y : "100%"}
+            stroke={stroke(tone(lanes, s.col))}
+            strokeDasharray={s.dotted ? "2 3" : undefined}
           />
-        ) : (
-          <g key={`b${b.from}-${b.to}`}>
+        ))}
+        {g.bends.map((b) => {
+          const from = xOf(b.from);
+          const to = xOf(b.to);
+          const t = stroke(tone(lanes, b.from));
+          return b.at === "top" ? (
             <path
-              d={`M${to} ${y} C${to} ${y + GEOM.bendTo * 0.6} ${from} ${y + GEOM.bendTo * 0.4} ${from} ${y + GEOM.bendTo}`}
+              key={`t${b.from}-${b.to}`}
+              d={`M${from} 0 C${from} ${y * 0.7} ${to} ${y * 0.4} ${to} ${y}`}
               stroke={t}
             />
-            <line x1={from} x2={from} y1={y + GEOM.bendTo} y2="100%" stroke={t} />
-          </g>
-        );
-      })}
-      {g.dot &&
-        (g.dot.shape === "diamond" ? (
-          <rect
-            x={xOf(g.dot.col) - 4.5}
-            y={y - 4.5}
-            width={9}
-            height={9}
-            transform={`rotate(45 ${xOf(g.dot.col)} ${y})`}
-            className="vgraph__dot"
-            fill={stroke(tone(lanes, g.dot.col))}
-          />
-        ) : g.dot.shape === "ring" ? (
-          <circle
-            cx={xOf(g.dot.col)}
-            cy={y}
-            r={5.5}
-            className="vgraph__ring"
-            stroke={stroke(tone(lanes, g.dot.col))}
-          />
-        ) : (
-          <circle cx={xOf(g.dot.col)} cy={y} r={3.5} fill={stroke(tone(lanes, g.dot.col))} />
-        ))}
-    </svg>
+          ) : (
+            <g key={`b${b.from}-${b.to}`}>
+              <path
+                d={`M${to} ${y} C${to} ${y + GEOM.bendTo * 0.6} ${from} ${y + GEOM.bendTo * 0.4} ${from} ${y + GEOM.bendTo}`}
+                stroke={t}
+              />
+              <line x1={from} x2={from} y1={y + GEOM.bendTo} y2="100%" stroke={t} />
+            </g>
+          );
+        })}
+        {g.dot &&
+          (g.dot.shape === "diamond" ? (
+            <rect
+              x={xOf(g.dot.col) - 4.5}
+              y={y - 4.5}
+              width={9}
+              height={9}
+              transform={`rotate(45 ${xOf(g.dot.col)} ${y})`}
+              className="vgraph__dot"
+              fill={stroke(tone(lanes, g.dot.col))}
+            />
+          ) : g.dot.shape === "ring" ? (
+            <circle
+              cx={xOf(g.dot.col)}
+              cy={y}
+              r={5.5}
+              className="vgraph__ring"
+              stroke={stroke(tone(lanes, g.dot.col))}
+            />
+          ) : (
+            <circle cx={xOf(g.dot.col)} cy={y} r={3.5} fill={stroke(tone(lanes, g.dot.col))} />
+          ))}
+      </svg>
+    </span>
   );
 }
 

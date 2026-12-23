@@ -129,10 +129,15 @@
 .vrow--event[data-disabled] {
   opacity: 1;
 }
-.vgraph {
+.vgraph-box {
+  position: relative;
   flex-shrink: 0;
   align-self: stretch;
-  min-height: 44px;
+}
+.vgraph {
+  position: absolute;
+  inset: 0;
+  height: 100%;
   overflow: visible;
 }
 .vgraph line,
@@ -292,6 +297,10 @@
   display: grid;
   gap: var(--s-xs);
   font-size: var(--t-label);
+}
+/* in a crystal's row of Settings: under the name, past its icon */
+.cryrow__item .vsum {
+  padding: 0 0 var(--s-sm) calc(16px + var(--s-xs));
 }
 .vsum--row {
   display: flex;

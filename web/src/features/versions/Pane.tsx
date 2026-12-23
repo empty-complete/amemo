@@ -256,6 +256,9 @@ export function Pane({
           ) : (
             <>
               <div className="vpane__with">
+                <span className="vpane__key" aria-hidden="true">
+                  {t("versions.compare_with")}
+                </span>
                 <Select label={t("versions.compare_with")} look="pill" value={pick.key} onChange={setAgainst}>
                   {options.map((o) => (
                     <option key={o.key} value={o.key}>

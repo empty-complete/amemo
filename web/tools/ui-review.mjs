@@ -832,6 +832,57 @@ async function fakeTeam(page, { states, records = [], teamRefs = [], publish = f
         records: refs.map((r) => ({ ref: r, label: r, kind: "parameter", person: false })),
         missing: publish ? missing : [],
         chain: publish ? chain : [],
+        // what leaves, record by record, and the digests the click carries back (amemo.outgoing)
+        outgoing: [
+          ...refs,
+          ...(publish ? chain.filter((c) => !chosen.has(c.ref)).map((c) => c.ref) : []),
+        ].map((ref, i) => {
+          const row = chain.find((c) => c.ref === ref);
+          return {
+            record: ref,
+            revision: null,
+            body: {
+              kind: row?.kind ?? "parameter",
+              label: { ru: row?.label ?? "Погрешность влажности В-2: ±2 %" },
+              summary_plain: { ru: "Погрешность нормируется от 10 до 90 %." },
+            },
+            removed: i === 0 ? ["provenance.import_path"] : [],
+            refused: [],
+            new_tags: i === 0 ? ["влажность"] : [],
+            files:
+              i === 0
+                ? [
+                    {
+                      object: "obj:0193b7c2-0000-7000-8000-0000000f0f01",
+                      name: "Руководство_МС-1.pdf",
+                      kind: "file",
+                      media_type: "application/pdf",
+                      url: null,
+                      retrieved_at: null,
+                    },
+                  ]
+                : [],
+            links:
+              i === 0
+                ? [
+                    {
+                      rel: "about",
+                      target: chain[0].ref,
+                      label: chain[0].label,
+                      note: "датчик этой метеостанции",
+                      qualifiers: null,
+                      confidence: null,
+                    },
+                  ]
+                : [],
+            mentions: i === 0 ? [{ ref: "atm:p9", label: "Черновик о тумане", how: "title" }] : [],
+            mentions_total: i === 0 ? 1 : 0,
+            references: [],
+            digest: `sha256:${ref}`,
+          };
+        }),
+        digest: `sha256:${[...refs].sort().join(",")}`,
+        digest_with_links: `sha256:links:${[...refs].sort().join(",")}`,
       });
     },
   );
@@ -1367,9 +1418,9 @@ const vline = (id, kind, crystal, head, over = {}) => ({
   ...over,
 });
 /** The pictures of the screen «Версии»: one line, a fork, a merge, three branches, a folded run, two servers. */
-function versionGraph(kind) {
+function versionGraph(kind, ref) {
   const S = VREV(1);
-  const own = (head) => vline("mine", "own", null, head);
+  const own = (head) => vline("mine", "own", null, head, { ref });
   const lab = (head, over) => vline("lab", "cloud", V_LAB, head, over);
   const shared = vnode(S, "mine", 1, [], 60, { shared: true, can: ["take"] });
   const graphs = {
@@ -1499,7 +1550,7 @@ async function fakeVersions(page, ref, st) {
   });
   await page.route(
     (u) => under(u, ""),
-    (route) => json(route, versionGraph(st.graph ?? "fork")),
+    (route) => json(route, versionGraph(st.graph ?? "fork", ref)),
   );
   await page.route(
     (u) => under(u, "/compare"),

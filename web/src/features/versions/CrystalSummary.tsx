@@ -166,7 +166,7 @@ export function CrystalSummary({
                 </Button>
               )}
               {r.show && (
-                <Link className="pillbtn vsum__show" to="/records" search={{ versions: r.show } as never}>
+                <Link className="navlink vsum__show" to="/records" search={{ versions: r.show } as never}>
                   {t("versions.summary.show")}
                 </Link>
               )}
