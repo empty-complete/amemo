@@ -236,7 +236,7 @@ test("again into an existing crystal: a taken name leads there; changed and edit
     const box = within(changes).getByRole("checkbox", { name: "Заменить и изменённые в amemo" });
     expect(box).not.toBeChecked();
     expect(
-      within(changes).queryByRole("checkbox", { name: "Заменить заметки другого хранилища" }),
+      within(changes).queryByRole("checkbox", { name: "Заменить заметки другой папки" }),
     ).toBeNull();
     expect(screen.getByRole("button", { name: "Подтянуть 8 изменений" })).toBeEnabled();
     await user.click(box);
@@ -377,7 +377,7 @@ test("notes of another vault at the same paths get their own box; a first move c
     other_list: ["README.md", "index.md"],
     foreign: true,
   });
-  const other = "2 заметки с теми же путями есть в другом хранилище этого кристалла: будут записаны отдельно";
+  const other = "2 заметки с теми же путями есть в другой папке Obsidian этого кристалла: будут записаны отдельно";
   const foreign = "В кристалле есть заметки другого источника: они не трогаются.";
   expect(await screen.findByText(other)).toBeInTheDocument();
   expect(screen.getByText(foreign)).toBeInTheDocument();
@@ -387,7 +387,7 @@ test("notes of another vault at the same paths get their own box; a first move c
   expect(screen.getByText("В этом кристалле ещё нет заметок из этого источника.")).toBeInTheDocument();
   expect(screen.queryByRole("checkbox", { name: "Заменить и изменённые в amemo" })).toBeNull();
   expect(screen.getByRole("button", { name: "Перенести 3 заметки" })).toBeEnabled();
-  await user.click(screen.getByRole("checkbox", { name: "Заменить заметки другого хранилища" }));
+  await user.click(screen.getByRole("checkbox", { name: "Заменить заметки другой папки" }));
   expect(screen.queryByText(other)).toBeNull();
   expect(screen.queryByText(foreign)).toBeNull();
   await user.click(screen.getByRole("button", { name: "Подтянуть 3 изменения" }));

@@ -2669,7 +2669,7 @@ const scenes = {
     await page.locator(".migr").waitFor({ state: "detached" });
   },
   // 36. переезд из Obsidian (образец tests/fixtures/obsidian-vault): источник, пустая папка, просмотр, имя занято,
-  // перенос, итог и непринятые заметки. Последняя сцена: она добавляет кристалл «Хранилище».
+  // перенос, итог и непринятые заметки. Последняя сцена: она добавляет кристалл «Заметки Obsidian».
   async "36-crystal-migration"(page) {
     await ensureCrystals(page);
     await open(page, "/ui/");
@@ -2698,7 +2698,7 @@ const scenes = {
     await name.fill("obsidian");
     await page.locator(".migr .cryrow__error").waitFor();
     await shot(page, "36-migration-name-taken");
-    await name.fill("Хранилище");
+    await name.fill("Заметки Obsidian");
     await page.locator(".migr__name button[type=submit]").click();
     await page.locator(".migr__bar, .migr__done").first().waitFor();
     await shot(page, "36-migration-running");
@@ -3262,7 +3262,7 @@ const scenes = {
             id: RUN,
             source: "obsidian",
             state: "running",
-            crystal: { id: "01938a4c-0000-7000-8000-0000000000c8", name: "Хранилище Obsidian" },
+            crystal: { id: "01938a4c-0000-7000-8000-0000000000c8", name: "Заметки Obsidian" },
             progress: { phase: "notes", done: 84, total: 212 },
             started_at: at(-2),
           }),
@@ -4258,7 +4258,7 @@ const scenes = {
     await done.scrollIntoViewIfNeeded();
     await shot(page, "75-bundle-import-done", { done: await box(done) });
   },
-  // 74. снова в существующий кристалл (сцена 36 перенесла образец в «Хранилище»): копия хранилища с одной
+  // 74. снова в существующий кристалл (сцена 36 перенесла образец в «Заметки Obsidian»): копия папки с одной
   // изменённой, одной удалённой и одной новой заметкой — просмотр «Что изменится», затем итог с пропавшими
   async "74-migration-again"(page) {
     // the same vault folder as scene 36 (its source is the folder name), with one changed, one gone and one new note
@@ -4291,7 +4291,7 @@ const scenes = {
     await page.locator("#migr-path").fill(vault);
     await page.locator("#migr-path").press("Enter");
     await page.locator("#migr-name").waitFor();
-    // «В существующий» takes the crystal that already holds this vault (scene 36 moved it into «Хранилище»)
+    // «В существующий» takes the crystal that already holds this vault (scene 36 moved it into «Заметки Obsidian»)
     // the pill is what a person presses; React Aria's hidden input lies under it
     await page.locator(".migr__choice", { hasText: t("migrate.target_into") }).click();
     const changes = page.getByRole("region", { name: t("migrate.into_title") });
