@@ -82,8 +82,9 @@ USER amemo
 FROM runtime AS release
 # amemo[web] из PyPI той версии, что записана в этой копии (amemo/__init__.py): без Node и без сборки веб-части.
 # Копия не на метке релиза — сборка предупреждает: образ берёт выпущенный пакет, а не эти исходники (их собирает
-# --target web). Версия образа — в /usr/share/amemo/version.
-# AMEMO_VERSION — другая выпущенная версия вместо версии копии (CI берёт последнюю на PyPI).
+# --target web); есть миграции, которых у пакета нет, — сборка останавливается (иначе старый пакет откажет базе
+# сервера, собранного из этих исходников). Версия образа — в /usr/share/amemo/version.
+# AMEMO_VERSION — другая выпущенная версия вместо версии копии (CI берёт последнюю на PyPI); с ней остановки нет.
 USER root
 ARG AMEMO_EXTRAS=""
 ARG AMEMO_VERSION=""
@@ -91,7 +92,7 @@ COPY amemo /src/amemo/amemo
 COPY tools/image_version.py /usr/local/lib/amemo-image-version.py
 RUN version=${AMEMO_VERSION:-$(python /usr/local/lib/amemo-image-version.py checkout /src/amemo/amemo)} \
  && pip install "amemo[web${AMEMO_EXTRAS:+,$AMEMO_EXTRAS}]==$version" \
- && python /usr/local/lib/amemo-image-version.py release /src/amemo/amemo \
+ && python /usr/local/lib/amemo-image-version.py release /src/amemo/amemo ${AMEMO_VERSION:+--older-ok} \
  && rm -rf /src/amemo
 # языковые данные OCR — в образе, не в томе: их задаёт сборка; amemo.toml не правится — настройки в окружении
 ARG OCR_LANGS=""

@@ -265,6 +265,12 @@ class Install:
     def advice(self, version: str | None) -> str:
         """Как обновиться человеку — для docker, source и случаев, когда ставить самой нельзя."""
         if self.kind == "docker":
+            if _truthy(os.environ.get("AMEMO_TEAM_SERVER")):   # docker-compose.team.yml: the guide's commands
+                tag = f"v{version}" if version else "<the new release tag>"
+                team = "docker compose -f docker-compose.team.yml --env-file .env.team"
+                return (f"Update the team server as docs/team-server.md, Updating, says: git fetch --depth 1 origin "
+                        f"tag {tag} && git checkout {tag}; {team} --progress plain build; {team} exec amemo amemo "
+                        f"backup create; {team} up -d --wait")
             return "Update the image: git pull, then docker compose up -d --build"
         if self.kind == "source":
             if self.direct_install:

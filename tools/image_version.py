@@ -2,13 +2,17 @@
 
     python image_version.py checkout DIR    prints the version of the checkout (DIR/__init__.py), nothing else
     python image_version.py sources         after pip install of the checkout: writes «<version> sources»
-    python image_version.py release DIR     after pip install of amemo[web]==<version> from PyPI: writes
+    python image_version.py release DIR [--older-ok]
+                                            after pip install of amemo[web]==<version> from PyPI: writes
                                             «<version> pypi», says in one line which version was installed and, when
                                             the checkout DIR is not that release, warns that the image holds the
                                             released package and names the target that builds the sources
 
-No refusal: a checkout ahead of its release builds the release it names. The comparison needs no git: every .py file
-of the checkout must be in the installed package, byte for byte.
+A checkout ahead of its release builds the release it names, with a warning, unless the checkout has migrations the
+package lacks: a server that followed these sources already has them, and the older package would refuse its base
+(«the code is older than the base») and restart in a loop. Then the build stops and names the release tag and the
+target web. --older-ok (the Dockerfile passes it when AMEMO_VERSION names the version, as CI does) skips the stop.
+The comparison needs no git: every .py and .sql file of the checkout must be in the installed package, byte for byte.
 """
 from __future__ import annotations
 
@@ -45,6 +49,11 @@ def differences(checkout: Path, package: Path) -> list[str]:
     return out
 
 
+def missing_migrations(checkout: Path, package: Path) -> list[str]:
+    """Migrations (sql/*.sql) of the checkout that the installed package does not have."""
+    return sorted(p.name for p in (checkout / "sql").glob("*.sql") if not (package / "sql" / p.name).is_file())
+
+
 def write(line: str) -> None:
     RECORD.parent.mkdir(parents=True, exist_ok=True)
     RECORD.write_text(line + "\n", encoding="utf-8")
@@ -59,8 +68,17 @@ def main(argv: list[str]) -> int:
         write(f"{version} sources")
         print(f"amemo {version} installed from the sources of this checkout")
         return 0
-    if len(argv) == 2 and argv[0] == "release":
+    if argv[:1] == ["release"] and len(argv) in (2, 3) and argv[2:] in ([], ["--older-ok"]):
         version, package = installed()
+        newer = missing_migrations(Path(argv[1]), package)
+        if newer and len(argv) == 2:
+            print(f"ERROR: this checkout has migrations that amemo {version} from PyPI lacks ({', '.join(newer[:3])}"
+                  f"{', …' if len(newer) > 3 else ''}). A server built from these sources already has them, and "
+                  f"the released package would refuse its base and restart in a loop. Check out a release tag "
+                  f"newer than these sources (git fetch --depth 1 origin tag vX && git checkout vX, see the "
+                  f"releases page and docs/team-server.md, Updating), or build these sources with the target web "
+                  f"(docker compose ... build with target: web).", file=sys.stderr)
+            return 1
         write(f"{version} pypi")
         print(f"amemo {version} installed from PyPI (release v{version})")
         changed = differences(Path(argv[1]), package)

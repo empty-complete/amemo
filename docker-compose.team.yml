@@ -29,6 +29,7 @@ services:
       AMEMO_ALLOWED_HOSTS: amemo
       AMEMO_DOCS: /var/lib/amemo/docs
       AMEMO_AUTO_UPDATE: "false"              # образ обновляет оператор (docs/team-server.md, «Updating»)
+      AMEMO_TEAM_SERVER: "1"                  # совет об обновлении — команды руководства этого сервера
     # без --no-auth: до amemo team init служба на 0.0.0.0 не запускается вовсе (вход только по токенам участников)
     command: ["sh", "-c", "amemo init && exec amemo serve"]
     volumes:
