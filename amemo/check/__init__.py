@@ -450,7 +450,9 @@ def validate(conn, target: str, record_id: uuid.UUID, payload: dict, *, agent: s
     любой правки (принятие версии как объединение, review._take_divergent). Нарушения [{code, where, message}]."""
     crystal = conn.execute(f"SELECT crystal FROM {target} WHERE id = %s", (record_id,)).fetchone()[0]
     report = Report()
-    batch = level1.check(conn, [Proposal(target, payload, record_id=record_id)], [], report, agent=agent,
+    # without agent: the rules of basis author and confidence judge what an author typed, and a merged text keeps
+    # the confidence of the main version (written by a model) — the person who accepts did not type it
+    batch = level1.check(conn, [Proposal(target, payload, record_id=record_id)], [], report, agent=None,
                          crystal=crystal)
     team_kinds.check(conn, batch, report, crystal=crystal, agent=agent)
     return [{"code": i.code, "where": i.where, "message": i.message} for i in report.violations()]

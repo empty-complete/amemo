@@ -52,6 +52,14 @@ def test_a_stale_edit_waits_with_a_divergence_item_and_both_texts_are_kept(diver
     assert (details["base_revision"], details["current_revision"]) == (1, 2)
 
 
+def shown(diverged, kb) -> dict:
+    """The ids of the two texts on the screen: the main version now and the proposal of the item."""
+    main = kb.execute("SELECT id FROM atom_current WHERE atom_id = %s", (diverged["record_id"],)).fetchone()[0]
+    proposal = kb.execute("SELECT atom_revision_id FROM review_item WHERE id = %s",
+                          (diverged["item"][0]["id"],)).fetchone()[0]
+    return {"main": str(main), "proposal": str(proposal)}
+
+
 def resolve(diverged, world, outcome, role="member", status=200, **extra):
     item_id = diverged["item"][0]["id"]
     response = diverged["client"].post(f"{V1}/review/items/{item_id}/resolve", json={"outcome": outcome, **extra},
@@ -70,21 +78,24 @@ def test_taking_an_edit_that_changed_the_same_place_asks_and_writes_nothing(dive
     assert [p["path"] for p in asked["places"]] == ["label.ru"]
     assert asked["places"][0]["own"] == "Правка участника" and asked["places"][0]["cloud"] == "Правка администратора"
     assert "label" in asked["whole_removes"]
+    assert asked["main"] == shown(diverged, kb)["main"] and asked["proposal"] == shown(diverged, kb)["proposal"]
     assert labels(kb, record_id) == before and current(kb, record_id) == 2
     state = kb.execute("SELECT state FROM review_item WHERE id = %s", (diverged["item"][0]["id"],)).fetchone()[0]
     assert state == "queued"
 
 
 def test_any_member_takes_the_divergent_edit_by_choosing_the_place(diverged, world, kb):
-    resolve(diverged, world, "confirmed", choices={"label.ru": "cloud"})
+    resolve(diverged, world, "confirmed", choices={"label.ru": "cloud"}, shown=shown(diverged, kb))
     record_id = diverged["record_id"]
-    assert current(kb, record_id) == 3
+    # the merge is a revision of its own above the proposal: the proposal is never current on the way
+    assert current(kb, record_id) == 4
+    assert labels(kb, record_id)[4] == ("Правка администратора", "none")
     assert labels(kb, record_id)[3] == ("Правка администратора", "accepted")
     assert labels(kb, record_id)[2] == ("Правка участника", "none")              # текст участника — в истории
 
 
 def test_taking_the_proposal_whole_is_a_separate_choice(diverged, world, kb):
-    resolve(diverged, world, "confirmed", whole=True)
+    resolve(diverged, world, "confirmed", whole=True, shown=shown(diverged, kb))
     assert labels(kb, diverged["record_id"])[current(kb, diverged["record_id"])][0] == "Правка администратора"
 
 
@@ -103,10 +114,13 @@ def test_taking_a_proposal_after_another_edit_asks_again(diverged, world, kb):
     assert current(kb, record_id) == 4
     state = kb.execute("SELECT state FROM review_item WHERE id = %s", (diverged["item"][0]["id"],)).fetchone()[0]
     assert state == "queued"
+    # an older client's plain accept: the main version moved after the item was asked — the places again
     asked = resolve(diverged, world, "confirmed", status=409)
+    assert asked["code"] == "version_moved"
     assert [p["own"] for p in asked["places"]] == ["Ещё правка участника"]
     assert current(kb, record_id) == 4
-    resolve(diverged, world, "confirmed", choices={"label.ru": "cloud"})
+    resolve(diverged, world, "confirmed", choices={"label.ru": "cloud"},
+            shown={"main": asked["main"], "proposal": asked["proposal"]})
     texts = labels(kb, record_id)
     assert current(kb, record_id) == 5 and texts[5] == ("Правка администратора", "none")
     assert texts[4][0] == "Ещё правка участника" and texts[3] == ("Правка администратора", "accepted")
