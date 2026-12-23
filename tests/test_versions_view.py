@@ -148,6 +148,18 @@ def test_a_word_only_in_the_cloud_version_shows_the_cloud_row_at_the_better_plac
     assert out["fts"] == [{**row(mine, 1, "m")}] and out["vector"] is None
 
 
+def test_two_cloud_versions_of_one_record_found_without_the_own_one_show_one_row(kb):
+    lab, team = cloud_crystal(kb), cloud_crystal(kb, "team")
+    mine = write(kb, note("Теплообменник"), status="verified")
+    first, second = twin(kb, mine, lab), twin(kb, mine, team)
+    other = write(kb, note("Другая запись"), status="verified")
+    hits = [{"ref": ref(second)}, {"ref": ref(other)}, {"ref": ref(first)}]
+    assert [h["ref"] for h in view.fold_search(kb, hits)] == [ref(second), ref(other)]
+    # with the own one among the hits, it stands for all its versions
+    hits = [{"ref": ref(first)}, {"ref": ref(mine)}, {"ref": ref(second)}]
+    assert [h["ref"] for h in view.fold_search(kb, hits)] == [ref(mine)]
+
+
 def test_pick_by_code_and_title_names_one_record(kb):
     lab = cloud_crystal(kb)
     mine = write(kb, note("Профиль AL-6060", codes=["AL-6060"]), status="verified")

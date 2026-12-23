@@ -360,16 +360,22 @@ def other_versions(conn: psycopg.Connection, refs: Sequence[str]) -> dict[str, d
 
 
 def fold_search(conn: psycopg.Connection, items: list[dict]) -> list[dict]:
-    """One record in search: when both versions are hits, the own one stays (it matched); when only the cloud one
-    matched it stays, with its crystal. Marks are added for newer, apart and retired versions."""
+    """One record in search: when both versions are hits, the own one stays (it matched); when only cloud ones
+    matched, the first of them by rank stays, with its crystal (one own record may have a version in each of
+    several cloud crystals). Marks are added for newer, apart and retired versions."""
     refs = [i["ref"] for i in items]
     ids = {uuid.UUID(r.split(":", 1)[1]): r for r in refs if r.startswith("atm:")}
+    place = {r: n for n, r in reversed(list(enumerate(refs)))}
     drop: set[str] = set()
     if len(ids) > 1:
+        clouds: dict[uuid.UUID, list[str]] = {}
         for mine, cloud in conn.execute(
-                "SELECT mine, cloud FROM version_pair WHERE different IS NULL AND mine = ANY(%(i)s::uuid[]) "
-                "AND cloud = ANY(%(i)s::uuid[])", {"i": list(ids)}):
-            drop.add(ids[cloud])
+                "SELECT mine, cloud FROM version_pair WHERE different IS NULL AND cloud = ANY(%(i)s::uuid[])",
+                {"i": list(ids)}):
+            clouds.setdefault(mine, []).append(ids[cloud])
+        for mine, hits in clouds.items():
+            hits.sort(key=place.__getitem__)
+            drop.update(hits if mine in ids else hits[1:])
     kept = [i for i in items if i["ref"] not in drop]
     marks = other_versions(conn, [i["ref"] for i in kept])
     for hit in kept:
