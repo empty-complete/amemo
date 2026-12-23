@@ -7,11 +7,11 @@ import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import { ColumnGrip } from "../../ui/ColumnGrip";
 import { Icon } from "../../ui/icons";
-import { PillSelect } from "../../ui/PillSelect";
 import { RegionState } from "../../ui/RegionState";
 import { BatchAccept, type BatchDone, BatchUndo } from "./BatchAccept";
 import { DuplicateScan } from "./DuplicateScan";
 import { arrange, type Grouping, nextAfter } from "./groups";
+import { type FilterChoice, QueueFilters } from "./QueueFilters";
 import { QueueList } from "./QueueList";
 import { RecPanel } from "./Recommendation";
 import { ReviewItemPane } from "./ReviewItem";
@@ -195,7 +195,72 @@ export function ReviewPage({
       to: "/review",
       search: { q: query, reason, state, group, object, about, who, crystal, folder, ...patch } as never,
     });
-  // фильтры — одной строкой плашек: причина, документ, объект, порядок; «Решённые» — третья вкладка
+  // the search and one «Фильтры» button, as on the map: the choices (reason, crystal, folder, document, object, order)
+  // open in a panel under it, so the column keeps its width on a phone
+  const choices = [
+    {
+      key: "reason",
+      label: t("review.reason"),
+      value: reason ?? "",
+      options: [
+        { value: "", text: t("review.any_reason") },
+        ...REASONS.map((r) => ({ value: r, text: t(`review.r.${r}`) })),
+      ],
+    },
+    (crystals.data?.crystals.length ?? 0) > 1 && {
+      key: "crystal",
+      label: t("review.crystal"),
+      value: crystal ?? "",
+      options: [
+        { value: "", text: t("review.all_crystals") },
+        ...(crystals.data?.crystals ?? []).map((c) => ({ value: c.id, text: c.name })),
+      ],
+    },
+    (folderTree.data?.folders.length ?? 0) > 0 && {
+      key: "folder",
+      label: t("review.folder"),
+      value: folder ?? "",
+      options: [
+        { value: "", text: t("review.all_folders") },
+        ...flat((folderTree.data?.folders ?? []) as FolderNode[]).map((f) => ({
+          value: f.path,
+          text: f.path,
+        })),
+      ],
+    },
+    facet.docs.length > 0 && {
+      key: "object",
+      label: t("review.doc"),
+      value: object ?? "",
+      options: [
+        { value: "", text: t("review.all_docs") },
+        ...facet.docs.map((d) => ({
+          value: d.key,
+          text: `${d.key === "-" ? names.none : d.name} · ${d.count}`,
+        })),
+      ],
+    },
+    facet.about.length > 0 && {
+      key: "about",
+      label: t("review.about_f"),
+      value: about ?? "",
+      options: [
+        { value: "", text: t("review.all_about") },
+        ...facet.about.map((d) => ({ value: d.key, text: `${d.name} · ${d.count}` })),
+      ],
+    },
+    {
+      key: "group",
+      label: t("review.grouping"),
+      value: group ?? "",
+      options: [
+        { value: "", text: t("review.by_default") },
+        { value: "reason", text: t("review.by_reason") },
+        { value: "time", text: t("review.by_time") },
+        { value: "source", text: t("review.by_source") },
+      ],
+    },
+  ].filter((c): c is FilterChoice => !!c);
   const filters = (
     <div className="rfilters">
       <form
@@ -215,84 +280,11 @@ export function ReviewPage({
           placeholder={t("review.find")}
         />
       </form>
-      <PillSelect
-        label={t("review.reason")}
-        value={reason ?? ""}
-        onChange={(v) => search({ reason: v || undefined })}
-      >
-        <option value="">{t("review.any_reason")}</option>
-        {REASONS.map((r) => (
-          <option key={r} value={r}>
-            {t(`review.r.${r}`)}
-          </option>
-        ))}
-      </PillSelect>
-      {(crystals.data?.crystals.length ?? 0) > 1 && (
-        <PillSelect
-          label={t("review.crystal")}
-          value={crystal ?? ""}
-          onChange={(v) => search({ crystal: v || undefined })}
-        >
-          <option value="">{t("review.all_crystals")}</option>
-          {crystals.data?.crystals.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name}
-            </option>
-          ))}
-        </PillSelect>
-      )}
-      {(folderTree.data?.folders.length ?? 0) > 0 && (
-        <PillSelect
-          label={t("review.folder")}
-          value={folder ?? ""}
-          onChange={(v) => search({ folder: v || undefined })}
-        >
-          <option value="">{t("review.all_folders")}</option>
-          {flat((folderTree.data?.folders ?? []) as FolderNode[]).map((f) => (
-            <option key={f.path} value={f.path}>
-              {f.path}
-            </option>
-          ))}
-        </PillSelect>
-      )}
-      {facet.docs.length > 0 && (
-        <PillSelect
-          label={t("review.doc")}
-          value={object ?? ""}
-          onChange={(v) => search({ object: v || undefined })}
-        >
-          <option value="">{t("review.all_docs")}</option>
-          {facet.docs.map((d) => (
-            <option key={d.key} value={d.key}>
-              {d.key === "-" ? names.none : d.name} · {d.count}
-            </option>
-          ))}
-        </PillSelect>
-      )}
-      {facet.about.length > 0 && (
-        <PillSelect
-          label={t("review.about_f")}
-          value={about ?? ""}
-          onChange={(v) => search({ about: v || undefined })}
-        >
-          <option value="">{t("review.all_about")}</option>
-          {facet.about.map((d) => (
-            <option key={d.key} value={d.key}>
-              {d.name} · {d.count}
-            </option>
-          ))}
-        </PillSelect>
-      )}
-      <PillSelect
-        label={t("review.grouping")}
-        value={group ?? ""}
-        onChange={(v) => search({ group: v || undefined })}
-      >
-        <option value="">{t("review.by_default")}</option>
-        <option value="reason">{t("review.by_reason")}</option>
-        <option value="time">{t("review.by_time")}</option>
-        <option value="source">{t("review.by_source")}</option>
-      </PillSelect>
+      <QueueFilters
+        choices={choices}
+        onChange={(key, value) => search({ [key]: value || undefined })}
+        onReset={() => search(Object.fromEntries(choices.map((c) => [c.key, undefined])))}
+      />
     </div>
   );
   return (
@@ -416,14 +408,15 @@ export function ReviewPage({
           <QueueList rows={rows} grouping={grouping} selected={itemId ?? null} onSelect={(id) => go(id)} />
         )}
         {list.hasNextPage && (
-          <button
-            type="button"
-            className="pillbtn"
-            disabled={list.isFetchingNextPage}
-            onClick={() => list.fetchNextPage()}
+          <Button
+            variant="outline"
+            size="sm"
+            className="review__more"
+            isPending={list.isFetchingNextPage}
+            onPress={() => void list.fetchNextPage()}
           >
-            {t("records.more")}
-          </button>
+            {list.isFetchingNextPage ? t("records.loading_more") : t("records.more")}
+          </Button>
         )}
         <p className="muted review__keys">{t("review.keys")}</p>
       </section>

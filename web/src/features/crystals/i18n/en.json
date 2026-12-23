@@ -1,5 +1,21 @@
 {
   "migrate": {
+    "svc": {
+      "deep": "{{path}}: the folder is deeper than {{n}} levels — the note is placed into {{folder}}",
+      "no_kind": "the kind «{{code}}» is not in the loaded packs",
+      "no_link_type": "the link type «{{code}}» is not in the loaded packs",
+      "no_code": "the code «{{code}}» is not in the loaded packs",
+      "symlink": "{{path}}: a link to another file — skipped",
+      "below": "the text below the amemo mark is not brought in: move it above the mark",
+      "cloud": "the record lies in a connected cloud crystal: change it there",
+      "cloud_detached": "the record lies in a disconnected cloud crystal: connect it again to change it",
+      "away": "the record lies in the crystal «{{crystal}}»",
+      "same_id": "{{path}}: the same amemo_id as {{other}} — written as a note of its own",
+      "stale": "the record changed during the move: run the move again",
+      "unknown_code": "the note has a code that is not in the loaded packs",
+      "rejected": "the check did not take the note",
+      "other": "the service did not take the note: the copied list has the details"
+    },
     "title": "Moving from another app",
     "title_from": "Moving from {{app}}",
     "app_label": "Where from",

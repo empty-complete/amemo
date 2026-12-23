@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { test as base, expect, type Page } from "@playwright/test";
+import { selectButton } from "../select";
 import { openSampleCrystal } from "./sample-crystal";
 
 type Branch = { name: string; folder: string; moved: string; record: string };
@@ -155,7 +156,8 @@ test("keyboard move rewrites the selected folder and returns focus to the closed
   await expect(trigger).toHaveAttribute("aria-expanded", "true");
   await choose();
   const dialog = page.getByRole("dialog");
-  await dialog.getByRole("combobox").selectOption("Архив");
+  await selectButton(dialog, "Move to").click();
+  await page.getByRole("option", { name: "Архив", exact: true }).click();
   await dialog.getByRole("button", { name: "Move", exact: true }).press("Enter");
   await expect.poll(() => new URL(page.url()).searchParams.get("folder")).toBe(`${branch.moved}/Pages`);
   await expect(trigger).toHaveAttribute("aria-expanded", "false");

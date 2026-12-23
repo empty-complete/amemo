@@ -43,7 +43,7 @@ test("решения заданий видны в чате, а не только
   );
   const list = await screen.findByRole("region", { name: "Ждут решения" });
   expect(within(list).getByText(/Свойства меди/)).toBeInTheDocument();
-  expect(within(list).getAllByRole("button", { name: "Продолжить на ключе API" })).toHaveLength(1);
+  expect(within(list).getAllByRole("button", { name: "На ключе API" })).toHaveLength(1);
   // the revision answers in its report, the open conversation shows its own job
   expect(within(list).queryByText(/Вопрос в открытом чате/)).toBeNull();
 });

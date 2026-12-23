@@ -6,6 +6,7 @@ import { q } from "../../api/queries";
 import { RegionState } from "../../ui/RegionState";
 import { VaultDetails } from "./VaultDetails";
 import "./base.css";
+import { Fold } from "../../ui/Fold";
 
 const categories = ["atoms", "objects", "links"] as const;
 
@@ -60,10 +61,14 @@ export function VaultOverview() {
           })}
         </dl>
       )}
-      <details className="vault-details" onToggle={(event) => setExpanded(event.currentTarget.open)}>
-        <summary>{t("basepage.details")}</summary>
+      <Fold
+        className="vault-details"
+        open={expanded}
+        onOpenChange={setExpanded}
+        summary={t("basepage.details")}
+      >
         {expanded && <VaultDetails base={base.data} />}
-      </details>
+      </Fold>
     </div>
   );
 }

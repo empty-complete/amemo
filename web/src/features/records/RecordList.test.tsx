@@ -6,6 +6,7 @@ import type { RecordFilter } from "../../api/queries";
 import { db } from "../../mocks/db";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
+import { choose, selectTrigger } from "../../test/select";
 import { RecordList } from "./RecordList";
 
 test("список записей: сначала скелет, потом строки со статусом словом", async () => {
@@ -68,7 +69,7 @@ test("a tag keeps its spelling in the filter: typed in lower case, #Зима sti
   first.tags = ["Зима"];
   await renderWithApp(<FilterHarness />);
   await screen.findByText(new RegExp(`^${db.records.length} запис`));
-  const field = screen.getByRole("combobox", { name: "Теги" });
+  const field = await tagField(user);
   await user.type(field, "зима");
   await screen.findByRole("option", { name: /#Зима/ });
   await user.keyboard("{Enter}");
@@ -85,7 +86,7 @@ test("case twins: picking #work from the list filters by #work, not by the more 
   c.tags = ["work"];
   await renderWithApp(<FilterHarness />);
   await screen.findByText(new RegExp(`^${db.records.length} запис`));
-  await user.type(screen.getByRole("combobox", { name: "Теги" }), "wo");
+  await user.type(await tagField(user), "wo");
   await user.click(await screen.findByRole("option", { name: /^#work/ }));
   expect(await screen.findByText("1 запись")).toBeInTheDocument();
   expect(screen.getByText(c.label)).toBeInTheDocument();
@@ -100,10 +101,10 @@ test("Tab in the empty tag field moves on to the kind instead of picking the new
   await renderWithApp(<FilterHarness />);
   const total = db.records.length;
   await screen.findByText(new RegExp(`^${total} запис`));
-  await user.click(screen.getByRole("combobox", { name: "Теги" }));
+  await user.click(await tagField(user));
   await screen.findByRole("option", { name: /#зима/ });
   await user.tab();
-  expect(screen.getByRole("combobox", { name: "Вид" })).toHaveFocus();
+  expect(selectTrigger("Вид")).toHaveFocus();
   expect(screen.queryByText("#зима")).toBeNull();
   expect(screen.getByText(new RegExp(`^${total} запис`))).toBeInTheDocument();
 });
@@ -117,7 +118,7 @@ test("Enter on a tag typed in full adds it, not a longer and more frequent one",
   c.tags = ["work"];
   await renderWithApp(<FilterHarness />);
   await screen.findByText(new RegExp(`^${db.records.length} запис`));
-  await user.type(screen.getByRole("combobox", { name: "Теги" }), "work");
+  await user.type(await tagField(user), "work");
   await screen.findByRole("option", { name: /^#workshop/ });
   await user.keyboard("{Enter}");
   expect(await screen.findByText("1 запись")).toBeInTheDocument();
@@ -133,7 +134,7 @@ test("Enter after the arrows adds the highlighted tag, not the one typed in full
   c.tags = ["work"];
   await renderWithApp(<FilterHarness />);
   await screen.findByText(new RegExp(`^${db.records.length} запис`));
-  await user.type(screen.getByRole("combobox", { name: "Теги" }), "work");
+  await user.type(await tagField(user), "work");
   await screen.findByRole("option", { name: /^#workshop/ });
   await user.keyboard("{ArrowDown}{ArrowUp}{Enter}");
   expect(await screen.findByText("2 записи")).toBeInTheDocument();
@@ -151,7 +152,7 @@ test("Enter before the list answers still finds the stored spelling: «Зима�
   last.tags = ["зима"];
   await renderWithApp(<FilterHarness />);
   await screen.findByText(new RegExp(`^${db.records.length} запис`));
-  await user.type(screen.getByRole("combobox", { name: "Теги" }), "Зима{Enter}");
+  await user.type(await tagField(user), "Зима{Enter}");
   expect(await screen.findByText("1 запись")).toBeInTheDocument();
   expect(screen.getByText(last.label)).toBeInTheDocument();
 });
@@ -170,7 +171,7 @@ test("two tags added before the pool answers are both kept", async () => {
       return HttpResponse.json([]);
     }),
   );
-  await user.type(screen.getByRole("combobox", { name: "Теги" }), "ветер{Enter}снег{Enter}");
+  await user.type(await tagField(user), "ветер{Enter}снег{Enter}");
   open();
   expect(await screen.findByText("#снег")).toBeInTheDocument();
   expect(await screen.findByText("#ветер")).toBeInTheDocument();
@@ -192,7 +193,7 @@ test("the arrows keep the highlighted tag in view: ArrowUp wraps to the last one
     });
     await renderWithApp(<FilterHarness />);
     await screen.findByText(new RegExp(`^${db.records.length} запис`));
-    await user.click(screen.getByRole("combobox", { name: "Теги" }));
+    await user.click(await tagField(user));
     const list = await screen.findByRole("listbox");
     await within(list).findByRole("option", { name: /#tag11/ });
     expect(within(list).getAllByRole("option")).toHaveLength(12);
@@ -202,6 +203,13 @@ test("the arrows keep the highlighted tag in view: ArrowUp wraps to the last one
     spy.mockRestore();
   }
 });
+
+/** The tag field lives in the panel of the «Фильтры» pill. */
+async function tagField(user: ReturnType<typeof userEvent.setup>) {
+  if (!screen.queryByRole("dialog", { name: "Фильтры" }))
+    await user.click(screen.getByRole("button", { name: /^Фильтры/ }));
+  return screen.findByRole("combobox", { name: "Теги" });
+}
 
 function FilterHarness() {
   const [f, setF] = useState<RecordFilter>({});
@@ -216,12 +224,12 @@ test("строка фильтров: тег Enter-ом, статус из спи
   const total = db.records.length;
   await renderWithApp(<FilterHarness />);
   await screen.findByText(new RegExp(`^${total} запис`));
-  await user.type(screen.getByRole("combobox", { name: "Теги" }), "зима{Enter}");
+  await user.type(await tagField(user), "зима{Enter}");
   expect(await screen.findByText("1 запись")).toBeInTheDocument();
   expect(screen.getByText(first.label)).toBeInTheDocument();
-  await user.selectOptions(screen.getByRole("combobox", { name: "Статус" }), "rejected");
+  await choose(user, "Статус", "Отклонено");
   expect(await screen.findByText("Под эти фильтры ничего не подходит.")).toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Сбросить" }));
+  await user.click(screen.getByRole("button", { name: "Сбросить фильтры" }));
   expect(await screen.findByText(new RegExp(`^${total} запис`))).toBeInTheDocument();
 });
 

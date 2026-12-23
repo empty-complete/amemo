@@ -12,13 +12,21 @@ test("up to five crystals get a shape each, the main one keeps circles", () => {
   ]);
 });
 
-test("more than five crystals: the others share one shape and the legend counts them", () => {
-  const list = [crystal("main", true), ...["a", "b", "c", "d", "e"].map((id) => crystal(id))];
+test("nine crystals get a shape each; more share the last one and the legend counts them", () => {
+  const nine = [crystal("main", true), ...["a", "b", "c", "d", "e", "f", "g", "h"].map((id) => crystal(id))];
+  expect(new Set(crystalShapes(nine).shapes.values()).size).toBe(9);
+  const list = [...nine, crystal("i"), crystal("j")];
   const plan = crystalShapes(list);
-  expect(new Set([...plan.shapes.values()])).toEqual(new Set(["circle", "diamond"]));
+  expect(new Set(plan.shapes.values()).size).toBe(9);
   expect(plan.shapes.get("main")).toBe("circle");
-  expect(plan.legend).toEqual([
-    { shape: "circle", name: "main" },
-    { shape: "diamond", name: "", others: 5 },
-  ]);
+  expect(plan.shapes.get("h")).toBe("cross");
+  expect(plan.shapes.get("j")).toBe("cross");
+  expect(plan.legend).toHaveLength(9);
+  expect(plan.legend.at(-1)).toEqual({ shape: "cross", name: "", others: 3 });
+});
+
+test("the main crystal keeps circles wherever the switcher puts it", () => {
+  const plan = crystalShapes([crystal("a"), crystal("main", true)]);
+  expect(plan.shapes.get("main")).toBe("circle");
+  expect(plan.legend[0]).toEqual({ shape: "circle", name: "main" });
 });

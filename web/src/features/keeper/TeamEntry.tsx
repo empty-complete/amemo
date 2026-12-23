@@ -16,15 +16,21 @@ export function TeamEntry({ scope, initial = "" }: { scope: unknown[]; initial?:
   const [open, setOpen] = useState(false);
   return (
     <section className="kcard">
-      <Row label={t("teamBuilder.title")}>
-        <Button variant="outline" size="sm" aria-expanded={open} onPress={() => setOpen(!open)}>
-          {t(open ? "teamBuilder.close" : "teamBuilder.open")}
-        </Button>
-      </Row>
-      {open && (
+      {open ? (
         <Suspense fallback={null}>
-          <TeamBuilder key={JSON.stringify(ownerScope)} scope={ownerScope} initial={initial} />
+          <TeamBuilder
+            key={JSON.stringify(ownerScope)}
+            scope={ownerScope}
+            initial={initial}
+            onClose={() => setOpen(false)}
+          />
         </Suspense>
+      ) : (
+        <Row label={t("teamBuilder.title")}>
+          <Button variant="outline" size="sm" aria-expanded={false} onPress={() => setOpen(true)}>
+            {t("teamBuilder.open")}
+          </Button>
+        </Row>
       )}
     </section>
   );

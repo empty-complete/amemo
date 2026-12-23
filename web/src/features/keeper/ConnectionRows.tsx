@@ -20,6 +20,7 @@ import { formatDate } from "../../ui/format";
 import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
 import { ProviderMark } from "../../ui/ProviderMark";
+import { Select as AppSelect } from "../../ui/Select";
 import { type Agent, type Connections, useConnections } from "../chat/api";
 import { MAINTENANCE_KEY, useMaintenanceActions } from "../maintenance/api";
 import { Row, Switch } from "../settings/Row";
@@ -271,12 +272,11 @@ function AgentRows({
       )}
       {provider && model && model.efforts.length > 0 && (
         <Row label={labels.effort}>
-          <select
-            className="fld"
-            aria-label={labels.effort}
+          <AppSelect
+            label={labels.effort}
             value={effort || DEFAULT}
             disabled={busy || locked || !current}
-            onChange={(e) => save(value, e.target.value === DEFAULT ? null : e.target.value)}
+            onChange={(next) => save(value, next === DEFAULT ? null : next)}
           >
             <option value={DEFAULT}>{fallback}</option>
             {model.efforts.map((e) => (
@@ -284,7 +284,7 @@ function AgentRows({
                 {level(e)}
               </option>
             ))}
-          </select>
+          </AppSelect>
         </Row>
       )}
       {!!error && (
