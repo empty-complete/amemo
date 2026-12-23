@@ -96,6 +96,8 @@
       "members": "Members",
       "joined": "since {{date}}",
       "as_author_one": "author of {{count}} imported record",
+      "as_author_few": "author of {{count}} imported records",
+      "as_author_many": "author of {{count}} imported records",
       "as_author_other": "author of {{count}} imported records",
       "removed": "removed {{date}}",
       "you": "you",
@@ -138,6 +140,8 @@
       "log": "Access log",
       "log_empty": "No entries.",
       "joined_as_author_one": "joined as the author of {{count}} imported record",
+      "joined_as_author_few": "joined as the author of {{count}} imported records",
+      "joined_as_author_many": "joined as the author of {{count}} imported records",
       "joined_as_author_other": "joined as the author of {{count}} imported records",
       "action": {
         "team_init": "team server made",

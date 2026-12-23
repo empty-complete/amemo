@@ -9,5 +9,11 @@ services:
       args:
         AMEMO_VERSION: ${CLOUD_AMEMO_VERSION:-}
   caddy:
+    # 127.0.0.1 only: a runner may have its own proxy on 127.0.0.2:443, which a bind to 0.0.0.0:443 collides with;
+    # the test domain points at 127.0.0.1 (/etc/hosts)
+    ports: !override
+      - "127.0.0.1:80:80"
+      - "127.0.0.1:443:443"
+      - "127.0.0.1:443:443/udp"
     volumes:
       - ${CLOUD_CADDYFILE:?run tests/cloud/run.py prepare first}:/etc/caddy/Caddyfile:ro
