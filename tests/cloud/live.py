@@ -171,6 +171,22 @@ class Server:
         check(found, f"amemo {' '.join(args)} printed no invitation link", out)
         return found.group(0)
 
+    def limits(self) -> dict[str, int]:
+        """The memory limit of each running container of the server (compose.ci.yml): 1 GB for all together."""
+        ids = self.run("ps", "-q", quiet=True).stdout.split()
+        check(ids, "no container of the server is running")
+        out = sh("docker", "inspect", "--format", "{{.Name}} {{.HostConfig.Memory}} {{.HostConfig.MemorySwap}}", *ids,
+                 quiet=True).stdout
+        limits = {}
+        for line in out.splitlines():
+            name, memory, swap = line.split()
+            check(int(memory) > 0 and int(swap) == int(memory),
+                  f"the container {name} runs without a memory limit (or with swap on top)", line)
+            limits[name.lstrip("/")] = int(memory)
+        check(len(limits) == 3, "the server does not run its three containers", limits)
+        check(sum(limits.values()) <= 1 << 30, "the containers of the server may use more than 1 GB together", limits)
+        return limits
+
     def stats(self) -> list[dict]:
         out = sh("docker", "stats", "--no-stream", "--format", "{{json .}}", quiet=True).stdout
         return [json.loads(line) for line in out.splitlines() if line.strip()]

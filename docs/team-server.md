@@ -130,8 +130,13 @@ paste the whole invitation link), check what the server says (the crystal and yo
 crystal has on your device, and connect. The first exchange starts at once and its progress is shown. The app shows
 the state of the exchange on the crystal's row and the records that did not reach the server.
 
-From the browser you enter a name; the server issues a person id and shows it. Run
+From the browser you enter a name; the page makes a person id and shows it. Run
 `amemo identity adopt <id>` in your own amemo later to use the same id there.
+
+**A personal base that became the server** (`amemo team init` on a base with records): its own person wrote those
+records and is not a member yet. Only the server command line lets this person in under the same id: `amemo team
+invite --member <uid>` (the uid from `amemo identity`; `--role`, default admin) makes an invitation that only this id
+can accept, from the amemo that holds it (`amemo remote add`); the web never offers it.
 
 ## Invitations
 
@@ -174,7 +179,11 @@ docker compose -f docker-compose.team.yml --env-file .env.team exec amemo amemo 
   revoked.
 - If a connection breaks after the server accepted the code but before the answer arrived (a timeout), connecting
   again with the same code from the same device within 15 minutes gives a new token, as long as the first one was
-  never used. Later, or from another device, the code is used up: ask the administrator for a device invitation.
+  never used. The browser page keeps its person id with the code for the session, so pressing Join again there does
+  the same. Later, or from another device, the code is used up: ask the administrator for a device invitation.
+- A device invitation pasted into the amemo of another computer that still has its own id is refused before the code
+  is used: press «Это я на другой машине» (This is me on another machine) in Settings there with the member's id
+  first, then connect again with the same code.
 
 ### When someone joined under another person's id
 
@@ -193,6 +202,10 @@ Removing the taker first also works now: the device invitation then readmits the
 Each device gets its own token (`amt_…`, 256 random bits, shown once; only its hash is stored). A member lists and
 revokes their own devices (`GET`/`DELETE /api/v1/team/tokens`); an administrator sees and revokes any. Revocation,
 removal and role changes apply to the next request: tokens are checked against the database on every request.
+
+A member's computer keeps its server token unprotected in its own database, so whoever copies that disk has the
+member's access until the device is revoked (Компьютер участника хранит токен сервера в своей базе открытым текстом:
+кто скопирует диск, получит доступ участника, пока устройство не отозвано).
 
 A member's agents use the same token with the header `X-Amemo-Agent: model:<name>` (`/mcp` always runs as a model;
 without the header it is `model:member.<member's name>`, a name no other member's model gets). Their batches record
@@ -297,6 +310,8 @@ Measured by CI (`.github/workflows/cloud.yml`, a 4-core runner) on every change 
 - **Building the image** (`docker compose … build`, the `release` target): about 60 seconds and about 0.3 GB of
   memory above an idle machine at its peak, almost all of it `pip` installing amemo from PyPI (job `cloud-release`).
 - **The running server** with a small crystal: the service about 90 MB, PostgreSQL about 45–60 MB, Caddy about 15 MB.
+- **Enforced, not only measured**: the job `cloud` runs every scenario with the three containers limited to 1 GB
+  together (the service 640 MB, PostgreSQL 288 MB, Caddy 96 MB, no swap on top; `tests/cloud/compose.ci.yml`).
 
 So **1 GB of RAM is enough** to build and run the server, also when an update builds while the server keeps running;
 no swap is needed. Building the sources with the `web` target (development, CI) is different: the web interface is
