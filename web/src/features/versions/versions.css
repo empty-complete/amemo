@@ -384,3 +384,21 @@
     transition: none !important;
   }
 }
+
+/* --- the send dialog (outside the team dialogs' chunk) --- */
+.modal.vsenddlg {
+  width: min(560px, calc(100% - 2 * var(--s-lg)));
+  max-height: calc(100dvh - 2 * var(--s-lg));
+  overflow-y: auto;
+}
+.vsend__record {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vsend__note {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--t-meta);
+  line-height: 18px;
+}
