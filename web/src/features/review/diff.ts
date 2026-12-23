@@ -73,7 +73,7 @@ function langText(v: object, showSlots: boolean): string | null {
 }
 
 /** A value as a person reads it, never as JSON: an object as «key: value» lines, a list one item per line. */
-function readable(v: unknown): string {
+export function readable(v: unknown): string {
   if (v == null) return "";
   if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") return String(v);
   if (Array.isArray(v)) return v.map(itemLabel).join("\n");

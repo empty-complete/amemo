@@ -10,7 +10,7 @@ const ru = {
   team: {
     ...main.team,
     ...dialogs.team,
-    publish: { ...main.team.publish, ...dialogs.team.publish },
+    publish: { ...main.team.publish, ...dialogs.team.publish, out: dialogs.team.publish.out },
     section: { ...main.team.section, ...dialogs.team.section },
     error: { ...main.team.error, ...dialogs.team.error },
   },
@@ -444,6 +444,26 @@ test("publish of a record without personal references goes straight to the confi
   expect(await within(dialog).findByText(ru.team.publish.none)).toBeInTheDocument();
   await user.click(within(dialog).getByRole("button", { name: "Опубликовать…" }));
   expect(within(dialog).getByText(/уйдёт 1 запись/)).toBeInTheDocument();
+});
+
+test("publish: the confirmation lists exactly what leaves, and a changed text is shown again", async () => {
+  const user = userEvent.setup();
+  connectTeam();
+  await renderWithApp(<PublishDialog refs={[A3]} label="Погрешность" onClose={() => {}} />);
+  const dialog = await screen.findByRole("dialog");
+  await within(dialog).findByText(ru.team.publish.none);
+  await user.click(within(dialog).getByRole("button", { name: "Опубликовать…" }));
+  const out = within(dialog).getByRole("list", { name: ru.team.publish.out.title });
+  expect(within(out).getByText("Останутся у вас: provenance.import_path")).toBeInTheDocument();
+  expect(within(out).getByText("Новые для кристалла теги: #мачта")).toBeInTheDocument();
+  expect(within(out).getByText(/паспорт\.pdf/)).toHaveTextContent("https://example.org/passport");
+  expect(within(out).getByText(/Площадка/)).toHaveTextContent("после бури");
+  expect(within(out).getByText(/Мой черновик/)).toHaveTextContent("И ещё 2.");
+  team.moveOnce = true;
+  await user.click(within(dialog).getByRole("button", { name: "Опубликовать (1)" }));
+  expect(await within(dialog).findByRole("alert")).toHaveTextContent(ru.team.publish.out.moved);
+  await user.click(within(dialog).getByRole("button", { name: "Опубликовать (1)" }));
+  await waitFor(() => expect(db.placement[A3]).toBe(TEAM));
 });
 
 test("a person record in the chain blocks the whole chain", async () => {

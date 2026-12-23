@@ -62,12 +62,31 @@
       "confirm_few": "{{count}} records go to the crystal “{{crystal}}”. All members see them.",
       "confirm_many": "{{count}} records go to the crystal “{{crystal}}”. All members see them.",
       "confirm_other": "{{count}} records go to the crystal “{{crystal}}”. All members see them.",
-      "final": "You cannot take published records back. You can only make a personal copy.",
+      "final": "You cannot take published records back. You can only keep your own version.",
       "do": "Publish",
       "done_one": "{{count}} record is published. It goes to the server with the next exchange.",
       "done_few": "{{count}} records are published. They go to the server with the next exchange.",
       "done_many": "{{count}} records are published. They go to the server with the next exchange.",
-      "done_other": "{{count}} records are published. They go to the server with the next exchange."
+      "done_other": "{{count}} records are published. They go to the server with the next exchange.",
+      "out": {
+        "title": "What leaves",
+        "text": "The text as it leaves",
+        "removed": "Stay with you: {{fields}}",
+        "new_tags": "Tags new to the crystal: {{tags}}",
+        "files": "Files that leave:",
+        "links": "Links that leave:",
+        "mentions": "The text names your personal records: {{names}}. They do not leave.",
+        "mentions_more_one": "And {{count}} more.",
+        "mentions_more_other": "And {{count}} more.",
+        "moved": "The record changed after you looked. Look again.",
+        "refused": {
+          "private_record": "A personal record is not published.",
+          "person_record": "A record about a person is not published.",
+          "private_mark": "The record is marked personal.",
+          "personal_reference": "It refers to a personal record that does not leave.",
+          "no_record": "The record is gone."
+        }
+      }
     },
     "section": {
       "members": "Members",
