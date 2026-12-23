@@ -2,15 +2,86 @@
 
 [Reference in English](library.md) · [Назад к README](../README.ru.md)
 
-Здесь описана библиотека Python — та часть amemo, что готова уже сейчас: модель данных, поиск,
+Здесь описана библиотека Python: модель данных, поиск,
 автопроверка, очередь проверки, профили и карточки, подборки, папки и бэкапы. Служба HTTP,
 CLI и сервер MCP строятся на этих же функциях (см. [дорожную карту](../README.ru.md#дорожная-карта)).
+
+## Быстрый старт
+
+Нужны Python 3.11+ и Docker (для PostgreSQL) в Linux, macOS или Windows. В Windows команды — в PowerShell
+с Docker Desktop, а pip окружения — `.venv\Scripts\pip`; без Docker PostgreSQL прямо в Windows ставит
+[`install-agent.md`](install-agent.md). Можно и через WSL2.
+
+**1. Запустите PostgreSQL и поставьте библиотеку**
+
+```bash
+git clone https://github.com/empty-complete/amemo.git
+cd amemo
+docker compose up -d --wait db      # PostgreSQL 18 + pgvector на 127.0.0.1:5435
+python3 -m venv .venv
+.venv/bin/pip install -e .          # или -e ".[embed]" для локальных многоязычных векторов
+```
+
+**2. Запишите факт с источником**
+
+```python
+from pathlib import Path
+
+from amemo import check, db, recipes
+from amemo.check import Proposal
+from amemo.ocfl_store import ObjectStore
+
+conn = db.connect("postgresql://amemo:amemo@127.0.0.1:5435/amemo")
+db.prepare(conn)                                  # миграции и словарь ядра
+
+docs = Path("my-docs")                            # папка с файлами-источниками
+store = ObjectStore(Path("amemo-objects"))         # копии процитированных файлов по хэшу
+(docs / "pgvector").mkdir(parents=True, exist_ok=True)
+(docs / "pgvector" / "README.md").write_text(
+    "## HNSW\n\nvector - up to 2,000 dimensions, halfvec - up to 4,000 dimensions\n")
+
+fact = {
+    "kind": "fact",
+    "label": {"en": "pgvector indexes vector with HNSW up to 2,000 dimensions",
+              "ru": "pgvector: индекс HNSW по vector — до 2000 измерений"},
+    "summary_plain": {"en": "Longer embeddings need halfvec, up to 4,000.",
+                      "ru": "Длинные векторы индексируются через halfvec, до 4000."},
+    "sources": [{"path": "pgvector/README.md",
+                 "selectors": [{"type": "heading", "value": "HNSW"}],
+                 "quote": "vector - up to 2,000 dimensions"}],
+}
+result = check.submit(conn, store, docs, [Proposal("atom", fact)], agent="model:my-agent")
+print(result.state, result.records[0]["status"])  # approved draft
+```
+
+Уровни 1–4 пройдены, файл скопирован в хранилище. Атом остаётся `draft`, пока его не подтвердит смысловая
+проверка (уровень 5) или человек.
+
+**3. Попробуйте процитировать то, чего в файле нет**
+
+```python
+wrong = {**fact, "sources": [{**fact["sources"][0], "quote": "vector - up to 16,000 dimensions"}]}
+result = check.submit(conn, store, docs, [Proposal("atom", wrong)], agent="model:my-agent")
+print(result.state, result.report["issues"][0]["code"])  # rejected quote_fuzzy
+```
+
+Пакет отклонён целиком, в кристалл ничего не записано. Отчёт показывает ближайший настоящий текст в файле:
+`vector - up to 2,000 dimensions`.
+
+**4. Найдите**
+
+```python
+hits = recipes.exact_fact(conn, "halfvec", agent="model:my-agent")
+print(hits["items"][0]["label"]["ru"])  # pgvector: индекс HNSW по vector — до 2000 измерений
+```
+
+Остальное — в разделах ниже.
 
 ## Устройство
 
 - **Атомы** — типизированные утверждения (факт, термин, методика, решение, вопрос,
-  урок, требование, параметр). **Сущности** — вещи, о которых говорят атомы
-  (проект, документ, редакция, организация, человек, место, программа, тема).
+  урок, требование, параметр). То, о чём говорят атомы (проект, документ, редакция,
+  организация, человек, место, программа, тема), — тоже атомы семейства `object`.
 - **Объекты** — файлы-источники и ссылки, хранятся по хэшу содержимого (OCFL):
   копия, на которую ссылается источник, сохраняется навсегда.
 - **Связи** — типизированные отношения между атомами (именованный предмет — проект, документ, изделие — атом предустановленного вида семьи `object`): правила пар
@@ -24,7 +95,7 @@ CLI и сервер MCP строятся на этих же функциях (с
   (`amemo/packs/core` — само ядро; дополнительные — через переменную `AMEMO_PACKS`).
   Коды, которыми пользуются записи, защищены внешними ключами. Пакет может зависеть от других
   (`requires`: имя пакета → диапазон версий); пакеты грузятся в порядке зависимостей, ядро
-  (версия 1.3.0) первым, цикл или не выполненный диапазон — ошибка, а `broader` понятия должен
+  (версия 2.1.0) первым, цикл или не выполненный диапазон — ошибка, а `broader` понятия должен
   вести на код той же схемы в загружаемом пакете. У вида атома есть семья `family`: `source` — знание
   из документа, `work` — из работы; вид без неё считается `work`.
 - **Основание и уверенность** — атом, значение которого взято не из документа об объекте, несёт
@@ -35,9 +106,45 @@ CLI и сервер MCP строятся на этих же функциях (с
 - **Задел под хаб** — у каждого кристалла есть стабильный `base_id`; атомы, перенесённые
   из другого кристалла, хранят `provenance.origin_base`.
 
+## Статусы и формат атома
+
+Если проверка ничего не отклонила, каждая запись получает статус:
+
+| Статус | Что значит |
+|---|---|
+| `draft` | Прошёл уровни 1–4 без замечаний; ждёт смысловой проверки (уровень 5) |
+| `needs_review` | Есть предупреждение или высокий риск; ждёт человека |
+| `auto_verified` | Пройдены все пять уровней, риск низкий |
+| `verified` | Человек подтвердил по источнику. Запись самого человека проверена сразу |
+| `rejected` | Человек отклонил |
+| `deprecated`, `superseded` | Выведен из оборота; хранится для истории |
+
+**Как выглядит атом** (`amem.atom/1`):
+
+```yaml
+kind: fact
+key: pgvector.hnsw_max_dimensions
+label:
+  en: pgvector indexes vector with HNSW up to 2,000 dimensions
+  ru: "pgvector: индекс HNSW по vector — до 2000 измерений"
+summary_plain:
+  en: Longer embeddings need halfvec, up to 4,000.
+  ru: Длинные векторы индексируются через halfvec, до 4000.
+content:
+  values:
+    - {property: max_indexed_dimensions, amount: 2000, unit: "1"}
+sources:
+  - path: pgvector/README.md
+    selectors: [{type: heading, value: HNSW}]
+    quote: vector - up to 2,000 dimensions
+    role: primary
+```
+
+Статус агент не ставит — его ставят проверка и люди.
+
 ## Поиск
 
-Четыре именованных рецепта в `amemo.recipes`; каждый возвращает обычные данные, совместимые с JSON:
+Пять именованных рецептов в `amemo.recipes`; каждый возвращает обычные данные, совместимые с JSON:
 
 - `exact_fact(conn, query, agent=…)` — марки и обозначения (точно и по началу), русский полнотекст
   и вектора, слитые через RRF; точная марка всегда первой, при неоднозначности — все кандидаты;
@@ -45,7 +152,9 @@ CLI и сервер MCP строятся на этих же функциях (с
 - `what_changed(conn, ref=…, since=…, until=…)` — ревизии, решения проверки, статусы, переносы по папкам и связи за интервал;
 - `around_entity(conn, ref, depth=1, rels=…, statuses=…)` — кратчайшие пути по связям и полям
   `about` / `derived_from`; уверенность пути — по слабейшей оценённой связи, `evidence_role` —
-  по слабейшей роли источников.
+  по слабейшей роли источников; останавливается на `limit` (по умолчанию 300), `total` — узлов без предела;
+- `overview(conn, limit=…, project=…)` — весь кристалл без начальной записи (карта): хабы по `degree`,
+  их соседи и рёбра между ними.
 
 Агенты отмечают атомы, которые помогли (`amemo.usefulness.mark_helpful`); отметки затухают со временем
 и дают небольшой ограниченный подъём в выдаче — на статус и проверку они не влияют.
@@ -147,7 +256,7 @@ outcome, agent=…)` записывает вердикт и применяет �
 
 ## Подборки
 
-Подборка (`amem.bundle/2`; импорт читает и `amem.bundle/1`, строки `entities.jsonl` становятся атомами с теми же
+Подборка (`amem.bundle/3`; импорт читает и `amem.bundle/2`, и `amem.bundle/1`, строки `entities.jsonl` которой становятся атомами с теми же
 id) — отобранные записи, которые переносят из одного кристалла в другой: папка или
 zip с той же структурой. `manifest.json` пишется последним и хранит sha256 каждой части; части —
 `atoms.jsonl`, `links.jsonl`, `sources.jsonl`, `objects.jsonl` и `concepts.jsonl`,

@@ -2,15 +2,86 @@
 
 [Справочник на русском](library.ru.md) · [Back to README](../README.md)
 
-This page documents the Python library — the part of amemo that is ready today: the data model,
+This page documents the Python library: the data model,
 search, automatic checks, the review queue, profiles and cards, bundles, folders and backups.
 The HTTP service, CLI and MCP server build on these same functions (see the [roadmap](../README.md#roadmap)).
+
+## Quick start
+
+amemo needs Python 3.11+ and Docker (for PostgreSQL) on Linux, macOS or Windows. On Windows, run the commands in
+PowerShell with Docker Desktop, and the venv's pip is `.venv\Scripts\pip`; without Docker,
+[`install-agent.md`](install-agent.md) sets PostgreSQL up natively. WSL2 works too.
+
+**1. Start PostgreSQL and install the library**
+
+```bash
+git clone https://github.com/empty-complete/amemo.git
+cd amemo
+docker compose up -d --wait db      # PostgreSQL 18 + pgvector on 127.0.0.1:5435
+python3 -m venv .venv
+.venv/bin/pip install -e .          # or -e ".[embed]" for local multilingual vectors
+```
+
+**2. Write a fact with its source**
+
+```python
+from pathlib import Path
+
+from amemo import check, db, recipes
+from amemo.check import Proposal
+from amemo.ocfl_store import ObjectStore
+
+conn = db.connect("postgresql://amemo:amemo@127.0.0.1:5435/amemo")
+db.prepare(conn)                                  # migrations and the core vocabulary
+
+docs = Path("my-docs")                            # the folder with your source files
+store = ObjectStore(Path("amemo-objects"))         # cited files, kept by content hash
+(docs / "pgvector").mkdir(parents=True, exist_ok=True)
+(docs / "pgvector" / "README.md").write_text(
+    "## HNSW\n\nvector - up to 2,000 dimensions, halfvec - up to 4,000 dimensions\n")
+
+fact = {
+    "kind": "fact",
+    "label": {"en": "pgvector indexes vector with HNSW up to 2,000 dimensions",
+              "ru": "pgvector: индекс HNSW по vector — до 2000 измерений"},
+    "summary_plain": {"en": "Longer embeddings need halfvec, up to 4,000.",
+                      "ru": "Длинные векторы индексируются через halfvec, до 4000."},
+    "sources": [{"path": "pgvector/README.md",
+                 "selectors": [{"type": "heading", "value": "HNSW"}],
+                 "quote": "vector - up to 2,000 dimensions"}],
+}
+result = check.submit(conn, store, docs, [Proposal("atom", fact)], agent="model:my-agent")
+print(result.state, result.records[0]["status"])  # approved draft
+```
+
+Levels 1–4 passed and the file was copied into the store. The atom stays a `draft` until the semantic
+review (level 5) or a person confirms it.
+
+**3. Try to cite something the file doesn't say**
+
+```python
+wrong = {**fact, "sources": [{**fact["sources"][0], "quote": "vector - up to 16,000 dimensions"}]}
+result = check.submit(conn, store, docs, [Proposal("atom", wrong)], agent="model:my-agent")
+print(result.state, result.report["issues"][0]["code"])  # rejected quote_fuzzy
+```
+
+The whole batch is rejected and nothing is written. The report shows the closest real text in the file:
+`vector - up to 2,000 dimensions`.
+
+**4. Search**
+
+```python
+hits = recipes.exact_fact(conn, "halfvec", agent="model:my-agent")
+print(hits["items"][0]["label"]["en"])  # pgvector indexes vector with HNSW up to 2,000 dimensions
+```
+
+The sections below cover the rest.
 
 ## How it works
 
 - **Atoms** — typed statements (fact, term, method, decision, question, lesson,
-  requirement, parameter). **Entities** — things atoms talk about (project, document,
-  edition, organization, person, place, software, topic).
+  requirement, parameter). Things atoms talk about (project, document, edition,
+  organization, person, place, software, topic) are atoms of the `object` family too.
 - **Objects** — source files and references, stored by content digest (OCFL):
   a copy linked from a source is kept forever.
 - **Links** — typed relations between atoms (a named thing — project, document, artifact — is an atom of a preset kind of family `object`), with end-pair rules,
@@ -24,7 +95,7 @@ The HTTP service, CLI and MCP server build on these same functions (see the [roa
   (`amemo/packs/core` is the kernel itself; more packs via the `AMEMO_PACKS`
   environment variable). Codes used by records are enforced by foreign keys.
   A pack may depend on others (`requires`: pack name → version range); packs load
-  in dependency order, the core (version 1.3.0) first, cycles and unmet ranges are errors,
+  in dependency order, the core (version 2.1.0) first, cycles and unmet ranges are errors,
   and a concept's `broader` must lead to a code of the same scheme in a loaded pack. An atom kind
   has a `family`: `source` (knowledge from a document) or `work` (from the work itself); a kind
   without one counts as `work`.
@@ -37,9 +108,45 @@ The HTTP service, CLI and MCP server build on these same functions (see the [roa
 - **Hub groundwork** — every database has a stable `base_id`; atoms imported
   from another crystal carry `provenance.origin_base`.
 
+## Statuses and the atom format
+
+When the checks reject nothing, each record gets a status:
+
+| Status | Meaning |
+|---|---|
+| `draft` | Passed levels 1–4 without remarks; waits for the semantic review (level 5) |
+| `needs_review` | Has a warning or a high risk; waits for a person |
+| `auto_verified` | Passed all five levels with low risk |
+| `verified` | Confirmed by a person against the source. A person's own record is verified at once |
+| `rejected` | Rejected by a person |
+| `deprecated`, `superseded` | Retired; kept for history |
+
+**What an atom looks like** (`amem.atom/1`):
+
+```yaml
+kind: fact
+key: pgvector.hnsw_max_dimensions
+label:
+  en: pgvector indexes vector with HNSW up to 2,000 dimensions
+  ru: "pgvector: индекс HNSW по vector — до 2000 измерений"
+summary_plain:
+  en: Longer embeddings need halfvec, up to 4,000.
+  ru: Длинные векторы индексируются через halfvec, до 4000.
+content:
+  values:
+    - {property: max_indexed_dimensions, amount: 2000, unit: "1"}
+sources:
+  - path: pgvector/README.md
+    selectors: [{type: heading, value: HNSW}]
+    quote: vector - up to 2,000 dimensions
+    role: primary
+```
+
+The agent never sets the status; the checks and people do.
+
 ## Search
 
-Four named recipes in `amemo.recipes`, each returning plain JSON-compatible data:
+Five named recipes in `amemo.recipes`, each returning plain JSON-compatible data:
 
 - `exact_fact(conn, query, agent=…)` — codes and marks (exact and prefix), Russian full text
   and vectors merged with RRF; an exact code always comes first, ambiguity returns all candidates;
@@ -47,7 +154,9 @@ Four named recipes in `amemo.recipes`, each returning plain JSON-compatible data
 - `what_changed(conn, ref=…, since=…, until=…)` — revisions, review decisions, statuses, folder moves and links over time;
 - `around_entity(conn, ref, depth=1, rels=…, statuses=…)` — shortest paths over links and the
   `about` / `derived_from` fields; a path's confidence is its weakest scored link, and its
-  `evidence_role` is the weakest source role.
+  `evidence_role` is the weakest source role; it stops at `limit` (300 by default), and `total` counts nodes without it;
+- `overview(conn, limit=…, project=…)` — the whole crystal without a starting record (the map): hubs by `degree`,
+  their neighbours and the edges between them.
 
 Agents mark atoms that helped (`amemo.usefulness.mark_helpful`); marks decay over time and give
 a small capped boost in ranking — they never change status or checks.
@@ -152,7 +261,7 @@ kind)` returns the rules a kind gets from its templates.
 
 ## Bundles
 
-A bundle (`amem.bundle/2`; import also reads `amem.bundle/1`, whose `entities.jsonl` rows become atoms with the
+A bundle (`amem.bundle/3`; import also reads `amem.bundle/2` and `amem.bundle/1`, whose `entities.jsonl` rows become atoms with the
 same ids) is a selection of records carried from one database to another: a folder
 or a zip with the same layout. `manifest.json` is written last and holds the sha256 of every part;
 the parts are `atoms.jsonl`, `links.jsonl`, `sources.jsonl`, `objects.jsonl` and

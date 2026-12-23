@@ -19,3 +19,32 @@ CI checks this: `python tools/check_pack_versions.py` compares the packs with th
 
 Before 0.1.0a17 the digest also covered `.md` files. Rows with that older digest are accepted when the content
 for the base is the same, and rewritten (`amemo.packs.same_content`, `SHIPPED_LEGACY`).
+
+## The `ui` block of a template
+
+An optional `ui` block in an atom template sets how the web form looks: the body, the widgets beside the record and
+the labels of fields. It does not change the checks: whether a field is required comes from its rule.
+
+```yaml
+code: reading
+version: 1.0.0
+target: atom
+applies_to: reading
+fields:
+  - {path: about, required: true, kinds: [artifact]}
+  - {path: content.values, required: true}
+ui:
+  body: none                       # wanted | required | none
+  widgets: [sources, values_table] # sources, links, around, values_table, similar, children
+  fields:
+    - {path: "content.values[property=humidity]", label: {ru: Влажность, en: Air humidity}}
+```
+
+- A path in `ui.fields` is a rule of the template (or of its ancestors and interfaces), a field the form always
+  shows (`about`, `tags`, `codes`), or a property of the loaded vocabularies: `content.values[property=X]` or
+  `qualifiers[property=X]`. A path may appear once.
+- `required` in `ui.fields` is allowed only for a property. Properties from `ui.fields` replace the general
+  `content.values` field of the form.
+- When several templates apply to a kind, a field is taken by its path and `body` and `widgets` from the last
+  template that sets them (`amemo/forms.py`).
+- Only atom templates may have a `ui` block; the pack loader refuses anything else (`amemo/packs.py`, `_check_ui`).
