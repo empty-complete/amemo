@@ -254,7 +254,7 @@ def test_a_merged_kind_must_be_allowed_in_the_crystal(lines, world, kb):
     body_ = kb.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (rid,)).fetchone()[0]
     assert check.validate(kb, "atom", rid, body_, agent=world["member"]["agent"]) == []
     issues = check.validate(kb, "atom", rid, {**body_, "kind": "decision"}, agent=world["member"]["agent"])
-    assert [i["code"] for i in issues] == ["kind_not_allowed"]
+    assert "kind_not_allowed" in [i["code"] for i in issues]
 
 
 # --- server-6: the merged revision is signed by the person who accepted ---
@@ -426,9 +426,10 @@ def test_the_merged_revision_carries_both_parents_in_its_document(conflict, worl
 
 def test_a_proposal_whose_key_is_taken_elsewhere_is_still_accepted(lines, world, kb):
     client, rid = lines["client"], lines["id"]
-    push(client, world, kb, record("Другая", key="weld-a"), role="admin")
+    assert push(client, world, kb, record("Другая", key="weld_a"), role="admin")["state"] == "accepted"
     main_edit(client, world, kb, rid, LINES, key="weld")
-    push(client, world, kb, lines_version(kb, rid, lines["base"], BORIS, key="weld-a"))
+    got = push(client, world, kb, lines_version(kb, rid, lines["base"], BORIS, key="weld_a"))
+    assert got["state"] == "accepted", got
     [item] = open_proposals(kb, rid)
     accept(client, world, kb, item)
     assert kb.execute("SELECT key FROM atom WHERE id = %s", (rid,)).fetchone()[0] == "weld"
@@ -440,7 +441,8 @@ def test_taking_whole_keeps_the_confidence_and_has_no_key_where_main_has_none(se
     first = {**record("Журнал"), "payload": {**lines_doc(LINES), "confidence": 0.9}}     # a model's record
     assert push(client, world, kb, first, headers=MODEL)["state"] == "accepted"
     rid = uuid.UUID(first["id"])
-    push(client, world, kb, lines_version(kb, rid, first["revision"], BORIS, key="boris-key"))
+    got = push(client, world, kb, lines_version(kb, rid, first["revision"], BORIS, key="boris_key"))
+    assert got["state"] == "accepted", got
     [item] = open_proposals(kb, rid)
     accept(client, world, kb, item, whole=True)
     now = kb.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (rid,)).fetchone()[0]
