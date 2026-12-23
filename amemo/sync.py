@@ -559,31 +559,28 @@ class _Apply:
         so the cloud row is inserted beside it. Its text and history stay as they were."""
         if self.conn.execute("SELECT 1 FROM sync_known WHERE ref = %s", (local,)).fetchone():
             return False
-        home = self.conn.execute(
-            "SELECT l.source FROM crystal_log l JOIN crystal c ON c.id = l.source WHERE l.atom_id = %s "
-            "AND l.action IN ('move', 'merge') AND l.crystal = %s AND l.source IS NOT NULL AND c.retired_at IS NULL "
-            "AND c.mirror IS NULL AND NOT EXISTS (SELECT 1 FROM remote r WHERE r.crystal = c.id) "
-            "ORDER BY l.at DESC, l.id DESC LIMIT 1", (local, self.remote.crystal)).fetchone()
-        if home is None:
+        source = self.conn.execute(
+            "SELECT l.source FROM crystal_log l WHERE l.atom_id = %s AND l.action IN ('move', 'merge') "
+            "AND l.crystal = %s AND l.source IS NOT NULL ORDER BY l.at DESC, l.id DESC LIMIT 1",
+            (local, self.remote.crystal)).fetchone()
+        home = (home_of(self.conn, source[0]),) if source is not None else None
+        if home is None or home[0] is None:
             return False
         if self.conn.execute("SELECT 1 FROM sync_outbox WHERE remote = %s AND state = 'sent' AND %s = ANY(records)",
                              (self.remote.id, local)).fetchone():
             # it left without an answer: the server's record may be this very one — wait for the answer (the document
             # is parked and retried after it, see push)
             raise SyncError(f"the record {local} was sent and the server has not answered yet")
-        self.conn.execute("SELECT set_config('amemo.sync', 'local', true)")
-        try:
-            self.conn.execute("UPDATE atom SET crystal = %s WHERE id = %s", (home[0], local))
-            self.conn.execute("INSERT INTO crystal_log (agent, action, crystal, source, atom_id, detail) "
-                              "VALUES (%s, 'move', %s, %s, %s, %s)",
-                              (self.agent(SYNC_AGENT), home[0], self.remote.crystal, local,
-                               Jsonb({"reason": "the server already holds a record with this id"})))
+        # its own savepoint: a failure rolls the local mode back with it, and the document is parked (exchange-12)
+        with self.conn.transaction():
+            self.conn.execute("SELECT set_config('amemo.sync', 'local', true)")
+            go_home(self.conn, local, home[0], self.remote.crystal, agent=self.agent(SYNC_AGENT),
+                    reason="the server already holds a record with this id")
             self.conn.execute("UPDATE sync_outbox SET state = 'rejected', answered_at = now(), reason = %s "
                               "WHERE remote = %s AND state = 'unsent' AND %s = ANY(records)",
                               (Jsonb(_local_report("id_taken", "the server already holds a record with this id: "
                                                    "the record went back to its crystal; send your version instead")),
                                self.remote.id, local))
-        finally:
             self.conn.execute("SELECT set_config('amemo.sync', 'apply', true)")
         self.ids._records_in.clear()
         self.ids._records_out.clear()
@@ -594,7 +591,7 @@ class _Apply:
         A pair whose cloud row was removed (disconnected, purged) gets the new row."""
         for (mine,) in self.conn.execute(
                 "SELECT a.id FROM atom a JOIN crystal c ON c.id = a.crystal WHERE (a.id = %(w)s OR a.origin = %(w)s) "
-                "AND a.id <> %(cloud)s AND c.mirror IS NULL AND NOT EXISTS (SELECT 1 FROM remote r "
+                "AND a.id <> %(cloud)s AND NOT EXISTS (SELECT 1 FROM remote r "
                 "WHERE r.crystal = a.crystal) ORDER BY a.id", {"w": wire, "cloud": cloud}).fetchall():
             self.conn.execute(
                 "INSERT INTO version_pair (id, mine, crystal, wire, cloud, found) VALUES (%s, %s, %s, %s, %s, %s) "
@@ -908,7 +905,10 @@ def apply_batch(conn: psycopg.Connection, remote: Remote, batch: dict, *, retry_
             return 0
         from .ontology import exchange
         package = batch.get('ontology')
-        exchange.receive(conn, remote, package)
+        if docs or not retry_parked:
+            # a retry of parked documents (retry_parked, empty batch) brings no package: the server's package was
+            # verified by pull (_state) and the parked documents when they arrived (review life-1)
+            exchange.receive(conn, remote, package)
         verified = package['artifacts'] if package else {}
         for document in docs:
             if document.get('type') == 'revision' and document.get('ontology') is not None:
@@ -987,7 +987,7 @@ def restart(conn: psycopg.Connection, remote: Remote) -> None:
         conn.execute("UPDATE sync_known SET confirmed = false, seq = NULL WHERE remote = %s", (remote.id,))
         conn.execute("DELETE FROM sync_parked WHERE remote = %s", (remote.id,))
         conn.execute("DELETE FROM sync_fetch WHERE remote = %s", (remote.id,))
-        conn.execute("UPDATE remote SET cursor = 0, cursor_mark = NULL WHERE id = %s", (remote.id,))
+        conn.execute("UPDATE remote SET cursor = 0, cursor_mark = NULL, retry = false WHERE id = %s", (remote.id,))
 
 
 def retry_parked(conn: psycopg.Connection, remote: Remote) -> int:
@@ -1987,15 +1987,64 @@ def _unsent(conn, remote: Remote) -> tuple[list[uuid.UUID], list[uuid.UUID]]:
     return atoms, links
 
 
+def _cloud(conn, crystal) -> bool:
+    # a copy is a crystal with a connection row (a left former copy, mirror without one, is personal again)
+    return conn.execute("SELECT EXISTS (SELECT 1 FROM remote r WHERE r.crystal = c.id) "
+                        "FROM crystal c WHERE c.id = %s", (crystal,)).fetchone() in (None, (True,))
+
+
+def home_of(conn: psycopg.Connection, source) -> uuid.UUID | None:
+    """The personal crystal a record published from source goes back to: source itself, or the crystal it was merged
+    into (crystal.merged_into, followed to an active crystal), else the main crystal (review life-3: no record is ever
+    deleted for want of a home). None — source is a cloud crystal (the record was not published from home)."""
+    if source is None or _cloud(conn, source):
+        return None
+    seen, at = set(), source
+    while at is not None and at not in seen:
+        seen.add(at)
+        row = conn.execute("SELECT retired_at IS NULL, merged_into FROM crystal WHERE id = %s", (at,)).fetchone()
+        if row is None:
+            break
+        if row[0]:
+            return at if not _cloud(conn, at) else conn.execute("SELECT amemo_main_crystal()").fetchone()[0]
+        at = row[1]
+    return conn.execute("SELECT amemo_main_crystal()").fetchone()[0]
+
+
+def go_home(conn: psycopg.Connection, atom_id, target, cloud, *, agent: str, reason: str) -> tuple[bool, str | None]:
+    """Move a record of the cloud crystal back to its personal crystal target, in its own savepoint: (moved, note).
+    A key the record holds that is taken in target is left off the returning row (the body keeps it), with a note
+    (review life-5, exchange-11, -12): it stops nothing."""
+    note = None
+    with conn.transaction():
+        key = conn.execute("SELECT key FROM atom WHERE id = %s AND crystal = %s", (atom_id, cloud)).fetchone()
+        if key is None:
+            return False, None
+        if key[0] is not None and conn.execute("SELECT 1 FROM atom WHERE crystal = %s AND key = %s AND id <> %s",
+                                               (target, key[0], atom_id)).fetchone():
+            conn.execute("UPDATE atom SET key = NULL WHERE id = %s", (atom_id,))
+            note = (f"atm:{atom_id}: the key {key[0]} is taken in its home crystal — the record came back without "
+                    "it (its text keeps it)")
+        conn.execute("UPDATE atom SET crystal = %s WHERE id = %s AND crystal = %s", (target, atom_id, cloud))
+        conn.execute("INSERT INTO crystal_log (agent, action, crystal, source, atom_id, detail) "
+                     "VALUES (%s, 'move', %s, %s, %s, %s)", (agent, target, cloud, atom_id, Jsonb({"reason": reason})))
+    return True, note
+
+
 def homes(conn: psycopg.Connection, remote: Remote) -> dict:
-    """Records of the copy that were published from a personal crystal: record → that crystal (the newest move into
-    the cloud crystal, crystal_log). Only an active personal crystal counts, not another copy."""
-    return dict(conn.execute(
-        "SELECT DISTINCT ON (l.atom_id) l.atom_id, l.source FROM crystal_log l "
-        "JOIN atom a ON a.id = l.atom_id AND a.crystal = %(c)s JOIN crystal h ON h.id = l.source "
-        "WHERE l.crystal = %(c)s AND l.action IN ('move', 'merge') AND h.retired_at IS NULL AND h.mirror IS NULL "
-        "AND NOT EXISTS (SELECT 1 FROM remote r WHERE r.crystal = h.id) ORDER BY l.atom_id, l.at DESC, l.id DESC",
-        {"c": remote.crystal}).fetchall())
+    """Records of the copy that were published from a personal crystal: record → the crystal it goes back to (the
+    newest move into the cloud crystal, crystal_log; home_of follows a merged crystal). A move from another copy does
+    not count."""
+    out = {}
+    for atom_id, source in conn.execute(
+            "SELECT DISTINCT ON (l.atom_id) l.atom_id, l.source FROM crystal_log l "
+            "JOIN atom a ON a.id = l.atom_id AND a.crystal = %(c)s WHERE l.crystal = %(c)s "
+            "AND l.action IN ('move', 'merge') AND l.source IS NOT NULL ORDER BY l.atom_id, l.at DESC, l.id DESC",
+            {"c": remote.crystal}).fetchall():
+        target = home_of(conn, source)
+        if target is not None:
+            out[atom_id] = target
+    return out
 
 
 def disable(conn: psycopg.Connection, name: str, *, confirm: bool, move_to=None, agent: str,
@@ -2045,9 +2094,10 @@ def disable(conn: psycopg.Connection, name: str, *, confirm: bool, move_to=None,
                          "WHERE remote = %s AND state IN ('unsent', 'sent') AND records && %s::uuid[]",
                          (Jsonb(_local_report("withdrawn", "moved to a personal crystal when synchronisation was "
                                                            "turned off")), remote.id, atoms))
-    kept = purge(conn, remote, expect_unsent=set(), home=going_home, agent=agent)
+    notes: list[str] = []
+    kept = purge(conn, remote, expect_unsent=set(), home=going_home, agent=agent, notes=notes)
     return {"name": name, "moved": len([m for m in moved if m.get("moved")]), "home": len(going_home), "kept": kept,
-            "sync": False}
+            "sync": False, **({"notes": notes} if notes else {})}
 
 
 PURGE_TABLES = ("atom", "atom_revision", "link", "changeset", "status_log", "folder_log", "atom_about",
@@ -2056,7 +2106,7 @@ PURGE_TABLES = ("atom", "atom_revision", "link", "changeset", "status_log", "fol
 
 
 def purge(conn: psycopg.Connection, remote: Remote, *, expect_unsent: set | None = None, home: dict | None = None,
-          agent: str = SYNC_AGENT) -> int:
+          agent: str = SYNC_AGENT, notes: list | None = None) -> int:
     """Удалить локальную копию кристалла одной транзакцией (только по явному выключению — disable). Триггеры
     пользователя неизменяемых таблиц выключаются на время этой транзакции и включаются в ней же: другие сессии ждут
     блокировки таблиц до её конца, другой путь удаления не появляется. Сначала — связи из командных записей и
@@ -2078,12 +2128,10 @@ def purge(conn: psycopg.Connection, remote: Remote, *, expect_unsent: set | None
         if home:
             conn.execute("INSERT INTO agent (id) VALUES (%s) ON CONFLICT (id) DO NOTHING", (agent,))
             for atom_id, target in sorted(home.items(), key=lambda pair: str(pair[0])):
-                if conn.execute("UPDATE atom SET crystal = %s WHERE id = %s AND crystal = %s",
-                                (target, atom_id, crystal)).rowcount:
-                    conn.execute("INSERT INTO crystal_log (agent, action, crystal, source, atom_id, detail) "
-                                 "VALUES (%s, 'move', %s, %s, %s, %s)",
-                                 (agent, target, crystal, atom_id,
-                                  Jsonb({"reason": "synchronisation turned off: back home with its history"})))
+                _, note = go_home(conn, atom_id, target, crystal, agent=agent,
+                                  reason="synchronisation turned off: back home with its history")
+                if note and notes is not None:
+                    notes.append(note)
         atoms, links = _unsent(conn, remote)
         if expect_unsent is not None and (set(atoms) | set(links)) - expect_unsent:
             raise SyncError(f"new records of {remote.name} appeared while synchronisation was being turned off: "
@@ -2346,6 +2394,10 @@ def plan(conn: psycopg.Connection, name: str, action: str) -> dict:
     records_ = conn.execute("SELECT count(*) FROM atom WHERE crystal = %s", (remote.crystal,)).fetchone()[0] \
         if remote.crystal else 0
     atoms, links = _unsent(conn, remote) if remote.crystal else ([], [])
+    # as disable counts: records published from a personal crystal go back there (home, the default) and do not
+    # need move_to; their unsent links go with them (review life-13)
+    going_home = homes(conn, remote) if action == "disable" and remote.crystal else {}
+    atoms = [a for a in atoms if a not in going_home]
     labels = _labels(conn, atoms[:PLAN_LIST])
     unsent = [{"ref": f"atm:{a}", "label": labels.get(a, "")} for a in atoms[:PLAN_LIST]]
     blocked = None
@@ -2354,13 +2406,13 @@ def plan(conn: psycopg.Connection, name: str, action: str) -> dict:
                 "SELECT 1 FROM sync_outbox WHERE remote = %s AND state = 'sent'", (remote.id,)).fetchone():
             blocked = "in_flight"
         else:
-            moving = set(atoms)
+            moving = set(atoms) | set(going_home)
             if any(conn.execute("SELECT src_atom FROM link WHERE id = %s", (link,)).fetchone()[0] not in moving
                    for link in links):
                 blocked = "unsent_links"
     return {"name": name, "action": action, "records": records_, "unsent_count": len(atoms), "unsent": unsent,
             "unsent_links": len(links), "move_required": action == "disable" and bool(atoms),
-            "copy_kept": action == "disconnect" and records_ > 0, "blocked": blocked}
+            "copy_kept": action == "disconnect" and records_ > 0, "blocked": blocked, "home": len(going_home)}
 
 
 def record_states(conn: psycopg.Connection, crystal) -> list[dict]:

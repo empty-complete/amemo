@@ -6383,6 +6383,7 @@ components:
         move_required: { type: boolean, description: "disable: records not sent must go to a personal crystal (move_to)" }
         copy_kept: { type: boolean, description: "disconnect: the copy stays here, readable" }
         blocked: { type: [string, "null"], enum: [in_flight, unsent_links, null], description: "in_flight — sent records wait for the answer; unsent_links — links of records on the server are not sent: exchange first" }
+        home: { type: integer, description: "disable: records published from a personal crystal that go back there with their history (to the crystal it was merged into, else the main one); they need no move_to" }
 
     SyncRecordState:
       type: object

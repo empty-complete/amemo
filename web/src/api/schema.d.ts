@@ -5557,6 +5557,8 @@ export interface components {
              * @enum {string|null}
              */
             blocked: "in_flight" | "unsent_links" | null;
+            /** @description disable: records published from a personal crystal that go back there with their history (to the crystal it was merged into, else the main one); they need no move_to */
+            home?: number;
         };
         SyncRecordState: {
             ref: string;

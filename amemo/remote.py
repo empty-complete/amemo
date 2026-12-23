@@ -115,7 +115,8 @@ def taken(conn: psycopg.Connection, url: str, crystal_id, *, moved: bool = False
 
     if not crystal_id:
         return None
-    adopt(conn)
+    # a preview changes nothing here: a crystal becomes a cloud copy again only by the person's connection
+    # (review life-7, privacy-5)
     held = conn.execute("SELECT url, sync, sync_state FROM remote WHERE crystal = %s", (str(crystal_id),)).fetchone()
     if held is not None:
         if held[0] == url:
@@ -126,7 +127,15 @@ def taken(conn: psycopg.Connection, url: str, crystal_id, *, moved: bool = False
             return "the copy of this crystal still exchanges with its address: turn it off first"
         return ("it is the copy of another team server's crystal on this device (if this is the same server at a new "
                 "address, connect again with moved)")
-    if conn.execute("SELECT 1 FROM crystal WHERE id = %s", (str(crystal_id),)).fetchone() is not None:
+    row = conn.execute("SELECT mirror FROM crystal WHERE id = %s", (str(crystal_id),)).fetchone()
+    if row is not None:
+        if row[0] is not None:
+            # a former copy whose connection was removed (remote.remove of an empty copy): connecting it again
+            # makes it the copy of this crystal once more (_rejoin); its own notes written since stay own
+            if row[0].get("url") == url or moved:
+                return None
+            return ("it was the copy of another team server's crystal on this device (if this is the same server at "
+                    "a new address, connect again with moved)")
         return "it is a crystal of this device, not a copy of this server's crystal"
     return None
 
@@ -213,8 +222,10 @@ def preview(conn: psycopg.Connection, address: str, code: str, *, opener=None, m
                           code="update_required", status=409)
     crystal = seen.get("crystal") or {}
     _refuse_taken(conn, url, crystal.get("id"), moved)
-    held = conn.execute("SELECT name, sync_state FROM remote WHERE crystal = %s", (crystal.get("id"),)).fetchone() \
-        if crystal.get("id") else None
+    held = conn.execute("SELECT name, CASE WHEN sync THEN sync_state ELSE 'detached' END FROM remote "
+                        "WHERE crystal = %s", (crystal.get("id"),)).fetchone() if crystal.get("id") else None
+    former = conn.execute("SELECT name, retired_at IS NOT NULL FROM crystal WHERE id = %s AND mirror IS NOT NULL",
+                          (crystal.get("id"),)).fetchone() if crystal.get("id") and held is None else None
     wanted = _name(None, crystal.get("name") or urlsplit(url).hostname or "team")
     final, n = wanted, 1
     while conn.execute("SELECT 1 FROM remote WHERE name = %s", (final,)).fetchone():
@@ -223,6 +234,8 @@ def preview(conn: psycopg.Connection, address: str, code: str, *, opener=None, m
     if held is not None:
         row = conn.execute("SELECT name FROM crystal WHERE id = %s", (crystal.get("id"),)).fetchone()
         label = row[0] if row else crystal.get("name") or final
+    elif former is not None:
+        label = free_label(conn, former[0]) if former[1] else former[0]
     else:
         label = free_label(conn, crystal.get("name") or final)
     again = rebuilt(conn, url, crystal.get("id"), seen.get("records"))
@@ -233,8 +246,9 @@ def preview(conn: psycopg.Connection, address: str, code: str, *, opener=None, m
             "name": held[0] if held else final,
             # подключён и обменивается — второй раз не подключают; остановленный обмен (отключён, доступ отозван, сервер
             # восстановлен из копии) подключают снова тем же кристаллом: копия здесь и продолжает обмен
+            # sync off (purge leaves sync_state NULL) counts as detached, not as connected (review life-15)
             "connected": held is not None and held[1] not in sync.STOPPED,
-            "detached": held is not None and held[1] in sync.STOPPED}
+            "detached": (held is not None and held[1] in sync.STOPPED) or former is not None}
 
 
 def free_label(conn: psycopg.Connection, wanted: str) -> str:
@@ -285,7 +299,7 @@ def add(conn: psycopg.Connection, address: str, code: str, *, agent: str, name: 
     named = (made.get("crystal") or {}).get("id")
     before = conn.execute("SELECT name FROM remote WHERE crystal = %s", (named,)).fetchone() if named else None
     try:
-        stored = _store(conn, url, made, name, moved)
+        stored = _store(conn, url, made, name, moved, agent=agent)
         if question and rebuilt and before is None and named == (seen.get("crystal") or {}).get("id"):
             stored["rebuilt"] = rebuild(conn, question["crystal"], stored["name"])
         return stored
@@ -311,10 +325,13 @@ def add(conn: psycopg.Connection, address: str, code: str, *, agent: str, name: 
                           "invitation code is used — ask for a new one", code="connect_failed", status=500) from e
 
 
-def _store(conn: psycopg.Connection, url: str, made: dict, name: str | None, moved: bool = False) -> dict:
+def _store(conn: psycopg.Connection, url: str, made: dict, name: str | None, moved: bool = False, *,
+           agent: str | None = None) -> dict:
     """Запомнить подключение после входа (код уже потрачен): новая строка или копия того же кристалла снова."""
     crystal = made.get("crystal") or {}
     _refuse_taken(conn, url, crystal.get("id"), moved)  # сервер назвал при входе не тот кристалл, что в предпросмотре
+    if crystal.get("id"):
+        _rejoin(conn, crystal["id"], agent=agent)
     wanted = _name(name, crystal.get("name") or urlsplit(url).hostname or "team")
     final, n = wanted, 1
     while conn.execute("SELECT 1 FROM remote WHERE name = %s", (final,)).fetchone():
@@ -330,7 +347,7 @@ def _store(conn: psycopg.Connection, url: str, made: dict, name: str | None, mov
         with conn.transaction():
             conn.execute("UPDATE remote SET url = %s, token = %s, token_id = %s, crystal_name = %s, role = %s, "
                          "member = %s, checked_at = now(), state = 'connected', sync = true, cursor = 0, "
-                         "cursor_mark = NULL, sync_state = NULL, sync_error = NULL WHERE name = %s",
+                         "cursor_mark = NULL, sync_state = NULL, sync_error = NULL, retry = false WHERE name = %s",
                          (url, made["token"], made.get("token_id"), crystal.get("name"), member.get("role"),
                           member.get("uid"), old[0]))
             # всё, что копия помнила о прежнем журнале (номера позиций по записям, отложенные документы, паузы
@@ -353,7 +370,33 @@ def _store(conn: psycopg.Connection, url: str, made: dict, name: str | None, mov
     return get(conn, final)
 
 
-def adopt(conn: psycopg.Connection) -> list[str]:
+def _rejoin(conn: psycopg.Connection, crystal_id, *, agent: str | None) -> None:
+    """The person connects a former copy again (crystal.mirror, no connection row): it becomes the copy of this
+    crystal once more. A merged one comes back active under a free name (review life-6); notes written in it since it
+    was left stay own and unlocked — they move to a new personal crystal of the same name before the copy is guarded
+    again (review life-7). Nothing happens for any other crystal."""
+    from . import crystals, sync
+
+    row = conn.execute("SELECT name, retired_at IS NOT NULL, mirror FROM crystal WHERE id = %s AND mirror IS NOT NULL "
+                       "AND NOT EXISTS (SELECT 1 FROM remote r WHERE r.crystal = crystal.id)",
+                       (str(crystal_id),)).fetchone()
+    if row is None:
+        return
+    label, retired, _ = row
+    if retired:
+        conn.execute("UPDATE crystal SET retired_at = NULL, merged_into = NULL, name = %s WHERE id = %s",
+                     (free_label(conn, label), str(crystal_id)))
+    notes = [f"atm:{r[0]}" for r in conn.execute("SELECT id FROM atom WHERE crystal = %s ORDER BY id",
+                                                 (str(crystal_id),)).fetchall()]
+    if notes:
+        who = agent or sync.SYNC_AGENT
+        mine = crystals.create(conn, free_label(conn, label), agent=who)
+        crystals.move(conn, mine["id"], notes, agent=who)
+    conn.execute("UPDATE crystal SET mirror = mirror - 'left' WHERE id = %s", (str(crystal_id),))
+    adopt(conn, only=crystal_id)
+
+
+def adopt(conn: psycopg.Connection, *, only=None) -> list[str]:
     """Copies restored from a backup (crystal.mirror, 0059) without their connection: each gets a detached remote row
     without a token, and all its records, revisions and links count as known but unconfirmed. The guard protects the
     copy again, amemo remote add for the same address (or moved) connects it again, the first exchange reads the
@@ -364,8 +407,11 @@ def adopt(conn: psycopg.Connection) -> list[str]:
                     "(SELECT 1 FROM information_schema.columns WHERE table_name = 'crystal' AND column_name = 'mirror' "
                     "AND table_schema = current_schema())").fetchone()[1] is None:
         return []
+    # a copy left by the person (remote.remove, mirror.left) or merged into another crystal is not a copy any more
     rows = conn.execute("SELECT c.id, c.name, c.mirror FROM crystal c WHERE c.mirror IS NOT NULL AND NOT EXISTS "
-                        "(SELECT 1 FROM remote r WHERE r.crystal = c.id) ORDER BY c.id").fetchall()
+                        "(SELECT 1 FROM remote r WHERE r.crystal = c.id) AND coalesce(c.mirror->>'left', '') <> 'true' "
+                        "AND c.retired_at IS NULL AND (%(only)s::uuid IS NULL OR c.id = %(only)s::uuid) ORDER BY c.id",
+                        {"only": str(only) if only else None}).fetchall()
     out = []
     for crystal_id, label, mirror in rows:
         wanted = _name(None, (mirror or {}).get("name") or label or "team")
@@ -454,5 +500,9 @@ def remove(conn: psycopg.Connection, name: str, *, opener=None) -> dict:
         conn.execute("UPDATE remote SET token = '', token_id = NULL, sync = false, sync_state = 'detached', "
                      "state = 'removed' WHERE name = %s", (name,))
         return {"name": name, "removed": True, "token_revoked": revoked, "copy_kept": True}
+    # the crystal stays as a personal one; mirror keeps the server it came from, marked left: no restore and no
+    # preview makes it a copy again, only connecting it (taken, _rejoin) (review life-7, privacy-5)
+    conn.execute("UPDATE crystal SET mirror = mirror || '{\"left\": true}'::jsonb WHERE mirror IS NOT NULL AND id = "
+                 "(SELECT crystal FROM remote WHERE name = %s)", (name,))
     conn.execute("DELETE FROM remote WHERE name = %s", (name,))
     return {"name": name, "removed": True, "token_revoked": revoked}

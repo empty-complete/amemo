@@ -512,9 +512,8 @@ _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 
 
 def _cloud_crystals(conn) -> set[uuid.UUID]:
-    """Crystals that are copies of a server's crystal (a connection or a restored copy, crystal.mirror)."""
-    return {r[0] for r in conn.execute("SELECT crystal FROM remote WHERE crystal IS NOT NULL UNION "
-                                       "SELECT id FROM crystal WHERE mirror IS NOT NULL").fetchall()}
+    """Crystals that are copies of a server's crystal (with a connection row; a restored copy gets one, remote.adopt)."""
+    return {r[0] for r in conn.execute("SELECT crystal FROM remote WHERE crystal IS NOT NULL").fetchall()}
 
 
 def _one_version(conn, atoms: dict[uuid.UUID, dict], crystal=None) -> tuple[dict[uuid.UUID, dict], int,

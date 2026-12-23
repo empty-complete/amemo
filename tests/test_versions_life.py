@@ -1,0 +1,188 @@
+"""The life of a copy around versions of one record (review 2 of parts 2 and 4a, findings life-* and the ones fixed
+with them): retrying parked documents, going home through a merged crystal or past a taken key, a former copy that
+becomes a cloud copy again only by the person's connection."""
+import uuid
+
+from amemo import crystals, remote, sync, team
+from amemo.ontology import exchange as ontology_exchange
+from sync_support import doc, personal_rows, publish, upload
+from test_versions_safety import _park_like_before, mine
+
+pytest_plugins = ["test_team_service", "sync_support"]
+
+URL = "http://127.0.0.1:8767"
+
+
+def rid(result) -> uuid.UUID:
+    return uuid.UUID(str(result["records"][0]["record_id"]))
+
+
+def own(member, label, crystal=None, **extra):
+    return rid(member.write(doc(label, **extra), crystal=crystal))
+
+
+def where(conn, record_id) -> str | None:
+    row = conn.execute("SELECT crystal::text FROM atom WHERE id = %s", (record_id,)).fetchone()
+    return row[0] if row else None
+
+
+def pushes(member):
+    return [s for s in member.transport.sent if s["path"].endswith("/sync/push")]
+
+
+# --- life-1: a retry of parked documents does not ask for the ontology again ---
+
+def test_parked_documents_retry_on_a_crystal_with_its_own_ontology(two, tmp_path, monkeypatch):
+    b, server = two["b"], two["server"]
+    own_ = mine(b, 2)
+    _park_like_before(b, server, tmp_path, two["world"]["admin"]["agent"], own_)
+    # the crystal's schema is not one of the pins an older server could not send (research, own kinds)
+    monkeypatch.setattr(ontology_exchange, "_legacy_pins", lambda: frozenset())
+    assert b.conn.execute("SELECT count(*) FROM sync_parked").fetchone()[0] > 0
+    sync.retry_parked(b.conn, sync.get(b.conn, "team"))
+    assert b.conn.execute("SELECT count(*) FROM sync_parked").fetchone()[0] == 0
+    assert b.conn.execute("SELECT retry FROM remote").fetchone()[0] is False
+
+
+def test_restart_clears_the_retry_flag(two):
+    b = two["b"]
+    b.conn.execute("UPDATE remote SET retry = true")
+    sync.restart(b.conn, sync.get(b.conn, "team"))
+    assert b.conn.execute("SELECT retry FROM remote").fetchone()[0] is False
+
+
+# --- life-3: home through a merged crystal ---
+
+def test_a_record_from_a_merged_crystal_goes_home_to_the_crystal_it_was_merged_into(two):
+    b = two["b"]
+    lab = crystals.create(b.conn, "Лаборатория", agent=b.agent)["id"]
+    p = own(b, "Из лаборатории", crystal=lab)
+    publish(b, [p])
+    b.exchange()
+    crystals.merge(b.conn, lab, b.personal, agent=b.agent)
+    plan = sync.plan(b.conn, "team", "disable")
+    assert plan["home"] == 1 and plan["move_required"] is False
+    done = sync.disable(b.conn, "team", confirm=True, agent=b.agent)
+    assert done["home"] == 1
+    assert where(b.conn, p) == b.personal
+
+
+# --- life-5, exchange-11, exchange-12: a key taken at home is left off ---
+
+def test_disconnect_with_a_key_taken_at_home_brings_the_record_back_without_it(two):
+    b = two["b"]
+    p = own(b, "Регламент", key="rules-1")
+    publish(b, [p])
+    b.exchange()
+    other = own(b, "Новый регламент", key="rules-1")
+    done = sync.disable(b.conn, "team", confirm=True, agent=b.agent)
+    assert done["home"] == 1
+    assert len(done["notes"]) == 1 and "rules-1" in done["notes"][0]
+    assert b.conn.execute("SELECT crystal::text, key FROM atom WHERE id = %s", (p,)).fetchone() == (b.personal, None)
+    assert b.conn.execute("SELECT key FROM atom WHERE id = %s", (other,)).fetchone()[0] == "rules-1"
+    assert b.conn.execute("SELECT payload->>'key' FROM atom_current WHERE atom_id = %s", (p,)).fetchone()[0] == \
+        "rules-1"                                                            # the text keeps it
+
+
+def test_a_record_going_home_past_a_taken_key_does_not_stop_the_exchange(two, tmp_path):
+    b = two["b"]
+    p = own(b, "Опубликована без сети", key="rules-2")
+    upload(b, two["server"], two["world"]["admin"]["agent"], tmp_path, [p])
+    b.transport.cut = True
+    publish(b, [p])
+    b.transport.cut = False
+    own(b, "Заняла ключ", key="rules-2")
+    b.exchange()
+    assert where(b.conn, p) == b.personal
+    assert b.conn.execute("SELECT key FROM atom WHERE id = %s", (p,)).fetchone()[0] is None
+    assert b.conn.execute("SELECT count(*) FROM sync_parked").fetchone()[0] == 0
+    assert sync.get(b.conn, "team").state == "in_sync"
+
+
+# --- life-13: the plan counts what disable counts ---
+
+def test_the_plan_does_not_ask_for_a_crystal_for_records_that_go_home(two):
+    b = two["b"]
+    p = own(b, "Ушла без сети")
+    b.transport.cut = True
+    publish(b, [p])
+    plan = sync.plan(b.conn, "team", "disable")
+    assert (plan["unsent_count"], plan["move_required"], plan["home"]) == (0, False, 1)
+
+
+# --- life-7, privacy-5, life-6, life-15: a former copy becomes a copy again only by the person ---
+
+def _leave(member, monkeypatch):
+    """Turn synchronisation off and disconnect: the empty copy stays as a crystal with mirror."""
+    sync.disable(member.conn, "team", confirm=True, agent=member.agent)
+    monkeypatch.setattr(remote, "_request", lambda *args, **kw: {})
+    remote.remove(member.conn, "team")
+
+
+def _join(member, server, monkeypatch):
+    code = team.invite(server, member=member.uid)["code"]
+    joined = {}
+
+    def request(method, url, *, body=None, token=None, opener=None):
+        if url.endswith("/join/preview"):
+            return team.preview(server, body["code"])
+        joined.update(team.join(server, body["code"], name=body["name"], uid=body["uid"], device=body["device"]))
+        return joined
+
+    monkeypatch.setattr(remote, "_request", request)
+    return code, joined
+
+
+def test_a_former_copy_stays_personal_after_a_preview_and_a_restore(two, monkeypatch):
+    b, server = two["b"], two["server"]
+    _leave(b, monkeypatch)
+    assert b.conn.execute("SELECT mirror->>'left' FROM crystal WHERE id = %s", (b.crystal,)).fetchone()[0] == "true"
+    note = own(b, "Своя заметка в бывшей копии", crystal=b.crystal)
+    code, _ = _join(b, server, monkeypatch)
+    seen = remote.preview(b.conn, URL, code)
+    assert seen["detached"] is True and seen["connected"] is False
+    assert remote.adopt(b.conn) == []                                     # what a restore runs
+    assert b.conn.execute("SELECT count(*) FROM remote").fetchone()[0] == 0
+    b.write(records=[(note, 1, doc("Правка своей заметки"))], crystal=b.crystal)
+    assert b.conn.execute("SELECT count(*) FROM atom_revision WHERE atom_id = %s", (note,)).fetchone()[0] == 2
+
+
+def test_connecting_a_former_copy_again_keeps_own_notes_own(two, monkeypatch):
+    b, server = two["b"], two["server"]
+    _leave(b, monkeypatch)
+    note = own(b, "Написана после отключения", crystal=b.crystal)
+    code, joined = _join(b, server, monkeypatch)
+    remote.add(b.conn, URL, code, agent=b.agent)
+    b.transport.token = joined["token"]
+    home = where(b.conn, note)
+    assert home != str(b.crystal)                                         # a personal crystal of the same name
+    assert b.conn.execute("SELECT 1 FROM remote WHERE crystal::text = %s", (home,)).fetchone() is None
+    b.transport.sent.clear()
+    b.exchange()
+    assert sync.get(b.conn, "team").state == "in_sync"
+    assert pushes(b) == []
+    assert sync.lost_records(b.conn, sync.get(b.conn, "team")) == []
+    b.write(records=[(note, 1, doc("Всё ещё своя"))], crystal=home)
+
+
+def test_a_merged_former_copy_comes_back_active_when_connected_again(two, monkeypatch):
+    b, server = two["b"], two["server"]
+    _leave(b, monkeypatch)
+    crystals.merge(b.conn, b.crystal, b.personal, agent=b.agent)
+    code, joined = _join(b, server, monkeypatch)
+    remote.add(b.conn, URL, code, agent=b.agent)
+    b.transport.token = joined["token"]
+    assert b.conn.execute("SELECT retired_at, merged_into FROM crystal WHERE id = %s",
+                          (b.crystal,)).fetchone() == (None, None)
+    before = personal_rows(b.conn)
+    b.exchange()
+    assert sync.get(b.conn, "team").state == "in_sync"
+    assert personal_rows(b.conn) == before
+
+
+def test_a_preview_of_a_copy_with_synchronisation_off_says_detached(two, monkeypatch):
+    b, server = two["b"], two["server"]
+    sync.disable(b.conn, "team", confirm=True, agent=b.agent)
+    code, _ = _join(b, server, monkeypatch)
+    seen = remote.preview(b.conn, URL, code)
+    assert seen["detached"] is True and seen["connected"] is False
