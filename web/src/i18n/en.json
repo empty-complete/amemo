@@ -1889,8 +1889,7 @@
   },
   "memory": {
     "profile": "Personal profile",
-    "consent": "Allow Catalyst to infer and remember observations about you. Turning this off stops collection and use. Chat and search remain available.",
-    "intro": "Catalyst starts as your assistant. Messages and excerpts from allowed crystals may be sent to the connection you select."
+    "consent": "Allow Catalyst to infer and remember observations about you. Turning this off stops collection and use. Chat and search remain available."
   },
   "keeper": {
     "title": "Catalyst",
