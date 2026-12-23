@@ -1,8 +1,18 @@
 /* Экраны Каталиста (исследование, команда, ревизия, память, браузер, онтология, доступ к кристаллам):
    одна раскладка для простых элементов — кнопки идут в ряд, всё прочее занимает строку,
    поля выглядят как .fld, числа ревизии — таблица «подпись — значение». */
+/* left out of this layout, with no weight added (:where): the tab list and its tabs keep their own row, and a
+   closed panel ([hidden]) stays hidden */
 .cat-ui,
-.cat-ui :is(section, fieldset, form, article, li, div:not(dl > div)) {
+.cat-ui
+  :is(
+    section,
+    fieldset,
+    form,
+    article,
+    li,
+    div:not(dl > div):not(:where([role="tablist"], [role="tablist"] *, [hidden]))
+  ) {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -13,7 +23,16 @@
   font-size: var(--t-label);
   line-height: 1.5;
 }
-.cat-ui :is(section, fieldset, form, article, li, div:not(dl > div)) > :not(button, label, select),
+.cat-ui
+  :is(
+    section,
+    fieldset,
+    form,
+    article,
+    li,
+    div:not(dl > div):not(:where([role="tablist"], [role="tablist"] *, [hidden]))
+  )
+  > :not(button, label, select),
 .cat-ui > :not(button, label, select) {
   flex: 1 1 100%;
   min-width: 0;
@@ -52,6 +71,13 @@
   gap: var(--s-3xs);
   min-width: 0;
   color: var(--muted);
+}
+/* the shared checkbox keeps its box and text in one row (the label rule above is a grid) */
+.cat-ui label.uicheck {
+  display: inline-flex;
+  flex: 1 1 100%;
+  gap: var(--s-xs);
+  color: var(--foreground);
 }
 .cat-ui label:has(> input:is([type="checkbox"], [type="radio"])) {
   display: flex;
@@ -162,4 +188,71 @@
 }
 .cat-ui code {
   overflow-wrap: anywhere;
+}
+
+/* the team editor: title and close icon on one line, tabs, forms of one column */
+.team-builder__head {
+  justify-content: space-between;
+  flex-wrap: nowrap !important;
+}
+.team-builder__head > h4 {
+  flex: 1 1 auto !important;
+}
+.team-builder__tabs {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+.team-form {
+  display: grid !important;
+  gap: var(--s-sm);
+  padding-top: var(--s-xs);
+}
+.team-form > label {
+  display: grid;
+  gap: var(--s-3xs);
+}
+.team-form fieldset {
+  display: flex !important;
+  flex-wrap: wrap;
+  gap: var(--s-xs);
+}
+.team-builder__file {
+  display: grid !important;
+  gap: var(--s-3xs);
+}
+/* one history entry is one row: box, reason, date, restore icon */
+.team-history li.team-history__row {
+  display: grid !important;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--s-xs);
+}
+.team-history__row > * {
+  flex: none !important;
+}
+.team-compare dl {
+  margin-top: var(--s-3xs);
+}
+.team-field {
+  display: grid !important;
+  gap: var(--s-3xs);
+}
+.team-field > span {
+  color: var(--muted);
+}
+
+/* the ontology panel: a short fingerprint with its copy icon; downloads as icons at the end of the actions */
+.ontology-print {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-3xs);
+  vertical-align: middle;
+}
+.ontology-acts {
+  align-items: center;
+}
+.ontology-acts__downloads {
+  display: inline-flex;
+  gap: var(--s-3xs);
+  margin-left: auto;
 }

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { chooseValue, selectButton } from "./select";
 
 test("the map keeps the column, opens a folder inline and the list in place", async ({ page, isMobile }) => {
   await page.goto("./?view=map");
@@ -265,7 +266,7 @@ test("страница не прокручивается, прокручивае
 
 test("язык меняется в настройках и переживает перезагрузку", async ({ page }) => {
   await page.goto("./settings");
-  await page.getByRole("combobox", { name: "Язык" }).selectOption("en");
+  await chooseValue(page, selectButton(page, "Язык"), "en");
   await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
   await page.reload();
   await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();

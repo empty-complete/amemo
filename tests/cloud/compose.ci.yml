@@ -1,0 +1,7 @@
+# Only for the live cloud check (tests/cloud): Caddy gets the shipped Caddyfile with local_certs added to its global
+# options (tests/cloud/live.py, Server.prepare), so it issues the certificate of the test domain from its own
+# authority instead of Let's Encrypt. Nothing else of docker-compose.team.yml changes.
+services:
+  caddy:
+    volumes:
+      - ${CLOUD_CADDYFILE:?run tests/cloud/run.py prepare first}:/etc/caddy/Caddyfile:ro

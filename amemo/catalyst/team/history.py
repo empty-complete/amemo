@@ -73,6 +73,19 @@ def save(repo, config, parent, summary):
     return commit
 
 
+def dates(repo, shas):
+    """Commit times (Unix seconds) of known commits; none when the store or a commit cannot be read."""
+    shas = [s for s in shas if isinstance(s, str) and SHA.fullmatch(s)]
+    if not shas or not (repo / "HEAD").exists():
+        return {}
+    try:
+        out = git(repo, "show", "-s", "--format=%H %ct", *shas)
+    except Refused:
+        return {}
+    pairs = (line.split(" ", 1) for line in out.splitlines() if " " in line)
+    return {sha: int(at) for sha, at in pairs if at.isdigit()}
+
+
 def read(repo, sha):
     if not isinstance(sha, str) or not SHA.fullmatch(sha):
         raise Refused("invalid_commit")

@@ -4,6 +4,7 @@ import { HttpResponse, http } from "msw";
 import session from "../../mocks/fixtures/session.json";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
+import { choose, selectTrigger } from "../../test/select";
 import { CrystalsSection } from "../settings/CrystalsSection";
 import { migrationView } from "./migrationView";
 
@@ -220,7 +221,7 @@ test("again into an existing crystal: a taken name leads there; changed and edit
     expect(screen.getByRole("alert")).toHaveTextContent("Кристалл «Vault» уже есть.");
     await user.click(screen.getByRole("button", { name: "Подтянуть изменения в «Vault»" }));
     expect(screen.getByRole("radio", { name: "В существующий" })).toBeChecked();
-    expect(screen.getByRole("combobox", { name: "Кристалл" })).toHaveDisplayValue("Vault");
+    expect(selectTrigger("Кристалл")).toHaveTextContent("Vault");
     expect(screen.getByRole("heading", { name: "В источнике" })).toBeInTheDocument();
     const changes = await screen.findByRole("region", { name: "Что изменится" });
     const line = (name: string) => within(changes).getByText(name).closest(".migr__line") as HTMLElement;
@@ -235,9 +236,7 @@ test("again into an existing crystal: a taken name leads there; changed and edit
     expect(within(changes).queryByText("Эти записи остаются в кристалле")).not.toBeInTheDocument();
     const box = within(changes).getByRole("checkbox", { name: "Заменить и изменённые в amemo" });
     expect(box).not.toBeChecked();
-    expect(
-      within(changes).queryByRole("checkbox", { name: "Заменить заметки другого хранилища" }),
-    ).toBeNull();
+    expect(within(changes).queryByRole("checkbox", { name: "Заменить заметки другой папки" })).toBeNull();
     expect(screen.getByRole("button", { name: "Подтянуть 8 изменений" })).toBeEnabled();
     await user.click(box);
     // the sentence that says the opposite of the ticked box goes away
@@ -273,11 +272,13 @@ test("«В существующий» chooses nothing by itself; a crystal witho
   await user.type(await screen.findByLabelText("Папка на этом компьютере"), "/home/sample/Сад");
   await user.click(screen.getByRole("button", { name: "Выбрать папку" }));
   await user.click(await screen.findByRole("radio", { name: "В существующий" }));
-  const select = screen.getByRole("combobox", { name: "Кристалл" });
-  expect(select).toHaveDisplayValue("Выберите кристалл");
-  expect(within(select).queryByRole("option", { name: "Каталист" })).not.toBeInTheDocument();
+  const select = selectTrigger("Кристалл");
+  expect(select).toHaveTextContent("Выберите кристалл");
   expect(screen.getByRole("button", { name: "Выберите кристалл" })).toBeDisabled();
-  await user.selectOptions(select, "Работа");
+  await user.click(select);
+  expect(await screen.findByRole("option", { name: "Работа" })).toBeInTheDocument();
+  expect(screen.queryByRole("option", { name: "Каталист" })).not.toBeInTheDocument();
+  await user.click(screen.getByRole("option", { name: "Работа" }));
   expect(await screen.findByText("В этом кристалле ещё нет заметок из этого источника.")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Перенести 208 заметок" })).toBeEnabled();
 });
@@ -363,7 +364,7 @@ async function intoLichnoe(into: Record<string, unknown>) {
   await user.type(await screen.findByLabelText("Папка на этом компьютере"), "/home/sample/Рецепты");
   await user.click(screen.getByRole("button", { name: "Выбрать папку" }));
   await user.click(await screen.findByRole("radio", { name: "В существующий" }));
-  await user.selectOptions(screen.getByRole("combobox", { name: "Кристалл" }), "Личное");
+  await choose(user, "Кристалл", "Личное");
   return { user, sent };
 }
 
@@ -377,7 +378,8 @@ test("notes of another vault at the same paths get their own box; a first move c
     other_list: ["README.md", "index.md"],
     foreign: true,
   });
-  const other = "2 заметки с теми же путями есть в другом хранилище этого кристалла: будут записаны отдельно";
+  const other =
+    "2 заметки с теми же путями есть в другой папке Obsidian этого кристалла: будут записаны отдельно";
   const foreign = "В кристалле есть заметки другого источника: они не трогаются.";
   expect(await screen.findByText(other)).toBeInTheDocument();
   expect(screen.getByText(foreign)).toBeInTheDocument();
@@ -387,7 +389,7 @@ test("notes of another vault at the same paths get their own box; a first move c
   expect(screen.getByText("В этом кристалле ещё нет заметок из этого источника.")).toBeInTheDocument();
   expect(screen.queryByRole("checkbox", { name: "Заменить и изменённые в amemo" })).toBeNull();
   expect(screen.getByRole("button", { name: "Перенести 3 заметки" })).toBeEnabled();
-  await user.click(screen.getByRole("checkbox", { name: "Заменить заметки другого хранилища" }));
+  await user.click(screen.getByRole("checkbox", { name: "Заменить заметки другой папки" }));
   expect(screen.queryByText(other)).toBeNull();
   expect(screen.queryByText(foreign)).toBeNull();
   await user.click(screen.getByRole("button", { name: "Подтянуть 3 изменения" }));
@@ -512,7 +514,9 @@ test("the result of a created crystal says which notes were kept and why others 
   expect(screen.getByText("1 запись осталась как есть: изменена в amemo")).toBeInTheDocument();
   expect(screen.getByText("Справочник.md — лежит в кристалле «Команда»")).toBeInTheDocument();
   // the warnings of the run are on the result too, not only in the preview
-  expect(screen.getByText(/Книга\.md: the text below the amemo marker/)).toBeInTheDocument();
+  expect(
+    screen.getByText("Книга.md: текст под отметкой amemo не перенесён: поставьте его выше отметки"),
+  ).toBeInTheDocument();
 });
 
 test("the result of a run into an existing crystal says the changes were moved and what stayed", async () => {
@@ -542,7 +546,7 @@ test("«Новый кристалл» goes back to the name", async () => {
   await user.type(await screen.findByLabelText("Папка на этом компьютере"), "/home/sample/Сад");
   await user.click(screen.getByRole("button", { name: "Выбрать папку" }));
   await user.click(await screen.findByRole("radio", { name: "В существующий" }));
-  await user.selectOptions(screen.getByRole("combobox", { name: "Кристалл" }), "Основной");
+  await choose(user, "Кристалл", "Основной");
   expect(await screen.findByRole("region", { name: "Что изменится" })).toBeInTheDocument();
   expect(screen.queryByLabelText("Имя нового кристалла")).not.toBeInTheDocument();
   await user.click(screen.getByRole("radio", { name: "Новый кристалл" }));

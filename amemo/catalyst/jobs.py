@@ -275,9 +275,11 @@ def receipt(row):
 
 def about(row):
     """What the page needs to tell jobs apart and explain them: the kind, when it was made, the answer given to the
-    paid key question in this job (paid | wait), whether a paid key was offered and why it was closed (job_deadline)."""
+    paid key question in this job (paid | wait), whether a paid key was offered and why it was closed (job_deadline),
+    and whether a desktop session can run it now (without one a queued job waits for the app)."""
+    from . import recovery
     return {"intent": row["intent"], "created": int(row["created_at"].timestamp()), "switch": row["switch"],
-            "offered": row["offered"], "ended": row["ended"], "held": row["held"]}
+            "offered": row["offered"], "ended": row["ended"], "held": row["held"], "session": recovery.live()}
 
 
 def normalized(context):
@@ -400,6 +402,15 @@ def _steps(conn, row):
          "connection": {"id": account, "client": client, "model": model, "effort": effort},
          "observed_model": observed, "usage": {"cost": cost, "tokens": tokens, "calls": calls}}
         for name, attempt_id, n, role, state, value, account, client, model, observed, effort, cost, tokens, calls, reason in steps]
+
+
+def end(conn, job, reason):
+    """The job ends for good with its reason (the browser rules a research was consented under changed): what is
+    already answered is kept and shown (partial)."""
+    conn.execute("UPDATE catalyst_step SET status='interrupted' WHERE job=%s AND status='running'", (job,))
+    conn.execute("UPDATE catalyst_job SET ended=%s WHERE id=%s", (reason, job))
+    completed = conn.execute("SELECT 1 FROM catalyst_step WHERE job=%s AND status='completed' LIMIT 1", (job,))
+    change(conn, job, "partial" if completed.fetchone() else "failed")
 
 
 def hold(conn, row, code):
@@ -750,6 +761,9 @@ def claim(conn, registry, owner, job, live):
             if row["intent"] != "deep_revision" and conn.execute(
                     "SELECT 1 FROM catalyst_step WHERE job=%s AND status='running' LIMIT 1", (job,)).fetchone():
                 return None     # the running step ends first: its end stores the answer and plans again
+            if exc.code == "browser_policy_changed":
+                end(conn, job, exc.code)
+                return None
             conn.execute("UPDATE catalyst_step SET status='interrupted' WHERE job=%s AND status='running'", (job,))
             hold(conn, row, exc.code)
             return None
@@ -869,7 +883,14 @@ def fenced(conn, registry, ticket, live):
     if row["intent"] == "deep_revision":
         from .revision import runtime
         runtime.fence(conn, registry, ticket)
-    snap = verify(conn, registry, row)
+    try:
+        snap = verify(conn, registry, row)
+    except Refused as exc:
+        # new browser rules end a research, but a step under way that reads no web page (its read is checked by
+        # the rules themselves) still stores its answer: the job ends at its next claim and shows it
+        if exc.code != "browser_policy_changed":
+            raise
+        snap = row["snapshot"]
     team_runtime.check_roles(conn, row["owner"], row["plan"], snap, job=row["id"])
     return snap
 
@@ -1004,7 +1025,8 @@ def execute(connect, registry, ticket, live):
                     "output_limit", "incomplete_response", *adapters.REFUSED_TURN, "browser_isolation_unavailable",
                     "browser_timeout", "site_blocked", "browser_unavailable", "document_too_large", "unsupported_document",
                     "redirect_limit", "unverified_citation", "source_unavailable", "selection_changed",
-                    "connection_required", "graph_changed", "finding_unavailable") else "executor_failed"
+                    "connection_required", "graph_changed", "finding_unavailable", "browser_policy_changed",
+                ) else "executor_failed"
                 stored = conn.execute("SELECT response IS NOT NULL FROM catalyst_step WHERE attempt_id=%s",
                                       (attempt,)).fetchone()[0]
                 if reason == "attempt_expired" and (stored or not uncertain or candidate is None
@@ -1033,7 +1055,8 @@ def execute(connect, registry, ticket, live):
                                      (exc.reset, exc.reset, row["id"]))
                     return
                 renewable = row["intent"] != "deep_revision" and reason in RENEWABLE
-                if updated and renewable and not uncertain and conn.execute(
+                # (a research whose browser rules changed ends, but the other lane's answer is kept: it settles first)
+                if updated and (renewable or reason == "browser_policy_changed") and not uncertain and conn.execute(
                         "SELECT 1 FROM catalyst_step WHERE job=%s AND status='running' LIMIT 1", (row["id"],)).fetchone():
                     # a parallel step is in flight: it settles first, then the job plans again and replays both
                     # stored answers for nothing
@@ -1060,6 +1083,8 @@ def execute(connect, registry, ticket, live):
                         # it cannot plan now (no connection, a chosen fragment changed): it waits with its answer
                         hold(conn, curr, reason)
                         return
+                    if reason == "browser_policy_changed":
+                        conn.execute("UPDATE catalyst_job SET ended=%s WHERE id=%s", (reason, row["id"]))
                     change(conn, row["id"], "partial" if conn.execute(
                         "SELECT 1 FROM catalyst_step WHERE job=%s AND status='completed' LIMIT 1", (row["id"],)).fetchone()
                            else "failed")

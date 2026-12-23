@@ -186,3 +186,26 @@
   align-items: center;
   gap: var(--s-xs);
 }
+/* «Цифровой портрет» in the summary: its name on the left, the switch at the right edge, as in the settings
+   (the settings' own layout is not loaded with the wizard) */
+.modal.connwiz .settings__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-md);
+}
+.modal.connwiz .settings__row > span:first-child {
+  display: grid;
+  gap: var(--s-3xs);
+  min-width: 0;
+}
+.modal.connwiz .settings__label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-3xs);
+}
+.modal.connwiz .settings__ctl {
+  display: flex;
+  flex-shrink: 0;
+  justify-content: flex-end;
+}

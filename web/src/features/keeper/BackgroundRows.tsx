@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { ApiError, problemText } from "../../api/errors";
 import { q } from "../../api/queries";
+import { Fold } from "../../ui/Fold";
 import { formatDate } from "../../ui/format";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { type MaintenanceRun, reasonBase, useMaintenance, useMaintenanceActions } from "../maintenance/api";
@@ -16,8 +17,7 @@ function Runs({ runs }: { runs: MaintenanceRun[] }) {
   const { t, i18n } = useTranslation();
   if (!runs.length) return null;
   return (
-    <details className="keeper-set__runs">
-      <summary>{t("keeper.log")}</summary>
+    <Fold className="keeper-set__runs" level={4} summary={t("keeper.log")}>
       <ul>
         {runs.map((r) => (
           <li key={r.id} data-state={r.state}>
@@ -41,7 +41,7 @@ function Runs({ runs }: { runs: MaintenanceRun[] }) {
           </li>
         ))}
       </ul>
-    </details>
+    </Fold>
   );
 }
 

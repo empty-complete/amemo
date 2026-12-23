@@ -501,6 +501,7 @@ paths:
                     type: array
                     maxItems: 64
                     items: { type: string, format: uuid }
+                  session: { type: boolean, description: "A desktop session runs jobs now; without it a queued job waits until the amemo app is open" }
         default: { $ref: "#/components/responses/Problem" }
     post:
       tags:
@@ -3941,7 +3942,7 @@ paths:
     post:
       tags: [sync]
       operationId: connectRemote
-      summary: "«Connect a crystal», step 2: accept the invitation (amemo remote add), make the crystal here under label and start the first exchange in the background (busy in GET /crystals). Everything is checked before the code is spent: a crystal connected already — 409 already_connected; a server naming a crystal of this device — 409 crystal_taken; a label taken here — 409 crystal_exists. After the code is spent: the device cannot record the connection — 500 connect_failed (nothing is kept, the new token is revoked); the crystal cannot be set up — 409 connect_unfinished (the connection is listed as unfinished). The same errors as /remotes/preview. Only a person. Off on a team server"
+      summary: "«Connect a crystal», step 2: accept the invitation (amemo remote add), make the crystal here under label and start the first exchange in the background (busy in GET /crystals). Everything is checked before the code is spent: a crystal connected already — 409 already_connected; a server naming a crystal of this device — 409 crystal_taken; a label taken here — 409 crystal_exists. After the code is spent: the device cannot record the connection — 500 connect_failed (nothing is kept, the new token is revoked); the crystal cannot be set up — 409 connect_unfinished, or 409 server_old when the server runs an older amemo without synchronisation (the connection is listed as unfinished either way). The same errors as /remotes/preview. Only a person. Off on a team server"
       requestBody:
         required: true
         content:
@@ -3971,7 +3972,7 @@ paths:
     post:
       tags: [sync]
       operationId: finishRemote
-      summary: "Finish an unfinished connection (GET /crystals, unfinished): set the crystal up here without the invitation code and start the first exchange in the background. A server naming a crystal of this device — 409 crystal_taken; another failure — 409 connect_unfinished, the connection stays listed. Only the person signed in to the app. Off on a team server"
+      summary: "Finish an unfinished connection (GET /crystals, unfinished): set the crystal up here without the invitation code and start the first exchange in the background. A server naming a crystal of this device — 409 crystal_taken; a server of an older amemo without synchronisation — 409 server_old (update the server, then finish); another failure — 409 connect_unfinished; the connection stays listed either way. Only the person signed in to the app. Off on a team server"
       requestBody:
         required: true
         content:
@@ -4513,7 +4514,7 @@ components:
         style: {"type":"string"}
         language: {"type":"string","enum":["system","en","ru"]}
         choices: {"type":"array","items":{"$ref":"#/components/schemas/CatalystConnection"}}
-        history: {"type":"array","items":{"type":"object","additionalProperties":false,"required":["commit","summary"],"properties":{"commit":{"type":"string"},"summary":{"type":"string"}}}}
+        history: {"type":"array","items":{"type":"object","additionalProperties":false,"required":["commit","summary"],"properties":{"commit":{"type":"string"},"summary":{"type":"string"},"action":{"type":["string","null"],"description":"What the change did (role, temporary, local, select, style, reset, restore, import, package, publish); null for an entry of another kind"},"at":{"type":["integer","null"],"description":"Commit time, Unix seconds; null when the settings store cannot be read"}}}}
     TeamLocalChange:
       type: object
       additionalProperties: false
@@ -4925,7 +4926,7 @@ components:
           description: Why the connections without payment per use cannot run (the proposal's switch)
         ended:
           type: [string, "null"]
-          enum: [job_deadline, key_budget, null]
+          enum: [job_deadline, key_budget, browser_policy_changed, null]
         skip_reasons:
           type: object
           additionalProperties:
@@ -5046,7 +5047,7 @@ components:
           description: Why the connections without payment per use cannot run (the proposal's switch)
         ended:
           type: [string, "null"]
-          enum: [job_deadline, key_budget, null]
+          enum: [job_deadline, key_budget, browser_policy_changed, null]
         skip_reasons:
           type: object
           additionalProperties:
@@ -5279,9 +5280,10 @@ components:
           type: [string, "null"]
           description: Why the service, not the person, holds the job (its input or connections changed)
         offered: { type: boolean, description: "A paid key was offered in this job" }
+        session: { type: boolean, description: "A desktop session runs jobs now; without it a queued job waits until the amemo app is open" }
         ended:
           type: [string, "null"]
-          enum: [job_deadline, key_budget, null]
+          enum: [job_deadline, key_budget, browser_policy_changed, null]
           description: Why the job was closed without finishing, when it was not one of its steps
         state:
           type: string

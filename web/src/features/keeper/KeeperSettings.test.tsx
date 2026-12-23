@@ -5,6 +5,7 @@ import type { components } from "../../api/schema";
 import session from "../../mocks/fixtures/session.json";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
+import { chooseValue, selectTrigger } from "../../test/select";
 import { type MaintenanceStatus, pollEvery, reasonBase } from "../maintenance/api";
 import synthetic from "../maintenance/synthetic.json";
 import { SettingsView } from "../settings/SettingsView";
@@ -88,22 +89,21 @@ test("усилие: только уровни модели, по умолчан�
   await chooseProvider(user, "OpenAI");
   await chooseModel(user, "GPT-6\\.2-Sol");
   // строка пересобирается, когда служба сохранила модель: поле берётся заново
-  await waitFor(() => expect(screen.getByRole("combobox", { name: "Усилие" })).toBeEnabled());
-  const effort = screen.getByRole("combobox", { name: "Усилие" });
-  expect(within(effort).getByRole("option", { name: "По умолчанию: Низкое" })).toBeInTheDocument();
+  await waitFor(() => expect(selectTrigger("Усилие")).toBeEnabled());
+  await user.click(selectTrigger("Усилие"));
+  expect(await screen.findByRole("option", { name: "По умолчанию: Низкое" })).toBeInTheDocument();
   expect(
-    within(effort)
-      .getAllByRole("option")
-      .map((o) => o.getAttribute("value")),
+    [...document.querySelectorAll('[role="option"] [data-value]')].map((o) => o.getAttribute("data-value")),
   ).toEqual(["default", "low", "medium", "high", "xhigh", "max"]);
-  await user.selectOptions(effort, "high");
+  const high = document.querySelector('[role="option"] [data-value="high"]')?.closest('[role="option"]');
+  await user.click(high as HTMLElement);
   await waitFor(() =>
     expect(calls).toContainEqual({
       path: "/chat/agents",
       body: { slot: "linker", profile: "codex:gpt-6.2-sol", effort: "high" },
     }),
   );
-  await waitFor(() => expect(screen.getByRole("combobox", { name: "Усилие" })).toHaveValue("high"));
+  await waitFor(() => expect(selectTrigger("Усилие")).toHaveTextContent("Высокое"));
 });
 
 test("у модели без уровней усилия поля «Усилие» нет", async () => {
@@ -113,7 +113,7 @@ test("у модели без уровней усилия поля «Усилие
   await chooseProvider(user, "Claude");
   await chooseModel(user, "Haiku 4\\.5");
   await screen.findByText("claude-haiku-4-5-20251001");
-  expect(screen.queryByRole("combobox", { name: "Усилие" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /Усилие$/ })).toBeNull();
 });
 
 test("список, который клиент не обновил, так и подписан", async () => {
@@ -451,9 +451,11 @@ test("после сохранения запрет загружается зан
     }),
   );
   const first = await renderWithApp(<KeeperSettings />);
-  await user.selectOptions(await screen.findByRole("combobox", { name: "Личный · Доступ" }), "deny");
+  await screen.findByRole("button", { name: /Личный · Доступ$/ });
+  await chooseValue(user, "Личный · Доступ", "deny");
   await waitFor(() => expect(epoch).toBe(1));
   first.unmount();
   await renderWithApp(<KeeperSettings />);
-  expect(await screen.findByRole("combobox", { name: "Личный · Доступ" })).toHaveValue("deny");
+  const access = await screen.findByRole("button", { name: /Личный · Доступ$/ });
+  await waitFor(() => expect(access).toHaveTextContent("Запрещено"));
 });

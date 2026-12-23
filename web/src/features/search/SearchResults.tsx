@@ -7,6 +7,7 @@ import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { CrystalLabel } from "../../ui/CrystalLabel";
+import { FilterChip, FilterPill } from "../../ui/FilterPill";
 import { creditName } from "../../ui/format";
 import { Highlight } from "../../ui/Highlight";
 import { RegionState } from "../../ui/RegionState";
@@ -118,7 +119,10 @@ export function SearchResults({ params }: { params: SearchParams }) {
   const appliedKey = useRef<string | undefined>(undefined);
   const source = useRef<HTMLAnchorElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  const filters = useRef<HTMLDetailsElement>(null);
+  const filters = useRef<HTMLDivElement>(null);
+  // the filters fold is open for one query: a new query closes it
+  const [filtersFor, setFiltersFor] = useState<string | null>(null);
+  const filtersOpen = filtersFor !== null && filtersFor === (params.q ?? "");
   const groupId = useId();
   // explicit choices per original; otherwise a group opens when Back returns to one of its parts
   const [opened, setOpened] = useState<Map<string, boolean>>(() => new Map());
@@ -138,7 +142,7 @@ export function SearchResults({ params }: { params: SearchParams }) {
       key: entry.__TSR_key,
       ref,
       top: e.currentTarget.getBoundingClientRect().top,
-      filtersOpen: filters.current?.open ?? false,
+      filtersOpen,
     });
   }
 
@@ -156,7 +160,7 @@ export function SearchResults({ params }: { params: SearchParams }) {
       scroller.scrollTop = 0;
       return;
     }
-    if (filters.current) filters.current.open = visit.filtersOpen;
+    setFiltersFor(visit.filtersOpen ? (params.q ?? "") : null);
     const row = source.current;
     if (!row) {
       heading.current?.focus();
@@ -170,7 +174,7 @@ export function SearchResults({ params }: { params: SearchParams }) {
     } else {
       scroller.scrollTop += bounds.top - visit.top;
     }
-  }, [key, visit, res.isFetching]);
+  }, [key, visit, res.isFetching, params.q]);
 
   const set = (patch: Partial<SearchParams>) => navigate({ to: "/search", search: { ...params, ...patch } });
   const scope: Scope = params.author ?? "all";
@@ -288,41 +292,57 @@ export function SearchResults({ params }: { params: SearchParams }) {
       <div className="search-tools">
         <ScopeSelect value={scope} onChange={chooseScope} />
         <CrystalSelect />
-        <details ref={filters} key={params.q}>
-          <summary>
-            {t("filters.title")}{" "}
-            {active.length > 0 && <span className="search-active">{active.join(", ")}</span>}
-          </summary>
-          {(["kind", "status"] as const).map((group) => {
-            const selected = group === "kind" ? kinds : params.status;
-            const options = group === "kind" ? (vocab.data?.map((k) => k.code) ?? DEFAULT_KINDS) : STATUSES;
-            return (
-              <fieldset key={group}>
-                <legend>{t(`filters.${group}`)}</legend>
-                <div className="filters">
-                  {[...new Set([...options, ...selected])].map((code) => (
-                    <button
-                      key={code}
-                      type="button"
-                      className="chipbtn"
-                      aria-pressed={selected.includes(code)}
-                      onClick={() => toggle(group, code)}
-                    >
-                      {label(group, code)}
-                    </button>
-                  ))}
-                </div>
-              </fieldset>
-            );
-          })}
-          {res.data?.semantic === "unavailable" && <p className="note-line">{t("search.semanticOff")}</p>}
-        </details>
+        <div ref={filters} className="search-filters">
+          <FilterPill
+            count={active.length}
+            open={filtersOpen}
+            onOpenChange={(open) => setFiltersFor(open ? (params.q ?? "") : null)}
+            onReset={() => set({ kind: [], status: [] })}
+          >
+            {(["kind", "status"] as const).map((group) => {
+              const selected = group === "kind" ? kinds : params.status;
+              const options = group === "kind" ? (vocab.data?.map((k) => k.code) ?? DEFAULT_KINDS) : STATUSES;
+              return (
+                <fieldset key={group} className="uifilter__group">
+                  <legend>{t(`filters.${group}`)}</legend>
+                  <div className="filters">
+                    {[...new Set([...options, ...selected])].map((code) => (
+                      <button
+                        key={code}
+                        type="button"
+                        className="chipbtn"
+                        aria-pressed={selected.includes(code)}
+                        onClick={() => toggle(group, code)}
+                      >
+                        {label(group, code)}
+                      </button>
+                    ))}
+                  </div>
+                </fieldset>
+              );
+            })}
+            {res.data?.semantic === "unavailable" && <p className="note-line">{t("search.semanticOff")}</p>}
+          </FilterPill>
+        </div>
+        {/* each chosen filter is a chip with a cross beside the pill */}
+        {kinds.map((code) => (
+          <FilterChip key={`k:${code}`} onRemove={() => toggle("kind", code)}>
+            {label("kind", code)}
+          </FilterChip>
+        ))}
+        {params.status.map((code) => (
+          <FilterChip key={`s:${code}`} onRemove={() => toggle("status", code)}>
+            {label("status", code)}
+          </FilterChip>
+        ))}
+        {/* all of them away in one click, in sight (the panel's own button is behind the pill); focus goes back to
+            the pill, the button itself disappears */}
         {active.length > 0 && (
           <button
             type="button"
-            className="chipbtn"
+            className="navlink uifilter__reset"
             onClick={() => {
-              filters.current?.querySelector("summary")?.focus();
+              filters.current?.querySelector<HTMLElement>(".uifilter__btn")?.focus();
               set({ kind: [], status: [] });
             }}
           >

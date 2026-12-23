@@ -320,11 +320,16 @@ def remove(conn: psycopg.Connection, name: str, *, opener=None) -> dict:
     copy = conn.execute(
         "SELECT EXISTS (SELECT 1 FROM atom a JOIN remote r ON r.crystal = a.crystal WHERE r.name = %s)",
         (name,)).fetchone()[0] if conn.execute("SELECT to_regclass('sync_known')").fetchone()[0] else False
-    if copy:
+    # кристалл подключения заведён на этом устройстве (подключение из приложения, sync.attach), даже если копию
+    # удалили (синхронизация выключена): без записи подключения он стал бы «кристаллом этого устройства», и
+    # подключить его снова не дал бы taken (найдено живой проверкой сервера команды)
+    held = conn.execute("SELECT EXISTS (SELECT 1 FROM crystal c JOIN remote r ON r.crystal::text = c.id::text "
+                        "WHERE r.name = %s)", (name,)).fetchone()[0]
+    if copy or held:
         # у кристалла есть локальная копия: подключение отключается, но остаётся — копия по-прежнему охраняется
         # (её записи не правятся мимо сервера), а amemo remote add для того же кристалла подключает её снова
         conn.execute("UPDATE remote SET token = '', token_id = NULL, sync = false, sync_state = 'detached', "
                      "state = 'removed' WHERE name = %s", (name,))
-        return {"name": name, "removed": True, "token_revoked": revoked, "copy_kept": True}
+        return {"name": name, "removed": True, "token_revoked": revoked, "copy_kept": bool(copy)}
     conn.execute("DELETE FROM remote WHERE name = %s", (name,))
     return {"name": name, "removed": True, "token_revoked": revoked}

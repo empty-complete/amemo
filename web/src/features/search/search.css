@@ -6,33 +6,15 @@
 
 .search-tools {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   flex-wrap: wrap;
   gap: var(--s-xs) var(--s-sm);
   margin-bottom: var(--s-md);
 }
 
-.search-tools details {
+.search-filters {
   min-width: 0;
   max-width: 100%;
-}
-
-.search-tools details[open] {
-  flex-basis: 100%;
-}
-
-.search-tools summary {
-  width: fit-content;
-  max-width: 100%;
-  padding: var(--s-xs) 0;
-  font-size: var(--t-label);
-  overflow-wrap: anywhere;
-  cursor: pointer;
-}
-
-.search-active {
-  margin-inline-start: var(--s-xs);
-  color: var(--ink-2);
 }
 
 .search-tools fieldset {

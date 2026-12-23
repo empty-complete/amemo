@@ -7,8 +7,9 @@ import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { ApiError, errorText } from "../../api/errors";
 import type { components } from "../../api/schema";
-import { PillSelect } from "../../ui/PillSelect";
+import { Check } from "../../ui/Check";
 import { RegionState } from "../../ui/RegionState";
+import { Select } from "../../ui/Select";
 import { Row, Switch } from "./Row";
 import "./settings.css";
 import "./i18n/load";
@@ -154,35 +155,37 @@ export function DocumentSettings() {
         />
       </Row>
       <Row label={t("docset.ocr")} info={t("docset.ocr_info")} hint={ocrHint}>
-        <span className="docset__ocr">
-          {v.ocr.locked ? (
-            <span>{t(`docset.ocr_${v.ocr.mode === "tesseract" ? "on" : v.ocr.mode}`)}</span>
-          ) : (
-            <PillSelect
-              label={t("docset.ocr")}
-              value={v.ocr.mode}
-              disabled={save.isPending}
-              onChange={(mode) => save.mutate({ ocr: mode as View["ocr"]["mode"] })}
-            >
-              <option value="auto">{t("docset.ocr_auto")}</option>
-              <option value="tesseract">{t("docset.ocr_on")}</option>
-              <option value="none">{t("docset.ocr_none")}</option>
-            </PillSelect>
-          )}
-          {v.ocr.mode !== "none" &&
-            v.ocr.choices.map((lang) => (
-              <label key={lang} className="docset__lang">
-                <input
-                  type="checkbox"
-                  checked={ticked.includes(lang)}
-                  disabled={v.ocr.locked || save.isPending || (ticked.length === 1 && ticked.includes(lang))}
-                  onChange={(e) => toggle(lang, e.target.checked)}
-                />
-                {langName(lang)}
-              </label>
-            ))}
-        </span>
+        {v.ocr.locked ? (
+          <span>{t(`docset.ocr_${v.ocr.mode === "tesseract" ? "on" : v.ocr.mode}`)}</span>
+        ) : (
+          <Select
+            label={t("docset.ocr")}
+            value={v.ocr.mode}
+            disabled={save.isPending}
+            onChange={(mode) => save.mutate({ ocr: mode as View["ocr"]["mode"] })}
+          >
+            <option value="auto">{t("docset.ocr_auto")}</option>
+            <option value="tesseract">{t("docset.ocr_on")}</option>
+            <option value="none">{t("docset.ocr_none")}</option>
+          </Select>
+        )}
       </Row>
+      {/* the languages of recognition: chips under the row, the whole width */}
+      {v.ocr.mode !== "none" && v.ocr.choices.length > 0 && (
+        <fieldset className="docset__langs" aria-label={t("docset.ocr")}>
+          {v.ocr.choices.map((lang) => (
+            <Check
+              key={lang}
+              look="chip"
+              checked={ticked.includes(lang)}
+              disabled={v.ocr.locked || save.isPending || (ticked.length === 1 && ticked.includes(lang))}
+              onChange={(on) => toggle(lang, on)}
+            >
+              {langName(lang)}
+            </Check>
+          ))}
+        </fieldset>
+      )}
       {save.isPending && (
         <p className="muted" role="status">
           {fetching.length

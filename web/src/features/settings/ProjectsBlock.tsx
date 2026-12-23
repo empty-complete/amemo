@@ -16,6 +16,7 @@ import { useFolderPicker } from "../../ui/pickFolder";
 import { type Crystal, sortCrystals, useCrystal } from "../crystals/choice";
 // strings of the identity and project rows: a small bundle of the lazy settings chunk
 import "./i18n/load";
+import { Select } from "../../ui/Select";
 
 type Project = { root: string; crystal: string };
 
@@ -303,13 +304,13 @@ function BindForm({ onDone, onCancel }: { onDone: (status: string) => void; onCa
         </span>
       </label>
       {picker.failed && <p className="crystals-set__intro">{t("crystals.project_folder_typed")}</p>}
-      <label className="projbind__field">
-        <span>{t("crystals.project_crystal")}</span>
-        <select
-          className="fld"
+      <div className="projbind__field">
+        <span aria-hidden="true">{t("crystals.project_crystal")}</span>
+        <Select
+          label={t("crystals.project_crystal")}
           value={chosen}
-          onChange={(e) => {
-            setTarget(e.target.value);
+          onChange={(v) => {
+            setTarget(v);
             edited();
           }}
         >
@@ -318,8 +319,8 @@ function BindForm({ onDone, onCancel }: { onDone: (status: string) => void; onCa
               {c.name}
             </option>
           ))}
-        </select>
-      </label>
+        </Select>
+      </div>
       {bind.error &&
         (replace ? (
           <p className="projbind__confirm" role="alert">

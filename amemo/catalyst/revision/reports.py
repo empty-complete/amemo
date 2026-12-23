@@ -112,7 +112,10 @@ def projection(conn, owner, report, *, detail=True):
             f"""
             SELECT DISTINCT ON (f.topic) f.topic,f.body,{_document_changed()} FROM catalyst_finding f
             JOIN catalyst_snapshot_item item ON item.report=f.report AND item.atom=f.unit
-            WHERE item.report=%s AND {predicate}
+            WHERE item.report=%s AND CASE WHEN coalesce((f.body->>'structural')::boolean,false)
+              -- a structural finding reads no page: only its unit is checked here, the records it cites by
+              -- runtime.groups() and visibility.clean() below (a hidden end of an invalid link drops it there)
+              THEN {runtime.visible_unit("item.report", "item.atom", self_only=True)} ELSE {predicate} END
             ORDER BY f.topic,f.unit
             """,
             (report,),
@@ -154,8 +157,13 @@ def projection(conn, owner, report, *, detail=True):
             "findings": values,
             "scope_key": key,
             "job": {"id": str(job), "state": state, "version": version, "proposal": proposal, "steps": [],
-                    "switch": switch, "offered": offered, "ended": ended},
+                    "switch": switch, "offered": offered, "ended": ended, "session": _live()},
         }
+
+
+def _live():
+    from .. import recovery  # recovery imports jobs; read the session only when a report is projected
+    return recovery.live()
 
 
 def history(conn, owner):

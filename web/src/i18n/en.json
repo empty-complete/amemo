@@ -1,6 +1,6 @@
 {
   "teamBuilder": {
-    "title": "Catalyst team and Git settings",
+    "title": "Catalyst team",
     "close": "Close team settings",
     "open": "Set up"
   },
@@ -49,7 +49,11 @@
     "recommended": "recommended",
     "no_links": "no links",
     "field": "field",
-    "min": "at least {{count}}"
+    "min": "at least {{count}}",
+    "advanced": "More options",
+    "copy": "Copy the whole fingerprint",
+    "copied": "Copied",
+    "copy_failed": "Could not copy"
   },
   "crystal": {
     "label": "Catalyst: {{state}}",
@@ -242,6 +246,7 @@
     "loading_more": "Loading…"
   },
   "filters": {
+    "remove": "Remove the filter «{{name}}»",
     "title": "Filters",
     "clear": "Clear filters",
     "tag": "Tags",
@@ -1279,6 +1284,7 @@
     "report": "Open report",
     "again": "Build another",
     "pick_file": "File: an amemo bundle (.zip) or Markdown notes (.md or a zipped Obsidian vault)",
+    "pick_button": "Choose a file",
     "inspect": "Inspect",
     "from": "From crystal {{base}} · built by {{agent}} · {{when}}",
     "in_bundle": "In the bundle",
@@ -1905,8 +1911,7 @@
   },
   "memory": {
     "profile": "Personal profile",
-    "consent": "Allow Catalyst to infer and remember observations about you. Turning this off stops collection and use. Chat and search remain available.",
-    "intro": "Catalyst starts as your assistant. Messages and excerpts from allowed crystals may be sent to the connection you select."
+    "consent": "Allow Catalyst to infer and remember observations about you. Turning this off stops collection and use. Chat and search remain available."
   },
   "keeper": {
     "title": "Catalyst",
@@ -2461,7 +2466,6 @@
     "type_code": "Type this code on the sign-in page in the chat.",
     "code_label": "Code for the sign-in page",
     "never_share": "Never give this code to anyone.",
-    "open": "Open access for cloud chats",
     "third_party": "The address comes from the third-party service Tailscale. It needs a Tailscale account, free for personal use.",
     "sign_in": "Sign in",
     "sign_in_hint": "Sign in to Tailscale in the browser, then come back here.",
@@ -2481,17 +2485,17 @@
     "words": "Search words to send to Europe PMC (optional)",
     "url": "Public document URL (optional)",
     "dynamic": "Render inline scripts offline",
-    "cost": "Maximum cost in US cents",
+    "cost": "Spending limit, $",
     "preview": "Preview",
-    "budget": "Spending limit · {{cost}} US cents",
+    "budget": "At most {{cost}}",
     "internal": "Only selected internal sources",
-    "model": "The configured model provider receives the question and selected excerpts.",
-    "once": "Approve this research",
+    "model": "The model gets the question and the chosen excerpts.",
+    "once": "Allow",
     "skip": "Skip",
-    "permit_day": "Allow this exact request for 24 hours",
-    "auto": "Use existing permission",
+    "permit_day": "Allow for a day",
+    "auto": "Use the permission given",
     "revoke": "Revoke permission",
-    "change": "Edit scope",
+    "change": "Change",
     "skipped": "Research skipped",
     "started": "Research started",
     "browser": "Computer Use · research browser",
@@ -2505,7 +2509,8 @@
     "add": "Add rule",
     "sources": "Research source preview",
     "no_dynamic": "Dynamic pages are not available on this device.",
-    "isolation": "Dynamic preview is unavailable because this device cannot isolate the browser. Choose static reading to continue."
+    "isolation": "Dynamic preview is unavailable because this device cannot isolate the browser. Choose static reading to continue.",
+    "page": "p. {{page}}"
   },
   "documents": {
     "atoms_one": "{{count}} atom",

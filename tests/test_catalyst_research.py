@@ -305,3 +305,59 @@ def test_dynamic_pages_are_decided_by_a_real_trial_and_a_failure_is_tried_again_
     assert browser.isolation_available() is True and len(runs) == 2
     browser._trial["failed_at"] -= browser.RETRY_AFTER
     assert browser.isolation_available() is True and len(runs) == 2  # a success holds for the process
+
+
+@pytest.mark.parametrize(("moment", "paid", "end"), [
+    ("literature", None, None),        # ends at the literature step: the critique lane, run at the same time,
+                                       # may have sent its call already (then kept and shown) or not (nothing paid)
+    ("critique", 1, "partial"),        # the critique answer that was being received is kept and shown
+    ("after_lanes", 1, "partial"),     # both lanes answered, the next step never starts
+])
+def test_browser_rules_saved_during_a_research_end_it_and_keep_what_it_found(case, pg, monkeypatch, moment, paid,
+                                                                             end):
+    """The consent named the browser rules: new rules end the research for good (browser_policy_changed), it is
+    not planned again, and an answer that is already there is shown."""
+    client, request, calls = case
+    route = BASE + "research/browser"
+
+    def save_rules():
+        rules = client.get(route).json()
+        client.put(route, json={**rules, "denied": ["blocked.example"]}).raise_for_status()
+
+    def search(words, rules):
+        if moment == "literature":
+            save_rules()            # while the literature step reads the web
+        rules()
+        return [{"url": "https://doi.org/10.1234/perception", "text": "Perception in the MLP.", "author": "D. Author"}]
+
+    monkeypatch.setattr(browser, "search", search)
+    registry = client.app.state.catalyst_registry
+    answer = registry.complete
+
+    def answering(*args):
+        if moment == "critique":
+            save_rules()            # while the critique's answer is being received
+        return answer(*args)
+    registry.complete = answering
+    client.put(route, json={"enabled": True, "generation": 0, "allowed": [], "denied": []}).raise_for_status()
+    offer = client.post(OFFERS, json={**request, "words": "MLP perception"}).json()
+    client.post(DECISIONS, json=decision(offer, "permit_day")).raise_for_status()
+    job = client.post(DECISIONS, json=decision(offer, "auto")).json()["id"]
+    state = client.app.state
+    tick = lambda: recovery.tick(state.pool.connection, state.catalyst_registry, state.catalyst_owner, lambda: True)
+    tick()
+    if moment == "after_lanes":
+        save_rules()                # both lanes answered, the next step has not started
+    for _ in range(4):
+        tick()
+    finished = client.get(BASE + "jobs/" + job)
+    assert finished.status_code == 200, finished.text
+    value = finished.json()
+    if paid is None:
+        paid, end = len(calls), ("partial" if calls else "failed")
+        assert paid <= 1
+    assert value["state"] == end and value["ended"] == "browser_policy_changed"
+    # a paid answer that arrived is kept and shown, and nothing was paid twice
+    assert len(calls) == paid
+    if paid:
+        assert any(s["state"] == "completed" and s["role"] != "reviewer" for s in value["steps"])

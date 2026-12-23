@@ -316,6 +316,18 @@ def test_disconnect_keeps_the_copy(local, two):
     assert sync.get(a.conn, "team").state == "detached"
 
 
+def test_disconnect_after_the_copy_was_removed_lets_the_crystal_connect_again(local, two):
+    """Синхронизация выключена (копия удалена), затем отключение: кристалл подключения остаётся на устройстве, и
+    без записи подключения повторное подключение отказало бы crystal_taken (живая проверка сервера команды)."""
+    a = two["a"]
+    url = sync.get(a.conn, "team").url
+    api.crystal_sync(a.conn, a.crystal, agent=a.agent, action="disable", confirm=True, store=a.store)
+    gone = local.delete(f"{V1}/crystals/{a.crystal}/remote", headers=PERSON).json()
+    assert gone["removed"] is True and gone["copy_kept"] is False
+    assert remote.taken(a.conn, url, a.crystal) is None
+    assert a.conn.execute("SELECT state FROM remote WHERE name = 'team'").fetchone() == ("removed",)
+
+
 # --- подключение из своей службы ---
 
 def _through(http, *, claim=None, claim_on=("/join/preview", "/join"), calls=None):

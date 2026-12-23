@@ -8,7 +8,7 @@ import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { crystalApi, refreshCrystals } from "../../api/queries/crystals";
 import { Icon } from "../../ui/icons";
-import { PillSelect } from "../../ui/PillSelect";
+import { Select } from "../../ui/Select";
 import type { Crystal } from "../crystals/choice";
 import "../write/write.css";
 
@@ -60,13 +60,13 @@ export function MergeDialog({
           </p>
           <div className="crymerge__target">
             <span id="crymerge-into">{t("crystals.merge_into")}</span>
-            <PillSelect label={t("crystals.merge_into")} value={into} onChange={setInto}>
+            <Select look="pill" label={t("crystals.merge_into")} value={into} onChange={setInto}>
               {others.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
                 </option>
               ))}
-            </PillSelect>
+            </Select>
           </div>
           <p className="crymerge__warn">
             <Icon name="warn" />

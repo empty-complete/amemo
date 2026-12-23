@@ -3423,7 +3423,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Connect a crystal», step 2: accept the invitation (amemo remote add), make the crystal here under label and start the first exchange in the background (busy in GET /crystals). Everything is checked before the code is spent: a crystal connected already — 409 already_connected; a server naming a crystal of this device — 409 crystal_taken; a label taken here — 409 crystal_exists. After the code is spent: the device cannot record the connection — 500 connect_failed (nothing is kept, the new token is revoked); the crystal cannot be set up — 409 connect_unfinished (the connection is listed as unfinished). The same errors as /remotes/preview. Only a person. Off on a team server */
+        /** «Connect a crystal», step 2: accept the invitation (amemo remote add), make the crystal here under label and start the first exchange in the background (busy in GET /crystals). Everything is checked before the code is spent: a crystal connected already — 409 already_connected; a server naming a crystal of this device — 409 crystal_taken; a label taken here — 409 crystal_exists. After the code is spent: the device cannot record the connection — 500 connect_failed (nothing is kept, the new token is revoked); the crystal cannot be set up — 409 connect_unfinished, or 409 server_old when the server runs an older amemo without synchronisation (the connection is listed as unfinished either way). The same errors as /remotes/preview. Only a person. Off on a team server */
         post: operations["connectRemote"];
         delete?: never;
         options?: never;
@@ -3440,7 +3440,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Finish an unfinished connection (GET /crystals, unfinished): set the crystal up here without the invitation code and start the first exchange in the background. A server naming a crystal of this device — 409 crystal_taken; another failure — 409 connect_unfinished, the connection stays listed. Only the person signed in to the app. Off on a team server */
+        /** Finish an unfinished connection (GET /crystals, unfinished): set the crystal up here without the invitation code and start the first exchange in the background. A server naming a crystal of this device — 409 crystal_taken; a server of an older amemo without synchronisation — 409 server_old (update the server, then finish); another failure — 409 connect_unfinished; the connection stays listed either way. Only the person signed in to the app. Off on a team server */
         post: operations["finishRemote"];
         delete?: never;
         options?: never;
@@ -3965,6 +3965,10 @@ export interface components {
             history: {
                 commit: string;
                 summary: string;
+                /** @description What the change did (role, temporary, local, select, style, reset, restore, import, package, publish); null for an entry of another kind */
+                action?: string | null;
+                /** @description Commit time, Unix seconds; null when the settings store cannot be read */
+                at?: number | null;
             }[];
         };
         TeamLocalChange: {
@@ -4204,7 +4208,7 @@ export interface components {
             /** @description Why the connections without payment per use cannot run (the proposal's switch) */
             cause?: string | null;
             /** @enum {string|null} */
-            ended?: "job_deadline" | "key_budget" | null;
+            ended?: "job_deadline" | "key_budget" | "browser_policy_changed" | null;
             skip_reasons: {
                 [key: string]: number;
             };
@@ -4248,7 +4252,7 @@ export interface components {
             /** @description Why the connections without payment per use cannot run (the proposal's switch) */
             cause?: string | null;
             /** @enum {string|null} */
-            ended?: "job_deadline" | "key_budget" | null;
+            ended?: "job_deadline" | "key_budget" | "browser_policy_changed" | null;
             skip_reasons: {
                 [key: string]: number;
             };
@@ -4548,11 +4552,13 @@ export interface components {
             held?: string | null;
             /** @description A paid key was offered in this job */
             offered?: boolean;
+            /** @description A desktop session runs jobs now; without it a queued job waits until the amemo app is open */
+            session?: boolean;
             /**
              * @description Why the job was closed without finishing, when it was not one of its steps
              * @enum {string|null}
              */
-            ended?: "job_deadline" | "key_budget" | null;
+            ended?: "job_deadline" | "key_budget" | "browser_policy_changed" | null;
             /** @enum {string} */
             state: "queued" | "running" | "completed" | "waiting_user" | "waiting_budget" | "paused" | "interrupted" | "partial" | "failed" | "cancelled";
             version: number;
@@ -8490,6 +8496,8 @@ export interface operations {
                         active: number;
                         /** @description Ids of this owner's queued or running jobs (at most 64), empty while no desktop session can run them. A job that leaves the list is read by its id to see how it ended. */
                         running?: string[];
+                        /** @description A desktop session runs jobs now; without it a queued job waits until the amemo app is open */
+                        session?: boolean;
                     };
                 };
             };

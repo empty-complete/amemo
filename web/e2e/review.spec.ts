@@ -77,8 +77,15 @@ test("по документам: группы, фильтр документа, 
   await expect(list.locator(".qhead").first()).toContainText("Руководство_МС-1.pdf");
   await expect(list.locator(".qhead").first()).toContainText("3");
   await expect(list.locator(".qhead").last()).toContainText("Без источника");
-  await page.getByRole("combobox", { name: "Документ" }).selectOption({ label: "Руководство_МС-1.pdf · 3" });
+  // the choices sit behind one «Фильтры» button
+  await page.getByRole("button", { name: /^Фильтры/ }).click();
+  await page
+    .getByRole("dialog", { name: "Фильтры" })
+    .getByRole("button", { name: /Документ/ })
+    .click();
+  await page.getByRole("option", { name: "Руководство_МС-1.pdf · 3" }).click();
   await expect(page).toHaveURL(/object=/);
+  await page.keyboard.press("Escape");
   await expect(list.getByRole("option")).toHaveCount(3);
   await list.getByRole("option").first().click();
   await page.keyboard.press("y");
