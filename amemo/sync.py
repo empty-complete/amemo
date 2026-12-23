@@ -2083,12 +2083,17 @@ def purge(conn: psycopg.Connection, remote: Remote, *, expect_unsent: set | None
 
 
 def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links: bool, agent: str,
-            transport: Transport | None = None) -> dict:
+            transport: Transport | None = None, digest: str | None = None) -> dict:
     """Опубликовать личные записи в командный кристалл: та же запись (id, ревизии, автор) переходит в кристалл и при
     обмене уходит на сервер как новая. Записи, на которые она ссылается (связи из неё, «о чём», «выведено из»), из
     личных кристаллов: без with_links — отказ chain_required со списком; с with_links — переходят вместе, кроме
-    записей о человеке (их не публикуют: ссылка на них — отказ person_in_chain). Вернуть, что перенесено."""
-    from . import crystals
+    записей о человеке (их не публикуют: ссылка на них — отказ person_in_chain). Вернуть, что перенесено.
+
+    Что уходит, решает amemo.outgoing, как и для предпросмотра: личная запись, запись о человеке и метка <private>
+    не публикуются и выбранные прямо (отказ 409 с кодом outgoing); путь импорта и поля происхождения не уходят —
+    чистый текст становится новой ревизией до переноса (её автор — автор текста, авторство не меняется). digest —
+    отпечаток предпросмотра (publish_preview: digest или digest_with_links): другой — отказ preview_changed."""
+    from . import crystals, outgoing
 
     from .sync_ids import Ids
 
@@ -2139,7 +2144,15 @@ def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links:
         raise SyncError(f"the records refer to {len(chain)} personal records: publish the chain (with_links) or "
                         f"remove the references: {', '.join(f'atm:{c}' for c in sorted(chain))}",
                         code="chain_required", status=409)
+    leaving = outgoing.batch(conn, sorted(chosen), crystal=remote.crystal)
+    try:
+        outgoing.require_allowed(leaving["items"])
+        if digest is not None:
+            outgoing.require_digest(digest, leaving["items"])
+    except outgoing.Refused as e:
+        raise SyncError(str(e), code=e.code, status=409) from None
     with local_writes(conn):
+        _clean_revisions(conn, leaving["items"])
         moved = crystals.move(conn, remote.crystal, [f"atm:{a}" for a in sorted(chosen)], agent=agent)
         # файлы, на которые ссылаются текущие ревизии опубликованных записей, публикуются вместе с ними: человек сам
         # выбрал эти записи. Уйдут только версии, на которые они ссылаются (_unit_body), не другие версии объекта
@@ -2148,6 +2161,22 @@ def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links:
             "JOIN atom_current c ON c.id = s.atom_revision_id WHERE c.atom_id = ANY(%s) ON CONFLICT DO NOTHING",
             (remote.id, sorted(chosen)))
     return {"name": name, "published": [m["ref"] for m in moved if m.get("moved")]}
+
+
+def _clean_revisions(conn, items: list[dict]) -> None:
+    """Текст, который уходит (outgoing.build), — новой ревизией записи, если он не равен текущему: сервер ответит
+    тем же id ревизии, и ревизия с другим хэшем была бы отложена при следующем получении. Пишет автор текста
+    текущей ревизии (authorship.text_agent_sql), подпись ревизии копируется: убраны только поля происхождения."""
+    for item in items:
+        if not item["removed"]:
+            continue
+        writer = conn.execute(
+            f"SELECT coalesce({authorship.text_agent_sql('c.atom_id', 'c.n')}, cs.agent) FROM atom_current c "
+            "JOIN changeset cs ON cs.id = c.changeset_id WHERE c.atom_id = %s", (item["record"],)).fetchone()[0]
+        made = records.commit(conn, [records.Item("atom", item["body"], item["record"])], agent=writer,
+                              reason="publish: the text that leaves, without import and origin fields")
+        if made.revisions and made.revisions[0].created:
+            credits.copy(conn, made.revisions[0].revision_id, item["revision"])
 
 
 _BACKOFF: dict[str, tuple[int, float]] = {}      # имя подключения → (сбоев подряд, не раньше этого time.monotonic)
@@ -2311,6 +2340,13 @@ def publish_preview(conn: psycopg.Connection, name: str, refs: list[str]) -> dic
             out["refers"] = [f"atm:{t}" for t in sorted(targets(a), key=str)]
         return out
 
+    # что уйдёт на сервер (amemo.outgoing — та же функция, что у publish): тела записей и цепочки, отказы, новые
+    # теги, файлы, упоминания личных записей; digest — отпечаток без цепочки, digest_with_links — с ней
+    from . import outgoing
+    leaving = outgoing.batch(conn, sorted(chain, key=str), crystal=remote.crystal)
+    alone = [i for i in leaving["items"] if i["record"] in set(start)]
     return {"name": name, "records": [row(a) for a in start],
             "missing": [row(a, refers=True) for a in sorted(missing, key=str)],
-            "chain": [row(a, refers=True) for a in sorted(chain - set(start), key=str)]}
+            "chain": [row(a, refers=True) for a in sorted(chain - set(start), key=str)],
+            "outgoing": [outgoing.as_json(i) for i in leaving["items"]],
+            "digest": outgoing.batch_digest(alone), "digest_with_links": leaving["digest"]}
