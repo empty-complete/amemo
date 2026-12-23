@@ -214,3 +214,19 @@
 .team-field > span {
   color: var(--muted);
 }
+
+/* the ontology panel: a short fingerprint with its copy icon; downloads as icons at the end of the actions */
+.ontology-print {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-3xs);
+  vertical-align: middle;
+}
+.ontology-acts {
+  align-items: center;
+}
+.ontology-acts__downloads {
+  display: inline-flex;
+  gap: var(--s-3xs);
+  margin-left: auto;
+}

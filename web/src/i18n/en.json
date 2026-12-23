@@ -49,7 +49,11 @@
     "recommended": "recommended",
     "no_links": "no links",
     "field": "field",
-    "min": "at least {{count}}"
+    "min": "at least {{count}}",
+    "advanced": "More options",
+    "copy": "Copy the whole fingerprint",
+    "copied": "Copied",
+    "copy_failed": "Could not copy"
   },
   "crystal": {
     "label": "Catalyst: {{state}}",
