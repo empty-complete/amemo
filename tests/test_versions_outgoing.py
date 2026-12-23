@@ -607,20 +607,24 @@ def test_two_records_cite_one_file_and_the_second_is_published_after_the_first_w
     b = two["b"]
     (b.docs / "Расчёт.md").write_text("# Расчёт\n\nНагрузка 5 кН.\n", encoding="utf-8")
     obj = objects.ingest(b.conn, b.store, b.docs, "Расчёт.md", agent=b.agent)
-    cites = {"attachments": [{"object": f"obj:{obj.object_id}", "object_version": obj.n}]}
+    cites = {"sources": [{"object": f"obj:{obj.object_id}", "object_version": obj.n, "digest": obj.digest,
+                          "quote": "Нагрузка 5 кН."}]}
     first = personal(b, doc("Первая", **cites))
     second = personal(b, doc("Вторая", **cites))
     uploaded(two, tmp_path, b, first)
+    # the copy holds the server's file as an object of its own with the wire id of the own file
+    assert b.conn.execute("SELECT 1 FROM sync_object WHERE wire = %s", (obj.object_id,)).fetchone() is not None
     publish(b, [second])
     b.exchange()
     assert unit_reason(b.conn, second) in (None, False)
-    assert two["server"].execute("SELECT payload->'attachments'->0->>'object' FROM atom_current WHERE atom_id = %s",
+    assert two["server"].execute("SELECT payload->'sources'->0->>'object' FROM atom_current WHERE atom_id = %s",
                                  (second,)).fetchone()[0] == f"obj:{obj.object_id}"
     # another content of the same file: the server keeps its own version, so this one cannot leave
     (b.docs / "Расчёт.md").write_text("# Расчёт\n\nНагрузка 7 кН.\n", encoding="utf-8")
     newer = objects.ingest(b.conn, b.store, b.docs, "Расчёт.md", agent=b.agent)
     assert newer.object_id == obj.object_id and newer.n != obj.n
-    third = personal(b, doc("Третья", attachments=[{"object": f"obj:{obj.object_id}", "object_version": newer.n}]))
+    third = personal(b, doc("Третья", sources=[{"object": f"obj:{obj.object_id}", "object_version": newer.n,
+                                                "digest": newer.digest, "quote": "Нагрузка 7 кН."}]))
     with pytest.raises(sync.SyncError) as e:
         publish(b, [third])
     assert e.value.code == "personal_file" and "Расчёт.md" in str(e.value)
