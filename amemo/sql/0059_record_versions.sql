@@ -25,6 +25,10 @@ CREATE INDEX atom_revision_origin_any ON atom_revision (origin) WHERE origin IS 
 -- the exchange finds a revision, link or review item by its wire id (sync.py, sync_ids.py): one index lookup per
 -- document instead of a scan of the table (review exchange-5)
 CREATE INDEX atom_revision_wire ON atom_revision ((coalesce(origin, id)));
+-- versions of one record find one note imported at home and on a server by its import hash (amemo.versions.store
+-- discover): only revisions that carry one are read, not the text of every record (review actions-11)
+CREATE INDEX atom_revision_import_hash ON atom_revision ((payload->'provenance'->>'import_hash'))
+    WHERE payload->'provenance' ? 'import_hash';
 
 ALTER TABLE link ADD COLUMN origin uuid CHECK (origin <> id);
 CREATE INDEX link_origin ON link (origin) WHERE origin IS NOT NULL;
