@@ -17,11 +17,10 @@ test("точное совпадение кода идёт первым с под
 
 test("сведения о поиске доступны в фильтрах, список виден сразу", async () => {
   await renderWithApp(<SearchResults params={p("без смысла")} />);
-  const methods = await screen.findByText(/Поиск по смыслу недоступен/);
-  expect(methods).not.toBeVisible();
-  await userEvent.click(screen.getByText("Фильтры"));
-  expect(methods).toBeVisible();
-  expect(screen.getAllByRole("link").length).toBe(3);
+  expect(await screen.findAllByRole("link")).toHaveLength(3);
+  expect(screen.queryByText(/Поиск по смыслу недоступен/)).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: /^Фильтры/ }));
+  expect(await screen.findByText(/Поиск по смыслу недоступен/)).toBeVisible();
 });
 
 test("обычные статусы скрыты, неактуальные записи явно подписаны", async () => {

@@ -166,34 +166,11 @@
   padding: var(--s-md) 0;
 }
 
-/* строка фильтров списка: теги плашками, вид и статус, объект */
-/* one line on a wide screen: the controls shrink instead of wrapping; a narrow window or a phone may wrap */
+/* строка фильтров списка: кристалл, «Фильтры», затем выбранные фильтры плашками с крестиком */
 .recfilters {
   align-items: center;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   min-width: 0;
-}
-.recfilters > *,
-.recfilters .suggest__wrap {
-  flex: 0 1 auto;
-  min-width: 0;
-}
-.recfilters .fld {
-  width: auto;
-}
-.recfilters .fld--inline {
-  width: 8rem;
-  min-width: 5rem;
-}
-.recfilters__sel {
-  min-width: 7rem;
-  max-width: 12rem;
-  text-overflow: ellipsis;
-}
-@media (max-width: 1024px) {
-  .recfilters {
-    flex-wrap: wrap;
-  }
 }
 
 /* выбор нескольких записей: флажок слева от строки, полоса действий над списком */

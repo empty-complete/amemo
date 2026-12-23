@@ -132,7 +132,7 @@
   align-items: flex-start;
   gap: var(--s-xs);
 }
-.cloud-item__crystal > span {
+.cloud-item__crystal > .uicheck__text > span {
   display: flex;
   flex-direction: column;
 }
@@ -144,21 +144,12 @@
   margin: 0;
 }
 /* одна кнопка «Открыть доступ облачным чатам», шаги входа и разрешения, свёрнутый «Свой адрес» */
-.cloud-set__open {
+/* «Подключить чат»: the button, then its hint at the column's full width (no narrow column beside it on a phone) */
+.cloud-set__connect {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: var(--s-xs);
-}
-.cloud-set__lead {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--s-xs);
-  margin: 0;
-}
-.cloud-set__lead svg {
-  flex: none;
-  margin-top: 3px;
+  gap: var(--s-2xs);
 }
 .cloud-set__step > span {
   min-width: 0;
@@ -205,4 +196,19 @@
   width: 1px;
   height: 1px;
   overflow: hidden;
+}
+/* phone: «Не пускать» (the cross) closes the row of the first button; the longer «чтение и запись» goes under them */
+@media (max-width: 40rem) {
+  .cloud-item__acts:has(> .cloud-item__write) {
+    display: grid;
+    grid-template-columns: auto auto;
+    justify-content: space-between;
+    width: 100%;
+    margin-left: 0;
+  }
+  .cloud-item__acts > .cloud-item__write {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
 }

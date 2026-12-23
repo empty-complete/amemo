@@ -20,17 +20,20 @@ import {
   migrationApi,
   migrationQuery,
 } from "../../api/queries/migrations";
+import { Check } from "../../ui/Check";
 import { formatSize } from "../../ui/format";
 import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
 import { useFolderPicker } from "../../ui/pickFolder";
 import { RegionState } from "../../ui/RegionState";
+import { Select } from "../../ui/Select";
 import { useCopy } from "../../ui/useCopy";
 import { settingsWindow } from "../settings/store";
 import { type Crystal, rememberCrystal, sortCrystals, useCrystal } from "./choice";
 import "./migration.css";
 import "./i18n/load";
 import { readRun, type SavedRun, writeRun } from "./savedRun";
+import { serviceText } from "./serviceText";
 
 /** What was chosen: the app, the source as the service takes it and how to show it (kind is absent in a run saved
  * before Notion and Evernote — it was Obsidian). */
@@ -520,7 +523,7 @@ function PreviewStep({
   const stays = preview.edited_list ?? [];
   const cloud = preview.cloud_list ?? [];
   const unsupported = preview.unsupported.filter((u) => u.count > 0);
-  const rejected = preview.rejected.map((r) => `${r.path} — ${r.reason}`);
+  const rejected = preview.rejected.map((r) => `${r.path} — ${serviceText(t, r.reason)}`);
   const dangling = preview.dangling.map((d) => t("migrate.dangling_example", { text: d.text, path: d.path }));
   const filesHint = [
     c.files_size ? formatSize(c.files_size, lang) : "",
@@ -567,7 +570,7 @@ function PreviewStep({
             />
           )}
           {preview.warnings.map((w) => (
-            <Warning key={w} text={w} all={[]} />
+            <Warning key={w} text={serviceText(t, w)} all={[]} />
           ))}
         </>
       )}
@@ -750,18 +753,18 @@ function IntoStep({
           : t("migrate.into_nothing");
   return (
     <div className="migr__into">
-      <label className="migr__sub" htmlFor="migr-into">
+      <span className="migr__sub" aria-hidden="true">
         {t("migrate.into_crystal")}
-      </label>
-      <select
+      </span>
+      <Select
         id="migr-into"
-        className="fld"
+        label={t("migrate.into_crystal")}
         value={crystal}
-        onChange={(e) => {
+        onChange={(v) => {
           setFailure("");
           setOverwrite(false);
           setReplaceOther(false);
-          onCrystal(e.target.value);
+          onCrystal(v);
         }}
       >
         {!crystal && <option value="">{t("migrate.into_choose")}</option>}
@@ -770,7 +773,7 @@ function IntoStep({
             {c.name}
           </option>
         ))}
-      </select>
+      </Select>
       {!crystal ? null : against.isPending ? (
         <RegionState state="loading" />
       ) : against.isError ? (
@@ -822,10 +825,9 @@ function IntoStep({
               />
             )}
             {into.edited > 0 && (
-              <label className="chk migr__overwrite">
-                <input type="checkbox" checked={overwrite} onChange={(e) => setOverwrite(e.target.checked)} />
+              <Check className="migr__overwrite" checked={overwrite} onChange={setOverwrite}>
                 {t("migrate.into_overwrite")}
-              </label>
+              </Check>
             )}
             {into.other > 0 && !replaceOther && (
               <Warning
@@ -835,14 +837,9 @@ function IntoStep({
               />
             )}
             {into.other > 0 && (
-              <label className="chk migr__overwrite">
-                <input
-                  type="checkbox"
-                  checked={replaceOther}
-                  onChange={(e) => setReplaceOther(e.target.checked)}
-                />
+              <Check className="migr__overwrite" checked={replaceOther} onChange={setReplaceOther}>
                 {t("migrate.into_replace_other")}
-              </label>
+              </Check>
             )}
             <CloudNotes items={into.cloud_list} />
             {into.away > 0 && (
@@ -855,8 +852,8 @@ function IntoStep({
             {refused.length > 0 && (
               <Warning
                 text={t("migrate.rejected_warn", { count: refused.length, app: APP[kindOf(picked)] })}
-                example={`${refused[0]?.path} — ${refused[0]?.reason}`}
-                all={refused.map((r) => `${r.path} — ${r.reason}`)}
+                example={`${refused[0]?.path} — ${serviceText(t, refused[0]?.reason ?? "")}`}
+                all={refused.map((r) => `${r.path} — ${serviceText(t, r.reason)}`)}
               />
             )}
             {into.retired > 0 && <Line name={t("migrate.into_retired")} value={n(into.retired)} quiet />}
@@ -1035,7 +1032,7 @@ function RunStep({
           {notAccepted.map((r) => (
             <li key={r.path}>
               <code>{r.path}</code>
-              <span className="migr__muted migr__meta">{r.reason}</span>
+              <span className="migr__muted migr__meta">{serviceText(t, r.reason)}</span>
             </li>
           ))}
         </ul>
@@ -1086,7 +1083,7 @@ function RunStep({
         />
       )}
       {(report?.warnings ?? []).map((w) => (
-        <Warning key={w} text={w} all={[]} />
+        <Warning key={w} text={serviceText(t, w)} all={[]} />
       ))}
       {(report?.skipped?.length ?? 0) > 0 && (
         <Warning

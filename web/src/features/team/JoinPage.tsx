@@ -3,6 +3,7 @@ import { type FormEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { auth } from "../../api/auth";
 import type { components } from "../../api/schema";
+import { Check } from "../../ui/Check";
 
 type Joined = components["schemas"]["TeamJoined"];
 
@@ -114,10 +115,9 @@ export function JoinPage() {
                 onChange={(e) => setName(e.target.value)}
               />
             </label>
-            <label className="chk">
-              <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+            <Check checked={remember} onChange={setRemember}>
               {t("signin.remember")}
-            </label>
+            </Check>
             <Button type="submit" className="pillbtn" isDisabled={!name.trim() || busy}>
               {t("join.enter")}
             </Button>

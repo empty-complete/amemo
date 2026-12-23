@@ -1,8 +1,10 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import session from "../../mocks/fixtures/session.json";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
+import { selectTrigger } from "../../test/select";
 import { ResourceSettings } from "./ResourceSettings";
 import "./i18n/load";
 
@@ -34,15 +36,17 @@ test("строки ролей: имя роли и подключение сло�
       }),
     ),
   );
+  const user = userEvent.setup();
   await renderWithApp(<ResourceSettings scope={["roles-test"]} />);
-  const dialectician = await screen.findByRole("combobox", { name: "Диалектик" });
-  expect(screen.getByRole("combobox", { name: "Рецензент" })).toBeInTheDocument();
-  const options = within(dialectician)
-    .getAllByRole("option")
-    .map((o) => o.textContent);
+  // the roles are rarely changed: they wait under «Подробнее»
+  await user.click(await screen.findByRole("button", { name: "Подробнее" }));
+  const dialectician = selectTrigger("Диалектик");
+  expect(selectTrigger("Рецензент")).toBeInTheDocument();
+  const section = dialectician.closest("section");
+  await user.click(dialectician);
+  const options = (await screen.findAllByRole("option")).map((o) => o.textContent);
   expect(options).toContain("Ваш Claude Code · claude-opus-5-5 · Низкое");
   expect(options).toContain("Ключ API Claude · claude-sonnet-5-5 · Низкое");
-  const section = dialectician.closest("section");
   expect(section?.textContent).not.toMatch(/signin|dialectician|reviewer|claude-code ·|0193b7c2| low/);
 });
 
@@ -76,6 +80,7 @@ test("порядок подключений меняется стрелкой «
     }),
   );
   await renderWithApp(<ResourceSettings scope={["order-test"]} />);
+  await userEvent.setup().click(await screen.findByRole("button", { name: "Подробнее" }));
   (await screen.findByRole("button", { name: "Выше: Ваш Codex" })).click();
   await screen.findByRole("button", { name: "Выше: Ваш Claude Code" });
   expect(saved).toEqual([{ order: ["codex", "claude-code", "opencode", "claude-api", "codex-api"] }]);
@@ -115,8 +120,47 @@ test("два Claude Code: роль показывает именно выбра�
     ),
   );
   await renderWithApp(<ResourceSettings scope={["two-claude"]} />);
-  const dialectician = await screen.findByRole("combobox", { name: "Диалектик" });
-  expect(dialectician).toHaveValue("1");
+  await userEvent.setup().click(await screen.findByRole("button", { name: "Подробнее" }));
+  expect(selectTrigger("Диалектик")).toHaveTextContent("claude-sonnet-5-5");
   // a sign-in whose model changed since follows by its client
-  expect(screen.getByRole("combobox", { name: "Рецензент" })).toHaveValue("0");
+  expect(selectTrigger("Рецензент")).toHaveTextContent("claude-opus-5-5");
+});
+
+test("на виду только решения человека, деньги в долларах; остальное под «Подробнее»", async () => {
+  const saved: unknown[] = [];
+  const settings = {
+    usage: [],
+    parallel: 2,
+    cost: 500,
+    tokens: 200000,
+    calls: 20,
+    runs: 40,
+    enabled: true,
+    chat_reserve: 0,
+    mode: "balanced",
+    currency: "USD",
+    order: ["claude-code", "codex", "claude-api", "codex-api"],
+    roles: {},
+    choices: { dialectician: choices },
+    tariff: { version: "v", checked: "2026-12-21", review_by: "2027-03-21", stale: false },
+  };
+  server.use(
+    http.get("/api/v1/session", () => HttpResponse.json({ ...session, owner: true })),
+    http.get("*/api/v1/catalyst/settings", () => HttpResponse.json(settings)),
+    http.put("*/api/v1/catalyst/settings", async ({ request }) => {
+      saved.push(await request.json());
+      return HttpResponse.json(settings);
+    }),
+  );
+  const user = userEvent.setup();
+  await renderWithApp(<ResourceSettings scope={["money-test"]} />);
+  const money = await screen.findByRole("spinbutton", { name: "Ключи API: не больше в сутки, $" });
+  expect(money).toHaveValue(5);
+  expect(screen.getByRole("spinbutton", { name: "Запусков Claude Code или Codex в сутки" })).toHaveValue(40);
+  expect(screen.queryByRole("spinbutton", { name: /Токены/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /Диалектик/ })).toBeNull();
+  await user.clear(money);
+  await user.type(money, "7.5");
+  await user.tab();
+  await waitFor(() => expect(saved).toEqual([{ cost: 750 }]));
 });

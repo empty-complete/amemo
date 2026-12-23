@@ -80,7 +80,7 @@ test("готовый шаг назван ролью словами, а не ко
   };
   // biome-ignore lint/suspicious/noExplicitAny: the history job is assembled by hand for this test
   await renderWithApp(<Result job={job as any} thread="t" refresh={() => {}} />);
-  expect(await screen.findByText("Диалектик")).toBeInTheDocument();
+  expect(await screen.findByRole("status")).toHaveTextContent("Готово · Диалектик");
   expect(document.body.textContent).not.toMatch(/dialectician/);
 });
 

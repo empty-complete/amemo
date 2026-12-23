@@ -16,6 +16,9 @@ import "../kinds/kinds.css";
 import "../review/review.css";
 import "../write/write.css";
 import "./bundles.css";
+import { Check } from "../../ui/Check";
+import { Fold } from "../../ui/Fold";
+import { Select } from "../../ui/Select";
 
 type Status = components["schemas"]["Status"];
 const STATUSES: Status[] = ["verified", "auto_verified", "needs_review", "draft", "deprecated", "superseded"];
@@ -207,41 +210,41 @@ export function ExportForm({ refs, share = false }: { refs?: string[]; share?: b
               placeholder={t("bundles.tags_ph")}
             />
           </label>
-          <label className="fl">
-            {t("bundles.project")}
-            <select className="fld" value={project} onChange={(e) => setProject(e.target.value)}>
+          <div className="fl">
+            <span aria-hidden="true">{t("bundles.project")}</span>
+            <Select label={t("bundles.project")} value={project} onChange={setProject}>
               <option value="">{t("bundles.any_project")}</option>
               {projects.data?.map((p) => (
                 <option key={p.ref} value={p.ref}>
                   {p.label}
                 </option>
               ))}
-            </select>
-          </label>
+            </Select>
+          </div>
           <fieldset className="fl fl--row">
             <legend>{t("bundles.kinds")}</legend>
             {kinds.data?.map((k) => (
-              <label key={k.code} className="chk">
-                <input
-                  type="checkbox"
-                  checked={kindSel.includes(k.code)}
-                  onChange={() => setKindSel(toggle(kindSel, k.code))}
-                />
+              <Check
+                key={k.code}
+                className="chk"
+                checked={kindSel.includes(k.code)}
+                onChange={() => setKindSel(toggle(kindSel, k.code))}
+              >
                 {lab(k.label)}
-              </label>
+              </Check>
             ))}
           </fieldset>
           <fieldset className="fl fl--row" disabled={anthology}>
             <legend>{t("bundles.statuses")}</legend>
             {STATUSES.map((s) => (
-              <label key={s} className="chk">
-                <input
-                  type="checkbox"
-                  checked={anthology ? s === "verified" : statuses.includes(s)}
-                  onChange={() => setStatuses(toggle(statuses, s))}
-                />
+              <Check
+                key={s}
+                className="chk"
+                checked={anthology ? s === "verified" : statuses.includes(s)}
+                onChange={() => setStatuses(toggle(statuses, s))}
+              >
                 {t(`status.${s}`)}
-              </label>
+              </Check>
             ))}
           </fieldset>
           <label className="fl">
@@ -250,35 +253,27 @@ export function ExportForm({ refs, share = false }: { refs?: string[]; share?: b
           </label>
         </fieldset>
       )}
-      <label className="chk bpreset">
-        <input type="checkbox" checked={withFiles} onChange={(e) => setWithFiles(e.target.checked)} />
+      <Check className="chk bpreset" checked={withFiles} onChange={(on) => setWithFiles(on)}>
         <span>
           <strong>{t("bundles.with_files")}</strong>
           <span className="muted">{t("bundles.with_files_hint")}</span>
         </span>
-      </label>
-      <label className="chk bpreset">
-        <input
-          type="checkbox"
-          checked={md}
-          onChange={(e) => setFormat(e.target.checked ? "markdown" : "bundle")}
-        />
+      </Check>
+      <Check className="chk bpreset" checked={md} onChange={(on) => setFormat(on ? "markdown" : "bundle")}>
         <span>
           <strong>{t("bundles.obsidian")}</strong>
           <span className="muted">{t("bundles.obsidian_hint")}</span>
         </span>
-      </label>
+      </Check>
       {/* отчёт для чтения (антология) — редкое: спрятан, в «Поделиться» его нет */}
       {!share && !md && (
-        <details className="bmore" open={anthology || undefined}>
-          <summary>{t("bundles.report_more")}</summary>
-          <label className="chk bpreset">
-            <input type="checkbox" checked={anthology} onChange={(e) => setAnthology(e.target.checked)} />
+        <Fold className="bmore" defaultOpen={anthology} summary={t("bundles.report_more")}>
+          <Check className="chk bpreset" checked={anthology} onChange={(on) => setAnthology(on)}>
             <span>
               <strong>{t("bundles.anthology")}</strong>
               <span className="muted">{t("bundles.anthology_hint")}</span>
             </span>
-          </label>
+          </Check>
           {anthology && (
             <label className="fl">
               {t("bundles.anthology_title")}
@@ -290,7 +285,7 @@ export function ExportForm({ refs, share = false }: { refs?: string[]; share?: b
               />
             </label>
           )}
-        </details>
+        </Fold>
       )}
       {err && (
         <p className="fielderr" role="alert">

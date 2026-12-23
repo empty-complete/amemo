@@ -107,7 +107,7 @@
     "destination_agent_inbox_hint": "Notes from connected agents (Claude Code, Codex and others).",
     "destination_catalyst": "Catalyst's memory",
     "destination_catalyst_hint": "What Catalyst remembers about you and your agreements.",
-    "resource_inherit": "Inherit",
+    "resource_inherit": "Same as Catalyst",
     "resource_mode": "Spending mode",
     "resource_order": "Connection order",
     "resource_order_up": "Move up: {{name}}",
@@ -118,15 +118,15 @@
     "resource_counts": "{{completed}} completed · {{failed}} failed · {{refused}} blocked",
     "resource_unsettled": "Cost unknown",
     "resource_measured": "{{calls}} calls · {{tokens}} tokens",
-    "resource_ceiling": "Up to ${{amount}}",
+    "resource_ceiling": "Up to {{cost}}",
     "resource_accepted": " · {{percent}}% accepted",
     "resource_economy": "Economy",
     "resource_balanced": "Balanced",
     "resource_quality": "Quality first",
-    "resource_cost": "API budget per 24 hours (USD cents)",
+    "resource_cost": "API keys: at most a day, $",
     "resource_tokens": "Tokens per 24 hours",
     "resource_calls": "Model calls per 24 hours",
-    "resource_runs": "Runs of your Claude Code or Codex per 24 hours",
+    "resource_runs": "Claude Code or Codex runs a day",
     "resource_parallel": "Parallel steps",
     "resource_chat_reserve": "Tokens reserved for chat",
     "schedule_app": "While the desktop app is running",
@@ -173,7 +173,9 @@
       "title_long": "long title"
     },
     "merges": "Catalyst merges clear duplicates",
-    "merges_info": "A clear pair is two checked records of one kind with one name and a shared project, folder or source that nobody edited. Catalyst merges them by itself during background work; every merge can be undone on the record page. Off — every pair waits for you in Review."
+    "merges_info": "A clear pair is two checked records of one kind with one name and a shared project, folder or source that nobody edited. Catalyst merges them by itself during background work; every merge can be undone on the record page. Off — every pair waits for you in Review.",
+    "resource_more": "Details",
+    "resource_jobs": "Waiting for you"
   },
   "memory": {
     "notes": "Saved memory ({{count}})",
@@ -185,6 +187,7 @@
     "forget_info": "This also blocks future extraction from these sources. The original source notes remain in your crystal.",
     "sources": "Source revisions",
     "agreement": "Owner agreement",
-    "observation": "Observation"
+    "observation": "Observation",
+    "source_n": "Record {{n}}"
   }
 }

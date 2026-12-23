@@ -1,0 +1,146 @@
+// The app's one select (no native dropdown): React Aria Select with the menu panel of the crystal switcher
+// (.crymenu). It takes the same <option> and <optgroup> children as a native <select>, so a screen changes only its tag.
+// Two looks: «field» (a form field, as .fld) and «pill» (a filter pill; a value other than "" is marked active).
+// Keyboard as in a native select: Space or Enter opens, arrows move, typing the first letters jumps to an entry.
+import { Children, type CSSProperties, isValidElement, type ReactElement, type ReactNode } from "react";
+import {
+  Select as AriaSelect,
+  Button,
+  Header,
+  ListBox,
+  ListBoxItem,
+  ListBoxSection,
+  Popover,
+  SelectValue,
+} from "react-aria-components";
+import { Icon } from "./icons";
+import "./ui.css";
+
+/** A native select may have the value "", which React Aria does not take as a key. */
+const EMPTY = "__empty__";
+const toKey = (value: string) => (value === "" ? EMPTY : value);
+const fromKey = (key: string) => (key === EMPTY ? "" : key);
+
+type Option = { id: string; text: string; disabled: boolean };
+type Group = { label: string | null; options: Option[] };
+
+const text = (node: ReactNode): string =>
+  Children.toArray(node)
+    .map((c) =>
+      typeof c === "string" || typeof c === "number"
+        ? String(c)
+        : isValidElement(c)
+          ? text((c.props as { children?: ReactNode }).children)
+          : "",
+    )
+    .join("");
+
+/** Reads <option> and <optgroup> children (fragments and arrays included) into groups of entries. */
+export function readOptions(children: ReactNode): Group[] {
+  const groups: Group[] = [{ label: null, options: [] }];
+  const walk = (node: ReactNode, into: Group) => {
+    Children.forEach(node, (child) => {
+      if (!isValidElement(child)) return;
+      const el = child as ReactElement<{
+        value?: string | number;
+        children?: ReactNode;
+        disabled?: boolean;
+        label?: string;
+      }>;
+      if (el.type === "option") {
+        const label = text(el.props.children);
+        into.options.push({
+          id: toKey(String(el.props.value ?? label)),
+          text: label,
+          disabled: !!el.props.disabled,
+        });
+      } else if (el.type === "optgroup") {
+        const group: Group = { label: el.props.label ?? "", options: [] };
+        groups.push(group);
+        walk(el.props.children, group);
+      } else {
+        walk(el.props.children, into);
+      }
+    });
+  };
+  walk(children, groups[0] as Group);
+  return groups.filter((g) => g.options.length > 0);
+}
+
+export function Select({
+  label,
+  value,
+  onChange,
+  children,
+  look = "field",
+  className,
+  style,
+  disabled,
+  id,
+  placement = "bottom start",
+  "aria-describedby": describedBy,
+}: {
+  /** The accessible name (there is no visible label inside the control). */
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  /** <option> and <optgroup> elements, as for a native select. */
+  children: ReactNode;
+  look?: "field" | "pill";
+  className?: string;
+  style?: CSSProperties;
+  disabled?: boolean;
+  id?: string;
+  placement?: "bottom start" | "bottom end" | "top start" | "top end";
+  "aria-describedby"?: string;
+}) {
+  const groups = readOptions(children);
+  const disabledKeys = groups.flatMap((g) => g.options.filter((o) => o.disabled).map((o) => o.id));
+  const item = (o: Option) => (
+    <ListBoxItem key={o.id} id={o.id} textValue={o.text} className="crymenu__item">
+      {({ isSelected }) => (
+        <>
+          <span className="crymenu__name" data-value={fromKey(o.id)}>
+            {o.text}
+          </span>
+          {isSelected && <Icon name="check" />}
+        </>
+      )}
+    </ListBoxItem>
+  );
+  const base = look === "pill" ? "crysel__btn uisel__pill" : "fld uisel__field";
+  return (
+    <AriaSelect
+      aria-label={label}
+      aria-describedby={describedBy}
+      id={id}
+      className={className ? `uisel ${className}` : "uisel"}
+      style={style}
+      selectedKey={toKey(value)}
+      disabledKeys={disabledKeys}
+      isDisabled={disabled}
+      onSelectionChange={(key) => {
+        if (key != null) onChange(fromKey(String(key)));
+      }}
+    >
+      <Button className={base} data-active={(look === "pill" && value !== "") || undefined}>
+        <SelectValue className="uisel__value" />
+        <Icon name="down" size={14} className="uisel__chev" />
+      </Button>
+      <Popover className="crymenu uisel__menu" placement={placement} offset={4}>
+        <ListBox className="crymenu__list">
+          {groups.map((g) =>
+            g.label === null ? (
+              g.options.map(item)
+            ) : (
+              <ListBoxSection key={`g:${g.label}`} className="uisel__group">
+                <Header className="uisel__header">{g.label}</Header>
+                {g.options.map(item)}
+              </ListBoxSection>
+            ),
+          )}
+        </ListBox>
+      </Popover>
+    </AriaSelect>
+  );
+}

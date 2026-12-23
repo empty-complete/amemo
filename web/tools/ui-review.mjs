@@ -40,6 +40,11 @@ for (const feature of ["team", "keeper", "chat", "crystals", "settings", "review
     JSON.parse(readFileSync(join(here, "..", "src", "features", feature, "i18n", "ru.json"), "utf8")),
   );
 }
+// the team editor of the Catalyst loads its own texts
+merge(
+  dict,
+  JSON.parse(readFileSync(join(here, "..", "src", "features", "keeper", "team-i18n", "ru.json"), "utf8")),
+);
 // the Catalyst dialogue texts (chat, refusals and command hints) load with the chat; their file has no namespace
 dict.dialogue = JSON.parse(
   readFileSync(join(here, "..", "src", "features", "chat", "dialogue-i18n", "ru.json"), "utf8"),
@@ -490,7 +495,7 @@ async function storageShift(page) {
         sectionWidth: section?.getBoundingClientRect().width ?? null,
       };
     });
-  const summary = body.locator("details > summary").first();
+  const summary = body.locator("details > summary, .uifold__trigger").first();
   if (!(await summary.count())) return;
   const before = await measure();
   await summary.click();
@@ -1067,8 +1072,17 @@ async function openStorage(page) {
   await page.waitForTimeout(400);
 }
 
+/** The crystal switcher of the page: by its accessible name inside `main` (the first `.crysel__btn` is the author filter
+ * in the side panel's foot, which may also be closed on a phone). */
+function crystalSwitcher(page) {
+  return page
+    .locator("main")
+    .getByRole("button", { name: t("crystals.switcher") })
+    .first();
+}
+
 async function openCrystalMenu(page) {
-  const trigger = page.locator(".crysel__btn").first();
+  const trigger = crystalSwitcher(page);
   await trigger.click();
   await page.locator(".crymenu").waitFor();
   await page.waitForTimeout(300);
@@ -1922,7 +1936,7 @@ const scenes = {
       });
     await shot(page, "13-base-overview");
     const tabs = page.locator("main [role=tab]");
-    const summaries = page.locator("main details > summary");
+    const summaries = page.locator("main details > summary, main .uifold__trigger");
     const useTabs = (await tabs.count()) > 0;
     const toggles = useTabs ? tabs : summaries;
     const n = await toggles.count();
@@ -2098,6 +2112,12 @@ const scenes = {
       (url) => url.pathname.endsWith("/api/v1/chat/threads/linker"),
       (route) => route.fulfill(json({ threads })),
     );
+    // the scene's chats exist only in this mock: the service would answer «no_thread» for their Catalyst requests,
+    // a line a person does not meet (their chats are in the service)
+    await page.route(
+      (url) => url.pathname.includes("/api/v1/catalyst/dialogue/threads/"),
+      (route) => route.fulfill(json({ items: [] })),
+    );
     await page.route(
       (url) => url.pathname.endsWith("/api/v1/chat/conversations/linker"),
       async (route) => {
@@ -2215,7 +2235,7 @@ const scenes = {
     await panel.locator(".chat-threads").waitFor();
     await shot(page, "14b-catalyst-chats");
     await panel.getByRole("button", { name: t("chat.help") }).click();
-    await panel.locator(".chat-faq summary").first().click();
+    await panel.locator(".chat-faq .uifold__trigger").first().click();
     await shot(page, "14b-catalyst-questions");
     // нет модели: одно предложение и кнопка в настройки
     state.agents = state.agents.map((a) => ({
@@ -2247,12 +2267,12 @@ const scenes = {
         .first();
     const choose = async (button, name) => {
       await button.click();
-      await page.getByRole("option", { name, exact: true }).click();
+      await page.locator(".crymenu").getByRole("option", { name, exact: true }).click();
     };
     await open(page, "/ui/?view=map");
     await pill().waitFor();
     await pill().click();
-    const options = await page.getByRole("option").allTextContents();
+    const options = await page.locator(".crymenu").getByRole("option").allTextContents();
     await shot(page, "16-scope-map-open", { options, select: await box(pill()) });
     await page.keyboard.press("Escape");
     await choose(pill(), t("search.scope_keeper"));
@@ -2272,13 +2292,17 @@ const scenes = {
     });
     await foot.waitFor();
     await foot.click();
-    await page.getByRole("option").first().waitFor();
+    // inside the menu: the records page also holds native options, hidden
+    await page.locator(".crymenu").getByRole("option").first().waitFor();
     await page.waitForTimeout(300);
     await shot(page, "16-scope-side-open", {
       button: await box(foot),
       menu: await box(page.locator(".crymenu")),
     });
-    await page.getByRole("option", { name: t("search.scope_mine"), exact: true }).click();
+    await page
+      .locator(".crymenu")
+      .getByRole("option", { name: t("search.scope_mine"), exact: true })
+      .click();
     const mark = page.locator("#sidebar .library__filter");
     await mark.waitFor();
     await page.waitForTimeout(500);
@@ -2377,15 +2401,20 @@ const scenes = {
   async "17-keeper-effort"(page) {
     await keeperMocks(page, { linker: { client: "claude-code", model: "claude-opus-5-5", effort: "high" } });
     await openKeeper(page);
-    const effort = page.getByRole("combobox", { name: t("keeper.effort") }).first();
+    // the app's select: a button named by its value and label, its levels in an open list
+    const effort = page.getByRole("button", { name: new RegExp(`${t("keeper.effort")}$`) }).first();
     await effort.waitFor();
     await effort.scrollIntoViewIfNeeded();
+    const value = (await effort.textContent()) ?? "";
+    await effort.click();
+    await page.getByRole("option").first().waitFor();
     await page.waitForTimeout(300);
     await shot(page, "17-keeper-effort", {
-      value: await effort.inputValue(),
-      options: await effort.locator("option").allTextContents(),
+      value,
+      options: await page.getByRole("option").allTextContents(),
       row: await box(page.locator(".kcard").first()),
     });
+    await page.keyboard.press("Escape");
   },
   // 18. страница приглашения сервера команды (/ui/join): код во фрагменте, имя введено, вход, отказ. Служба образца —
   // не сервер команды, поэтому ответ POST /api/v1/join подменяется (форма ответа — по контракту TeamJoined/Problem)
@@ -2449,7 +2478,7 @@ const scenes = {
   async "30-crystal-search"(page) {
     const made = await ensureCrystals(page);
     await open(page, `/ui/search?q=${encodeURIComponent("влажности")}`);
-    await page.locator(".crysel__btn").first().waitFor();
+    await crystalSwitcher(page).waitFor();
     await shot(page, "30-crystal-search-all", { made });
     const trigger = await openCrystalMenu(page);
     anchors.crystalMenu = anchor(await box(trigger), await box(page.locator(".crymenu")));
@@ -2462,20 +2491,17 @@ const scenes = {
     // a choice made with the mouse leaves no focus ring on the trigger
     await shot(page, "30-crystal-search-one", {
       url: page.url(),
-      triggerRing: await page
-        .locator(".crysel__btn")
-        .first()
-        .evaluate((el) => {
-          const cs = getComputedStyle(el);
-          return { outline: cs.outlineStyle, boxShadow: cs.boxShadow };
-        }),
+      triggerRing: await crystalSwitcher(page).evaluate((el) => {
+        const cs = getComputedStyle(el);
+        return { outline: cs.outlineStyle, boxShadow: cs.boxShadow };
+      }),
     });
   },
   // 31. «Все записи» и главная со всеми кристаллами; выбор помнится между экранами
   async "31-crystal-records-home"(page) {
     await ensureCrystals(page);
     await open(page, "/ui/records");
-    await page.locator(".crysel__btn").first().waitFor();
+    await crystalSwitcher(page).waitFor();
     // the filter row stays one line on a computer (audit: a toolbar does not wrap at 1440)
     const filterRow = await page
       .locator(".recfilters")
@@ -2528,7 +2554,7 @@ const scenes = {
     await page.locator("textarea[data-home-input]").fill("");
     await open(page, "/ui/records");
     await shot(page, "31-crystal-records-remembered", {
-      switcher: await page.locator(".crysel__btn").first().textContent(),
+      switcher: await crystalSwitcher(page).textContent(),
     });
   },
   // 32. карта памяти: переключатель рядом с фильтром автора
@@ -2568,6 +2594,8 @@ const scenes = {
       await page.mouse.move(0, 0);
     }
     await page.getByRole("button", { name: t("crystals.create") }).click();
+    // the pointer leaves the row: an open tooltip would take the first Escape for itself
+    await page.mouse.move(0, 0);
     const field = page.locator(".cryrow__field");
     await field.fill("Чтение");
     await shot(page, "34-crystals-create");
@@ -2575,10 +2603,13 @@ const scenes = {
     await page.locator(".cryrow__error").waitFor();
     await shot(page, "34-crystals-taken", { error: await box(page.locator(".cryrow__error")) });
     await field.press("Escape");
+    await field.waitFor({ state: "detached" });
     await obsidian.getByRole("button", { name: t("crystals.rename") }).click();
+    await page.mouse.move(0, 0);
     await page.locator(".cryrow__field").fill("Obsidian · заметки");
     await shot(page, "34-crystals-rename");
     await page.locator(".cryrow__field").press("Escape");
+    await page.locator(".cryrow__field").waitFor({ state: "detached" });
     await obsidian.getByRole("button", { name: t("crystals.merge") }).click();
     await page.locator(".crymerge").waitFor();
     await page.waitForTimeout(300);
@@ -2654,7 +2685,7 @@ const scenes = {
     await page.locator(".migr").waitFor({ state: "detached" });
   },
   // 36. переезд из Obsidian (образец tests/fixtures/obsidian-vault): источник, пустая папка, просмотр, имя занято,
-  // перенос, итог и непринятые заметки. Последняя сцена: она добавляет кристалл «Хранилище».
+  // перенос, итог и непринятые заметки. Последняя сцена: она добавляет кристалл «Заметки Obsidian».
   async "36-crystal-migration"(page) {
     await ensureCrystals(page);
     await open(page, "/ui/");
@@ -2683,7 +2714,7 @@ const scenes = {
     await name.fill("obsidian");
     await page.locator(".migr .cryrow__error").waitFor();
     await shot(page, "36-migration-name-taken");
-    await name.fill("Хранилище");
+    await name.fill("Заметки Obsidian");
     await page.locator(".migr__name button[type=submit]").click();
     await page.locator(".migr__bar, .migr__done").first().waitFor();
     await shot(page, "36-migration-running");
@@ -2775,7 +2806,7 @@ const scenes = {
     const memory = page.locator(".kmem").first();
     await memory.waitFor();
     await memory.scrollIntoViewIfNeeded();
-    await page.locator(".kmem summary").first().click();
+    await memory.locator(".uifold__trigger").first().click();
     await shot(page, "41-catalyst-settings", { memory: await box(memory) });
   },
   // 45. Каталист контуром (демо /ui/lab/crystal): выбранное состояние в 160, 128, 32, 20 и 16 px, сетка всех
@@ -3247,7 +3278,7 @@ const scenes = {
             id: RUN,
             source: "obsidian",
             state: "running",
-            crystal: { id: "01938a4c-0000-7000-8000-0000000000c8", name: "Хранилище Obsidian" },
+            crystal: { id: "01938a4c-0000-7000-8000-0000000000c8", name: "Заметки Obsidian" },
             progress: { phase: "notes", done: 84, total: 212 },
             started_at: at(-2),
           }),
@@ -3910,14 +3941,16 @@ const scenes = {
     await page.waitForLoadState("networkidle").catch(() => {});
     await page.waitForTimeout(800);
     await shot(page, "73-catalyst-team");
+    // the Git tab with its history: one row per entry
+    await panel.getByRole("tab", { name: t("teamBuilder.tab_git") }).click();
+    await panel.getByRole("button", { name: t("teamBuilder.history") }).click();
+    await page.waitForTimeout(300);
+    await shot(page, "73-catalyst-team-git");
   },
   async "74-catalyst-revision"(page) {
     const panel = await catalystChat(page, { reports: true });
     await panel.getByRole("button", { name: t("chat.threads") }).click();
-    await panel
-      .locator("summary")
-      .filter({ hasText: t("dialogue.revision_history") })
-      .click();
+    await panel.getByRole("button", { name: t("dialogue.revision_history") }).click();
     await panel.locator(`[data-report="${REPORT.id}"]`).click();
     const report = panel.locator("article").filter({ hasText: t("dialogue.revision_title") });
     await report.waitFor();
@@ -3946,9 +3979,13 @@ const scenes = {
     await resources.getByRole("switch").click();
     await page.waitForTimeout(300);
     await shot(page, "75-catalyst-resources-off", { card: await box(resources) });
+    // the rarely changed limits wait under «Подробнее»
+    await resources.getByRole("button", { name: t("keeper.resource_more") }).click();
+    await page.waitForTimeout(300);
+    await shot(page, "75-catalyst-resources-more", { card: await box(resources) });
     // куда идут записи: три назначения настоящей службы
     const places = page.locator("section", { has: page.locator("#catalyst-destinations") }).last();
-    await places.locator("select").first().waitFor();
+    await places.locator('[aria-haspopup="listbox"]').first().waitFor();
     await places.scrollIntoViewIfNeeded();
     await shot(page, "75-catalyst-destinations", { card: await box(places) });
     // 77. настройки браузера исследования
@@ -3969,10 +4006,10 @@ const scenes = {
           : route.continue(),
     );
     await openKeeper(page);
-    const memory = page.locator("details.kmem").first();
+    const memory = page.locator(".uifold.kmem").first();
     await memory.waitFor();
     await memory.scrollIntoViewIfNeeded();
-    await memory.locator("summary").first().click();
+    await memory.locator(".uifold__trigger").first().click();
     await page.waitForTimeout(300);
     await shot(page, "76-catalyst-memory", { memory: await box(memory) });
   },
@@ -4023,10 +4060,7 @@ const scenes = {
     await shot(page, "79-catalyst-replaced", { line: await box(quiet) });
     const panel = await catalystChat(page, { reports: true, stopped: true });
     await panel.getByRole("button", { name: t("chat.threads") }).click();
-    await panel
-      .locator("summary")
-      .filter({ hasText: t("dialogue.revision_history") })
-      .click();
+    await panel.getByRole("button", { name: t("dialogue.revision_history") }).click();
     await panel.locator(`[data-report="${REPORT_STOPPED.id}"]`).click();
     const report = panel.locator("article").filter({ hasText: t("dialogue.revision_title") });
     await report.waitFor();
@@ -4035,10 +4069,7 @@ const scenes = {
     // a revision that waits for the subscription says so, not «Ожидает бюджета»
     const waits = await catalystChat(page, { reports: true, waiting: true });
     await waits.getByRole("button", { name: t("chat.threads") }).click();
-    await waits
-      .locator("summary")
-      .filter({ hasText: t("dialogue.revision_history") })
-      .click();
+    await waits.getByRole("button", { name: t("dialogue.revision_history") }).click();
     await waits.locator(`[data-report="${REPORT_WAITING.id}"]`).click();
     const waitingReport = waits.locator("article").filter({ hasText: t("dialogue.revision_title") });
     await waitingReport.waitFor();
@@ -4071,7 +4102,7 @@ const scenes = {
     await openKeeper(page);
     const listed = page.locator(".resource-decision").first();
     await listed.waitFor();
-    const section = page.locator("section", { has: page.locator("#job-resources") }).last();
+    const section = page.locator("section", { has: page.locator("#job-decisions") }).last();
     await listed.scrollIntoViewIfNeeded();
     await shot(page, "79-catalyst-settings-jobs", { card: await box(section) });
   },
@@ -4228,12 +4259,16 @@ const scenes = {
       .filter({ hasText: t("settings.s_storage") })
       .first()
       .click();
+    // «Импорт и экспорт» opens under one line of the crystals section
+    await page.getByRole("button", { name: t("settings.s_bundles") }).click();
     await page.getByRole("tab", { name: t("bundles.tab_import") }).click();
     const flow = page.locator(".bimport");
     await flow.locator("input[type=file]").setInputFiles(note);
-    const select = flow.getByRole("combobox", { name: t("bundles.crystal") });
+    // the app's select: a button named «<value> <label>», its entries in the .crymenu list
+    const select = flow.getByRole("button", { name: new RegExp(`${t("bundles.crystal")}$`) });
     await select.waitFor();
-    await select.selectOption({ label: target });
+    await select.click();
+    await page.locator(".crymenu").getByRole("option", { name: target, exact: true }).click();
     await select.scrollIntoViewIfNeeded();
     await shot(page, "75-bundle-import-crystal", { flow: await box(flow) });
     await flow.getByRole("button", { name: t("bundles.dry") }).click();
@@ -4243,7 +4278,7 @@ const scenes = {
     await done.scrollIntoViewIfNeeded();
     await shot(page, "75-bundle-import-done", { done: await box(done) });
   },
-  // 74. снова в существующий кристалл (сцена 36 перенесла образец в «Хранилище»): копия хранилища с одной
+  // 74. снова в существующий кристалл (сцена 36 перенесла образец в «Заметки Obsidian»): копия папки с одной
   // изменённой, одной удалённой и одной новой заметкой — просмотр «Что изменится», затем итог с пропавшими
   async "74-migration-again"(page) {
     // the same vault folder as scene 36 (its source is the folder name), with one changed, one gone and one new note
@@ -4276,7 +4311,7 @@ const scenes = {
     await page.locator("#migr-path").fill(vault);
     await page.locator("#migr-path").press("Enter");
     await page.locator("#migr-name").waitFor();
-    // «В существующий» takes the crystal that already holds this vault (scene 36 moved it into «Хранилище»)
+    // «В существующий» takes the crystal that already holds this vault (scene 36 moved it into «Заметки Obsidian»)
     // the pill is what a person presses; React Aria's hidden input lies under it
     await page.locator(".migr__choice", { hasText: t("migrate.target_into") }).click();
     const changes = page.getByRole("region", { name: t("migrate.into_title") });
@@ -4311,7 +4346,8 @@ const scenes = {
     await shot(page, "73-projects-bind-form", { form: await box(form) });
     await form.getByRole("textbox", { name: t("crystals.project_folder") }).fill(folder);
     const [first, second] = Object.values(made);
-    await form.getByRole("combobox", { name: t("crystals.project_crystal") }).selectOption(first.id);
+    await form.getByRole("button", { name: new RegExp(`${t("crystals.project_crystal")}$`) }).click();
+    await page.locator(`.crymenu [role="option"]:has([data-value="${first.id}"])`).click();
     await form.getByRole("button", { name: t("crystals.project_bind_do") }).click();
     const row = block.locator(".cryrow__item", { hasText: folder });
     await row.waitFor();
@@ -4319,7 +4355,8 @@ const scenes = {
     await shot(page, "73-projects-bound", { block: await box(block) });
     await block.getByRole("button", { name: t("crystals.project_bind") }).click();
     await form.getByRole("textbox", { name: t("crystals.project_folder") }).fill(folder);
-    await form.getByRole("combobox", { name: t("crystals.project_crystal") }).selectOption(second.id);
+    await form.getByRole("button", { name: new RegExp(`${t("crystals.project_crystal")}$`) }).click();
+    await page.locator(`.crymenu [role="option"]:has([data-value="${second.id}"])`).click();
     await form.getByRole("button", { name: t("crystals.project_bind_do") }).click();
     await form.locator(".projbind__confirm").waitFor();
     await shot(page, "73-projects-bind-replace", { form: await box(form) });

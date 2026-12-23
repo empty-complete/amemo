@@ -1,5 +1,9 @@
+import { Button } from "@heroui/react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Check } from "../../ui/Check";
+import { Fold } from "../../ui/Fold";
+import { Select } from "../../ui/Select";
 import type { EditorProps } from "./teamTypes";
 
 const fields = {
@@ -18,13 +22,14 @@ export function StylePicker({ team, review, initial }: EditorProps & { initial?:
   const chosen = team.styles.find((s) => s.id === id) || team.styles[0];
   if (!chosen) return null;
   return (
-    <section>
-      <label>
-        {t("teamBuilder.style")}{" "}
-        <select
+    <section className="team-form">
+      <div className="team-field">
+        <span>{t("teamBuilder.style")}</span>
+        <Select
+          label={t("teamBuilder.style")}
           value={chosen.id}
-          onChange={(e) => {
-            setId(e.target.value);
+          onChange={(value) => {
+            setId(value);
             setPatch({});
             setCopy(false);
           }}
@@ -34,55 +39,62 @@ export function StylePicker({ team, review, initial }: EditorProps & { initial?:
               {s.builtin ? t(`teamBuilder.${s.id}`) : s.id}
             </option>
           ))}
-        </select>
-      </label>
-      <p>{t(`teamBuilder.example_${chosen.focus}`)}</p>
-      <label>
-        {t("teamBuilder.language")}{" "}
-        <select value={language} onChange={(e) => setLanguage(e.target.value as typeof language)}>
+        </Select>
+      </div>
+      <p className="muted">{t(`teamBuilder.example_${chosen.focus}`)}</p>
+      <div className="team-field">
+        <span>{t("teamBuilder.language")}</span>
+        <Select
+          label={t("teamBuilder.language")}
+          value={language}
+          onChange={(value) => setLanguage(value as typeof language)}
+        >
           {["system", "en", "ru"].map((v) => (
             <option key={v} value={v}>
               {t(`teamBuilder.${v}`)}
             </option>
           ))}
-        </select>
-      </label>
-      <button
-        type="button"
-        onClick={() => review({ action: "select", data: { style: chosen.id, language } })}
-      >
-        {t("teamBuilder.select")}
-      </button>
-      <details>
-        <summary>{t("teamBuilder.customize")}</summary>
-        {Object.entries(fields).map(([field, values]) => (
-          <label key={field}>
-            {t(`teamBuilder.${field}`)}{" "}
-            <select
-              value={patch[field] ?? chosen[field as keyof typeof fields]}
-              onChange={(e) => setPatch({ ...patch, [field]: e.target.value })}
+        </Select>
+      </div>
+      <div className="cat-finding__buttons">
+        <Button size="sm" onPress={() => review({ action: "select", data: { style: chosen.id, language } })}>
+          {t("teamBuilder.select")}
+        </Button>
+      </div>
+      <Fold summary={t("teamBuilder.customize")} level={4}>
+        <div className="team-form">
+          {Object.entries(fields).map(([field, values]) => (
+            <div className="team-field" key={field}>
+              <span>{t(`teamBuilder.${field}`)}</span>
+              <Select
+                label={t(`teamBuilder.${field}`)}
+                value={patch[field] ?? chosen[field as keyof typeof fields]}
+                onChange={(value) => setPatch({ ...patch, [field]: value })}
+              >
+                {values.map((v) => (
+                  <option key={v} value={v}>
+                    {t(`teamBuilder.${v}`)}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          ))}
+          {!chosen.builtin && (
+            <Check checked={copy} onChange={setCopy}>
+              {t("teamBuilder.copy")}
+            </Check>
+          )}
+          <div className="cat-finding__buttons">
+            <Button
+              size="sm"
+              variant="outline"
+              onPress={() => review({ action: "style", data: { base: chosen.id, patch, copy } })}
             >
-              {values.map((v) => (
-                <option key={v} value={v}>
-                  {t(`teamBuilder.${v}`)}
-                </option>
-              ))}
-            </select>
-          </label>
-        ))}
-        {!chosen.builtin && (
-          <label>
-            <input type="checkbox" checked={copy} onChange={(e) => setCopy(e.target.checked)} />
-            {t("teamBuilder.copy")}
-          </label>
-        )}
-        <button
-          type="button"
-          onClick={() => review({ action: "style", data: { base: chosen.id, patch, copy } })}
-        >
-          {t("teamBuilder.preview")}
-        </button>
-      </details>
+              {t("teamBuilder.preview")}
+            </Button>
+          </div>
+        </div>
+      </Fold>
     </section>
   );
 }

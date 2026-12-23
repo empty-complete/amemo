@@ -1,4 +1,5 @@
 import "./dialogue-i18n/CatalystTexts";
+import { Button } from "@heroui/react";
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   type Ref,
@@ -14,7 +15,9 @@ import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
 import type { Preview } from "../../api/queries/ontology";
 import type { components } from "../../api/schema";
+import { Check } from "../../ui/Check";
 import { useCrystalAttention } from "../../ui/crystal/signals";
+import { usd } from "../../ui/format";
 import { langOf } from "../../ui/lang";
 import { OntologyImpact } from "../crystals/OntologyImpact";
 import { TeamBuilder } from "../keeper/TeamEntry";
@@ -39,6 +42,7 @@ import {
 import { findMentions, mentionAt } from "./mentions";
 import { ResearchOffer } from "./ResearchOffer";
 import { type RevisionOffer, revisionCommand, revisionRequest } from "./revision";
+import { useCatalystSession } from "./session";
 
 export function DialogueComposer({
   owner,
@@ -117,6 +121,7 @@ export function DialogueComposer({
   const [revisionMode, setRevisionMode] = useState<"incremental" | "full">("incremental");
   const [offer, setOffer] = useState<{ key: string; value: RevisionOffer } | null>(null);
   const revision = revisionCommand(state.text);
+  const session = useCatalystSession();
   const revisionKey = JSON.stringify([key, state.text, entries, revisionMode, i18n.language]);
   const activeOffer = offer?.key === revisionKey ? offer.value : null;
   const send = useMutation({
@@ -260,111 +265,114 @@ export function DialogueComposer({
     );
   return (
     <>
-      <ContextChips
-        visible={state.scoped || !!entries.length}
-        entries={entries}
-        change={(next) => updateDraft(key, { scoped: true, explicitEmpty: !next.length, entries: next })}
-        refresh={() => updateDraft(key, { scoped: true, entries: mergePinned(entries, live) })}
-      />
-      {token && (
-        <div className="chat-chips">
-          {suggestions.data?.pages
-            .flatMap((p) => p.items)
-            .map((item) => (
-              <button type="button" className="chat-chip" key={item.id} onClick={() => pick.mutate(item)}>
-                {item.label} · {item.id}
-              </button>
-            ))}
-          {suggestions.hasNextPage && (
-            <button type="button" onClick={() => void suggestions.fetchNextPage()}>
-              {t("dialogue.more")}
-            </button>
-          )}
-        </div>
-      )}
-      {commandHints(state.text).length > 0 && (
-        <ul className="chat-chips" aria-label={t("dialogue.commands.title")}>
-          {commandHints(state.text).map((name) => (
-            <li key={name}>
-              <button
-                type="button"
-                className="chat-chip"
-                onClick={() => {
-                  writeDraft(owner, key, `/${name} `);
-                  field.current?.focus();
-                }}
-              >
-                <strong>/{name}</strong> · {t(`dialogue.commands.${name}`)}
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-      {/^\/(research|literature_review)(?:\s|$)/.test(state.text) && (
-        <ResearchOffer
-          key={JSON.stringify([key, entries, state.text])}
-          thread={thread}
-          topic={state.text.replace(/^\/\w+\s*/, "")}
-          context={contextPayload(state.text, entries)}
-          onStart={(id) => {
-            updateDraft(key, { text: "", entries: null });
-            onThread(id);
-            void qc.invalidateQueries({ queryKey: threadsKey });
-          }}
+      {/* everything that stands above the field scrolls on its own: the field and its buttons stay in sight */}
+      <div className="chat-preview">
+        <ContextChips
+          visible={state.scoped || !!entries.length}
+          entries={entries}
+          change={(next) => updateDraft(key, { scoped: true, explicitEmpty: !next.length, entries: next })}
+          refresh={() => updateDraft(key, { scoped: true, entries: mergePinned(entries, live) })}
         />
-      )}
-      {err && <p role="alert">{errorText(err, t("chat.offline"))}</p>}
-      {preview && (
-        <div>
-          <strong>
-            {t("ontology.title")} · {preview.label}
-          </strong>
-          <OntologyImpact preview={preview.impact} />
-          <p className="muted">{t("dialogue.ontology_preview")}</p>
-        </div>
-      )}
-      {teamCommand !== null && (
-        <Suspense fallback={null}>
-          <TeamBuilder key={key + teamCommand} scope={[owner]} initial={teamCommand} />
-          <div className="cat-ui">
-            <button type="button" onClick={() => setTeamCommand(null)}>
-              {t("teamBuilder.close")}
-            </button>
+        {token && (
+          <div className="chat-chips">
+            {suggestions.data?.pages
+              .flatMap((p) => p.items)
+              .map((item) => (
+                <button type="button" className="chat-chip" key={item.id} onClick={() => pick.mutate(item)}>
+                  {item.label} · {item.id}
+                </button>
+              ))}
+            {suggestions.hasNextPage && (
+              <button type="button" onClick={() => void suggestions.fetchNextPage()}>
+                {t("dialogue.more")}
+              </button>
+            )}
           </div>
-        </Suspense>
-      )}
-      {revision && (
-        <fieldset>
-          <legend>{t("dialogue.revision_title")}</legend>
-          <label>
-            <input
-              type="checkbox"
-              checked={revisionMode === "full" || !state.text.trim().startsWith("/")}
-              onChange={(e) => setRevisionMode(e.target.checked ? "full" : "incremental")}
+        )}
+        {commandHints(state.text).length > 0 && (
+          <ul className="chat-chips" aria-label={t("dialogue.commands.title")}>
+            {commandHints(state.text).map((name) => (
+              <li key={name}>
+                <button
+                  type="button"
+                  className="chat-chip"
+                  onClick={() => {
+                    writeDraft(owner, key, `/${name} `);
+                    field.current?.focus();
+                  }}
+                >
+                  <strong>/{name}</strong> · {t(`dialogue.commands.${name}`)}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {/^\/(research|literature_review)(?:\s|$)/.test(state.text) && (
+          <ResearchOffer
+            key={JSON.stringify([key, entries, state.text])}
+            thread={thread}
+            topic={state.text.replace(/^\/\w+\s*/, "")}
+            context={contextPayload(state.text, entries)}
+            onStart={(id) => {
+              updateDraft(key, { text: "", entries: null });
+              onThread(id);
+              void qc.invalidateQueries({ queryKey: threadsKey });
+            }}
+          />
+        )}
+        {err && <p role="alert">{errorText(err, t("chat.offline"))}</p>}
+        {preview && (
+          <div>
+            <strong>
+              {t("ontology.title")} · {preview.label}
+            </strong>
+            <OntologyImpact preview={preview.impact} />
+            <p className="muted">{t("dialogue.ontology_preview")}</p>
+          </div>
+        )}
+        {teamCommand !== null && (
+          <Suspense fallback={null}>
+            <TeamBuilder
+              key={key + teamCommand}
+              scope={[owner]}
+              initial={teamCommand}
+              onClose={() => setTeamCommand(null)}
             />
-            {t("dialogue.revision_full")}
-          </label>
-          {activeOffer && (
-            <div>
-              <p>{activeOffer.crystal_names.join(", ")}</p>
-              <p>
-                {t("dialogue.revision_estimate", {
-                  atoms: activeOffer.atoms,
-                  crystals: activeOffer.scope.crystals.length,
-                  calls: activeOffer.max_calls,
-                  cost: activeOffer.max_cost,
-                })}
-              </p>
-              <button type="button" disabled={send.isPending} onClick={() => send.mutate(true)}>
-                {t("dialogue.revision_start")}
-              </button>
-              <button type="button" disabled={send.isPending} onClick={() => setOffer(null)}>
-                {t("chat.cancel")}
-              </button>
-            </div>
-          )}
-        </fieldset>
-      )}
+          </Suspense>
+        )}
+        {/* a Catalyst job runs only while the desktop app is open: said before the start */}
+        {scoped && session === false && <p className="muted chat-note">{t("dialogue.no_session")}</p>}
+        {revision && (
+          <fieldset className="cat-ui">
+            <legend>{t("dialogue.revision_title")}</legend>
+            <Check
+              checked={revisionMode === "full" || !state.text.trim().startsWith("/")}
+              onChange={(on) => setRevisionMode(on ? "full" : "incremental")}
+            >
+              {t("dialogue.revision_full_check")}
+            </Check>
+            {activeOffer && (
+              <div className="cat-finding__buttons">
+                <p>{activeOffer.crystal_names.join(", ")}</p>
+                <p>
+                  {t("dialogue.revision_estimate", {
+                    atoms: activeOffer.atoms,
+                    crystals: activeOffer.scope.crystals.length,
+                    calls: activeOffer.max_calls,
+                    cost: usd(activeOffer.max_cost, i18n.language),
+                  })}
+                </p>
+                <Button size="sm" isDisabled={send.isPending} onPress={() => send.mutate(true)}>
+                  {t("dialogue.revision_start")}
+                </Button>
+                <Button size="sm" variant="ghost" isDisabled={send.isPending} onPress={() => setOffer(null)}>
+                  {t("chat.cancel")}
+                </Button>
+              </div>
+            )}
+          </fieldset>
+        )}
+      </div>
       <Composer
         ref={field}
         value={state.text}
