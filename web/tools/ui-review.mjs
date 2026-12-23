@@ -832,6 +832,9 @@ async function fakeTeam(page, { states, records = [], teamRefs = [], publish = f
         records: refs.map((r) => ({ ref: r, label: r, kind: "parameter", person: false })),
         missing: publish ? missing : [],
         chain: publish ? chain : [],
+        outgoing: [],
+        digest: `sha256:${[...refs].sort().join(",")}`,
+        digest_with_links: `sha256:links:${[...refs].sort().join(",")}`,
       });
     },
   );

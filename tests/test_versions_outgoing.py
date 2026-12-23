@@ -509,8 +509,9 @@ def twin(member, record_id):
 
 
 def uploaded(two, tmp_path, member, *record_ids) -> None:
-    """Own records go to the server as a bundle (ids kept), then the copy brings their versions beside them."""
-    upload(member, two["server"], two["world"]["admin"]["agent"], tmp_path, list(record_ids))
+    """Own records go to the server as a bundle with their files (ids kept), then the copy brings their versions
+    beside them."""
+    upload(member, two["server"], two["world"]["admin"]["agent"], tmp_path, list(record_ids), with_files=True)
     member.exchange()
     assert all(twin(member, r) is not None for r in record_ids)
 

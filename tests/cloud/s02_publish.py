@@ -34,7 +34,8 @@ def run(world):
         preview = a.post(f"/api/v1/crystals/{a.team_id}/publish/preview", {"refs": [head]})
         check(tail in json.dumps(preview), "the publish preview does not name the record the published one "
               "refers to", preview)
-        done = a.post(f"/api/v1/crystals/{a.team_id}/publish", {"refs": [head], "with_links": True})
+        done = a.post(f"/api/v1/crystals/{a.team_id}/publish", {"refs": [head], "with_links": True,
+                                                                     "digest": preview["digest_with_links"]})
         check(set(done["published"]) >= {head, tail}, "publishing with the chain did not take both records", done)
         a.exchange()
         b.exchange()
