@@ -3964,9 +3964,13 @@ const scenes = {
     await resources.getByRole("switch").click();
     await page.waitForTimeout(300);
     await shot(page, "75-catalyst-resources-off", { card: await box(resources) });
+    // the rarely changed limits wait under «Подробнее»
+    await resources.getByRole("button", { name: t("keeper.resource_more") }).click();
+    await page.waitForTimeout(300);
+    await shot(page, "75-catalyst-resources-more", { card: await box(resources) });
     // куда идут записи: три назначения настоящей службы
     const places = page.locator("section", { has: page.locator("#catalyst-destinations") }).last();
-    await places.locator("select").first().waitFor();
+    await places.locator('[aria-haspopup="listbox"]').first().waitFor();
     await places.scrollIntoViewIfNeeded();
     await shot(page, "75-catalyst-destinations", { card: await box(places) });
     // 77. настройки браузера исследования
@@ -4083,7 +4087,7 @@ const scenes = {
     await openKeeper(page);
     const listed = page.locator(".resource-decision").first();
     await listed.waitFor();
-    const section = page.locator("section", { has: page.locator("#job-resources") }).last();
+    const section = page.locator("section", { has: page.locator("#job-decisions") }).last();
     await listed.scrollIntoViewIfNeeded();
     await shot(page, "79-catalyst-settings-jobs", { card: await box(section) });
   },

@@ -324,3 +324,25 @@
   align-items: center;
   gap: 2px;
 }
+
+/* the rarely changed limits of the resources card: one closed «Подробнее» at the foot of the card */
+.kcard__more {
+  padding: var(--s-xs) 0;
+  border-top: 1px solid var(--separator);
+}
+.kcard__more .uifold__panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.kcard__more .settings__row + .settings__row {
+  border-top: 1px solid var(--separator);
+}
+.kcard__subhead {
+  margin: var(--s-sm) 0 var(--s-3xs);
+  font-size: var(--t-label);
+  font-weight: 600;
+}
+.kcard--jobs {
+  gap: var(--s-sm);
+  padding-bottom: var(--s-sm);
+}
