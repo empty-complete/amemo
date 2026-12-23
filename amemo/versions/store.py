@@ -150,11 +150,16 @@ def _found_in_crystal(conn, crystal: uuid.UUID | None) -> list[tuple]:
     # one note imported at home and on the server: the same source, vault, path and hash, one to one. Only when some
     # cloud row has no pair yet: the query reads the current text of every record
     found += [(a, c, w, b, "import") for a, c, w, b in conn.execute(
-        "WITH own AS (SELECT a.id, p.payload->'provenance' AS pv FROM atom a JOIN crystal cr ON cr.id = a.crystal "
+        # only records that ever carried an import hash (the partial index atom_revision_import_hash of 0059)
+        "WITH cand AS MATERIALIZED (SELECT DISTINCT r.atom_id FROM atom_revision r "
+        "  WHERE r.payload->'provenance' ? 'import_hash'), "
+        "own AS (SELECT a.id, p.payload->'provenance' AS pv FROM cand JOIN atom a ON a.id = cand.atom_id "
+        "  JOIN crystal cr ON cr.id = a.crystal "
         f"  JOIN atom_current p ON p.atom_id = a.id WHERE {PERSONAL_CRYSTAL} "
         "  AND p.payload->'provenance' ? 'import_hash' AND p.payload->'provenance' ? 'import_path'), "
         "cloud AS (SELECT b.id, b.crystal, coalesce(b.origin, b.id) AS wire, p.payload->'provenance' AS pv "
-        "  FROM atom b JOIN crystal cb ON cb.id = b.crystal JOIN atom_current p ON p.atom_id = b.id "
+        "  FROM cand JOIN atom b ON b.id = cand.atom_id JOIN crystal cb ON cb.id = b.crystal "
+        "  JOIN atom_current p ON p.atom_id = b.id "
         f"  WHERE {CLOUD_OF_B} "
         "  AND p.payload->'provenance' ? 'import_hash' AND p.payload->'provenance' ? 'import_path'), "
         "m AS (SELECT own.id AS a, cloud.crystal AS c, cloud.wire AS w, cloud.id AS b, "
@@ -428,7 +433,8 @@ def answer(conn: psycopg.Connection, pair: Pair, kind: str, *, agent: str, seen_
         keys = Keys(conn, crystal=pair.crystal)
         keys.prepare([taken_body])
         taken_key = keys.key(taken_body)
-        if (taken_key == seen_key and str(taken_revision) == str(seen_revision)) \
+        same_text = taken_key == seen_key or (seen_body is not None and dict(taken_body) == dict(seen_body))
+        if (same_text and str(taken_revision) == str(seen_revision)) \
                 or _own_has_key(conn, pair.mine, taken_key, pair.crystal):
             taken_body = None
     conn.execute("INSERT INTO agent (id) VALUES (%s) ON CONFLICT (id) DO NOTHING", (agent,))
@@ -803,6 +809,14 @@ def _histories(conn, atoms: Sequence[uuid.UUID]) -> dict[uuid.UUID, list[tuple]]
     return out
 
 
+def _not_undone(f: PairFacts, own_rows: Sequence[tuple]) -> list[tuple]:
+    """My revisions without those an undone action wrote: an undone update is no proof that my text held the cloud
+    text, else the undo would leave the cloud text answered (actions-14)."""
+    gone = {a.mine_after for a in f.answers if a.undone_at is not None and a.mine_after != a.mine_before
+            and a.answer in ("update", "merge", "own")}
+    return [row for row in own_rows if row[3] not in gone] if gone else list(own_rows)
+
+
 def _base(conn, f: PairFacts, keys: Keys, history: Mapping[uuid.UUID, list[tuple]], local: Mapping[str, str], *,
           light: bool = False) -> None:
     seen = f.newest(seen=True)
@@ -824,7 +838,7 @@ def _base(conn, f: PairFacts, keys: Keys, history: Mapping[uuid.UUID, list[tuple
         f.base_revision = f.cloud.wire_revision
         f.taken_revision = f.taken_revision or f.cloud.wire_revision
         return
-    own_rows, cloud_rows = history.get(f.own.atom, []), history.get(f.cloud.atom, [])
+    own_rows, cloud_rows = _not_undone(f, history.get(f.own.atom, [])), history.get(f.cloud.atom, [])
     found = content.common_revision(
         [content.Revision(str(w), keys.of(rid, b), h, _origin_hash(b)) for w, h, b, rid, _ in own_rows],
         [content.Revision(str(w), keys.of(rid, b), h, _origin_hash(b)) for w, h, b, rid, _ in cloud_rows])
@@ -858,7 +872,7 @@ def _met_again(conn, items: Sequence[PairFacts], keys: Keys) -> None:
         answer = f.newest(seen=True)
         start = next((i for i, row in enumerate(own_rows) if row[3] == answer.mine_after), 0) \
             if answer is not None and answer.mine_after is not None else 0
-        mine = {keys.of(rid, b) for _, _, b, rid, _ in own_rows[start:]}
+        mine = {keys.of(rid, b) for _, _, b, rid, _ in _not_undone(f, own_rows[start:])}
         for wire, _, body, rid, at in reversed(cloud_rows[seen_at + 1:]):
             k = keys.of(rid, body)
             if k in mine:
@@ -1022,7 +1036,7 @@ def taken_of(conn: psycopg.Connection, f: PairFacts, history: Sequence[Dot] | No
         keys.prepare([b for r in rows.values() for _, _, b, _, _ in r])
         found = content.common_revision(
             [content.Revision(str(w), keys.of(rid, b), h, _origin_hash(b)) for w, h, b, rid, _ in
-             rows.get(f.own.atom, [])],
+             _not_undone(f, rows.get(f.own.atom, []))],
             [content.Revision(str(w), keys.of(rid, b), h, _origin_hash(b)) for w, h, b, rid, _ in
              rows.get(f.cloud.atom, [])])
         if found is None:

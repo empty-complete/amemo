@@ -343,7 +343,7 @@ def test_actions_12_a_cloud_text_that_arrives_after_the_summary_is_skipped(kb):
 def test_actions_12_an_unknown_stamp_is_refused(kb):
     lab = cloud_crystal(kb)
     with pytest.raises(VersionError) as e:
-        actions.crystal_apply(kb, lab, {"action": "update", "stamp": "t:2026-01-01T00:00:00+00:00"}, agent=PERSON)
+        actions.crystal_apply(kb, lab, {"action": "update", "stamp": "s:" + str(uuid.uuid4())}, agent=PERSON)
     assert e.value.code == "version_moved"
 
 
@@ -393,6 +393,8 @@ def test_view_2_the_versions_of_a_record_read_in_a_read_only_transaction(kb):
     lab = cloud_crystal(kb)
     mine = write(kb, note("Запись"), status="verified")
     cloud = twin(kb, mine, lab)
+    kept = cloud_edit(kb, cloud, {"summary_plain": {"ru": "там"}})
+    actions.keep(kb, ref(mine), {"with": str(kept)}, agent=PERSON)      # the base is now the answer
     my_edit(kb, mine, {"summary_plain": {"ru": "моё"}})
     cloud_edit(kb, cloud, {"summary_plain": {"ru": "моё"}})              # equal again: a silent move is due
     answers = kb.execute("SELECT count(*) FROM version_answer").fetchone()[0]

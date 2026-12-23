@@ -146,11 +146,23 @@ class Play:
         if item is None:
             return
         shown = actions.proposal_preview(self.server, f"atm:{self.p}", item[0], agent=self.admin)
-        if shown["places"]:
+        how = self.rnd.choice(["accept", "accept", "branch", "take"])
+        main = self.server.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (self.p,)).fetchone()[0]
+        proposal = self.server.execute("SELECT r.payload FROM review_item i JOIN atom_revision r ON "
+                                       "r.id = i.atom_revision_id WHERE i.id = %s", (item[0],)).fetchone()[0]
+        if how == "branch":
             actions.proposal_answer(self.server, f"atm:{self.p}", item[0], {"answer": "branch"}, agent=self.admin)
         else:
-            actions.proposal_answer(self.server, f"atm:{self.p}", item[0], {"answer": "take", "heads":
-                                    shown["heads"]}, agent=self.admin)
+            pick = self.rnd.choice(["mine", "other", "both"])
+            choices = [{"id": pl["id"], "take": pick if pick != "both" or pl["both_allowed"] else "mine"}
+                       for pl in shown["places"]] if how == "accept" else []
+            actions.proposal_answer(self.server, f"atm:{self.p}", item[0], {
+                "answer": how, "heads": shown["heads"], "digest": shown["digest"], "choices": choices},
+                agent=self.admin)
+            after = lines(self.server.execute("SELECT payload FROM atom_current WHERE atom_id = %s",
+                                              (self.p,)).fetchone()[0])
+            if how == "take" or shown["places"]:     # «Взять целиком» or a choice: the member saw what goes
+                self.removed |= (lines(main) | lines(proposal)) - after
         self.a.exchange()
 
     def undo(self):

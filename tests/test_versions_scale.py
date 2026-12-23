@@ -41,7 +41,7 @@ def timed(name: str, call, times: dict):
     return out
 
 
-def test_twenty_thousand_records_answer_within_a_second(kb):
+def test_twenty_thousand_records_answer_within_a_second(kb, monkeypatch):
     lab = cloud_crystal(kb)
     mine = many(kb, [note(i) for i in range(N)])
     clouds = twins(kb, mine, lab)
@@ -54,6 +54,15 @@ def test_twenty_thousand_records_answer_within_a_second(kb):
     edit_many(kb, {m: {**payloads[m], "summary_plain": {"ru": "изменено здесь"}} for m in mine[1000:1500]},
               agent=PERSON)
     times: dict[str, float] = {}
+    found = store.discover
+
+    def discover(*args, **kw):                 # its share of the first summary, printed below
+        t0 = time.perf_counter()
+        try:
+            return found(*args, **kw)
+        finally:
+            times.setdefault("  of it: finding the pairs", time.perf_counter() - t0)
+    monkeypatch.setattr(store, "discover", discover)
     start = time.perf_counter()
     first = store.summary(kb, lab)            # finds the 20 000 pairs by id in one statement and moves no base
     times["summary, first (finds the pairs)"] = time.perf_counter() - start
@@ -72,5 +81,5 @@ def test_twenty_thousand_records_answer_within_a_second(kb):
     print("\nversions at 20 000 + 20 000 records (seconds):")
     for name, took in times.items():
         print(f"  {name}: {took:.3f}")
-    slow = {k: v for k, v in times.items() if v > LIMIT}
+    slow = {k: v for k, v in times.items() if v > LIMIT and not k.startswith(" ")}
     assert not slow, slow

@@ -66,8 +66,9 @@ def preview_and_send(b, p, **kw):
 def accept(two, p, proposal):
     server, admin = two["server"], two["world"]["admin"]["agent"]
     shown = actions.proposal_preview(server, f"atm:{p}", proposal, agent=admin)
-    assert shown.get("places") in (None, []), shown
-    actions.proposal_answer(server, f"atm:{p}", proposal, {"answer": "take", "heads": shown["heads"]}, agent=admin)
+    assert shown["places"] == [], shown
+    actions.proposal_answer(server, f"atm:{p}", proposal, {"answer": "accept", "heads": shown["heads"],
+                                                           "digest": shown["digest"], "choices": []}, agent=admin)
 
 
 def server_body(two, p):
