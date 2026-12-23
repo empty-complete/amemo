@@ -1,5 +1,4 @@
 """The server is restarted, updated and restored from its backup by the documented ways; the members go on."""
-import json
 import re
 
 from live import HTTPError, check, log, sh, step, unique, wait
@@ -32,9 +31,13 @@ def run(world):
         b.exchange()
         files = server.sql("SELECT count(*) FROM object_version WHERE digest IS NOT NULL").strip()
         check(files not in ("", "0"), "the server holds no file before the copy (s01 uploads one)", files)
-        made = json.loads(server.amemo("backup", "create", "--snapshot", "--json").stdout)
-        path = made["path"]
-        check(path.startswith("/var/lib/amemo/backups/"), "the snapshot is not in the backups volume", made)
+        printed = server.amemo("backup", "create", "--snapshot").stdout   # the text the operator reads
+        found = re.search(r"amemo backup restore (\S+)", printed)
+        check(found, "amemo backup create --snapshot does not print the path the restore takes", printed)
+        path = found.group(1)
+        check(path.startswith("/var/lib/amemo/backups/"), "the snapshot is not in the backups volume", printed)
+        listed = server.amemo("backup", "list").stdout
+        check(f"snapshot {path}" in listed, "amemo backup list does not show the snapshot", listed)
         log(f"snapshot: {path}, files: {files}")
     later = unique("После копии")
     with step("a record written after the copy"):

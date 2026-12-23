@@ -201,6 +201,107 @@ def test_two_joins_under_one_author_uid_at_the_same_moment(kb, dsn, store, docs)
     assert kb.execute("SELECT count(*) FROM invitation WHERE used_by = %s", (olga,)).fetchone()[0] == 1
 
 
+def test_the_name_the_records_came_with_stays_in_the_log_and_the_member_list(kb, store, docs):
+    """Обычное приглашение занимает uid автора: имя, с которым пришли записи, остаётся в журнале и в списке
+    («вошёл как автор N записей, раньше: Ольга из переноса»), и командная строка его показывает."""
+    from amemo.cli.commands.team import _log_note, _member_line
+
+    initialised(kb)
+    olga = ids.uuid7()
+    authored(kb, store, docs, olga, "Анкер держит кронштейн фасада")
+    joined(kb, "member", "Mallory", uid=str(olga), device="laptop")
+    entry = next(e for e in team.access_log(kb)["entries"] if e["action"] == "join" and e["person"] == str(olga))
+    assert entry["detail"]["as_author"] == 1 and entry["detail"]["as_author_name"] == "Ольга из переноса"
+    row = team.member(kb, olga)
+    assert row["name"] == "Mallory" and row["as_author_name"] == "Ольга из переноса"
+    assert "before: Ольга из переноса" in _member_line(row) and "before: Ольга из переноса" in _log_note(entry)
+
+
+def test_a_removed_member_is_readmitted_with_a_device_invitation(kb):
+    """Путь назад для исключённого участника: приглашение устройства от администратора снимает исключение, роль —
+    названная (иначе прежняя), имя обновляется, в журнале — новая строка; обычное приглашение по-прежнему отказ."""
+    from amemo.cli.commands.team import _log_note
+
+    world = initialised(kb)
+    boris = joined(kb, "member", "Boris", device="laptop")
+    uid = boris["member"]["uid"]
+    team.remove(kb, uid, actor=world["admin"])
+    with pytest.raises(team.TeamError) as e:                    # обычным приглашением — нет
+        joined(kb, "member", "Boris", uid=uid)
+    assert e.value.code == "identity_taken" and "readmits a removed member" in str(e.value)
+    carol = uuid.UUID(joined(kb, "member", "Carol")["member"]["uid"])
+    with pytest.raises(team.TeamError) as e:                    # не администратор — нет
+        team.invite(kb, member=uid, actor=carol)
+    assert e.value.code == "forbidden"
+    made = team.invite(kb, member=uid, role="reader", actor=world["admin"])
+    assert made["readmit"] == "reader"
+    assert team.preview(kb, made["code"])["role"] == "reader"
+    back = team.join(kb, made["code"], name="Борис", uid=uid, device="phone")
+    assert back["member"] == {"uid": uid, "name": "Борис", "agent": boris["member"]["agent"], "role": "reader"}
+    row = team.member(kb, uid)
+    assert row["removed_at"] is None and row["role"] == "reader" and row["name"] == "Борис" and row["tokens"] == 1
+    assert team.authenticate(kb, back["token"]).person == uuid.UUID(uid)
+    assert team.authenticate(kb, boris["token"]) is None          # старые токены остаются отозванными
+    entry = next(e for e in team.access_log(kb)["entries"] if e["action"] == "join_device")
+    assert entry["detail"]["readmitted"] == {"role": "reader", "name_before": "Boris"}
+    assert "readmitted as reader" in _log_note(entry)
+    team.remove(kb, uid, actor=world["admin"])                  # без роли — прежняя
+    again = team.join(kb, team.invite(kb, member=uid)["code"], uid=uid)
+    assert again["member"]["role"] == "reader" and again["member"]["name"] == "Борис"
+    with pytest.raises(team.TeamError) as e:                    # для действующего участника роль не меняют так
+        team.invite(kb, member=uid, role="admin")
+    assert e.value.code == "bad_request"
+
+
+def test_the_author_count_reads_each_import_report_once(kb):
+    """Число записей автора при входе: отчёт импорта разворачивается один раз, а не на каждую запись; тысячи
+    перенесённых записей считаются быстро и точно (раньше — квадрат от размера импорта)."""
+    import time
+
+    from psycopg.types.json import Jsonb
+
+    initialised(kb)
+    olga, other = ids.uuid7(), ids.uuid7()
+    kb.execute("INSERT INTO person (uid, name) VALUES (%s, 'Ольга'), (%s, 'Пётр')", (olga, other))
+    kb.execute("INSERT INTO agent (id) VALUES ('person:importer') ON CONFLICT DO NOTHING")
+    persons = {f"atm:{ids.uuid7()}": str(olga if i % 5 else other) for i in range(6000)}
+    kb.execute("INSERT INTO changeset (id, agent, state, check_report, created_at) VALUES (%s, 'person:importer', "
+               "'approved', %s, now())", (ids.uuid7(), Jsonb({"format": "amem.import/1", "author_persons": persons})))
+    started = time.monotonic()
+    joined(kb, "member", "Ольга", uid=str(olga), device="laptop")
+    assert time.monotonic() - started < 5
+    assert team.member(kb, olga)["as_author"] == 4800
+
+
+def test_the_same_code_again_after_a_lost_answer_gives_a_new_token(kb):
+    """Клиент не дождался ответа (тайм-аут), а вход уже записан: тот же код с тем же uid и устройством в пределах
+    15 минут даёт новый токен, а прежний, ни разу не использованный, отзывается. Чужой uid, другое устройство и
+    использованный токен — обычный отказ invitation_invalid."""
+    initialised(kb)
+    code = team.invite(kb, role="member")["code"]
+    olga = str(ids.uuid7())
+    first = team.join(kb, code, name="Ольга", uid=olga, device="laptop")
+    for uid, device in ((str(ids.uuid7()), "laptop"), (olga, "phone"), (None, "laptop")):
+        with pytest.raises(team.TeamError) as e:
+            team.join(kb, code, name="Ольга", uid=uid, device=device)
+        assert e.value.code == "invitation_invalid"
+    second = team.join(kb, code, name="Ольга", uid=olga, device="laptop")
+    assert second["member"]["uid"] == olga and second["token"] != first["token"]
+    assert team.authenticate(kb, first["token"]) is None and team.authenticate(kb, second["token"]) is not None
+    assert team.member(kb, olga)["tokens"] == 1
+    entry = team.access_log(kb)["entries"][0]
+    assert entry["action"] == "join" and entry["detail"]["repeated"] is True
+    kb.execute("UPDATE access_token SET last_used_at = now() WHERE revoked_at IS NULL AND person = %s", (olga,))
+    with pytest.raises(team.TeamError) as e:                    # ответ дошёл и токен работает — повтор не нужен
+        team.join(kb, code, name="Ольга", uid=olga, device="laptop")
+    assert e.value.code == "invitation_invalid"
+    kb.execute("UPDATE invitation SET used_at = now() - interval '1 hour' WHERE used_by = %s", (olga,))
+    kb.execute("UPDATE access_token SET last_used_at = NULL WHERE person = %s", (olga,))
+    with pytest.raises(team.TeamError) as e:                    # и только в пределах 15 минут
+        team.join(kb, code, name="Ольга", uid=olga, device="laptop")
+    assert e.value.code == "invitation_invalid"
+
+
 def test_wrong_codes_are_indistinguishable(kb):
     world = initialised(kb)
     expired = team.invite(kb, role="member", hours=1)

@@ -572,6 +572,22 @@ def _check_store(root: Path, versions: list[dict], what: str) -> None:
             raise BackupError(f"{what}: version {n} of the object obj:{object_id} does not match the digest")
 
 
+def snapshots(snapshot_dir: Path) -> list[dict]:
+    """Готовые снимки (папки с manifest.json вида amemo.snapshot) по возрастанию времени: name, path, created_at.
+    Путь — тот, что принимает restore."""
+    out = []
+    for folder in sorted(Path(snapshot_dir).glob("*")):
+        if not folder.is_dir() or folder.is_symlink() or not NAME.fullmatch(folder.name):
+            continue
+        try:
+            data = _read_json(folder / "manifest.json")
+        except (BackupError, OSError):
+            continue
+        if data.get("kind") == "amemo.snapshot":
+            out.append({"name": folder.name, "path": str(folder), "created_at": data.get("created_at")})
+    return out
+
+
 def snapshot(dsn: str, objects_root: Path, snapshot_dir: Path, *, now: datetime | None = None) -> dict:
     """Полный снимок: pg/<имя>.dump и .json, objects/ (корень OCFL), manifest.json. Сбой не оставляет готового каталога."""
     name, created_at = _stamp(now)
@@ -773,13 +789,6 @@ def _require_empty_db(dsn: str) -> int:
     return version
 
 
-def _same_device(a: Path, b: Path) -> bool:
-    try:
-        return os.stat(a).st_dev == os.stat(b).st_dev
-    except OSError:
-        return True
-
-
 def _require_empty_dir(path: Path) -> None:
     if path.is_symlink() or (path.exists() and (not path.is_dir() or any(path.iterdir()))):
         raise BackupError(f"{path}: the objects folder is not empty — a restore goes only into an empty or new one")
@@ -807,11 +816,11 @@ def restore(source: Path, dsn: str, *, objects_root: Path | None = None) -> dict
     conninfo, env, password = _client(dsn)
     # объекты — во временную папку рядом с целью; копия сверяется с манифестом и списком версий до записи в базу,
     # на место встаёт одним переименованием, когда база восстановлена и сверена: сбой не оставляет полусобранной папки
-    # корень — точка монтирования (том Docker): соседняя папка лежит на другой файловой системе и rename в корень
-    # невозможен (EXDEV), а сам корень не удалить (EBUSY) — тогда временная папка внутри корня, и на место встаёт
-    # её содержимое, по переименованию на каждую запись верхнего уровня
-    inside = objects_root is not None and objects_root.is_dir() and not _same_device(objects_root,
-                                                                                     objects_root.parent)
+    # корень уже есть (пустая папка): он может быть точкой монтирования — том Docker или bind mount с того же диска,
+    # у которого st_dev тот же, — а её не удалить (EBUSY) и в неё не переименовать снаружи (EXDEV); поэтому временная
+    # папка всегда внутри существующего корня, и на место встаёт её содержимое, по переименованию на каждую запись
+    # верхнего уровня; корня нет — копия рядом и одно переименование
+    inside = objects_root is not None and objects_root.is_dir()
     tag = f"restore-{uuid.uuid4().hex[:12]}.tmp"
     tmp = (None if objects_root is None else objects_root / f".{tag}" if inside
            else objects_root.parent / f".{objects_root.name}.{tag}")
