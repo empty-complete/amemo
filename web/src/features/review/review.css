@@ -281,8 +281,9 @@
   .main__in:has(> .review) {
     height: auto;
   }
+  /* the status bar at the bottom is fixed over the page: the column ends above it (as the map does) */
   .review {
-    height: calc(100dvh - var(--bar-h));
+    height: calc(100dvh - var(--bar-h) - var(--status-height, 0px));
   }
 }
 
