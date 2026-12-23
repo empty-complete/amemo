@@ -76,7 +76,7 @@ def conflict(lines, world, kb):
     [item] = open_proposals(kb, rid)
     asked = accept(client, world, kb, item, status=409)
     assert asked["code"] == "merge_places"
-    return {**lines, "item": item, "asked": asked, "place": asked["places"][0]["path"]}
+    return {**lines, "item": item, "asked": asked, "place": asked["places"][0]["path"], "digest": asked["digest"]}
 
 
 # --- server-1: a continued branch is merged with everything since its fork ---
@@ -134,7 +134,8 @@ def test_a_choice_made_on_an_older_main_version_writes_nothing(conflict, world, 
     before = (current(kb, rid), texts(kb, rid))
     extra = {"choices": {conflict["place"]: "cloud"}} if "choices" in how else {"whole": True}
     answer = client.post(f"{V1}/review/items/{item['id']}/resolve",
-                         json={"outcome": "confirmed", "shown": {"main": asked["main"], "proposal": asked["proposal"]},
+                         json={"outcome": "confirmed", "shown": {"main": asked["main"], "proposal": asked["proposal"],
+                                                                 "digest": asked["digest"]},
                                **extra}, headers=auth(world, "member"))
     assert answer.status_code == 409, answer.text
     moved = answer.json()
@@ -142,7 +143,7 @@ def test_a_choice_made_on_an_older_main_version_writes_nothing(conflict, world, 
     assert moved["places"][0]["own"].startswith("Первая строка Анны и длинный новый текст")
     assert (current(kb, rid), texts(kb, rid)) == before
     assert item_state(kb, item["id"]) == "queued"
-    accept(conflict["client"], world, kb, item, choices={moved["places"][0]["path"]: "own"})
+    accept(conflict["client"], world, kb, item, digest=moved["digest"], choices={moved["places"][0]["path"]: "own"})
     assert main_body(kb, rid).startswith("Первая строка Анны и длинный новый текст")
 
 
@@ -206,7 +207,7 @@ def test_undoing_an_accept_restores_the_main_version_and_the_proposal_waits_agai
 # --- server-4: text written in a place loses its private part, like any edit ---
 
 def test_text_written_in_a_place_loses_its_private_part(conflict, world, kb):
-    got = accept(conflict["client"], world, kb, conflict["item"],
+    got = accept(conflict["client"], world, kb, conflict["item"], digest=conflict["digest"],
                  choices={conflict["place"]: {"write": "Новая строка <private>пароль 123</private>"}})
     assert "пароль" not in json.dumps(kb.execute("SELECT payload FROM atom_current WHERE atom_id = %s",
                                                  (conflict["id"],)).fetchone()[0], ensure_ascii=False)
@@ -216,7 +217,8 @@ def test_text_written_in_a_place_loses_its_private_part(conflict, world, kb):
 
 def test_the_server_itself_cuts_a_private_part_sent_by_another_client(conflict, world, kb):
     item = conflict["item"]
-    review.resolve(kb, item["id"], "confirmed", agent=world["member"]["agent"], shown=shown(kb, item),
+    review.resolve(kb, item["id"], "confirmed", agent=world["member"]["agent"],
+                   shown={**shown(kb, item), "digest": conflict["digest"]},
                    choices={conflict["place"]: {"write": "Строка <private>секрет</private>"}})
     assert "секрет" not in main_body(kb, conflict["id"])
 
@@ -225,20 +227,22 @@ def test_the_server_itself_cuts_a_private_part_sent_by_another_client(conflict, 
 
 def test_a_non_string_written_in_a_text_place_is_refused_and_nothing_changes(conflict, world, kb):
     before = texts(kb, conflict["id"])
-    answer = accept(conflict["client"], world, kb, conflict["item"], status=400,
+    answer = accept(conflict["client"], world, kb, conflict["item"], status=400, digest=conflict["digest"],
                     choices={conflict["place"]: {"write": {"x": 1}}})
     assert answer["code"] == "review_bad"
     assert texts(kb, conflict["id"]) == before and item_state(kb, conflict["item"]["id"]) == "queued"
 
 
-def test_a_merged_body_that_fails_the_check_changes_nothing(lines, world, kb):
+def test_a_value_that_does_not_fit_its_place_changes_nothing(lines, world, kb):
     client, rid = lines["client"], lines["id"]
     main_edit(client, world, kb, rid, LINES, label={"ru": "Журнал Анны"})
     push(client, world, kb, lines_version(kb, rid, lines["base"], LINES, label={"ru": "Журнал Бориса"}))
     [item] = open_proposals(kb, rid)
+    asked = accept(client, world, kb, item, status=409)
     before = texts(kb, rid)
-    answer = accept(client, world, kb, item, status=422, choices={"label.ru": {"write": 5}})
-    assert answer["code"] == "merge_invalid" and answer["issues"]
+    answer = accept(client, world, kb, item, status=400, digest=asked["digest"],
+                    choices={asked["places"][0]["path"]: {"write": 5}})
+    assert answer["code"] == "review_bad"
     assert texts(kb, rid) == before and item_state(kb, item["id"]) == "queued"
 
 
@@ -263,7 +267,8 @@ def test_a_merge_is_signed_by_the_accepter_and_names_both_parents(lines, world, 
     push_token(client, kb, g["token"], lines_version(kb, rid, lines["base"], BORIS))
     [item] = open_proposals(kb, rid)
     asked = accept(client, world, kb, item, status=409)
-    accept(client, world, kb, item, choices={asked["places"][0]["path"]: {"write": "Строка, которую написал я"}})
+    accept(client, world, kb, item, digest=asked["digest"],
+           choices={asked["places"][0]["path"]: {"write": "Строка, которую написал я"}})
     merged = current(kb, rid)[0]
     assert writer(kb, merged) == world["member"]["agent"]            # Boris accepted and wrote; Gleb did not
     assert agent_of(kb, item["revision"]) == g["member"]["agent"] != world["member"]["agent"]
@@ -408,7 +413,8 @@ def test_an_open_question_about_the_main_text_moves_to_the_merged_revision(lines
 # --- server-12: the merge carries its two parents to every copy ---
 
 def test_the_merged_revision_carries_both_parents_in_its_document(conflict, world, kb):
-    accept(conflict["client"], world, kb, conflict["item"], choices={conflict["place"]: "both"})
+    accept(conflict["client"], world, kb, conflict["item"], digest=conflict["digest"],
+           choices={conflict["place"]: "both"})
     merged = current(kb, conflict["id"])[0]
     docs = {d["id"]: d for d in conflict["client"].get(f"{V1}/sync/changes", headers=auth(world, "reader"))
             .json()["documents"] if d["type"] == "revision"}

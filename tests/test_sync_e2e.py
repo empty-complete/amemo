@@ -147,10 +147,12 @@ def test_two_edits_of_one_revision_diverge_and_keep_both_texts(two):
         api.review_resolve(a.conn, item_id, agent=a.agent, outcome="confirmed", store=a.store)
     except sync.SyncError as e:
         asked = e
-    assert asked is not None and asked.code == "merge_places" and asked.extra["places"][0]["path"] == "label.ru"
+    place = asked.extra["places"][0]["path"] if asked is not None else ""
+    assert asked.code == "merge_places" and place.startswith("label.ru")
     api.review_resolve(a.conn, item_id, agent=a.agent, outcome="confirmed", store=a.store,
-                       choices={"label.ru": "cloud"},
-                       shown={"main": asked.extra["main"], "proposal": asked.extra["proposal"]})
+                       choices={place: "cloud"},
+                       shown={"main": asked.extra["main"], "proposal": asked.extra["proposal"],
+                              "digest": asked.extra["digest"]})
     b.exchange()
     for member in (a, b):
         current = member.conn.execute("SELECT n FROM atom_current WHERE atom_id = %s", (record_id,)).fetchone()[0]

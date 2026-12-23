@@ -68,9 +68,11 @@ def shown(kb, item) -> dict:
     return {"main": str(main), "proposal": str(item["revision"])}
 
 
-def accept(client, world, kb, item, role="member", status=200, **extra):
+def accept(client, world, kb, item, role="member", status=200, digest=None, **extra):
+    """Accept item against the texts on the screen; digest — of the places the choices were made on (409 answer)."""
+    seen = {**shown(kb, item), **({"digest": digest} if digest else {})}
     answer = client.post(f"{V1}/review/items/{item['id']}/resolve",
-                         json={"outcome": "confirmed", "shown": shown(kb, item), **extra}, headers=auth(world, role))
+                         json={"outcome": "confirmed", "shown": seen, **extra}, headers=auth(world, role))
     assert answer.status_code == status, answer.text
     return answer.json()
 

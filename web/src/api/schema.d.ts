@@ -11390,12 +11390,13 @@ export interface operations {
                     };
                     /** @description «Взять целиком»: the text of the proposal whole; key, provenance, confidence and the private mark stay those of the main version. The 409 merge_places answer names what leaves the main text (whole_removes) */
                     whole?: boolean;
-                    /** @description The ids of the two texts that were shown (main and proposal of the 409 answer or of the item view); required with choices and whole. If the main version moved since, 409 version_moved with the new places, main and proposal, and nothing is written. Without shown (an older client) accepting merges only when the main version is the one the item was asked with and no place is in dispute */
+                    /** @description The ids of the two texts that were shown (main and proposal of the 409 answer or of the item view), and with choices the digest of the places of that 409 answer; required with choices and whole. If the texts moved since, 409 version_moved with the new places, digest, main and proposal, and nothing is written. Place paths end with ~ and a digest of the place. Without shown (an older client) accepting merges only when the main version is the one the item was asked with and no place is in dispute */
                     shown?: {
                         /** Format: uuid */
                         main: string;
                         /** Format: uuid */
                         proposal: string;
+                        digest?: string;
                     };
                 };
             };

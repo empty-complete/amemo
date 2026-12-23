@@ -360,9 +360,11 @@ def resolve(conn: psycopg.Connection, item_id: uuid.UUID | str, outcome: str, *,
                           code="invalid")
     if not isinstance(whole, bool):
         raise ReviewError("whole: true or false", code="invalid")
-    if shown is not None and (not isinstance(shown, dict) or set(shown) != {"main", "proposal"}
+    if shown is not None and (not isinstance(shown, dict) or not {"main", "proposal"} <= set(shown)
+                              or set(shown) - {"main", "proposal", "digest"}
                               or not all(isinstance(v, str) for v in shown.values())):
-        raise ReviewError("shown: {main, proposal} — the ids of the revisions that were shown", code="invalid")
+        raise ReviewError("shown: {main, proposal, digest} — the ids of the revisions that were shown and, with "
+                          "choices, the digest of the places", code="invalid")
     _require_autocommit(conn)
     item_id = _id(item_id)
     method = _kind(agent)
@@ -557,38 +559,18 @@ def _base_body(conn, t: str, record_id: uuid.UUID, details: dict) -> dict | None
     return None if row is None else verbatim.overlay(conn, t, row[0], row[1])
 
 
-# поля, которые у основной версии всегда свои (versions.merge: _DIFFERENT_HERE, SCOPE_RULES; спецификация,
-# «Объединение»): «Взять целиком» их не берёт и, если у основной их нет, не добавляет
-_OWN_FIELDS = ("key", "provenance", "confidence")
-
-
-def _whole(own: dict, exact: dict) -> dict:
-    merged = {k: v for k, v in exact.items() if k not in _OWN_FIELDS and k != "ref"}
-    merged.update({k: own[k] for k in _OWN_FIELDS if k in own})
-    scope = {k: v for k, v in (exact.get("scope") or {}).items() if k != "visibility"}
-    if (own.get("scope") or {}).get("visibility") is not None:
-        scope["visibility"] = own["scope"]["visibility"]
-    if scope:
-        merged["scope"] = scope
-    else:
-        merged.pop("scope", None)
-    return merged
+_OWN_FIELDS = ("key", "provenance", "confidence")     # always those of the main version (versions.merge RULES)
 
 
 def _clean_choices(choices: dict) -> dict:
     """Текст, который человек написал сам в месте спора, — как любая правка: метка <private> вырезается (вторая
-    линия после api.review_resolve; копия облачного кристалла пересылает уже вырезанное). В месте текста (путь
-    с @) пишется только строка: другое значение молча убрало бы строку обеих сторон."""
+    линия после api.review_resolve; копия облачного кристалла пересылает уже вырезанное). Тип написанного по месту
+    проверяет versions.merge (bad_choice)."""
     from . import private
     out = {}
     for path, pick in choices.items():
-        if isinstance(pick, dict) and set(pick) == {"write"}:
-            value = pick["write"]
-            if "@" in str(path) and not isinstance(value, str):
-                raise ReviewError(f"choices[{path!r}]: a text place is written as a string", code="invalid")
-            if isinstance(value, str):
-                value = private.strip(value)
-            pick = {"write": value}
+        if isinstance(pick, dict) and set(pick) == {"write"} and isinstance(pick["write"], str):
+            pick = {"write": private.strip(pick["write"])}
         out[path] = pick
     return out
 
@@ -599,10 +581,10 @@ def _moved_extra(conn, t, record_id, revision_id, base, own, exact, current_id) 
     from .versions import merge as versions_merge
     try:
         result = versions_merge.merge3(base, own, exact)
-        places = versions_merge.places_json(result)
+        places, digest = versions_merge.places_json(result), result.digest
     except versions_merge.MergeError:
-        places = []
-    return {"places": places, "whole_removes": _removes(own, exact), "base": base is not None,
+        places, digest = [], None
+    return {"places": places, "whole_removes": _removes(own, exact), "base": base is not None, "digest": digest,
             "main": _wire(conn, t, current_id), "proposal": _wire(conn, t, revision_id)}
 
 
@@ -690,18 +672,28 @@ def _take_divergent(conn, t: str, record_id: uuid.UUID, revision_id: uuid.UUID, 
                           "nothing is written", code="version_moved",
                           extra=_moved_extra(conn, t, record_id, revision_id, base, own, exact, current[0]))
     if whole:
-        merged = _whole(own, exact)
+        merged = versions_merge.take_whole(own, exact)
     else:
         try:
-            result = versions_merge.merge3(base, own, exact, choices=_clean_choices(choices or {}))
+            if choices:
+                # the choices were made on the places of one merge: its digest comes back with them (versions.merge)
+                result = versions_merge.merge_chosen(base, own, exact, choices=_clean_choices(choices),
+                                                     digest=(shown or {}).get("digest"))
+            else:
+                result = versions_merge.merge3(base, own, exact)
         except versions_merge.MergeError as e:
+            if e.code == "version_moved":
+                raise ReviewError("the texts changed after the places were shown: look at them again — nothing is "
+                                  "written", code="version_moved",
+                                  extra=_moved_extra(conn, t, record_id, revision_id, base, own, exact,
+                                                     current[0])) from e
             raise ReviewError(str(e), code="invalid") from e
         if not result.done:
             raise ReviewError(
                 f"both changed the same place since the base ({len(result.places)}): choose in each place, or take "
                 "the proposal whole — nothing is written", code="merge_places",
                 extra={"places": versions_merge.places_json(result), "whole_removes": _removes(own, exact),
-                       "base": base is not None, "main": _wire(conn, t, current[0]),
+                       "base": base is not None, "digest": result.digest, "main": _wire(conn, t, current[0]),
                        "proposal": _wire(conn, t, revision_id)})
         merged = result.body
     merged.pop("ref", None)

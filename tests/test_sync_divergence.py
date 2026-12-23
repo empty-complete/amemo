@@ -75,7 +75,7 @@ def test_taking_an_edit_that_changed_the_same_place_asks_and_writes_nothing(dive
     before = labels(kb, record_id)
     asked = resolve(diverged, world, "confirmed", status=409)
     assert asked["code"] == "merge_places"
-    assert [p["path"] for p in asked["places"]] == ["label.ru"]
+    assert [p["path"].split("~")[0] for p in asked["places"]] == ["label.ru"]
     assert asked["places"][0]["own"] == "Правка участника" and asked["places"][0]["cloud"] == "Правка администратора"
     assert "label" in asked["whole_removes"]
     assert asked["main"] == shown(diverged, kb)["main"] and asked["proposal"] == shown(diverged, kb)["proposal"]
@@ -85,7 +85,9 @@ def test_taking_an_edit_that_changed_the_same_place_asks_and_writes_nothing(dive
 
 
 def test_any_member_takes_the_divergent_edit_by_choosing_the_place(diverged, world, kb):
-    resolve(diverged, world, "confirmed", choices={"label.ru": "cloud"}, shown=shown(diverged, kb))
+    asked = resolve(diverged, world, "confirmed", status=409)
+    resolve(diverged, world, "confirmed", choices={asked["places"][0]["path"]: "cloud"},
+            shown={**shown(diverged, kb), "digest": asked["digest"]})
     record_id = diverged["record_id"]
     # the merge is a revision of its own above the proposal: the proposal is never current on the way
     assert current(kb, record_id) == 4
@@ -119,8 +121,8 @@ def test_taking_a_proposal_after_another_edit_asks_again(diverged, world, kb):
     assert asked["code"] == "version_moved"
     assert [p["own"] for p in asked["places"]] == ["Ещё правка участника"]
     assert current(kb, record_id) == 4
-    resolve(diverged, world, "confirmed", choices={"label.ru": "cloud"},
-            shown={"main": asked["main"], "proposal": asked["proposal"]})
+    resolve(diverged, world, "confirmed", choices={asked["places"][0]["path"]: "cloud"},
+            shown={"main": asked["main"], "proposal": asked["proposal"], "digest": asked["digest"]})
     texts = labels(kb, record_id)
     assert current(kb, record_id) == 5 and texts[5] == ("Правка администратора", "none")
     assert texts[4][0] == "Ещё правка участника" and texts[3] == ("Правка администратора", "accepted")
