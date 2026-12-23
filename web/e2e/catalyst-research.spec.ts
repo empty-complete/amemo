@@ -111,9 +111,9 @@ test("a literature review goes from the offer to one confirmed atom", async ({ p
   await card.getByRole("button", { name: "Предпросмотр" }).click();
   // the offer: what would be sent, the budget, and the decisions; nothing has started yet
   await expect(card.getByText("MLP perception")).toBeVisible();
-  await expect(card.getByText("Лимит расходов · 0 центов США")).toBeVisible();
+  await expect(card.getByText(/^Не дороже 0\s\$$/)).toBeVisible();
   expect(await calls()).toEqual(["/api/v1/catalyst/research/offers"]);
-  await card.getByRole("button", { name: "Разрешить это исследование" }).click();
+  await card.getByRole("button", { name: "Разрешить", exact: true }).click();
   // the result: the source the browser read and one finding to save
   await expect(
     panel.getByRole("paragraph").filter({ hasText: "MLP — аналогия для предсказательного восприятия." }),

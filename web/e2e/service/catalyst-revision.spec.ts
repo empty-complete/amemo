@@ -31,13 +31,13 @@ test("reopening and comparing revision reports projects both sides after a cryst
     if (request.url().endsWith("/catalyst/research/decisions")) decisions.push(request.url());
   });
   await finding.getByRole("button", { name: "Литературный обзор" }).click();
-  await finding.getByRole("spinbutton").fill("75");
+  await finding.getByRole("spinbutton").fill("0.75");
   const pending = page.waitForRequest((request) => request.url().endsWith("/catalyst/research/offers"));
   await finding.getByRole("button", { name: "Предпросмотр" }).click();
   const body = (await pending).postDataJSON();
   expect(body.finding).toEqual({ report: reports[1], topic: expect.stringMatching(/^[a-f0-9]{64}$/) });
   expect(body).not.toHaveProperty("context");
-  await expect(finding.getByText("Лимит расходов · 75 центов США")).toBeVisible();
+  await expect(finding.getByText(/^Не дороже 0,75\s\$$/)).toBeVisible();
   expect(decisions).toEqual([]);
   await page.reload();
   panel = await open();
