@@ -152,7 +152,8 @@ async def crystal_sync(request: Request) -> JSONResponse:
     store = request.app.state.store
     return JSONResponse(await _call(request, lambda conn: api.crystal_sync(
         conn, request.path_params["id"], agent=request.state.agent, action=body.get("action"),
-        confirm=body.get("confirm", False), move_to=body.get("move_to"), store=store, refs=body.get("refs"))))
+        confirm=body.get("confirm", False), move_to=body.get("move_to"), store=store, refs=body.get("refs"),
+        home=body.get("home", True))))
 
 
 async def crystal_publish(request: Request) -> JSONResponse:
@@ -181,7 +182,7 @@ async def remote_preview(request: Request) -> JSONResponse:
     from .http_v1 import _body
     body = await _body(request)
     return JSONResponse(await _call(request, lambda conn: api.remote_preview(
-        conn, agent=request.state.agent, url=body.get("url"), code=body.get("code"))),
+        conn, agent=request.state.agent, url=body.get("url"), code=body.get("code"), moved=body.get("moved", False))),
         headers={"Cache-Control": "no-store"})
 
 
@@ -207,7 +208,8 @@ async def remote_connect(request: Request) -> JSONResponse:
     from .http_v1 import _body
     body = await _body(request)
     made = await _call(request, lambda conn: api.remote_connect(
-        conn, agent=request.state.agent, url=body.get("url"), code=body.get("code"), label=body.get("label")))
+        conn, agent=request.state.agent, url=body.get("url"), code=body.get("code"), label=body.get("label"),
+        moved=body.get("moved", False)))
     sync.BUSY.add(made["name"])
     threading.Thread(target=_first_exchange, args=(request.app, made["name"]), daemon=True,
                      name=f"amemo-first-exchange-{made['name']}").start()

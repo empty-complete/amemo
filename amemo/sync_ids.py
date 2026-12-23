@@ -1,0 +1,219 @@
+"""Ids at the edge of the exchange (plan 2026-12-23-amemo-record-versions, decisions 1 and 2).
+
+A row of a cloud crystal keeps the server's id when that id is free here; otherwise it gets a local uuid7 and the
+server's id goes to `origin` (`sync_object.wire` for files). The wire id of a row is coalesce(origin, id). Inside the
+program every id is local; the exchange speaks wire ids only. This module is the one place that translates:
+records, revisions, links, review items and files, also inside bodies (`atm:`, `ent:` and `obj:` in any string,
+which covers canon.REF_FIELDS, attachments and references in text).
+
+Every lookup is limited to the connected crystal (and, for files, to the connection): a wire id never resolves to a
+row of another crystal, so a document of the server can never land on a personal row. Most rows have origin NULL:
+then local and wire ids are the same and nothing changes.
+"""
+from __future__ import annotations
+
+import re
+import uuid
+
+from . import canon
+from .ids import uuid7
+
+_REF = re.compile(r"\b(atm|ent|obj):([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\b")
+
+
+def _id(value) -> uuid.UUID | None:
+    if value is None:
+        return None
+    if isinstance(value, uuid.UUID):
+        return value
+    try:
+        return uuid.UUID(str(value).split(":", 1)[-1])
+    except (ValueError, TypeError, AttributeError):
+        return None
+
+
+class Ids:
+    """Translation for one connection (remote id, crystal). Caches both directions for the life of a batch."""
+
+    def __init__(self, conn, remote_id, crystal):
+        self.conn, self.remote_id, self.crystal = conn, remote_id, crystal
+        self._records_in: dict[uuid.UUID, uuid.UUID | None] = {}
+        self._records_out: dict[uuid.UUID, uuid.UUID] = {}
+        self._objects_in: dict[uuid.UUID, uuid.UUID | None] = {}
+        self._objects_out: dict[uuid.UUID, uuid.UUID] = {}
+
+    # --- records ---
+
+    def record(self, wire) -> uuid.UUID | None:
+        """The local row of this crystal with wire id `wire`, or None."""
+        wire = _id(wire)
+        if wire is None:
+            return None
+        if wire not in self._records_in or self._records_in[wire] is None:
+            row = self.conn.execute("SELECT id FROM atom WHERE crystal = %s AND coalesce(origin, id) = %s",
+                                    (self.crystal, wire)).fetchone()
+            self._records_in[wire] = row[0] if row else None
+            if row:
+                self._records_out[row[0]] = wire
+        return self._records_in[wire]
+
+    def new_record(self, wire) -> tuple[uuid.UUID, uuid.UUID | None]:
+        """(local id, origin) for a record of this crystal that is not here yet: the server's id if it is free here,
+        else a new uuid7 with origin = the server's id."""
+        wire = _id(wire)
+        taken = self.conn.execute("SELECT 1 FROM atom WHERE id = %s", (wire,)).fetchone() is not None
+        local, origin = (uuid7(), wire) if taken else (wire, None)
+        self._records_in[wire] = local
+        self._records_out[local] = wire
+        return local, origin
+
+    def record_wire(self, local) -> uuid.UUID:
+        local = _id(local)
+        if local not in self._records_out:
+            row = self.conn.execute("SELECT coalesce(origin, id) FROM atom WHERE id = %s AND crystal = %s",
+                                    (local, self.crystal)).fetchone()
+            self._records_out[local] = row[0] if row else local
+        return self._records_out[local]
+
+    # --- revisions, links, review items: the same rule, inside the crystal ---
+
+    def revision(self, record_local, wire) -> uuid.UUID | None:
+        row = self.conn.execute("SELECT id FROM atom_revision WHERE atom_id = %s AND coalesce(origin, id) = %s",
+                                (record_local, _id(wire))).fetchone()
+        return row[0] if row else None
+
+    def revision_any(self, wire) -> uuid.UUID | None:
+        """A revision of any record of this crystal with this wire id (a review item names only the revision)."""
+        row = self.conn.execute(
+            "SELECT r.id FROM atom_revision r JOIN atom a ON a.id = r.atom_id WHERE a.crystal = %s "
+            "AND coalesce(r.origin, r.id) = %s", (self.crystal, _id(wire))).fetchone()
+        return row[0] if row else None
+
+    def revision_wire(self, local) -> uuid.UUID:
+        row = self.conn.execute("SELECT coalesce(origin, id) FROM atom_revision WHERE id = %s", (_id(local),)).fetchone()
+        return row[0] if row else _id(local)
+
+    def link(self, wire) -> uuid.UUID | None:
+        row = self.conn.execute(
+            "SELECT l.id FROM link l JOIN atom a ON a.id = l.src_atom WHERE a.crystal = %s "
+            "AND coalesce(l.origin, l.id) = %s", (self.crystal, _id(wire))).fetchone()
+        return row[0] if row else None
+
+    def link_wire(self, local) -> uuid.UUID:
+        row = self.conn.execute("SELECT coalesce(origin, id) FROM link WHERE id = %s", (_id(local),)).fetchone()
+        return row[0] if row else _id(local)
+
+    def review(self, wire) -> uuid.UUID | None:
+        row = self.conn.execute(
+            "SELECT i.id FROM review_item i JOIN atom a ON a.id = i.record_id WHERE a.crystal = %s "
+            "AND coalesce(i.origin, i.id) = %s", (self.crystal, _id(wire))).fetchone()
+        return row[0] if row else None
+
+    def fresh(self, table: str, wire) -> tuple[uuid.UUID, uuid.UUID | None]:
+        """(local id, origin) for a new row of table: the server's id if no row of the table has it, else uuid7."""
+        assert table in ("atom_revision", "link", "review_item", "source", "status_log", "folder_log")
+        wire = _id(wire)
+        taken = self.conn.execute(f"SELECT 1 FROM {table} WHERE id = %s", (wire,)).fetchone() is not None
+        return (uuid7(), wire) if taken else (wire, None)
+
+    # --- files ---
+
+    def object(self, wire) -> uuid.UUID | None:
+        """The local object of this connection with wire id `wire`, or None."""
+        wire = _id(wire)
+        if wire is None:
+            return None
+        if self._objects_in.get(wire) is None:
+            row = self.conn.execute("SELECT object_id FROM sync_object WHERE remote = %s "
+                                    "AND coalesce(wire, object_id) = %s", (self.remote_id, wire)).fetchone()
+            self._objects_in[wire] = row[0] if row else None
+            if row:
+                self._objects_out[row[0]] = wire
+        return self._objects_in[wire]
+
+    def new_object(self, wire) -> tuple[uuid.UUID, uuid.UUID | None]:
+        """(local id, wire) for a server object that is not here: its own id if no object has it, else uuid7 (a
+        personal object or another server's object keeps its id and is never changed by this server)."""
+        wire = _id(wire)
+        taken = self.conn.execute("SELECT 1 FROM object WHERE id = %s", (wire,)).fetchone() is not None
+        local, mark = (uuid7(), wire) if taken else (wire, None)
+        self._objects_in[wire] = local
+        self._objects_out[local] = wire
+        return local, mark
+
+    def object_wire(self, local) -> uuid.UUID:
+        local = _id(local)
+        if local not in self._objects_out:
+            row = self.conn.execute("SELECT coalesce(wire, object_id) FROM sync_object WHERE remote = %s "
+                                    "AND object_id = %s", (self.remote_id, local)).fetchone()
+            self._objects_out[local] = row[0] if row else local
+        return self._objects_out[local]
+
+    # --- bodies ---
+
+    def _walk(self, value, swap):
+        if isinstance(value, str):
+            return _REF.sub(lambda m: f"{m.group(1)}:{swap(m.group(1), uuid.UUID(m.group(2)))}", value)
+        if isinstance(value, list):
+            return [self._walk(v, swap) for v in value]
+        if isinstance(value, dict):
+            return {k: self._walk(v, swap) for k, v in value.items()}
+        return value
+
+    def body_in(self, payload: dict) -> dict:
+        """A body of the server with its references mapped to local rows of this crystal (unknown ones stay)."""
+        def swap(prefix, wire):
+            local = self.object(wire) if prefix == "obj" else self.record(wire)
+            return local or wire
+        return self._walk(payload, swap)
+
+    def body_out(self, payload: dict) -> dict:
+        """A local body with references to rows of this crystal mapped to their wire ids."""
+        def swap(prefix, local):
+            return self.object_wire(local) if prefix == "obj" else self.record_wire(local)
+        return self._walk(payload, swap)
+
+    def wire_hash(self, payload: dict, content_hash: str, origin_hash: str | None) -> str:
+        """The hash the server knows for a local revision body."""
+        if origin_hash:
+            return origin_hash
+        out = self.body_out(payload)
+        return content_hash if out == payload else canon.content_hash(out)
+
+    # --- forwarded actions ---
+
+    def _map_ids(self, value, mapping: dict):
+        if not mapping:
+            return value
+        if isinstance(value, str):
+            for a, b in mapping.items():
+                if a in value:
+                    value = value.replace(a, b)
+            return value
+        if isinstance(value, list):
+            return [self._map_ids(v, mapping) for v in value]
+        if isinstance(value, dict):
+            return {self._map_ids(k, mapping): self._map_ids(v, mapping) for k, v in value.items()}
+        return value
+
+    def _pairs(self) -> list[tuple[str, str]]:
+        """(local, wire) of every row of this crystal whose id differs from its wire id."""
+        rows = self.conn.execute(
+            "SELECT a.id, a.origin FROM atom a WHERE a.crystal = %(c)s AND a.origin IS NOT NULL "
+            "UNION ALL SELECT r.id, r.origin FROM atom_revision r JOIN atom a ON a.id = r.atom_id "
+            "WHERE a.crystal = %(c)s AND r.origin IS NOT NULL "
+            "UNION ALL SELECT l.id, l.origin FROM link l JOIN atom a ON a.id = l.src_atom "
+            "WHERE a.crystal = %(c)s AND l.origin IS NOT NULL "
+            "UNION ALL SELECT i.id, i.origin FROM review_item i JOIN atom a ON a.id = i.record_id "
+            "WHERE a.crystal = %(c)s AND i.origin IS NOT NULL "
+            "UNION ALL SELECT object_id, wire FROM sync_object WHERE remote = %(r)s AND wire IS NOT NULL",
+            {"c": self.crystal, "r": self.remote_id}).fetchall()
+        return [(str(a), str(b)) for a, b in rows]
+
+    def outward(self, value):
+        """Path, parameters or body of a forwarded action: local ids of this crystal → wire ids."""
+        return self._map_ids(value, dict(self._pairs()))
+
+    def inward(self, value):
+        """The server's answer to a forwarded action: wire ids of this crystal → local ids."""
+        return self._map_ids(value, {w: local for local, w in self._pairs()})

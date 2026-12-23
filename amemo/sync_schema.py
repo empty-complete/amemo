@@ -60,6 +60,9 @@ TABLES: dict[str, tuple[str, str | None]] = {
     "meta": (LOCAL, None), "schema_migrations": (LOCAL, None), "remote": (LOCAL, None),
     "sync_known": (LOCAL, None), "sync_outbox": (LOCAL, None), "sync_object": (LOCAL, None),
     "sync_parked": (LOCAL, None), "sync_fetch": (LOCAL, None),
+    # versions of one record (0059): pairs of an own record and its cloud version, and the person's answers — this
+    # computer only, part of the backup, never sent
+    "version_pair": (LOCAL, None), "version_answer": (LOCAL, None),
     # Каталист разбирает очередь (0043): его вердикты, групповые решения, служебная память, найденные заметки
     "catalyst_verdict": (LOCAL, None), "review_batch": (LOCAL, None), "review_batch_item": (LOCAL, None),
     "catalyst_destination": (LOCAL, None), "catalyst_consent": (LOCAL, None),
@@ -84,17 +87,21 @@ COLUMNS: dict[str, dict[str, str]] = {
     "crystal_ontology": {k: SYNCED for k in ("crystal", "snapshot", "generation", "lock")},
     "revision_ontology": {"revision": SYNCED, "snapshot": SYNCED},
     "atom": {"library_kind": DERIVED, "kind_definition": DERIVED, "kind_reference": DERIVED, "id": SYNCED, "kind": DERIVED, "status": SYNCED, "created_at": SYNCED, "status_changed_at": SYNCED,
-             "folder": SYNCED, "crystal": SYNCED, "key": DERIVED, "kind_scheme": DERIVED},
+             "folder": SYNCED, "crystal": SYNCED, "key": DERIVED, "kind_scheme": DERIVED,
+             # the server's id when it is taken here (0059): local, the exchange speaks wire ids (amemo/sync_ids.py)
+             "origin": LOCAL},
     "atom_revision": {c: SYNCED for c in ("id", "atom_id", "n", "schema_version", "payload", "content_hash",
                                           "changeset_id", "valid_from", "valid_to", "recorded_at", "review_state",
-                                          "reviewed_by", "reviewed_at")},
+                                          "reviewed_by", "reviewed_at")}
+                     # 0059: origin and origin_hash map the server's id and hash; parents are wire ids
+                     | {"origin": LOCAL, "origin_hash": LOCAL, "parents": SYNCED},
     "source": {c: SYNCED for c in ("id", "atom_revision_id", "position", "object_id", "object_version", "selectors",
                                    "quote", "edition_id", "role", "verdict", "page", "anchor", "checked_at")},
     "catalyst_credit": {c: SYNCED for c in ("revision", "writer", "person", "role", "observed_model", "effort",
                                            "restored_from")} | {"run_id": LOCAL},
     "revision_verbatim": {"revision_id": SYNCED, "target": SYNCED, "strings": SYNCED},
     "link": {c: SYNCED for c in ("id", "rel", "src_atom", "dst_atom", "note", "qualifiers", "confidence",
-                                 "changeset_id", "agent", "created_at", "retired_at", "retired_by", "rel_scheme")} | {"library_rel": DERIVED, "rel_definition": DERIVED, "rel_reference": DERIVED},
+                                 "changeset_id", "agent", "created_at", "retired_at", "retired_by", "rel_scheme")} | {"origin": LOCAL, "library_rel": DERIVED, "rel_definition": DERIVED, "rel_reference": DERIVED},
     "status_log": {c: SYNCED for c in ("id", "target", "record_id", "status", "agent", "reason", "changed_at")},
     "folder_log": {c: SYNCED for c in ("id", "target", "record_id", "folder_from", "folder_to", "agent",
                                        "changed_at")},
@@ -104,7 +111,7 @@ COLUMNS: dict[str, dict[str, str]] = {
     "person": {"uid": SYNCED, "name": SYNCED, "agent": LOCAL},
     "review_item": {c: SYNCED for c in ("id", "target", "record_id", "atom_revision_id", "reason", "state",
                                         "changeset_id", "details", "created_at", "created_by", "claimed_by",
-                                        "claimed_until", "closed_at")},
+                                        "claimed_until", "closed_at")} | {"origin": LOCAL},
     "verification": {c: SYNCED for c in ("id", "review_item_id", "method", "outcome", "confidence", "agent", "note",
                                          "created_at")}
                     # кто из прохода Каталиста проверял и по какому месту (0043): запуск и модель — этого устройства
