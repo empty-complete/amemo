@@ -45,6 +45,7 @@ const CODES = [
   "server_old",
   "crystal_exists",
   "identity_taken",
+  "identity_mismatch",
   "crystal_taken",
   "connect_unfinished",
   "connect_failed",

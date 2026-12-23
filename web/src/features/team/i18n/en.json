@@ -136,7 +136,7 @@
       "revoke_text": "This device loses access to the server at once. The records stay.",
       "revoke_this": "This is the device you work on now: the exchange with the server stops.",
       "add_device": "Add a device",
-      "add_device_note": "Open the link on the second device or type the code in its amemo. It is valid for 24 hours.",
+      "add_device_note": "On the other device: “This is me on another machine”, then the code.",
       "log": "Access log",
       "log_empty": "No entries.",
       "joined_as_author_one": "joined as the author of {{count}} imported record",
@@ -177,6 +177,7 @@
       "server_old": "The server runs an old amemo. Ask the administrator to update the server.",
       "crystal_exists": "A crystal with this name exists. Type another name.",
       "identity_taken": "The server knows you already. For a second device, ask for a device invitation.",
+      "identity_mismatch": "First press “This is me on another machine” in Settings.",
       "connect_unfinished": "The server accepted the invitation, but the crystal is not set up here. The connection stays in the list: finish it.",
       "connect_failed": "The server accepted the invitation, but this device did not record the connection. Nothing is kept here. The invitation code is used: ask for a new one."
     }

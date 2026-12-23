@@ -4,7 +4,7 @@ import { HttpResponse, http } from "msw";
 import { auth } from "../../api/auth";
 import ru from "../../i18n/ru.json";
 import { server } from "../../mocks/node";
-import { JoinPage, takeCode } from "./JoinPage";
+import { JoinPage, takeCode, takeJoin } from "./JoinPage";
 
 const CODE = "Q2xh-ZEZy_c2VjcmV0LWNvZGUtMDEyMzQ1Njc4OWFiY2RlZg";
 const JOINED = {
@@ -19,7 +19,10 @@ const JOINED = {
   crystal: { id: "01938a4c-0000-7000-8000-000000000003", name: "Метеостанция" },
 };
 
-afterEach(() => act(() => auth.clear()));
+afterEach(() => {
+  act(() => auth.clear());
+  sessionStorage.clear();
+});
 
 test("код берётся из фрагмента один раз и сразу уходит из адреса и истории", () => {
   window.history.replaceState(null, "", `/ui/join?x=1#${CODE}`);
@@ -52,7 +55,9 @@ test("имя → вход: токен сохранён, идентификато
   await userEvent.type(screen.getByLabelText(ru.join.name), "Вера");
   await userEvent.click(screen.getByRole("button", { name: ru.join.enter }));
   expect(await screen.findByDisplayValue(JOINED.member.uid)).toBeInTheDocument();
-  expect(body).toEqual({ code: CODE, name: "Вера", device: "browser" });
+  expect(body).toMatchObject({ code: CODE, name: "Вера", device: "browser" });
+  expect(body.uid).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+  expect(sessionStorage.getItem("amemo.join")).toBeNull(); // код потрачен — из сессии убран
   expect(auth.token()).toBe(JOINED.token);
   expect(screen.getByText(`${ru.join.role.replace("{{role}}", ru.join.roles.member)}`)).toBeInTheDocument();
   const writeText = vi.fn().mockResolvedValue(undefined);
@@ -89,4 +94,64 @@ test("без кода — просьба открыть ссылку целик�
   window.history.replaceState(null, "", "/ui/join");
   render(<JoinPage />);
   expect(screen.getByRole("alert")).toHaveTextContent(ru.join.no_code);
+});
+
+test("ответ не дошёл: повтор, и после перезагрузки, уходит с тем же кодом и идентификатором", async () => {
+  const bodies: Record<string, unknown>[] = [];
+  let lost = 2;
+  server.use(
+    http.post("/api/v1/join", async ({ request }) => {
+      bodies.push((await request.json()) as Record<string, unknown>);
+      if (lost-- > 0) return HttpResponse.error();
+      return HttpResponse.json(JOINED, { status: 201 });
+    }),
+  );
+  window.history.replaceState(null, "", `/ui/join#${CODE}`);
+  const first = render(<JoinPage />);
+  await userEvent.type(screen.getByLabelText(ru.join.name), "Вера");
+  await userEvent.click(screen.getByRole("button", { name: ru.join.enter }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(ru.join.failed);
+  first.unmount(); // перезагрузка: фрагмента в адресе уже нет
+  expect(window.location.hash).toBe("");
+  render(<JoinPage />);
+  await userEvent.type(screen.getByLabelText(ru.join.name), "Вера");
+  await userEvent.click(screen.getByRole("button", { name: ru.join.enter }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(ru.join.failed);
+  await userEvent.click(screen.getByRole("button", { name: ru.join.enter }));
+  expect(await screen.findByDisplayValue(JOINED.member.uid)).toBeInTheDocument();
+  expect(bodies).toHaveLength(3);
+  expect(new Set(bodies.map((b) => `${b.code} ${b.uid}`)).size).toBe(1);
+  expect(bodies[0]?.code).toBe(CODE);
+});
+
+test("другой код в той же вкладке — новый идентификатор", () => {
+  window.history.replaceState(null, "", "/ui/join#first");
+  const one = takeJoin();
+  window.history.replaceState(null, "", "/ui/join#second");
+  const two = takeJoin();
+  expect(two.code).toBe("second");
+  expect(two.uid).not.toBe(one.uid);
+  window.history.replaceState(null, "", "/ui/join");
+  expect(takeJoin()).toEqual(two);
+});
+
+test("приглашение для другого человека — короткая строка", async () => {
+  server.use(
+    http.post("/api/v1/join", () =>
+      HttpResponse.json(
+        {
+          title: "Conflict",
+          status: 409,
+          code: "identity_mismatch",
+          detail: "this invitation is for another person",
+        },
+        { status: 409 },
+      ),
+    ),
+  );
+  window.history.replaceState(null, "", `/ui/join#${CODE}`);
+  render(<JoinPage />);
+  await userEvent.type(screen.getByLabelText(ru.join.name), "Ева");
+  await userEvent.click(screen.getByRole("button", { name: ru.join.enter }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(ru.join.not_yours);
 });
