@@ -38,14 +38,13 @@ test("no word from the «do not write» column of the glossary", () => {
       term.do_not_write[l].map((source) => ({ l, re: new RegExp(source, "iu"), term: term.id })),
     ),
   );
-  const hits = files
-    .flatMap((file) =>
-      flat((bundles[file] as Bundle).default).flatMap(([key, text]) =>
-        rules
-          .filter((r) => r.l === lang(file) && r.re.test(text))
-          .map((r) => `${file} ${key} (${r.term}): ${text}`),
-      ),
-    );
+  const hits = files.flatMap((file) =>
+    flat((bundles[file] as Bundle).default).flatMap(([key, text]) =>
+      rules
+        .filter((r) => r.l === lang(file) && r.re.test(text))
+        .map((r) => `${file} ${key} (${r.term}): ${text}`),
+    ),
+  );
   expect(hits).toEqual([]);
 });
 

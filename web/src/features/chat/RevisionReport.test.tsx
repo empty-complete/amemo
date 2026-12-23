@@ -145,7 +145,7 @@ test("точный граф находки открывается на карт�
     }),
   );
   await renderWithApp(<RevisionReport id={ID} owner="owner-map" />);
-  const link = await screen.findByRole("link", { name: "Точный граф оснований" });
+  const link = await screen.findByRole("link", { name: "Показать на карте" });
   const url = new URL(link.getAttribute("href") ?? "", "http://x");
   expect(url.pathname).toBe("/");
   expect(url.searchParams.get("view")).toBe("map");
@@ -161,4 +161,37 @@ test("новая редакция документа: находка проси�
   );
   renderWithApp(<RevisionReport id={ID} owner="owner-changed" />);
   expect(await screen.findByText(/Есть новая редакция документа/)).toBeInTheDocument();
+});
+
+test("счётчики: первые два всегда, нулевые не видны, остальные под «Подробнее»; цитата без версии и диапазона", async () => {
+  const value = report(true);
+  value.coverage = { ...value.coverage, model: 0, skipped: 3 };
+  value.findings = value.findings.map((f) => ({
+    ...f,
+    evidence: [
+      {
+        atom: "0193b7c2-0000-7000-8000-0000000000c3",
+        crystal: "0193b7c2-0000-7000-8000-0000000000c4",
+        number: 1,
+        revision: "0193b7c2-0000-7000-8000-0000000000c5",
+        field: "body" as const,
+        language: "ru" as const,
+        start: 0,
+        end: 20,
+        quote: "Датчик влажности В-2",
+      },
+    ],
+  }));
+  server.use(
+    http.get("/api/v1/session", () => HttpResponse.json({ ...session, owner: true })),
+    http.get(`*/api/v1/catalyst/reports/${ID}`, () => HttpResponse.json(value)),
+  );
+  renderWithApp(<RevisionReport id={ID} owner="owner-counters" />);
+  expect(await screen.findByText("Записей всего")).toBeVisible();
+  expect(screen.getByText("Прочитано")).toBeVisible();
+  // zero counters are not shown at all; a non-zero one waits under «Подробнее»
+  expect(screen.queryByText("Осталось")).toBeNull();
+  expect(screen.getByRole("button", { name: "Подробнее" })).toHaveAttribute("aria-expanded", "false");
+  expect(screen.getByRole("link", { name: "Датчик влажности В-2" })).toBeInTheDocument();
+  expect(screen.queryByText(/v1|\[0, 20\)/)).toBeNull();
 });

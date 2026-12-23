@@ -42,7 +42,9 @@ test("reopening and comparing revision reports projects both sides after a cryst
   await page.reload();
   panel = await open();
   const report = panel.getByRole("article");
-  await panel.getByLabel("Сравнить с отчётом").selectOption(reports[0]);
+  // the app's select: a button named by its value and label, the entries in a list
+  await panel.getByRole("button", { name: /Сравнить с отчётом$/ }).click();
+  await page.locator(`[role="option"]:has([data-value="${reports[0]}"])`).click();
   await expect(report).toContainText(labels[1]);
   const policy = await (await page.request.get("/api/v1/catalyst/policy")).json();
   const change = await page.request.put("/api/v1/catalyst/policy", {
@@ -53,7 +55,5 @@ test("reopening and comparing revision reports projects both sides after a cryst
   await expect(report).not.toContainText(labels[1], { timeout: 15000 });
   await expect(report).toContainText(labels[0]);
   await expect(report).not.toContainText("Разрешение подтверждено");
-  await expect(
-    report.locator("dl div").filter({ hasText: "Доступные атомы среза" }).locator("dd"),
-  ).toHaveText("1");
+  await expect(report.locator("dl div").filter({ hasText: "Записей всего" }).locator("dd")).toHaveText("1");
 });
