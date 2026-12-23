@@ -268,7 +268,8 @@
     "edition_not_in_documents": "This edition's file is not in the documents folder.",
     "github_cli_missing": "Repository not found or private. Check the address; for a private repository and publishing, install gh and run gh auth login.",
     "github_unreachable": "GitHub does not answer now. Check the network or try again later.",
-    "key_budget": "An API key is connected, but its budget is 0 or used up. Raise the budget in Settings → Catalyst."
+    "key_budget": "An API key is connected, but its budget is 0 or used up. Raise the budget in Settings → Catalyst.",
+    "browser_policy_changed": "The job was closed: the browser rules changed. What it found is kept."
   },
   "commands": {
     "title": "Commands",

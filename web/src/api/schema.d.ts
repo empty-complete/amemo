@@ -4204,7 +4204,7 @@ export interface components {
             /** @description Why the connections without payment per use cannot run (the proposal's switch) */
             cause?: string | null;
             /** @enum {string|null} */
-            ended?: "job_deadline" | "key_budget" | null;
+            ended?: "job_deadline" | "key_budget" | "browser_policy_changed" | null;
             skip_reasons: {
                 [key: string]: number;
             };
@@ -4248,7 +4248,7 @@ export interface components {
             /** @description Why the connections without payment per use cannot run (the proposal's switch) */
             cause?: string | null;
             /** @enum {string|null} */
-            ended?: "job_deadline" | "key_budget" | null;
+            ended?: "job_deadline" | "key_budget" | "browser_policy_changed" | null;
             skip_reasons: {
                 [key: string]: number;
             };
@@ -4552,7 +4552,7 @@ export interface components {
              * @description Why the job was closed without finishing, when it was not one of its steps
              * @enum {string|null}
              */
-            ended?: "job_deadline" | "key_budget" | null;
+            ended?: "job_deadline" | "key_budget" | "browser_policy_changed" | null;
             /** @enum {string} */
             state: "queued" | "running" | "completed" | "waiting_user" | "waiting_budget" | "paused" | "interrupted" | "partial" | "failed" | "cancelled";
             version: number;

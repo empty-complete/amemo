@@ -45,9 +45,14 @@ def limits(data, *, settings=False):
 
 
 def settings(conn, owner, *, lock=False):
-    conn.execute("INSERT INTO catalyst_settings (owner) VALUES (%s) ON CONFLICT DO NOTHING", (owner,))
-    row = conn.execute("SELECT policy FROM catalyst_settings WHERE owner=%s" + (" FOR UPDATE" if lock else ""),
-                       (owner,)).fetchone()
+    # A plain read takes no row lock: inspect() and action() read the settings while they hold a job row, and
+    # configure() locks the settings before the jobs. INSERT … ON CONFLICT would wait for an open update of the
+    # settings row and close a cycle, so it runs only when the row is missing.
+    query = "SELECT policy FROM catalyst_settings WHERE owner=%s" + (" FOR UPDATE" if lock else "")
+    row = None if lock else conn.execute(query, (owner,)).fetchone()
+    if row is None:
+        conn.execute("INSERT INTO catalyst_settings (owner) VALUES (%s) ON CONFLICT DO NOTHING", (owner,))
+        row = conn.execute(query, (owner,)).fetchone()
     return DEFAULTS | row[0]
 
 
