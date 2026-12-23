@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { InfoTip } from "../../ui/InfoTip";
 import { errorCode, installSpeech, type SpeechSettings, setSpeech, speechSettings } from "./api";
 import "./speech.css";
+import { Select } from "../../ui/Select";
 
 export function SpeechSection() {
   const { t } = useTranslation();
@@ -29,20 +30,19 @@ export function SpeechSection() {
     <div className="speech-settings">
       <div className="speech-settings__language">
         <span className="speech-settings__name">
-          <label htmlFor={languageId}>{t("speech.language")}</label>
+          <span id={languageId}>{t("speech.language")}</span>
           <InfoTip>{t("speech.privacy")}</InfoTip>
         </span>
-        <select
-          id={languageId}
-          className="fld"
+        <Select
+          label={t("speech.language")}
           value={s.language}
           disabled={working}
-          onChange={(event) => save.mutate({ language: event.target.value as SpeechSettings["language"] })}
+          onChange={(v) => save.mutate({ language: v as SpeechSettings["language"] })}
         >
           <option value="auto">{t("speech.auto")}</option>
           <option value="ru">Русский</option>
           <option value="en">English</option>
-        </select>
+        </Select>
       </div>
       {!s.runtime && <p role="status">{t("speech.errors.speech_runtime_missing")}</p>}
       <ul className="speech-settings__models">

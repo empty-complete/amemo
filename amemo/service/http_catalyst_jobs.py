@@ -57,7 +57,8 @@ async def endpoint(request):
                     (owner,))] if recovery.live() else []
                 # the ids let the crystal see which jobs left the list and ask how each ended («готово» only after
                 # completed ones), whatever order they finished in
-                return {"jobs": visible, "active": len(running), "running": running[:64]}
+                # without the desktop app's session a queued job waits for it: the page says so, before and after a start
+                return {"jobs": visible, "active": len(running), "running": running[:64], "session": recovery.live()}
             return jobs.create(conn, registry, owner, body)
         if body is None:
             return jobs.inspect(conn, registry, owner, job)

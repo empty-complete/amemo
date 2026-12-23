@@ -227,8 +227,10 @@ test("папки: создать, перенести запись из меню,
 test("подборка: антология — zip и HTML-отчёт", async ({ page }) => {
   const problems = watch(page);
   await page.goto("./bundles");
-  await page.getByText("Отчёт для чтения", { exact: true }).click();
-  await page.getByRole("checkbox", { name: /^Отчёт для чтения \(HTML\)/ }).check();
+  // as a person: open «Отчёт для чтения» by its button, then tick the report by its visible text
+  await page.getByRole("button", { name: "Отчёт для чтения", exact: true }).click();
+  await page.getByText(/^Отчёт для чтения \(HTML\)/).click();
+  await expect(page.getByRole("checkbox", { name: /^Отчёт для чтения \(HTML\)/ })).toBeChecked();
   await page.getByRole("textbox", { name: "Название отчёта" }).fill("Метеостанция");
   await page.getByRole("button", { name: "Собрать подборку" }).click();
   await expect(page.getByRole("heading", { name: /Подборка собрана/ })).toBeVisible();

@@ -29,7 +29,7 @@ async def endpoint(request):
         if action == "github":
             return dict(cli=packages.gh_status())
         if body is None:
-            return changes.state(conn, owner, runtime)
+            return changes.state(conn, owner, runtime, repo)
         if action == "compare":
             return changes.compare(conn, owner, repo, body)
         fn = changes.preview if action == "preview" else changes.apply

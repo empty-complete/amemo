@@ -34,17 +34,18 @@ def test_owner_http_job_execution_and_replay(serve, pg, monkeypatch):
     assert client.post(URL, json={**BODY, "client_key": "other", "intent": "shell"}).status_code == 400
     # browser mode, no desktop session: nothing will claim the job, so it is not in progress
     monkeypatch.setattr(recovery, "live", lambda: False)
-    assert client.get(URL).json() == {"jobs": [], "active": 0, "running": []}
+    assert client.get(URL).json() == {"jobs": [], "active": 0, "running": [], "session": False}
     # a live session runs it: a queued job counts as active for the crystal until it finishes
     monkeypatch.setattr(recovery, "live", lambda: True)
-    assert client.get(URL).json() == {"jobs": [], "active": 1, "running": [job]}
+    assert client.get(URL).json() == {"jobs": [], "active": 1, "running": [job], "session": True}
     state = client.app.state
     assert not recovery.tick(state.pool.connection, state.catalyst_registry, state.catalyst_owner, lambda: False)
     assert recovery.tick(state.pool.connection, state.catalyst_registry, state.catalyst_owner, lambda: True)
     done = client.get(f"{URL}/{job}").json()
     assert done["state"] == "completed" and done["steps"][0]["result"] == {"roles": []}
     # it finished: it leaves the running list, and its own record says how it ended
-    assert client.get(URL).json() == {"jobs": [], "active": 0, "running": []}
+    assert client.get(URL).json() == {"jobs": [], "active": 0, "running": [], "session": True}
+    assert done["session"] is True
     assert client.post(URL, json=BODY).json() == receipt
     with pytest.raises(jobs.Refused, match="not_found"):
         jobs.inspect(pg, state.catalyst_registry, "other", job)

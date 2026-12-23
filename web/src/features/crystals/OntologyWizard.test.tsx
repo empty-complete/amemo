@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
+import { chooseValue } from "../../test/select";
 import { OntologyWizard } from "./OntologyWizard";
 
 test("cancelling a folder preview never activates the branch or moves its records", async () => {
@@ -34,6 +35,8 @@ test("cancelling a folder preview never activates the branch or moves its record
   );
   const user = userEvent.setup();
   await renderWithApp(<OntologyWizard id="one" close={close} />);
+  // the folder is a rare field: it waits under «Дополнительно»
+  await user.click(await screen.findByRole("button", { name: "Дополнительно" }));
   await user.type(screen.getByLabelText(/Перенести записи/), "Lab");
   await user.click(screen.getByRole("button", { name: "Посмотреть изменения" }));
   await screen.findByRole("button", { name: "Подтвердить и применить" });
@@ -90,10 +93,13 @@ test("one archive is uploaded and read by the service; definitions are rows, not
   );
   const user = userEvent.setup();
   await renderWithApp(<OntologyWizard id="one" close={() => {}} />);
-  await user.selectOptions(screen.getByRole("combobox", { name: /Источник/ }), "import");
+  await chooseValue(user, "Источник онтологии", "import");
   const file = new File(["zip"], "ontology.zip", { type: "application/zip" });
-  await user.upload(screen.getByLabelText(/Архив \.zip/), file);
-  expect(screen.queryByLabelText(/Локальный файл схемы/)).toBeNull();
+  // the app's file button: our words on the button, the browser's input behind it
+  expect(screen.getByRole("button", { name: /Архив \.zip/ })).toBeInTheDocument();
+  await user.upload(document.querySelector('input[type="file"]') as HTMLInputElement, file);
+  expect(await screen.findByText("ontology.zip")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Локальный файл схемы/ })).toBeNull();
   await user.click(screen.getByRole("button", { name: "Посмотреть изменения" }));
   await user.click(await screen.findByText(/Виды, поля и правила связей · 4/));
   expect(screen.getByText(/· Опыт · Из работы/)).toBeVisible();
@@ -114,12 +120,17 @@ test("a Git branch is sent as a ref and the preview names the pinned commit", as
   );
   const user = userEvent.setup();
   await renderWithApp(<OntologyWizard id="one" close={() => {}} />);
-  await user.selectOptions(screen.getByRole("combobox", { name: /Источник/ }), "git");
-  await user.type(screen.getByLabelText("Репозиторий GitHub"), "https://github.com/owner/schema");
+  await chooseValue(user, "Источник онтологии", "git");
+  await user.type(
+    screen.getByRole("textbox", { name: "Репозиторий GitHub" }),
+    "https://github.com/owner/schema",
+  );
   await user.clear(screen.getByLabelText("Ветка, тег или коммит"));
   await user.type(screen.getByLabelText("Ветка, тег или коммит"), "v1.2");
   await user.click(screen.getByRole("button", { name: "Посмотреть изменения" }));
-  expect(await screen.findByText("c".repeat(40))).toBeVisible();
+  // the commit is shortened to 8 characters; the copy icon takes the whole value
+  expect(await screen.findByText("c".repeat(8))).toBeVisible();
+  expect(screen.queryByText("c".repeat(40))).toBeNull();
   expect(sent).toEqual({
     git: { url: "https://github.com/owner/schema", ref: "v1.2", path: "ontology.json" },
     renames: {},

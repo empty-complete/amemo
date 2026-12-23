@@ -30,6 +30,7 @@ import {
 } from "./api";
 import { LinkFallback, useOpenLink } from "./OpenLink";
 import "./cloud.css";
+import { Check } from "../../ui/Check";
 
 const POLL = 3000; // мс: новый вход из чата появляется сам, пока раздел открыт и доступ включён
 
@@ -57,19 +58,21 @@ export function CloudSection() {
     seen.current = granted;
   }, [granted, client]);
   const put = (s: CloudAccess) => client.setQueryData(cloudAccess.queryKey, s);
-  // keyboard: the pressed «Открыть доступ» is replaced by the switch row; focus goes to the switch and then to the
-  // next action («Войти», «Разрешить») when it appears, as long as the person has not moved it elsewhere (R8)
+  // keyboard: after the switch is turned on, focus goes to the next action («Войти», «Разрешить») when it appears,
+  // as long as the person has not moved it elsewhere (R8)
   const box = useRef<HTMLDivElement>(null);
   const link = useOpenLink();
   const follow = useRef(false);
+  const placed = useRef<HTMLElement | null>(null); // what this effect focused last, or the pressed switch
   const toggle = useMutation({
     mutationFn: (v: boolean) => (v ? startCloud() : stopCloud()),
     onSuccess: (data, v) => {
+      // the switch the person pressed holds the focus: the next action («Войти») may take it from there
+      placed.current = box.current?.querySelector<HTMLElement>('[role="switch"]') ?? null;
       put(data);
       follow.current = v;
     },
   });
-  const placed = useRef<HTMLElement | null>(null); // what this effect focused last
   useEffect(() => {
     const root = box.current;
     const now = status.data;
@@ -94,27 +97,26 @@ export function CloudSection() {
   const canOpen = s.one_button || (s.own_address && !!s.address);
   return (
     <div className="cloud-set" ref={box}>
-      {s.enabled ? (
-        <div className="cloud-set__row">
-          <span>
-            <span className="cloud-set__name">{t("cloud.switch")}</span>
-            <small className="muted">{t("cloud.switch_hint")}</small>
-          </span>
-          <Switch
-            label={t("cloud.switch")}
-            checked
-            disabled={!person || toggle.isPending}
-            onChange={(v) => toggle.mutate(v)}
-          />
-        </div>
-      ) : (
-        <OpenAccess
-          s={s}
-          person={person}
-          canOpen={canOpen}
-          pending={toggle.isPending}
-          onOpen={() => toggle.mutate(true)}
+      {/* one form in every state: the switch; the explanation only while it is off */}
+      <div className="cloud-set__row">
+        <span>
+          <span className="cloud-set__name">{t("cloud.switch")}</span>
+          {!s.enabled && <small className="muted">{t("cloud.switch_hint")}</small>}
+        </span>
+        <Switch
+          label={t("cloud.switch")}
+          checked={s.enabled}
+          disabled={!person || (!s.enabled && !canOpen)}
+          onChange={(v) => {
+            if (!toggle.isPending) toggle.mutate(v);
+          }}
         />
+      </div>
+      {!s.enabled && s.one_button && !s.own_address && (
+        <small className="muted cloud-set__note">{t("cloud.third_party")}</small>
+      )}
+      {!s.enabled && !canOpen && (
+        <small className="muted cloud-set__note">{t("cloud.detail.not_shipped")}</small>
       )}
       {toggle.error && <p role="alert">{errorText(toggle.error, t("cloud.offline"))}</p>}
       {!s.enabled && s.detail && <Reason detail={s.detail} />}
@@ -143,37 +145,6 @@ export function CloudSection() {
       )}
       <OwnAddress s={s} person={person} onDone={put} />
       <Grants items={grants.data ?? []} crystals={signIns.data?.crystals ?? []} person={person} />
-    </div>
-  );
-}
-
-/** Выключено: одна кнопка и одна фраза правды о том, кто даёт адрес. */
-function OpenAccess({
-  s,
-  person,
-  canOpen,
-  pending,
-  onOpen,
-}: {
-  s: CloudAccess;
-  person: boolean;
-  canOpen: boolean;
-  pending: boolean;
-  onOpen: () => void;
-}) {
-  const { t } = useTranslation();
-  return (
-    <div className="cloud-set__open">
-      <p className="cloud-set__lead">
-        <Icon name="cloud" />
-        <span>{t("cloud.switch_hint")}</span>
-      </p>
-      {s.one_button && !s.own_address && <small className="muted">{t("cloud.third_party")}</small>}
-      <Button isDisabled={!person || !canOpen} isPending={pending} onPress={onOpen}>
-        <Icon name="cloud" />
-        {t("cloud.open")}
-      </Button>
-      {!canOpen && <small className="muted">{t("cloud.detail.not_shipped")}</small>}
     </div>
   );
 }
@@ -403,20 +374,18 @@ function SignInRow({ r, crystals, person }: { r: CloudSignIn; crystals: CloudCry
       <fieldset className="cloud-item__crystals">
         <legend className="cloud-item__code-label">{t("cloud.crystals_prompt")}</legend>
         {crystals.map((c) => (
-          <label key={c.id} className="cloud-item__crystal">
-            <input
-              type="checkbox"
-              checked={chosen.includes(c.id)}
-              disabled={busy}
-              onChange={(e) =>
-                setChosen((was) => (e.target.checked ? [...was, c.id] : was.filter((id) => id !== c.id)))
-              }
-            />
+          <Check
+            key={c.id}
+            className="cloud-item__crystal"
+            checked={chosen.includes(c.id)}
+            disabled={busy}
+            onChange={(on) => setChosen((was) => (on ? [...was, c.id] : was.filter((id) => id !== c.id)))}
+          >
             <span>
               {c.name}
               {c.team && <small className="muted cloud-item__team">{t("cloud.team_crystal")}</small>}
             </span>
-          </label>
+          </Check>
         ))}
       </fieldset>
       {stale && <p className="muted">{t("cloud.too_old")}</p>}
@@ -432,6 +401,7 @@ function SignInRow({ r, crystals, person }: { r: CloudSignIn; crystals: CloudCry
           <Button
             size="sm"
             variant="ghost"
+            className="cloud-item__write"
             isDisabled={busy || stale || chosen.length === 0}
             onPress={() => decide.mutate({ decision: "approve", write: true })}
           >
@@ -464,17 +434,7 @@ function ConnectWindow({
   const open = useMutation({ mutationFn: openCloudWindow, onSuccess: onDone });
   const until = s.window_until ? new Date(s.window_until) : null;
   return (
-    <div className="cloud-set__row">
-      <span>
-        <span className="cloud-set__name">{t("cloud.connect")}</span>
-        <small className="muted">
-          {until
-            ? t("cloud.window_open", {
-                time: until.toLocaleTimeString(i18n.language, { hour: "2-digit", minute: "2-digit" }),
-              })
-            : t("cloud.window_hint")}
-        </small>
-      </span>
+    <div className="cloud-set__connect">
       <Button
         size="sm"
         isDisabled={!person || open.isPending}
@@ -484,6 +444,13 @@ function ConnectWindow({
         <Icon name="plus" />
         {t("cloud.connect")}
       </Button>
+      <small className="muted">
+        {until
+          ? t("cloud.window_open", {
+              time: until.toLocaleTimeString(i18n.language, { hour: "2-digit", minute: "2-digit" }),
+            })
+          : t("cloud.window_hint")}
+      </small>
     </div>
   );
 }

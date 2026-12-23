@@ -15,7 +15,7 @@
     "style": "Характер",
     "tab_style": "Поведение",
     "tab_role": "Специалисты",
-    "tab_git": "Настройки Git",
+    "tab_git": "Git",
     "companion": "Спутник",
     "explorer": "Исследователь",
     "philosopher": "Философ",
@@ -84,7 +84,7 @@
     "document": "Выбранные версии документов",
     "model": "Предпочтение модели для переноса",
     "effort": "Желаемое усилие",
-    "inherit": "Наследовать",
+    "inherit": "Как у Каталиста",
     "economy": "Экономия",
     "quality": "Качество",
     "temporary": "Одно поручение в течение суток",
@@ -123,6 +123,19 @@
     "section_styles": "Характер",
     "section_pins": "Пакет",
     "section_preferences": "Настройка",
-    "model_policy": "Модель"
+    "model_policy": "Модель",
+    "details": "Подробнее",
+    "reason_role": "Сохранён специалист",
+    "reason_temporary": "Временный специалист",
+    "reason_local": "Изменено назначение специалиста",
+    "reason_select": "Выбран стиль работы",
+    "reason_style": "Сохранён свой стиль",
+    "reason_reset": "Возврат к заводским",
+    "reason_restore": "Восстановлена прежняя версия",
+    "reason_import": "Импорт настроек",
+    "reason_package": "Импорт специалиста",
+    "reason_publish": "Публикация настроек",
+    "reason_other": "Изменение настроек",
+    "restore_one": "Восстановить: {{reason}}"
   }
 }

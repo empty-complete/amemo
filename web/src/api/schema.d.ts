@@ -3982,6 +3982,10 @@ export interface components {
             history: {
                 commit: string;
                 summary: string;
+                /** @description What the change did (role, temporary, local, select, style, reset, restore, import, package, publish); null for an entry of another kind */
+                action?: string | null;
+                /** @description Commit time, Unix seconds; null when the settings store cannot be read */
+                at?: number | null;
             }[];
         };
         TeamLocalChange: {
@@ -4565,6 +4569,8 @@ export interface components {
             held?: string | null;
             /** @description A paid key was offered in this job */
             offered?: boolean;
+            /** @description A desktop session runs jobs now; without it a queued job waits until the amemo app is open */
+            session?: boolean;
             /**
              * @description Why the job was closed without finishing, when it was not one of its steps
              * @enum {string|null}
@@ -8575,6 +8581,8 @@ export interface operations {
                         active: number;
                         /** @description Ids of this owner's queued or running jobs (at most 64), empty while no desktop session can run them. A job that leaves the list is read by its id to see how it ended. */
                         running?: string[];
+                        /** @description A desktop session runs jobs now; without it a queued job waits until the amemo app is open */
+                        session?: boolean;
                     };
                 };
             };

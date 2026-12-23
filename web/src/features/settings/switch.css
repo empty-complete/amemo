@@ -1,0 +1,29 @@
+/* The settings switch (Row.tsx): its own file, so a screen outside the settings window (the connection wizard)
+   draws it too. */
+/* a switch, not a checkbox: a track with a knob; the native input keeps keyboard, focus ring and role=switch */
+.settings__switch {
+  display: inline-flex;
+}
+.settings__switch input {
+  appearance: none;
+  width: 2.25rem;
+  height: 1.25rem;
+  margin: 0;
+  border: 2px solid transparent;
+  border-radius: 1rem;
+  background:
+    radial-gradient(circle closest-side, var(--surface) 98%, #0000) left / 1rem 100% no-repeat
+    color-mix(in srgb, var(--muted) 45%, transparent);
+  cursor: pointer;
+}
+.settings__switch input:checked {
+  background-color: var(--press);
+  background-position: right;
+}
+.settings__switch input:disabled {
+  opacity: 0.5;
+}
+.settings__switch input:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}

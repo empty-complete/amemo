@@ -37,3 +37,22 @@ export function when(t: T, language: string, seconds: number, now = Date.now()) 
     date: at.toLocaleDateString(language, { day: "numeric", month: "long" }),
   });
 }
+
+/** A code a model or the service wrote (a finding's kind, status or action) in words of the screen. A code without
+ *  a word is not shown (null); free text in the person's language, which the model may write instead, stays. */
+export function codeWord(t: T, group: string, value: string | null | undefined): string | null {
+  const v = (value ?? "").trim();
+  if (!v) return null;
+  const word = t(`dialogue.${group}.${v}`, { defaultValue: "" });
+  if (word) return word;
+  return /^[a-z][a-z0-9_-]*$/.test(v) ? null : v;
+}
+
+/** The person's message as a title: a leading command (/literature_review …) becomes its name. */
+export function messageTitle(t: T, message: string): string {
+  const m = /^\/([a-z][a-z0-9_]*)\s*([\s\S]*)$/.exec(message.trim());
+  if (!m) return message;
+  const name = t(`dialogue.job_kind.${m[1]}`, { defaultValue: "" });
+  if (!name) return message;
+  return m[2] ? `${name} · ${m[2]}` : name;
+}

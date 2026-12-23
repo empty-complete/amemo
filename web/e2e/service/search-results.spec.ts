@@ -39,8 +39,10 @@ for (const locale of ["ru", "en"] as const) {
     const snippet = "В комплекте станции мачта, три датчика и блок питания.";
     await expect(row).toContainText(snippet);
     await expect(rows.getByText(labels.verified, { exact: true })).toHaveCount(0);
-    const disclosure = main.locator("summary").filter({ hasText: labels.filters });
-    const fact = main.getByRole("button", { name: labels.fact, exact: true });
+    // the filters open in the panel of the «Фильтры» pill; chosen ones stand beside it as chips
+    const disclosure = main.getByRole("button", { name: new RegExp(`^${labels.filters}`) });
+    const chips = main.locator(".search-tools");
+    const fact = page.getByRole("button", { name: labels.fact, exact: true });
     await expect(disclosure).toBeVisible();
     await expect(fact).toBeHidden();
     await main.getByRole("heading", { level: 1 }).focus();
@@ -53,15 +55,16 @@ for (const locale of ["ru", "en"] as const) {
     await expect(disclosure).toBeFocused();
     await page.keyboard.press("Enter");
     await fact.press("Space");
-    await main.getByRole("button", { name: labels.verified, exact: true }).press("Space");
+    await page.getByRole("button", { name: labels.verified, exact: true }).press("Space");
     await expect(row).toBeVisible();
     await expect(rows).toHaveCount(1);
-    await main.getByRole("button", { name: labels.decision, exact: true }).press("Space");
-    await main.getByRole("button", { name: labels.draft, exact: true }).press("Space");
+    await page.getByRole("button", { name: labels.decision, exact: true }).press("Space");
+    await page.getByRole("button", { name: labels.draft, exact: true }).press("Space");
+    await page.keyboard.press("Escape");
+    await expect(disclosure).toBeFocused();
     await expect(rows).toHaveCount(2);
-    await disclosure.press("Enter");
-    await expect(disclosure).toContainText(labels.fact);
-    await expect(disclosure).toContainText(labels.verified);
+    await expect(chips).toContainText(labels.fact);
+    await expect(chips).toContainText(labels.verified);
     const url = page.url();
     const search = new URL(url).searchParams;
     expect(search.getAll("kind")).toEqual(["fact", "decision"]);
@@ -69,17 +72,15 @@ for (const locale of ["ru", "en"] as const) {
     expect(search.get("q")).toBe(query);
     expect(search.get("limit")).toBe("7");
     await page.reload();
-    await expect(disclosure).toContainText(labels.fact);
-    await expect(disclosure).toContainText(labels.verified);
-    await expect(disclosure).toContainText(labels.decision);
-    await expect(disclosure).toContainText(labels.draft);
-    await disclosure.press("Enter");
+    await expect(chips).toContainText(labels.fact);
+    await expect(chips).toContainText(labels.verified);
+    await expect(chips).toContainText(labels.decision);
+    await expect(chips).toContainText(labels.draft);
     await row.press("Enter");
     await expect(main.getByRole("heading", { name: title, exact: true })).toBeVisible();
     await page.goBack();
     await expect(page).toHaveURL(url);
     await expect(row).toBeFocused();
-    await expect(fact).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
     await page.goto(`./search?q=${query}&kind=fact&kind=decision&status=rejected&status=deprecated&limit=7`);

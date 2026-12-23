@@ -25,6 +25,7 @@ import { useDebounced, useSuggest } from "./Suggest";
 import { knownSpelling } from "./tagPool";
 import "../record/record.css";
 import "./write.css";
+import { Select } from "../../ui/Select";
 
 const ICON: Record<FormField["type"], IconName> = {
   object: "link",
@@ -284,11 +285,10 @@ function QuantityField({
   return (
     <span className="qty">
       {!f.property && (
-        <select
-          className="fld"
-          aria-label={t("edit.quantity")}
+        <Select
+          label={t("edit.quantity")}
           value={value.property ?? ""}
-          onChange={(e) => onChange({ ...value, property: e.target.value || null })}
+          onChange={(v) => onChange({ ...value, property: v || null })}
         >
           <option value="">{t("edit.quantity")}</option>
           {props.data?.map((p) => (
@@ -296,7 +296,7 @@ function QuantityField({
               {pickText(p.label, i18n.language)}
             </option>
           ))}
-        </select>
+        </Select>
       )}
       <input
         id={id}
@@ -314,18 +314,18 @@ function QuantityField({
           else onChange({ ...value, amount: null, value_text: v.trim(), unit });
         }}
       />
-      <select
-        className="fld unit"
-        aria-label={t("edit.unit")}
+      <Select
+        className="unit"
+        label={t("edit.unit")}
         value={unit}
-        onChange={(e) => onChange({ ...value, unit: e.target.value })}
+        onChange={(v) => onChange({ ...value, unit: v })}
       >
         {[...new Set([unit, ...UNITS].filter(Boolean))].map((u) => (
           <option key={u} value={u}>
             {unitLabel(u, i18n.language) || u}
           </option>
         ))}
-      </select>
+      </Select>
     </span>
   );
 }
@@ -416,19 +416,14 @@ function ChoiceField({ f, value, onChange }: { f: FormField; value: string; onCh
   const { i18n } = useTranslation();
   const vocab = useQuery({ ...q.vocab(f.scheme ?? "kind"), enabled: !!f.scheme });
   return (
-    <select
-      className="fld"
-      aria-label={pickText(f.label, i18n.language)}
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-    >
+    <Select label={pickText(f.label, i18n.language)} value={value} onChange={(v) => onChange(v)}>
       <option value="" />
       {vocab.data?.map((v) => (
         <option key={v.code} value={v.code}>
           {pickText(v.label, i18n.language)}
         </option>
       ))}
-    </select>
+    </Select>
   );
 }
 

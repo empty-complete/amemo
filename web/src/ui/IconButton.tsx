@@ -10,6 +10,7 @@ export function IconButton({
   label,
   className,
   placement = "bottom",
+  tipOnFocus,
   children,
   ...rest
 }: {
@@ -18,11 +19,14 @@ export function IconButton({
   label: string;
   className?: string;
   placement?: TooltipProps["placement"];
+  /** The tooltip only on keyboard focus, never on hover: for buttons beside a field whose Escape must reach it (an
+   * open tooltip takes the first Escape for itself). */
+  tipOnFocus?: boolean;
   children?: ReactNode;
   ref?: Ref<HTMLButtonElement>;
 } & Omit<ButtonProps, "className" | "children" | "aria-label">) {
   return (
-    <Tip text={label} placement={placement}>
+    <Tip text={label} placement={placement} onFocusOnly={tipOnFocus}>
       <Button {...rest} aria-label={label} className={className ? `iconbtn ${className}` : "iconbtn"}>
         <Icon name={icon} />
         {children}
@@ -36,15 +40,22 @@ export function Tip({
   text,
   placement = "bottom",
   isDisabled,
+  onFocusOnly,
   children,
 }: {
   text: string;
   placement?: TooltipProps["placement"];
   isDisabled?: boolean;
+  onFocusOnly?: boolean;
   children: ReactNode;
 }) {
   return (
-    <TooltipTrigger delay={400} closeDelay={0} isDisabled={isDisabled}>
+    <TooltipTrigger
+      delay={400}
+      closeDelay={0}
+      isDisabled={isDisabled}
+      trigger={onFocusOnly ? "focus" : undefined}
+    >
       {children}
       <Tooltip className="icontip" placement={placement} offset={6} containerPadding={8}>
         {text}

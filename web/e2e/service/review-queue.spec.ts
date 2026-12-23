@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 import { expect, test } from "@playwright/test";
+import { chooseValue, selectButton } from "../select";
 
 test("the operator can reach an older review and filter by its pinned revision across the whole queue", async ({
   page,
@@ -38,10 +39,15 @@ test("the operator can reach an older review and filter by its pinned revision a
   });
   await expect(list.getByRole("option", { selected: true })).toContainText(label);
 
-  await page.getByRole("combobox", { name: "Документ", exact: true }).selectOption(object);
+  // the choices sit behind one «Фильтры» button beside the search
+  await page.getByRole("button", { name: /^Фильтры/ }).click();
+  const filters = page.getByRole("dialog", { name: "Фильтры" });
+  await chooseValue(page, selectButton(filters, "Документ"), object);
   await expect(count).toHaveText("1");
-  await page.getByRole("combobox", { name: "Объект", exact: true }).selectOption(about);
-  await page.getByRole("combobox", { name: "Причина", exact: true }).selectOption("calibration");
+  await chooseValue(page, selectButton(filters, "Объект"), about);
+  await chooseValue(page, selectButton(filters, "Причина"), "calibration");
+  await page.keyboard.press("Escape");
+  await expect(filters).toHaveCount(0);
   const find = page.getByRole("searchbox", { name: "Найти в очереди" });
   await find.fill(label);
   await find.press("Enter");

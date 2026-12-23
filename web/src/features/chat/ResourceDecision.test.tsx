@@ -44,18 +44,16 @@ test("подписка упёрлась в лимит: один вопрос н�
     await screen.findByText("Лимит подписки исчерпан. Продолжить на ключе API или подождать?"),
   ).toBeInTheDocument();
   const wait = screen.getByRole("button", { name: "Подождать" });
-  const paid = screen.getByRole("button", { name: "Продолжить на ключе API" });
+  const paid = screen.getByRole("button", { name: "На ключе API" });
   expect(wait).not.toBe(paid);
   expect(screen.getByRole("button", { name: "Остановить" })).toBeInTheDocument();
   // the connection by name and the dearest step left; no model, no step code, no number
-  expect(
-    screen.getByText(/Ключ API OpenAI · до 28 центов США за шаг, не больше дневного бюджета ключа/),
-  ).toBeInTheDocument();
+  expect(screen.getByText(/^Ключ API OpenAI · до 0,28\s\$ за шаг$/)).toBeInTheDocument();
   expect(document.body.textContent).not.toMatch(/0193b7c2|signin|gpt-|dialectician/);
 });
 
 test.each([
-  ["provider_refused", /не вошёл в учётную запись или не установлен/],
+  ["provider_refused", /не вошёл в аккаунт или не установлен/],
   ["provider_failed", /сейчас не отвечает/],
   ["runs_limit", /Запусков Каталиста за сутки больше нет/],
 ] as const)("причина %s — свой короткий текст", async (reason, text) => {
@@ -79,7 +77,7 @@ test("ожидание подписки: время следующей попы�
     />,
   );
   expect(await screen.findByText("Ждёт подписку, следующая попытка в 14:30")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Продолжить на ключе API" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "На ключе API" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Остановить" })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Подождать" })).toBeNull();
 });
@@ -96,7 +94,7 @@ test("временный сбой повторяется сам: ключ API н
     />,
   );
   expect(await screen.findByText(/повторю в 10:05/)).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Продолжить на ключе API" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "На ключе API" })).toBeNull();
 });
 
 test.each([
@@ -127,7 +125,7 @@ test("лимит сбросится позже срока задачи: так �
     />,
   );
   expect(await screen.findByText("Лимит сбросится 25 декабря, задача столько не ждёт")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Продолжить на ключе API" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "На ключе API" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Остановить" })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Подождать" })).toBeNull();
 });
@@ -155,7 +153,7 @@ test("независимой проверке остался только клю
   expect(
     await screen.findByText("Независимой проверке нужна другая модель. Сейчас это только Ключ API OpenAI."),
   ).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Продолжить на ключе API" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "На ключе API" })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Подождать" })).toBeNull();
 });
 
@@ -169,7 +167,7 @@ test("ключ уже выбран для задачи: ожидание не п
     />,
   );
   expect(await screen.findByRole("button", { name: "Остановить" })).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Продолжить на ключе API" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "На ключе API" })).toBeNull();
   expect(document.body.textContent).not.toMatch(/центов/);
 });
 
@@ -197,7 +195,7 @@ test("ждёт, потому что нет входа: текст говорит
   );
   expect(
     await screen.findByText(
-      "Claude Code или Codex не вошёл в учётную запись или не установлен. Войдите в нём; следующая попытка в 14:30",
+      "Claude Code или Codex не вошёл в аккаунт или не установлен. Войдите в нём; следующая попытка в 14:30",
     ),
   ).toBeInTheDocument();
   expect(document.body.textContent).not.toMatch(/Ждёт подписку/);
@@ -243,7 +241,7 @@ test("подключения изменились после ответа: во�
     />,
   );
   expect(await screen.findByText("Подключения изменились. Продолжить на ключе API?")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Продолжить на ключе API" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "На ключе API" })).toBeInTheDocument();
   // nothing is left to wait for
   expect(screen.queryByRole("button", { name: "Подождать" })).toBeNull();
 });
@@ -311,7 +309,7 @@ test("ответ с клавиатуры убрал задачу из списк
     ),
   );
   await renderWithApp(<SettingsList />);
-  (await screen.findByRole("button", { name: "Продолжить на ключе API" })).focus();
+  (await screen.findByRole("button", { name: "На ключе API" })).focus();
   await userEvent.keyboard("{Enter}");
   await waitFor(() => expect(document.activeElement).toBe(document.getElementById("jobs-heading")));
 });
@@ -319,7 +317,7 @@ test("ответ с клавиатуры убрал задачу из списк
 test("неудачный ответ забыт: позже сменившаяся задача не забирает фокус из поля, где человек пишет", async () => {
   server.use(http.post("*/api/v1/catalyst/jobs/:id/actions", () => new HttpResponse(null, { status: 503 })));
   await renderWithApp(<ChatTurn />);
-  (await screen.findByRole("button", { name: "Продолжить на ключе API" })).focus();
+  (await screen.findByRole("button", { name: "На ключе API" })).focus();
   await userEvent.keyboard("{Enter}");
   expect(await screen.findByRole("alert")).toBeInTheDocument();
   const field = screen.getByRole("textbox", { name: "Сообщение" });
@@ -327,4 +325,15 @@ test("неудачный ответ забыт: позже сменившаяс�
   act(() => nextVersion());
   await new Promise((resolve) => setTimeout(resolve, 20));
   expect(document.activeElement).toBe(field);
+});
+
+test("задача в очереди без открытого приложения: простая фраза и «Остановить»; с приложением — ничего", async () => {
+  const view = await renderWithApp(
+    <ResourceDecision job={job(null, "queued", { session: false })} refresh={() => {}} />,
+  );
+  expect(await screen.findByText("Начнётся, когда откроется приложение amemo.")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Остановить" })).toBeInTheDocument();
+  view.unmount();
+  await renderWithApp(<ResourceDecision job={job(null, "queued", { session: true })} refresh={() => {}} />);
+  expect(screen.queryByText("Начнётся, когда откроется приложение amemo.")).toBeNull();
 });
