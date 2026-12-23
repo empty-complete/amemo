@@ -59,6 +59,29 @@
 .home__disclosure[aria-expanded="true"] svg {
   rotate: 180deg;
 }
+/* «Статистика графа» and «Фильтры» look like the author and crystal pills beside them (not HeroUI's tinted
+   tertiary button) */
+.home__actions .home__disclosure {
+  height: 32px;
+  min-width: 0;
+  padding: 0 var(--s-xs);
+  gap: var(--s-2xs);
+  border-radius: 999px;
+  background: var(--surface-secondary);
+  color: var(--ink-2);
+  font-size: var(--t-meta);
+  font-weight: 400;
+}
+.home__actions .home__disclosure:hover {
+  background: var(--surface-tertiary);
+}
+.home__actions .home__disclosure[aria-expanded="true"] {
+  background: var(--select);
+  color: var(--foreground);
+}
+.home__actions .home__disclosure svg {
+  color: var(--muted);
+}
 .home__current {
   flex-basis: 100%;
   min-width: 0;
@@ -324,16 +347,46 @@
   }
   .home__head:not(:has(.navlink)) .home__actions {
     grid-column: 1 / -1;
+    flex-wrap: nowrap;
+    min-width: 0;
   }
   .home__line,
   .home__current {
     grid-column: 1 / -1;
   }
-  /* the author select ends its row, so «Статистика графа» and «Фильтры» share the next one: each panel then
-     opens right under its own button (anchor.ts puts a panel under the lowest header control it spans) */
+  /* one row of equal controls: author, crystal (its name shortens), then «Статистика графа» and «Фильтры» as icons;
+     their words stay in the button (font-size 0), so the name for readers and tests does not change */
   .home__actions .scopesel {
     flex-shrink: 0;
-    margin-inline-end: 100%;
+  }
+  .home__actions > :not(.scopesel, .home__disclosure) {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+  .home__actions .home__disclosure {
+    flex-shrink: 0;
+    width: 32px;
+    padding: 0;
+    justify-content: center;
+    font-size: 0;
+  }
+  .home__actions .home__disclosure svg {
+    display: none;
+  }
+  .home__actions .home__disclosure::before {
+    content: "";
+    width: 16px;
+    height: 16px;
+    background: currentColor;
+    mask: var(--home-icon) center / contain no-repeat;
+  }
+  /* bars: the statistics of the graph */
+  .home__actions .home__disclosure[aria-controls$="-stats"] {
+    --home-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round'%3E%3Cpath d='M3.5 13V8.5M8 13V3.5M12.5 13V6.5'/%3E%3C/svg%3E");
+  }
+  /* the funnel of ui/icons.tsx: the filters */
+  .home__actions .home__disclosure:not([aria-controls$="-stats"]) {
+    --home-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.5' stroke-linejoin='round'%3E%3Cpath d='M2.6 3.2h10.8L9.2 8.4v4.2l-2.4 1.2V8.4Z'/%3E%3C/svg%3E");
   }
   .home__keys {
     display: none;
@@ -352,6 +405,11 @@
   .home__scope .fld--inline,
   .home__foot .navlink {
     min-height: 44px;
+  }
+}
+@media (pointer: coarse) and (max-width: 40rem) {
+  .home__actions .home__disclosure {
+    width: 44px;
   }
 }
 @media (max-height: 36rem) {
