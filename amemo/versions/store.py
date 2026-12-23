@@ -125,7 +125,10 @@ def discover(conn: psycopg.Connection, *, crystal: uuid.UUID | None = None,
         where.append("b.crystal = %(crystal)s")
     if record is not None:
         where.append("(a.id = %(record)s OR b.id = %(record)s)")
-    cond = " AND ".join(where) or "TRUE"
+    # a cloud row paired already is not looked at again (one query for 20 000 pairs, not one per pair); a copy that
+    # came again has no pair with its row and is still found
+    where.append("NOT EXISTS (SELECT 1 FROM version_pair vp WHERE vp.cloud = b.id)")
+    cond = " AND ".join(where)
     found = []
     # by id: the cloud row's wire id is the own record's id
     found += [(a, c, w, b, "id") for a, c, w, b in conn.execute(
@@ -250,26 +253,34 @@ class Keys:
         refs: set[str] = set()
         files: set[tuple[str, int]] = set()
         for body in bodies:
-            if not isinstance(body, Mapping):
-                continue
-            for m in canon.CANON_REF.finditer(_flat(body)):
-                if m.group(1) in ("atm", "ent"):
-                    refs.add(m.group(2))
-            for part in ("sources", "attachments"):
-                for item in body.get(part) or []:
-                    if isinstance(item, dict) and isinstance(item.get("object"), str) \
-                            and isinstance(item.get("object_version"), int) and not item.get("digest"):
-                        files.add((item["object"], item["object_version"]))
+            r, f = _needs(body)
+            refs |= r
+            files |= f
+        self._ask(refs, files)
+
+    def cached(self, revisions: Iterable[uuid.UUID]) -> dict[uuid.UUID, str]:
+        """Keys of stored revisions computed before (a revision never changes; its key holds while the shared ids
+        of the records it names are the same): revision → key. One statement for the ids of all of them."""
+        hits = {r: _KEY_CACHE[r] for r in revisions if r in _KEY_CACHE}
+        self._ask({x for _, refs, _ in hits.values() for x in refs}, set())
+        return {r: key for r, (key, refs, used) in hits.items() if tuple(self.ids.get(x, x) for x in refs) == used}
+
+    def key_of(self, revision: uuid.UUID | None, body: Mapping[str, Any]) -> str:
+        """key() of a stored revision, remembered for cached() (the body must have been prepared)."""
+        key = self.key(body)
+        if revision is not None:
+            if len(_KEY_CACHE) >= _KEY_CACHE_MAX:
+                _KEY_CACHE.clear()
+            refs = tuple(sorted(_needs(body)[0]))
+            _KEY_CACHE[revision] = (key, refs, tuple(self.ids.get(x, x) for x in refs))
+        return key
+
+    def _ask(self, refs: set[str], files: set[tuple[str, int]]) -> None:
         refs -= self._asked
         files -= self._asked_files
         self._asked |= refs
         self._asked_files |= files
-        ids = []
-        for r in refs:
-            try:
-                ids.append(str(uuid.UUID(r)))
-            except ValueError:
-                continue
+        ids = list(refs)
         if ids:
             for local, wire in self.conn.execute(
                     "SELECT a.id::text, coalesce((SELECT min(p.wire::text) FROM version_pair p WHERE p.mine = a.id "
@@ -291,6 +302,31 @@ class Keys:
         except canon.CanonError:
             # a body the canon refuses (an old form): its exact JSON, so it is equal only to itself
             return "raw:" + hashlib.sha256(repr(sorted(body.items())).encode()).hexdigest()
+
+
+# revision id → (version key, the record ids its body names, their shared ids then): see Keys.cached
+_KEY_CACHE: dict[uuid.UUID, tuple[str, tuple[str, ...], tuple[str, ...]]] = {}
+_KEY_CACHE_MAX = 500_000
+
+
+def _needs(body) -> tuple[set[str], set[tuple[str, int]]]:
+    """The record ids (normalized) and the file versions without a digest that the key of a body depends on."""
+    refs: set[str] = set()
+    files: set[tuple[str, int]] = set()
+    if not isinstance(body, Mapping):
+        return refs, files
+    for m in canon.CANON_REF.finditer(_flat(body)):
+        if m.group(1) in ("atm", "ent"):
+            try:
+                refs.add(str(uuid.UUID(m.group(2))))
+            except ValueError:
+                continue
+    for part in ("sources", "attachments"):
+        for item in body.get(part) or []:
+            if isinstance(item, dict) and isinstance(item.get("object"), str) \
+                    and isinstance(item.get("object_version"), int) and not item.get("digest"):
+                files.add((item["object"], item["object_version"]))
+    return refs, files
 
 
 def _flat(value: Any) -> str:
@@ -359,29 +395,60 @@ SIDES = ("SELECT a.id, a.crystal, a.status, c.id, c.n, coalesce(r.origin, r.id),
          "LEFT JOIN changeset cs ON cs.id = c.changeset_id WHERE a.id = ANY(%s::uuid[])")
 
 
-def facts(conn: psycopg.Connection, pairs: Sequence[Pair], *, histories: bool = True) -> list[PairFacts]:
+SIDES_LIGHT = SIDES.replace("c.payload", "NULL::jsonb")
+
+
+def _load(conn, sides: Iterable[Side]) -> None:
+    """The bodies of sides read without them (facts(light=True))."""
+    want = {s.revision: s for s in sides if s.payload is None and s.revision is not None}
+    if want:
+        for rid, payload in conn.execute("SELECT id, payload FROM atom_revision WHERE id = ANY(%s::uuid[])",
+                                         (list(want),)):
+            want[rid].payload = payload
+
+
+def _differs(f: PairFacts) -> bool:
+    return f.cloud is not None and f.cloud.revision is not None and f.own.key != f.cloud.key
+
+
+def facts(conn: psycopg.Connection, pairs: Sequence[Pair], *, histories: bool = True,
+          light: bool = False) -> list[PairFacts]:
     """The facts and states of pairs: their rows, answers, base and state. The rows of all pairs in one statement,
-    the answers in another; the histories only of the pairs that have no answer yet (the proven common revision)."""
+    the answers in another; the histories only of the pairs that have no answer yet (the proven common revision).
+    Keys of revisions seen before come from Keys.cached. light — for the counts of a crystal: the bodies are read
+    only where they are needed (a key not known yet, or two versions that differ); an equal pair has none."""
     if not pairs:
         return []
     atoms = {p.mine for p in pairs} | {p.cloud for p in pairs if p.cloud}
-    sides = {r[0]: Side(*r) for r in conn.execute(SIDES, (list(atoms),))}
+    sides = {r[0]: Side(*r) for r in conn.execute(SIDES_LIGHT if light else SIDES, (list(atoms),))}
     by_pair = answers(conn, [p.id for p in pairs])
     out = [PairFacts(p, sides[p.mine], sides.get(p.cloud) if p.cloud else None, by_pair.get(p.id, []))
            for p in pairs if p.mine in sides]
     keys = Keys(conn)
-    keys.prepare([s.payload for s in sides.values() if s.payload] +
-                 [a.seen_body for f in out for a in f.answers if a.seen_body])
+    known = keys.cached([s.revision for s in sides.values() if s.revision is not None])
+    missing = []
     for s in sides.values():
+        if s.revision in known:
+            s.key = known[s.revision]
+        elif s.revision is not None:
+            missing.append(s)
+    if light:
+        _load(conn, missing)
+    keys.prepare([s.payload for s in missing if s.payload])
+    for s in missing:
         if s.payload is not None:
-            s.key = keys.key(s.payload)
-    need_history = [f for f in out if f.last is None and f.cloud is not None and f.cloud.payload is not None
-                    and f.own.key != f.cloud.key] if histories else []
+            s.key = keys.key_of(s.revision, s.payload)
+    differ = [f for f in out if _differs(f)]
+    if light:
+        _load(conn, [x for f in differ for x in (f.own, f.cloud)])
+    keys.prepare([x.payload for f in differ for x in (f.own, f.cloud) if x.payload] +
+                 [a.seen_body for f in differ for a in f.answers if a.seen_body])
+    need_history = [f for f in differ if f.last is None] if histories else []
     history = _histories(conn, [x for f in need_history for x in (f.own.atom, f.cloud.atom)]) if need_history else {}
     if history:
         keys.prepare([body for rows in history.values() for _, _, body, _, _ in rows])
     for f in out:
-        _base(conn, f, keys, history)
+        _base(conn, f, keys, history, light=light)
     _renames(conn, out)
     for f in out:
         _state(f, keys)
@@ -439,16 +506,16 @@ def _histories(conn, atoms: Sequence[uuid.UUID]) -> dict[uuid.UUID, list[tuple]]
     return out
 
 
-def _base(conn, f: PairFacts, keys: Keys, history: Mapping[uuid.UUID, list[tuple]]) -> None:
+def _base(conn, f: PairFacts, keys: Keys, history: Mapping[uuid.UUID, list[tuple]], *, light: bool = False) -> None:
     last = f.last
     if last is not None and last.seen_key is not None:
         f.base_key, f.base_revision, f.base_how = last.seen_key, last.seen_revision, "answer"
         f.base_at_own = f.base_at_cloud = last.at
         f.base_body = last.seen_body
-        if f.base_body is None:
+        if f.base_body is None and (not light or _differs(f)):     # an equal pair needs no base text
             f.base_body = _body_with_key(conn, f, keys, last.seen_key)
         return
-    if f.cloud is None or f.cloud.payload is None:
+    if f.cloud is None or f.cloud.revision is None:
         return
     if f.own.key == f.cloud.key:
         f.base_key, f.base_body, f.base_how = f.cloud.key, f.own.payload, "key"
@@ -495,7 +562,7 @@ def _without_sets(keys: Keys, body: Mapping) -> str:
 
 
 def _state(f: PairFacts, keys: Keys) -> None:
-    cloud_key = f.cloud.key if f.cloud is not None and f.cloud.payload is not None else None
+    cloud_key = f.cloud.key if f.cloud is not None and f.cloud.revision is not None else None
     last = f.last
     places = None
     if cloud_key and f.base_key and f.own.key not in (cloud_key, f.base_key) and cloud_key != f.base_key:
@@ -635,7 +702,7 @@ def summary(conn: psycopg.Connection, crystal) -> dict:
     with conn.transaction():
         discover(conn, crystal=cid)
         settle_sent(conn, crystal_pairs(conn, cid))
-        items = facts(conn, crystal_pairs(conn, cid))
+        items = facts(conn, crystal_pairs(conn, cid), light=True)
         move_silently(conn, items)
     counts = dict.fromkeys(ROWS, 0)
     for f in items:

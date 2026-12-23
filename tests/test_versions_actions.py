@@ -10,6 +10,7 @@ from amemo.ids import uuid7
 from amemo.service import access, http_versions
 from amemo.versions import actions, store, view
 from amemo.versions.errors import VersionError
+from amemo.versions.state import Kind
 from check_support import CHECK_PACK
 from versions_support import cloud_crystal, cloud_edit, head, my_edit, snapshot, twin, write
 
@@ -325,19 +326,28 @@ def _tagged(kb, text="Обход #alpha"):
     return lab, mine, cloud
 
 
-def _cloud_rename(kb, cloud):
-    """The cloud crystal renamed #alpha to #beta: its changeset arrives with amem.tags/1, as a server writes it."""
+def _rename(kb, record_ids, agent="person:bob"):
+    """#alpha renamed to #beta in these records only, as amemo.tags writes it (a changeset with amem.tags/1). In
+    these tests the cloud crystal has no remote row, so tags.rename would rename its rows too; at home it skips a
+    connected crystal, and the cloud crystal's renames arrive with its changesets."""
     from amemo import authorship, records, tags
-    _, _, payload, _ = head(kb, cloud)
-    body = tags.rewrite({**payload, "tags": ["beta" if t == "alpha" else t for t in payload["tags"]]}, "alpha", "beta")
-    records.commit(kb, [records.Item("atom", body, cloud)], agent="person:bob",
-                   check_report=authorship.tag_report("alpha", "beta"))
+    items = []
+    for rid in record_ids:
+        _, _, payload, _ = head(kb, rid)
+        body = tags.rewrite({**payload, "tags": ["beta" if t == "alpha" else t for t in payload["tags"]]},
+                            "alpha", "beta")
+        items.append(records.Item("atom", body, rid))
+    for start in range(0, len(items), 500):
+        records.commit(kb, items[start:start + 500], agent=agent, check_report=authorship.tag_report("alpha", "beta"))
+
+
+def _cloud_rename(kb, cloud):
+    _rename(kb, [cloud])
 
 
 def test_a_tag_renamed_at_home_and_text_edited_in_the_cloud_merge_without_a_question(kb):
-    from amemo import tags
     lab, mine, cloud = _tagged(kb)
-    tags.rename(kb, "alpha", "beta", agent=PERSON)
+    _rename(kb, [mine], agent=PERSON)
     rev = cloud_edit(kb, cloud, {"summary_plain": {"ru": "Обход #alpha дважды"}})
     (f,) = store.record_facts(kb, mine)
     assert f.renames_own == [("alpha", "beta")] and f.state.places == 0
@@ -356,9 +366,8 @@ def test_a_tag_renamed_in_the_cloud_and_text_edited_at_home(kb):
 
 
 def test_a_tag_renamed_on_both_sides_is_the_same_record(kb):
-    from amemo import tags
     lab, mine, cloud = _tagged(kb)
-    tags.rename(kb, "alpha", "beta", agent=PERSON)
+    _rename(kb, [mine], agent=PERSON)
     _cloud_rename(kb, cloud)
     shown = view.record_versions(kb, mine, agent=PERSON)
     assert not shown or (shown.get("other") or {}).get("state") in (None, "same")
@@ -366,11 +375,20 @@ def test_a_tag_renamed_on_both_sides_is_the_same_record(kb):
 
 
 def test_a_tag_renamed_in_5000_records_asks_nothing(kb):
-    from amemo import tags
     from versions_support import many, twins
     lab = cloud_crystal(kb)
     mine = many(kb, [note(f"Запись {i} #alpha", tags=["alpha"]) for i in range(5000)])
-    twins(kb, mine, lab)
-    tags.rename(kb, "alpha", "beta", agent=PERSON)
+    clouds = twins(kb, mine, lab)
+    _rename(kb, mine, agent=PERSON)                       # at home
+    _rename(kb, clouds[:2500])                            # and on the server, for half of them
     counts = store.summary(kb, lab)["counts"]
-    assert counts["mine_newer"] == 5000 and counts["look"] == counts["newer"] == 0
+    assert counts["same"] == 2500 and counts["mine_newer"] == 2500          # renamed only at home: mine goes on
+    assert counts["look"] == counts["newer"] == counts["sets_only"] == 0
+    # the other half is also edited on the server: both sides changed, and the rename is no place to choose
+    from versions_support import edit_many
+    bodies = dict(kb.execute("SELECT atom_id, payload FROM atom_current WHERE atom_id = ANY(%s)",
+                             (clouds[2500:],)).fetchall())
+    edit_many(kb, {c: {**b, "label": {"ru": b["label"]["ru"] + ", сервер"}} for c, b in bodies.items()})
+    both = [f for f in store.facts(kb, store.crystal_pairs(kb, lab)) if f.state.kind == Kind.BOTH_CHANGED]
+    assert len(both) == 2500 and all(f.state.places == 0 for f in both)
+    assert all(f.renames_own == [("alpha", "beta")] for f in both)

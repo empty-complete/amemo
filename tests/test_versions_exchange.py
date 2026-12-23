@@ -113,9 +113,12 @@ def test_send_waits_as_a_proposal_and_changes_nothing_here(uploaded):
     assert done["proposal"] is not None and done["answer"] is not None
     assert personal_rows(b.conn) == mine_before
     assert head(b.conn, t)[0] == cloud_before                           # the main version did not change
-    on_server = server.execute("SELECT r.review_state, r.parents FROM atom_revision r JOIN review_item i "
+    on_server = server.execute("SELECT r.review_state, i.details->>'proposal' FROM atom_revision r JOIN review_item i "
                                "ON i.atom_revision_id = r.id WHERE i.id = %s", (done["proposal"],)).fetchone()
-    assert on_server[0] == "pending" and on_server[1]
+    assert on_server == ("pending", "true")
+    # the copy has it with its parents (part 2 stores them from the document; the branches read them)
+    assert b.conn.execute("SELECT parents IS NOT NULL FROM atom_revision WHERE atom_id = %s AND "
+                          "review_state = 'pending'", (t,)).fetchone() == (True,)
     assert other_state(b.conn, p, b.agent) == "suggested_mine"
     # an accepted proposal moves the base to my text: no question afterwards
     admin = uploaded["world"]["admin"]["agent"]
