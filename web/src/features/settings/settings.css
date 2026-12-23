@@ -126,6 +126,14 @@
   .settings__row > .settings__id {
     flex-basis: 100%;
   }
+  /* a field on its own line starts at the left edge and takes the full width, as the other rows (the name) */
+  .settings__row > .settings__ctl:has(input.fld) > :first-child {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .settings__row > .settings__id code {
+    text-align: start;
+  }
   /* a crystal row's actions (count, kinds, ontology, rename, merge) wrap instead of widening the section */
   .setview__body .cryrow__acts {
     flex-shrink: 1;

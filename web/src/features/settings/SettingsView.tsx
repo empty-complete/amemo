@@ -13,6 +13,7 @@ import { changeLocale, i18n, type Locale } from "../../app/i18n";
 import { registry } from "../../app/registry-instance";
 import { useNewNoteFolder } from "../../app/shell/folderTree";
 import { applyTheme, readTheme, type Theme } from "../../app/theme";
+import { Fold } from "../../ui/Fold";
 import { agentName } from "../../ui/format";
 import { Icon, type IconName } from "../../ui/icons";
 import { useText } from "../../ui/lang";
@@ -431,10 +432,10 @@ function BundlesBeside() {
   const { t } = useTranslation();
   if (useMigrationOpen()) return null;
   return (
-    <>
-      <h3 className="settings__sub">{t("settings.s_bundles")}</h3>
+    // the forms of export and import are long and rarely used: they open under one line
+    <Fold className="settings__bundles" summary={t("settings.s_bundles")}>
       <BundleTabs />
-    </>
+    </Fold>
   );
 }
 

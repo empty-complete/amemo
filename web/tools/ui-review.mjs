@@ -4243,6 +4243,8 @@ const scenes = {
       .filter({ hasText: t("settings.s_storage") })
       .first()
       .click();
+    // «Импорт и экспорт» opens under one line of the crystals section
+    await page.getByRole("button", { name: t("settings.s_bundles") }).click();
     await page.getByRole("tab", { name: t("bundles.tab_import") }).click();
     const flow = page.locator(".bimport");
     await flow.locator("input[type=file]").setInputFiles(note);
