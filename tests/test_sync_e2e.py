@@ -229,18 +229,20 @@ def test_a_body_that_does_not_match_its_hash_is_refused(two):
 
 # --- состояние связи ---
 
-def test_server_restored_from_backup_stops_exchange_and_keeps_copy(two):
+def test_server_restored_from_backup_continues_and_keeps_copy(two):
+    # spec of versions: «Сервер восстановили из копии: подключение продолжается» — the copy reads the server again
     a, b = two["a"], two["b"]
     record_id = rid(a.write(doc("До восстановления")))
     a.exchange()
     b.exchange()
     b.conn.execute("UPDATE remote SET cursor_mark = %s WHERE name = 'team'", (uuid.uuid4(),))   # журнал «не тот»
-    a.write(doc("После"))
+    after = rid(a.write(doc("После")))
     a.exchange()
-    with pytest.raises(sync.SyncError):
-        b.exchange()
-    assert sync.get(b.conn, "team").state == "history_changed"
+    b.exchange()
+    assert sync.get(b.conn, "team").state == "in_sync"
     assert revisions(b.conn, record_id)[0][2] == "До восстановления"
+    assert revisions(b.conn, after)[0][2] == "После"
+    assert b.conn.execute("SELECT count(*) FROM sync_known WHERE NOT confirmed").fetchone()[0] == 0
 
 
 def test_other_base_stops_exchange(two):
@@ -376,7 +378,7 @@ def test_a_file_with_a_wrong_hash_is_not_stored(two):
     b.conn.execute("INSERT INTO object_version (object_id, kind, n, digest, size, recorded_at) "
                    "VALUES (%s, 'file', 1, %s, %s, now())", (oid, digest, len(data)))
     b.conn.execute("INSERT INTO sync_object (object_id, remote, origin) SELECT %s, id, 'pulled' FROM remote", (oid,))
-    with sync.applying(b.conn):
+    with sync.applying(b.conn, b.crystal):
         made = records.commit(b.conn, [records.Item("atom", {**doc("С файлом"), "sources": [
             {"object": f"obj:{oid}", "object_version": 1, "digest": digest, "quote": "file"}]})], agent=b.agent,
             crystal=b.crystal)

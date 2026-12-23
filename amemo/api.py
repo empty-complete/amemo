@@ -1636,9 +1636,10 @@ def crystal_read(conn: psycopg.Connection, crystal_id, *, owner: str | None, age
 
 
 def crystal_sync(conn: psycopg.Connection, crystal_id, *, agent: str, action, confirm=False, move_to=None,
-                 store=None, refs=None) -> dict:
+                 store=None, refs=None, home=True) -> dict:
     """Синхронизация подключённого кристалла: now — обменяться сейчас; enable — включить (копия скачивается);
-    disable — выключить и удалить копию (только с confirm; неотправленные — в личный кристалл move_to);
+    disable — выключить и удалить копию (только с confirm; неотправленные — в личный кристалл move_to; home — записи,
+    опубликованные из личного кристалла, возвращаются туда со всей историей);
     resend — отправить снова отклонённые записи refs (новой единицей) и обменяться; resend_lost — отправить снова
     ревизии, которых у сервера больше нет (sync.resend_lost); adopt_ontology — после остановки ontology_changed
     взять схему сервера (sync.adopt_ontology)."""
@@ -1668,9 +1669,9 @@ def crystal_sync(conn: psycopg.Connection, crystal_id, *, agent: str, action, co
     if action == "enable":
         return sync.enable(conn, remote.name, store=store)
     if action == "disable":
-        if not isinstance(confirm, bool):
-            raise BadRequest("confirm: true or false")
-        return sync.disable(conn, remote.name, confirm=confirm, move_to=move_to or None, agent=agent)
+        if not isinstance(confirm, bool) or not isinstance(home, bool):
+            raise BadRequest("confirm, home: true or false")
+        return sync.disable(conn, remote.name, confirm=confirm, move_to=move_to or None, agent=agent, home=home)
     return sync.exchange(conn, remote.name, store=store)
 
 
@@ -1692,16 +1693,18 @@ def _address_code(url, code) -> tuple[str, str]:
     return url, code
 
 
-def remote_preview(conn: psycopg.Connection, *, agent: str, url, code) -> dict:
+def remote_preview(conn: psycopg.Connection, *, agent: str, url, code, moved=False) -> dict:
     """«Подключить кристалл», шаг 1: что даст приглашение (remote.preview) — код не тратится. Только человек."""
     from . import remote
 
     _person_crystals(agent, "connects a team crystal")
     url, code = _address_code(url, code)
-    return remote.preview(conn, url, code)
+    if not isinstance(moved, bool):
+        raise BadRequest("moved: true or false")
+    return remote.preview(conn, url, code, moved=moved)
 
 
-def remote_connect(conn: psycopg.Connection, *, agent: str, url, code, label=None) -> dict:
+def remote_connect(conn: psycopg.Connection, *, agent: str, url, code, label=None, moved=False) -> dict:
     """«Подключить кристалл», шаг 2: принять приглашение (remote.add) под именем label здесь и завести кристалл в
     своей базе (sync.attach). Записи приносит первый обмен — служба начинает его сразу (busy в GET /crystals).
     Кристалл уже подключён — already_connected (409), код при этом не тратится: проверка идёт предпросмотром."""
@@ -1709,14 +1712,16 @@ def remote_connect(conn: psycopg.Connection, *, agent: str, url, code, label=Non
 
     _person_crystals(agent, "connects a team crystal")
     url, code = _address_code(url, code)
-    seen = remote.preview(conn, url, code)
+    if not isinstance(moved, bool):
+        raise BadRequest("moved: true or false")
+    seen = remote.preview(conn, url, code, moved=moved)
     if seen["connected"]:
         raise remote.RemoteError(f"the crystal {seen['crystal']['name']!r} is connected here already",
                                  code="already_connected", status=409)
     label = crystals.check_name(_str(label, "label").strip()) if label not in (None, "") else seen["label"]
     if not seen["detached"]:
         crystals._free(conn, label)
-    made = remote.add(conn, url, code, agent=agent, previewed=True)
+    made = remote.add(conn, url, code, agent=agent, previewed=True, moved=moved)
     # код потрачен, подключение записано: дальше любая ошибка оставляет его видимо незавершённым (GET /crystals,
     # unfinished), его завершает POST /remotes/finish или фоновый обмен — не молчаливая половина
     try:
