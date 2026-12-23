@@ -1,11 +1,13 @@
 """Versions of one record, third review round (versions-review-3.md, fixes-storage-*, fixes-server-3 and -5, and three
 points of the coordinator): every test fails without its fix."""
+import json
 import uuid
 
 import pytest
 
 from amemo import bundle, sync
-from sync_support import doc, publish
+from amemo.ocfl_store import ObjectStore
+from sync_support import doc, publish, upload
 
 pytest_plugins = ["test_team_service", "sync_support"]
 
@@ -49,3 +51,39 @@ def test_turning_off_after_an_own_bundle_was_imported_beside_a_published_record_
     assert crystal_of(b.conn, p) == b.personal and crystal_of(b.conn, imported) == b.personal
     assert labels(b.conn, p)[-1] == "Правка в облаке" and labels(b.conn, imported) == ["Опубликую"]
     assert b.conn.execute("SELECT origin FROM atom WHERE id = %s", (imported,)).fetchone()[0] is None
+
+
+# --- fixes-storage-2 ---
+
+def test_an_own_bundle_with_a_key_imports_beside_the_cloud_row_holding_the_key(two, tmp_path):
+    a, b, server = two["a"], two["b"], two["server"]
+    w = rid(a.write(doc("Регламент в облаке", key="rules_cloud")))
+    a.exchange()
+    b.exchange()
+    folder = tmp_path / "cloud-only-key"
+    bundle.export(server, store=ObjectStore(tmp_path / "objects"), folder=folder,
+                  selection=bundle.Selection(refs=(f"atm:{w}",)), agent=two["world"]["admin"]["agent"])
+    done = bundle.import_(b.conn, b.store, folder, agent=b.agent)
+    assert done.counts["created"] == 1
+    mine = b.conn.execute("SELECT id, crystal::text, key FROM atom WHERE origin = %s", (w,)).fetchone()
+    assert mine[1] == b.personal and mine[2] == "rules_cloud"
+    assert b.conn.execute("SELECT key FROM atom WHERE id = %s", (w,)).fetchone()[0] == "rules_cloud"
+
+
+def test_a_full_export_of_a_cloud_crystal_gives_links_their_server_ids(two, tmp_path):
+    b, server = two["b"], two["server"]
+    q = own(b, "Цель")
+    p = rid(b.write(doc("Источник", ref="@p"), links=[{"rel": "see_also", "src": "@p", "dst": f"atm:{q}"}],
+                    crystal=None))
+    upload(b, server, two["world"]["admin"]["agent"], tmp_path, [p, q])
+    b.exchange()
+    local = b.conn.execute("SELECT l.id, l.origin FROM link l JOIN atom a ON a.id = l.src_atom "
+                           "WHERE a.crystal = %s", (b.crystal,)).fetchall()
+    assert local and all(o is not None for _, o in local)               # the cloud links got local ids
+    folder = tmp_path / "cloud"
+    bundle.export(b.conn, store=b.store, folder=folder, selection=bundle.Selection(), agent=b.agent,
+                  crystal=b.crystal)
+    exported = {json.loads(line)["id"] for line in (folder / "links.jsonl").read_text(encoding="utf-8").splitlines()
+                if line}
+    on_server = {str(r[0]) for r in server.execute("SELECT id FROM link").fetchall()}
+    assert exported and exported <= on_server
