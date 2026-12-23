@@ -205,7 +205,8 @@ def test_later_revisions_are_not_lost_while_the_full_read_goes_on(two):
     confirmed = "SELECT count(*) FROM sync_known WHERE ref = %s AND confirmed"
     for _ in range(20):                                                 # pages of one, until the record is confirmed
         r = sync.get(b.conn, "team")
-        batch = b.transport.request("GET", "/api/v1/sync/changes", params={"after": r.cursor, "limit": 1}).json()
+        params = {"after": r.cursor, "limit": 1, **({"mark": str(r.cursor_mark)} if r.cursor else {})}
+        batch = b.transport.request("GET", "/api/v1/sync/changes", params=params).json()
         sync.apply_batch(b.conn, r, batch)
         if b.conn.execute(confirmed, (record_id,)).fetchone()[0]:
             break
