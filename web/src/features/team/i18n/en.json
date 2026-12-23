@@ -158,7 +158,13 @@
         "join_refused": "invitation refused"
       },
       "confirm": "Confirm",
-      "failed": "That did not work. {{error}}"
+      "failed": "That did not work. {{error}}",
+      "before": "before: {{name}}",
+      "removed_members": "Removed",
+      "readmit": "Readmit",
+      "readmit_note": "The invitation readmits the member with their earlier role: open the link on their device or enter the code in their amemo. Valid for 24 hours.",
+      "readmitted": "member readmitted, role: {{role}}",
+      "repeated": "the same code again: the answer did not arrive, a new token"
     },
     "error": {
       "bad_address": "The address is not correct. Type an address like https://team.example.org.",
