@@ -192,3 +192,45 @@ def test_the_digest_is_the_same_for_the_same_text():
     with pytest.raises(outgoing.Refused) as e:
         outgoing.require_digest("sha256:nope", items)
     assert e.value.code == "preview_changed"
+
+
+# --- an older client with the new server ---
+
+def test_old_client_new_server_receives_a_proposal_and_its_answer_merges(two):
+    """Today's exchange code stands for an older client: the new fields of revision and review documents are read
+    past, nothing is parked, and its plain «accept» merges on the server instead of replacing."""
+    from amemo import api
+    from amemo.ids import uuid7
+
+    a, b, server = two["a"], two["b"], two["server"]
+    made = a.write({"kind": "document", "label": {"ru": "Журнал"}, "body": {"ru": "Первая\nВторая"}})
+    rid = uuid.UUID(str(made["records"][0]["record_id"]))
+    a.exchange()
+    b.exchange()
+    first = server.execute("SELECT id FROM atom_revision WHERE atom_id = %s AND n = 1", (rid,)).fetchone()[0]
+    # Bella edits the main version; Alex proposes another line from revision 1
+    b.write(records=[(rid, 1, {"kind": "document", "label": {"ru": "Журнал"}, "body": {"ru": "Первая\nВторая Беллы"}})])
+    b.exchange()
+    state = a.transport.request("GET", "/api/v1/sync/state").json()
+    assert "propose" in state["features"]
+    remote = sync.get(a.conn, "team")
+    n = server.execute("SELECT max(n) + 1 FROM atom_revision WHERE atom_id = %s", (rid,)).fetchone()[0]
+    unit = {"id": str(uuid7()), "records": [{
+        "id": str(rid), "revision": str(uuid7()), "n": n, "propose": True, "parent": str(first),
+        "payload": {"kind": "document", "label": {"ru": "Журнал"}, "body": {"ru": "Первая Алекса\nВторая"}}}]}
+    answer = a.transport.request("POST", "/api/v1/sync/push", json_body={
+        "format": "amem.sync/1", "base": str(remote.base), "crystal": str(remote.crystal), "units": [unit],
+        **({"ontology": {k: state["ontology"][k] for k in ("digest", "generation")}} if state.get("ontology")
+           else {})}).json()
+    assert answer["units"][0]["state"] == "accepted", answer
+    assert answer["units"][0]["records"][0]["review_state"] == "pending"
+    b.exchange()
+    assert sync.summary(b.conn, b.crystal)["parked"] == 0
+    item = b.conn.execute("SELECT id FROM review_item WHERE record_id = %s AND reason = 'divergence' "
+                          "AND state = 'queued'", (rid,)).fetchone()[0]
+    api.review_resolve(b.conn, item, agent=b.agent, outcome="confirmed", store=b.store)
+    body = server.execute("SELECT payload->'body'->>'ru' FROM atom_current WHERE atom_id = %s", (rid,)).fetchone()[0]
+    assert body == "Первая Алекса\nВторая Беллы"
+    b.exchange()
+    assert b.conn.execute("SELECT payload->'body'->>'ru' FROM atom_current WHERE atom_id = %s",
+                          (rid,)).fetchone()[0] == body
