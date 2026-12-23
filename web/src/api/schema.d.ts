@@ -4065,7 +4065,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Send my version as a proposal: it always waits for a member's decision, whatever its base, and the main version does not change. Only with a connection: nothing is queued (409 needs_connection). The click carries the digest of the preview; another body is refused (409 digest_mismatch) and nothing leaves. 403 reader_cannot_send; 409 old_server — the server does not take proposals yet; 409 send_refused — a private record, a <private> mark or a record about a person. Only a person */
+        /** Send my version as a proposal: it always waits for a member's decision, whatever its base, and the main version does not change. Only with a connection: nothing is queued (409 needs_connection). The parent is the newest cloud revision whose content is in my text (the newest cloud text when nothing proves one). The click carries the digest of the preview (body, parent and files); another one is refused (409 digest_mismatch) and nothing leaves. 409 send_refused with reason nothing_new — accepting would change nothing; 409 send_unknown — the answer of the server was lost after the request may have arrived: the next exchange shows the proposal. 403 reader_cannot_send; 409 old_server — the server does not take proposals yet; 409 send_refused — a private record, a <private> mark or a record about a person. Only a person */
         post: operations["sendVersion"];
         delete?: never;
         options?: never;
@@ -8273,17 +8273,24 @@ export interface components {
             body: {
                 [key: string]: unknown;
             };
-            /** @description What changes for others against the cloud text */
+            /** @description What accepting the version would change in the main text now: merge3(taken revision, main head, my text) against the main head, so another member's change my text never had is not listed as taken back */
             changes: components["schemas"]["VersionChange"][];
             new_tags: string[];
-            /** @description File names that leave */
+            /** @description File names that leave; the files the version cites go with it (their bytes first) and are under the digest */
             files: string[];
             /** @description Personal records the text mentions */
             mentions: components["schemas"]["VersionValue"][];
-            /** @enum {string|null} */
-            blocked: "reader" | "offline" | "old_server" | "private" | "person" | null;
+            /**
+             * @description Why sending is off: as RecordVersions.send_off; nothing_new — accepting would change nothing in the main text; file — the cloud crystal holds a cited file with other content
+             * @enum {string|null}
+             */
+            blocked: "reader" | "offline" | "old_server" | "private" | "person" | "nothing_new" | "file" | null;
             /** @description My revisions that stay here */
             only_yours?: number;
+            /** @description true — the version names as its parent the newest cloud revision whose content is in my text; false — nothing proves one, it names the newest cloud text, and accepting it may take back changes made there since */
+            parent_proven?: boolean;
+            /** @description Places the member who accepts it will choose in (both changed the same place) */
+            places?: number;
         };
         VersionActionResult: {
             /** @description atm: reference of the record the action wrote or answered about */
