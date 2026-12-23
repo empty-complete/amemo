@@ -48,8 +48,13 @@ async function everyRoute() {
       head: R.mine3,
     }),
     await post(`/records/${enc(VERSIONED)}/versions/different`, { crystal: LAB.id }),
-    await post(`/records/${enc(CLOUD_REF)}/versions/proposals/x/preview`, {}),
-    await post(`/records/${enc(CLOUD_REF)}/versions/proposals/x`, { answer: "branch" }),
+    await post(
+      `/records/${enc(CLOUD_REF)}/versions/proposals/0193b7c2-0000-7000-8000-0000000e0b01/preview`,
+      {},
+    ),
+    await post(`/records/${enc(CLOUD_REF)}/versions/proposals/0193b7c2-0000-7000-8000-0000000e0b01`, {
+      answer: "branch",
+    }),
     await post("/versions/undo", { changeset: R.mine3 }),
     await get(`/crystals/${LAB.id}/versions`),
     await get(`/records?versions=newer`),
