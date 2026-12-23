@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { db } from "../../mocks/db";
 import { renderWithApp } from "../../test/render";
+import { choose, selectTrigger } from "../../test/select";
 import { CrystalsSection } from "./CrystalsSection";
 
 const WORK = "0193b7c2-0000-7000-8000-00000000c001";
@@ -72,7 +73,7 @@ test("merge asks once, names the count and the target, and reports the result", 
   await user.click(within(work).getByRole("button", { name: "Влить в другой кристалл" }));
   const dialog = await screen.findByRole("dialog", { name: "Влить «Работа» в другой кристалл" });
   expect(dialog).toHaveTextContent("Все 2 атома перейдут в выбранный кристалл");
-  expect(within(dialog).getByRole("combobox", { name: "Влить в" })).toHaveValue(db.crystals[0]?.id);
+  expect(selectTrigger("Влить в", dialog)).toHaveTextContent("Основной");
   await user.click(within(dialog).getByRole("button", { name: "Влить 2 атома в «Основной»" }));
   expect(await screen.findByRole("status")).toHaveTextContent(
     "Кристалл «Работа» влит в «Основной»: перенесено 2 атома.",
@@ -147,7 +148,7 @@ test("projects: the person of the local service binds a folder, replaces another
   await user.click(await screen.findByRole("button", { name: "Привязать папку" }));
   const form = screen.getByRole("form", { name: "Привязать папку" });
   await user.type(within(form).getByRole("textbox", { name: "Папка проекта" }), "/home/ann/robot");
-  await user.selectOptions(within(form).getByRole("combobox", { name: "Кристалл" }), "Основной");
+  await choose(user, "Кристалл", "Основной", form);
   await user.click(within(form).getByRole("button", { name: "Привязать" }));
   expect(await within(form).findByRole("alert")).toHaveTextContent(
     "Папка привязана к «Манипулятор». Привязать к «Основной» вместо него?",

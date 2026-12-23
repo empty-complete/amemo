@@ -1,10 +1,16 @@
+import { Button } from "@heroui/react";
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
 import type { components } from "../../api/schema";
+import { Check } from "../../ui/Check";
+import { usd } from "../../ui/format";
 import "../keeper/catalyst-ui.css";
+import "./dialogue-i18n/CatalystTexts";
+import { useCatalystSession } from "./session";
 
 type S = components["schemas"];
 export function ResearchOffer({
@@ -20,7 +26,8 @@ export function ResearchOffer({
   finding?: S["ResearchRequest"]["finding"];
   onStart: (thread: string) => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const session = useCatalystSession();
   const [action, setAction] = useState<"develop" | "literature_review" | null>(null);
   const [subject, setSubject] = useState(topic);
   const [words, setWords] = useState("");
@@ -102,21 +109,28 @@ export function ResearchOffer({
   });
   const err = choose.error ?? preview.error ?? skip.error;
   if (status === "skipped" || status === "started") return <p>{t("research." + status)}</p>;
+  // the decisions in one order: the main one first, the wider permission next, «Изменить» and «Пропустить» last and plain
+  const decisions = (status === "permitted" ? ["once", "auto", "revoke"] : ["once", "permit_day"]) as (
+    | "once"
+    | "auto"
+    | "revoke"
+    | "permit_day"
+  )[];
   return (
     <section className="cat-ui cat-card" aria-label={t("research.title")}>
       {!action && (
-        <>
+        <div className="cat-finding__buttons">
           {(["develop", "literature_review"] as const).map((a) => (
-            <button type="button" key={a} onClick={() => setAction(a)}>
+            <Button key={a} size="sm" variant="outline" onPress={() => setAction(a)}>
               {t("research." + a)}
-            </button>
+            </Button>
           ))}
           {finding && (
-            <button type="button" disabled={skip.isPending} onClick={() => skip.mutate()}>
+            <Button size="sm" variant="ghost" isDisabled={skip.isPending} onPress={() => skip.mutate()}>
               {t("research.skip")}
-            </button>
+            </Button>
           )}
-        </>
+        </div>
       )}
       {action && !offer && (
         <>
@@ -137,26 +151,28 @@ export function ResearchOffer({
               <p className="muted">{t("research.no_dynamic")}</p>
             ) : (
               known === true && (
-                <label>
-                  <input type="checkbox" checked={dynamic} onChange={(e) => setDynamic(e.target.checked)} />
+                <Check checked={dynamic} onChange={setDynamic}>
                   {t("research.dynamic")}
-                </label>
+                </Check>
               )
             ))}
           <label>
             {t("research.cost")}
+            {/* dollars on the screen, cents in the request */}
             <input
               type="number"
               min={0}
-              step={1}
-              max={10000}
-              value={cost}
-              onChange={(e) => setCost(Number(e.target.value))}
+              step={0.01}
+              max={100}
+              value={cost / 100}
+              onChange={(e) => setCost(Math.round(Number(e.target.value) * 100))}
             />
           </label>
-          <button type="button" disabled={preview.isPending} onClick={() => preview.mutate(action)}>
-            {t("research.preview")}
-          </button>
+          <div className="cat-finding__buttons">
+            <Button size="sm" isDisabled={preview.isPending} onPress={() => preview.mutate(action)}>
+              {t("research.preview")}
+            </Button>
+          </div>
         </>
       )}
       {offer && (
@@ -164,39 +180,54 @@ export function ResearchOffer({
           <strong>
             {t("research." + offer.action)} · {offer.topic}
           </strong>
-          <p>{t("research.budget", { cost: offer.cost })}</p>
-          <p>
+          <p>{t("research.budget", { cost: usd(offer.cost, i18n.language) })}</p>
+          <p className="muted">
             {offer.words || offer.url
               ? [offer.words, offer.url, offer.dynamic && t("research.dynamic")].filter(Boolean).join(" · ")
               : t("research.internal")}
           </p>
-          <p>{t("research.model")}</p>
-          <ul>
-            {offer.sources.map((src) => (
-              <li key={JSON.stringify(src)}>
-                {src.quote} · v{src.number}
-              </li>
+          <p className="muted">{t("research.model")}</p>
+          {session === false && <p className="muted">{t("dialogue.no_session")}</p>}
+          {offer.sources.length + offer.documents.length > 0 && (
+            <ul className="cat-finding__sources">
+              {offer.sources.map((src) => (
+                <li key={JSON.stringify(src)}>
+                  <q>{src.quote}</q>
+                </li>
+              ))}
+              {offer.documents.map((doc) => (
+                <li key={doc.object}>
+                  <Link className="chat-source" to="/object/$id" params={{ id: doc.object }}>
+                    {t("dialogue.revision_document")}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="cat-finding__buttons">
+            {decisions.map((d, i) => (
+              <Button
+                key={d}
+                size="sm"
+                variant={i === 0 ? "primary" : d === "revoke" ? "ghost" : "outline"}
+                isDisabled={choose.isPending}
+                onPress={() => choose.mutate(d)}
+              >
+                {t("research." + d)}
+              </Button>
             ))}
-            {offer.documents.map((doc) => (
-              <li key={doc.object}>
-                {doc.object} · v{doc.version}
-              </li>
-            ))}
-          </ul>
-          {(
-            [
-              "once",
-              "skip",
-              ...(status === "permitted" ? (["auto", "revoke"] as const) : (["permit_day"] as const)),
-            ] as const
-          ).map((d) => (
-            <button key={d} type="button" disabled={choose.isPending} onClick={() => choose.mutate(d)}>
-              {t("research." + d)}
-            </button>
-          ))}
-          <button type="button" disabled={choose.isPending} onClick={() => setOffer(null)}>
-            {t("research.change")}
-          </button>
+            <Button size="sm" variant="ghost" isDisabled={choose.isPending} onPress={() => setOffer(null)}>
+              {t("research.change")}
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              isDisabled={choose.isPending}
+              onPress={() => choose.mutate("skip")}
+            >
+              {t("research.skip")}
+            </Button>
+          </div>
         </>
       )}
       {err && <p role="alert">{errorText(err, t("chat.offline"))}</p>}

@@ -13,6 +13,8 @@ import { PropertyEditor } from "../write/fields";
 import { emptyDraft, type FormField, type Template } from "../write/proposal";
 import { slug } from "./slug";
 import "./kinds.css";
+import { Check } from "../../ui/Check";
+import { Select } from "../../ui/Select";
 
 type Draft = components["schemas"]["TemplateDraft"];
 const TYPES: FormField["type"][] = [
@@ -104,26 +106,20 @@ function FieldRow({
             })
           }
         />
-        <select
-          className="fld"
-          aria-label={t("kinds.prop_type")}
+        <Select
+          label={t("kinds.prop_type")}
           value={f.type}
-          onChange={(e) => onChange({ ...f, type: e.target.value as FormField["type"] })}
+          onChange={(v) => onChange({ ...f, type: v as FormField["type"] })}
         >
           {TYPES.map((x) => (
             <option key={x} value={x}>
               {t(`kinds.type_${x}`)}
             </option>
           ))}
-        </select>
-        <label className="chk">
-          <input
-            type="checkbox"
-            checked={!!f.required}
-            onChange={(e) => onChange({ ...f, required: e.target.checked })}
-          />
+        </Select>
+        <Check className="chk" checked={!!f.required} onChange={(on) => onChange({ ...f, required: on })}>
           {t("card.need")}
-        </label>
+        </Check>
         <span className="frow2__acts">
           <button
             type="button"
@@ -175,21 +171,21 @@ function FieldRow({
           {kinds.data
             ?.filter((c) => c.family === "object")
             .map((c) => (
-              <label key={c.code} className="chk">
-                <input
-                  type="checkbox"
-                  checked={!!(f.accepts?.kinds ?? f.accepts?.entity_classes)?.includes(c.code)}
-                  onChange={() => {
-                    // объект — атом вида семьи object: правило поля — kinds (прежнее entity_classes читается)
-                    const { entity_classes, ...rest } = f.accepts ?? {};
-                    onChange({
-                      ...f,
-                      accepts: { ...rest, kinds: toggle(f.accepts?.kinds ?? entity_classes, c.code) },
-                    });
-                  }}
-                />
+              <Check
+                key={c.code}
+                className="chk"
+                checked={!!(f.accepts?.kinds ?? f.accepts?.entity_classes)?.includes(c.code)}
+                onChange={() => {
+                  // объект — атом вида семьи object: правило поля — kinds (прежнее entity_classes читается)
+                  const { entity_classes, ...rest } = f.accepts ?? {};
+                  onChange({
+                    ...f,
+                    accepts: { ...rest, kinds: toggle(f.accepts?.kinds ?? entity_classes, c.code) },
+                  });
+                }}
+              >
                 {lab(c.label)}
-              </label>
+              </Check>
             ))}
         </fieldset>
       )}
@@ -197,32 +193,31 @@ function FieldRow({
         <fieldset className="chips">
           <legend className="sr-only">{t("kinds.accepts_kinds")}</legend>
           {kinds.data?.map((c) => (
-            <label key={c.code} className="chk">
-              <input
-                type="checkbox"
-                checked={!!f.accepts?.kinds?.includes(c.code)}
-                onChange={() =>
-                  onChange({
-                    ...f,
-                    accepts: { ...(f.accepts ?? {}), kinds: toggle(f.accepts?.kinds, c.code) },
-                  })
-                }
-              />
+            <Check
+              key={c.code}
+              className="chk"
+              checked={!!f.accepts?.kinds?.includes(c.code)}
+              onChange={() =>
+                onChange({
+                  ...f,
+                  accepts: { ...(f.accepts ?? {}), kinds: toggle(f.accepts?.kinds, c.code) },
+                })
+              }
+            >
               {lab(c.label)}
-            </label>
+            </Check>
           ))}
         </fieldset>
       )}
       {f.type === "quantity" && (
-        <select
-          className="fld"
-          aria-label={t("edit.quantity")}
+        <Select
+          label={t("edit.quantity")}
           value={f.property ?? ""}
-          onChange={(e) => {
-            const p = props.data?.find((x) => x.code === e.target.value);
+          onChange={(v) => {
+            const p = props.data?.find((x) => x.code === v);
             onChange({
               ...f,
-              property: e.target.value || null,
+              property: v || null,
               unit: (p as { unit?: string } | undefined)?.unit ?? null,
             });
           }}
@@ -233,7 +228,7 @@ function FieldRow({
               {lab(p.label)}
             </option>
           ))}
-        </select>
+        </Select>
       )}
       {f.type === "choice" && (
         <input
@@ -457,19 +452,19 @@ export function KindDrawer({ page = false }: { page?: boolean } = {}) {
           <fieldset className="fl fl--row">
             <legend>{t("kinds.widgets")}</legend>
             {WIDGETS.map((w) => (
-              <label key={w} className="chk">
-                <input
-                  type="checkbox"
-                  checked={d.widgets.includes(w)}
-                  onChange={(e) =>
-                    setD({
-                      ...d,
-                      widgets: e.target.checked ? [...d.widgets, w] : d.widgets.filter((x) => x !== w),
-                    })
-                  }
-                />
+              <Check
+                key={w}
+                className="chk"
+                checked={d.widgets.includes(w)}
+                onChange={(on) =>
+                  setD({
+                    ...d,
+                    widgets: on ? [...d.widgets, w] : d.widgets.filter((x) => x !== w),
+                  })
+                }
+              >
                 {t(`kinds.w_${w}`)}
-              </label>
+              </Check>
             ))}
           </fieldset>
 

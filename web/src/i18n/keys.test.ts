@@ -40,10 +40,13 @@ test("Каталист везде назван Каталистом: ни «хр
       typeof v === "object" && v ? values(v) : typeof v === "string" ? [v] : [],
     );
   expect(Object.keys(bundles).length).toBeGreaterThanOrEqual(16);
-  const named = Object.entries(bundles).flatMap(([file, bundle]) =>
-    values(bundle.default)
-      .filter((text) => /хранител|\bkeeper/i.test(text))
-      .map((text) => `${file}: ${text}`),
-  );
+  // glossary.json is the list of words not to write, not a bundle of texts
+  const named = Object.entries(bundles)
+    .filter(([file]) => !file.endsWith("/glossary.json"))
+    .flatMap(([file, bundle]) =>
+      values(bundle.default)
+        .filter((text) => /хранител|\bkeeper/i.test(text))
+        .map((text) => `${file}: ${text}`),
+    );
   expect(named).toEqual([]);
 });

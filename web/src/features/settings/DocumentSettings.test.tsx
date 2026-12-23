@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
+import { choose, selectTrigger } from "../../test/select";
 import { DocumentSettings } from "./DocumentSettings";
 
 const view = (over: Record<string, unknown> = {}) => ({
@@ -70,7 +71,7 @@ test("documents folder, semantic search and scan recognition: what acts now, and
   expect(await screen.findByText("Выключен: поиск только по словам")).toBeInTheDocument();
   await user.click(screen.getByRole("checkbox", { name: "Английский" }));
   await waitFor(() => expect(sent.at(-1)).toEqual({ ocr_languages: ["rus"] }));
-  await user.selectOptions(screen.getByRole("combobox", { name: "Распознавание сканов" }), "none");
+  await choose(user, "Распознавание сканов", "Выключено");
   await waitFor(() => expect(sent.at(-1)).toEqual({ ocr: "none" }));
 });
 
@@ -129,9 +130,9 @@ test("a configured language that is not downloaded is not ticked, and turning re
   expect(await screen.findByText("Распознаёт: Немецкий")).toBeInTheDocument();
   expect(screen.getByRole("checkbox", { name: "Русский" })).not.toBeChecked();
   expect(screen.getByRole("checkbox", { name: "Немецкий" })).toBeChecked();
-  await user.selectOptions(screen.getByRole("combobox", { name: "Распознавание сканов" }), "tesseract");
+  await choose(user, "Распознавание сканов", "Включено");
   expect(await screen.findByText("Скачиваю язык распознавания: Русский, Английский…")).toBeInTheDocument();
-  expect(screen.getByRole("combobox", { name: "Распознавание сканов" })).toBeDisabled();
+  expect(selectTrigger("Распознавание сканов")).toBeDisabled();
   expect(sent).toEqual([{ ocr: "tesseract" }]);
   release();
 });

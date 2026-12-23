@@ -213,8 +213,26 @@ def pgdb(request):
         yield new_database
     finally:
         for name in created:
-            admin.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+            _drop(admin, name)
         admin.close()
+
+
+def _drop(admin, name: str) -> None:
+    """DROP … WITH (FORCE) of a test database. An autovacuum worker of the server may still be in it, and the
+    test role may not end a superuser's process: wait for the worker to leave (every 0.5 s, up to 15 s)."""
+    import time
+
+    import psycopg
+
+    deadline = time.monotonic() + 15
+    while True:
+        try:
+            admin.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+            return
+        except (psycopg.errors.InsufficientPrivilege, psycopg.errors.ObjectInUse):
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(0.5)
 
 
 SERVICE_URL = "http://127.0.0.1:8767"        # адрес службы в тестах: порт не слушается (starlette.testclient)

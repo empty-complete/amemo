@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
+import { Select } from "../../ui/Select";
 import { Row } from "../settings/Row";
 
 /** Куда идут новые записи владельца, записи подключённых агентов и память Каталиста (план 01). */
@@ -44,13 +45,11 @@ export function Destinations({ scope }: { scope: unknown[] }) {
           {d.purpose === "catalyst" ? (
             <span>{d.name ?? d.crystal}</span>
           ) : (
-            <select
-              aria-label={t(`keeper.destination_${d.purpose}`)}
+            <Select
+              label={t(`keeper.destination_${d.purpose}`)}
               value={d.crystal}
               disabled={save.isPending}
-              onChange={(e) =>
-                d.purpose !== "catalyst" && save.mutate({ purpose: d.purpose, crystal: e.target.value })
-              }
+              onChange={(crystal) => d.purpose !== "catalyst" && save.mutate({ purpose: d.purpose, crystal })}
             >
               {!local.some((c) => c.id === d.crystal) && (
                 <option value={d.crystal}>{d.name ?? d.crystal}</option>
@@ -62,7 +61,7 @@ export function Destinations({ scope }: { scope: unknown[] }) {
                     {c.name}
                   </option>
                 ))}
-            </select>
+            </Select>
           )}
         </Row>
       ))}

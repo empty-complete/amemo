@@ -159,3 +159,14 @@ export function agentName(agent: string | null | undefined, lang = "ru", person?
   }
   return shown || (name ?? agent);
 }
+
+/** Money in US dollars from cents, as a person reads it: «$5», «$0,75». */
+export function usd(cents: number, language: string) {
+  return new Intl.NumberFormat(language, {
+    style: "currency",
+    currency: "USD",
+    currencyDisplay: "narrowSymbol",
+    maximumFractionDigits: cents % 100 ? 2 : 0,
+    minimumFractionDigits: cents % 100 ? 2 : 0,
+  }).format(cents / 100);
+}

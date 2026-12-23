@@ -336,7 +336,7 @@
   gap: var(--s-xs);
   min-width: 0;
 }
-.migr__into > .fld {
+.migr__into > .uisel {
   max-width: 24rem;
 }
 .migr__overwrite {

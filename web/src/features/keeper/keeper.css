@@ -44,7 +44,9 @@
   justify-content: space-between;
 }
 /* строки выбора (провайдер, модель, усилие) — широкое поле; строки-переключатели — обычная ширина */
-.kcard > .settings__row:has(.agentsel, select) {
+/* only the agent picker: the shared select keeps a hidden native select inside, which matched here and squeezed
+   the explanation of every row with a short select (where records go) into a narrow column */
+.kcard > .settings__row:has(.agentsel) {
   grid-template-columns: minmax(min(8rem, 40%), 1fr) minmax(0, 30rem);
 }
 .keeper-set .settings__ctl > .agentsel,
@@ -323,4 +325,26 @@
   display: inline-flex;
   align-items: center;
   gap: 2px;
+}
+
+/* the rarely changed limits of the resources card: one closed «Подробнее» at the foot of the card */
+.kcard__more {
+  padding: var(--s-xs) 0;
+  border-top: 1px solid var(--separator);
+}
+.kcard__more .uifold__panel:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.kcard__more .settings__row + .settings__row {
+  border-top: 1px solid var(--separator);
+}
+.kcard__subhead {
+  margin: var(--s-sm) 0 var(--s-3xs);
+  font-size: var(--t-label);
+  font-weight: 600;
+}
+.kcard--jobs {
+  gap: var(--s-sm);
+  padding-bottom: var(--s-sm);
 }

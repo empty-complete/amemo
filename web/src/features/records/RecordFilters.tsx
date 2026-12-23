@@ -5,8 +5,10 @@ import { ComboBox, Input, ListBox, ListBoxItem, Popover } from "react-aria-compo
 import { useTranslation } from "react-i18next";
 import { q, type RecordFilter } from "../../api/queries";
 import type { components } from "../../api/schema";
+import { FilterChip, FilterPill, FilterRow } from "../../ui/FilterPill";
 import { Icon } from "../../ui/icons";
 import { pickText } from "../../ui/lang";
+import { Select } from "../../ui/Select";
 import { useCrystal } from "../crystals/choice";
 import { useDebounced, useSuggest } from "../write/Suggest";
 import { knownSpelling, knownTag, useTagPool } from "../write/tagPool";
@@ -28,7 +30,16 @@ export const hasFilter = (f: RecordFilter) =>
   !!(f.tag?.length || f.kind?.length || f.status?.length || f.about);
 
 /** Tags, all at once: typed with or without #, picked from the pool. A tag keeps its spelling: the filter is exact. */
-export function TagFilter({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
+export function TagFilter({
+  value,
+  onChange,
+  chips = true,
+}: {
+  value: string[];
+  onChange: (v: string[]) => void;
+  /** The chosen tags as chips before the field; the records page shows them beside its filter pill instead. */
+  chips?: boolean;
+}) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const [text, setText] = useState("");
@@ -80,7 +91,7 @@ export function TagFilter({ value, onChange }: { value: string[]; onChange: (v: 
   };
   return (
     <span className="refs">
-      {value.map((v) => (
+      {(chips ? value : []).map((v) => (
         <span key={v} className="pill">
           #{v}
           <button
@@ -170,7 +181,17 @@ function ObjectFilter({ value, onChange }: { value?: string; onChange: (v?: stri
   );
 }
 
-/** Фильтры складываются (И); «Сбросить» — только когда что-то выбрано. */
+/** The chosen object as a chip beside the filter pill: its label, read like ObjectFilter's. */
+function ObjectChip({ value, onRemove }: { value: string; onRemove: () => void }) {
+  const { i18n } = useTranslation();
+  const chosen = useQuery(q.record(value));
+  const label =
+    pickText((chosen.data?.payload as { label?: never } | undefined)?.label, i18n.language) || value;
+  return <FilterChip onRemove={onRemove}>{label}</FilterChip>;
+}
+
+/** Фильтры складываются (И): the crystal, one «Фильтры» pill with tag, kind, status and object inside, then every
+ * chosen filter as a chip with a cross. */
 export function RecordFilters({
   value,
   onChange,
@@ -186,45 +207,58 @@ export function RecordFilters({
   const set = (patch: Partial<RecordFilter>) => onChange({ ...value, ...patch });
   const kind = kindCode(kinds.data, value.kind?.[0] ?? "");
   const status = value.status?.[0] ?? "";
+  const tags = value.tag ?? [];
+  const count = tags.length + (kind ? 1 : 0) + (status ? 1 : 0) + (value.about ? 1 : 0);
   return (
     // biome-ignore lint/a11y/useSemanticElements: строка фильтров списка, не поля формы
     <div className="filters recfilters" role="group" aria-label={t("filters.title")}>
       {lead}
-      <TagFilter value={value.tag ?? []} onChange={(tag) => set({ tag })} />
-      <select
-        className="fld recfilters__sel"
-        aria-label={t("filters.kind")}
-        value={kind}
-        onChange={(e) => set({ kind: e.target.value ? [e.target.value] : [] })}
-      >
-        <option value="">{t("filters.kind_any")}</option>
-        <optgroup label={t("filters.kinds")}>
-          {kinds.data?.map((k) => (
-            <option key={k.code} value={k.code}>
-              {kindChoice(kinds.data, k.code, i18n.language)}
-            </option>
-          ))}
-        </optgroup>
-      </select>
-      <select
-        className="fld recfilters__sel"
-        aria-label={t("filters.status")}
-        value={status}
-        onChange={(e) => set({ status: e.target.value ? [e.target.value as Status] : [] })}
-      >
-        <option value="">{t("filters.status_any")}</option>
-        {STATUSES.map((s) => (
-          <option key={s} value={s}>
-            {t(`status.${s}`)}
-          </option>
-        ))}
-      </select>
-      <ObjectFilter value={value.about} onChange={(about) => set({ about })} />
-      {hasFilter(value) && (
-        <button type="button" className="chipbtn" onClick={() => onChange({})}>
-          {t("filters.reset")}
-        </button>
+      <FilterPill count={count} onReset={() => onChange({})}>
+        <FilterRow label={t("filters.tag")}>
+          <TagFilter value={tags} onChange={(tag) => set({ tag })} chips={false} />
+        </FilterRow>
+        <FilterRow label={t("filters.kind")}>
+          <Select label={t("filters.kind")} value={kind} onChange={(v) => set({ kind: v ? [v] : [] })}>
+            <option value="">{t("filters.kind_any")}</option>
+            <optgroup label={t("filters.kinds")}>
+              {kinds.data?.map((k) => (
+                <option key={k.code} value={k.code}>
+                  {kindChoice(kinds.data, k.code, i18n.language)}
+                </option>
+              ))}
+            </optgroup>
+          </Select>
+        </FilterRow>
+        <FilterRow label={t("filters.status")}>
+          <Select
+            label={t("filters.status")}
+            value={status}
+            onChange={(v) => set({ status: v ? [v as Status] : [] })}
+          >
+            <option value="">{t("filters.status_any")}</option>
+            {STATUSES.map((st) => (
+              <option key={st} value={st}>
+                {t(`status.${st}`)}
+              </option>
+            ))}
+          </Select>
+        </FilterRow>
+        <FilterRow label={t("filters.object")}>
+          <ObjectFilter value={value.about} onChange={(about) => set({ about })} />
+        </FilterRow>
+      </FilterPill>
+      {tags.map((tag) => (
+        <FilterChip key={`t:${tag}`} onRemove={() => set({ tag: tags.filter((x) => x !== tag) })}>
+          {`#${tag}`}
+        </FilterChip>
+      ))}
+      {kind && (
+        <FilterChip onRemove={() => set({ kind: [] })}>
+          {kindChoice(kinds.data, kind, i18n.language)}
+        </FilterChip>
       )}
+      {status && <FilterChip onRemove={() => set({ status: [] })}>{t(`status.${status}`)}</FilterChip>}
+      {value.about && <ObjectChip value={value.about} onRemove={() => set({ about: undefined })} />}
     </div>
   );
 }
