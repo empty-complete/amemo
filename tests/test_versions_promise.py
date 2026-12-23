@@ -3,6 +3,9 @@ sides: an own record on this computer and its cloud record on a server (the chec
 testable rules»).
 
 1. One cloud text is asked about at most once: after an answer, the text it saw never asks again.
+
+The model starts from an import (the own record carries origin_revision_hash, and its edits keep it), and its steps
+reach accepted proposals followed by more edits, repeated lines and equal additions beside a replaced line.
 2. After any answer the state is SAME or OWN_GOES_ON.
 3. A place is in conflict only if both sides changed it after the seen text.
 4. Merging the same three texts gives the same version key, whoever merges.
@@ -17,11 +20,12 @@ import random
 
 import pytest
 
+from amemo import canon
 from amemo.migrate import writer
 from amemo.versions import content, merge
 from amemo.versions.state import Answer, Facts, Kind, base_of, newest, state
 
-WORDS = ["ветер", "снег #лёд", "стекло", "рама #окно", "- [ ] пункт", "- [x] готово", "", "конец #лёд"]
+WORDS = ["ветер", "снег #лёд", "стекло", "рама #окно", "- [ ] пункт", "- [ ] пункт", "- [x] готово", "", "конец #лёд"]
 OWN_FIELDS = ("key", "provenance", "confidence")
 
 
@@ -60,7 +64,9 @@ class Model:
         first = start_body(rng)
         self.server = [first]
         self.server_renames: list[tuple[int, tuple[str, str]]] = []
-        self.own = [{**first, "key": "mine.note", "provenance": {"import_source": "obsidian"}, "confidence": 0.5}]
+        # the record came home from a bundle of the server: the import carries the hash, and every own edit keeps it
+        self.own = [{**first, "key": "mine.note", "confidence": 0.5,
+                     "provenance": {"import_source": "obsidian", "origin_revision_hash": canon.content_hash(first)}}]
         self.own_renames: list[tuple[int, tuple[str, str]]] = []
         self.view = 0
         self.present = True
@@ -69,7 +75,7 @@ class Model:
         self.wrote: list[tuple[int, int] | None] = []   # (own revision before, after) written by each answer
         self.review: list[str] = []
         self.own_reset = 0                        # own renames before an update are gone from the own text
-        self.common_key = key(self.own[0])        # the proven common revision: the first one, equal keys
+        self.revisions: dict[tuple[str, int], tuple[dict, content.Revision]] = {}
 
     # facts
     def cloud(self) -> dict | None:
@@ -81,18 +87,35 @@ class Model:
                 return i
         return None
 
-    def base_body(self) -> dict:
+    def common(self) -> content.Common | None:
+        """The proven common revision of what this computer has: own revisions and the pulled cloud ones."""
+        def rev(name: str, i: int, b: dict) -> content.Revision:
+            cached = self.revisions.get((name, i))
+            if cached is None or cached[0] is not b:
+                cached = self.revisions[(name, i)] = (b, content.revision(f"{name}{i}", b))
+            return cached[1]
+        own = [rev("o", i, b) for i, b in enumerate(self.own)]
+        cloud = [rev("c", j, b) for j, b in enumerate(self.server[:self.view + 1])]
+        return content.common_revision(own, cloud)
+
+    def base_body(self) -> dict | None:
         i = self.newest_index()
-        return self.own[0] if i is None else self.server[self.seen[i]]
+        if i is not None:
+            return self.server[self.seen[i]]
+        found = self.common()
+        return None if found is None else self.own[int(found.own.id[1:])]
 
     def base_index(self) -> int:
         i = self.newest_index()
-        return 0 if i is None else self.seen[i]
+        if i is not None:
+            return self.seen[i]
+        found = self.common()
+        return 0 if found is None else int(found.cloud.id[1:])
 
     def merged(self, choices=None, shuffle=False) -> merge.Merge:
         base, own, cloud = self.base_body(), self.own[-1], self.cloud()
         if shuffle:
-            base, own, cloud = (dict(reversed(list(x.items()))) for x in (base, own, cloud))
+            base, own, cloud = (None if x is None else dict(reversed(list(x.items()))) for x in (base, own, cloud))
         return merge.merge3(base, own, cloud, choices=choices,
                             renames_own=[p for i, p in self.own_renames if i > self.own_reset],
                             renames_cloud=[p for i, p in self.server_renames if i > self.base_index()])
@@ -101,7 +124,8 @@ class Model:
         cloud = self.cloud()
         a = newest(self.answers)
         f = Facts(own_key=key(self.own[-1]), cloud_key=None if cloud is None else key(cloud),
-                  base_key=base_of(self.answers, self.common_key), last_answer=a.answer if a else None)
+                  base_key=base_of(self.answers, None if self.common() is None else self.common().own.key),
+                  last_answer=a.answer if a else None)
         if state(f).kind == Kind.BOTH_CHANGED:
             f = dataclasses.replace(f, places=len(self.merged().places))
         return f
@@ -126,7 +150,7 @@ class Model:
                 **{k: mine[k] for k in OWN_FIELDS if k in mine}}
 
     def update(self):
-        self.answer("updated", self.with_own_fields(self.cloud()))
+        self.answer("update", self.with_own_fields(self.cloud()))
         self.own_reset = len(self.own) - 1
 
     def merge_(self):
@@ -135,10 +159,10 @@ class Model:
                  for p in first.places}
         done = self.merged(picks)
         assert done.done
-        self.answer("merged", done.body)
+        self.answer("merge", done.body)
 
     def keep(self):
-        self.answer("kept", None)
+        self.answer("keep", None)
 
     def undo(self):
         for i in range(len(self.answers) - 1, -1, -1):
@@ -181,7 +205,7 @@ def check_rules(m: Model, s) -> None:
 
 
 STEPS = ("own_edit", "own_rename", "cloud_edit", "cloud_rename", "exchange", "disconnect", "reconnect",
-         "update", "merge", "keep", "undo", "propose")
+         "update", "merge", "keep", "undo", "propose", "accept", "repeat_line", "same_addition")
 
 
 @pytest.mark.parametrize("seed", range(12))
@@ -234,11 +258,34 @@ def test_six_rules_hold_after_every_random_step(seed):
             m.undo()
         elif step == "propose" and m.present:
             m.review.append(key(m.own[-1]))
+            m.answer("send", None)                          # the sent text waits; the base is the cloud text seen
+        elif step == "accept" and m.review:
+            # a member accepts the proposal on the server (whole, with the server's own fields); edits go on
+            m.server.append(merge.take_whole(m.server[-1], m.own[-1]))
+            m.review.clear()
+        elif step == "repeat_line":
+            side = m.own if rng.random() < 0.5 else m.server
+            b = copy.deepcopy(side[-1])
+            lines = b["body"]["ru"].split("\n")
+            lines.insert(rng.randint(0, len(lines)), rng.choice(lines))
+            side.append({**b, "body": {"ru": "\n".join(lines)}})
+        elif step == "same_addition":
+            # both write the same new line at the end; then one of them replaces the line beside it
+            line = rng.choice(WORDS) + " вместе"
+            for side in (m.own, m.server):
+                b = copy.deepcopy(side[-1])
+                side.append({**b, "body": {"ru": b["body"]["ru"] + "\n" + line}})
+            side = m.own if rng.random() < 0.5 else m.server
+            b = copy.deepcopy(side[-1])
+            lines = b["body"]["ru"].split("\n")
+            if len(lines) > 1:
+                lines[-2] = lines[-2] + " иначе"
+                side.append({**b, "body": {"ru": "\n".join(lines)}})
         s = m.state()
         # 2
         if answered:
             assert s.kind in (Kind.SAME, Kind.OWN_GOES_ON), (step, s)
         # 6
         if step != "propose":
-            assert len(m.review) == review_before
+            assert len(m.review) <= review_before
         check_rules(m, s)
