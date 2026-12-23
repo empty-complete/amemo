@@ -11,7 +11,7 @@ export function RowPicture({ g, lanes, width }: { g: RowGraph; lanes: Lane[]; wi
   return (
     // the box stretches with the row; the picture fills it (an SVG alone would take its default 150 px height)
     <span className="vgraph-box" style={{ width: w }} aria-hidden="true">
-      <svg className="vgraph" width={w} height="100%" focusable="false">
+      <svg className="vgraph" width={w} height="100%" aria-hidden="true" focusable="false">
         {g.segs.map((s) => (
           <line
             key={`${s.col}-${s.part}`}
