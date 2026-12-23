@@ -57,7 +57,7 @@ for (const locale of ["ru", "en"] as const) {
     for (const [i, name] of metricNames.entries()) {
       await expect(main.getByRole("term").nth(i)).toContainText(name);
     }
-    await main.getByText(copy.details, { exact: true }).focus();
+    await main.getByRole("button", { name: copy.details, exact: true }).focus();
     await page.keyboard.press("Enter");
     await expect(main.getByRole("table", { name: locale === "ru" ? "Пакеты" : "Packs" })).toContainText(
       "meteo",

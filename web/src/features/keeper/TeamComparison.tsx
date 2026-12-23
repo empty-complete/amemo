@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import type { components } from "../../api/schema";
+import { Fold } from "../../ui/Fold";
 
 type Change = components["schemas"]["TeamComparison"]["changes"][number];
 
@@ -48,39 +49,47 @@ export function TeamComparison({ changes }: { changes: Change[] }) {
         : c.id;
 
   if (changes.length === 0) return <p>{t("teamBuilder.same")}</p>;
+  const label = (field: string) => t(`teamBuilder.${field}`, { defaultValue: field });
+  const long = (f: Change["fields"][number]) =>
+    typeof f.before === "string" && typeof f.after === "string" && (f.before + f.after).length > LONG;
   return (
-    <ul>
-      {changes.map((c) => {
-        const long = (f: Change["fields"][number]) =>
-          typeof f.before === "string" && typeof f.after === "string" && (f.before + f.after).length > LONG;
-        const label = (field: string) => t(`teamBuilder.${field}`, { defaultValue: field });
-        return (
-          <li key={`${c.section}.${c.id}`}>
-            <span>
-              {t(`teamBuilder.section_${c.section}`)}
-              {c.section !== "preferences" && (
-                <>
-                  {" "}
-                  <code>{name(c)}</code> · {t(`teamBuilder.${c.change}`)}
-                  {c.previous && ` · ${c.previous} → ${c.id}`}
-                </>
-              )}
-              {c.fields
-                .filter((f) => !long(f))
-                .map((f) => (
-                  <span key={f.field}>
-                    {" · "}
-                    {label(f.field)}: {word(f.field, f.before)} → {word(f.field, f.after)}
-                  </span>
-                ))}
-            </span>
-            {c.fields.filter(long).map((f) => {
-              const [was, now] = around(String(f.before), String(f.after));
-              return <pre key={f.field}>{`${label(f.field)}\n− ${was}\n+ ${now}`}</pre>;
-            })}
-          </li>
-        );
-      })}
+    <ul className="team-compare">
+      {changes.map((c) => (
+        <li key={`${c.section}.${c.id}`}>
+          <strong>
+            {t(`teamBuilder.section_${c.section}`)}
+            {c.section !== "preferences" && (
+              <>
+                {" "}
+                {name(c)} · {t(`teamBuilder.${c.change}`)}
+              </>
+            )}
+          </strong>
+          {/* each changed field is a row: its name, then the old and the new value */}
+          {c.fields.length > 0 && (
+            <dl>
+              {c.fields.map((f) => (
+                <div key={f.field}>
+                  <dt>{label(f.field)}</dt>
+                  <dd>
+                    {long(f)
+                      ? t("teamBuilder.changed")
+                      : `${word(f.field, f.before)} → ${word(f.field, f.after)}`}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          )}
+          {c.fields.some(long) && (
+            <Fold summary={t("teamBuilder.details")} level={4}>
+              {c.fields.filter(long).map((f) => {
+                const [was, now] = around(String(f.before), String(f.after));
+                return <pre key={f.field}>{`${label(f.field)}\n− ${was}\n+ ${now}`}</pre>;
+              })}
+            </Fold>
+          )}
+        </li>
+      ))}
     </ul>
   );
 }

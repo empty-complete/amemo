@@ -11,6 +11,8 @@ import { formatDate } from "../../ui/format";
 import { kindChoice } from "../records/kindChoice";
 import { kindLabel } from "../records/RecordList";
 import "./kind.css";
+import { Fold } from "../../ui/Fold";
+import { Select } from "../../ui/Select";
 
 type S = components["schemas"];
 type KindState = S["KindState"];
@@ -120,8 +122,7 @@ export function KindWidget({ recordRef }: { recordRef: string }) {
         </p>
       )}
       {s.history.length > 0 && (
-        <details className="kind__history">
-          <summary>{t("kind.history")}</summary>
+        <Fold className="kind__history" summary={t("kind.history")}>
           <ol aria-label={t("kind.history")}>
             {s.history.map((e) => (
               <li key={`${e.at}-${e.action}`}>
@@ -134,7 +135,7 @@ export function KindWidget({ recordRef }: { recordRef: string }) {
               </li>
             ))}
           </ol>
-        </details>
+        </Fold>
       )}
       {owner && items.length > 0 && (
         <div className="kind__suggestions">
@@ -260,16 +261,16 @@ function ChangeKind({
         <Dialog className="modal__in" aria-label={title}>
           <Heading slot="title">{title}</Heading>
           <p className="muted">{t("kind.change_keeps")}</p>
-          <label className="kind__field">
-            {t("kind.field")}
-            <select value={kind} onChange={(e) => setKind(e.target.value)}>
+          <div className="kind__field">
+            <span aria-hidden="true">{t("kind.field")}</span>
+            <Select label={t("kind.field")} value={kind} onChange={(v) => setKind(v)}>
               {kinds.map((c) => (
                 <option key={c} value={c}>
                   {label(c)}
                 </option>
               ))}
-            </select>
-          </label>
+            </Select>
+          </div>
           {error && (
             <div role="alert" className="kind__error">
               <p>{error}</p>

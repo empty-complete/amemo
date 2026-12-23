@@ -67,21 +67,28 @@ test("перенос ветки мышью и с клавиатуры сохра
     await menu.press("ArrowUp");
     await expect(page.getByRole("menuitem", { name: "Переместить…" })).toBeFocused();
     await page.keyboard.press("Enter");
-    const destination = dialog.getByRole("combobox");
-    await destination.press("Home");
-    const index = await destination
-      .getByRole("option")
-      .evaluateAll((opts) => opts.findIndex((o) => o.textContent === "Ресурсы"));
+    // the app's select (ui/Select.tsx): Enter opens the list, Home goes to its first entry, Enter picks
+    const destination = dialog.getByRole("button", { name: /Куда переместить$/ });
+    await destination.press("Enter");
+    const list = page.getByRole("listbox");
+    await list.waitFor();
+    await page.keyboard.press("Home");
+    const index = (await list.locator(".crymenu__name").allTextContents()).indexOf("Ресурсы");
     expect(index).toBeGreaterThan(0);
     for (let i = 0; i < index; ++i) await page.keyboard.press("ArrowDown");
-    await expect(destination).toHaveValue("Ресурсы");
+    await page.keyboard.press("Enter");
+    await expect(destination).toContainText("Ресурсы");
+    await expect(destination).toBeFocused();
     await page.keyboard.press("Tab");
     await page.keyboard.press("Tab");
     await page.keyboard.press("Enter");
     await expect.poll(readFolder).toBe(`${source}/Листы`);
     await row("Астралит").press("Shift+F10");
     await page.getByRole("menuitem", { name: "Переместить…" }).press("Enter");
-    await dialog.getByRole("combobox").press("Home");
+    await dialog.getByRole("button", { name: /Куда переместить$/ }).press("Enter");
+    await page.getByRole("listbox").waitFor();
+    await page.keyboard.press("Home");
+    await page.keyboard.press("Enter");
     await dialog.getByRole("button", { name: "Переместить", exact: true }).press("Enter");
     await expect.poll(readFolder).toBe("Астралит/Листы");
     expect(requests).toEqual(["Архив/Астралит", "Астралит", source, "Астралит"]);

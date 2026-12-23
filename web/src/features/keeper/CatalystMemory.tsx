@@ -4,9 +4,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
+import { Fold } from "../../ui/Fold";
 import { Icon } from "../../ui/icons";
 import { RelativeTime } from "../../ui/RelativeTime";
-
 import { PersonalMemory } from "./PersonalMemory";
 
 const LESSONS = ["catalyst-lessons"] as const;
@@ -81,8 +81,11 @@ export function CatalystMemory() {
           </ul>
         </section>
       )}
-      <details className="kmem keeper-set__runs">
-        <summary>{t("keeper.lessons", { n: items.length })}</summary>
+      <Fold
+        className="kmem keeper-set__runs"
+        level={4}
+        summary={<>{t("keeper.lessons", { n: items.length })}</>}
+      >
         <p className="muted kmem__hint">{t("keeper.lessons_info")}</p>
         {items.length === 0 ? (
           <p className="muted">{t("keeper.lessons_empty")}</p>
@@ -110,7 +113,7 @@ export function CatalystMemory() {
             ))}
           </ul>
         )}
-      </details>
+      </Fold>
     </>
   );
 }

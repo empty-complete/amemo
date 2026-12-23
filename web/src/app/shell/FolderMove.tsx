@@ -8,6 +8,7 @@ import { ApiError, problemText } from "../../api/errors";
 import { folderApi } from "../../api/folders";
 import type { components } from "../../api/schema";
 import { savedScope, saveScope } from "../../features/map/prefs";
+import { Select } from "../../ui/Select";
 import { inFolder, moveFolderPreferences, remapFolderPath } from "./folderTree";
 
 type Folder = components["schemas"]["Folder"];
@@ -122,13 +123,13 @@ export function useFolderMove(folders: Folder[] | undefined) {
                 void submit(choice);
               }}
             >
-              <label>
-                {t("folders.move_title")}
-                <select
-                  className="fld"
+              <div className="folder-move__field">
+                <span aria-hidden="true">{t("folders.move_title")}</span>
+                <Select
+                  label={t("folders.move_title")}
                   disabled={busy}
                   value={choice.parent}
-                  onChange={(e) => setChoice({ ...choice, parent: e.target.value, error: undefined })}
+                  onChange={(parent) => setChoice({ ...choice, parent, error: undefined })}
                 >
                   <option value="">{t("folders.root")}</option>
                   {[...paths]
@@ -138,8 +139,8 @@ export function useFolderMove(folders: Folder[] | undefined) {
                         {path}
                       </option>
                     ))}
-                </select>
-              </label>
+                </Select>
+              </div>
               <label>
                 {t("folders.name")}
                 <input

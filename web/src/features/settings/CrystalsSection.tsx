@@ -130,11 +130,12 @@ function CrystalList() {
         />
         <IconButton
           icon="check"
+          tipOnFocus
           label={t("crystals.save")}
           isDisabled={!canSave}
           onPress={() => void save()}
         />
-        <IconButton icon="cross" label={t("crystals.cancel")} onPress={() => close(id)} />
+        <IconButton icon="cross" tipOnFocus label={t("crystals.cancel")} onPress={() => close(id)} />
       </div>
       {error && (
         <p id="crystal-name-error" className="cryrow__error" role="alert">

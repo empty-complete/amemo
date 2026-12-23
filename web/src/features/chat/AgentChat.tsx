@@ -352,6 +352,50 @@ function Conversation({
   );
 }
 
+/** Not connected: the same three parts as a chat (header, one scrolling log, the field at the bottom). The log holds
+ * the crystal, the sentence, the history and the questions; the crystal is small once something stands below it. */
+function Disconnected({
+  owner,
+  thread,
+  scope,
+  onThread,
+  threadsKey,
+}: {
+  owner: string;
+  thread: string | null;
+  scope: (string | number | undefined)[];
+  onThread: (id: string) => void;
+  threadsKey: unknown[];
+}) {
+  const { t } = useTranslation();
+  const [items, setItems] = useState<number | null>(null);
+  return (
+    <>
+      <div className="chat-log chat-empty" role="log" aria-label={t("chat.conversation")}>
+        {items ? <CatalystHero size="small" /> : <CatalystHero />}
+        <p>{t("chat.empty")}</p>
+        <ol className="chat-turns">
+          <DialogueHistory owner={owner} thread={thread} onItems={setItems} />
+          <PendingDecisions scope={scope} thread={thread} />
+        </ol>
+      </div>
+      <div className="chat-foot">
+        <DialogueComposer
+          owner={owner}
+          thread={thread}
+          onThread={onThread}
+          threadsKey={threadsKey}
+          legacyReady={false}
+          contextOnly
+        />
+        <Button variant="secondary" size="sm" onPress={() => settingsWindow.open("keeper")}>
+          {t("chat.connect")}
+        </Button>
+      </div>
+    </>
+  );
+}
+
 type View = "chat" | "threads" | "questions";
 
 const selectedThreads = new Map<string, string | null>();
@@ -531,25 +575,13 @@ export function AgentChat({
       ) : query.isPending || selected || threads.query.isPending ? (
         <p role="status">{t("chat.loading")}</p>
       ) : (
-        <div className="chat-empty">
-          <CatalystHero />
-          <p>{t("chat.empty")}</p>
-          <ol className="chat-turns">
-            <DialogueHistory owner={ownerId} thread={current} />
-            <PendingDecisions scope={scope} thread={current} />
-          </ol>
-          <DialogueComposer
-            owner={ownerId}
-            thread={current}
-            onThread={setOpen}
-            threadsKey={threads.key}
-            legacyReady={false}
-            contextOnly
-          />
-          <Button variant="secondary" size="sm" onPress={() => settingsWindow.open("keeper")}>
-            {t("chat.connect")}
-          </Button>
-        </div>
+        <Disconnected
+          owner={ownerId}
+          thread={current}
+          scope={scope}
+          onThread={setOpen}
+          threadsKey={threads.key}
+        />
       )}
     </section>
   );

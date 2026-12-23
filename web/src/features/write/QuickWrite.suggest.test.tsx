@@ -5,6 +5,7 @@ import { TopBar } from "../../app/shell/TopBar";
 import { db } from "../../mocks/db";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
+import { selectTrigger } from "../../test/select";
 import { SettingsView } from "../settings/SettingsView";
 import { mentionKind, setMentionKind } from "./mentionKind";
 import { resetQueue } from "./submitQueue";
@@ -108,10 +109,9 @@ test("an @name with no atom of that kind is shown as not found and is neither cr
 test("the kind @ marks is chosen in Settings: person by default", async () => {
   expect(mentionKind()).toBe("person");
   await renderWithApp(<SettingsView initial="files" />);
-  const select = await screen.findByRole("combobox", { name: "@ отмечает" });
-  await waitFor(() => expect(within(select).getByRole("option", { name: "Изделие" })).toBeInTheDocument());
-  expect(select).toHaveValue("person");
-  await userEvent.selectOptions(select, "artifact");
+  const select = await waitFor(() => selectTrigger("@ отмечает"));
+  await userEvent.click(select);
+  await userEvent.click(await screen.findByRole("option", { name: "Изделие" }));
   expect(mentionKind()).toBe("artifact");
 });
 

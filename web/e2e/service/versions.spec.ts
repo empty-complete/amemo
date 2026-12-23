@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { chooseValue } from "../select";
 
 test("saving, comparing and restoring a thought keeps every version", async ({ page }) => {
   test.setTimeout(60_000);
@@ -40,7 +41,7 @@ test("saving, comparing and restoring a thought keeps every version", async ({ p
   expect(await version()).toMatchObject({ revision: 3, agent: "person:e2e", payload: { body: { ru: old } } });
   expect(await version(2)).toMatchObject({ revision: 2, payload: { body: { ru: next } } });
   expect(await version(1)).toMatchObject({ revision: 1, payload: { body: { ru: old } } });
-  await page.getByRole("combobox", { name: /Из версии 1 в/ }).selectOption("2");
+  await chooseValue(page, page.getByRole("button", { name: /Из версии 1 в/ }), "2");
   await expect(page.locator(".hist ins")).toContainText("синий");
 
   await page.getByRole("button", { name: /Править,/ }).click();

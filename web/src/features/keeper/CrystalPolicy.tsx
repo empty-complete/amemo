@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
 import type { components } from "../../api/schema";
+import { Select } from "../../ui/Select";
 import { Row } from "../settings/Row";
 
 type Change = components["schemas"]["CatalystPolicyChange"];
@@ -47,15 +48,15 @@ export function CrystalPolicy({ scope }: { scope: unknown[] }) {
                 : undefined
             }
           >
-            <select
-              aria-label={`${name} · ${t("crystalPolicy.mode")}`}
+            <Select
+              label={`${name} · ${t("crystalPolicy.mode")}`}
               value={mode}
               disabled={off}
-              onChange={(e) =>
+              onChange={(value) =>
                 save.mutate({
                   version: policy.version,
                   crystal,
-                  mode: e.target.value as Change["mode"],
+                  mode: value as Change["mode"],
                   priority,
                 })
               }
@@ -65,18 +66,17 @@ export function CrystalPolicy({ scope }: { scope: unknown[] }) {
                   {t(`crystalPolicy.${value}`)}
                 </option>
               ))}
-            </select>
-            <select
-              aria-label={`${name} · ${t("crystalPolicy.priority")}`}
-              title={t("crystalPolicy.priority")}
+            </Select>
+            <Select
+              label={`${name} · ${t("crystalPolicy.priority")}`}
               value={priority}
               disabled={off}
-              onChange={(e) =>
+              onChange={(value) =>
                 save.mutate({
                   version: policy.version,
                   crystal,
                   mode,
-                  priority: e.target.value as Change["priority"],
+                  priority: value as Change["priority"],
                 })
               }
             >
@@ -85,7 +85,7 @@ export function CrystalPolicy({ scope }: { scope: unknown[] }) {
                   {t(`crystalPolicy.${value}`)}
                 </option>
               ))}
-            </select>
+            </Select>
           </Row>
         );
       })}

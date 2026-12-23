@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
+import { chooseValue, selectButton, selectValue } from "../select";
 
 async function selectFiles(
   page: Page,
@@ -36,13 +37,13 @@ test("a source and an attachment survive a reload and open their own pinned file
   const thought = "После переноса датчика стало меньше помех";
   await field.fill(thought);
   await selectFiles(page, "Добавить файлы", [evidence, readings]);
-  const source = form(page).getByRole("combobox", { name: "Роль файла полевой-журнал.txt" });
-  await source.selectOption("source");
+  const source = selectButton(form(page), "Роль файла полевой-журнал.txt");
+  await chooseValue(page, source, "source");
   await form(page).getByLabel("Цитата").fill("Датчик подняли на два метра.");
   await page.reload();
   await expect(field).toHaveValue(thought);
-  await expect(source).toHaveValue("source");
-  await expect(form(page).getByRole("combobox", { name: "Роль файла замеры.csv" })).toHaveValue("attachment");
+  await expect(selectValue(source)).toHaveValue("source");
+  await expect(selectValue(selectButton(form(page), "Роль файла замеры.csv"))).toHaveValue("attachment");
   await expect(form(page).getByLabel("Цитата")).toHaveValue("Датчик подняли на два метра.");
   await expect(page.locator(".thought-suggestions [aria-busy]")).toHaveAttribute("aria-busy", "false");
   expect(uploads).toHaveLength(0);
@@ -124,7 +125,7 @@ test("if the device already delivered the text, saving its attachment updates th
   await selectFiles(page, "Добавить файлы", [
     { name: "trip-list.txt", mimeType: "text/plain", buffer: Buffer.from("anemometer") },
   ]);
-  await expect(form(page).getByRole("combobox")).toHaveValue("attachment");
+  await expect(selectValue(selectButton(form(page), "Роль файла trip-list.txt"))).toHaveValue("attachment");
   let priorRef = "";
   await page.route("**/api/v1/submit", async (route) => {
     if (!priorRef) {
@@ -162,7 +163,7 @@ test("Ctrl+N on the map cites a page of the selected PDF", async ({ page }) => {
     buffer: readFileSync("src/mocks/fixtures/manual.pdf"),
   };
   await selectFiles(page, "Добавить файлы", [file]);
-  await sheet.getByRole("combobox", { name: "Роль файла station-manual.pdf" }).selectOption("source");
+  await chooseValue(page, selectButton(sheet, "Роль файла station-manual.pdf"), "source");
   const done = sheet.getByRole("button", { name: "Готово" });
   await expect(done).toBeDisabled();
   const quote = "Данные передаются по линии RS-485 раз в минуту.";

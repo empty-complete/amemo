@@ -555,7 +555,7 @@ test("строки облачных чатов следуют за доступ�
   server.events.on("request:start", count);
   try {
     await renderWithApp(<ConnectionsSection />);
-    const open = await screen.findByRole("button", { name: "Открыть доступ облачным чатам" });
+    const open = await screen.findByRole("switch", { name: "Открыть amemo облачным чатам" });
     await waitFor(() => expect(open).toBeEnabled());
     const before = reads;
     await userEvent.setup().click(open);

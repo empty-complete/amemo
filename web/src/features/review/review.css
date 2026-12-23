@@ -84,9 +84,14 @@
 .qrow > * {
   min-width: 0;
 }
+/* the second line keeps what fits whole: a part that does not fit wraps onto a hidden line, the time first,
+   then the advice; no letter is cut. Only the author or document shortens, with an ellipsis. */
 .qrow__meta {
   display: flex;
-  gap: var(--s-sm);
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 24px var(--s-sm);
+  height: 24px;
   min-width: 0;
   overflow: hidden;
   color: var(--ink-2);
@@ -98,7 +103,7 @@
 }
 .qrow__meta > .qrow__doc,
 .qrow__meta > span:nth-child(2) {
-  flex: 0 1 auto;
+  max-width: 45%;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -533,4 +538,55 @@
 }
 .dupscan__text {
   overflow-wrap: anywhere;
+}
+/* the search takes the row, «Фильтры» sits at its end; the choices open in a panel */
+.rfilters {
+  flex-wrap: nowrap;
+  align-items: center;
+}
+.rfilters form {
+  flex: 1;
+  min-width: 0;
+}
+.rfilters form .fld {
+  width: 100%;
+}
+/* «Показать ещё»: a normal button, not a bar across the column */
+.review__list > .review__more {
+  align-self: center;
+}
+/* the tab names stay on one line; on a narrow column the tabs scroll instead of wrapping */
+.rtabs {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.rtab {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+/* blocks over the queue keep to the column's width */
+.review__list > * {
+  min-width: 0;
+  max-width: calc(100% - 2 * var(--s-md));
+}
+.review__list > .queue {
+  max-width: none;
+}
+@media (max-width: 40rem) {
+  .rtab {
+    padding-inline: var(--s-xs);
+  }
+  /* a phone has no keys: no hint; «Показать ещё» stands under the list's edge, not over its last row */
+  .review__list > .review__keys {
+    display: none;
+  }
+  .review__list > .queue {
+    border-bottom: 1px solid var(--separator);
+  }
+  .review__list > .review__more {
+    margin-block: var(--s-xs);
+  }
+}
+.review__list > .clearpairs {
+  margin-inline: var(--s-md);
 }

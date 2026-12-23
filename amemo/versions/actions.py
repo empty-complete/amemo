@@ -189,7 +189,7 @@ def _write(conn, t: Target, body: dict, *, agent: str, reason: str, parents, sta
         cs = records._new_changeset(conn, agent=agent, activity=None, reason=reason, state="approved",
                                     check_report=None, at=at)
     keep = status if status != t.own_status else None
-    plan = records._Planned(records.Item("atom", body, t.mine, status=keep, parents=tuple(parents)), t.mine,
+    plan = records._Planned(records.Item("atom", body, t.mine, status=keep, parents=list(parents)), t.mine,
                             f"atm:{t.mine}", new=False, crystal=t.own_crystal)
     try:
         records._prepare_body(conn, plan, {})
@@ -610,6 +610,7 @@ def send(conn: psycopg.Connection, ref, body, *, agent: str, objects=None) -> di
     try:
         answer = sync._call(transport, "POST", "/api/v1/sync/push", json_body={
             "format": sync.FORMAT, "base": str(remote.base), "crystal": str(remote.crystal), "units": [unit],
+            **({"installation": inst} if (inst := sync.installation(conn, remote)) else {}),
             **({"ontology": {k: offered[k] for k in ("digest", "generation")}} if offered else {})})
     except sync.SyncError as e:
         if e.state == "offline":
@@ -697,7 +698,8 @@ def proposal_preview(conn: psycopg.Connection, ref, item, *, agent: str, princip
     result = merge3_.merge3(base, own, exact, renames_own=store.renames_after(conn, record_id, base_id))
     removes = view.changes(conn, own, merge3_.take_whole(own, exact))
     return {"base": view.point(conn, uuid.UUID(base_id)) if base_id else None, "digest": result.digest,
-            "heads": {"mine": str(current[0]), "other": str(it["revision_id"])},
+            "heads": {"mine": review._wire(conn, "atom", current[0]),        # the ids shown carries back
+                      "other": review._wire(conn, "atom", it["revision_id"])},
             "joined": _joined(base, own, exact, result), "places": [_place_json(p) for p in result.places],
             "result": {"payload": result.body, "changes": view.changes(conn, own, result.body)},
             "status": current[2], "exposes": {"chats": [], "catalyst": False},
@@ -717,39 +719,30 @@ def proposal_answer(conn: psycopg.Connection, ref, item, body, *, agent: str, pr
         raise VersionError("answer: accept, take, branch or withdraw", code="bad_request", status=400)
     it = _proposal_item(conn, ref, item)
     heads = body.get("heads") or {}
-    current = conn.execute("SELECT id FROM atom_current WHERE atom_id = %s", (it["record_id"],)).fetchone()
-    if answer in ("accept", "take") and heads.get("mine") is not None and current is not None \
-            and str(heads["mine"]) != str(current[0]):
-        raise VersionError("the main version moved since the preview: look again", code="version_moved")
-    remote = _remote_of_item(conn, it["id"])
-    if remote is not None:
-        _forward(conn, remote, f"/api/v1/records/atm:{it['record_id']}/versions/proposals/{it['id']}", body,
-                 agent=agent, objects=objects)
-    elif answer == "withdraw":
-        person = getattr(principal, "person", None)
-        admin = principal is None or getattr(principal, "role", None) == "admin"
-        try:
-            review.withdraw(conn, it["id"], agent=agent, person=person, admin=admin)
-        except review.ReviewError as e:
-            raise VersionError(str(e), code=e.code, status=403 if e.code == "forbidden" else 409) from None
-    else:
-        choices = {}
-        for c in body.get("choices") or []:
-            if not isinstance(c, dict) or not isinstance(c.get("id"), str) or c.get("take") not in (*MODEL_TO_PLACE,
-                                                                                                    "text"):
-                raise VersionError("choices: {id, take: mine | other | both | text, text}", code="bad_request",
-                                   status=400)
-            choices[c["id"]] = {"write": c.get("text", "")} if c["take"] == "text" else MODEL_TO_PLACE[c["take"]]
-        if answer == "accept" and choices:      # the choices were made on the texts the digest names
-            shown = proposal_preview(conn, ref, it["id"], agent=agent, principal=principal, objects=objects)
-            if body.get("digest") != shown["digest"]:
-                raise VersionError("the versions changed since the places were shown", code="version_moved")
-        try:
+    # what was shown: the two texts and, with choices, the digest of the places (review.resolve checks them; on a
+    # member's amemo api.review_resolve forwards to the server, which must have the feature merge or withdraw)
+    shown = {k: v for k, v in (("main", heads.get("mine")), ("proposal", heads.get("other")),
+                                ("digest", body.get("digest"))) if v is not None} or None
+    try:
+        if answer == "withdraw":
+            person = getattr(principal, "person", None)
+            admin = principal is None or getattr(principal, "role", None) == "admin"
+            api.review_withdraw(conn, it["id"], agent=agent, person=person, admin=admin, store=objects)
+        else:
+            choices = {}
+            for c in body.get("choices") or []:
+                if not isinstance(c, dict) or not isinstance(c.get("id"), str) \
+                        or c.get("take") not in (*MODEL_TO_PLACE, "text"):
+                    raise VersionError("choices: {id, take: mine | other | both | text, text}", code="bad_request",
+                                       status=400)
+                choices[c["id"]] = {"write": c.get("text", "")} if c["take"] == "text" else MODEL_TO_PLACE[c["take"]]
             api.review_resolve(conn, it["id"], agent=agent, outcome=PROPOSAL_ANSWERS[answer],
-                               choices=choices if answer == "accept" else None, whole=answer == "take")
-        except review.ReviewError as e:
-            raise VersionError(str(e), code="choice_missing" if e.code == "merge_places" else e.code,
-                               status=400 if e.code == "merge_places" else 409, **e.extra) from None
+                               choices=choices if answer == "accept" else None, whole=answer == "take",
+                               shown=shown if answer != "branch" else None, store=objects)
+    except review.ReviewError as e:
+        code = "choice_missing" if e.code == "merge_places" else e.code
+        raise VersionError(str(e), code=code, status={"choice_missing": 400, "forbidden": 403}.get(code, 409),
+                           **getattr(e, "extra", {})) from None
     now = conn.execute("SELECT c.id, c.n, c.changeset_id, a.status FROM atom_current c JOIN atom a "
                        "ON a.id = c.atom_id WHERE c.atom_id = %s", (it["record_id"],)).fetchone()
     return {"ref": f"atm:{it['record_id']}", "revision": now[1] if now else None,

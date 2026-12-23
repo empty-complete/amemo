@@ -1,12 +1,31 @@
 // Crystals on the memory map (Figma K-09): with «Все кристаллы» chosen, a record's crystal is told by the shape of its
-// node — the main crystal keeps circles, the others take a diamond, a square, a triangle and a hexagon. The fill still
-// tells the family and a dashed ring still means «on review». More than five crystals: every crystal but the main one
-// shares the diamond, and the legend says so.
+// node — the main crystal keeps circles, the others take a diamond, a square, a triangle, a hexagon, a triangle down,
+// a pentagon, a spark and a cross. The fill still tells the family and a dashed ring still means «on review». More
+// crystals than shapes: the first ones keep a shape each and the rest share the last, and the legend says how many.
 import type { MapNode } from "./model";
 
-export type Shape = "circle" | "diamond" | "square" | "triangle" | "hexagon";
-export const SHAPES: readonly Shape[] = ["circle", "diamond", "square", "triangle", "hexagon"];
-/** Crystals that get a shape each; past it the others share one. */
+export type Shape =
+  | "circle"
+  | "diamond"
+  | "square"
+  | "triangle"
+  | "hexagon"
+  | "down"
+  | "pentagon"
+  | "spark"
+  | "cross";
+export const SHAPES: readonly Shape[] = [
+  "circle",
+  "diamond",
+  "square",
+  "triangle",
+  "hexagon",
+  "down",
+  "pentagon",
+  "spark",
+  "cross",
+];
+/** Crystals that get a shape each; past it the last shape is shared. */
 export const MAX_SHAPES = SHAPES.length;
 
 export interface ShapePlan {
@@ -18,21 +37,20 @@ export interface ShapePlan {
 
 /** Shapes for crystals already in the switcher's order (main first). */
 export function crystalShapes(crystals: readonly { id: string; name: string; main: boolean }[]): ShapePlan {
+  const main = crystals.find((c) => c.main);
+  // the main crystal keeps circles wherever the switcher puts it
+  const ordered = main ? [main, ...crystals.filter((c) => c !== main)] : [...crystals];
   const shapes = new Map<string, Shape>();
-  if (crystals.length <= MAX_SHAPES) {
-    crystals.forEach((c, i) => {
-      shapes.set(c.id, SHAPES[i] ?? "circle");
-    });
-    return {
-      shapes,
-      legend: crystals.map((c, i) => ({ shape: SHAPES[i] ?? "circle", name: c.name })),
-    };
-  }
-  const main = crystals.find((c) => c.main) ?? crystals[0];
+  const own = ordered.length <= MAX_SHAPES ? ordered.length : MAX_SHAPES - 1;
   const legend: ShapePlan["legend"] = [];
-  for (const c of crystals) shapes.set(c.id, c.id === main?.id ? "circle" : "diamond");
-  if (main) legend.push({ shape: "circle", name: main.name });
-  legend.push({ shape: "diamond", name: "", others: crystals.length - (main ? 1 : 0) });
+  ordered.forEach((c, i) => {
+    const shape = SHAPES[Math.min(i, MAX_SHAPES - 1)] ?? "circle";
+    shapes.set(c.id, shape);
+    if (i < own) legend.push({ shape, name: c.name });
+  });
+  if (ordered.length > own) {
+    legend.push({ shape: SHAPES[MAX_SHAPES - 1] ?? "cross", name: "", others: ordered.length - own });
+  }
   return { shapes, legend };
 }
 
@@ -59,11 +77,41 @@ export function traceShape(ctx: Path, shape: Exclude<Shape, "circle">, x: number
     ctx.moveTo(x, y - h);
     ctx.lineTo(x + h * 0.94, y + h * 0.62);
     ctx.lineTo(x - h * 0.94, y + h * 0.62);
+  } else if (shape === "down") {
+    const h = r * 1.1;
+    ctx.moveTo(x, y + h);
+    ctx.lineTo(x + h * 0.94, y - h * 0.62);
+    ctx.lineTo(x - h * 0.94, y - h * 0.62);
+  } else if (shape === "cross") {
+    const a = r * 0.9;
+    const b = r * 0.34;
+    const pts = [
+      [-b, -a],
+      [b, -a],
+      [b, -b],
+      [a, -b],
+      [a, b],
+      [b, b],
+      [b, a],
+      [-b, a],
+      [-b, b],
+      [-a, b],
+      [-a, -b],
+      [-b, -b],
+    ];
+    pts.forEach(([dx, dy], i) => {
+      if (i === 0) ctx.moveTo(x + (dx ?? 0), y + (dy ?? 0));
+      else ctx.lineTo(x + (dx ?? 0), y + (dy ?? 0));
+    });
   } else {
-    for (let i = 0; i < 6; i++) {
-      const a = (Math.PI / 3) * i;
-      const px = x + r * Math.cos(a);
-      const py = y + r * Math.sin(a);
+    // a hexagon, a pentagon and a spark: points around the centre (the spark alternates an inner radius)
+    const n = shape === "hexagon" ? 6 : shape === "pentagon" ? 5 : 10;
+    const start = shape === "hexagon" ? 0 : -Math.PI / 2;
+    for (let i = 0; i < n; i++) {
+      const a = start + ((Math.PI * 2) / n) * i;
+      const rr = shape === "spark" ? (i % 2 ? r * 0.5 : r * 1.15) : shape === "pentagon" ? r * 1.05 : r;
+      const px = x + rr * Math.cos(a);
+      const py = y + rr * Math.sin(a);
       if (i === 0) ctx.moveTo(px, py);
       else ctx.lineTo(px, py);
     }
