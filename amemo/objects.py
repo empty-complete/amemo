@@ -84,7 +84,7 @@ def personal_first(conn, column: str = "object_id") -> str:
 
 def _own(conn, remote, object_id) -> None:
     conn.execute("INSERT INTO sync_object (object_id, remote, origin) VALUES (%s, %s, 'local') "
-                 "ON CONFLICT (object_id) DO NOTHING", (object_id, remote))
+                 "ON CONFLICT (object_id, remote) DO NOTHING", (object_id, remote))
 
 OBJECTS_LOCK = 0x616D656D00000002          # ключ pg_advisory_xact_lock записи объектов: «amemo» + 2
 # адрес сайта: схема, www. или первый сегмент — домен латиницей («example.org/docs/TS.pdf»)
