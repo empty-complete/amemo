@@ -7,6 +7,7 @@ import { errorText } from "../../api/errors";
 import { contentUrl, q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { FileLink } from "../../ui/FileLink";
+import { Fold } from "../../ui/Fold";
 import { creditName, formatDate, formatTime } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { KindChip } from "../../ui/KindChip";
@@ -188,10 +189,7 @@ function RevisionDiff({ view, n, revisions }: { view: View; n: number; revisions
   return (
     <div className="hist__compare">
       {old.data && (
-        <details>
-          <summary>
-            {t("record.version_number", { n })} · {creditName(old.data.credit, t)}
-          </summary>
+        <Fold level={4} summary={`${t("record.version_number", { n })} · ${creditName(old.data.credit, t)}`}>
           <pre>
             {recordToDocument(
               old.data.payload as AtomPayload,
@@ -200,7 +198,7 @@ function RevisionDiff({ view, n, revisions }: { view: View; n: number; revisions
               i18n.language,
             )}
           </pre>
-        </details>
+        </Fold>
       )}
       <div className="vdiff__pick">
         <span aria-hidden="true">{t("record.version_from", { n })}</span>

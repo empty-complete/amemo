@@ -1936,7 +1936,7 @@ const scenes = {
       });
     await shot(page, "13-base-overview");
     const tabs = page.locator("main [role=tab]");
-    const summaries = page.locator("main details > summary");
+    const summaries = page.locator("main details > summary, main .uifold__trigger");
     const useTabs = (await tabs.count()) > 0;
     const toggles = useTabs ? tabs : summaries;
     const n = await toggles.count();
@@ -2680,7 +2680,7 @@ const scenes = {
     await page.locator(".migr").waitFor({ state: "detached" });
   },
   // 36. переезд из Obsidian (образец tests/fixtures/obsidian-vault): источник, пустая папка, просмотр, имя занято,
-  // перенос, итог и непринятые заметки. Последняя сцена: она добавляет кристалл «Хранилище».
+  // перенос, итог и непринятые заметки. Последняя сцена: она добавляет кристалл «Заметки Obsidian».
   async "36-crystal-migration"(page) {
     await ensureCrystals(page);
     await open(page, "/ui/");
@@ -2709,7 +2709,7 @@ const scenes = {
     await name.fill("obsidian");
     await page.locator(".migr .cryrow__error").waitFor();
     await shot(page, "36-migration-name-taken");
-    await name.fill("Хранилище");
+    await name.fill("Заметки Obsidian");
     await page.locator(".migr__name button[type=submit]").click();
     await page.locator(".migr__bar, .migr__done").first().waitFor();
     await shot(page, "36-migration-running");
@@ -3273,7 +3273,7 @@ const scenes = {
             id: RUN,
             source: "obsidian",
             state: "running",
-            crystal: { id: "01938a4c-0000-7000-8000-0000000000c8", name: "Хранилище Obsidian" },
+            crystal: { id: "01938a4c-0000-7000-8000-0000000000c8", name: "Заметки Obsidian" },
             progress: { phase: "notes", done: 84, total: 212 },
             started_at: at(-2),
           }),
@@ -4254,12 +4254,16 @@ const scenes = {
       .filter({ hasText: t("settings.s_storage") })
       .first()
       .click();
+    // «Импорт и экспорт» opens under one line of the crystals section
+    await page.getByRole("button", { name: t("settings.s_bundles") }).click();
     await page.getByRole("tab", { name: t("bundles.tab_import") }).click();
     const flow = page.locator(".bimport");
     await flow.locator("input[type=file]").setInputFiles(note);
-    const select = flow.getByRole("combobox", { name: t("bundles.crystal") });
+    // the app's select: a button named «<value> <label>», its entries in the .crymenu list
+    const select = flow.getByRole("button", { name: new RegExp(`${t("bundles.crystal")}$`) });
     await select.waitFor();
-    await select.selectOption({ label: target });
+    await select.click();
+    await page.locator(".crymenu").getByRole("option", { name: target, exact: true }).click();
     await select.scrollIntoViewIfNeeded();
     await shot(page, "75-bundle-import-crystal", { flow: await box(flow) });
     await flow.getByRole("button", { name: t("bundles.dry") }).click();
@@ -4269,7 +4273,7 @@ const scenes = {
     await done.scrollIntoViewIfNeeded();
     await shot(page, "75-bundle-import-done", { done: await box(done) });
   },
-  // 74. снова в существующий кристалл (сцена 36 перенесла образец в «Хранилище»): копия хранилища с одной
+  // 74. снова в существующий кристалл (сцена 36 перенесла образец в «Заметки Obsidian»): копия папки с одной
   // изменённой, одной удалённой и одной новой заметкой — просмотр «Что изменится», затем итог с пропавшими
   async "74-migration-again"(page) {
     // the same vault folder as scene 36 (its source is the folder name), with one changed, one gone and one new note
@@ -4302,7 +4306,7 @@ const scenes = {
     await page.locator("#migr-path").fill(vault);
     await page.locator("#migr-path").press("Enter");
     await page.locator("#migr-name").waitFor();
-    // «В существующий» takes the crystal that already holds this vault (scene 36 moved it into «Хранилище»)
+    // «В существующий» takes the crystal that already holds this vault (scene 36 moved it into «Заметки Obsidian»)
     // the pill is what a person presses; React Aria's hidden input lies under it
     await page.locator(".migr__choice", { hasText: t("migrate.target_into") }).click();
     const changes = page.getByRole("region", { name: t("migrate.into_title") });
@@ -4337,7 +4341,8 @@ const scenes = {
     await shot(page, "73-projects-bind-form", { form: await box(form) });
     await form.getByRole("textbox", { name: t("crystals.project_folder") }).fill(folder);
     const [first, second] = Object.values(made);
-    await form.getByRole("combobox", { name: t("crystals.project_crystal") }).selectOption(first.id);
+    await form.getByRole("button", { name: new RegExp(`${t("crystals.project_crystal")}$`) }).click();
+    await page.locator(`.crymenu [role="option"]:has([data-value="${first.id}"])`).click();
     await form.getByRole("button", { name: t("crystals.project_bind_do") }).click();
     const row = block.locator(".cryrow__item", { hasText: folder });
     await row.waitFor();
@@ -4345,7 +4350,8 @@ const scenes = {
     await shot(page, "73-projects-bound", { block: await box(block) });
     await block.getByRole("button", { name: t("crystals.project_bind") }).click();
     await form.getByRole("textbox", { name: t("crystals.project_folder") }).fill(folder);
-    await form.getByRole("combobox", { name: t("crystals.project_crystal") }).selectOption(second.id);
+    await form.getByRole("button", { name: new RegExp(`${t("crystals.project_crystal")}$`) }).click();
+    await page.locator(`.crymenu [role="option"]:has([data-value="${second.id}"])`).click();
     await form.getByRole("button", { name: t("crystals.project_bind_do") }).click();
     await form.locator(".projbind__confirm").waitFor();
     await shot(page, "73-projects-bind-replace", { form: await box(form) });

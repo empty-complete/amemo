@@ -1,13 +1,15 @@
 import { Button } from "@heroui/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiFetch } from "../../api/auth";
 import { api, langHeaders } from "../../api/client";
 import { ApiError, problemFromResponse, problemText } from "../../api/errors";
 import type { components } from "../../api/schema";
+import { FileButton } from "../../ui/FileButton";
 import { Icon } from "../../ui/icons";
+import { Select } from "../../ui/Select";
 import { type Crystal, sortCrystals, useCrystal } from "../crystals/choice";
 
 type Imported = components["schemas"]["Imported"];
@@ -44,7 +46,7 @@ export function ImportFlow() {
     switcher.main;
   /** The crystal the trial import was run for: the import goes there, so a changed choice asks for a new trial. */
   const [tried, setTried] = useState<string | null>(null);
-  const file = useRef<HTMLInputElement>(null);
+  const [chosen, setChosen] = useState<string | null>(null);
   const [ins, setIns] = useState<Inspect | null>(null);
   const [trust, setTrust] = useState<"keep" | "review">("keep");
   const [dry, setDry] = useState<Imported | null>(null);
@@ -61,7 +63,7 @@ export function ImportFlow() {
     setDry(null);
     setDone(null);
     setErr(null);
-    if (clearFile && file.current) file.current.value = "";
+    if (clearFile) setChosen(null);
   };
 
   const inspect = async (f: File) => {
@@ -139,19 +141,21 @@ export function ImportFlow() {
           </li>
         ))}
       </ol>
-      <label className="fl">
-        {t("bundles.pick_file")}
-        <input
-          ref={file}
-          className="fld"
-          type="file"
-          accept=".zip,.md,application/zip,text/markdown"
-          onChange={(e) => {
-            const f = e.target.files?.[0];
-            if (f) void inspect(f);
+      <div className="fl">
+        <span aria-hidden="true">{t("bundles.pick_file")}</span>
+        <FileButton
+          label={t("bundles.pick_file")}
+          accept={[".zip", ".md", "application/zip", "text/markdown"]}
+          chosen={chosen}
+          onFiles={([f]) => {
+            if (!f) return;
+            setChosen(f.name);
+            void inspect(f);
           }}
-        />
-      </label>
+        >
+          {t("bundles.pick_button")}
+        </FileButton>
+      </div>
       {err && (
         <p className="fielderr" role="alert">
           {err}
@@ -202,14 +206,14 @@ export function ImportFlow() {
             </fieldset>
           )}
           {!done && crystals.length > 1 && (
-            <label className="fl">
-              {t("bundles.crystal")}
-              <select
-                className="fld"
+            <div className="fl">
+              <span aria-hidden="true">{t("bundles.crystal")}</span>
+              <Select
+                label={t("bundles.crystal")}
                 value={crystal?.id ?? ""}
                 disabled={busy}
-                onChange={(e) => {
-                  setPicked(e.target.value);
+                onChange={(v) => {
+                  setPicked(v);
                   setDry(null); // the trial was for another crystal: run it again
                 }}
               >
@@ -218,8 +222,8 @@ export function ImportFlow() {
                     {c.name}
                   </option>
                 ))}
-              </select>
-            </label>
+              </Select>
+            </div>
           )}
           {!dry && !done && (
             <div className="editor__foot">

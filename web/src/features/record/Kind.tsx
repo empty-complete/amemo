@@ -11,6 +11,7 @@ import { formatDate } from "../../ui/format";
 import { kindChoice } from "../records/kindChoice";
 import { kindLabel } from "../records/RecordList";
 import "./kind.css";
+import { Fold } from "../../ui/Fold";
 import { Select } from "../../ui/Select";
 
 type S = components["schemas"];
@@ -121,8 +122,7 @@ export function KindWidget({ recordRef }: { recordRef: string }) {
         </p>
       )}
       {s.history.length > 0 && (
-        <details className="kind__history">
-          <summary>{t("kind.history")}</summary>
+        <Fold className="kind__history" summary={t("kind.history")}>
           <ol aria-label={t("kind.history")}>
             {s.history.map((e) => (
               <li key={`${e.at}-${e.action}`}>
@@ -135,7 +135,7 @@ export function KindWidget({ recordRef }: { recordRef: string }) {
               </li>
             ))}
           </ol>
-        </details>
+        </Fold>
       )}
       {owner && items.length > 0 && (
         <div className="kind__suggestions">

@@ -144,21 +144,12 @@
   margin: 0;
 }
 /* одна кнопка «Открыть доступ облачным чатам», шаги входа и разрешения, свёрнутый «Свой адрес» */
-.cloud-set__open {
+/* «Подключить чат»: the button, then its hint at the column's full width (no narrow column beside it on a phone) */
+.cloud-set__connect {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: var(--s-xs);
-}
-.cloud-set__lead {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--s-xs);
-  margin: 0;
-}
-.cloud-set__lead svg {
-  flex: none;
-  margin-top: 3px;
+  gap: var(--s-2xs);
 }
 .cloud-set__step > span {
   min-width: 0;

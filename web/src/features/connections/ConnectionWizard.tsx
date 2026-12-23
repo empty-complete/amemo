@@ -13,7 +13,6 @@ import { useCopy } from "../../ui/useCopy";
 import { detailKey } from "../cloud/api";
 import { LinkFallback, useOpenLink } from "../cloud/OpenLink";
 import { ProfileConsent } from "../keeper/ProfileConsent";
-import { TeamEntry } from "../keeper/TeamEntry";
 import { CLOUD_CHATS, settingsWindow } from "../settings/store";
 import {
   type ConnectionResult,
@@ -331,9 +330,8 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
               {cloudOpened && (connected.length > 0 || left.length > 0) && (
                 <p>{t("connections.wizard.done_cloud")}</p>
               )}
-              <p>{t("memory.intro")}</p>
+              {/* what was connected and what is left; the Catalyst's team and Git stay in its settings */}
               <ProfileConsent />
-              <TeamEntry scope={["onboarding"]} initial="git" />
               {connected.length > 0 && (
                 <ul className="connwiz__marks">
                   {connected.map((r) => (

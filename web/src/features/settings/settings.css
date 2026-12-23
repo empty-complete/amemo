@@ -126,6 +126,14 @@
   .settings__row > .settings__id {
     flex-basis: 100%;
   }
+  /* a field on its own line starts at the left edge and takes the full width, as the other rows (the name) */
+  .settings__row > .settings__ctl:has(input.fld) > :first-child {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .settings__row > .settings__id code {
+    text-align: start;
+  }
   /* a crystal row's actions (count, kinds, ontology, rename, merge) wrap instead of widening the section */
   .setview__body .cryrow__acts {
     flex-shrink: 1;
@@ -208,33 +216,6 @@
 }
 .settings__leave {
   margin-top: var(--s-sm);
-}
-/* a switch, not a checkbox: a track with a knob; the native input keeps keyboard, focus ring and role=switch */
-.settings__switch {
-  display: inline-flex;
-}
-.settings__switch input {
-  appearance: none;
-  width: 2.25rem;
-  height: 1.25rem;
-  margin: 0;
-  border: 2px solid transparent;
-  border-radius: 1rem;
-  background:
-    radial-gradient(circle closest-side, var(--surface) 98%, #0000) left / 1rem 100% no-repeat
-    color-mix(in srgb, var(--muted) 45%, transparent);
-  cursor: pointer;
-}
-.settings__switch input:checked {
-  background-color: var(--press);
-  background-position: right;
-}
-.settings__switch input:disabled {
-  opacity: 0.5;
-}
-.settings__switch input:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
 }
 .settings__keys {
   width: 100%;

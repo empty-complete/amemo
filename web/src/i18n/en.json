@@ -1283,6 +1283,7 @@
     "report": "Open report",
     "again": "Build another",
     "pick_file": "File: an amemo bundle (.zip) or Markdown notes (.md or a zipped Obsidian vault)",
+    "pick_button": "Choose a file",
     "inspect": "Inspect",
     "from": "From crystal {{base}} · built by {{agent}} · {{when}}",
     "in_bundle": "In the bundle",
@@ -1909,8 +1910,7 @@
   },
   "memory": {
     "profile": "Personal profile",
-    "consent": "Allow Catalyst to infer and remember observations about you. Turning this off stops collection and use. Chat and search remain available.",
-    "intro": "Catalyst starts as your assistant. Messages and excerpts from allowed crystals may be sent to the connection you select."
+    "consent": "Allow Catalyst to infer and remember observations about you. Turning this off stops collection and use. Chat and search remain available."
   },
   "keeper": {
     "title": "Catalyst",
@@ -2465,7 +2465,6 @@
     "type_code": "Type this code on the sign-in page in the chat.",
     "code_label": "Code for the sign-in page",
     "never_share": "Never give this code to anyone.",
-    "open": "Open access for cloud chats",
     "third_party": "The address comes from the third-party service Tailscale. It needs a Tailscale account, free for personal use.",
     "sign_in": "Sign in",
     "sign_in_hint": "Sign in to Tailscale in the browser, then come back here.",
