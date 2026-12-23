@@ -96,16 +96,15 @@ def test_snapshot_restore_opens_the_old_file_version(pgdb, tmp_path, docs):
 
 
 def test_snapshot_restores_into_a_root_that_is_a_mount_point(pgdb, tmp_path, docs, monkeypatch):
-    """Папка объектов — том Docker (точка монтирования): соседняя временная папка на другой файловой системе
-    (EXDEV), сам корень не удалить (EBUSY). Восстановление собирает копию внутри корня и ставит её содержимое на
-    место; корень остаётся тем же каталогом, временной папки не остаётся."""
+    """Папка объектов — точка монтирования (том Docker или bind mount с того же диска, st_dev тот же): соседняя
+    временная папка — на другой стороне границы (EXDEV), сам корень не удалить (EBUSY). Существующий корень всегда
+    получает копию внутри себя и её содержимое на место; корень остаётся тем же каталогом, временной папки нет."""
     src, dst = pgdb(), pgdb()
     fill(src, tmp_path / "objects", docs)
     snap = backup.snapshot(src, tmp_path / "objects", tmp_path / "snap", now=NOW)
     root = tmp_path / "volume" / "objects"
     root.mkdir(parents=True)
     inode = root.stat().st_ino
-    monkeypatch.setattr(backup, "_same_device", lambda a, b: False)
     real_replace = backup.os.replace
 
     def no_cross(a, b):                                   # как у тома: в корень и из него — только внутри корня
@@ -113,6 +112,13 @@ def test_snapshot_restores_into_a_root_that_is_a_mount_point(pgdb, tmp_path, doc
         if (root in a.parents or a == root) != (root in b.parents):
             raise OSError(18, "Invalid cross-device link")
         return real_replace(a, b)
+    real_rmdir = Path.rmdir
+
+    def busy(path):                                       # точку монтирования не удалить
+        if Path(path) == root:
+            raise OSError(16, "Device or resource busy")
+        return real_rmdir(path)
+    monkeypatch.setattr(Path, "rmdir", busy)
     monkeypatch.setattr(backup.os, "replace", no_cross)
 
     report = backup.restore(snap["path"], dst, objects_root=root)
@@ -121,6 +127,16 @@ def test_snapshot_restores_into_a_root_that_is_a_mount_point(pgdb, tmp_path, doc
     assert not [p.name for p in root.iterdir() if p.name.startswith(".restore-")]
     ok, log = validate(root)
     assert ok, log
+
+
+def test_a_snapshot_is_listed_with_the_path_the_restore_takes(pgdb, tmp_path, docs):
+    """amemo backup create --snapshot печатает путь, который принимает restore, и backup list показывает снимок."""
+    src = pgdb()
+    fill(src, tmp_path / "objects", docs)
+    snap = backup.snapshot(src, tmp_path / "objects", tmp_path / "bk", now=NOW)
+    assert backup.snapshots(tmp_path / "bk") == [{"name": Path(snap["path"]).name, "path": snap["path"],
+                                                  "created_at": snap["created_at"]}]
+    assert backup.backups(tmp_path / "bk") == []                # копии и снимки — разные списки
 
 
 def test_restore_refuses_unsafe_targets_before_writing(pgdb, tmp_path, docs, monkeypatch):
