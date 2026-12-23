@@ -1,5 +1,4 @@
 import { expect, test } from "@playwright/test";
-import { chooseValue } from "../select";
 
 test("saving, comparing and restoring a thought keeps every version", async ({ page }) => {
   test.setTimeout(60_000);
@@ -31,18 +30,24 @@ test("saving, comparing and restoring a thought keeps every version", async ({ p
   await editor.fill(next);
   await save();
   expect(await version()).toMatchObject({ revision: 2, payload: { body: { ru: next } } });
-  await page.getByRole("button", { name: "История", exact: true }).click();
-  await page.getByRole("button", { name: "Сравнить с текущей" }).click();
-  await expect(page.locator(".hist del")).toContainText("красный");
-  await expect(page.locator(".hist ins")).toContainText("синий");
+  // the screen «Версии» (the service has no versions routes yet: one line of own revisions from the history)
+  await page.getByRole("button", { name: "Версии", exact: true }).click();
+  const list = page.getByRole("listbox", { name: "Версии и ревизии" });
+  await list.getByRole("option", { name: /^Моя 1\./ }).click();
+  const pane = page.locator(".vpane");
+  await expect(pane.locator("del").first()).toContainText("синий");
+  await expect(pane.locator("ins").first()).toContainText("красный");
   const restore = submitted();
-  await page.getByRole("button", { name: "Вернуть эту ревизию" }).click();
+  await pane.getByRole("button", { name: "Взять эту" }).click();
   expect((await restore).status()).toBe(200);
   expect(await version()).toMatchObject({ revision: 3, agent: "person:e2e", payload: { body: { ru: old } } });
   expect(await version(2)).toMatchObject({ revision: 2, payload: { body: { ru: next } } });
   expect(await version(1)).toMatchObject({ revision: 1, payload: { body: { ru: old } } });
-  await chooseValue(page, page.getByRole("button", { name: /Из версии 1 в/ }), "2");
-  await expect(page.locator(".hist ins")).toContainText("синий");
+  // an old link to a revision opens the same dot, compared with the current version
+  await page.goto(`./atom/${ref}?revision=2`);
+  await expect(page.getByRole("option", { name: /^Моя 2\./ })).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator(".vpane ins").first()).toContainText("синий");
+  await page.goto(`./atom/${ref}`);
 
   await page.getByRole("button", { name: /Править,/ }).click();
   await editor.fill("Заказать зелёный чехол.");

@@ -409,14 +409,11 @@
     "home": "Home"
   },
   "record": {
-    "version_from": "Compare version {{n}} to",
-    "version_number": "Version {{n}}",
     "same_versions": "Both versions have the same text and properties.",
     "draft_conflict": "Compare your draft with the saved thought",
     "draft_conflict_help": "These changes would be applied to saved version {{n}}. Review them before continuing to edit.",
     "resume_draft": "Continue with these changes",
     "drop_old_draft": "Discard draft and keep saved thought",
-    "restore_stale": "The thought changed while you were comparing versions. Compare with the new version before restoring.",
     "about": "About",
     "mode_human": "Note",
     "mode_source": "Source",
@@ -464,12 +461,10 @@
     "sources": "Sources",
     "attachments": "Attachments",
     "links": "Links",
-    "history": "History",
     "similar": "Similar",
     "out": "from here",
     "in": "to here",
     "no_links": "No links yet.",
-    "no_history": "No changes.",
     "no_similar": "No similar records.",
     "rel": {
       "see_also": "see also",
@@ -490,8 +485,6 @@
     "source_view": "Record source",
     "agent_view": "The record as the agent receives it",
     "not_found": "No record {{ref}}",
-    "compare_now": "Compare with current",
-    "restore": "Restore this revision",
     "restored": "restore of revision {{n}}",
     "same_as_now": "Same as the current one",
     "hint": {
