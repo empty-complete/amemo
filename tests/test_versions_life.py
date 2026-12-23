@@ -115,10 +115,27 @@ def test_the_plan_does_not_ask_for_a_crystal_for_records_that_go_home(two):
 # --- life-7, privacy-5, life-6, life-15: a former copy becomes a copy again only by the person ---
 
 def _leave(member, monkeypatch):
-    """Turn synchronisation off and disconnect: the empty copy stays as a crystal with mirror."""
+    """A copy left without its connection row: synchronisation off, then the row forgotten (what remote.remove did
+    for an empty copy before it kept the row; it still does when the crystal is not on this device). The crystal
+    stays with mirror, marked left."""
     sync.disable(member.conn, "team", confirm=True, agent=member.agent)
     monkeypatch.setattr(remote, "_request", lambda *args, **kw: {})
-    remote.remove(member.conn, "team")
+    assert remote.remove(member.conn, "team")["copy_kept"] is False
+    member.conn.execute("UPDATE crystal SET mirror = mirror || '{\"left\": true}'::jsonb WHERE id = %s",
+                        (member.crystal,))
+    member.conn.execute("DELETE FROM remote WHERE name = 'team'")
+
+
+def test_a_preview_changes_nothing_for_a_disconnected_copy(two, monkeypatch):
+    b, server = two["b"], two["server"]
+    sync.disable(b.conn, "team", confirm=True, agent=b.agent)
+    monkeypatch.setattr(remote, "_request", lambda *args, **kw: {})
+    remote.remove(b.conn, "team")
+    before = b.conn.execute("SELECT name, sync, sync_state, state FROM remote").fetchall()
+    code, _ = _join(b, server, monkeypatch)
+    seen = remote.preview(b.conn, URL, code)
+    assert seen["detached"] is True and seen["connected"] is False
+    assert b.conn.execute("SELECT name, sync, sync_state, state FROM remote").fetchall() == before
 
 
 def _join(member, server, monkeypatch):

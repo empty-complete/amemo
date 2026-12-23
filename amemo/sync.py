@@ -1953,9 +1953,13 @@ def resend_lost(conn: psycopg.Connection, name: str, *, agent: str, transport: T
         payload, n, author = conn.execute(
             "SELECT r.payload, r.n, c.agent FROM atom_revision r JOIN changeset c ON c.id = r.changeset_id "
             "WHERE r.id = %s", (rev_id,)).fetchone()
-        base = conn.execute(            # the server's number of its newest revision (origin_n when renumbered here)
-            "SELECT max(coalesce(r.origin_n, r.n)) FROM atom_revision r JOIN sync_known k ON k.ref = r.id "
-            "AND k.confirmed WHERE r.atom_id = %s", (atom_id,)).fetchone()[0]
+        # the server's numbers (origin_n when renumbered here): its newest revision, and the one the lost revision
+        # was made from (the newest confirmed revision before it here). The lost text goes out from its own base, so
+        # a server that moved on meanwhile sees a divergence, never a silent overwrite
+        server_max, base = conn.execute(
+            "SELECT max(coalesce(r.origin_n, r.n)), max(coalesce(r.origin_n, r.n)) FILTER (WHERE r.n < %s) "
+            "FROM atom_revision r JOIN sync_known k ON k.ref = r.id AND k.confirmed WHERE r.atom_id = %s",
+            (n, atom_id)).fetchone()
         if base is None:
             # у записи нет ни одной ревизии, которую сервер подтвердил: не от чего править — не останавливаться,
             # а сказать (текст остаётся здесь)
@@ -1976,7 +1980,7 @@ def resend_lost(conn: psycopg.Connection, name: str, *, agent: str, transport: T
             continue
         unit = {"id": str(uuid7()), "records": [{**built["records"][0], "base": base}], "links": []}
         same = False
-        if base is not None and base < n:
+        if server_max is not None and server_max == base and base < n:
             _keep_wire_hashes(conn, remote, probe["wire_hashes"])
             answer = _call(transport, "POST", "/api/v1/sync/push", headers=headers, json_body={
                 "format": FORMAT, "base": str(remote.base), "crystal": str(remote.crystal), "units": [unit]}).json()
