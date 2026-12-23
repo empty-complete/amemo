@@ -131,7 +131,7 @@ class UrlTransport(Transport):
             with remote._open(request, self.timeout) as response:
                 return Answer(response.status, _read(response), response.headers.get("Content-Type", ""))
         except urllib.error.HTTPError as e:
-            return Answer(e.code, e.read() or b"", e.headers.get("Content-Type", "") if e.headers else "")
+            return Answer(e.code, remote.error_body(e), e.headers.get("Content-Type", "") if e.headers else "")
         except (urllib.error.URLError, OSError) as e:
             raise TransportError(str(getattr(e, "reason", e)), sent=_maybe_sent(e)) from None
 
@@ -152,7 +152,7 @@ class UrlTransport(Transport):
                         raise SyncError(f"the file is larger than {limit} bytes", code="too_large")
                     out.write(chunk)
         except urllib.error.HTTPError as e:
-            raise _classify(Answer(e.code, e.read() or b"")) from None
+            raise _classify(Answer(e.code, remote.error_body(e))) from None
         except (urllib.error.URLError, OSError) as e:
             raise TransportError(str(getattr(e, "reason", e)), sent=True) from None
 
@@ -165,13 +165,12 @@ def _maybe_sent(e: BaseException) -> bool:
 
 
 def _read(response) -> bytes:
-    chunks, size = [], 0
-    while chunk := response.read(1 << 16):
-        size += len(chunk)
-        if size > BODY_MAX:
-            raise SyncError(f"the answer of the server is larger than {BODY_MAX} bytes", code="page_too_large")
-        chunks.append(chunk)
-    return b"".join(chunks)
+    from . import remote
+
+    try:
+        return remote.read_bounded(response, BODY_MAX)
+    except remote.Unbounded:
+        raise SyncError(f"the answer of the server is larger than {BODY_MAX} bytes", code="page_too_large") from None
 
 
 def transport_for(conn: psycopg.Connection, name: str) -> Transport:
