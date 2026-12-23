@@ -5832,18 +5832,35 @@ export interface components {
             refused: ("private_record" | "person_record" | "private_mark" | "personal_reference" | "no_record")[];
             /** @description Tags the cloud crystal does not use yet */
             new_tags: string[];
+            /** @description The files it cites, exactly as they leave */
             files: {
                 object: string;
                 name: string | null;
                 kind: string;
+                media_type: string | null;
+                /** @description The address of a cited page: it leaves as it is */
+                url: string | null;
+                /** Format: date-time */
+                retrieved_at: string | null;
             }[];
-            /** @description Personal records named in the text */
+            /** @description The links that leave with it (to a record of the cloud crystal or one that leaves too), exactly as they leave: their note and qualifiers are part of the digest */
+            links: {
+                rel: string;
+                target: string;
+                label: string;
+                note: string | null;
+                qualifiers: Record<string, never> | null;
+                confidence: number | null;
+            }[];
+            /** @description Personal records named in the text (atm: ids; [[Title]] and @Name by a title or another name), at most 50 */
             mentions: {
                 ref: string;
                 label: string;
                 /** @enum {string} */
                 how: "reference" | "title";
             }[];
+            /** @description All personal records named in the text; more than mentions holds when the list was cut */
+            mentions_total: number;
             /** @description Structured references to personal records that do not leave with it */
             references: {
                 ref: string;
@@ -14906,8 +14923,8 @@ export interface operations {
                     refs: string[];
                     /** @default false */
                     with_links?: boolean;
-                    /** @description The digest of the publish preview (digest, or digest_with_links with with_links): another one — 409 preview_changed. A private record, a record about a person, a <private> mark or a reference to a personal record — 409 with that code (amemo.outgoing) */
-                    digest?: string;
+                    /** @description Required: the digest of the publish preview (digest; digest_with_links with with_links; with records chosen by hand, the digest of a preview of exactly those records). A missing one or another one (the text, a link or a file changed after the preview) — 409 version_moved, and nothing is moved. A private record, a record about a person, a <private> mark (also in a link note or a file name) or a reference to a personal record — 409 with that code (amemo.outgoing). Everything the sending checks is checked before anything moves: a file that could not be sent — 409 personal_file. The own records stay as they are (import path, author, links): only the body on the wire leaves without import and origin fields */
+                    digest: string;
                 };
             };
         };

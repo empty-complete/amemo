@@ -1751,7 +1751,7 @@ def crystal_sync(conn: psycopg.Connection, crystal_id, *, agent: str, action, co
         return sync.exchange(conn, remote.name, store=store)
     if action == "resend_lost":
         _person_crystals(agent, "sends lost revisions again")
-        return sync.resend_lost(conn, _remote_of(conn, crystal_id).name, agent=agent)
+        return sync.resend_lost(conn, _remote_of(conn, crystal_id).name, agent=agent, store=store)
     if action != "now":
         _person_crystals(agent, "turns synchronisation on and off")
     remote = sync.by_crystal(conn, _crystal(conn, crystal_id))
@@ -1937,7 +1937,7 @@ def remote_team(conn: psycopg.Connection, crystal_id, *, agent: str, method: str
 def crystal_publish(conn: psycopg.Connection, crystal_id, *, agent: str, refs, with_links=False,
                     digest=None) -> dict:
     """Опубликовать личные записи в подключённый командный кристалл (sync.publish): только человек — агент не
-    публикует сам, а показывает список и спрашивает."""
+    публикует сам, а показывает список и спрашивает. digest предпросмотра обязателен."""
     from . import sync
 
     _person_crystals(agent, "publishes records into a team crystal")
@@ -1947,6 +1947,7 @@ def crystal_publish(conn: psycopg.Connection, crystal_id, *, agent: str, refs, w
         raise BadRequest("with_links: true or false")
     if digest is not None and not isinstance(digest, str):
         raise BadRequest("digest: the digest of the publish preview (a string)")
+    # a missing digest is refused by sync.publish (409 version_moved): the click carries what the person saw
     remote = sync.by_crystal(conn, _crystal(conn, crystal_id))
     if remote is None:
         raise BadRequest("this crystal is not connected to a team server")

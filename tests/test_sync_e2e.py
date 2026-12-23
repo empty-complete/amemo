@@ -8,7 +8,7 @@ import pytest
 
 from amemo import api, records, sync, team
 from amemo.ids import uuid7
-from sync_support import doc, snapshot
+from sync_support import doc, publish, snapshot
 
 pytest_plugins = ["test_team_service", "sync_support"]
 
@@ -367,9 +367,9 @@ def test_publish_moves_the_record_and_its_chain_and_sends_it(two):
     source = rid(a.write(doc("Источник"), crystal=None))
     records.commit(a.conn, [], [{"rel": "see_also", "src": f"atm:{source}", "dst": f"atm:{target}"}], agent=a.agent)
     with pytest.raises(sync.SyncError) as e:
-        sync.publish(a.conn, "team", [f"atm:{source}"], with_links=False, agent=a.agent)
+        publish(a, [source])
     assert e.value.code == "chain_required"
-    sync.publish(a.conn, "team", [f"atm:{source}"], with_links=True, agent=a.agent)
+    publish(a, [source], with_links=True)
     a.exchange()
     b.exchange()
     assert b.conn.execute("SELECT count(*) FROM atom WHERE id IN (%s, %s)", (source, target)).fetchone()[0] == 2

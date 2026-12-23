@@ -6,7 +6,7 @@ import uuid
 import pytest
 
 from amemo import sync
-from sync_support import doc
+from sync_support import doc, publish
 from conftest import app_connect
 
 pytest_plugins = ["test_team_service", "sync_support"]
@@ -181,7 +181,7 @@ def test_a_published_object_takes_no_versions_from_the_server(two):
     personal = records.commit(a.conn, [records.Item("atom", {**doc("С файлом"), "sources": [
         {"object": f"obj:{version.object_id}", "object_version": 1, "digest": version.digest,
          "quote": "Личный отчёт."}]})], agent=a.agent).revisions[0].record_id
-    sync.publish(a.conn, "team", [f"atm:{personal}"], with_links=False, agent=a.agent)
+    publish(a, [personal])
     remote = sync.get(a.conn, "team")
     batch = {"format": "amem.sync/1", "base": str(remote.base), "crystal": str(remote.crystal),
              "after": remote.cursor, "next": remote.cursor, "mark": str(remote.cursor_mark), "more": False,

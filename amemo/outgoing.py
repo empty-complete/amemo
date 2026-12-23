@@ -1,18 +1,24 @@
 """What leaves this computer for a cloud crystal: one function builds the body for the preview and for the sending
 (specification 2026-12-23-amemo-record-versions-design, «Что уходит на сервер»; plan, decision 8).
 
-build(conn, record, crystal=…) gives the body that leaves and what the person must see before the click:
-- the body without import and origin fields of provenance (import path, vault name, origin base, hash and agent);
+build(conn, record, crystal=…) gives what leaves with one record and what the person must see before the click:
+- body — the text without import and origin fields of provenance (import path, vault name, origin base, hash and
+  agent): wire() makes it, and every road that sends a record uses wire() — the first push (sync._unit_body), a
+  record sent again (sync.resend_lost), a forwarded edit (forwarded);
+- links — the links that leave with it (kind, target, note, qualifiers, confidence), made by link_wire() as the push
+  sends them; files — the files it cites, made by object_wire() as the push sends them (name, kind, type, page
+  address and the moment it was read);
 - refused — why the record may not leave: a private record (scope.visibility private), a record about a person
-  (kind person), a <private> mark in any field, a structured reference to a personal record that does not leave
-  in the same batch. These hold also when the person chose the record directly;
-- new_tags — tags the cloud crystal does not use yet; files — the names of the files it cites; mentions — personal
-  records named in the text (atm:/ent: references and [[Title]] links);
-- digest — the digest of the body. batch() joins the digests of several records into one; the click carries it,
-  and a sending whose digest differs from the preview is refused (require_digest).
+  (kind person), a <private> mark in any field of the body, its links or its files, a structured reference to a
+  personal record that does not leave in the same batch. These hold also when the person chose the record directly;
+- new_tags — tags the cloud crystal does not use yet; mentions — personal records named in the text (atm:/ent:
+  references, [[Title]] links and @Name, by title or another name), at most MENTIONS_MAX, mentions_total counts all;
+- digest — the digest of body, links and files. batch() joins the digests of several records into one; the click
+  carries it, and a sending whose digest differs from the preview is refused (require_digest: version_moved).
 
-Publishing uses the same function (sync.publish): the clean text becomes a local revision first, because the server
-answers with the same revision id, and a revision whose hash differs would be set aside on the next pull.
+Publishing writes no local revision: the own row stays as it is (import path, author, verdicts, exact text, links).
+Only the body on the wire differs; sync.push keeps its hash in atom_revision.origin_hash (0060), so the revision
+the server returns has the same id and hash and changes nothing here.
 """
 from __future__ import annotations
 
@@ -25,20 +31,23 @@ import psycopg
 import rfc8785
 
 from . import authorship, canon, private
+from .sync_ids import held
 
 # provenance fields that never leave: where the note came from on this computer and in which earlier base
 IMPORT_FIELDS = ("import_source", "import_path", "import_vault", "import_hash", "import_created", "import_updated",
                  "import_url", "import_author")
 DROPPED = tuple(f"provenance.{name}" for name in (*IMPORT_FIELDS, *authorship.ORIGIN_FIELDS))
 REFUSALS = ("private_record", "person_record", "private_mark", "personal_reference", "no_record")
+MOVED = "version_moved"                  # the text changed after the preview: nothing leaves, nothing is moved
 DIGEST_PREFIX = "sha256:"
 _UUID_REF = re.compile(rf"\b(atm|ent):({canon.UUID7})\b")
 _WIKI = re.compile(r"\[\[([^\[\]\n|#]+)(?:#[^\[\]\n|]*)?(?:\|[^\[\]\n]*)?\]\]")
-MENTIONS_MAX = 50                         # names listed per record; the rest is counted
+_AT = re.compile(r"(?<!\S)@([^\W_](?:[\w.-]*[^\W_])?)")      # @Name: amemo/titles.py, rule 3
+MENTIONS_MAX = 50                         # names listed per record; mentions_total counts all
 
 
 class Refused(ValueError):
-    """The body may not leave: code — one of REFUSALS or preview_changed; refs — the records concerned."""
+    """The body may not leave: code — one of REFUSALS or version_moved; refs — the records concerned."""
 
     def __init__(self, message: str, *, code: str, refs: list[str] | None = None):
         super().__init__(message)
@@ -66,9 +75,22 @@ def clean(payload: dict) -> tuple[dict, list[str]]:
     return body, sorted(removed)
 
 
+def wire(payload: dict) -> tuple[dict, list[str]]:
+    """The body of a revision as it leaves (ids still local: sync_ids.Ids.body_out maps them), and the removed
+    fields. The one function every road uses for a record's text."""
+    return clean(payload)
+
+
 def body_digest(body: dict) -> str:
     """Digest of one outgoing body: sha256 of its RFC 8785 form."""
     return DIGEST_PREFIX + hashlib.sha256(rfc8785.dumps(body)).hexdigest()
+
+
+def item_digest(body: dict, links: list[dict], files: list[dict]) -> str:
+    """Digest of what leaves with one record: its body, its links and its files as the preview shows them."""
+    return body_digest({"body": body,
+                        "links": [{k: link[k] for k in ("rel", "target", *LINK_FIELDS)} for link in links],
+                        "files": [{k: f[k] for k in ("object", *OBJECT_FIELDS)} for f in files]})
 
 
 def batch_digest(items: Iterable[dict]) -> str:
@@ -80,7 +102,7 @@ def batch_digest(items: Iterable[dict]) -> str:
 def require_digest(expected: str | None, items: list[dict]) -> None:
     """The click carries the digest of the preview: a different one means the text changed after it was shown."""
     if not isinstance(expected, str) or expected != batch_digest(items):
-        raise Refused("the text changed after the preview: look at it again before sending", code="preview_changed",
+        raise Refused("the text changed after the preview: look at it again before sending", code=MOVED,
                       refs=[f"atm:{item['record']}" for item in items])
 
 
@@ -115,32 +137,73 @@ def _label(payload) -> str:
     return label if isinstance(label, str) else ""
 
 
-def build(conn: psycopg.Connection, record, *, crystal, together: Iterable = (), payload: dict | None = None) -> dict:
-    """The body of one record that would leave for the cloud crystal crystal, and what the preview shows.
+LINK_FIELDS = ("note", "qualifiers", "confidence")
+OBJECT_FIELDS = ("name", "kind", "media_type", "url", "retrieved_at")
 
-    record — the local id; payload — the text to send instead of the current revision (a merged text), else the
-    current one. together — ids that leave in the same batch: references to them are not personal. Nothing is
-    written."""
-    record = uuid.UUID(str(record))
-    crystal = uuid.UUID(str(crystal))
-    together = {uuid.UUID(str(t)) for t in together} | {record}
-    row = conn.execute("SELECT a.kind, a.crystal, c.id, c.payload FROM atom a "
-                       "LEFT JOIN atom_current c ON c.atom_id = a.id WHERE a.id = %s", (record,)).fetchone()
-    if row is None or (payload is None and row[3] is None):
-        return {"record": record, "revision": None, "body": {}, "removed": [], "refused": ["no_record"],
-                "new_tags": [], "files": [], "mentions": [], "references": [], "digest": body_digest({})}
-    kind, _home, revision, current = row
-    source = current if payload is None else payload
-    body, removed = clean(source)
+
+def link_wire(note, qualifiers, confidence) -> dict:
+    """The fields of a link that leave besides its id, kind and ends: the push sends exactly these."""
+    return {"note": note, "qualifiers": qualifiers,
+            "confidence": float(confidence) if confidence is not None else None}
+
+
+def object_wire(conn, object_id) -> dict | None:
+    """What leaves about a file besides its id and the versions that are cited (sync._unit_body sends exactly these):
+    its name, kind, media type, the address of a page and when it was read. None — no such object."""
+    row = conn.execute("SELECT original_name, kind, media_type, url, retrieved_at FROM object WHERE id = %s",
+                       (object_id,)).fetchone()
+    if row is None:
+        return None
+    name, kind, media_type, url, retrieved_at = row
+    return {"name": name, "kind": kind, "media_type": media_type, "url": url,
+            "retrieved_at": retrieved_at.isoformat() if retrieved_at is not None else None}
+
+
+def objects_of(body: dict) -> list[str]:
+    """Ids of the files a body cites (sources and attachments), as text."""
+    return sorted({ref[4:] for path in ("sources[].object", "attachments[].object")
+                   for _, ref in canon.values_at(body, path) if isinstance(ref, str) and ref.startswith("obj:")})
+
+
+def links_of(conn, record: uuid.UUID, *, crystal: uuid.UUID, together: set) -> list[dict]:
+    """The live links from record that leave with it: their other end leaves in the same batch or the crystal holds
+    it (sync_ids.held: a row of the crystal, or a record whose version is already there — such a link leaves with
+    that wire id, so it is shown and under the digest). A link to a personal record that stays is a chain, refused
+    before: sync.publish."""
+    rows = conn.execute(
+        "SELECT l.rel, l.dst_atom, l.note, l.qualifiers, l.confidence, c.payload FROM link l "
+        "LEFT JOIN atom_current c ON c.atom_id = l.dst_atom WHERE l.src_atom = %s AND l.retired_at IS NULL "
+        "ORDER BY l.rel, l.dst_atom, l.id", (record,)).fetchall()
+    there = held(conn, crystal, {r[1] for r in rows} - set(together))
+    return [{"rel": rel, "target": f"atm:{dst}", "label": _label(payload), **link_wire(note, q, conf)}
+            for rel, dst, note, q, conf, payload in rows if dst in together or dst in there]
+
+
+def files_of(conn, body: dict) -> list[dict]:
+    out = []
+    for object_id in objects_of(body):
+        meta = object_wire(conn, object_id)
+        if meta is not None:
+            out.append({"object": f"obj:{object_id}", **meta})
+    return out
+
+
+def refusals(conn, *, kind: str | None, source: dict, body: dict, crystal: uuid.UUID, together: set,
+             links: list[dict] = (), files: list[dict] = (), person: bool = True) -> tuple[list[str], list[dict]]:
+    """Why a body may not leave, and the personal records it refers to in structured fields. person — a record
+    about a person is refused (a record that moves from a personal crystal; a person may keep person records in the
+    cloud crystal itself, amemo/team_kinds.py)."""
     refused: list[str] = []
     if (body.get("scope") or {}).get("visibility") == "private":
         refused.append("private_record")
-    if kind == "person" or body.get("kind") == "person":
+    if person and (kind == "person" or body.get("kind") == "person"):
         refused.append("person_record")
-    if private.marked_fields(source):
+    if private.marked_fields(source) or private.marked_fields(list(links)) or private.marked_fields(list(files)):
         refused.append("private_mark")
-    # structured references: a record of another crystal that does not leave with this one is personal
+    # structured references: a record of another crystal that does not leave with this one is personal, unless its
+    # version is already in the crystal (sync_ids.held: it counts as published and leaves with that wire id)
     targets = _structured_refs(body) - together
+    targets -= set(held(conn, crystal, targets))
     personal_refs = []
     if targets:
         for target, label in conn.execute(
@@ -149,32 +212,58 @@ def build(conn: psycopg.Connection, record, *, crystal, together: Iterable = (),
             personal_refs.append({"ref": f"atm:{target}", "label": _label(label)})
     if personal_refs:
         refused.append("personal_reference")
+    return refused, personal_refs
+
+
+def build(conn: psycopg.Connection, record, *, crystal, together: Iterable = (), payload: dict | None = None) -> dict:
+    """What would leave with one record for the cloud crystal crystal, and what the preview shows.
+
+    record — the local id; payload — the text to send instead of the current revision (a merged text), else the
+    current one. together — ids that leave in the same batch: references to them are not personal. Nothing is
+    written. revision — the current revision the item was built from (None for a given payload): the click is
+    refused when it is no longer current."""
+    record = uuid.UUID(str(record))
+    crystal = uuid.UUID(str(crystal))
+    together = {uuid.UUID(str(t)) for t in together} | {record}
+    row = conn.execute("SELECT a.kind, a.crystal, c.id, c.payload FROM atom a "
+                       "LEFT JOIN atom_current c ON c.atom_id = a.id WHERE a.id = %s", (record,)).fetchone()
+    if row is None or (payload is None and row[3] is None):
+        return {"record": record, "revision": None, "body": {}, "removed": [], "refused": ["no_record"],
+                "new_tags": [], "files": [], "links": [], "mentions": [], "mentions_total": 0, "references": [],
+                "digest": item_digest({}, [], [])}
+    kind, _home, revision, current = row
+    source = current if payload is None else payload
+    body, removed = wire(source)
+    links = links_of(conn, record, crystal=crystal, together=together)
+    files = files_of(conn, body)
+    refused, personal_refs = refusals(conn, kind=kind, source=source, body=body, crystal=crystal, together=together,
+                                      links=links, files=files)
     tags = sorted({t for t in body.get("tags") or [] if isinstance(t, str)})
     known = {r[0] for r in conn.execute(
         "SELECT DISTINCT t FROM atom a JOIN atom_current c ON c.atom_id = a.id "
         "CROSS JOIN LATERAL jsonb_array_elements_text(CASE WHEN jsonb_typeof(c.payload->'tags') = 'array' "
         "THEN c.payload->'tags' ELSE '[]'::jsonb END) t WHERE a.crystal = %s AND a.id <> %s AND t = ANY(%s)",
         (crystal, record, tags)).fetchall()} if tags else set()
-    objects = sorted({ref[4:] for path in ("sources[].object", "attachments[].object")
-                      for _, ref in canon.values_at(body, path) if isinstance(ref, str) and ref.startswith("obj:")})
-    files = [{"object": f"obj:{o}", "name": name, "kind": k} for o, name, k in conn.execute(
-        "SELECT id::text, original_name, kind FROM object WHERE id::text = ANY(%s) ORDER BY id", (objects,)).fetchall()
-    ] if objects else []
+    mentions, total = _mentions(conn, body, crystal=crystal, together=together)
     return {"record": record, "revision": revision if payload is None else None, "body": body, "removed": removed,
-            "refused": refused, "new_tags": [t for t in tags if t not in known], "files": files,
-            "mentions": _mentions(conn, body, crystal=crystal, together=together), "references": personal_refs,
-            "digest": body_digest(body)}
+            "refused": refused, "new_tags": [t for t in tags if t not in known], "files": files, "links": links,
+            "mentions": mentions, "mentions_total": total, "references": personal_refs,
+            "digest": item_digest(body, links, files)}
 
 
-def _mentions(conn, body: dict, *, crystal: uuid.UUID, together: set) -> list[dict]:
-    """Personal records named in the text: atm:/ent: ids and [[Title]] links whose title is the title of a personal
-    record (of any crystal but the cloud one). One row per record, at most MENTIONS_MAX."""
+def _mentions(conn, body: dict, *, crystal: uuid.UUID, together: set) -> tuple[list[dict], int]:
+    """Personal records named in the text: atm:/ent: ids, [[Title]] links and @Name whose name is the title or
+    another name (alias) of a personal record (of any crystal but the cloud one). One row per record, at most
+    MENTIONS_MAX, and the number of all."""
+    from . import names
+
     ids: set[uuid.UUID] = set()
     titles: set[str] = set()
     for _, text in _strings(body):
         ids |= {uuid.UUID(m.group(2)) for m in _UUID_REF.finditer(text)}
         for m in _WIKI.finditer(text):
             titles.add(m.group(1).strip().rsplit("/", 1)[-1])     # [[Folder/Note]] — the note's own name
+        titles |= {m.group(1) for m in _AT.finditer(text)}
     ids -= together | _structured_refs(body)          # structured references are checked and listed apart
     out: dict[uuid.UUID, dict] = {}
     if ids:
@@ -183,16 +272,26 @@ def _mentions(conn, body: dict, *, crystal: uuid.UUID, together: set) -> list[di
                 "WHERE a.id = ANY(%s) AND a.crystal <> %s ORDER BY a.id", (sorted(ids), crystal)).fetchall():
             out[rid] = {"ref": f"atm:{rid}", "label": _label(payload), "how": "reference"}
     if titles:
+        typed = sorted(titles)
+        lowered = sorted({t.lower() for t in titles})
+        keys = sorted({f"n:{names.norm(t)}" for t in titles if names.norm(t)})
+        # a title or another name (aliases) as typed or in other case (lower() of the base's locale; Python's for
+        # the typed side); record_name also finds the names of kinds that name a thing as names.norm compares them
         for rid, payload in conn.execute(
                 "SELECT a.id, c.payload FROM atom a JOIN atom_current c ON c.atom_id = a.id "
-                "WHERE a.crystal <> %s AND NOT a.id = ANY(%s) AND jsonb_typeof(c.payload->'label') = 'object' "
-                # the title as typed, or in other case (lower() of the base's locale; Python's for the typed side)
-                "AND EXISTS (SELECT 1 FROM jsonb_each_text(c.payload->'label') l "
-                "WHERE l.value = ANY(%s) OR lower(l.value) = ANY(%s)) ORDER BY a.id LIMIT %s",
-                (crystal, sorted(together), sorted(titles), sorted({t.lower() for t in titles}),
-                 MENTIONS_MAX + 1)).fetchall():
+                "WHERE a.crystal <> %(c)s AND NOT a.id = ANY(%(t)s) AND (EXISTS (SELECT 1 FROM jsonb_each_text("
+                "CASE WHEN jsonb_typeof(c.payload->'label') = 'object' THEN c.payload->'label' ELSE '{}'::jsonb END) l "
+                "WHERE l.value = ANY(%(typed)s) OR lower(l.value) = ANY(%(lower)s)) "
+                "OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(c.payload->'aliases') = "
+                "'array' THEN c.payload->'aliases' ELSE '[]'::jsonb END) al "
+                "WHERE al = ANY(%(typed)s) OR lower(al) = ANY(%(lower)s)) "
+                "OR a.id IN (SELECT k.record_id FROM record_name k WHERE k.key = ANY(%(keys)s))) ORDER BY a.id",
+                {"c": crystal, "t": sorted(together), "typed": typed, "lower": lowered, "keys": keys}).fetchall():
             out.setdefault(rid, {"ref": f"atm:{rid}", "label": _label(payload), "how": "title"})
-    return [out[k] for k in sorted(out)][:MENTIONS_MAX]
+    for rid in held(conn, crystal, out):           # its version is already in the crystal: not a personal record
+        out.pop(rid)
+    rows = [out[k] for k in sorted(out)]
+    return rows[:MENTIONS_MAX], len(rows)
 
 
 def batch(conn: psycopg.Connection, records: Iterable, *, crystal, payloads: dict | None = None) -> dict:
@@ -224,3 +323,54 @@ def as_json(item: dict) -> dict:
     """One outgoing item for an HTTP answer: ids as strings."""
     return {**item, "record": f"atm:{item['record']}",
             "revision": str(item["revision"]) if item["revision"] is not None else None}
+
+
+def message(code: str) -> str:
+    return _MESSAGES.get(code, code)
+
+
+def _strip(value, path: str, removed: list[str]):
+    """A copy of a JSON value without the parts in <private>…</private>; the path of every changed string in
+    removed. A field name with the mark is refused: what is hidden in a name cannot be cut out."""
+    if isinstance(value, str):
+        out = private.strip(value)
+        if out != value:
+            removed.append(path)
+        return out
+    if isinstance(value, list):
+        return [_strip(v, f"{path}[{i}]", removed) for i, v in enumerate(value)]
+    if isinstance(value, dict):
+        out = {}
+        for key, v in value.items():
+            if isinstance(key, str) and private.marked(key):
+                raise Refused("a field name holds a <private> mark: remove it first", code="private_mark")
+            out[key] = _strip(v, f"{path}.{key}" if path else str(key), removed)
+        return out
+    return value
+
+
+def forwarded(path: str, body):
+    """The body of an action forwarded to the server (sync.forward: an edit of a record the server knows, a review
+    decision with its note and choices, a merge, «these are different», a link): every string without its
+    <private> part, and the text of a proposed revision as wire() makes it. A private record is refused. Returns
+    the body and private_removed warnings in the form of api.submit."""
+    removed: list[str] = []
+    out = _strip(body, "", removed) if body is not None else None
+    if path.rstrip("/").endswith("/submit") and isinstance(out, dict) and isinstance(out.get("proposals"), list):
+        proposals = []
+        for i, proposal in enumerate(out["proposals"]):
+            payload = proposal.get("payload") if isinstance(proposal, dict) else None
+            if isinstance(payload, dict):
+                if (payload.get("scope") or {}).get("visibility") == "private":
+                    raise Refused(_MESSAGES["private_record"] + f": proposals[{i}]", code="private_record",
+                                  refs=[f"atm:{proposal.get('record_id')}"] if proposal.get("record_id") else [])
+                text = wire(payload)[0]
+                if "ref" in payload:                   # @name of a record of the batch stays: it names, not a field
+                    text["ref"] = payload["ref"]
+                proposal = {**proposal, "payload": text}
+            proposals.append(proposal)
+        out = {**out, "proposals": proposals}
+    warnings = [{"code": "private_removed", "severity": "warning", "ref": "", "path": p,
+                 "message": "What was hidden in <private>…</private> is cut out: it did not leave this computer"}
+                for p in removed]
+    return out, warnings

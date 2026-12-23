@@ -3884,11 +3884,11 @@ paths:
           application/json:
             schema:
               type: object
-              required: [refs]
+              required: [refs, digest]
               properties:
                 refs: { type: array, items: { type: string }, minItems: 1 }
                 with_links: { type: boolean, default: false }
-                digest: { type: string, description: "The digest of the publish preview (digest, or digest_with_links with with_links): another one — 409 preview_changed. A private record, a record about a person, a <private> mark or a reference to a personal record — 409 with that code (amemo.outgoing)" }
+                digest: { type: string, description: "Required: the digest of the publish preview (digest; digest_with_links with with_links; with records chosen by hand, the digest of a preview of exactly those records). A missing one or another one (the text, a link or a file changed after the preview) — 409 version_moved, and nothing is moved. A private record, a record about a person, a <private> mark (also in a link note or a file name) or a reference to a personal record — 409 with that code (amemo.outgoing). Everything the sending checks is checked before anything moves: a file that could not be sent — 409 personal_file. The own records stay as they are (import path, author, links): only the body on the wire leaves without import and origin fields" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [name, published], properties: { name: { type: string }, published: { type: array, items: { type: string } } } } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -6704,7 +6704,7 @@ components:
 
     OutgoingRecord:
       type: object
-      required: [record, revision, body, removed, refused, new_tags, files, mentions, references, digest]
+      required: [record, revision, body, removed, refused, new_tags, files, links, mentions, mentions_total, references, digest]
       properties:
         record: { type: string }
         revision: { type: [string, "null"], format: uuid }
@@ -6712,8 +6712,10 @@ components:
         removed: { type: array, items: { type: string }, description: "Fields that do not leave, such as provenance.import_path" }
         refused: { type: array, items: { type: string, enum: [private_record, person_record, private_mark, personal_reference, no_record] }, description: "Why the record may not leave; empty — it may" }
         new_tags: { type: array, items: { type: string }, description: "Tags the cloud crystal does not use yet" }
-        files: { type: array, items: { type: object, required: [object, name, kind], properties: { object: { type: string }, name: { type: [string, "null"] }, kind: { type: string } } } }
-        mentions: { type: array, items: { type: object, required: [ref, label, how], properties: { ref: { type: string }, label: { type: string }, how: { type: string, enum: [reference, title] } } }, description: "Personal records named in the text" }
+        files: { type: array, items: { type: object, required: [object, name, kind, media_type, url, retrieved_at], properties: { object: { type: string }, name: { type: [string, "null"] }, kind: { type: string }, media_type: { type: [string, "null"] }, url: { type: [string, "null"], description: "The address of a cited page: it leaves as it is" }, retrieved_at: { type: [string, "null"], format: date-time } } }, description: "The files it cites, exactly as they leave" }
+        links: { type: array, items: { type: object, required: [rel, target, label, note, qualifiers, confidence], properties: { rel: { type: string }, target: { type: string }, label: { type: string }, note: { type: [string, "null"] }, qualifiers: { type: [object, "null"] }, confidence: { type: [number, "null"] } } }, description: "The links that leave with it (to a record of the cloud crystal or one that leaves too), exactly as they leave: their note and qualifiers are part of the digest" }
+        mentions: { type: array, items: { type: object, required: [ref, label, how], properties: { ref: { type: string }, label: { type: string }, how: { type: string, enum: [reference, title] } } }, description: "Personal records named in the text (atm: ids; [[Title]] and @Name by a title or another name), at most 50" }
+        mentions_total: { type: integer, description: "All personal records named in the text; more than mentions holds when the list was cut" }
         references: { type: array, items: { type: object, required: [ref, label], properties: { ref: { type: string }, label: { type: string } } }, description: "Structured references to personal records that do not leave with it" }
         digest: { type: string }
 
