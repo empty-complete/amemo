@@ -595,7 +595,8 @@
 .uifold__chev {
   transition: rotate var(--dur-micro) var(--ease);
 }
-.uifold[data-expanded] .uifold__chev {
+/* only its own chevron: a closed fold inside an open one keeps pointing to the side */
+.uifold[data-expanded] > .uifold__head .uifold__chev {
   rotate: 90deg;
 }
 .uifold__panel {

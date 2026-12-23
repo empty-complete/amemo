@@ -1,7 +1,8 @@
 /* Экраны Каталиста (исследование, команда, ревизия, память, браузер, онтология, доступ к кристаллам):
    одна раскладка для простых элементов — кнопки идут в ряд, всё прочее занимает строку,
    поля выглядят как .fld, числа ревизии — таблица «подпись — значение». */
-/* the shared tabs keep their own row: the tab list and its tabs are left out (zero weight, :where) */
+/* left out of this layout, with no weight added (:where): the tab list and its tabs keep their own row, and a
+   closed panel ([hidden]) stays hidden */
 .cat-ui,
 .cat-ui
   :is(
@@ -10,7 +11,7 @@
     form,
     article,
     li,
-    div:not(dl > div):not(:where([role="tablist"], [role="tablist"] *))
+    div:not(dl > div):not(:where([role="tablist"], [role="tablist"] *, [hidden]))
   ) {
   display: flex;
   flex-wrap: wrap;
@@ -29,7 +30,7 @@
     form,
     article,
     li,
-    div:not(dl > div):not(:where([role="tablist"], [role="tablist"] *))
+    div:not(dl > div):not(:where([role="tablist"], [role="tablist"] *, [hidden]))
   )
   > :not(button, label, select),
 .cat-ui > :not(button, label, select) {
