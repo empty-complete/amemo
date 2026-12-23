@@ -87,3 +87,36 @@ def snapshot(conn: psycopg.Connection, record_id) -> list[tuple]:
                              "WHERE atom_id = %s ORDER BY n", (record_id,)).fetchall()
     row = conn.execute("SELECT status, folder, crystal FROM atom WHERE id = %s", (record_id,)).fetchone()
     return [*revisions, row]
+
+
+def many(conn: psycopg.Connection, bodies: list[dict], *, crystal=None, agent: str = "person:ann",
+         chunk: int = 500, status=None, check_report=None) -> list[uuid.UUID]:
+    """Many records in few changesets (records.commit takes a list): for the counts of a crystal of 20 000."""
+    out: list[uuid.UUID] = []
+    for start in range(0, len(bodies), chunk):
+        done = records.commit(conn, [records.Item("atom", b, status=status) for b in bodies[start:start + chunk]],
+                              agent=agent, crystal=crystal, check_report=check_report)
+        out += [r.record_id for r in done.revisions]
+    return out
+
+
+def edit_many(conn: psycopg.Connection, changes: dict, *, agent: str = OTHER, chunk: int = 500,
+              check_report=None) -> None:
+    """New revisions of many records: {record_id: whole new body}, in changesets of chunk."""
+    items = list(changes.items())
+    for start in range(0, len(items), chunk):
+        records.commit(conn, [records.Item("atom", body, rid) for rid, body in items[start:start + chunk]],
+                       agent=agent, check_report=check_report)
+
+
+def twins(conn: psycopg.Connection, mine: list[uuid.UUID], crystal: uuid.UUID, *, agent: str = SERVER,
+          chunk: int = 500) -> list[uuid.UUID]:
+    """The cloud rows of many own records at once, with their texts, as an exchange leaves them (origin = my id);
+    the pairs are found by store.discover, the real path."""
+    bodies = [r[0] for r in conn.execute(
+        "SELECT c.payload FROM unnest(%s::uuid[]) WITH ORDINALITY m(id, i) JOIN atom_current c ON c.atom_id = m.id "
+        "ORDER BY m.i", (mine,))]
+    clouds = many(conn, bodies, crystal=crystal, agent=agent, chunk=chunk)
+    conn.execute("UPDATE atom a SET origin = m.mine FROM unnest(%s::uuid[], %s::uuid[]) m(mine, cloud) "
+                 "WHERE a.id = m.cloud", (mine, clouds))
+    return clouds

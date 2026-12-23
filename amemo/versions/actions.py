@@ -638,8 +638,6 @@ PROPOSAL_ANSWERS = {"accept": "confirmed", "take": "confirmed", "branch": "refut
 def _remote_of_item(conn, item_id: uuid.UUID):
     """The connection of the cloud crystal that holds the item here (None on the server itself)."""
     from .. import sync
-    if conn.execute("SELECT to_regclass('sync_known')").fetchone()[0] is None:
-        return None
     row = conn.execute("SELECT a.crystal FROM review_item i JOIN atom a ON a.id = i.record_id WHERE i.id = %s",
                        (item_id,)).fetchone()
     return sync.by_crystal(conn, row[0]) if row else None

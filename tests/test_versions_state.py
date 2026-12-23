@@ -59,3 +59,27 @@ def test_the_base_is_the_text_of_the_newest_answer_that_is_not_undone():
     assert base_of(answers, C) == B
     assert base_of([*answers[:1], Answer("merge", B, undone=True)], C) == A
     assert base_of([Answer("keep", A, undone=True)], C) == C
+
+
+@pytest.mark.parametrize("status", [s.value for s in __import__("amemo.model_v1", fromlist=["Status"]).Status])
+def test_every_status_of_the_schema_is_live_or_retired(status):
+    """The real statuses (model_v1.Status): rejected, deprecated and superseded take a record out of use, the others
+    do not; a retired own record is state 1 and a retired cloud one state 4."""
+    from amemo.versions import state as states
+    out = status in ("rejected", "deprecated", "superseded")
+    assert states.retired(status) is out
+    own = state(Facts(own_key=A, cloud_key=B, base_key=A, own_retired=states.retired(status)))
+    cloud = state(Facts(own_key=A, cloud_key=B, base_key=A, cloud_retired=states.retired(status)))
+    assert (own.kind == Kind.OWN_RETIRED) is out
+    assert (cloud.kind == Kind.CLOUD_RETIRED) is out
+
+
+def test_answer_names_are_those_of_migration_0059():
+    import re
+    from pathlib import Path
+
+    from amemo.versions import state as states
+    sql = (Path(__file__).parents[1] / "amemo" / "sql" / "0059_record_versions.sql").read_text()
+    allowed = re.search(r"answer\s+text NOT NULL CHECK \(answer IN \(([^)]*)\)\)", sql).group(1)
+    assert set(states.ANSWERS) == {a.strip(" '") for a in allowed.split(",")}
+    assert states.KEPT in states.ANSWERS

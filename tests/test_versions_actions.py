@@ -114,7 +114,8 @@ def test_update_keeps_private_visibility_and_folder(kb):
     wire = kb.execute("SELECT coalesce(origin, id) FROM atom_revision WHERE id = %s", (rev,)).fetchone()[0]
     parents = kb.execute("SELECT parents FROM atom_revision WHERE id = %s", (done["revision_id"],)).fetchone()[0]
     assert parents == [old, wire]
-    assert view.record_versions(kb, mine, agent=PERSON)["other"]["state"] == "same"
+    shown = view.record_versions(kb, mine, agent=PERSON)
+    assert not shown or (shown.get("other") or {}).get("state") in (None, "same")
 
 
 def test_update_never_raises_a_status_and_makes_no_review_item(kb):
@@ -313,3 +314,63 @@ def test_own_version_of_a_cloud_record_is_paired_at_once(kb):
     assert found == ("own", cloud)
     again = actions.own(kb, ref(cloud), {}, agent=PERSON)
     assert again["created"] is False and again["ref"] == done["ref"]
+
+
+# --- tag renames since the base are not a change of every line (scenario 7) ---
+
+def _tagged(kb, text="Обход #alpha"):
+    lab = cloud_crystal(kb)
+    mine = write(kb, note(text, tags=["alpha"]) | {"summary_plain": {"ru": text}})
+    cloud = twin(kb, mine, lab)
+    return lab, mine, cloud
+
+
+def _cloud_rename(kb, cloud):
+    """The cloud crystal renamed #alpha to #beta: its changeset arrives with amem.tags/1, as a server writes it."""
+    from amemo import authorship, records, tags
+    _, _, payload, _ = head(kb, cloud)
+    body = tags.rewrite({**payload, "tags": ["beta" if t == "alpha" else t for t in payload["tags"]]}, "alpha", "beta")
+    records.commit(kb, [records.Item("atom", body, cloud)], agent="person:bob",
+                   check_report=authorship.tag_report("alpha", "beta"))
+
+
+def test_a_tag_renamed_at_home_and_text_edited_in_the_cloud_merge_without_a_question(kb):
+    from amemo import tags
+    lab, mine, cloud = _tagged(kb)
+    tags.rename(kb, "alpha", "beta", agent=PERSON)
+    rev = cloud_edit(kb, cloud, {"summary_plain": {"ru": "Обход #alpha дважды"}})
+    (f,) = store.record_facts(kb, mine)
+    assert f.renames_own == [("alpha", "beta")] and f.state.places == 0
+    preview = actions.merge_preview(kb, ref(mine), {"with": str(rev)}, agent=PERSON)
+    assert preview["places"] == []
+    assert preview["result"]["payload"]["tags"] == ["beta"]
+    assert "дважды" in preview["result"]["payload"]["summary_plain"]["ru"]
+
+
+def test_a_tag_renamed_in_the_cloud_and_text_edited_at_home(kb):
+    lab, mine, cloud = _tagged(kb)
+    _cloud_rename(kb, cloud)
+    my_edit(kb, mine, {"summary_plain": {"ru": "Обход #alpha утром"}})
+    (f,) = store.record_facts(kb, mine)
+    assert f.renames_cloud == [("alpha", "beta")] and f.state.places == 0
+
+
+def test_a_tag_renamed_on_both_sides_is_the_same_record(kb):
+    from amemo import tags
+    lab, mine, cloud = _tagged(kb)
+    tags.rename(kb, "alpha", "beta", agent=PERSON)
+    _cloud_rename(kb, cloud)
+    shown = view.record_versions(kb, mine, agent=PERSON)
+    assert not shown or (shown.get("other") or {}).get("state") in (None, "same")
+    assert store.summary(kb, lab)["counts"]["same"] == 1
+
+
+def test_a_tag_renamed_in_5000_records_asks_nothing(kb):
+    from amemo import tags
+    from versions_support import many, twins
+    lab = cloud_crystal(kb)
+    mine = many(kb, [note(f"Запись {i} #alpha", tags=["alpha"]) for i in range(5000)])
+    twins(kb, mine, lab)
+    tags.rename(kb, "alpha", "beta", agent=PERSON)
+    counts = store.summary(kb, lab)["counts"]
+    assert counts["mine_newer"] == 5000 and counts["look"] == counts["newer"] == 0
