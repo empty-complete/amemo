@@ -437,7 +437,7 @@ def _join_new(conn, role: str, name, uid, device: str, invited_by, reserved: fro
 
 def _author_only(conn, person: uuid.UUID, agent) -> int | None:
     """uid, который сервер знает только как автора (из переноса или обмена): у него нет своего агента, он никогда не
-    был участником, у него не было токена и приглашения — число его записей (сущностей и атомов); иначе None.
+    был участником, у него не было токена и приглашения — число его записей; иначе None.
     Такой uid человек может занять обычным приглашением: его перенесённые записи остаются за ним."""
     if agent is not None:                             # человек этой службы (вход в приложение), не только автор
         return None
@@ -446,10 +446,8 @@ def _author_only(conn, person: uuid.UUID, agent) -> int | None:
                     "SELECT 1 FROM access_log WHERE person = %(p)s OR actor = %(p)s LIMIT 1",
                     {"p": person}).fetchone() is not None:
         return None
-    return conn.execute(
-        "SELECT (SELECT count(DISTINCT r.atom_id) FROM atom_revision r JOIN changeset c ON c.id = r.changeset_id "
-        "WHERE c.person = %(p)s) + (SELECT count(DISTINCT r.entity_id) FROM entity_revision r "
-        "JOIN changeset c ON c.id = r.changeset_id WHERE c.person = %(p)s)", {"p": person}).fetchone()[0]
+    return conn.execute("SELECT count(DISTINCT r.atom_id) FROM atom_revision r JOIN changeset c ON c.id = r.changeset_id "
+                        "WHERE c.person = %(p)s", {"p": person}).fetchone()[0]
 
 
 # --- вход по токену ---
