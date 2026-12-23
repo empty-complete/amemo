@@ -59,7 +59,8 @@ class ReviewError(ValueError):
     - merge_places — принять предложение нельзя одним нажатием: обе стороны изменили одно место после базы;
       extra — места (places), что ушло бы при «Взять целиком» (whole_removes), ничего не записано."""
 
-    CODES = ("closed", "forbidden", "bad_outcome", "stale", "claimed", "not_found", "invalid", "merge_places")
+    CODES = ("closed", "forbidden", "bad_outcome", "stale", "claimed", "not_found", "invalid", "merge_places",
+             "version_moved", "private_mark", "merge_invalid")
 
     def __init__(self, message: str, *, code: str, by: str | None = None, at: datetime | None = None,
                  extra: dict | None = None):
