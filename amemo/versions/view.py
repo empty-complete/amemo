@@ -119,9 +119,9 @@ def exposure(conn, own_crystal: uuid.UUID, cloud_crystal: uuid.UUID, *, agent: s
 # --- RecordView.versions ---
 
 def _pairs(conn, record_id: uuid.UUID) -> tuple[list[PairFacts], set[uuid.UUID]]:
-    with conn.transaction():
-        items = store.record_facts(conn, record_id)
-        store.move_silently(conn, items)
+    # reading only (decision 3, view-2): a READ ONLY route (GET /review/items/{id}) calls it too; the moved base and
+    # an accepted proposal of mine are computed in memory, and store.settle writes them in an action or exchange
+    items = store.record_facts(conn, record_id)
     seen = _visible(conn, [record_id] + [f.own.atom for f in items] + [f.cloud.atom for f in items if f.cloud])
     return items, seen
 
