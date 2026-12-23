@@ -1660,7 +1660,7 @@ def crystal_sync(conn: psycopg.Connection, crystal_id, *, agent: str, action, co
         return sync.exchange(conn, remote.name, store=store)
     if action == "resend_lost":
         _person_crystals(agent, "sends lost revisions again")
-        return sync.resend_lost(conn, _remote_of(conn, crystal_id).name, agent=agent)
+        return sync.resend_lost(conn, _remote_of(conn, crystal_id).name, agent=agent, store=store)
     if action != "now":
         _person_crystals(agent, "turns synchronisation on and off")
     remote = sync.by_crystal(conn, _crystal(conn, crystal_id))
