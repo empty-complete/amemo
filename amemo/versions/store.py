@@ -178,6 +178,10 @@ def discover(conn: psycopg.Connection, *, crystal: uuid.UUID | None = None,
             continue                      # already paired (or the cloud row belongs to another own record)
         make_pair(conn, mine, crystal_id, wire, cloud, how)
         made += 1
+    if made >= 500:
+        # many pairs at once (a first connection): the planner would still count the table as empty and choose
+        # nested loops over thousands of rows for the summary that follows
+        conn.execute("ANALYZE version_pair")
     return made
 
 
@@ -694,8 +698,8 @@ def crystal_pairs_split(conn: psycopg.Connection, crystal: uuid.UUID) -> tuple[i
     params = {"c": crystal, "retired": list(RETIRED)}
     plain = conn.execute(_PLAIN + "SELECT count(*) FROM plain", params).fetchone()[0]
     rest = [_pair(r) for r in conn.execute(
-        _PLAIN + f"SELECT {PAIR_COLUMNS} FROM version_pair WHERE crystal = %(c)s "
-        "AND id NOT IN (SELECT id FROM plain) ORDER BY id", params)]
+        _PLAIN + f"SELECT {PAIR_COLUMNS} FROM version_pair v WHERE crystal = %(c)s "
+        "AND NOT EXISTS (SELECT 1 FROM plain WHERE plain.id = v.id) ORDER BY id", params)]
     return plain, rest
 
 
