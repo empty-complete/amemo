@@ -1931,7 +1931,7 @@ const scenes = {
       });
     await shot(page, "13-base-overview");
     const tabs = page.locator("main [role=tab]");
-    const summaries = page.locator("main details > summary");
+    const summaries = page.locator("main details > summary, main .uifold__trigger");
     const useTabs = (await tabs.count()) > 0;
     const toggles = useTabs ? tabs : summaries;
     const n = await toggles.count();
