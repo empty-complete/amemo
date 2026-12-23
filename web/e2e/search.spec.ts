@@ -14,7 +14,10 @@ test("поиск из верхней строки: точное совпаден
 
 test("фильтр вида попадает в URL", async ({ page }) => {
   await page.goto("./search?q=погрешность");
-  await page.getByText("Фильтры", { exact: true }).click();
+  await page
+    .getByRole("main")
+    .getByRole("button", { name: /^Фильтры/ })
+    .click();
   await page.getByRole("button", { name: "Урок" }).click();
   await expect(page).toHaveURL(/kind=lesson(&|$)/);
   await expect(page.getByRole("main").getByRole("link")).toHaveCount(1);
@@ -38,15 +41,21 @@ test("фильтр списка записей живёт в адресе: пе�
   await page.goto("./records");
   const count = page.locator(".page-head .count");
   const all = await count.textContent();
+  // the choices are in the panel of the «Фильтры» pill; a chosen one stands beside it as a chip
+  await page
+    .getByRole("main")
+    .getByRole("button", { name: /^Фильтры/ })
+    .click();
   await page.getByRole("button", { name: /Статус$/ }).click();
   await page.getByRole("option", { name: "Проверено" }).click();
+  await page.keyboard.press("Escape");
   await expect(page).toHaveURL(/status=/);
   await expect(count).not.toHaveText(all ?? "");
   const filtered = await count.textContent();
   await page.reload();
-  await expect(page.getByRole("button", { name: /Статус$/ })).toHaveText(/Проверено/);
+  await expect(page.locator(".recfilters .uifilter__chip")).toHaveText(/Проверено/);
   await expect(count).toHaveText(filtered ?? "");
-  await page.getByRole("button", { name: "Сбросить" }).click();
+  await page.getByRole("button", { name: "Убрать фильтр «Проверено»" }).click();
   await expect(count).toHaveText(all ?? "");
 });
 
@@ -54,7 +63,7 @@ test("все отобранные — в папку одним запросом,
   page,
 }) => {
   await page.goto("./records?status=needs_review");
-  await expect(page.getByRole("button", { name: /Статус$/ })).toHaveText(/Ждёт проверки/);
+  await expect(page.locator(".recfilters .uifilter__chip")).toHaveText(/Ждёт проверки/);
   const count = page.locator(".page-head .count");
   await expect(count).toHaveText(/^3 /);
   const n = Number((await count.textContent())?.match(/\d+/)?.[0]);

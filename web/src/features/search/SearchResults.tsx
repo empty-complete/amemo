@@ -7,7 +7,7 @@ import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { CrystalLabel } from "../../ui/CrystalLabel";
-import { Fold } from "../../ui/Fold";
+import { FilterChip, FilterPill } from "../../ui/FilterPill";
 import { creditName } from "../../ui/format";
 import { Highlight } from "../../ui/Highlight";
 import { RegionState } from "../../ui/RegionState";
@@ -293,21 +293,17 @@ export function SearchResults({ params }: { params: SearchParams }) {
         <ScopeSelect value={scope} onChange={chooseScope} />
         <CrystalSelect />
         <div ref={filters} className="search-filters">
-          <Fold
+          <FilterPill
+            count={active.length}
             open={filtersOpen}
             onOpenChange={(open) => setFiltersFor(open ? (params.q ?? "") : null)}
-            summary={
-              <>
-                {t("filters.title")}
-                {active.length > 0 && <span className="search-active"> {active.join(", ")}</span>}
-              </>
-            }
+            onReset={() => set({ kind: [], status: [] })}
           >
             {(["kind", "status"] as const).map((group) => {
               const selected = group === "kind" ? kinds : params.status;
               const options = group === "kind" ? (vocab.data?.map((k) => k.code) ?? DEFAULT_KINDS) : STATUSES;
               return (
-                <fieldset key={group}>
+                <fieldset key={group} className="uifilter__group">
                   <legend>{t(`filters.${group}`)}</legend>
                   <div className="filters">
                     {[...new Set([...options, ...selected])].map((code) => (
@@ -326,20 +322,19 @@ export function SearchResults({ params }: { params: SearchParams }) {
               );
             })}
             {res.data?.semantic === "unavailable" && <p className="note-line">{t("search.semanticOff")}</p>}
-          </Fold>
+          </FilterPill>
         </div>
-        {active.length > 0 && (
-          <button
-            type="button"
-            className="chipbtn"
-            onClick={() => {
-              filters.current?.querySelector<HTMLElement>(".uifold__trigger")?.focus();
-              set({ kind: [], status: [] });
-            }}
-          >
-            {t("filters.clear")}
-          </button>
-        )}
+        {/* each chosen filter is a chip with a cross beside the pill */}
+        {kinds.map((code) => (
+          <FilterChip key={`k:${code}`} onRemove={() => toggle("kind", code)}>
+            {label("kind", code)}
+          </FilterChip>
+        ))}
+        {params.status.map((code) => (
+          <FilterChip key={`s:${code}`} onRemove={() => toggle("status", code)}>
+            {label("status", code)}
+          </FilterChip>
+        ))}
       </div>
       {res.isPending ? (
         <RegionState state="loading" />

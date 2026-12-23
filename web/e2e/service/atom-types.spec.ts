@@ -1,5 +1,4 @@
 import { expect, test } from "@playwright/test";
-import { selectButton, selectValue } from "../select";
 import { activateSampleLibrary } from "./sample-crystal";
 
 test("Settings lists atom kinds in place and a row opens its exact ordinary list by keyboard", async ({
@@ -24,7 +23,8 @@ test("Settings lists atom kinds in place and a row opens its exact ordinary list
   await expect(settings).toHaveCount(0);
   await expect(page).toHaveURL(/\/records\?/);
   expect(new URL(page.url()).searchParams.get("target")).toBe("atom");
-  await expect(selectValue(selectButton(page.locator("main"), "Вид"))).toHaveValue("question");
+  // the chosen kind stands as a chip beside the «Фильтры» pill
+  await expect(page.locator("main .recfilters .uifilter__chip")).toHaveText(/Вопрос/);
   await expect(page.locator("main .page-head .count")).toHaveText(new RegExp(`^${count} `));
 
   // the full table stays at /kinds: tiles after «Настроить шаблоны» in tab order

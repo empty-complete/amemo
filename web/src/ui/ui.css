@@ -623,11 +623,15 @@
   box-shadow: inset 0 0 0 2px var(--focus);
 }
 /* a box beside two lines of text sits at the first line */
-.uicheck:has(> span:not(.uicheck__box) > *) {
+/* (React Aria's hidden input sits in a span of its own: only the text span counts) */
+.uicheck:has(> .uicheck__text > :is(p, div, span, small)) {
   align-items: flex-start;
 }
-.uicheck:has(> span:not(.uicheck__box) > *) > .uicheck__box {
+.uicheck:has(> .uicheck__text > :is(p, div, span, small)) > .uicheck__box {
   margin-top: 2px;
+}
+.uicheck__text {
+  min-width: 0;
 }
 
 /* FileButton (ui/FileButton.tsx): our button and the chosen file's name */
@@ -645,4 +649,99 @@
   font-size: var(--t-label);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* «Фильтры» (FilterPill.tsx): the same pill on every page, the choices in a panel under it */
+.uifilter__btn {
+  flex-shrink: 0;
+}
+.uifilter__count {
+  min-width: 18px;
+  padding: 0 var(--s-3xs);
+  border-radius: 999px;
+  background: var(--foreground);
+  color: var(--background);
+  font-size: var(--t-meta);
+  line-height: 18px;
+  text-align: center;
+}
+.uifilter__panel {
+  width: min(340px, calc(100vw - 2 * var(--s-sm)));
+}
+.uifilter__dialog {
+  display: grid;
+  gap: var(--s-xs);
+  padding: var(--s-2xs);
+  outline: none;
+}
+.uifilter__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 12rem);
+  align-items: center;
+  gap: var(--s-xs);
+  font-size: var(--t-label);
+}
+.uifilter__row > .uisel,
+.uifilter__row > .uisel .uisel__field {
+  width: 100%;
+}
+.uifilter__reset {
+  justify-self: start;
+}
+.uifilter__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-3xs);
+  height: 28px;
+  padding: 0 var(--s-3xs) 0 var(--s-xs);
+  border-radius: 999px;
+  background: var(--select);
+  color: var(--foreground);
+  font-size: var(--t-meta);
+  white-space: nowrap;
+}
+.uifilter__chip button {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.uifilter__chip button:hover {
+  background: var(--surface-tertiary);
+  color: var(--foreground);
+}
+.uifilter__chip button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+.uifilter__group {
+  display: grid;
+  gap: var(--s-2xs);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font-size: var(--t-label);
+}
+.uifilter__group legend {
+  padding: 0;
+  margin-bottom: var(--s-2xs);
+  color: var(--muted);
+}
+.uifilter__group .filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2xs);
+}
+.uifilter__row > *,
+.uifilter__row .suggest__wrap,
+.uifilter__row .refs__box {
+  min-width: 0;
+}
+.uifilter__row .fld {
+  width: 100%;
 }
