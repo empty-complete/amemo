@@ -54,19 +54,28 @@ def test_twenty_thousand_records_answer_within_a_second(kb, monkeypatch):
     edit_many(kb, {m: {**payloads[m], "summary_plain": {"ru": "изменено здесь"}} for m in mine[1000:1500]},
               agent=PERSON)
     times: dict[str, float] = {}
-    found = store.discover
+    parts: dict[str, float] = {}
 
-    def discover(*args, **kw):                 # its share of the first summary, printed below
-        t0 = time.perf_counter()
-        try:
-            return found(*args, **kw)
-        finally:
-            times.setdefault("  of it: finding the pairs", time.perf_counter() - t0)
-    monkeypatch.setattr(store, "discover", discover)
+    def timed_part(name):                      # the parts of the first summary, printed below
+        inner = getattr(store, name)
+
+        def call(*args, **kw):
+            t0 = time.perf_counter()
+            try:
+                return inner(*args, **kw)
+            finally:
+                parts[name] = parts.get(name, 0.0) + time.perf_counter() - t0
+        monkeypatch.setattr(store, name, call)
+    for name in ("_found_in_crystal", "_make_pairs", "settle_sent", "crystal_pairs_split", "facts",
+                 "move_silently", "stamp", "equal_candidates"):
+        timed_part(name)
     start = time.perf_counter()
     first = store.summary(kb, lab)            # finds the 20 000 pairs by id in one statement and moves no base
     times["summary, first (finds the pairs)"] = time.perf_counter() - start
+    times.update({f"  of it: {k}": v for k, v in parts.items()})
+    parts.clear()
     summary = timed("summary", lambda: store.summary(kb, lab), times)
+    times.update({f"  of three summaries: {k}": v for k, v in parts.items()})
     assert summary["counts"]["newer"] == 1000 and summary["counts"]["mine_newer"] == 500
     assert summary["counts"]["same"] == N - 1500 and first["counts"] == summary["counts"]
     one = timed("state of one record", lambda: view.record_versions(kb, mine[5], agent=PERSON), times)
