@@ -56,7 +56,13 @@ export function WaitingIndicator({ stage }: { stage?: string | null }) {
  * Каталистом сам; не подключён — спит. Полный кристалл на экране один: пока сцена обхода показывает свой кристалл
  * (обход и его «готово» после), этот уступает, но держит место — чат не прыгает. При «Эффекты: выключены» у сцены
  * обхода кристалла нет, и этот остаётся. */
-export function CatalystHero({ withPass = false, size = "full" }: { withPass?: boolean; size?: "full" | "small" }) {
+export function CatalystHero({
+  withPass = false,
+  size = "full",
+}: {
+  withPass?: boolean;
+  size?: "full" | "small";
+}) {
   const motion = useCrystalMotion();
   // reads the pass scene's own answer from the cache and never asks the service itself: the scene and the pass
   // status already poll it, and a mount here (each new or emptied chat) must not add a request during a pass

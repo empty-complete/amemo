@@ -575,7 +575,13 @@ export function AgentChat({
       ) : query.isPending || selected || threads.query.isPending ? (
         <p role="status">{t("chat.loading")}</p>
       ) : (
-        <Disconnected owner={ownerId} thread={current} scope={scope} onThread={setOpen} threadsKey={threads.key} />
+        <Disconnected
+          owner={ownerId}
+          thread={current}
+          scope={scope}
+          onThread={setOpen}
+          threadsKey={threads.key}
+        />
       )}
     </section>
   );

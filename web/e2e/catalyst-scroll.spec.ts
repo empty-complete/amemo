@@ -2,12 +2,16 @@ import { expect, test } from "@playwright/test";
 
 // The Catalyst panel without a connected chat model: header on top, the field at the bottom and one scrolling log
 // between them. A long history must be reachable with the mouse wheel, and its last button with a plain click.
-test("a long answer without a chat model scrolls, its last button takes a click", async ({ page, isMobile }) => {
+test("a long answer without a chat model scrolls, its last button takes a click", async ({
+  page,
+  isMobile,
+}) => {
   if (!isMobile) await page.setViewportSize({ width: 1280, height: 720 });
   await page.addInitScript(() => {
     const real = window.fetch;
     const thread = "0193b7c2-0000-7000-8000-0000000000d1";
-    const long = "Почему мачта метеостанции качается после сильного ветра и что об этом говорят мои записи? ".repeat(6);
+    const long =
+      "Почему мачта метеостанции качается после сильного ветра и что об этом говорят мои записи? ".repeat(6);
     const item = (n: number) => ({
       message: `${n}. ${long}`,
       job: {
