@@ -527,7 +527,7 @@ Proposal: Day 1: one strip, one click. From day 2: a dot on the versions icon, n
 # screens
 
 ## Facts
-- ROOT for every path below:  (main at 8b7a674c). Shared controls were read in /home/zeefy/projects/amemo.worktrees/interface-pass. The draft was reread after it changed (new section on the remote base as the main path).
+- ROOT for every path below:  (main at 8b7a674c). Shared controls were read in interface-pass. The draft was reread after it changed (new section on the remote base as the main path).
 - Today the server version of a record that already exists here is set aside, not shown: amemo/sync.py:550-551 raises 'exists here in another crystal', sync.py:829-840 parks it, and more than 10,000 parked documents stop the exchange (sync.py:744, 842-845). The person sees only a 'partial copy' with that raw English reason: web/src/features/team/words.ts:21-24.
 - THE DRAFT IS IMPRECISE ABOUT PUBLISHING. Publishing moves the record into the cloud crystal (sync.py:1824-1869, crystals.move at 1862). Its history stays on this computer, but the server gets only the current revision (sync.py:1010-1013 and 1031-1036). So after publishing there is NO own version, and old revisions already never leave.
 - THE DRAFT IS WRONG ABOUT DUPLICATES. The duplicate scan pairs records of the same crystal only (amemo/duplicates.py:214) and skips connected crystals (duplicates.py:219). An own record and a similar cloud record with another id are never offered as a pair today.
