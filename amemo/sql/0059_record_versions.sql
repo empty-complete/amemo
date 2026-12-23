@@ -120,6 +120,7 @@ DECLARE
     r record;
     dst_home uuid;
     target uuid;
+    retiring boolean := false;
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM remote WHERE crystal IS NOT NULL) THEN
         RETURN NEW;
@@ -144,6 +145,10 @@ BEGIN
     END IF;
     IF TG_TABLE_NAME = 'link' THEN
         SELECT crystal INTO dst_home FROM atom WHERE id = NEW.dst_atom;
+        -- OLD and NEW of link only here: other tables have no retired_at
+        IF TG_OP = 'UPDATE' THEN
+            retiring := OLD.retired_at IS NULL AND NEW.retired_at IS NOT NULL;
+        END IF;
     END IF;
     -- a batch of the server writes only rows of the connected crystal it belongs to (amemo.sync_crystal, set by
     -- sync.applying): never a personal row, never a row of another copy, never a link that leaves the crystal
@@ -154,7 +159,7 @@ BEGIN
            OR (TG_TABLE_NAME = 'link' AND dst_home IS DISTINCT FROM target
                -- retiring a link of this crystal that ends on a personal row (published before its target went
                -- home, or to a record with a version here) is allowed: it only ends the link (exchange-6)
-               AND NOT (TG_OP = 'UPDATE' AND OLD.retired_at IS NULL AND NEW.retired_at IS NOT NULL)) THEN
+               AND NOT retiring) THEN
             RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'amemo_sync: the exchange of a connected crystal '
                 'writes only rows of that crystal; this row belongs to another crystal';
         END IF;
