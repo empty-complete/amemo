@@ -640,12 +640,14 @@ def _bulk(conn, run: Run, at: datetime, *, agent: str) -> None:
             made: list[uuid.UUID] = []
             reason = f"{RUN_MARK}{run.id}: {run.action} from crystal {run.crystal}"
             for f in batch:
+                size = len(made)
                 try:
                     with conn.transaction():
                         if not _bulk_one(conn, run, f, at, agent=agent, reason=reason, made=made):
                             run.skipped += 1
                 except (VersionError, records.RecordError, psycopg.errors.DataError,
                         psycopg.errors.IntegrityError, psycopg.errors.RaiseException):
+                    del made[size:]            # a changeset made inside the rolled back savepoint is gone too
                     run.skipped += 1
             run.changesets.extend(c for c in made if c not in run.changesets)
     run.state = "done"

@@ -1061,6 +1061,7 @@ def graph(conn: psycopg.Connection, ref=None, *, depth=None, limit=None, project
     if start is not None:
         # Окрестность задаёт узлы и расстояния. Карте также нужны параллельные и поперечные связи.
         map_edges = recipes._graph_edges(conn, kept, frozenset(rels) if rels else None, inner=True)
+    nodes, map_edges, kept = _fold_versions(conn, nodes, map_edges, start)
     if limit is None and (len(kept) != found["total"] or found["truncated"]):
         raise RuntimeError("full graph overview did not return every ranked node")
     labels = _labels(conn, kept)
@@ -1082,6 +1083,35 @@ def graph(conn: psycopg.Connection, ref=None, *, depth=None, limit=None, project
              for edge in map_edges if edge["src"] in kept and edge["dst"] in kept]
     return {"ref": start, "nodes": out_nodes, "edges": edges, "truncated": found["truncated"],
             "total": found["total"]}
+
+
+def _fold_versions(conn: psycopg.Connection, nodes: list[dict], edges: list[dict], start: str | None):
+    """One record on the map (amemo/versions): a cloud row whose own version is on the map too is left out, and its
+    links are drawn from the own one."""
+    from .versions import view as versions_view
+    ids = {}
+    for node in nodes:
+        try:
+            ids[uuid.UUID(node["ref"].split(":", 1)[1])] = node["ref"]
+        except (ValueError, IndexError):
+            pass
+    folded = versions_view.fold_ids(conn, ids)
+    if not folded:
+        return nodes, edges, {node["ref"] for node in nodes}
+    into = {f"atm:{c}": f"atm:{m}" for m, c in conn.execute(
+        "SELECT mine, cloud FROM version_pair WHERE different IS NULL AND cloud = ANY(%s::uuid[]) "
+        "AND mine = ANY(%s::uuid[])", (list(folded), list(ids)))}
+    into.pop(start, None)                       # the record the map is about stays itself
+    nodes = [node for node in nodes if node["ref"] not in into]
+    seen, out = set(), []
+    for edge in edges:
+        src, dst = into.get(edge["src"], edge["src"]), into.get(edge["dst"], edge["dst"])
+        key = (src, dst, edge["rel"])
+        if src == dst or key in seen:
+            continue
+        seen.add(key)
+        out.append({**edge, "src": src, "dst": dst})
+    return nodes, out, {node["ref"] for node in nodes}
 
 
 def graph_roles(conn: psycopg.Connection, *, scope=None, owner: str | None, status=None) -> dict:

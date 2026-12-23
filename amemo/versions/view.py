@@ -225,6 +225,8 @@ def other_versions(conn: psycopg.Connection, refs: Sequence[str]) -> dict[str, d
         mark = MARKED.get(state_name(f) or "")
         if mark is None or f.cloud is None or (f.state and f.state.quiet):
             continue
+        if f.last is not None and f.last.answer == "keep":       # «Оставить мою»: no mark until the next change
+            continue
         if f.own.atom not in seen or f.cloud.atom not in seen:
             continue
         for here, there, crystal in ((f.own.atom, f.cloud.atom, f.pair.crystal),
