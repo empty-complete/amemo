@@ -14,6 +14,7 @@ reach accepted proposals followed by more edits, repeated lines and equal additi
 
 The model uses only the pure functions; storage and actions (parts 2 and 3) must keep the same rules.
 """
+import collections
 import copy
 import dataclasses
 import random
@@ -197,6 +198,18 @@ def check_rules(m: Model, s) -> None:
     # 3 and 4
     if s.kind == Kind.BOTH_CHANGED:
         plain, other = m.merged(), m.merged(shuffle=True)
+        # a line both wrote (not in the base, once in own and once in cloud) stands once
+        def lines(b):
+            return collections.Counter(merge._ident(u) for u in merge.units((b or {}).get("body", {}).get("ru", ""))
+                                       if u.strip())
+        # counted as the merge sees the texts: with the tag renames of both sides replayed
+        seen = merge._replay(dict(m.base_body()), dict(m.own[-1]), dict(cloud),
+                             [p for i, p in m.own_renames if i > m.own_reset],
+                             [p for i, p in m.server_renames if i > m.base_index()], True)
+        base_lines, own_lines, cloud_lines = (lines(x) for x in seen)
+        for k, n in lines(plain.body).items():
+            if k not in base_lines and own_lines[k] == 1 and cloud_lines[k] == 1:
+                assert n == 1, (k, plain.body)
         for p in plain.places:
             assert not merge._same(p.base, p.own) and not merge._same(p.base, p.cloud), p
         picks = {p.path: "cloud" for p in plain.places}
