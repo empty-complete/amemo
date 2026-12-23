@@ -3,6 +3,8 @@ with them): retrying parked documents, going home through a merged crystal or pa
 becomes a cloud copy again only by the person's connection."""
 import uuid
 
+import pytest
+
 from amemo import crystals, remote, sync, team
 from amemo.ontology import exchange as ontology_exchange
 from sync_support import doc, personal_rows, publish, upload
@@ -186,3 +188,83 @@ def test_a_preview_of_a_copy_with_synchronisation_off_says_detached(two, monkeyp
     code, _ = _join(b, server, monkeypatch)
     seen = remote.preview(b.conn, URL, code)
     assert seen["detached"] is True and seen["connected"] is False
+
+
+# --- life-8, exchange-9: what the server confirmed is never sent again as new ---
+
+def test_an_anchor_kept_by_turning_off_stays_known_and_is_not_sent_as_new(two):
+    a, b = two["a"], two["b"]
+    z = rid(a.write(doc("Запись Анны")))
+    a.exchange()
+    b.exchange()
+    b.write(doc("Моя заметка", ref="@n"), links=[{"rel": "see_also", "src": "@n", "dst": f"atm:{z}"}], crystal=None)
+    sync.disable(b.conn, "team", confirm=True, agent=b.agent)
+    assert where(b.conn, z) == str(b.crystal)                              # an anchor of the personal note
+    assert b.conn.execute("SELECT confirmed FROM sync_known WHERE ref = %s", (z,)).fetchone() == (False,)
+    r = sync.get(b.conn, "team")
+    assert z not in sync._unsent(b.conn, r)[0]
+    assert sync.plan(b.conn, "team", "disable")["unsent_count"] == 0
+    b.transport.sent.clear()
+    sync.enable(b.conn, "team", b.transport)
+    b.exchange()
+    assert not [s for s in pushes(b) if str(z) in str(s["json"])]
+    assert b.conn.execute("SELECT confirmed FROM sync_known WHERE ref = %s", (z,)).fetchone() == (True,)
+
+
+def test_nothing_counts_as_lost_until_the_full_read_has_reached_the_end(two):
+    a, b = two["a"], two["b"]
+    for i in range(3):
+        a.write(doc(f"Запись {i}"))
+    a.exchange()
+    b.exchange()
+    r = sync.get(b.conn, "team")
+    sync.restart(b.conn, r)
+    batch = b.transport.request("GET", "/api/v1/sync/changes", params={"after": 0, "limit": 1}).json()
+    sync.apply_batch(b.conn, sync.get(b.conn, "team"), batch)              # one page of the new read
+    r = sync.get(b.conn, "team")
+    assert r.cursor > 0
+    assert sync.lost_records(b.conn, r) == []
+    sync.pull(b.conn, "team", b.transport)
+    assert b.conn.execute("SELECT complete FROM remote").fetchone()[0] is True
+    assert sync.lost_records(b.conn, sync.get(b.conn, "team")) == []
+
+
+# --- exchange-2, privacy-7, life-14: parked while the unit waited, applied after the answer ---
+
+def test_a_lost_answer_to_a_publishing_leaves_nothing_parked(two):
+    b = two["b"]
+    p = own(b, "Опубликована, ответ потерялся")
+    publish(b, [p])
+    b.transport.drop_answer = 1
+    with pytest.raises(sync.SyncError):
+        b.exchange()
+    b.exchange()
+    assert b.conn.execute("SELECT count(*) FROM sync_parked").fetchone()[0] == 0
+    assert sync.get(b.conn, "team").state == "in_sync"
+    assert where(b.conn, p) == str(b.crystal)
+
+
+# --- life-12, exchange-10: a link the server lost is shown and sent again by the click ---
+
+def test_a_link_the_server_lost_is_shown_and_sent_again_only_on_request(two):
+    a, server = two["a"], two["server"]
+    x = rid(a.write(doc("Икс")))
+    y = rid(a.write(doc("Игрек")))
+    a.exchange()
+    a.write(links=[{"rel": "see_also", "src": f"atm:{x}", "dst": f"atm:{y}"}])
+    link = a.conn.execute("SELECT id FROM link WHERE src_atom = %s AND retired_at IS NULL", (x,)).fetchone()[0]
+    # the server knew the link before it was restored from an older backup
+    a.conn.execute("INSERT INTO sync_known (ref, remote, kind, confirmed) SELECT %s, id, 'link', false FROM remote",
+                   (link,))
+    a.exchange()
+    on_server = "SELECT count(*) FROM link WHERE src_atom = %s AND retired_at IS NULL"
+    assert server.execute(on_server, (x,)).fetchone()[0] == 0              # not sent by itself
+    r = sync.get(a.conn, "team")
+    assert sync.lost_links(a.conn, r) == [link]
+    assert sync.summary(a.conn, a.crystal)["lost"] == 1
+    assert {s["ref"]: s["state"] for s in sync.record_states(a.conn, a.crystal)}.get(f"atm:{x}") == "lost"
+    done = sync.resend_lost(a.conn, "team", agent=a.agent, transport=a.transport)
+    assert done["resent"] == [f"atm:{x}"]
+    assert server.execute(on_server, (x,)).fetchone()[0] == 1
+    assert sync.lost_links(a.conn, sync.get(a.conn, "team")) == []
+    assert sync.get(a.conn, "team").state == "in_sync"

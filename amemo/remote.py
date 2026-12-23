@@ -347,7 +347,8 @@ def _store(conn: psycopg.Connection, url: str, made: dict, name: str | None, mov
         with conn.transaction():
             conn.execute("UPDATE remote SET url = %s, token = %s, token_id = %s, crystal_name = %s, role = %s, "
                          "member = %s, checked_at = now(), state = 'connected', sync = true, cursor = 0, "
-                         "cursor_mark = NULL, sync_state = NULL, sync_error = NULL, retry = false WHERE name = %s",
+                         "cursor_mark = NULL, sync_state = NULL, sync_error = NULL, retry = false, complete = false "
+                         "WHERE name = %s",
                          (url, made["token"], made.get("token_id"), crystal.get("name"), member.get("role"),
                           member.get("uid"), old[0]))
             # всё, что копия помнила о прежнем журнале (номера позиций по записям, отложенные документы, паузы
@@ -423,7 +424,7 @@ def adopt(conn: psycopg.Connection, *, only=None) -> list[str]:
         base = (mirror or {}).get("base")
         with conn.transaction():
             conn.execute("INSERT INTO remote (id, name, url, token, crystal, crystal_name, base, sync, sync_state, "
-                         "state) VALUES (%s, %s, %s, '', %s, %s, %s, false, 'detached', 'removed')",
+                         "state, complete) VALUES (%s, %s, %s, '', %s, %s, %s, false, 'detached', 'removed', false)",
                          (rid, final, (mirror or {}).get("url") or "", crystal_id, (mirror or {}).get("name"),
                           base))
             for kind, sql in (("atom", "SELECT id FROM atom WHERE crystal = %(c)s"),

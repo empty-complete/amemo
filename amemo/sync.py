@@ -987,7 +987,8 @@ def restart(conn: psycopg.Connection, remote: Remote) -> None:
         conn.execute("UPDATE sync_known SET confirmed = false, seq = NULL WHERE remote = %s", (remote.id,))
         conn.execute("DELETE FROM sync_parked WHERE remote = %s", (remote.id,))
         conn.execute("DELETE FROM sync_fetch WHERE remote = %s", (remote.id,))
-        conn.execute("UPDATE remote SET cursor = 0, cursor_mark = NULL, retry = false WHERE id = %s", (remote.id,))
+        conn.execute("UPDATE remote SET cursor = 0, cursor_mark = NULL, retry = false, complete = false "
+                     "WHERE id = %s", (remote.id,))
 
 
 def retry_parked(conn: psycopg.Connection, remote: Remote) -> int:
@@ -1076,6 +1077,7 @@ def pull(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
             batches += 1
             remote = get(conn, name)
             if not batch.get("more"):
+                conn.execute("UPDATE remote SET complete = true WHERE id = %s", (remote.id,))
                 break
     except SyncError as e:
         set_state(conn, remote.id, e.state, str(e))
@@ -1483,6 +1485,7 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
         if known >= set(recs) | set(revs) | set(links):
             # сервер уже отдал порцией и записи, и именно эти ревизии и связи: принят, ответ потерялся
             conn.execute("UPDATE sync_outbox SET state = 'accepted', answered_at = now() WHERE id = %s", (unit_id,))
+            _retry_after_answer(conn, remote)
             continue
         unit = {"id": unit_id, "revisions": list(revs), "links": list(links)}
         body, files, problem = _unit_body(conn, remote, unit)
@@ -1536,14 +1539,20 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
                         for ref in refs:
                             conn.execute("INSERT INTO sync_known (ref, remote, kind) VALUES (%s, %s, %s) "
                                          "ON CONFLICT (ref) DO UPDATE SET confirmed = true", (ref, remote.id, kind))
+                    _retry_after_answer(conn, remote)
                 else:
                     rejected += 1
                     _reject_unit(conn, unit_id, got.get("report") or _local_report("rejected", "refused"))
                     blocked |= set(recs)
-                    # a document parked while this unit waited for its answer (_Apply._move_back) applies now
-                    conn.execute("UPDATE remote SET retry = true WHERE id = %s AND EXISTS (SELECT 1 FROM sync_parked "
-                                 "WHERE remote = %s)", (remote.id, remote.id))
+                    _retry_after_answer(conn, remote)
     return {"sent": sent, "accepted": accepted, "rejected": rejected}
+
+
+def _retry_after_answer(conn, remote: Remote) -> None:
+    """A document parked while a unit waited for its answer (_Apply._move_back) applies after the answer, accepted
+    or rejected: the next pull retries what is parked (review exchange-2, privacy-7, life-14)."""
+    conn.execute("UPDATE remote SET retry = true WHERE id = %s AND EXISTS (SELECT 1 FROM sync_parked "
+                 "WHERE remote = %s)", (remote.id, remote.id))
 
 
 BUSY: set[str] = set()                # имена подключений, у которых сейчас идёт обмен (для интерфейса: «обмен идёт»)
@@ -1734,6 +1743,10 @@ def _gaps(conn, remote: Remote) -> list[str]:
     if lost:
         out.append(f"{lost} revisions the server had are not on it any more (restored from a backup?): they stay "
                    "here — send them again with amemo remote sync NAME --resend-lost")
+    gone_links = len(lost_links(conn, remote))
+    if gone_links:
+        out.append(f"{gone_links} links the server had are not on it any more (restored from a backup?): they stay "
+                   "here — send them again with amemo remote sync NAME --resend-lost")
     return out
 
 
@@ -1758,12 +1771,25 @@ def lost_records(conn, remote: Remote) -> list[uuid.UUID]:
     """Records the server knew before reconnecting (sync_known confirmed = false) and did not bring back in the
     complete read after it: the server lost them (restored from an older backup). They stay here as they are, are
     never queued by themselves (queue_units skips every known row) and go back only by resend_lost — «есть только
-    у вас». While the first complete read is under way (position 0) nothing counts as lost."""
-    if remote.cursor == 0:
+    у вас». Until the complete read after it has reached the end (remote.complete) nothing counts as lost."""
+    if remote.cursor == 0 or not conn.execute("SELECT complete FROM remote WHERE id = %s", (remote.id,)).fetchone()[0]:
         return []
     return [r[0] for r in conn.execute(
         "SELECT a.id FROM atom a JOIN sync_known k ON k.ref = a.id AND k.remote = %s AND NOT k.confirmed "
         "WHERE a.crystal = %s ORDER BY a.id", (remote.id, remote.crystal)).fetchall()]
+
+
+def lost_links(conn, remote: Remote) -> list[uuid.UUID]:
+    """Active links the server knew before reconnecting and did not bring back in the complete read after it, from a
+    record the server still has (links of a lost record go with it): «есть только у вас», sent again only by
+    resend_lost (review life-12, exchange-10)."""
+    if remote.cursor == 0 or not conn.execute("SELECT complete FROM remote WHERE id = %s", (remote.id,)).fetchone()[0]:
+        return []
+    return [r[0] for r in conn.execute(
+        "SELECT l.id FROM link l JOIN atom a ON a.id = l.src_atom AND a.crystal = %(c)s "
+        "JOIN sync_known k ON k.ref = l.id AND k.remote = %(r)s AND NOT k.confirmed "
+        "JOIN sync_known ka ON ka.ref = a.id AND ka.confirmed WHERE l.retired_at IS NULL ORDER BY l.id",
+        {"r": remote.id, "c": remote.crystal}).fetchall()]
 
 
 def resend_lost(conn: psycopg.Connection, name: str, *, agent: str, transport: Transport | None = None) -> dict:
@@ -1777,14 +1803,26 @@ def resend_lost(conn: psycopg.Connection, name: str, *, agent: str, transport: T
     remote = get(conn, name)
     sent, skipped = [], []
     lost = lost_records(conn, remote)
-    if lost:
-        # whole records the server lost: they become unsent again (their rows, revisions and links stay as they are)
-        # and leave as new records with this exchange — by this click only
+    links = lost_links(conn, remote)
+    if lost or links:
+        # whole records and links the server lost: they become unsent again (their rows, revisions and links stay as
+        # they are) and leave as new with this exchange — by this click only
         conn.execute("DELETE FROM sync_known k WHERE k.remote = %(r)s AND NOT k.confirmed AND (k.ref = ANY(%(a)s) "
                      "OR k.ref IN (SELECT id FROM atom_revision WHERE atom_id = ANY(%(a)s)) "
-                     "OR k.ref IN (SELECT id FROM link WHERE src_atom = ANY(%(a)s)))", {"r": remote.id, "a": lost})
+                     "OR k.ref IN (SELECT id FROM link WHERE src_atom = ANY(%(a)s)) OR k.ref = ANY(%(l)s))",
+                     {"r": remote.id, "a": lost, "l": links})
         push(conn, name, transport)
-        sent += [f"atm:{a}" for a in lost]
+        # only what the server accepted counts as sent; the rest is named with its reason (review privacy-6)
+        took = {r[0] for r in conn.execute("SELECT ref FROM sync_known WHERE remote = %s AND confirmed "
+                                           "AND ref = ANY(%s)", (remote.id, lost + links)).fetchall()}
+        sent += [f"atm:{a}" for a in lost if a in took]
+        skipped += [f"atm:{a}" for a in lost if a not in took]
+        # a link is named by its source record (once)
+        for link, src in conn.execute("SELECT id, src_atom FROM link WHERE id = ANY(%s) ORDER BY id",
+                                      (links,)).fetchall():
+            into = sent if link in took else skipped
+            if f"atm:{src}" not in into:
+                into.append(f"atm:{src}")
     for atom_id, rev_id in lost_revisions(conn, remote):
         payload, n, author = conn.execute(
             "SELECT r.payload, r.n, c.agent FROM atom_revision r JOIN changeset c ON c.id = r.changeset_id "
@@ -1912,7 +1950,8 @@ def summary(conn: psycopg.Connection, crystal) -> dict | None:
             "parked_reasons": reasons, "incomplete": [f"atm:{r}" for r in incomplete],
             "needs_update": needs_update([r["reason"] for r in reasons]),
             # revisions and whole records the server lost: «есть только у вас», sent again only on request
-            "lost": len(lost_revisions(conn, remote)) + len(lost_records(conn, remote)),
+            "lost": len(lost_revisions(conn, remote)) + len(lost_records(conn, remote)) +
+            len(lost_links(conn, remote)),
             "synced_at": row[0].isoformat() if row[0] else None}
 
 
@@ -2215,12 +2254,20 @@ def purge(conn: psycopg.Connection, remote: Remote, *, expect_unsent: set | None
                 pass
         conn.execute("DELETE FROM object_text t WHERE NOT EXISTS (SELECT 1 FROM object_version v "
                      "WHERE v.digest = t.digest)")
-        conn.execute("DELETE FROM sync_known WHERE remote = %s", (remote.id,))
+        # what this server once confirmed and stays here (anchors, texts it lost) stays known but unconfirmed, as
+        # remote.adopt leaves a restored copy: the next full read confirms what the server has, the rest is «only
+        # yours» and goes back only by resend_lost, never as new (review life-8, exchange-9)
+        conn.execute(
+            "DELETE FROM sync_known k WHERE k.remote = %(r)s AND NOT EXISTS (SELECT 1 FROM atom a WHERE a.id = k.ref "
+            "AND a.crystal = %(c)s) AND NOT EXISTS (SELECT 1 FROM atom_revision v JOIN atom a ON a.id = v.atom_id "
+            "WHERE v.id = k.ref AND a.crystal = %(c)s) AND NOT EXISTS (SELECT 1 FROM link l JOIN atom a "
+            "ON a.id = l.src_atom WHERE l.id = k.ref AND a.crystal = %(c)s)", {"r": remote.id, "c": crystal})
+        conn.execute("UPDATE sync_known SET confirmed = false, seq = NULL WHERE remote = %s", (remote.id,))
         conn.execute("DELETE FROM sync_outbox WHERE remote = %s", (remote.id,))
         conn.execute("DELETE FROM sync_parked WHERE remote = %s", (remote.id,))
         conn.execute("DELETE FROM sync_fetch WHERE remote = %s", (remote.id,))
         conn.execute("UPDATE remote SET sync = false, cursor = 0, cursor_mark = NULL, sync_state = NULL, "
-                     "sync_error = NULL WHERE id = %s", (remote.id,))
+                     "sync_error = NULL, retry = false, complete = false WHERE id = %s", (remote.id,))
         for table in PURGE_TABLES:
             conn.execute(f"ALTER TABLE {table} ENABLE TRIGGER USER")
     return kept
@@ -2444,6 +2491,11 @@ def record_states(conn: psycopg.Connection, crystal) -> list[dict]:
         out.setdefault(atom_id, {"state": "diverged", "reason": None})["item"] = str(item)
         out[atom_id]["state"] = out[atom_id]["state"] if out[atom_id]["state"] != "unsent" else "diverged"
     for atom_id, _ in lost_revisions(conn, remote):
+        out.setdefault(atom_id, {"state": "lost", "reason": None})
+    for atom_id in lost_records(conn, remote):
+        out.setdefault(atom_id, {"state": "lost", "reason": None})
+    for (atom_id,) in conn.execute("SELECT DISTINCT src_atom FROM link WHERE id = ANY(%s)",
+                                   (lost_links(conn, remote),)).fetchall():
         out.setdefault(atom_id, {"state": "lost", "reason": None})
     labels = _labels(conn, list(out))
     return [{"ref": f"atm:{a}", "label": labels.get(a, ""), "item": None, **v} for a, v in
