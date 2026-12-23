@@ -31,7 +31,7 @@ import { useRecordTeam } from "../team/RecordSync";
 import { publishTargets, writeGate } from "../team/state";
 import { mayDeviate, useKindsOf } from "../team-work/allowed";
 import { PARTED, RecordParts, ReplacementChain, SupersededBar } from "../team-work/RecordParts";
-import { VersionsView } from "../versions/lazy";
+import { DraftMerge, VersionsView } from "../versions/lazy";
 import { VersionBar } from "../versions/VersionBar";
 import { draftKey, dropDraft, loadDraft, saveDraft } from "../write/drafts";
 import { MoveDialog } from "../write/MoveDialog";
@@ -117,20 +117,79 @@ function DraftConflict({
   view: View;
   draft: Draft;
   template?: Template;
-  resume: () => void;
+  /** merged: the body of the three-way merge; absent only when the saved text did not change since the draft */
+  resume: (merged?: Record<string, unknown>) => void;
   discard: () => void;
 }) {
   const { t } = useTranslation();
+  const qc = useQueryClient();
   const base = view.payload as Record<string, unknown>;
   const changes = fieldDiff(base, toProposal(draft, template, { recordId: view.ref, base }).proposal.payload);
+  const [merging, setMerging] = useState<{ base: string; payload: Record<string, unknown> } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState("");
+  // «Продолжить»: the revision the draft started from, the saved text and the draft are merged as three texts
+  const goOn = async () => {
+    setBusy(true);
+    setFailure("");
+    try {
+      const started = data(
+        await api.GET("/records/{ref}", {
+          params: { path: { ref: view.ref }, query: { revision: draft.revision ?? 1 } },
+        }),
+      );
+      const was = started.payload as Record<string, unknown>;
+      if (JSON.stringify(was) === JSON.stringify(base)) return resume();
+      if (!started.revision_id) throw new Error("revision_id");
+      setMerging({
+        base: started.revision_id,
+        payload: toProposal(draft, template, { recordId: view.ref, base: was }).proposal.payload,
+      });
+    } catch (e) {
+      setFailure(errorText(e, t("region.offline")));
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (merging)
+    return (
+      <section className="widget" aria-label={t("record.draft_conflict")}>
+        <Suspense fallback={<RegionState state="loading" />}>
+          <DraftMerge
+            recordRef={view.ref}
+            base={merging.base}
+            payload={merging.payload}
+            otherName={t("record.saved_text")}
+            onCancel={() => setMerging(null)}
+            onMerged={(payload, current) => {
+              if (view.revision_id && current !== view.revision_id) {
+                // saved again meanwhile: read the record and merge once more
+                setMerging(null);
+                setFailure(t("record.draft_moved"));
+                void qc.invalidateQueries({ queryKey: ["record", view.ref] });
+                return;
+              }
+              resume(payload);
+            }}
+          />
+        </Suspense>
+      </section>
+    );
   return (
     <section className="widget" aria-label={t("record.draft_conflict")}>
       <h2>{t("record.draft_conflict")}</h2>
       <p>{t("record.draft_conflict_help", { n: view.revision })}</p>
       {changes.length ? <DiffFields changes={changes} /> : <p>{t("record.same_versions")}</p>}
+      {failure && (
+        <p className="crymerge__error" role="alert">
+          {failure}
+        </p>
+      )}
       <div className="hist__acts">
-        <Button onPress={resume}>{t("record.resume_draft")}</Button>
-        <Button variant="outline" onPress={discard}>
+        <Button onPress={() => void goOn()} isPending={busy} isDisabled={busy}>
+          {t("record.resume_draft")}
+        </Button>
+        <Button variant="outline" onPress={discard} isDisabled={busy}>
           {t("record.drop_old_draft")}
         </Button>
       </div>
@@ -490,8 +549,11 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                 view={saved}
                 draft={conflict}
                 template={tpl}
-                resume={() => {
-                  const current = { ...conflict, revision: saved.revision };
+                // never stamp the stale draft with the new revision: the next save would replace the other change
+                resume={(merged) => {
+                  const current = merged
+                    ? { ...fromPayload(merged as never, tpl, view.target), revision: saved.revision }
+                    : { ...conflict, revision: saved.revision };
                   saveDraft(editKey, current);
                   setRejected({ draft: current, issues: { fields: {}, sources: {}, other: [] } });
                 }}

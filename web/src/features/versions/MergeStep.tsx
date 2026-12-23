@@ -34,7 +34,17 @@ interface Picked {
 
 export type MergeAim =
   | { kind: "merge"; recordRef: string; other: string; otherName: string }
-  | { kind: "proposal"; recordRef: string; item: string; otherName: string };
+  | { kind: "proposal"; recordRef: string; item: string; otherName: string }
+  /** An unsaved draft against the text saved since it was started: nothing is written here; the merged body goes
+   * back to the editor (onMerged) and is saved by the ordinary save. */
+  | {
+      kind: "draft";
+      recordRef: string;
+      base: string;
+      payload: Record<string, unknown>;
+      otherName: string;
+      onMerged: (payload: Record<string, unknown>, current: string) => void;
+    };
 
 /** A place id without its end «~<digest>»: the same place keeps it when the texts around it moved. */
 const placeKey = (id: string) => {
@@ -74,7 +84,9 @@ export function MergeStep({
   const preview = useQuery(
     aim.kind === "merge"
       ? versionsQ.mergePreview(aim.recordRef, aim.other)
-      : versionsQ.proposalPreview(aim.recordRef, aim.item),
+      : aim.kind === "draft"
+        ? versionsQ.draftPreview(aim.recordRef, aim.base, aim.payload)
+        : versionsQ.proposalPreview(aim.recordRef, aim.item),
   );
   const [choices, setChoices] = useState<Record<string, Picked>>({});
   const [busy, setBusy] = useState(false);
@@ -122,6 +134,12 @@ export function MergeStep({
     setBusy(true);
     setFailure("");
     try {
+      if (aim.kind === "draft") {
+        const merged = await versionsApi.draftApply(aim.recordRef, aim.base, aim.payload, list, p.digest);
+        if (merged.places.length) setFailure(t("versions.error.choice_missing"));
+        else aim.onMerged(merged.result.payload, merged.heads.other);
+        return;
+      }
       const r =
         aim.kind === "merge"
           ? await versionsApi.merge(aim.recordRef, aim.other, p.heads, list, p.digest)
@@ -263,7 +281,11 @@ export function MergeStep({
           </Button>
         )}
         <Button size="sm" isDisabled={!ready || busy || asking} isPending={busy} onPress={save}>
-          {aim.kind === "merge" ? t("versions.merge.save") : t("versions.merge.accept")}
+          {aim.kind === "merge"
+            ? t("versions.merge.save")
+            : aim.kind === "draft"
+              ? t("versions.merge.go_on")
+              : t("versions.merge.accept")}
         </Button>
       </div>
     </section>
