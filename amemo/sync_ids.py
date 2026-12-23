@@ -61,6 +61,14 @@ class Ids:
         self._objects_in: dict[uuid.UUID, uuid.UUID | None] = {}
         self._objects_out: dict[uuid.UUID, uuid.UUID] = {}
 
+    def forget(self) -> None:
+        """Drop the cached choices: a document whose savepoint was rolled back may have chosen a local id that never
+        became a row (review exchange-13)."""
+        self._records_in.clear()
+        self._records_out.clear()
+        self._objects_in.clear()
+        self._objects_out.clear()
+
     # --- records ---
 
     def record(self, wire) -> uuid.UUID | None:

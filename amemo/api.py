@@ -1795,7 +1795,8 @@ def remote_preview(conn: psycopg.Connection, *, agent: str, url, code, moved=Fal
     return remote.preview(conn, url, code, moved=moved)
 
 
-def remote_connect(conn: psycopg.Connection, *, agent: str, url, code, label=None, moved=False) -> dict:
+def remote_connect(conn: psycopg.Connection, *, agent: str, url, code, label=None, moved=False,
+                   rebuilt=None) -> dict:
     """«Подключить кристалл», шаг 2: принять приглашение (remote.add) под именем label здесь и завести кристалл в
     своей базе (sync.attach). Записи приносит первый обмен — служба начинает его сразу (busy в GET /crystals).
     Кристалл уже подключён — already_connected (409), код при этом не тратится: проверка идёт предпросмотром."""
@@ -1805,6 +1806,8 @@ def remote_connect(conn: psycopg.Connection, *, agent: str, url, code, label=Non
     url, code = _address_code(url, code)
     if not isinstance(moved, bool):
         raise BadRequest("moved: true or false")
+    if rebuilt is not None and not isinstance(rebuilt, bool):
+        raise BadRequest("rebuilt: true, false or null")
     seen = remote.preview(conn, url, code, moved=moved)
     if seen["connected"]:
         raise remote.RemoteError(f"the crystal {seen['crystal']['name']!r} is connected here already",
@@ -1812,7 +1815,7 @@ def remote_connect(conn: psycopg.Connection, *, agent: str, url, code, label=Non
     label = crystals.check_name(_str(label, "label").strip()) if label not in (None, "") else seen["label"]
     if not seen["detached"]:
         crystals._free(conn, label)
-    made = remote.add(conn, url, code, agent=agent, previewed=True, moved=moved)
+    made = remote.add(conn, url, code, agent=agent, previewed=seen, moved=moved, rebuilt=rebuilt)
     # код потрачен, подключение записано: дальше любая ошибка оставляет его видимо незавершённым (GET /crystals,
     # unfinished), его завершает POST /remotes/finish или фоновый обмен — не молчаливая половина
     try:
@@ -2193,6 +2196,16 @@ def _team_copy_remote(conn: psycopg.Connection, ref: str):
     return sync.by_crystal(conn, row[0]) if row else None
 
 
+def _one_crystal(conn: psycopg.Connection, x: str, y: str) -> None:
+    """A pair is merged or marked different only inside one crystal: an own record and a cloud one are two versions
+    (version_pair), never duplicates to merge here or on the server (review exchange-7)."""
+    rows = conn.execute("SELECT DISTINCT crystal FROM atom WHERE id = ANY(%s::uuid[])",
+                        ([records.resolve(conn, x)[1], records.resolve(conn, y)[1]],)).fetchall()
+    if len(rows) > 1:
+        raise Conflict("the two records are in different crystals: they are not duplicates of one crystal",
+                       code="different_crystals")
+
+
 def merge_records(conn: psycopg.Connection, *, survivor, retired, text=None, review_item=None, agent: str,
                   store=None, choices=None) -> dict:
     """Объединить две записи одного вида (человек): retired становится заменённой, survivor получает объединённый
@@ -2204,6 +2217,7 @@ def merge_records(conn: psycopg.Connection, *, survivor, retired, text=None, rev
     survivor, retired = _atm(_str(survivor, "survivor")), _atm(_str(retired, "retired"))
     if not survivor or not retired:
         raise BadRequest("survivor and retired are required")
+    _one_crystal(conn, survivor, retired)
     remote = _team_copy_remote(conn, survivor)
     if remote is not None:
         from . import sync
@@ -2245,6 +2259,7 @@ def mark_distinct(conn: psycopg.Connection, *, a, b, reason=None, review_item=No
     """«Это разные» (человек): пара больше не предлагается. Пару подключённого командного кристалла запоминает
     сервер команды."""
     _merge_person(agent, "marks records different")
+    _one_crystal(conn, _atm(_str(a, "a")) or "", _atm(_str(b, "b")) or "")
     remote = _team_copy_remote(conn, _atm(_str(a, "a")) or "")
     if remote is not None:
         from . import sync
@@ -3115,7 +3130,7 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
                                          "server cites files of the team crystal (obj:), not a path on this device — "
                                          "a new file goes with a new record")
             # правка записи, которая уже на сервере: только со связью, ответ — сервера; копия догоняет сразу
-            body = {"proposals": proposals, "links": links or [], "reason": reason,
+            body = {"proposals": sync.server_numbers(conn, proposals), "links": links or [], "reason": reason,
                     **({"client_key": client_key} if client_key else {})}
             result = sync.forward(conn, remote, "POST", "/api/v1/submit", body, agent=agent)
             _catch_up(conn, remote, store)
@@ -3532,7 +3547,8 @@ def bundle_export(conn: psycopg.Connection, store: ObjectStore, state: Path, *, 
         summary = _jsonable({"format": manifest["format"], "created_at": manifest["created_at"],
                              "counts": manifest["counts"], "packs": [p["name"] for p in manifest["packs"]],
                              "with_files": manifest["with_files"], "with_packs": manifest["with_packs"],
-                             "selection": manifest["selection"], "anthology": is_anthology})
+                             "selection": manifest["selection"], "anthology": is_anthology,
+                             **({"warnings": manifest["warnings"]} if manifest.get("warnings") else {})})
         _within_quota(state, owner, quota, folder, "bundle export")
         _write_meta(folder, {"owner": owner, "created_at": _now(), "anthology": is_anthology,
                              "filename": _filename(title or ("amemo-notes" if fmt == "markdown" else None), bid)})

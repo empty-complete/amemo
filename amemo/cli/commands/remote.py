@@ -25,6 +25,12 @@ def register(sub, shared) -> None:
                         "pipe it on standard input, so it stays out of the shell history")
     p.add_argument("--name", help="a short local name of the crystal (default: from its name)")
     p.add_argument("--device", help="the name of this device on the server (default: the host name)")
+    again = p.add_mutually_exclusive_group()
+    again.add_argument("--rebuilt", dest="rebuilt", action="store_const", const=True,
+                       help="the server names another crystal that looks made again from a copy kept here: it is the "
+                            "same crystal made again (the copy stays readable, its pairs move to the new crystal)")
+    again.add_argument("--not-rebuilt", dest="rebuilt", action="store_const", const=False,
+                       help="it is another crystal: connect it as a new cloud crystal")
     p = add(inner, shared, "list", "List the connected team crystals.", run_list)
     p.add_argument("--check", action="store_true", help="ask each server for the role and the connection state")
     p = add(inner, shared, "remove", "Revoke this device's token on the server and forget the crystal.", run_remove)
@@ -71,7 +77,7 @@ def run_add(ctx, args) -> int:
 
     _person(ctx)
     made = remote.add(ctx.connect(), args.address, _code(ctx, args.code), agent=ctx.settings.agent, name=args.name,
-                      device=args.device)
+                      device=args.device, rebuilt=getattr(args, "rebuilt", None))
     ctx.emit(made, lambda r: f"Connected: {_line(r)}")
     return 0
 

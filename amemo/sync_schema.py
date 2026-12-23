@@ -62,7 +62,7 @@ TABLES: dict[str, tuple[str, str | None]] = {
     "sync_parked": (LOCAL, None), "sync_fetch": (LOCAL, None),
     # versions of one record (0059): pairs of an own record and its cloud version, and the person's answers — this
     # computer only, part of the backup, never sent
-    "version_pair": (LOCAL, None), "version_answer": (LOCAL, None),
+    "version_pair": (LOCAL, None), "version_answer": (LOCAL, None), "mirror_object": (LOCAL, None),
     # Каталист разбирает очередь (0043): его вердикты, групповые решения, служебная память, найденные заметки
     "catalyst_verdict": (LOCAL, None), "review_batch": (LOCAL, None), "review_batch_item": (LOCAL, None),
     "catalyst_destination": (LOCAL, None), "catalyst_consent": (LOCAL, None),
@@ -94,7 +94,7 @@ COLUMNS: dict[str, dict[str, str]] = {
                                           "changeset_id", "valid_from", "valid_to", "recorded_at", "review_state",
                                           "reviewed_by", "reviewed_at")}
                      # 0059: origin and origin_hash map the server's id and hash; parents are wire ids
-                     | {"origin": LOCAL, "origin_hash": LOCAL, "parents": SYNCED},
+                     | {"origin": LOCAL, "origin_hash": LOCAL, "parents": SYNCED, "origin_n": LOCAL},
     "source": {c: SYNCED for c in ("id", "atom_revision_id", "position", "object_id", "object_version", "selectors",
                                    "quote", "edition_id", "role", "verdict", "page", "anchor", "checked_at")},
     "catalyst_credit": {c: SYNCED for c in ("revision", "writer", "person", "role", "observed_model", "effort",
@@ -108,7 +108,7 @@ COLUMNS: dict[str, dict[str, str]] = {
     "folder": {"path": SYNCED, "created_at": SYNCED, "created_by": LOCAL},
     "changeset": {"id": SYNCED, "agent": SYNCED, "person": SYNCED, "reason": SYNCED, "state": SYNCED,
                   "check_report": SYNCED, "created_at": SYNCED, "activity": LOCAL},
-    "person": {"uid": SYNCED, "name": SYNCED, "agent": LOCAL},
+    "person": {"uid": SYNCED, "name": SYNCED, "agent": LOCAL, "named_by": LOCAL},
     "review_item": {c: SYNCED for c in ("id", "target", "record_id", "atom_revision_id", "reason", "state",
                                         "changeset_id", "details", "created_at", "created_by", "claimed_by",
                                         "claimed_until", "closed_at")} | {"origin": LOCAL},

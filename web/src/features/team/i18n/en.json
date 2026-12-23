@@ -11,6 +11,11 @@
     "device": "The invitation adds this device to your account on the server.",
     "expires": "The invitation is valid until {{date}}.",
     "detached": "This crystal was connected before. Its copy is still here. The exchange continues.",
+    "rebuilt_question": "Is this the crystal «{{name}}» made again?",
+    "rebuilt_by_address": "The server at this address now names another crystal.",
+    "rebuilt_by_records": "Most of its records are in your copy «{{name}}».",
+    "rebuilt_yes": "Yes. The old copy stays readable, and the comparisons with your records move to the new crystal.",
+    "rebuilt_no": "No, it is another crystal.",
     "label": "Name here",
     "label_hint": "The crystal has this name in this amemo.",
     "connect_do": "Connect",
@@ -26,6 +31,10 @@
     "off_text_many": "The copy of the crystal in this amemo is removed: {{count}} records. The records stay on the server.",
     "off_text_other": "The copy of the crystal in this amemo is removed: {{count}} records. The records stay on the server.",
     "off_anchors": "Records that your personal records refer to stay here.",
+    "off_home_one": "{{count}} record goes back to the crystal you published it from, with its whole history.",
+    "off_home_few": "{{count}} records go back to the crystals you published them from, with their whole history.",
+    "off_home_many": "{{count}} records go back to the crystals you published them from, with their whole history.",
+    "off_home_other": "{{count}} records go back to the crystals you published them from, with their whole history.",
     "off_unsent": "These records are not on the server ({{count}}). They move to a personal crystal:",
     "off_more": "and {{count}} more",
     "move_to": "Personal crystal",
@@ -164,7 +173,8 @@
       "crystal_exists": "A crystal with this name exists. Type another name.",
       "identity_taken": "The server knows you already. For a second device, ask for a device invitation.",
       "connect_unfinished": "The server accepted the invitation, but the crystal is not set up here. The connection stays in the list: finish it.",
-      "connect_failed": "The server accepted the invitation, but this device did not record the connection. Nothing is kept here. The invitation code is used: ask for a new one."
+      "connect_failed": "The server accepted the invitation, but this device did not record the connection. Nothing is kept here. The invitation code is used: ask for a new one.",
+      "rebuilt_question": "Answer whether this is the same crystal made again. The invitation code is not spent."
     }
   }
 }

@@ -3291,7 +3291,7 @@ paths:
                 required: [id, summary, download]
                 properties:
                   id: { type: string }
-                  summary: { type: object, description: "format, created_at, counts (у заметок Markdown — notes, objects, files), packs (имена), with_files, with_packs, selection, anthology" }
+                  summary: { type: object, description: "format, created_at, counts (у заметок Markdown — notes, objects, files; left_out — other versions of records left out: one version per record), packs (имена), with_files, with_packs, selection, anthology, warnings (when versions were left out)" }
                   download: { type: string }
                   report: { type: [string, "null"] }
         default: { $ref: "#/components/responses/Problem" }
@@ -3984,6 +3984,7 @@ paths:
                 code: { type: string }
                 label: { type: [string, "null"], description: "The name of the crystal here (1–80 characters); without it — the one /remotes/preview proposes" }
                 moved: { type: boolean, default: false, description: "The same server at a new address: connect the stopped copy of this crystal kept for another address (pulls before anything is sent)" }
+                rebuilt: { type: [boolean, "null"], description: "The answer to RemotePreview.rebuilt. true: the copy kept here stays readable as it is, and the pairs of own records and their answers move to the new crystal by record id; false: a new cloud crystal. Required when the preview names rebuilt — otherwise 409 rebuilt_question, before the code is spent" }
       responses:
         "201":
           description: Connected
@@ -6646,6 +6647,7 @@ components:
         device: { type: boolean, description: "A device invitation: it adds this device to an existing member" }
         expires_at: { type: string, format: date-time }
         format: { type: string, description: "The exchange format of the server (amem.sync/1)" }
+        records: { type: array, items: { type: string, format: uuid }, maxItems: 200, description: "Up to 200 record ids of the crystal, no text: the device sees whether the crystal was rebuilt from a bundle of a crystal it keeps a copy of" }
 
     RemotePreview:
       type: object
@@ -6665,6 +6667,16 @@ components:
         name: { type: string, description: "The connection name it would get (amemo remote list)" }
         connected: { type: boolean, description: "This crystal is connected here already" }
         detached: { type: boolean, description: "This crystal is here with its exchange stopped (disconnected, access revoked, the server restored): connecting again resumes it with the copy kept" }
+        rebuilt:
+          type: object
+          description: "Another crystal id, but the address of a copy kept here or most of its record ids match one: «это тот же кристалл, созданный заново?» — /remotes needs the answer (rebuilt true or false). Absent when nothing matches"
+          required: [crystal, name, url, by, matched]
+          properties:
+            crystal: { type: string, format: uuid, description: "The crystal of the copy kept here" }
+            name: { type: string }
+            url: { type: string, description: "The address of that copy" }
+            by: { type: string, enum: [address, records] }
+            matched: { type: integer, description: "Record ids of the preview sample found in that copy" }
 
     CrystalSyncPlan:
       type: object
@@ -6679,6 +6691,7 @@ components:
         move_required: { type: boolean, description: "disable: records not sent must go to a personal crystal (move_to)" }
         copy_kept: { type: boolean, description: "disconnect: the copy stays here, readable" }
         blocked: { type: [string, "null"], enum: [in_flight, unsent_links, null], description: "in_flight — sent records wait for the answer; unsent_links — links of records on the server are not sent: exchange first" }
+        home: { type: integer, description: "disable: records published from a personal crystal that go back there with their history (to the crystal it was merged into, else the main one); they need no move_to" }
 
     SyncRecordState:
       type: object

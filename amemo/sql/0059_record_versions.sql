@@ -1,6 +1,7 @@
 -- Versions of one record in several crystals (spec 2026-12-23-amemo-record-versions-design, plan
--- 2026-12-23-amemo-record-versions, decisions 1-6). Additive and instant: new nullable columns, indexes over ids that
--- are already unique, two new tables. No id, text or revision changes; nothing is backfilled.
+-- 2026-12-23-amemo-record-versions, decisions 1-6). Additive: new nullable columns, indexes over ids (one pass over
+-- atom_revision, link and review_item to build the wire-id indexes), new local tables. No id, text or revision
+-- changes; nothing is backfilled.
 
 -- 1. A row keeps the server's id when it is free here; otherwise it gets a local uuid7 and origin holds the server's
 --    id. Wire id = coalesce(origin, id). Inside the program every id is local (amemo/sync_ids.py translates at the
@@ -11,19 +12,27 @@ CREATE INDEX atom_origin ON atom (origin) WHERE origin IS NOT NULL;
 
 -- origin_hash: the server's content_hash when the body was translated (references rewritten to local ids); there
 -- and back gives it again. parents: wire ids of the revisions this one was made from, without a foreign key (a
--- parent may live only on another computer). NULL means «the previous revision of the same row».
+-- parent may live only on another computer). NULL means «the previous revision of the same row». origin_n: the
+-- server's number of a revision that got the next free local number because the copy already used the server's one
+-- (a server restored from an older backup numbers new revisions again); the exchange speaks the server's number.
 ALTER TABLE atom_revision
     ADD COLUMN origin uuid CHECK (origin <> id),
     ADD COLUMN origin_hash text CHECK (origin_hash ~ '^sha256-c[1-9][0-9]*:[0-9a-f]{64}$'),
-    ADD COLUMN parents uuid[];
+    ADD COLUMN parents uuid[],
+    ADD COLUMN origin_n integer CHECK (origin_n >= 1 AND origin_n <> n);
 CREATE UNIQUE INDEX atom_revision_origin ON atom_revision (atom_id, origin) WHERE origin IS NOT NULL;
 CREATE INDEX atom_revision_origin_any ON atom_revision (origin) WHERE origin IS NOT NULL;
+-- the exchange finds a revision, link or review item by its wire id (sync.py, sync_ids.py): one index lookup per
+-- document instead of a scan of the table (review exchange-5)
+CREATE INDEX atom_revision_wire ON atom_revision ((coalesce(origin, id)));
 
 ALTER TABLE link ADD COLUMN origin uuid CHECK (origin <> id);
 CREATE INDEX link_origin ON link (origin) WHERE origin IS NOT NULL;
+CREATE INDEX link_wire ON link ((coalesce(origin, id)));
 
 ALTER TABLE review_item ADD COLUMN origin uuid CHECK (origin <> id);
 CREATE INDEX review_item_origin ON review_item (origin) WHERE origin IS NOT NULL;
+CREATE INDEX review_item_wire ON review_item ((coalesce(origin, id)));
 
 -- 2. Objects of a copy: one object may belong to two servers (one file published to both), and a server object whose
 --    id is a personal object here becomes a separate object with wire = the server's id.
@@ -35,6 +44,9 @@ CREATE UNIQUE INDEX sync_object_wire ON sync_object (remote, (coalesce(wire, obj
 -- 3. Documents parked by an older version (a record whose id is taken here) apply after the upgrade by themselves:
 --    the next exchange retries them once with an empty batch (sync.pull) and clears the flag.
 ALTER TABLE remote ADD COLUMN retry boolean NOT NULL DEFAULT false;
+-- false from a restart of reading (reconnect, restored server, restore, purge) until a page with more = false is
+-- applied: before that, what is unconfirmed is not «lost» yet (review privacy-8)
+ALTER TABLE remote ADD COLUMN complete boolean NOT NULL DEFAULT true;
 UPDATE remote SET retry = true WHERE EXISTS (SELECT 1 FROM sync_parked p WHERE p.remote = remote.id);
 
 -- 4. The crystal row itself says which cloud crystal it copies: address, base and name. It travels in a backup (the
@@ -46,13 +58,16 @@ FROM remote r WHERE r.crystal = c.id;
 -- 5. An own record and its version in a cloud crystal (filled by amemo/versions/store.py, part 3). One pair per own
 --    record and cloud crystal. crystal has no foreign key and cloud is set to NULL when the copy is removed: the
 --    pair, its base texts and the answers outlive disconnecting and purge. found: how the pair was found.
---    different: when the person said «these are different records» (state 0), NULL otherwise.
+--    different: when the person said «these are different records» (state 0), NULL otherwise. earlier: the cloud row
+--    of the copy this cloud crystal replaced (a server rebuilt from a bundle, amemo.remote.rebuild): its revisions
+--    count when the base of the pair is searched.
 CREATE TABLE version_pair (
     id         uuid PRIMARY KEY CHECK (id::text ~ '^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab]'),
     mine       uuid NOT NULL REFERENCES atom (id) ON DELETE CASCADE,
     crystal    uuid NOT NULL,
     wire       uuid NOT NULL,
     cloud      uuid REFERENCES atom (id) ON DELETE SET NULL,
+    earlier    uuid REFERENCES atom (id) ON DELETE SET NULL,
     found      text NOT NULL CHECK (found IN ('id', 'publish', 'own', 'copy', 'import', 'equal', 'person')),
     different  timestamptz,
     created_at timestamptz NOT NULL DEFAULT now(),
@@ -105,6 +120,7 @@ DECLARE
     r record;
     dst_home uuid;
     target uuid;
+    retiring boolean := false;
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM remote WHERE crystal IS NOT NULL) THEN
         RETURN NEW;
@@ -129,6 +145,10 @@ BEGIN
     END IF;
     IF TG_TABLE_NAME = 'link' THEN
         SELECT crystal INTO dst_home FROM atom WHERE id = NEW.dst_atom;
+        -- OLD and NEW of link only here: other tables have no retired_at
+        IF TG_OP = 'UPDATE' THEN
+            retiring := OLD.retired_at IS NULL AND NEW.retired_at IS NOT NULL;
+        END IF;
     END IF;
     -- a batch of the server writes only rows of the connected crystal it belongs to (amemo.sync_crystal, set by
     -- sync.applying): never a personal row, never a row of another copy, never a link that leaves the crystal
@@ -136,7 +156,10 @@ BEGIN
         target := nullif(current_setting('amemo.sync_crystal', true), '')::uuid;
         IF target IS NULL OR NOT EXISTS (SELECT 1 FROM remote WHERE crystal = target)
            OR home IS DISTINCT FROM target OR (old_home IS NOT NULL AND old_home IS DISTINCT FROM target)
-           OR (TG_TABLE_NAME = 'link' AND dst_home IS DISTINCT FROM target) THEN
+           OR (TG_TABLE_NAME = 'link' AND dst_home IS DISTINCT FROM target
+               -- retiring a link of this crystal that ends on a personal row (published before its target went
+               -- home, or to a record with a version here) is allowed: it only ends the link (exchange-6)
+               AND NOT retiring) THEN
             RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'amemo_sync: the exchange of a connected crystal '
                 'writes only rows of that crystal; this row belongs to another crystal';
         END IF;
@@ -191,3 +214,42 @@ BEGIN
     END LOOP;
     RETURN NEW;
 END $$;
+
+-- 8. Which objects belong to the copy of a crystal, with the server's id: sync_object goes with remote and is not in a
+--    backup, this table is (it holds no token). remote.adopt rebuilds sync_object from it after a restore, so the
+--    files of the copy keep their ids (review exchange-8, life-10, privacy-6). A trigger keeps it in step.
+CREATE TABLE mirror_object (
+    crystal   uuid NOT NULL REFERENCES crystal (id) ON DELETE CASCADE,
+    object_id uuid NOT NULL REFERENCES object (id) ON DELETE CASCADE,
+    wire      uuid,
+    origin    text NOT NULL CHECK (origin IN ('pulled', 'local')),
+    PRIMARY KEY (crystal, object_id)
+);
+
+CREATE FUNCTION amemo_mirror_object() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP = 'DELETE' THEN
+        -- only an object leaving a living connection (purge); a connection removed whole keeps its mapping
+        DELETE FROM mirror_object m USING remote r
+        WHERE r.id = OLD.remote AND m.crystal = r.crystal AND m.object_id = OLD.object_id;
+        RETURN OLD;
+    END IF;
+    INSERT INTO mirror_object (crystal, object_id, wire, origin)
+    SELECT c.id, NEW.object_id, NEW.wire, NEW.origin FROM remote r JOIN crystal c ON c.id = r.crystal
+    WHERE r.id = NEW.remote
+    ON CONFLICT (crystal, object_id) DO UPDATE SET wire = EXCLUDED.wire, origin = EXCLUDED.origin;
+    RETURN NEW;
+END $$;
+
+CREATE TRIGGER sync_object_mirror AFTER INSERT OR UPDATE OR DELETE ON sync_object
+    FOR EACH ROW EXECUTE FUNCTION amemo_mirror_object();
+
+INSERT INTO mirror_object (crystal, object_id, wire, origin)
+SELECT c.id, so.object_id, so.wire, so.origin FROM sync_object so JOIN remote r ON r.id = so.remote
+JOIN crystal c ON c.id = r.crystal
+ON CONFLICT (crystal, object_id) DO NOTHING;
+
+-- 9. A server names only the people it introduced here (review privacy-9): named_by is the crystal whose exchange
+--    gave the name (no foreign key: it survives a restore, where connections are made again). A name from the own
+--    base or from another server stays as it is.
+ALTER TABLE person ADD COLUMN named_by uuid;

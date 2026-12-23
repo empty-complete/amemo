@@ -517,9 +517,12 @@ class _Apply:
         return local
 
     def person(self, d: dict) -> None:
-        self.conn.execute("INSERT INTO person (uid, name) VALUES (%s, %s) ON CONFLICT (uid) DO UPDATE "
-                          "SET name = EXCLUDED.name WHERE person.agent IS NULL AND EXCLUDED.name IS NOT NULL",
-                          (d["uid"], d.get("name")))
+        # only a person without a name, or one this crystal's server named, takes the server's name (privacy-9)
+        self.conn.execute("INSERT INTO person (uid, name, named_by) VALUES (%(u)s, %(n)s, CASE WHEN %(n)s::text IS "
+                          "NOT NULL THEN %(c)s::uuid END) ON CONFLICT (uid) DO UPDATE SET name = EXCLUDED.name, "
+                          "named_by = EXCLUDED.named_by WHERE person.agent IS NULL AND EXCLUDED.name IS NOT NULL "
+                          "AND (person.name IS NULL OR person.named_by = EXCLUDED.named_by)",
+                          {"u": d["uid"], "n": d.get("name"), "c": self.remote.crystal})
 
     def changeset(self, d: dict) -> None:
         if d.get("person") is not None:
@@ -574,31 +577,28 @@ class _Apply:
         so the cloud row is inserted beside it. Its text and history stay as they were."""
         if self.conn.execute("SELECT 1 FROM sync_known WHERE ref = %s", (local,)).fetchone():
             return False
-        home = self.conn.execute(
-            "SELECT l.source FROM crystal_log l JOIN crystal c ON c.id = l.source WHERE l.atom_id = %s "
-            "AND l.action IN ('move', 'merge') AND l.crystal = %s AND l.source IS NOT NULL AND c.retired_at IS NULL "
-            "AND c.mirror IS NULL AND NOT EXISTS (SELECT 1 FROM remote r WHERE r.crystal = c.id) "
-            "ORDER BY l.at DESC, l.id DESC LIMIT 1", (local, self.remote.crystal)).fetchone()
-        if home is None:
+        source = self.conn.execute(
+            "SELECT l.source FROM crystal_log l WHERE l.atom_id = %s AND l.action IN ('move', 'merge') "
+            "AND l.crystal = %s AND l.source IS NOT NULL ORDER BY l.at DESC, l.id DESC LIMIT 1",
+            (local, self.remote.crystal)).fetchone()
+        home = (home_of(self.conn, source[0]),) if source is not None else None
+        if home is None or home[0] is None:
             return False
         if self.conn.execute("SELECT 1 FROM sync_outbox WHERE remote = %s AND state = 'sent' AND %s = ANY(records)",
                              (self.remote.id, local)).fetchone():
             # it left without an answer: the server's record may be this very one — wait for the answer (the document
             # is parked and retried after it, see push)
             raise SyncError(f"the record {local} was sent and the server has not answered yet")
-        self.conn.execute("SELECT set_config('amemo.sync', 'local', true)")
-        try:
-            self.conn.execute("UPDATE atom SET crystal = %s WHERE id = %s", (home[0], local))
-            self.conn.execute("INSERT INTO crystal_log (agent, action, crystal, source, atom_id, detail) "
-                              "VALUES (%s, 'move', %s, %s, %s, %s)",
-                              (self.agent(SYNC_AGENT), home[0], self.remote.crystal, local,
-                               Jsonb({"reason": "the server already holds a record with this id"})))
+        # its own savepoint: a failure rolls the local mode back with it, and the document is parked (exchange-12)
+        with self.conn.transaction():
+            self.conn.execute("SELECT set_config('amemo.sync', 'local', true)")
+            go_home(self.conn, local, home[0], self.remote.crystal, agent=self.agent(SYNC_AGENT),
+                    reason="the server already holds a record with this id")
             self.conn.execute("UPDATE sync_outbox SET state = 'rejected', answered_at = now(), reason = %s "
                               "WHERE remote = %s AND state = 'unsent' AND %s = ANY(records)",
                               (Jsonb(_local_report("id_taken", "the server already holds a record with this id: "
                                                    "the record went back to its crystal; send your version instead")),
                                self.remote.id, local))
-        finally:
             self.conn.execute("SELECT set_config('amemo.sync', 'apply', true)")
         self.ids._records_in.clear()
         self.ids._records_out.clear()
@@ -609,7 +609,7 @@ class _Apply:
         A pair whose cloud row was removed (disconnected, purged) gets the new row."""
         for (mine,) in self.conn.execute(
                 "SELECT a.id FROM atom a JOIN crystal c ON c.id = a.crystal WHERE (a.id = %(w)s OR a.origin = %(w)s) "
-                "AND a.id <> %(cloud)s AND c.mirror IS NULL AND NOT EXISTS (SELECT 1 FROM remote r "
+                "AND a.id <> %(cloud)s AND NOT EXISTS (SELECT 1 FROM remote r "
                 "WHERE r.crystal = a.crystal) ORDER BY a.id", {"w": wire, "cloud": cloud}).fetchall():
             self.conn.execute(
                 "INSERT INTO version_pair (id, mine, crystal, wire, cloud, found) VALUES (%s, %s, %s, %s, %s, %s) "
@@ -707,8 +707,8 @@ class _Apply:
                 "AND coalesce(r.origin, r.id) = %s", (self.remote.crystal, wire)).fetchone():
             raise SyncError(f"the revision {wire} differs here: the batch is not applied")
         if local is not None:
-            have = self.conn.execute("SELECT n, payload, content_hash, origin_hash, review_state FROM atom_revision "
-                                     "WHERE id = %s", (local,)).fetchone()
+            have = self.conn.execute("SELECT coalesce(origin_n, n), payload, content_hash, origin_hash, review_state "
+                                     "FROM atom_revision WHERE id = %s", (local,)).fetchone()
             if (have[0], self.ids.wire_hash(have[1], have[2], have[3])) != (d["n"], d["content_hash"]):
                 raise SyncError(f"the revision {wire} differs here: the batch is not applied")
             if have[4] == "pending" and d["review_state"] in ("accepted", "declined"):
@@ -719,10 +719,20 @@ class _Apply:
             self._credit(d, local)
             self.known(local, "revision")
             return
-        clash = self.conn.execute("SELECT id FROM atom_revision WHERE atom_id = %s AND n = %s",
-                                  (record_id, d["n"])).fetchone()
-        if clash is not None:
+        # the server's number held by another revision the server confirmed: two histories — not applied
+        if self.conn.execute(
+                "SELECT 1 FROM atom_revision r JOIN sync_known k ON k.ref = r.id AND k.confirmed "
+                "WHERE r.atom_id = %s AND coalesce(r.origin_n, r.n) = %s", (record_id, d["n"])).fetchone():
             raise SyncError(f"the record {d['record']} has another revision {d['n']} here: the batch is not applied")
+        # the number is used here by a revision the server does not have (lost when it was restored from an older
+        # backup, …): the new revision takes the next free number in order of arrival and keeps the server's
+        # number beside it (origin_n), so its text is seen at once; the lost one stays «есть только у вас»
+        n, origin_n = d["n"], None
+        if self.conn.execute("SELECT 1 FROM atom_revision WHERE atom_id = %s AND n = %s",
+                             (record_id, d["n"])).fetchone():
+            n = self.conn.execute("SELECT max(n) + 1 FROM atom_revision WHERE atom_id = %s",
+                                  (record_id,)).fetchone()[0]
+            origin_n = d["n"]
         local, origin = self.ids.fresh("atom_revision", wire)
         body = self.ids.body_in(d["payload"])
         content_hash = d["content_hash"] if body == d["payload"] else canon.content_hash(body)
@@ -730,12 +740,12 @@ class _Apply:
         parents = [_uuid(p, "revision.parents") for p in parents] if isinstance(parents, list) else None
         self.conn.execute(
             "INSERT INTO atom_revision (id, atom_id, n, schema_version, payload, content_hash, changeset_id, "
-            "valid_from, valid_to, recorded_at, review_state, reviewed_by, reviewed_at, origin, origin_hash, parents) "
-            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
-            (local, record_id, d["n"], d["schema_version"], Jsonb(body), content_hash, d["changeset"],
+            "valid_from, valid_to, recorded_at, review_state, reviewed_by, reviewed_at, origin, origin_hash, parents, "
+            "origin_n) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+            (local, record_id, n, d["schema_version"], Jsonb(body), content_hash, d["changeset"],
              d.get("valid_from"), d.get("valid_to"), d["recorded_at"], d["review_state"],
              self.agent(d.get("reviewed_by")), d.get("reviewed_at"), origin,
-             d["content_hash"] if content_hash != d["content_hash"] else None, parents))
+             d["content_hash"] if content_hash != d["content_hash"] else None, parents, origin_n))
         if d.get('ontology') is None:
             self.conn.execute('DELETE FROM revision_ontology WHERE revision=%s', (local,))
         else:
@@ -830,6 +840,26 @@ class _Apply:
         self.conn.execute("UPDATE link SET retired_at = greatest(now(), created_at), retired_by = %s WHERE id = %s",
                           (cs, row[0]))
 
+    def _details(self, record_id, d: dict) -> dict:
+        """The details of a server review item with its ids made local, as the record and revision are: references
+        (atm:, ent:, obj:) in any string, the base revision by id and by the server's number (review exchange-7)."""
+        details = d.get("details") or {}
+        if not isinstance(details, dict):
+            return details
+        out = self.ids.body_in(details)
+        base = details.get("base_revision_id")
+        if isinstance(base, str) and _safe_uuid(base) is not None:
+            local = self.ids.revision(record_id, base)
+            if local is not None:
+                out["base_revision_id"] = str(local)
+        n = details.get("base_revision")
+        if isinstance(n, int) and not isinstance(n, bool):
+            row = self.conn.execute("SELECT n FROM atom_revision WHERE atom_id = %s AND origin_n = %s",
+                                    (record_id, n)).fetchone()
+            if row is not None:
+                out["base_revision"] = row[0]
+        return out
+
     def review(self, d: dict) -> None:
         wire = _uuid(d["id"], "review.id")
         record_id = self.ids.record(d["record"])
@@ -846,7 +876,7 @@ class _Apply:
             self.conn.execute(
                 "INSERT INTO review_item (id, target, record_id, atom_revision_id, reason, state, changeset_id, "
                 "details, created_at, created_by, origin) VALUES (%s, 'atom', %s, %s, %s, 'queued', %s, %s, %s, %s, %s)",
-                (local, record_id, revision, d["reason"], d.get("changeset"), Jsonb(d.get("details") or {}),
+                (local, record_id, revision, d["reason"], d.get("changeset"), Jsonb(self._details(record_id, d)),
                  d["created_at"], self.agent(d["created_by"]), origin))
             have = ("queued",)
         if have[0] in ("queued", "claimed") and d["state"] != have[0]:
@@ -913,7 +943,10 @@ def apply_batch(conn: psycopg.Connection, remote: Remote, batch: dict, *, retry_
             return 0
         from .ontology import exchange
         package = batch.get('ontology')
-        exchange.receive(conn, remote, package)
+        if docs or not retry_parked:
+            # a retry of parked documents (retry_parked, empty batch) brings no package: the server's package was
+            # verified by pull (_state) and the parked documents when they arrived (review life-1)
+            exchange.receive(conn, remote, package)
         verified = package['artifacts'] if package else {}
         for document in docs:
             if document.get('type') == 'revision' and document.get('ontology') is not None:
@@ -961,6 +994,7 @@ def apply_batch(conn: psycopg.Connection, remote: Remote, batch: dict, *, retry_
                     conn.execute("DELETE FROM sync_parked WHERE id = %s", (pid,))
             except APPLY_ERRORS as e:
                 work.agents.clear()                  # агенты, вставленные в откаченной точке сохранения
+                work.ids.forget()                    # and the local ids chosen there (exchange-13)
                 if d["type"] == "record":
                     inside.discard(_safe_uuid(d.get("id")))
                 if d["type"] == "object":
@@ -992,7 +1026,8 @@ def restart(conn: psycopg.Connection, remote: Remote) -> None:
         conn.execute("UPDATE sync_known SET confirmed = false, seq = NULL WHERE remote = %s", (remote.id,))
         conn.execute("DELETE FROM sync_parked WHERE remote = %s", (remote.id,))
         conn.execute("DELETE FROM sync_fetch WHERE remote = %s", (remote.id,))
-        conn.execute("UPDATE remote SET cursor = 0, cursor_mark = NULL WHERE id = %s", (remote.id,))
+        conn.execute("UPDATE remote SET cursor = 0, cursor_mark = NULL, retry = false, complete = false "
+                     "WHERE id = %s", (remote.id,))
 
 
 def retry_parked(conn: psycopg.Connection, remote: Remote) -> int:
@@ -1081,6 +1116,7 @@ def pull(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
             batches += 1
             remote = get(conn, name)
             if not batch.get("more"):
+                conn.execute("UPDATE remote SET complete = true WHERE id = %s", (remote.id,))
                 break
     except SyncError as e:
         set_state(conn, remote.id, e.state, str(e))
@@ -1130,7 +1166,7 @@ def fetch_files(conn: psycopg.Connection, remote: Remote, transport: Transport, 
         except StoreError:
             pass
         error = None
-        local = _local_copy(conn, store, object_id, digest)
+        local = _local_copy(conn, store, object_id, digest, remote.id)
         if local is not None:
             # the same content is already in the store (a personal object with the same file, the same file of
             # another server): copied from there instead of downloaded; add_version checks the digest again
@@ -1175,12 +1211,19 @@ def fetch_files(conn: psycopg.Connection, remote: Remote, transport: Transport, 
     return stored
 
 
-def _local_copy(conn, store, object_id, digest):
-    """A file in the store with this digest under another object, or None."""
+def _local_copy(conn, store, object_id, digest, remote_id):
+    """A file in the store with this digest that this server may know is here, or None: a file this server already
+    delivered (sync_object, pulled) or the personal file of the pair (the object whose id is this one's wire id: it
+    went to the server from here). Any other file is downloaded as before, so the server learns nothing about what
+    else is on this computer (review privacy-3)."""
     from .ocfl_store import StoreError
 
-    for other, n in conn.execute("SELECT object_id, n FROM object_version WHERE digest = %s AND object_id <> %s "
-                                 "ORDER BY object_id, n LIMIT 5", (digest, object_id)).fetchall():
+    for other, n in conn.execute(
+            "SELECT v.object_id, v.n FROM object_version v WHERE v.digest = %(d)s AND v.object_id <> %(o)s AND ("
+            "EXISTS (SELECT 1 FROM sync_object so WHERE so.object_id = v.object_id AND so.remote = %(r)s "
+            "AND so.origin = 'pulled') OR v.object_id = (SELECT wire FROM sync_object WHERE object_id = %(o)s "
+            "AND remote = %(r)s)) ORDER BY v.object_id, v.n LIMIT 5",
+            {"d": digest, "o": object_id, "r": remote_id}).fetchall():
         try:
             return store.content(other, n)
         except (StoreError, OSError):
@@ -1519,6 +1562,7 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
         if known >= set(recs) | set(revs) | set(links):
             # сервер уже отдал порцией и записи, и именно эти ревизии и связи: принят, ответ потерялся
             conn.execute("UPDATE sync_outbox SET state = 'accepted', answered_at = now() WHERE id = %s", (unit_id,))
+            _retry_after_answer(conn, remote)
             continue
         unit = {"id": unit_id, "revisions": list(revs), "links": list(links)}
         body, files, problem = _unit_body(conn, remote, unit)
@@ -1574,14 +1618,20 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
                         for ref in refs:
                             conn.execute("INSERT INTO sync_known (ref, remote, kind) VALUES (%s, %s, %s) "
                                          "ON CONFLICT (ref) DO UPDATE SET confirmed = true", (ref, remote.id, kind))
+                    _retry_after_answer(conn, remote)
                 else:
                     rejected += 1
                     _reject_unit(conn, unit_id, got.get("report") or _local_report("rejected", "refused"))
                     blocked |= set(recs)
-                    # a document parked while this unit waited for its answer (_Apply._move_back) applies now
-                    conn.execute("UPDATE remote SET retry = true WHERE id = %s AND EXISTS (SELECT 1 FROM sync_parked "
-                                 "WHERE remote = %s)", (remote.id, remote.id))
+                    _retry_after_answer(conn, remote)
     return {"sent": sent, "accepted": accepted, "rejected": rejected}
+
+
+def _retry_after_answer(conn, remote: Remote) -> None:
+    """A document parked while a unit waited for its answer (_Apply._move_back) applies after the answer, accepted
+    or rejected: the next pull retries what is parked (review exchange-2, privacy-7, life-14)."""
+    conn.execute("UPDATE remote SET retry = true WHERE id = %s AND EXISTS (SELECT 1 FROM sync_parked "
+                 "WHERE remote = %s)", (remote.id, remote.id))
 
 
 BUSY: set[str] = set()                # имена подключений, у которых сейчас идёт обмен (для интерфейса: «обмен идёт»)
@@ -1699,6 +1749,28 @@ def forward(conn: psycopg.Connection, remote: Remote, method: str, path: str, bo
     return result
 
 
+def server_numbers(conn: psycopg.Connection, proposals):
+    """Proposals of an edit as the server numbers revisions: base_revision and restore_revision name a local number;
+    a revision renumbered here (origin_n, a server restored from an older backup) goes out under the server's number.
+    Anything else is returned as it is."""
+    if not isinstance(proposals, list):
+        return proposals
+    out = []
+    for p in proposals:
+        if isinstance(p, dict) and p.get("record_id"):
+            p = dict(p)
+            for field in ("base_revision", "restore_revision"):
+                n = p.get(field)
+                record = _safe_uuid(str(p["record_id"]).split(":")[-1])
+                if record is not None and isinstance(n, int) and not isinstance(n, bool):
+                    row = conn.execute("SELECT origin_n FROM atom_revision WHERE atom_id = %s AND n = %s",
+                                       (record, n)).fetchone()
+                    if row is not None and row[0] is not None:
+                        p[field] = row[0]
+        out.append(p)
+    return out
+
+
 def features(conn: psycopg.Connection, remote: Remote, *, agent: str, transport: Transport | None = None) -> dict:
     """GET /sync/state сервера — его возможности (features) перед действием, которого прежний сервер не поймёт
     (sync_docs.require_feature)."""
@@ -1744,10 +1816,23 @@ def refresh_news(conn: psycopg.Connection, remote: Remote, transport: Transport 
     if not isinstance(body, dict) or not isinstance(body.get("events"), list) or \
             not isinstance(body.get("unread"), int):
         return None
-    cached = {"unread": body["unread"], "events": body["events"][:NEWS_CACHED], "cursor": body.get("cursor"),
+    from .sync_ids import Ids
+    # the events name records by the server's ids: cached with the local ids of this crystal, as forward answers them
+    # (review exchange-14: a twin must point to the cloud row, not to the own record)
+    events = Ids(conn, remote.id, remote.crystal).inward(body["events"][:NEWS_CACHED])
+    cached = {"unread": body["unread"], "events": events, "cursor": body.get("cursor"),
               "fetched_at": datetime.now(timezone.utc).isoformat()}
     conn.execute("UPDATE remote SET news = %s WHERE id = %s", (Jsonb(cached), remote.id))
     return cached
+
+
+def _local_record(conn, remote: Remote, wire) -> str:
+    """The local row of this crystal with wire id `wire` (a parked document names the server's id), else the id."""
+    from .sync_ids import Ids
+
+    found = _safe_uuid(wire)
+    local = Ids(conn, remote.id, remote.crystal).record(found) if found is not None else None
+    return str(local or wire)
 
 
 def _gaps(conn, remote: Remote) -> list[str]:
@@ -1769,6 +1854,10 @@ def _gaps(conn, remote: Remote) -> list[str]:
     if lost:
         out.append(f"{lost} revisions the server had are not on it any more (restored from a backup?): they stay "
                    "here — send them again with amemo remote sync NAME --resend-lost")
+    gone_links = len(lost_links(conn, remote))
+    if gone_links:
+        out.append(f"{gone_links} links the server had are not on it any more (restored from a backup?): they stay "
+                   "here — send them again with amemo remote sync NAME --resend-lost")
     return out
 
 
@@ -1781,8 +1870,10 @@ def lost_revisions(conn, remote: Remote) -> list[tuple[uuid.UUID, uuid.UUID]]:
     rows = conn.execute(
         "SELECT DISTINCT ON (r.atom_id) r.atom_id, r.id FROM atom_revision r JOIN atom a ON a.id = r.atom_id "
         "JOIN sync_known ka ON ka.ref = a.id AND ka.confirmed AND ka.remote = %(r)s "
-        "WHERE a.crystal = %(c)s AND r.review_state <> 'declined' AND r.n > coalesce((SELECT max(r2.n) "
-        "FROM atom_revision r2 JOIN sync_known k2 ON k2.ref = r2.id AND k2.confirmed WHERE r2.atom_id = a.id), 0) "
+        "WHERE a.crystal = %(c)s AND r.review_state <> 'declined' AND NOT EXISTS (SELECT 1 FROM sync_known kr "
+        "WHERE kr.ref = r.id AND kr.confirmed) AND r.n > coalesce((SELECT max(r2.n) "
+        "FROM atom_revision r2 JOIN sync_known k2 ON k2.ref = r2.id AND k2.confirmed WHERE r2.atom_id = a.id "
+        "AND r2.origin_n IS NULL), 0) "
         "ORDER BY r.atom_id, r.n DESC", {"r": remote.id, "c": remote.crystal}).fetchall()
     return [(a, r) for a, r in rows]
 
@@ -1791,12 +1882,25 @@ def lost_records(conn, remote: Remote) -> list[uuid.UUID]:
     """Records the server knew before reconnecting (sync_known confirmed = false) and did not bring back in the
     complete read after it: the server lost them (restored from an older backup). They stay here as they are, are
     never queued by themselves (queue_units skips every known row) and go back only by resend_lost — «есть только
-    у вас». While the first complete read is under way (position 0) nothing counts as lost."""
-    if remote.cursor == 0:
+    у вас». Until the complete read after it has reached the end (remote.complete) nothing counts as lost."""
+    if remote.cursor == 0 or not conn.execute("SELECT complete FROM remote WHERE id = %s", (remote.id,)).fetchone()[0]:
         return []
     return [r[0] for r in conn.execute(
         "SELECT a.id FROM atom a JOIN sync_known k ON k.ref = a.id AND k.remote = %s AND NOT k.confirmed "
         "WHERE a.crystal = %s ORDER BY a.id", (remote.id, remote.crystal)).fetchall()]
+
+
+def lost_links(conn, remote: Remote) -> list[uuid.UUID]:
+    """Active links the server knew before reconnecting and did not bring back in the complete read after it, from a
+    record the server still has (links of a lost record go with it): «есть только у вас», sent again only by
+    resend_lost (review life-12, exchange-10)."""
+    if remote.cursor == 0 or not conn.execute("SELECT complete FROM remote WHERE id = %s", (remote.id,)).fetchone()[0]:
+        return []
+    return [r[0] for r in conn.execute(
+        "SELECT l.id FROM link l JOIN atom a ON a.id = l.src_atom AND a.crystal = %(c)s "
+        "JOIN sync_known k ON k.ref = l.id AND k.remote = %(r)s AND NOT k.confirmed "
+        "JOIN sync_known ka ON ka.ref = a.id AND ka.confirmed WHERE l.retired_at IS NULL ORDER BY l.id",
+        {"r": remote.id, "c": remote.crystal}).fetchall()]
 
 
 def resend_lost(conn: psycopg.Connection, name: str, *, agent: str, transport: Transport | None = None,
@@ -1815,12 +1919,14 @@ def resend_lost(conn: psycopg.Connection, name: str, *, agent: str, transport: T
     remote = get(conn, name)
     sent, skipped, failed = [], [], []
     lost = lost_records(conn, remote)
-    if lost:
-        # whole records the server lost: they become unsent again (their rows, revisions and links stay as they are)
-        # and leave as new records with this exchange — by this click only, with their files
+    links = lost_links(conn, remote)
+    if lost or links:
+        # whole records and links the server lost: they become unsent again (their rows, revisions and links stay as
+        # they are) and leave as new with this exchange — by this click only, with their files
         conn.execute("DELETE FROM sync_known k WHERE k.remote = %(r)s AND NOT k.confirmed AND (k.ref = ANY(%(a)s) "
                      "OR k.ref IN (SELECT id FROM atom_revision WHERE atom_id = ANY(%(a)s)) "
-                     "OR k.ref IN (SELECT id FROM link WHERE src_atom = ANY(%(a)s)))", {"r": remote.id, "a": lost})
+                     "OR k.ref IN (SELECT id FROM link WHERE src_atom = ANY(%(a)s)) OR k.ref = ANY(%(l)s))",
+                     {"r": remote.id, "a": lost, "l": links})
         push(conn, name, transport, store=store)
         for a in lost:
             row = conn.execute("SELECT state, reason FROM sync_outbox WHERE remote = %s AND %s = ANY(records) "
@@ -1831,13 +1937,29 @@ def resend_lost(conn: psycopg.Connection, name: str, *, agent: str, transport: T
             issue = ((row[1] or {}).get("issues") or [{}])[0] if row is not None and row[0] == "rejected" else {}
             failed.append({"ref": f"atm:{a}", "code": issue.get("code") or "not_sent",
                            "message": issue.get("message") or "not sent yet: it waits for the next exchange"})
+        # a lost link is named by its source record, once (review life-12, exchange-10)
+        took = {r[0] for r in conn.execute("SELECT ref FROM sync_known WHERE remote = %s AND confirmed "
+                                           "AND ref = ANY(%s)", (remote.id, links)).fetchall()}
+        for link, src in conn.execute("SELECT id, src_atom FROM link WHERE id = ANY(%s) ORDER BY id",
+                                      (links,)).fetchall():
+            ref = f"atm:{src}"
+            if link in took:
+                if ref not in sent:
+                    sent.append(ref)
+            elif not any(f["ref"] == ref for f in failed):
+                failed.append({"ref": ref, "code": "not_sent",
+                               "message": "a link of this record was not sent yet: it waits for the next exchange"})
     for atom_id, rev_id in lost_revisions(conn, remote):
         payload, n, author = conn.execute(
             "SELECT r.payload, r.n, c.agent FROM atom_revision r JOIN changeset c ON c.id = r.changeset_id "
             "WHERE r.id = %s", (rev_id,)).fetchone()
-        base = conn.execute(
-            "SELECT max(r.n) FROM atom_revision r JOIN sync_known k ON k.ref = r.id AND k.confirmed "
-            "WHERE r.atom_id = %s", (atom_id,)).fetchone()[0]
+        # the server's numbers (origin_n when renumbered here): its newest revision, and the one the lost revision
+        # was made from (the newest confirmed revision before it here). The lost text goes out from its own base, so
+        # a server that moved on meanwhile sees a divergence, never a silent overwrite
+        server_max, base = conn.execute(
+            "SELECT max(coalesce(r.origin_n, r.n)), max(coalesce(r.origin_n, r.n)) FILTER (WHERE r.n < %s) "
+            "FROM atom_revision r JOIN sync_known k ON k.ref = r.id AND k.confirmed WHERE r.atom_id = %s",
+            (n, atom_id)).fetchone()
         if base is None:
             # у записи нет ни одной ревизии, которую сервер подтвердил: не от чего править — не останавливаться,
             # а сказать (текст остаётся здесь)
@@ -1858,7 +1980,7 @@ def resend_lost(conn: psycopg.Connection, name: str, *, agent: str, transport: T
             continue
         unit = {"id": str(uuid7()), "records": [{**built["records"][0], "base": base}], "links": []}
         same = False
-        if base is not None and base < n:
+        if server_max is not None and server_max == base and base < n:
             _keep_wire_hashes(conn, remote, probe["wire_hashes"])
             answer = _call(transport, "POST", "/api/v1/sync/push", headers=headers, json_body={
                 "format": FORMAT, "base": str(remote.base), "crystal": str(remote.crystal), "units": [unit]}).json()
@@ -1955,10 +2077,11 @@ def summary(conn: psycopg.Connection, crystal) -> dict | None:
             "busy": remote.name in BUSY, "member": str(row[2]) if row[2] else None,
             "device": str(row[3]) if row[3] else None,
             "state": remote.state, "error": row[1], "unsent": unsent, "rejected": rejected, "diverged": diverged, "parked": parked,
-            "parked_reasons": reasons, "incomplete": [f"atm:{r}" for r in incomplete],
+            "parked_reasons": reasons, "incomplete": [f"atm:{_local_record(conn, remote, r)}" for r in incomplete],
             "needs_update": needs_update([r["reason"] for r in reasons]),
             # revisions and whole records the server lost: «есть только у вас», sent again only on request
-            "lost": len(lost_revisions(conn, remote)) + len(lost_records(conn, remote)),
+            "lost": len(lost_revisions(conn, remote)) + len(lost_records(conn, remote)) +
+            len(lost_links(conn, remote)),
             "synced_at": row[0].isoformat() if row[0] else None}
 
 
@@ -2033,15 +2156,64 @@ def _unsent(conn, remote: Remote) -> tuple[list[uuid.UUID], list[uuid.UUID]]:
     return atoms, links
 
 
+def _cloud(conn, crystal) -> bool:
+    # a copy is a crystal with a connection row (a left former copy, mirror without one, is personal again)
+    return conn.execute("SELECT EXISTS (SELECT 1 FROM remote r WHERE r.crystal = c.id) "
+                        "FROM crystal c WHERE c.id = %s", (crystal,)).fetchone() in (None, (True,))
+
+
+def home_of(conn: psycopg.Connection, source) -> uuid.UUID | None:
+    """The personal crystal a record published from source goes back to: source itself, or the crystal it was merged
+    into (crystal.merged_into, followed to an active crystal), else the main crystal (review life-3: no record is ever
+    deleted for want of a home). None — source is a cloud crystal (the record was not published from home)."""
+    if source is None or _cloud(conn, source):
+        return None
+    seen, at = set(), source
+    while at is not None and at not in seen:
+        seen.add(at)
+        row = conn.execute("SELECT retired_at IS NULL, merged_into FROM crystal WHERE id = %s", (at,)).fetchone()
+        if row is None:
+            break
+        if row[0]:
+            return at if not _cloud(conn, at) else conn.execute("SELECT amemo_main_crystal()").fetchone()[0]
+        at = row[1]
+    return conn.execute("SELECT amemo_main_crystal()").fetchone()[0]
+
+
+def go_home(conn: psycopg.Connection, atom_id, target, cloud, *, agent: str, reason: str) -> tuple[bool, str | None]:
+    """Move a record of the cloud crystal back to its personal crystal target, in its own savepoint: (moved, note).
+    A key the record holds that is taken in target is left off the returning row (the body keeps it), with a note
+    (review life-5, exchange-11, -12): it stops nothing."""
+    note = None
+    with conn.transaction():
+        key = conn.execute("SELECT key FROM atom WHERE id = %s AND crystal = %s", (atom_id, cloud)).fetchone()
+        if key is None:
+            return False, None
+        if key[0] is not None and conn.execute("SELECT 1 FROM atom WHERE crystal = %s AND key = %s AND id <> %s",
+                                               (target, key[0], atom_id)).fetchone():
+            conn.execute("UPDATE atom SET key = NULL WHERE id = %s", (atom_id,))
+            note = (f"atm:{atom_id}: the key {key[0]} is taken in its home crystal — the record came back without "
+                    "it (its text keeps it)")
+        conn.execute("UPDATE atom SET crystal = %s WHERE id = %s AND crystal = %s", (target, atom_id, cloud))
+        conn.execute("INSERT INTO crystal_log (agent, action, crystal, source, atom_id, detail) "
+                     "VALUES (%s, 'move', %s, %s, %s, %s)", (agent, target, cloud, atom_id, Jsonb({"reason": reason})))
+    return True, note
+
+
 def homes(conn: psycopg.Connection, remote: Remote) -> dict:
-    """Records of the copy that were published from a personal crystal: record → that crystal (the newest move into
-    the cloud crystal, crystal_log). Only an active personal crystal counts, not another copy."""
-    return dict(conn.execute(
-        "SELECT DISTINCT ON (l.atom_id) l.atom_id, l.source FROM crystal_log l "
-        "JOIN atom a ON a.id = l.atom_id AND a.crystal = %(c)s JOIN crystal h ON h.id = l.source "
-        "WHERE l.crystal = %(c)s AND l.action IN ('move', 'merge') AND h.retired_at IS NULL AND h.mirror IS NULL "
-        "AND NOT EXISTS (SELECT 1 FROM remote r WHERE r.crystal = h.id) ORDER BY l.atom_id, l.at DESC, l.id DESC",
-        {"c": remote.crystal}).fetchall())
+    """Records of the copy that were published from a personal crystal: record → the crystal it goes back to (the
+    newest move into the cloud crystal, crystal_log; home_of follows a merged crystal). A move from another copy does
+    not count."""
+    out = {}
+    for atom_id, source in conn.execute(
+            "SELECT DISTINCT ON (l.atom_id) l.atom_id, l.source FROM crystal_log l "
+            "JOIN atom a ON a.id = l.atom_id AND a.crystal = %(c)s WHERE l.crystal = %(c)s "
+            "AND l.action IN ('move', 'merge') AND l.source IS NOT NULL ORDER BY l.atom_id, l.at DESC, l.id DESC",
+            {"c": remote.crystal}).fetchall():
+        target = home_of(conn, source)
+        if target is not None:
+            out[atom_id] = target
+    return out
 
 
 def disable(conn: psycopg.Connection, name: str, *, confirm: bool, move_to=None, agent: str,
@@ -2091,9 +2263,10 @@ def disable(conn: psycopg.Connection, name: str, *, confirm: bool, move_to=None,
                          "WHERE remote = %s AND state IN ('unsent', 'sent') AND records && %s::uuid[]",
                          (Jsonb(_local_report("withdrawn", "moved to a personal crystal when synchronisation was "
                                                            "turned off")), remote.id, atoms))
-    kept = purge(conn, remote, expect_unsent=set(), home=going_home, agent=agent)
+    notes: list[str] = []
+    kept = purge(conn, remote, expect_unsent=set(), home=going_home, agent=agent, notes=notes)
     return {"name": name, "moved": len([m for m in moved if m.get("moved")]), "home": len(going_home), "kept": kept,
-            "sync": False}
+            "sync": False, **({"notes": notes} if notes else {})}
 
 
 PURGE_TABLES = ("atom", "atom_revision", "link", "changeset", "status_log", "folder_log", "atom_about",
@@ -2102,7 +2275,7 @@ PURGE_TABLES = ("atom", "atom_revision", "link", "changeset", "status_log", "fol
 
 
 def purge(conn: psycopg.Connection, remote: Remote, *, expect_unsent: set | None = None, home: dict | None = None,
-          agent: str = SYNC_AGENT) -> int:
+          agent: str = SYNC_AGENT, notes: list | None = None) -> int:
     """Удалить локальную копию кристалла одной транзакцией (только по явному выключению — disable). Триггеры
     пользователя неизменяемых таблиц выключаются на время этой транзакции и включаются в ней же: другие сессии ждут
     блокировки таблиц до её конца, другой путь удаления не появляется. Сначала — связи из командных записей и
@@ -2124,12 +2297,10 @@ def purge(conn: psycopg.Connection, remote: Remote, *, expect_unsent: set | None
         if home:
             conn.execute("INSERT INTO agent (id) VALUES (%s) ON CONFLICT (id) DO NOTHING", (agent,))
             for atom_id, target in sorted(home.items(), key=lambda pair: str(pair[0])):
-                if conn.execute("UPDATE atom SET crystal = %s WHERE id = %s AND crystal = %s",
-                                (target, atom_id, crystal)).rowcount:
-                    conn.execute("INSERT INTO crystal_log (agent, action, crystal, source, atom_id, detail) "
-                                 "VALUES (%s, 'move', %s, %s, %s, %s)",
-                                 (agent, target, crystal, atom_id,
-                                  Jsonb({"reason": "synchronisation turned off: back home with its history"})))
+                _, note = go_home(conn, atom_id, target, crystal, agent=agent,
+                                  reason="synchronisation turned off: back home with its history")
+                if note and notes is not None:
+                    notes.append(note)
         atoms, links = _unsent(conn, remote)
         if expect_unsent is not None and (set(atoms) | set(links)) - expect_unsent:
             raise SyncError(f"new records of {remote.name} appeared while synchronisation was being turned off: "
@@ -2213,12 +2384,20 @@ def purge(conn: psycopg.Connection, remote: Remote, *, expect_unsent: set | None
                 pass
         conn.execute("DELETE FROM object_text t WHERE NOT EXISTS (SELECT 1 FROM object_version v "
                      "WHERE v.digest = t.digest)")
-        conn.execute("DELETE FROM sync_known WHERE remote = %s", (remote.id,))
+        # what this server once confirmed and stays here (anchors, texts it lost) stays known but unconfirmed, as
+        # remote.adopt leaves a restored copy: the next full read confirms what the server has, the rest is «only
+        # yours» and goes back only by resend_lost, never as new (review life-8, exchange-9)
+        conn.execute(
+            "DELETE FROM sync_known k WHERE k.remote = %(r)s AND NOT EXISTS (SELECT 1 FROM atom a WHERE a.id = k.ref "
+            "AND a.crystal = %(c)s) AND NOT EXISTS (SELECT 1 FROM atom_revision v JOIN atom a ON a.id = v.atom_id "
+            "WHERE v.id = k.ref AND a.crystal = %(c)s) AND NOT EXISTS (SELECT 1 FROM link l JOIN atom a "
+            "ON a.id = l.src_atom WHERE l.id = k.ref AND a.crystal = %(c)s)", {"r": remote.id, "c": crystal})
+        conn.execute("UPDATE sync_known SET confirmed = false, seq = NULL WHERE remote = %s", (remote.id,))
         conn.execute("DELETE FROM sync_outbox WHERE remote = %s", (remote.id,))
         conn.execute("DELETE FROM sync_parked WHERE remote = %s", (remote.id,))
         conn.execute("DELETE FROM sync_fetch WHERE remote = %s", (remote.id,))
         conn.execute("UPDATE remote SET sync = false, cursor = 0, cursor_mark = NULL, sync_state = NULL, "
-                     "sync_error = NULL WHERE id = %s", (remote.id,))
+                     "sync_error = NULL, retry = false, complete = false WHERE id = %s", (remote.id,))
         for table in PURGE_TABLES:
             conn.execute(f"ALTER TABLE {table} ENABLE TRIGGER USER")
     return kept
@@ -2432,6 +2611,10 @@ def plan(conn: psycopg.Connection, name: str, action: str) -> dict:
     records_ = conn.execute("SELECT count(*) FROM atom WHERE crystal = %s", (remote.crystal,)).fetchone()[0] \
         if remote.crystal else 0
     atoms, links = _unsent(conn, remote) if remote.crystal else ([], [])
+    # as disable counts: records published from a personal crystal go back there (home, the default) and do not
+    # need move_to; their unsent links go with them (review life-13)
+    going_home = homes(conn, remote) if action == "disable" and remote.crystal else {}
+    atoms = [a for a in atoms if a not in going_home]
     labels = _labels(conn, atoms[:PLAN_LIST])
     unsent = [{"ref": f"atm:{a}", "label": labels.get(a, "")} for a in atoms[:PLAN_LIST]]
     blocked = None
@@ -2440,13 +2623,13 @@ def plan(conn: psycopg.Connection, name: str, action: str) -> dict:
                 "SELECT 1 FROM sync_outbox WHERE remote = %s AND state = 'sent'", (remote.id,)).fetchone():
             blocked = "in_flight"
         else:
-            moving = set(atoms)
+            moving = set(atoms) | set(going_home)
             if any(conn.execute("SELECT src_atom FROM link WHERE id = %s", (link,)).fetchone()[0] not in moving
                    for link in links):
                 blocked = "unsent_links"
     return {"name": name, "action": action, "records": records_, "unsent_count": len(atoms), "unsent": unsent,
             "unsent_links": len(links), "move_required": action == "disable" and bool(atoms),
-            "copy_kept": action == "disconnect" and records_ > 0, "blocked": blocked}
+            "copy_kept": action == "disconnect" and records_ > 0, "blocked": blocked, "home": len(going_home)}
 
 
 def record_states(conn: psycopg.Connection, crystal) -> list[dict]:
@@ -2478,6 +2661,11 @@ def record_states(conn: psycopg.Connection, crystal) -> list[dict]:
         out.setdefault(atom_id, {"state": "diverged", "reason": None})["item"] = str(item)
         out[atom_id]["state"] = out[atom_id]["state"] if out[atom_id]["state"] != "unsent" else "diverged"
     for atom_id, _ in lost_revisions(conn, remote):
+        out.setdefault(atom_id, {"state": "lost", "reason": None})
+    for atom_id in lost_records(conn, remote):
+        out.setdefault(atom_id, {"state": "lost", "reason": None})
+    for (atom_id,) in conn.execute("SELECT DISTINCT src_atom FROM link WHERE id = ANY(%s)",
+                                   (lost_links(conn, remote),)).fetchall():
         out.setdefault(atom_id, {"state": "lost", "reason": None})
     labels = _labels(conn, list(out))
     return [{"ref": f"atm:{a}", "label": labels.get(a, ""), "item": None, **v} for a, v in
