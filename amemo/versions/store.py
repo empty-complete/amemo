@@ -269,14 +269,20 @@ def _make_pairs(conn, found: Sequence[tuple]) -> int:
         rows.append((uuid7(), mine, crystal_id, wire, cloud, how))
     if not rows:
         return 0
+    cols = [list(x) for x in zip(*rows)]
+    q = ("unnest(%s::uuid[], %s::uuid[], %s::uuid[], %s::uuid[], %s::uuid[], %s::text[]) "
+         "q(id, mine, crystal, wire, cloud, found)")
+    # a copy that came again: its pair gets the cloud row back; then the new pairs, without a conflict check per
+    # row where none can be (a first connection of 20 000 records is one plain insert)
     made = conn.execute(
+        f"UPDATE version_pair v SET cloud = q.cloud FROM {q} WHERE v.mine = q.mine AND v.crystal = q.crystal "
+        "AND v.cloud IS NULL AND NOT EXISTS (SELECT 1 FROM version_pair o WHERE o.cloud = q.cloud)", cols).rowcount
+    made += conn.execute(
         "INSERT INTO version_pair (id, mine, crystal, wire, cloud, found) "
-        "SELECT q.id, q.mine, q.crystal, q.wire, q.cloud, q.found FROM unnest(%s::uuid[], %s::uuid[], %s::uuid[], "
-        "%s::uuid[], %s::uuid[], %s::text[]) q(id, mine, crystal, wire, cloud, found) "
+        f"SELECT q.id, q.mine, q.crystal, q.wire, q.cloud, q.found FROM {q} "
         "WHERE NOT EXISTS (SELECT 1 FROM version_pair v WHERE v.cloud = q.cloud) "
-        "ON CONFLICT (mine, crystal) DO UPDATE SET cloud = coalesce(version_pair.cloud, EXCLUDED.cloud) "
-        "WHERE version_pair.cloud IS NULL",
-        [list(x) for x in zip(*rows)]).rowcount
+        "AND NOT EXISTS (SELECT 1 FROM version_pair v WHERE v.mine = q.mine AND v.crystal = q.crystal) "
+        "ON CONFLICT DO NOTHING", cols).rowcount
     if made >= 500:
         # many pairs at once (a first connection): the planner would still count the table as empty and choose
         # nested loops over thousands of rows for the summary that follows
@@ -1146,11 +1152,14 @@ _MINE_HOME = ("EXISTS (SELECT 1 FROM atom a JOIN crystal cr ON cr.id = a.crystal
 def crystal_pairs_split(conn: psycopg.Connection, crystal: uuid.UUID) -> tuple[int, list[Pair]]:
     """The number of plainly equal pairs of a crystal (_PLAIN) and the other pairs, which need facts()."""
     params = {"c": crystal, "retired": list(RETIRED)}
-    plain = conn.execute(_PLAIN + "SELECT count(*) FROM plain", params).fetchone()[0]
-    rest = [_pair(r) for r in conn.execute(
-        _PLAIN + f"SELECT {PAIR_COLUMNS} FROM version_pair v WHERE crystal = %(c)s "
-        f"AND NOT EXISTS (SELECT 1 FROM plain WHERE plain.id = v.id) AND {_MINE_HOME} ORDER BY id", params)]
-    return plain, rest
+    # one pass: the plain ones are counted from the same CTE that leaves them out of the rest
+    rows = conn.execute(
+        _PLAIN + f", rest AS (SELECT {PAIR_COLUMNS} FROM version_pair v WHERE crystal = %(c)s "
+        f"AND NOT EXISTS (SELECT 1 FROM plain WHERE plain.id = v.id) AND {_MINE_HOME}) "
+        "SELECT (SELECT count(*) FROM plain), rest.* FROM (SELECT 1) one LEFT JOIN rest ON true ORDER BY rest.id",
+        params).fetchall()
+    plain = rows[0][0] if rows else 0
+    return plain, [_pair(r[1:]) for r in rows if r[1] is not None]
 
 
 def crystal_pairs(conn: psycopg.Connection, crystal: uuid.UUID) -> list[Pair]:
