@@ -22,6 +22,7 @@ import type { SearchParams } from "./params";
 import { ScopeSelect } from "./ScopeSelect";
 import type { Scope } from "./scope";
 import "./search.css";
+import { RowVersionMark } from "../versions/marks";
 
 type Hit = components["schemas"]["SearchHit"];
 
@@ -230,6 +231,7 @@ export function SearchResults({ params }: { params: SearchParams }) {
             <AuthorText author={h.author} credit={h.credit} />
           )}
           <RowSyncMark recordRef={h.ref} />
+          <RowVersionMark other={h.other_version} />
           {(h.status === "deprecated" || h.status === "superseded" || h.status === "rejected") && (
             <StatusText status={h.status} />
           )}

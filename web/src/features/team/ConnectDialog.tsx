@@ -3,7 +3,7 @@
 // progress. The code lives only in this dialog's state: it is never put in the address, in storage or in a log.
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import { Suspense, useId, useState } from "react";
 import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { ApiError, errorText } from "../../api/errors";
@@ -14,6 +14,7 @@ import { Icon } from "../../ui/icons";
 import { roleName } from "./words";
 import "./i18n/load";
 import "./team-dialogs.css";
+import { CrystalSummary } from "../versions/lazy";
 
 /** Where to read how to set up a team server: the app cannot create one. */
 export const SERVER_HELP = "https://github.com/empty-complete/amemo/blob/main/docs/team-server.md";
@@ -142,6 +143,12 @@ export function ConnectDialog({ onClose }: { onClose: (status?: string) => void 
                   })}
                 </span>
               </p>
+              {/* after the first exchange: what this crystal holds of my records; nothing was replaced */}
+              {!running && (
+                <Suspense fallback={null}>
+                  <CrystalSummary crystal={{ id: step.id, name: step.name }} place="connect" />
+                </Suspense>
+              )}
               <div className="crymerge__actions">
                 <Button size="sm" onPress={close}>
                   {t("team.close")}
