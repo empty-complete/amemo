@@ -527,44 +527,48 @@ class Wire:
             threading.Thread(target=self._tunnel, args=(client,), daemon=True).start()
 
     def _tunnel(self, client: socket.socket) -> None:
+        """One tunnel of the member: only the test domain is opened (anything else, an update check to GitHub for
+        example, gets 403 and never leaves); inside it, each request is read whole, sent, and its whole answer read
+        and passed back, one after the other on this thread (a TLS socket is not shared between threads)."""
+        upstream = inner = None
         try:
-            head = b""
-            while b"\r\n\r\n" not in head:
-                chunk = client.recv(4096)
-                if not chunk:
-                    return
-                head += chunk
+            head = _read_head(client)
+            if head is None:
+                return
             target = head.split(b" ", 2)[1].decode()          # CONNECT team.amemo.test:443 HTTP/1.1
             host, _, port = target.rpartition(":")
+            if host != DOMAIN:
+                client.sendall(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")
+                return
             client.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n")
             inner = self.serving.wrap_socket(client, server_side=True)
             upstream_ctx = ssl.create_default_context(cafile=str(self.server_ca))
-            upstream = upstream_ctx.wrap_socket(socket.create_connection((host, int(port or 443)), timeout=120),
+            upstream = upstream_ctx.wrap_socket(socket.create_connection((host, int(port or 443)), timeout=300),
                                                 server_hostname=host)
             stream = {"at": time.time(), "sent": bytearray(), "received": bytearray()}
             with self._lock:
                 self.streams.append(stream)
-            done = threading.Event()
-
-            def pump(src, dst, keep):
-                try:
-                    while (data := src.recv(65536)):
-                        keep.extend(data)
-                        dst.sendall(data)
-                except OSError:
-                    pass
-                finally:
-                    done.set()
-            threading.Thread(target=pump, args=(upstream, inner, stream["received"]), daemon=True).start()
-            pump(inner, upstream, stream["sent"])
-            done.wait(5)
-            for sock in (inner, upstream):
-                try:
-                    sock.close()
-                except OSError:
-                    pass
+            while True:
+                request = _read_message(inner, response=False)
+                if not request:
+                    break
+                stream["sent"].extend(request)
+                upstream.sendall(request)
+                answer = _read_message(upstream, response=True)
+                stream["received"].extend(answer)
+                inner.sendall(answer)
+                if not answer or b"\r\nconnection: close" in answer.split(b"\r\n\r\n", 1)[0].lower() + b"\r\n" \
+                        or b"\r\nconnection: close" in request.split(b"\r\n\r\n", 1)[0].lower():
+                    break
         except (OSError, ssl.SSLError, ValueError, IndexError) as e:
             log(f"wire: a tunnel failed: {type(e).__name__}: {e}")
+        finally:
+            for sock in (inner, upstream, client):
+                try:
+                    if sock is not None:
+                        sock.close()
+                except OSError:
+                    pass
 
     def mark(self) -> int:
         """A position in the recording: pass it to requests() or contains() for what happened after it."""
@@ -595,6 +599,50 @@ class Wire:
             self._listener.close()
         except OSError:
             pass
+
+
+def _read_head(sock) -> bytes | None:
+    """Bytes up to and including the blank line after the headers; None when the peer closed first."""
+    data = b""
+    while b"\r\n\r\n" not in data:
+        chunk = sock.recv(1)
+        if not chunk:
+            return None if not data else data
+        data += chunk
+    return data
+
+
+def _read_message(sock, *, response: bool) -> bytes:
+    """One whole HTTP/1.1 message: headers, then a body by Content-Length, chunked, or (an answer without either)
+    up to the end of the connection. Empty when the peer closed before a new message."""
+    head = _read_head(sock)
+    if not head:
+        return b""
+    fields = {}
+    for line in head.split(b"\r\n")[1:]:
+        name, _, value = line.partition(b":")
+        fields[name.strip().lower()] = value.strip()
+    status = head.split(b" ", 2)[1] if response else b""
+    body = bytearray()
+    if response and (status in (b"204", b"304") or status.startswith(b"1")):
+        return head
+    if b"content-length" in fields:
+        want = int(fields[b"content-length"])
+        while len(body) < want:
+            chunk = sock.recv(min(65536, want - len(body)))
+            if not chunk:
+                break
+            body.extend(chunk)
+    elif fields.get(b"transfer-encoding", b"").lower() == b"chunked":
+        while not (body == b"0\r\n\r\n" or body.endswith(b"\r\n0\r\n\r\n")):
+            chunk = sock.recv(65536)
+            if not chunk:
+                break
+            body.extend(chunk)
+    elif response:
+        while chunk := sock.recv(65536):
+            body.extend(chunk)
+    return head + bytes(body)
 
 
 def label_of(item: dict) -> str | None:
