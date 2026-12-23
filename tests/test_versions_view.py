@@ -310,10 +310,24 @@ def test_an_edit_by_the_agent_of_a_person_names_both_and_a_narrow_chat_gets_no_m
                (ann["uid"], cloud))
     shown = view.graph(kb, ref(mine), agent=PERSON)
     [dot] = [n for n in shown["nodes"] if n["current"] and n["line"] != "mine"]
-    assert dot["who"] == {"name": ann["name"], "others": False, "agent": "model:claude-code"}
+    assert {k: dot["who"][k] for k in ("name", "others", "agent")} == \
+        {"name": ann["name"], "others": False, "agent": "model:claude-code"}
+    assert set(dot["who"]) == {"name", "others", "agent", "observed_model", "effort"}
     mine_dot = next(n for n in shown["nodes"] if n["line"] == "mine")
     assert mine_dot["who"]["agent"] is None
     assert view.record_versions(kb, mine, agent=PERSON)["other"]["who"]["agent"] == "model:claude-code"
     with visibility.using(frozenset(r[0] for r in kb.execute("SELECT id FROM crystal"))):
         dot = next(n for n in view.graph(kb, ref(mine), agent=PERSON)["nodes"] if n["id"] == dot["id"])
-    assert dot["who"]["agent"] is None
+    assert dot["who"]["agent"] is None and dot["who"]["observed_model"] is None
+
+
+def test_the_credit_of_a_revision_names_the_model_and_its_effort(kb):
+    from amemo.catalyst import credits
+    lab = cloud_crystal(kb)
+    mine = write(kb, note("Порядок"), status="verified")
+    cloud = twin(kb, mine, lab)
+    rev = cloud_edit(kb, cloud, {"summary_plain": {"ru": "правка Каталиста"}}, agent="model:claude-code")
+    credits.save(kb, rev, {"writer": "model:claude-code", "observed_model": "claude-opus-5-6", "effort": "xhigh"})
+    other = view.record_versions(kb, mine, agent=PERSON)["other"]
+    assert other["who"]["agent"] == "model:claude-code"
+    assert other["who"]["observed_model"] == "claude-opus-5-6" and other["who"]["effort"] == "xhigh"
