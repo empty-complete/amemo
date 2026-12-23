@@ -81,7 +81,8 @@ def test_answer_names_are_those_of_migration_0059():
     from amemo.versions import state as states
     sql = (Path(__file__).parents[1] / "amemo" / "sql" / "0059_record_versions.sql").read_text()
     allowed = re.search(r"answer\s+text NOT NULL CHECK \(answer IN \(([^)]*)\)\)", sql).group(1)
-    assert set(states.ANSWERS) == {a.strip(" '") for a in allowed.split(",")}
+    # base: no person's answer, the proven common text written by remote.rebuild (fixes-storage-5)
+    assert set(states.ANSWERS) | {"base"} == {a.strip(" \n'") for a in allowed.split(",")}
     assert states.KEPT in states.ANSWERS
 
 
