@@ -166,7 +166,8 @@ BEGIN
         RETURN NEW;
     END IF;
     IF TG_TABLE_NAME = 'link' THEN
-        IF EXISTS (SELECT 1 FROM remote WHERE crystal = home) AND dst_home IS DISTINCT FROM home THEN
+        -- retiring such a link only ends it: the checks below still refuse it when the server knows it
+        IF EXISTS (SELECT 1 FROM remote WHERE crystal = home) AND dst_home IS DISTINCT FROM home AND NOT retiring THEN
             RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'amemo_sync: a team record cannot link to a record '
                 'of another crystal: publish that record into the team crystal first';
         END IF;

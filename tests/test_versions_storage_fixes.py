@@ -5,7 +5,7 @@ import uuid
 
 import pytest
 
-from amemo import bundle, crystals, records, remote, sync, team
+from amemo import api, bundle, crystals, records, remote, sync, team
 from amemo.ids import uuid7
 from amemo.versions import store
 from amemo.ocfl_store import ObjectStore
@@ -241,3 +241,22 @@ def test_a_former_copy_merged_away_with_its_row_kept_comes_back_active(two, monk
     assert b.conn.execute("SELECT retired_at, merged_into FROM crystal WHERE id = %s",
                           (b.crystal,)).fetchone() == (None, None)
     assert str(b.crystal) in {str(c["id"]) for c in crystals.listing(b.conn)}
+
+
+# --- fixes-storage-8 ---
+
+def test_an_unsent_link_to_a_record_with_a_version_there_can_be_withdrawn(two, tmp_path):
+    b, server = two["b"], two["server"]
+    p = own(b, "Есть и в облаке")
+    upload(b, server, two["world"]["admin"]["agent"], tmp_path, [p])
+    b.exchange()
+    r = rid(b.write(doc("Ссылается на свою", ref="@r"), links=[{"rel": "see_also", "src": "@r", "dst": f"atm:{p}"}],
+                    crystal=None))
+    b.transport.cut = True                                             # offline: publishing only moves the rows
+    publish(b, [r])
+    b.transport.cut = False
+    link = b.conn.execute("SELECT id FROM link WHERE src_atom = %s", (r,)).fetchone()[0]
+    api.link_withdraw(b.conn, link, agent=b.agent, can_write=True, owner=b.agent, reason="не нужна")
+    assert b.conn.execute("SELECT retired_at IS NOT NULL FROM link WHERE id = %s", (link,)).fetchone()[0] is True
+    b.exchange()
+    assert server.execute("SELECT count(*) FROM link WHERE src_atom = %s", (r,)).fetchone()[0] == 0
