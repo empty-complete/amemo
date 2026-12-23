@@ -404,5 +404,7 @@
   "revision_delete": "Удалить отчёт",
   "revision_delete_confirm": "Удалить этот отчёт",
   "revision_document": "Документ",
-  "revision_document_page": "Документ, с. {{page}}"
+  "revision_document_page": "Документ, с. {{page}}",
+  "no_session": "Начнётся, когда откроется приложение amemo.",
+  "revision_full_check": "Полная ревизия"
 }

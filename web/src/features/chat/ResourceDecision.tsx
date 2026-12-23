@@ -128,7 +128,9 @@ export function ResourceDecision({
   const waiting = job.state === "waiting_budget" && p?.waiting ? p.waiting : null;
   // a job the service holds (its inputs or connections changed) can always be stopped
   const held = !p && !TERMINAL.includes(job.state) ? (job.held ?? null) : null;
-  if (job.state !== "waiting_user" && !waiting && !held) return null;
+  // a queued job without the desktop app's session waits for the app: it says so, and it can be stopped
+  const asleep = job.state === "queued" && job.session === false;
+  if (job.state !== "waiting_user" && !waiting && !held && !asleep) return null;
   const interrupted = job.steps.filter((step) => step.reason === "unconfirmed_dispatch");
   // the key is offered while it can still change something: not after the person already chose it for this job
   const paid = (p?.clients ?? []).length > 0 && job.switch !== "paid";
@@ -180,6 +182,8 @@ export function ResourceDecision({
         <p>{heading}</p>
       ) : p ? (
         <p>{t(`dialogue.resource.switch_${p.switch}`, { clients: names })}</p>
+      ) : asleep && !held ? (
+        <p>{t("dialogue.no_session")}</p>
       ) : interrupted.length ? (
         interrupted.map((step) => (
           <p key={step.attempt_id}>

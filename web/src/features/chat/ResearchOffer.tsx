@@ -9,6 +9,8 @@ import type { components } from "../../api/schema";
 import { Check } from "../../ui/Check";
 import { usd } from "../../ui/format";
 import "../keeper/catalyst-ui.css";
+import "./dialogue-i18n/CatalystTexts";
+import { useCatalystSession } from "./session";
 
 type S = components["schemas"];
 export function ResearchOffer({
@@ -25,6 +27,7 @@ export function ResearchOffer({
   onStart: (thread: string) => void;
 }) {
   const { t, i18n } = useTranslation();
+  const session = useCatalystSession();
   const [action, setAction] = useState<"develop" | "literature_review" | null>(null);
   const [subject, setSubject] = useState(topic);
   const [words, setWords] = useState("");
@@ -184,6 +187,7 @@ export function ResearchOffer({
               : t("research.internal")}
           </p>
           <p className="muted">{t("research.model")}</p>
+          {session === false && <p className="muted">{t("dialogue.no_session")}</p>}
           {offer.sources.length + offer.documents.length > 0 && (
             <ul className="cat-finding__sources">
               {offer.sources.map((src) => (

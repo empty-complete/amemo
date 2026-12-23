@@ -326,3 +326,14 @@ test("неудачный ответ забыт: позже сменившаяс�
   await new Promise((resolve) => setTimeout(resolve, 20));
   expect(document.activeElement).toBe(field);
 });
+
+test("задача в очереди без открытого приложения: простая фраза и «Остановить»; с приложением — ничего", async () => {
+  const view = await renderWithApp(
+    <ResourceDecision job={job(null, "queued", { session: false })} refresh={() => {}} />,
+  );
+  expect(await screen.findByText("Начнётся, когда откроется приложение amemo.")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Остановить" })).toBeInTheDocument();
+  view.unmount();
+  await renderWithApp(<ResourceDecision job={job(null, "queued", { session: true })} refresh={() => {}} />);
+  expect(screen.queryByText("Начнётся, когда откроется приложение amemo.")).toBeNull();
+});

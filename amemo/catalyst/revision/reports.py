@@ -154,8 +154,13 @@ def projection(conn, owner, report, *, detail=True):
             "findings": values,
             "scope_key": key,
             "job": {"id": str(job), "state": state, "version": version, "proposal": proposal, "steps": [],
-                    "switch": switch, "offered": offered, "ended": ended},
+                    "switch": switch, "offered": offered, "ended": ended, "session": _live()},
         }
+
+
+def _live():
+    from .. import recovery  # recovery imports jobs; read the session only when a report is projected
+    return recovery.live()
 
 
 def history(conn, owner):

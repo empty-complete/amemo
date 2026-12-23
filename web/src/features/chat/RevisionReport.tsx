@@ -16,6 +16,7 @@ import { Select } from "../../ui/Select";
 import { codeWord, stateText } from "./jobState";
 import { ResourceDecision } from "./ResourceDecision";
 import type { RevisionOffer } from "./revision";
+import { useCatalystSession } from "./session";
 import "../keeper/catalyst-ui.css";
 
 type Finding = components["schemas"]["RevisionFinding"];
@@ -153,6 +154,7 @@ export function RevisionReport({
   const [deleteConfirm, setDeleteConfirm] = useState(false);
   const [offer, setOffer] = useState<RevisionOffer | null>(null);
   const [next, setNext] = useState("");
+  const session = useCatalystSession();
   const report = useQuery({
     queryKey: ["revision-report", owner, id, against],
     queryFn: async () =>
@@ -326,11 +328,14 @@ export function RevisionReport({
               {t("dialogue.revision_resume")}
             </Button>
           )}
-          {r.job.state !== "waiting_user" && !r.job.proposal && (
-            <Button size="sm" variant="ghost" onPress={() => action.mutate("cancel")}>
-              {t("dialogue.revision_stop")}
-            </Button>
-          )}
+          {/* a queued revision without the app's session: its question below has the Stop */}
+          {r.job.state !== "waiting_user" &&
+            !r.job.proposal &&
+            !(r.job.state === "queued" && r.job.session === false) && (
+              <Button size="sm" variant="ghost" onPress={() => action.mutate("cancel")}>
+                {t("dialogue.revision_stop")}
+              </Button>
+            )}
           <ResourceDecision job={r.job} refresh={refresh} after={() => stateLine.current} />
         </div>
       )}
@@ -366,6 +371,7 @@ export function RevisionReport({
           {offer ? (
             <>
               <p>{offer.crystal_names.join(", ")}</p>
+              {session === false && <p className="muted">{t("dialogue.no_session")}</p>}
               <p>
                 {t("dialogue.revision_estimate", {
                   atoms: offer.atoms,

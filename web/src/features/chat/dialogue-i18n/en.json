@@ -404,5 +404,7 @@
   "revision_delete": "Delete report",
   "revision_delete_confirm": "Delete this report",
   "revision_document": "Document",
-  "revision_document_page": "Document, p. {{page}}"
+  "revision_document_page": "Document, p. {{page}}",
+  "no_session": "Starts when the amemo app opens.",
+  "revision_full_check": "Full revision"
 }

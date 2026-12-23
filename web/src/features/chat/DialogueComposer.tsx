@@ -1,4 +1,5 @@
 import "./dialogue-i18n/CatalystTexts";
+import { Button } from "@heroui/react";
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   type Ref,
@@ -14,7 +15,9 @@ import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
 import type { Preview } from "../../api/queries/ontology";
 import type { components } from "../../api/schema";
+import { Check } from "../../ui/Check";
 import { useCrystalAttention } from "../../ui/crystal/signals";
+import { usd } from "../../ui/format";
 import { langOf } from "../../ui/lang";
 import { OntologyImpact } from "../crystals/OntologyImpact";
 import { TeamBuilder } from "../keeper/TeamEntry";
@@ -39,6 +42,7 @@ import {
 import { findMentions, mentionAt } from "./mentions";
 import { ResearchOffer } from "./ResearchOffer";
 import { type RevisionOffer, revisionCommand, revisionRequest } from "./revision";
+import { useCatalystSession } from "./session";
 
 export function DialogueComposer({
   owner,
@@ -117,6 +121,7 @@ export function DialogueComposer({
   const [revisionMode, setRevisionMode] = useState<"incremental" | "full">("incremental");
   const [offer, setOffer] = useState<{ key: string; value: RevisionOffer } | null>(null);
   const revision = revisionCommand(state.text);
+  const session = useCatalystSession();
   const revisionKey = JSON.stringify([key, state.text, entries, revisionMode, i18n.language]);
   const activeOffer = offer?.key === revisionKey ? offer.value : null;
   const send = useMutation({
@@ -335,34 +340,34 @@ export function DialogueComposer({
             />
           </Suspense>
         )}
+        {/* a Catalyst job runs only while the desktop app is open: said before the start */}
+        {scoped && session === false && <p className="muted chat-note">{t("dialogue.no_session")}</p>}
         {revision && (
-          <fieldset>
+          <fieldset className="cat-ui">
             <legend>{t("dialogue.revision_title")}</legend>
-            <label>
-              <input
-                type="checkbox"
-                checked={revisionMode === "full" || !state.text.trim().startsWith("/")}
-                onChange={(e) => setRevisionMode(e.target.checked ? "full" : "incremental")}
-              />
-              {t("dialogue.revision_full")}
-            </label>
+            <Check
+              checked={revisionMode === "full" || !state.text.trim().startsWith("/")}
+              onChange={(on) => setRevisionMode(on ? "full" : "incremental")}
+            >
+              {t("dialogue.revision_full_check")}
+            </Check>
             {activeOffer && (
-              <div>
+              <div className="cat-finding__buttons">
                 <p>{activeOffer.crystal_names.join(", ")}</p>
                 <p>
                   {t("dialogue.revision_estimate", {
                     atoms: activeOffer.atoms,
                     crystals: activeOffer.scope.crystals.length,
                     calls: activeOffer.max_calls,
-                    cost: activeOffer.max_cost,
+                    cost: usd(activeOffer.max_cost, i18n.language),
                   })}
                 </p>
-                <button type="button" disabled={send.isPending} onClick={() => send.mutate(true)}>
+                <Button size="sm" isDisabled={send.isPending} onPress={() => send.mutate(true)}>
                   {t("dialogue.revision_start")}
-                </button>
-                <button type="button" disabled={send.isPending} onClick={() => setOffer(null)}>
+                </Button>
+                <Button size="sm" variant="ghost" isDisabled={send.isPending} onPress={() => setOffer(null)}>
                   {t("chat.cancel")}
-                </button>
+                </Button>
               </div>
             )}
           </fieldset>
