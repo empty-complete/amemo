@@ -24,7 +24,9 @@ import psycopg
 FORMAT = "amem.sync/1"
 # возможности сервера сверх amem.sync/1 — необязательное поле features в GET /sync/state (спецификация версий записи):
 # новый клиент без нужной возможности не отправляет и говорит «обновите сервер», старый клиент поле не читает
-FEATURES = ("propose", "withdraw", "branches")
+# merge — принять значит объединить, выбор мест и «Взять целиком» несут id показанных текстов (shown); без неё новый
+# клиент не пересылает принятие: прежний сервер заменил бы основную версию предложением целиком
+FEATURES = ("propose", "withdraw", "branches", "merge")
 SYNC_LOCK = 0x616D656D00000007          # ключ pg_advisory_xact_lock журнала: «amemo» + 7 (0036_crystal_sync.sql)
 LIMIT_DEFAULT, LIMIT_MAX = 500, 1000   # строк журнала в порции
 LOG_TAIL = 50                           # строк журналов статуса и папок в документе записи
@@ -331,17 +333,23 @@ def _revision_rows(conn, ids: list) -> list[dict]:
 
 
 def _branches(conn, ids: list) -> dict:
-    """Необязательные поля parents и branch документа ревизии (features: branches): у предложенной версии — ревизия
-    сервера, от которой она начата, и ветка — автор и устройство (details её пункта). Прежний клиент лишние поля
-    документа не читает; ревизия без предложения их не несёт."""
-    out = {}
+    """Необязательные поля parents и branch документа ревизии (features: branches). parents — из столбца ревизии
+    (0059): у предложенной версии — ревизия, от которой она начата, у объединения при принятии — [основная до
+    объединения, предложение] (ромб графа, server-12); у предложения, записанного до столбца, — база из details его
+    пункта. branch — автор и устройство предложения (details пункта). Прежний клиент лишние поля документа не
+    читает; обычная ревизия их не несёт."""
+    out: dict = {}
+    for revision, parents in conn.execute(
+            "SELECT id, parents FROM atom_revision WHERE id = ANY(%s) AND parents IS NOT NULL "
+            "AND cardinality(parents) > 0", (ids,)).fetchall():
+        out[revision] = {"parents": [str(p) for p in parents]}
     for revision, details in conn.execute(
             "SELECT DISTINCT ON (atom_revision_id) atom_revision_id, details FROM review_item "
             "WHERE atom_revision_id = ANY(%s) AND reason = 'divergence' AND details->>'proposal' = 'true' "
             "ORDER BY atom_revision_id, created_at, id", (ids,)).fetchall():
-        out[revision] = {"parents": [details["base_revision_id"]],
-                         "branch": {"person": details.get("person"), "device": details.get("device"),
-                                    "device_name": details.get("device_name")}}
+        doc = out.setdefault(revision, {"parents": [details["base_revision_id"]]})
+        doc["branch"] = {"person": details.get("person"), "device": details.get("device"),
+                         "device_name": details.get("device_name")}
     return out
 
 
@@ -523,15 +531,27 @@ def _report(code: str, message: str, **details) -> dict:
 
 
 def _answer(conn, unit_id: uuid.UUID, *, replayed: bool) -> dict:
+    """Ответ единицы. records — записанные ревизии с номером n (у предложения номер даёт сервер, server-8) и
+    предложенные версии, равные основной: same = "main", revision — основная ревизия, новой нет (server-7); по
+    отчёту пакета, поэтому и при повторе."""
     state, report = conn.execute("SELECT state, check_report FROM changeset WHERE id = %s", (unit_id,)).fetchone()
-    rows = conn.execute("SELECT a.id, r.id, a.status, r.review_state FROM atom_revision r "
+    rows = conn.execute("SELECT a.id, r.id, a.status, r.review_state, r.n FROM atom_revision r "
                         "JOIN atom a ON a.id = r.atom_id WHERE r.changeset_id = %s ORDER BY a.id", (unit_id,)).fetchall()
+    out = [{"id": str(a), "revision": str(r), "status": s, "review_state": rs, "n": n} for a, r, s, rs, n in rows]
+    if state == "approved":
+        for planned in (report or {}).get("records") or []:
+            if planned.get("same") == "main" and planned.get("record_id"):
+                row = conn.execute("SELECT a.status, r.n FROM atom a JOIN atom_revision r ON r.id = %s "
+                                   "WHERE a.id = %s", (planned["revision_id"], planned["record_id"])).fetchone()
+                out.append({"id": planned["record_id"], "revision": planned["revision_id"],
+                            "status": row[0] if row else None, "review_state": "none", "n": row[1] if row else None,
+                            "same": "main"})
     return {"id": str(unit_id), "state": "accepted" if state == "approved" else "rejected", "replayed": replayed,
-            "report": report if state == "rejected" else None,
-            "records": [{"id": str(a), "revision": str(r), "status": s, "review_state": rs} for a, r, s, rs in rows]}
+            "report": report if state == "rejected" else None, "records": out}
 
 
 DIGEST = __import__("re").compile(r"sha256:[0-9a-f]{64}")
+INSTALLATION = DIGEST
 
 
 def _staged(state_dir, digest: str, person):
@@ -698,6 +718,11 @@ def push(conn: psycopg.Connection, store, docs, state_dir, body, *, agent: str, 
     crystal = team_crystal(conn)
     if str(body.get("crystal")) != str(crystal) or str(body.get("base")) != str(crystal):
         raise SyncError("crystal and base must name the team crystal of this server", code="bad_request")
+    # installation — a stable id the computer keeps across invitations (sync.installation): the same computer stays
+    # one branch after it disconnects and joins again (server-15). Optional; an older client does not send it
+    installation = body.get("installation")
+    if installation is not None and (not isinstance(installation, str) or not INSTALLATION.fullmatch(installation)):
+        raise SyncError("installation: sha256:<64 hex> is required", code="bad_request")
     units = body.get("units")
     if not isinstance(units, list) or not 1 <= len(units) <= UNITS_MAX:
         raise SyncError(f"units: from 1 to {UNITS_MAX}", code="bad_request")
@@ -745,7 +770,8 @@ def push(conn: psycopg.Connection, store, docs, state_dir, body, *, agent: str, 
                         proposals.append(check.Proposal("atom", _rewrite(r["payload"], names), record_id=r["id"],
                                                         propose={"base": r["parent"], "person": str(person),
                                                                  "device": str(token) if token else None,
-                                                                 "device_name": device}))
+                                                                 "device_name": device,
+                                                                 "installation": installation}))
                     elif r["base"] is not None:
                         proposals.append(check.Proposal("atom", _rewrite(r["payload"], names), record_id=r["id"],
                                                         base_revision=r["base"]))
@@ -771,7 +797,10 @@ def push(conn: psycopg.Connection, store, docs, state_dir, body, *, agent: str, 
                                    (sorted(outside), crystal)).fetchone()[0]
             given = records.Preset(
                 changeset=uid, records={f"@s{i}": r["id"] for i, r in enumerate(unit["records"])},
-                revisions={r["id"]: (r["revision"], r["n"]) for r in unit["records"]}, links=link_ids)
+                # a proposal is numbered by the server under the lock of the record: two sent at the same moment
+                # both arrive (server-8); the answer carries the number given
+                revisions={r["id"]: (r["revision"], None if r["propose"] else r["n"]) for r in unit["records"]},
+                links=link_ids)
             used: list = []
             try:
                 with conn.transaction(), records.preset(given):    # точка сохранения: отказ откатывает и объекты

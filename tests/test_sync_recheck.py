@@ -654,8 +654,15 @@ def test_a_record_at_the_last_revision_number_is_refused_on_every_write_path(two
     # решение очереди, которое пишет ревизию (принять расхождение после более новой правки)
     item = server.execute("SELECT id FROM review_item WHERE record_id = %s AND reason = 'divergence'",
                           (record_id,)).fetchone()[0]
-    taken = http.post(f"{V1}/review/items/{item}/resolve", json={"outcome": "confirmed"},
+    # an older client's plain accept: the main version moved after the item was asked — its known answer
+    asked = http.post(f"{V1}/review/items/{item}/resolve", json={"outcome": "confirmed"},
                       headers=auth(world, "member"))
+    assert asked.status_code == 409 and asked.json()["code"] == "version_moved", asked.text
+    asked = asked.json()
+    taken = http.post(f"{V1}/review/items/{item}/resolve", json={
+        "outcome": "confirmed", "choices": {asked["places"][0]["path"]: "cloud"},
+        "shown": {"main": asked["main"], "proposal": asked["proposal"], "digest": asked["digest"]}},
+        headers=auth(world, "member"))
     assert taken.status_code >= 400 and "revision_limit" in taken.text
     assert server.execute("SELECT max(n) FROM atom_revision WHERE atom_id = %s", (record_id,)).fetchone()[0] == 4
     assert records  # путь подборок и переноса — через records.commit (test_every_revision_write_path_…)

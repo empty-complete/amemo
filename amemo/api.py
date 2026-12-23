@@ -2410,33 +2410,52 @@ def _catch_up(conn: psycopg.Connection, remote, store) -> None:
 
 
 def review_resolve(conn: psycopg.Connection, item_id, *, agent: str, outcome, note=None, confidence=None,
-                   store=None, choices=None, whole=None) -> dict:
+                   store=None, choices=None, whole=None, shown=None) -> dict:
     """Решить пункт: verification_id, статус записи после решения и id новых пунктов (queued). Права — библиотека:
     человек решает всё (confirmed, refuted), модель — только semantic, не свой пакет и с уверенностью confidence.
-    Пункт записи подключённого командного кристалла решается на сервере (нужна связь); копия догоняет сразу."""
+    Пункт записи подключённого командного кристалла решается на сервере (нужна связь); копия догоняет сразу.
+
+    Текст, написанный в месте спора (choices {write}), — как любая правка: <private>…</private> вырезается до
+    пересылки и записи, о вырезанном и похожем на секрет — warnings (server-4). shown — id показанных текстов.
+    Принятие расхождения пересылается, только если сервер умеет объединять (features: merge): прежний сервер
+    заменил бы основную версию предложением целиком (server-10)."""
     iid = _item_id(item_id)
+    warnings: list[dict] = []
+    if choices is not None:
+        if not isinstance(choices, dict):
+            raise BadRequest("choices: an object {place: own | cloud | both | {write: value}} is required")
+        removed: list[str] = []
+        found: list = []
+        choices = _scrub(choices, "choices", removed, strip=True, secrets=found)
+        warnings = _private_removed("choices", removed) + _secret_like("choices", found)
     if conn.execute("SELECT to_regclass('sync_known')").fetchone()[0] is not None:
-        from . import sync
-        row = conn.execute("SELECT a.crystal FROM review_item i JOIN atom a ON a.id = i.record_id WHERE i.id = %s",
-                           (iid,)).fetchone()
+        from . import sync, sync_docs
+        row = conn.execute("SELECT a.crystal, i.reason FROM review_item i JOIN atom a ON a.id = i.record_id "
+                           "WHERE i.id = %s", (iid,)).fetchone()
         remote = sync.by_crystal(conn, row[0]) if row else None
         if remote is not None:
+            if row[1] == "divergence" and outcome == "confirmed":
+                try:
+                    sync_docs.require_feature(sync.features(conn, remote, agent=agent), "merge")
+                except sync_docs.ServerTooOld as e:
+                    raise sync.SyncError(str(e), code=e.code, status=409) from None
             body = {"outcome": outcome, **({"note": note} if note is not None else {}),
                     **({"confidence": confidence} if confidence is not None else {}),
                     **({"choices": choices} if choices is not None else {}),
-                    **({"whole": whole} if whole is not None else {})}
+                    **({"whole": whole} if whole is not None else {}),
+                    **({"shown": shown} if shown is not None else {})}
             result = sync.forward(conn, remote, "POST", f"/api/v1/review/items/{iid}/resolve", body, agent=agent)
             _catch_up(conn, remote, store)
-            return result
+            return {**result, "warnings": warnings} if warnings else result
     if outcome in (None, ""):
         raise BadRequest(f"outcome: an outcome is required — {', '.join(OUTCOMES)}")
     if whole is not None and not isinstance(whole, bool):
         raise BadRequest("whole: true or false")
     result = review.resolve(conn, iid, _enum(outcome, "outcome", OUTCOMES), agent=agent,
                             confidence=_number(confidence, "confidence", low=0, high=1),
-                            note=_note(note), choices=choices, whole=bool(whole))
+                            note=_note(note), choices=choices, whole=bool(whole), shown=shown)
     return {"verification_id": str(result["verification_id"]), "status": result["status"],
-            "queued": [str(q["id"]) for q in result["queued"]]}
+            "queued": [str(q["id"]) for q in result["queued"]], **({"warnings": warnings} if warnings else {})}
 
 
 def review_withdraw(conn: psycopg.Connection, item_id, *, agent: str, person=None, admin: bool = True,
@@ -2453,6 +2472,11 @@ def review_withdraw(conn: psycopg.Connection, item_id, *, agent: str, person=Non
                            (iid,)).fetchone()
         remote = sync.by_crystal(conn, row[0]) if row else None
         if remote is not None:
+            from . import sync_docs
+            try:
+                sync_docs.require_feature(sync.features(conn, remote, agent=agent), "withdraw")
+            except sync_docs.ServerTooOld as e:
+                raise sync.SyncError(str(e), code=e.code, status=409) from None
             result = sync.forward(conn, remote, "POST", f"/api/v1/review/items/{iid}/withdraw", {}, agent=agent)
             _catch_up(conn, remote, store)
             return result

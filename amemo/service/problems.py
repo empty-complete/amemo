@@ -85,7 +85,9 @@ CODE_TITLES = {"read_only": "Read only", "snapshot_stale": "The graph changed", 
 RESERVED = frozenset({"type", "title", "status", "code", "detail"})       # расширения их не заменяют
 REVIEW = {"closed": (409, "review_closed"), "forbidden": (403, "review_forbidden"),
           "claimed": (403, "review_forbidden"), "stale": (400, "review_bad"), "bad_outcome": (400, "review_bad"),
-          "invalid": (400, "review_bad"), "not_found": (404, "not_found"), "merge_places": (409, "merge_places")}
+          "invalid": (400, "review_bad"), "not_found": (404, "not_found"), "merge_places": (409, "merge_places"),
+          "version_moved": (409, "version_moved"), "private_mark": (409, "private_mark"),
+          "merge_invalid": (422, "merge_invalid")}
 FOLDER = {"exists": (409, "folder_exists"), "not_empty": (409, "folder_not_empty"),
           "not_found": (404, "folder_not_found")}
 CRYSTAL = {"destination": (409, "system_destination"), "exists": (409, "crystal_exists"), "not_found": (404, "crystal_not_found"),
@@ -189,7 +191,10 @@ def to_problem(exc: BaseException) -> Problem:
         status, code = TASK.get(exc.code, (400, "bad_request"))
         return Problem(status, code, message)
     if isinstance(exc, (sync.SyncError, sync_docs.SyncError)):
-        return Problem(exc.status, exc.code, message)
+        # fields of the server's problem (places, whole_removes, base, main, proposal, issues …) reach the person
+        # through their own amemo (server-9)
+        extra = {k: v for k, v in (getattr(exc, "extra", None) or {}).items() if k not in RESERVED and k != "headers"}
+        return Problem(exc.status, exc.code, message, **extra)
     if isinstance(exc, psycopg.errors.RaiseException) and message.startswith("amemo_sync:"):
         # сторож копии командного кристалла (0036): запись, которую знает сервер, меняют через сервер
         return Problem(409, "team_remote", message.removeprefix("amemo_sync:").strip().split("\n")[0])
