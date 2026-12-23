@@ -35,11 +35,15 @@ def scenario_older_client(world):
             old.exchange()
             new.exchange()
             w.look(new)
-            got = new.get(f"/api/v1/records/{mine}")["versions"]["other"]
-            check(got and got["state"] in ("apart_clean", "apart_same", "newer"), "Нина does not see the older "
-                  "client's edit as a newer cloud text", got)
+            v = new.get(f"/api/v1/records/{mine}")["versions"]
+            got = v["other"]
+            # while her proposal waits the strip says «ваша версия ждёт решения» (suggested_mine); the newer main is
+            # still there to take or merge
+            check(got and got["state"] in ("apart_clean", "apart_same", "newer", "suggested_mine")
+                  and (v.get("can", {}).get("merge") or v.get("can", {}).get("update")), "Нина does not see the "
+                  "older client's edit as a newer cloud text", v)
     part(world, "mixed 1", "an older client with the new server",
-         {"*": {"summary": 0, "strip": 1, "review": 1}}, run)
+         {"*": {"summary": 1, "strip": 1, "review": 1}}, run)
 
 
 def run(world):

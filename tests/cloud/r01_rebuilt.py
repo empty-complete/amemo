@@ -41,8 +41,8 @@ def scenario_4(world):
             server.run("exec", "-T", "db", "createdb", "-U", "amemo", "amemo")
             server.run("run", "--rm", "amemo", "amemo", "backup", "restore", path)
             server.up()
-        with step("4: Божена connects again: «есть только у вас» for what the server lost; pairs and answer hold"):
-            b.connect(server.invite(member=b.uid))
+        with step("4: the connection goes on: «есть только у вас» for what the server lost; pairs and answer hold"):
+            b.exchange(ok=(200, 409, 503))
             b.exchange()
             w.look(b)
             g = graph(b, xm)

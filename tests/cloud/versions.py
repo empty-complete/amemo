@@ -161,7 +161,8 @@ def asked_now(m: Member) -> set[str]:
     found: set[str] = set()
     for state in ("queued", "claimed"):
         for item in m.get("/api/v1/review/items", state=state, limit=500) or []:
-            found.add(f"review:{item['id']}")
+            what = item.get("kind") or item.get("reason") or item.get("type") or ""
+            found.add(f"review:{item['id']}:{what}:{item.get('record') or item.get('ref') or ''}")
     for c in m.crystals()["crystals"]:
         if not c.get("remote"):
             continue
@@ -332,6 +333,7 @@ class Watch:
         self.before: dict[str, dict] = {}
         self.asked: dict[str, set[str]] = {}
         self.secrets: dict[str, list[str]] = {}
+        self.earlier: dict[str, set[str]] = {}    # review items open before the person was watched: not counted
 
     def member(self, key: str, name: str, *, role: str | None = "member", link: str | None = None,
                venv: str = "branch") -> Member:
@@ -355,12 +357,16 @@ class Watch:
             CLICKS[m.key] = Clicks()
             self.before[m.key] = m.own_rows()
             self.asked[m.key] = set()
+            try:
+                self.earlier[m.key] = {q for q in asked_now(m) if q.startswith("review:")}
+            except (HTTPError, Failure, OSError):
+                self.earlier[m.key] = set()
 
     def look(self, *people: Member) -> None:
         """The person looks at the screens: every question shown now is counted once."""
         for m in people or self.people:
             try:
-                self.asked[m.key] |= asked_now(m)
+                self.asked[m.key] |= asked_now(m) - self.earlier.get(m.key, set())
             except (HTTPError, Failure, OSError) as e:
                 log(f"(the questions of {m.name} could not be read: {e})")
 

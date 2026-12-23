@@ -58,8 +58,13 @@ class Walk:
         if len(lines) > 2 and self.rng.random() < 0.3:
             gone = lines.pop(self.rng.randrange(1, len(lines)))
             self.removed.add(gone)                       # the person saw it and removed it
-        lines.insert(self.rng.randrange(len(lines) + 1), self.line(m))
-        edit_note(m, ref, lines=lines)
+        new = self.line(m)
+        lines.insert(self.rng.randrange(len(lines) + 1), new)
+        try:
+            edit_note(m, ref, lines=lines)
+        except HTTPError:                                # refused: nothing was written
+            self.written.discard(new)
+            raise
 
     def answered(self, m, fam, action: str) -> None:
         mine = fam["own"][m.key]

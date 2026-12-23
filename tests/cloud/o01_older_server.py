@@ -15,12 +15,12 @@ def scenario_older_server(world):
             m.exchange()
             n.exchange()
             mine = own(n, cloud)
-            s = strip(n, mine)
-            check(s.get("send_off") == "old_server" and not s.get("can", {}).get("send"), "sending is offered to "
-                  "a server that cannot take proposals", s)
             check(graph(n, mine)["server"] == "old", "the screen «Версии» does not say the server is old")
-        with step("older server: sending is refused in plain words; nothing leaves"):
+        with step("older server: sending is off and refused in plain words; nothing leaves"):
             edit_note(n, mine, lines=[f"{label}: раз", "моя строка"])
+            s = strip(n, mine)
+            check(s.get("send_off") == "old_server" and not s.get("can", {}).get("send"), "after an edit, sending "
+                  "is offered to a server that cannot take proposals", s)
             mark = n.wire.mark()
             preview = send_preview(n, mine)
             check(preview.get("blocked") == "old_server", "the send preview does not say the server is old", preview)
