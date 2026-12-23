@@ -5,7 +5,7 @@ import uuid
 
 import pytest
 
-from amemo import bundle, remote, sync, team
+from amemo import bundle, records, remote, sync, team
 from amemo.ids import uuid7
 from amemo.ocfl_store import ObjectStore
 from sync_support import doc, publish, upload
@@ -117,3 +117,48 @@ def test_turning_off_the_old_copy_of_a_rebuilt_server_keeps_texts_the_new_one_la
     assert sync.plan(b.conn, "team", "disable")["only_here"] == 1
     sync.disable(b.conn, "team", confirm=True, agent=b.agent)
     assert labels(b.conn, w) == ["Написано в облаке за неделю"]           # the text is still here
+
+
+# --- fixes-storage-4 ---
+
+def _lost_revision(member, record_id, label):
+    with sync.applying(member.conn, member.crystal):
+        lost = records.commit(member.conn, [records.Item("atom", doc(label), record_id, checkpoint=True)],
+                              agent=member.agent).revisions[0].revision_id
+        member.conn.execute("INSERT INTO sync_known (ref, remote, kind, confirmed) SELECT %s, id, 'revision', false "
+                            "FROM remote", (lost,))
+    return lost
+
+
+def _server_current(server, record_id) -> str:
+    return server.execute("SELECT payload->'label'->>'ru' FROM atom_current WHERE atom_id = %s",
+                          (record_id,)).fetchone()[0]
+
+
+def test_an_edit_from_a_lost_revision_reaches_the_server_as_a_divergence(two):
+    a, b, server = two["a"], two["b"], two["server"]
+    record_id = rid(a.write(doc("Общая")))
+    a.exchange()
+    b.exchange()
+    _lost_revision(a, record_id, "Потерял сервер")                     # local 2: the server does not have it
+    b.write(records=[(record_id, 1, doc("Правка коллеги"))])            # the server's own 2
+    a.exchange()
+    assert sync.server_numbers(a.conn, [{"record_id": str(record_id), "base_revision": 2}]) == \
+        [{"record_id": str(record_id), "base_revision": 1}]
+    a.write(records=[(record_id, 2, doc("Моя правка от потерянной"))])
+    assert _server_current(server, record_id) == "Правка коллеги"       # not replaced without a question
+    assert server.execute("SELECT count(*) FROM review_item WHERE record_id = %s AND reason = 'divergence' "
+                          "AND state IN ('queued', 'claimed')", (record_id,)).fetchone()[0] == 1
+
+
+def test_restoring_a_lost_revision_sends_its_text_from_the_confirmed_base(two):
+    a, b = two["a"], two["b"]
+    record_id = rid(a.write(doc("Общая")))
+    a.exchange()
+    b.exchange()
+    _lost_revision(a, record_id, "Потерял сервер")
+    b.write(records=[(record_id, 1, doc("Правка коллеги"))])
+    a.exchange()
+    out = sync.server_numbers(a.conn, [{"record_id": str(record_id), "base_revision": 3, "restore_revision": 2}])
+    assert "restore_revision" not in out[0] and out[0]["payload"]["label"] == {"ru": "Потерял сервер"}
+    assert out[0]["base_revision"] == 2                                 # local 3 is the server's 2

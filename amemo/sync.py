@@ -1749,24 +1749,54 @@ def forward(conn: psycopg.Connection, remote: Remote, method: str, path: str, bo
     return result
 
 
+def _server_n(conn: psycopg.Connection, record, n: int) -> tuple[int, bool]:
+    """The server's number for the local revision n of record, and whether that revision is lost: a revision the server
+    does not confirm (sync_known), when the copy has read the server to the end or another revision of the record
+    already carries the number n from the server, means another text there (a server restored from an older
+    backup). Then the newest confirmed revision before it is named, so that the server sees a divergence instead of an
+    edit of its own revision n (fixes-storage-4, as resend_lost does)."""
+    row = conn.execute(
+        "SELECT r.origin_n, EXISTS (SELECT 1 FROM sync_known k WHERE k.ref = r.id AND k.confirmed), "
+        "EXISTS (SELECT 1 FROM atom_revision o WHERE o.atom_id = r.atom_id AND o.origin_n = r.n), "
+        "coalesce((SELECT m.complete FROM remote m JOIN atom a ON a.crystal = m.crystal WHERE a.id = r.atom_id), "
+        "false) FROM atom_revision r WHERE r.atom_id = %s AND r.n = %s", (record, n)).fetchone()
+    if row is None:
+        return n, False
+    origin_n, confirmed, clash, complete = row
+    if confirmed or not (clash or complete):
+        return (origin_n or n), False
+    base = conn.execute(
+        "SELECT max(coalesce(r.origin_n, r.n)) FROM atom_revision r JOIN sync_known k ON k.ref = r.id AND k.confirmed "
+        "WHERE r.atom_id = %s AND r.n < %s", (record, n)).fetchone()[0]
+    return (base if base is not None else (origin_n or n)), True
+
+
 def server_numbers(conn: psycopg.Connection, proposals):
     """Proposals of an edit as the server numbers revisions: base_revision and restore_revision name a local number;
     a revision renumbered here (origin_n, a server restored from an older backup) goes out under the server's number.
-    Anything else is returned as it is."""
+    A lost revision (one the server no longer has, _server_n) as a base goes out as the newest confirmed revision
+    before it; restoring a lost revision sends its text as an edit from there. Anything else is returned as it is."""
     if not isinstance(proposals, list):
         return proposals
     out = []
     for p in proposals:
         if isinstance(p, dict) and p.get("record_id"):
             p = dict(p)
-            for field in ("base_revision", "restore_revision"):
+            record = _safe_uuid(str(p["record_id"]).split(":")[-1])
+            for field in ("restore_revision", "base_revision"):
                 n = p.get(field)
-                record = _safe_uuid(str(p["record_id"]).split(":")[-1])
-                if record is not None and isinstance(n, int) and not isinstance(n, bool):
-                    row = conn.execute("SELECT origin_n FROM atom_revision WHERE atom_id = %s AND n = %s",
-                                       (record, n)).fetchone()
-                    if row is not None and row[0] is not None:
-                        p[field] = row[0]
+                if record is None or not isinstance(n, int) or isinstance(n, bool):
+                    continue
+                number, lost = _server_n(conn, record, n)
+                if lost and field == "restore_revision" and "payload" not in p:
+                    payload = conn.execute("SELECT payload FROM atom_revision WHERE atom_id = %s AND n = %s",
+                                           (record, n)).fetchone()[0]
+                    del p["restore_revision"]
+                    p["payload"] = outgoing.wire(payload)[0]           # the body every road sends
+                    if not isinstance(p.get("base_revision"), int):
+                        p["base_revision"] = number
+                    continue
+                p[field] = number
         out.append(p)
     return out
 
