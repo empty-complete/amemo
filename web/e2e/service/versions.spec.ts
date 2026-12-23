@@ -30,14 +30,19 @@ test("saving, comparing and restoring a thought keeps every version", async ({ p
   await editor.fill(next);
   await save();
   expect(await version()).toMatchObject({ revision: 2, payload: { body: { ru: next } } });
-  // the screen «Версии» (the service has no versions routes yet: one line of own revisions from the history)
+  // the screen «Версии»: one line of own revisions
   await page.getByRole("button", { name: "Версии", exact: true }).click();
   const list = page.getByRole("listbox", { name: "Версии и ревизии" });
   await list.getByRole("option", { name: /^Моя 1\./ }).click();
   const pane = page.locator(".vpane");
   await expect(pane.locator("del").first()).toContainText("синий");
   await expect(pane.locator("ins").first()).toContainText("красный");
-  const restore = submitted();
+  // the service takes the dot (POST versions/take); an older service without versions routes saves it by /submit
+  const restore = page.waitForResponse(
+    (r) =>
+      r.request().method() === "POST" &&
+      (r.url().endsWith("/versions/take") || r.url().endsWith("/api/v1/submit")),
+  );
   await pane.getByRole("button", { name: "Взять эту" }).click();
   expect((await restore).status()).toBe(200);
   expect(await version()).toMatchObject({ revision: 3, agent: "person:e2e", payload: { body: { ru: old } } });
