@@ -460,6 +460,8 @@ def main(scenarios: list[str], *, setup, teardown=None) -> int:
                 world.server.logs()
                 break
     finally:
+        for line in world.report:
+            log(f"report: {line}")
         summary = os.environ.get("GITHUB_STEP_SUMMARY")
         if summary and world.report:
             with open(summary, "a") as f:
