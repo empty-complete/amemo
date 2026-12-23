@@ -91,6 +91,7 @@ class Item:
     review_state: Literal["none", "pending"] = "none"
     checkpoint: bool = False
     restore_revision: int | None = None
+    parents: tuple[uuid.UUID, ...] | None = None   # wire ids of the revisions it was made from (versions, 0059)
 
     def __post_init__(self):
         if self.target == "entity":                # устаревший target: объект — атом вида семьи object
@@ -595,11 +596,14 @@ def _write_revision(conn, plan: _Planned, cs: uuid.UUID, agent: str, reason: str
     if n > numbering.N_MAX:
         raise RecordError(f"revision_limit: {plan.label}: the record reached its last revision number "
                           f"({numbering.N_MAX}) and is not edited further — copy its text into a new record")
+    # parents (versions of one record, 0059): only when given, so a write without them reads as before
+    extra, values = ("", ()) if not item.parents else (", parents", (list(item.parents),))
     conn.execute(
         f"INSERT INTO {target}_revision (id, {target}_id, n, schema_version, payload, content_hash, changeset_id, "
-        "valid_from, valid_to, recorded_at, review_state) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+        f"valid_from, valid_to, recorded_at, review_state{extra}) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s"
+        f"{', %s' * len(values)})",
         (revision_id, record_id, n, SCHEMA_VERSION[target], Jsonb(body), content_hash, cs,
-         body.get("valid_from"), body.get("valid_to"), at, item.review_state))
+         body.get("valid_from"), body.get("valid_to"), at, item.review_state, *values))
     if item.restore_revision is not None:
         source = conn.execute("SELECT id, content_hash FROM atom_revision WHERE atom_id = %s AND n = %s",
                               (record_id, item.restore_revision)).fetchone()
