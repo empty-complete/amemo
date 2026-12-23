@@ -3840,6 +3840,7 @@ paths:
                 action: { type: string, enum: [now, enable, disable, resend, resend_lost, adopt_ontology], description: "resend — send the refused records refs again (a new unit) and exchange; resend_lost — send again the revisions the server lost (only a person); adopt_ontology — after a stop on ontology_changed take the server's schema, unsent changes keep their own and go to the server's check (only a person)" }
                 confirm: { type: boolean, default: false }
                 move_to: { type: [string, "null"], format: uuid }
+                home: { type: boolean, default: true, description: "disable: records published from a personal crystal go back there with their whole history" }
                 refs: { type: array, items: { type: string }, minItems: 1, description: "resend: the refused records" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
@@ -3935,6 +3936,7 @@ paths:
               properties:
                 url: { type: string, description: "https://host[:port] of the team server" }
                 code: { type: string }
+                moved: { type: boolean, default: false, description: "The same server at a new address: connect the stopped copy of this crystal kept for another address (pulls before anything is sent)" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/RemotePreview" } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -3955,6 +3957,7 @@ paths:
                 url: { type: string }
                 code: { type: string }
                 label: { type: [string, "null"], description: "The name of the crystal here (1–80 characters); without it — the one /remotes/preview proposes" }
+                moved: { type: boolean, default: false, description: "The same server at a new address: connect the stopped copy of this crystal kept for another address (pulls before anything is sent)" }
       responses:
         "201":
           description: Connected

@@ -14725,6 +14725,11 @@ export interface operations {
                     confirm?: boolean;
                     /** Format: uuid */
                     move_to?: string | null;
+                    /**
+                     * @description disable: records published from a personal crystal go back there with their whole history
+                     * @default true
+                     */
+                    home?: boolean;
                     /** @description resend: the refused records */
                     refs?: string[];
                 };
@@ -14863,6 +14868,11 @@ export interface operations {
                     /** @description https://host[:port] of the team server */
                     url: string;
                     code: string;
+                    /**
+                     * @description The same server at a new address: connect the stopped copy of this crystal kept for another address (pulls before anything is sent)
+                     * @default false
+                     */
+                    moved?: boolean;
                 };
             };
         };
@@ -14893,6 +14903,11 @@ export interface operations {
                     code: string;
                     /** @description The name of the crystal here (1–80 characters); without it — the one /remotes/preview proposes */
                     label?: string | null;
+                    /**
+                     * @description The same server at a new address: connect the stopped copy of this crystal kept for another address (pulls before anything is sent)
+                     * @default false
+                     */
+                    moved?: boolean;
                 };
             };
         };
