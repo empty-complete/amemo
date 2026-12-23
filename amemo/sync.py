@@ -643,17 +643,16 @@ class _Apply:
                                   (d["status"], d["status_changed_at"], d.get("folder"), local, d["status"],
                                    d["status_changed_at"], d.get("folder")))
         for s in d.get("status_log") or []:
-            if self._log_id("status_log", s, local, "status", s["status"]) is not None:
+            if (log_id := self._log_id("status_log", s, local, "status", s["status"])) is not None:
                 self.conn.execute("INSERT INTO status_log (id, target, record_id, status, agent, reason, changed_at) "
                                   "VALUES (%s, 'atom', %s, %s, %s, %s, %s) ON CONFLICT (id) DO NOTHING",
-                                  (self._log_id("status_log", s, local, "status", s["status"]), local, s["status"],
-                                   self.agent(s["agent"]), s.get("reason"), s["changed_at"]))
+                                  (log_id, local, s["status"], self.agent(s["agent"]), s.get("reason"),
+                                   s["changed_at"]))
         for s in d.get("folder_log") or []:
-            if self._log_id("folder_log", s, local, "folder_to", s.get("folder_to")) is not None:
+            if (log_id := self._log_id("folder_log", s, local, "folder_to", s.get("folder_to"))) is not None:
                 self.conn.execute("INSERT INTO folder_log (id, target, record_id, folder_from, folder_to, agent, "
                                   "changed_at) VALUES (%s, 'atom', %s, %s, %s, %s, %s) ON CONFLICT (id) DO NOTHING",
-                                  (self._log_id("folder_log", s, local, "folder_to", s.get("folder_to")), local,
-                                   s.get("folder_from"), s.get("folder_to"), self.agent(s["agent"]),
+                                  (log_id, local, s.get("folder_from"), s.get("folder_to"), self.agent(s["agent"]),
                                    s["changed_at"]))
         self.known(local, "atom")
 
