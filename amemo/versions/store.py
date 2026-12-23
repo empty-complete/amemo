@@ -340,6 +340,10 @@ class PairFacts:
     state: state.State | None = None
     proposal: dict | None = None              # an open proposal on the server: {item, mine, at, agent}
     sets_only: bool = False                   # the two versions differ only in set fields (tags, aliases, …)
+    base_at_own: datetime | None = None       # renames on each side after these moments count (tag_renames)
+    base_at_cloud: datetime | None = None
+    renames_own: list = field(default_factory=list)      # tag renames (from, to) since the base, in order
+    renames_cloud: list = field(default_factory=list)
 
     @property
     def last(self) -> AnswerRow | None:
@@ -375,22 +379,63 @@ def facts(conn: psycopg.Connection, pairs: Sequence[Pair], *, histories: bool = 
                     and f.own.key != f.cloud.key] if histories else []
     history = _histories(conn, [x for f in need_history for x in (f.own.atom, f.cloud.atom)]) if need_history else {}
     if history:
-        keys.prepare([body for rows in history.values() for _, _, body, _ in rows])
+        keys.prepare([body for rows in history.values() for _, _, body, _, _ in rows])
     for f in out:
         _base(conn, f, keys, history)
+    _renames(conn, out)
+    for f in out:
         _state(f, keys)
     _proposals(conn, out)
     return out
 
 
+def tag_renames(conn: psycopg.Connection, atoms: Sequence[uuid.UUID]) -> dict[uuid.UUID, list[tuple]]:
+    """Tag renames recorded in the revisions of these records (amemo.tags writes one changeset per 200 records,
+    check_report amem.tags/1): atom → [(recorded_at, from, to)] in order. One statement for all the records of
+    a summary, not one per record; the renames of a cloud crystal arrive with its changesets."""
+    from ..authorship import TAG_REPORT
+    out: dict[uuid.UUID, list[tuple]] = {}
+    if not atoms:
+        return out
+    for atom, at, a, b in conn.execute(
+            "SELECT r.atom_id, r.recorded_at, cs.check_report->>'from', cs.check_report->>'to' FROM atom_revision r "
+            "JOIN changeset cs ON cs.id = r.changeset_id WHERE r.atom_id = ANY(%s::uuid[]) "
+            "AND cs.check_report->>'format' = %s ORDER BY r.atom_id, r.n", (list(atoms), TAG_REPORT)):
+        if a and b:
+            out.setdefault(atom, []).append((at, a, b))
+    return out
+
+
+def renames_after(conn: psycopg.Connection, atom: uuid.UUID, revision) -> list[tuple[str, str]]:
+    """Tag renames of one record after one of its revisions (local or wire id); unknown revision — all of them.
+    The server uses it for its own crystal when it accepts a proposal made from that revision."""
+    row = conn.execute("SELECT recorded_at FROM atom_revision WHERE atom_id = %(a)s AND (id = %(r)s OR origin = %(r)s)",
+                       {"a": atom, "r": revision}).fetchone() if revision is not None else None
+    return [(a, b) for at, a, b in tag_renames(conn, [atom]).get(atom, []) if row is None or at > row[0]]
+
+
+def _renames(conn, out: Sequence[PairFacts]) -> None:
+    """Each side's tag renames since the base, for merge3: a tag renamed on one side is not a change of every
+    line that carries it."""
+    wanted = [f for f in out if f.cloud is not None and f.base_key is not None and f.own.key != f.cloud.key]
+    if not wanted:
+        return
+    found = tag_renames(conn, [x for f in wanted for x in (f.own.atom, f.cloud.atom)])
+    for f in wanted:
+        f.renames_own = [(a, b) for at, a, b in found.get(f.own.atom, [])
+                         if f.base_at_own is None or at > f.base_at_own]
+        f.renames_cloud = [(a, b) for at, a, b in found.get(f.cloud.atom, [])
+                           if f.base_at_cloud is None or at > f.base_at_cloud]
+
+
 def _histories(conn, atoms: Sequence[uuid.UUID]) -> dict[uuid.UUID, list[tuple]]:
     """Accepted revisions of the records, oldest first: (wire id, content_hash, payload, local id)."""
     out: dict[uuid.UUID, list[tuple]] = {}
-    for atom, wire, hash_, body, rid in conn.execute(
-            "SELECT atom_id, coalesce(origin, id), content_hash, payload, id FROM atom_revision "
+    for atom, wire, hash_, body, rid, at in conn.execute(
+            "SELECT atom_id, coalesce(origin, id), content_hash, payload, id, recorded_at FROM atom_revision "
             "WHERE atom_id = ANY(%s::uuid[]) AND review_state IN ('none', 'accepted') ORDER BY atom_id, n",
             (list(atoms),)):
-        out.setdefault(atom, []).append((wire, hash_, body, rid))
+        out.setdefault(atom, []).append((wire, hash_, body, rid, at))
     return out
 
 
@@ -398,6 +443,7 @@ def _base(conn, f: PairFacts, keys: Keys, history: Mapping[uuid.UUID, list[tuple
     last = f.last
     if last is not None and last.seen_key is not None:
         f.base_key, f.base_revision, f.base_how = last.seen_key, last.seen_revision, "answer"
+        f.base_at_own = f.base_at_cloud = last.at
         f.base_body = last.seen_body
         if f.base_body is None:
             f.base_body = _body_with_key(conn, f, keys, last.seen_key)
@@ -410,13 +456,15 @@ def _base(conn, f: PairFacts, keys: Keys, history: Mapping[uuid.UUID, list[tuple
         return
     own_rows, cloud_rows = history.get(f.own.atom, []), history.get(f.cloud.atom, [])
     found = content.common_revision(
-        [content.Revision(str(w), keys.key(b), h, _origin_hash(b)) for w, h, b, _ in own_rows],
-        [content.Revision(str(w), keys.key(b), h, _origin_hash(b)) for w, h, b, _ in cloud_rows])
+        [content.Revision(str(w), keys.key(b), h, _origin_hash(b)) for w, h, b, _, _ in own_rows],
+        [content.Revision(str(w), keys.key(b), h, _origin_hash(b)) for w, h, b, _, _ in cloud_rows])
     if found is None:
         return
     f.base_key, f.base_how = found.own.key, found.how
     f.base_revision = uuid.UUID(found.cloud.id)
-    f.base_body = next(b for w, _, b, _ in own_rows if str(w) == found.own.id)
+    f.base_body = next(b for w, _, b, _, _ in own_rows if str(w) == found.own.id)
+    f.base_at_own = next(at for w, _, _, _, at in own_rows if str(w) == found.own.id)
+    f.base_at_cloud = next(at for w, _, _, _, at in cloud_rows if str(w) == found.cloud.id)
 
 
 def _origin_hash(body: Mapping) -> str | None:
@@ -452,7 +500,8 @@ def _state(f: PairFacts, keys: Keys) -> None:
     places = None
     if cloud_key and f.base_key and f.own.key not in (cloud_key, f.base_key) and cloud_key != f.base_key:
         try:
-            places = len(merge.merge3(f.base_body, f.own.payload, f.cloud.payload).places) \
+            places = len(merge.merge3(f.base_body, f.own.payload, f.cloud.payload, renames_own=f.renames_own,
+                                      renames_cloud=f.renames_cloud).places) \
                 if f.base_body is not None else None
         except merge.MergeError:
             places = None

@@ -299,7 +299,7 @@ def merge_preview(conn: psycopg.Connection, ref, body, *, agent: str, objects=No
     with_rev = _uuid((body or {}).get("with"), "with")
     t = _target(conn, ref, revision=with_rev)
     base, own, other, dot = _merge_inputs(conn, t, with_rev)
-    result = merge3_.merge3(base, own, other)
+    result = merge3_.merge3(base, own, other, renames_own=t.facts.renames_own, renames_cloud=t.facts.renames_cloud)
     status = lower(t.own_status, dot["status"])
     return {"base": view.point(conn, t.facts.base_revision) if base is not None and t.facts.base_revision else None,
             "heads": {"mine": str(t.own_head), "other": str(dot["id"])},
@@ -338,7 +338,8 @@ def merge(conn: psycopg.Connection, ref, body, *, agent: str, objects=None) -> d
         if str(heads.get("other")) != str(dot["id"]):
             raise VersionError("a new change came while you were looking: look again", code="version_moved")
         try:
-            result = merge3_.merge3(base, own, other, choices=picked)
+            result = merge3_.merge3(base, own, other, choices=picked, renames_own=t.facts.renames_own,
+                                    renames_cloud=t.facts.renames_cloud)
         except merge3_.MergeError as e:
             raise VersionError(str(e), code="bad_request", status=400) from None
         if not result.done:
@@ -685,9 +686,9 @@ def proposal_preview(conn: psycopg.Connection, ref, item, *, agent: str, princip
                            "ON a.id = c.atom_id WHERE c.atom_id = %s", (record_id,)).fetchone()
     own = verbatim.overlay(conn, "atom", current[0], current[1])
     base = review._base_body(conn, "atom", record_id, it["details"] or {})
-    result = merge3_.merge3(base, own, exact)
-    removes = view.changes(conn, own, {**exact, **{k: own[k] for k in ("key", "provenance") if k in own}})
     base_id = (it["details"] or {}).get("base_revision_id")
+    result = merge3_.merge3(base, own, exact, renames_own=store.renames_after(conn, record_id, base_id))
+    removes = view.changes(conn, own, {**exact, **{k: own[k] for k in ("key", "provenance") if k in own}})
     return {"base": view.point(conn, uuid.UUID(base_id)) if base_id else None,
             "heads": {"mine": str(current[0]), "other": str(it["revision_id"])},
             "joined": _joined(base, own, exact, result), "places": [_place_json(p) for p in result.places],
@@ -935,7 +936,8 @@ def _bulk_one(conn, run: Run, f: PairFacts, at: datetime, *, agent: str, reason:
         body = cloud_body
     else:
         base = _own_body(f.base_body, f.own.payload or {}, {}) if f.base_body is not None else None
-        result = merge3_.merge3(base, f.own.payload or {}, cloud_body)
+        result = merge3_.merge3(base, f.own.payload or {}, cloud_body, renames_own=f.renames_own,
+                                renames_cloud=f.renames_cloud)
         if not result.done:
             return False
         body = result.body

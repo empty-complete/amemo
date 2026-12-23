@@ -549,7 +549,10 @@ def _take_divergent(conn, t: str, record_id: uuid.UUID, revision_id: uuid.UUID, 
         merged.pop("ref", None)
     else:
         try:
-            result = versions_merge.merge3(base, own, exact, choices=choices or {})
+            # tags renamed in this crystal since the proposal's base are not a change of every line (versions part 3)
+            from .versions import store as versions_store
+            renamed = versions_store.renames_after(conn, record_id, (item.get("details") or {}).get("base_revision_id"))
+            result = versions_merge.merge3(base, own, exact, choices=choices or {}, renames_own=renamed)
         except versions_merge.MergeError as e:
             raise ReviewError(str(e), code="invalid") from e
         if not result.done:
