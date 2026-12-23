@@ -8190,6 +8190,8 @@ export interface components {
             both_allowed: boolean;
         };
         VersionMergePreview: {
+            /** @description Of the three texts and the renames (merge.Merge.digest): the choices carry it back; another one answers 409 version_moved */
+            digest: string;
             /** @description null — no shared past proven */
             base: components["schemas"]["VersionPoint"] | null;
             heads: components["schemas"]["VersionHeads"];
@@ -15889,6 +15891,8 @@ export interface operations {
                     with: string;
                     heads: components["schemas"]["VersionHeads"];
                     choices: components["schemas"]["VersionChoice"][];
+                    /** @description VersionMergePreview.digest; required with choices */
+                    digest?: string;
                 };
             };
         };
@@ -16169,6 +16173,8 @@ export interface operations {
                     answer: "accept" | "take" | "branch" | "withdraw";
                     heads?: components["schemas"]["VersionHeads"];
                     choices?: components["schemas"]["VersionChoice"][];
+                    /** @description VersionMergePreview.digest; required with choices */
+                    digest?: string;
                 };
             };
         };

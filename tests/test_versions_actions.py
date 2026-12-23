@@ -162,7 +162,16 @@ def test_merge_joins_both_sides_and_asks_where_both_changed(kb):
         actions.merge(kb, ref(mine), {"with": str(rev2), "heads": preview["heads"], "choices": []}, agent=PERSON)
     assert e.value.code == "choice_missing" and snapshot(kb, mine) == before
     place = preview["places"][0]["id"]
-    actions.merge(kb, ref(mine), {"with": str(rev2), "heads": preview["heads"],
+    with pytest.raises(VersionError) as e:            # choices without the digest of what was shown
+        actions.merge(kb, ref(mine), {"with": str(rev2), "heads": preview["heads"],
+                                      "choices": [{"id": place, "take": "mine"}]}, agent=PERSON)
+    assert e.value.code == "version_moved" and snapshot(kb, mine) == before
+    with pytest.raises(VersionError) as e:
+        actions.merge(kb, ref(mine), {"with": str(rev2), "heads": preview["heads"], "digest": preview["digest"],
+                                      "choices": [{"id": "summary_plain.ru~0000000000", "take": "mine"}]},
+                      agent=PERSON)
+    assert e.value.code == "unknown_choice"
+    actions.merge(kb, ref(mine), {"with": str(rev2), "heads": preview["heads"], "digest": preview["digest"],
                                   "choices": [{"id": place, "take": "mine"}]}, agent=PERSON)
     assert head(kb, mine)[2]["summary_plain"] == {"ru": "Обход трижды в смену"}
 

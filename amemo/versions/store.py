@@ -482,17 +482,29 @@ def renames_after(conn: psycopg.Connection, atom: uuid.UUID, revision) -> list[t
 
 
 def _renames(conn, out: Sequence[PairFacts]) -> None:
-    """Each side's tag renames since the base, for merge3: a tag renamed on one side is not a change of every
-    line that carries it."""
+    """Each side's tag renames for merge3 (its docstring): the own ones after the own revision whose text the base is
+    and after the last «Обновить» (or the silent «same», which made the own text the cloud one) — «Оставить мою»,
+    «Объединить» and sending do not end them; the cloud ones after the cloud revision that is the base."""
     wanted = [f for f in out if f.cloud is not None and f.base_key is not None and f.own.key != f.cloud.key]
     if not wanted:
         return
     found = tag_renames(conn, [x for f in wanted for x in (f.own.atom, f.cloud.atom)])
+    if not any(f.own.atom in found or f.cloud.atom in found for f in wanted):
+        return
+    answered = [f for f in wanted if f.base_how == "answer" and f.base_revision is not None]
+    seen = {(a, w): at for a, w, at in conn.execute(
+        "SELECT r.atom_id, coalesce(r.origin, r.id), r.recorded_at FROM atom_revision r "
+        "JOIN unnest(%s::uuid[], %s::uuid[]) q(a, w) ON r.atom_id = q.a AND coalesce(r.origin, r.id) = q.w",
+        ([f.cloud.atom for f in answered], [f.base_revision for f in answered]))} if answered else {}
     for f in wanted:
-        f.renames_own = [(a, b) for at, a, b in found.get(f.own.atom, [])
-                         if f.base_at_own is None or at > f.base_at_own]
-        f.renames_cloud = [(a, b) for at, a, b in found.get(f.cloud.atom, [])
-                           if f.base_at_cloud is None or at > f.base_at_cloud]
+        made_equal = [a.at for a in f.answers if a.undone_at is None and a.answer in ("update", "same")]
+        own_from = max([t for t in (f.base_at_own, *made_equal) if t is not None], default=None)
+        cloud_from = f.base_at_cloud
+        if f.base_how == "answer":
+            last = f.last
+            cloud_from = seen.get((f.cloud.atom, f.base_revision), last.at if last else None)
+        f.renames_own = [(a, b) for at, a, b in found.get(f.own.atom, []) if own_from is None or at > own_from]
+        f.renames_cloud = [(a, b) for at, a, b in found.get(f.cloud.atom, []) if cloud_from is None or at > cloud_from]
 
 
 def _histories(conn, atoms: Sequence[uuid.UUID]) -> dict[uuid.UUID, list[tuple]]:
@@ -510,7 +522,6 @@ def _base(conn, f: PairFacts, keys: Keys, history: Mapping[uuid.UUID, list[tuple
     last = f.last
     if last is not None and last.seen_key is not None:
         f.base_key, f.base_revision, f.base_how = last.seen_key, last.seen_revision, "answer"
-        f.base_at_own = f.base_at_cloud = last.at
         f.base_body = last.seen_body
         if f.base_body is None and (not light or _differs(f)):     # an equal pair needs no base text
             f.base_body = _body_with_key(conn, f, keys, last.seen_key)

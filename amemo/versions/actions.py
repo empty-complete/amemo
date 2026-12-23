@@ -277,14 +277,14 @@ def _merge_inputs(conn, t: Target, with_rev: uuid.UUID) -> tuple[dict | None, di
 
 
 def _place_json(p: merge3_.Place) -> dict:
-    path = p.path
-    field_, _, rest = path.partition(".")
+    path = p.path                       # the id is the whole path; its ~digest part is not a name
+    field_, _, rest = path.rsplit("~", 1)[0].partition(".")
     slot, part = None, None
     if rest:
         slot, _, units = rest.partition("@")
         if units:
             try:
-                part = int(units.split("-", 1)[0])
+                part = int(units.split("-", 1)[0].split("~", 1)[0])
             except ValueError:
                 part = None
     as_text = (lambda v: v if isinstance(v, str) or v is None else json.dumps(v, ensure_ascii=False))
@@ -302,7 +302,7 @@ def merge_preview(conn: psycopg.Connection, ref, body, *, agent: str, objects=No
     result = merge3_.merge3(base, own, other, renames_own=t.facts.renames_own, renames_cloud=t.facts.renames_cloud)
     status = lower(t.own_status, dot["status"])
     return {"base": view.point(conn, t.facts.base_revision) if base is not None and t.facts.base_revision else None,
-            "heads": {"mine": str(t.own_head), "other": str(dot["id"])},
+            "digest": result.digest, "heads": {"mine": str(t.own_head), "other": str(dot["id"])},
             "joined": _joined(base, own, other, result), "places": [_place_json(p) for p in result.places],
             "result": {"payload": result.body, "changes": view.changes(conn, own, result.body)},
             "status": status, "exposes": view.exposure(conn, t.own_crystal, dot["crystal"], agent=agent)}
@@ -313,6 +313,11 @@ def _joined(base, own, other, result: merge3_.Merge) -> int:
     open_fields = {p.path.split(".", 1)[0].split("[", 1)[0] for p in result.places}
     return sum(1 for k in set(own) | set(other) if own.get(k) != other.get(k) and k not in open_fields
                and k not in OWN_FIELDS)
+
+
+def _merge_error(e: "merge3_.MergeError") -> VersionError:
+    code = getattr(e, "code", None) or "bad_request"
+    return VersionError(str(e), code=code, status=409 if code == "version_moved" else 400)
 
 
 def merge(conn: psycopg.Connection, ref, body, *, agent: str, objects=None) -> dict:
@@ -338,10 +343,14 @@ def merge(conn: psycopg.Connection, ref, body, *, agent: str, objects=None) -> d
         if str(heads.get("other")) != str(dot["id"]):
             raise VersionError("a new change came while you were looking: look again", code="version_moved")
         try:
-            result = merge3_.merge3(base, own, other, choices=picked, renames_own=t.facts.renames_own,
-                                    renames_cloud=t.facts.renames_cloud)
+            if picked:              # the choices were made on the texts the digest names (merge.merge_chosen)
+                result = merge3_.merge_chosen(base, own, other, choices=picked, digest=body.get("digest"),
+                                              renames_own=t.facts.renames_own, renames_cloud=t.facts.renames_cloud)
+            else:
+                result = merge3_.merge3(base, own, other, renames_own=t.facts.renames_own,
+                                        renames_cloud=t.facts.renames_cloud)
         except merge3_.MergeError as e:
-            raise VersionError(str(e), code="bad_request", status=400) from None
+            raise _merge_error(e) from None
         if not result.done:
             raise VersionError(f"choose in every place: {len(result.places)} left", code="choice_missing",
                                status=400, places=[p.path for p in result.places])
@@ -686,8 +695,8 @@ def proposal_preview(conn: psycopg.Connection, ref, item, *, agent: str, princip
     base = review._base_body(conn, "atom", record_id, it["details"] or {})
     base_id = (it["details"] or {}).get("base_revision_id")
     result = merge3_.merge3(base, own, exact, renames_own=store.renames_after(conn, record_id, base_id))
-    removes = view.changes(conn, own, {**exact, **{k: own[k] for k in ("key", "provenance") if k in own}})
-    return {"base": view.point(conn, uuid.UUID(base_id)) if base_id else None,
+    removes = view.changes(conn, own, merge3_.take_whole(own, exact))
+    return {"base": view.point(conn, uuid.UUID(base_id)) if base_id else None, "digest": result.digest,
             "heads": {"mine": str(current[0]), "other": str(it["revision_id"])},
             "joined": _joined(base, own, exact, result), "places": [_place_json(p) for p in result.places],
             "result": {"payload": result.body, "changes": view.changes(conn, own, result.body)},
@@ -731,6 +740,10 @@ def proposal_answer(conn: psycopg.Connection, ref, item, body, *, agent: str, pr
                 raise VersionError("choices: {id, take: mine | other | both | text, text}", code="bad_request",
                                    status=400)
             choices[c["id"]] = {"write": c.get("text", "")} if c["take"] == "text" else MODEL_TO_PLACE[c["take"]]
+        if answer == "accept" and choices:      # the choices were made on the texts the digest names
+            shown = proposal_preview(conn, ref, it["id"], agent=agent, principal=principal, objects=objects)
+            if body.get("digest") != shown["digest"]:
+                raise VersionError("the versions changed since the places were shown", code="version_moved")
         try:
             api.review_resolve(conn, it["id"], agent=agent, outcome=PROPOSAL_ANSWERS[answer],
                                choices=choices if answer == "accept" else None, whole=answer == "take")

@@ -4493,6 +4493,7 @@ paths:
                 with: { type: string, format: uuid }
                 heads: { $ref: "#/components/schemas/VersionHeads" }
                 choices: { type: array, items: { $ref: "#/components/schemas/VersionChoice" } }
+                digest: { type: string, description: "VersionMergePreview.digest; required with choices" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/VersionActionResult" } } } }
         "400": { $ref: "#/components/responses/Problem" }
@@ -4655,6 +4656,7 @@ paths:
                 answer: { type: string, enum: [accept, take, branch, withdraw] }
                 heads: { $ref: "#/components/schemas/VersionHeads" }
                 choices: { type: array, items: { $ref: "#/components/schemas/VersionChoice" } }
+                digest: { type: string, description: "VersionMergePreview.digest; required with choices" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/VersionActionResult" } } } }
         "403": { $ref: "#/components/responses/Problem" }
@@ -8897,8 +8899,9 @@ components:
 
     VersionMergePreview:
       type: object
-      required: [base, heads, joined, places, result, status, exposes]
+      required: [base, heads, joined, places, result, status, exposes, digest]
       properties:
+        digest: { type: string, description: "Of the three texts and the renames (merge.Merge.digest): the choices carry it back; another one answers 409 version_moved" }
         base: { oneOf: [{ $ref: "#/components/schemas/VersionPoint" }, { type: "null" }], description: "null — no shared past proven" }
         heads: { $ref: "#/components/schemas/VersionHeads" }
         joined: { type: integer, minimum: 0, description: "Places joined by themselves" }

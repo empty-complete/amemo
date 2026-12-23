@@ -332,6 +332,7 @@ function mergePreview(): S["VersionMergePreview"] {
       : [];
   return {
     base: point(R.shared),
+    digest: "sha256:mock",
     heads: { mine: R.mine3, other: R.lab3 },
     joined: 4,
     places,
