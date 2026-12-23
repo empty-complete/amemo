@@ -1,6 +1,7 @@
 // The version strip of a record: one sentence (the crystal's name always after the word «кристалл», a person in
 // the nominative), at most two buttons and the cross «Оставить мою». Rights and the state come from the service
 // (RecordView.versions); a click writes only what it names, and every write has its undo.
+
 import { Button } from "@heroui/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -8,13 +9,15 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { refreshVersions, versionsApi } from "../../api/queries/versions";
 import type { components } from "../../api/schema";
+import { AUTHOR_SLOT, WithAuthor } from "../../ui/Author";
 import { IconButton } from "../../ui/IconButton";
 import { Icon, type IconName } from "../../ui/icons";
 import { recordPath } from "../records/RecordList";
 import { Exposure, needsExposure } from "./Exposure";
 import { SendVersion } from "./SendVersion";
 import type { Done } from "./VersionBar";
-import { personName, shortDate, versionError } from "./words";
+import { Who } from "./Who";
+import { shortDate, versionError } from "./words";
 import "./i18n/load";
 import "./versions.css";
 
@@ -50,7 +53,7 @@ export function VersionStrip({
   const o = v?.other;
   if (!v || !o) return null;
   const crystal = o.crystal.name;
-  const who = personName(t, o.who);
+  const who = AUTHOR_SLOT;
   const when = shortDate(o.at, i18n.language);
   const text = o.mine
     ? t("versions.strip.mine", { crystal })
@@ -102,7 +105,9 @@ export function VersionStrip({
       <div className="vstrip__top">
         <p className="recsync__line vstrip__text">
           <Icon name={o.mine ? "fork" : (ICON[o.state] ?? "fork")} />
-          <span>{text}</span>
+          <span>
+            <WithAuthor text={text} author={<Who who={o.who} />} />
+          </span>
         </p>
         {v.can.keep && !o.mine && (
           <IconButton

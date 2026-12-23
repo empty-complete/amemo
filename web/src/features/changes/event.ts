@@ -4,12 +4,13 @@ import { agentName, creditName } from "../../ui/format";
 
 export type ChangeEvent = components["schemas"]["ChangeEvent"];
 
-/** Событие одной строкой с действующим лицом: «Вы перенесли в «Архив»», «Записал: extractor (модель)»,
+/** Событие одной строкой с действующим лицом: «Вы перенесли в «Архив»», «Записал: Extractor»,
  * «Проверено автоматически». me — агент сессии: свои действия — «Вы …». */
-export function eventText(e: ChangeEvent, t: TFunction, lang = "ru", me?: string | null) {
+export function eventText(e: ChangeEvent, t: TFunction, lang = "ru", me?: string | null, whoText?: string) {
   // у решения проверки свой автор (reviewed_by): человек пакета к нему не относится
   const who =
-    e.type === "review" ? agentName(e.reviewed_by ?? e.agent, lang) : agentName(e.agent, lang, e.person);
+    whoText ??
+    (e.type === "review" ? agentName(e.reviewed_by ?? e.agent, lang) : agentName(e.agent, lang, e.person));
   const mine = !!me && (e.type === "review" ? (e.reviewed_by ?? e.agent) : e.agent) === me;
   const as = mine ? "you" : "they";
   const rel = e.rel ? t(`record.rel.${e.rel}`, { defaultValue: e.rel }) : "";
@@ -44,4 +45,14 @@ export function eventText(e: ChangeEvent, t: TFunction, lang = "ru", me?: string
     default:
       return String(e.type);
   }
+}
+
+/** The author of an event: the agent and the person the Author component shows. */
+export function eventAuthor(e: ChangeEvent): {
+  agent: string | null | undefined;
+  person: ChangeEvent["person"] | null;
+} {
+  return e.type === "review"
+    ? { agent: e.reviewed_by ?? e.agent, person: null }
+    : { agent: e.agent, person: e.person };
 }

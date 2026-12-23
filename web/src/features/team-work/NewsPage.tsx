@@ -9,6 +9,7 @@ import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import { markRead, NEWS_MAX, NEWS_PAGE, tw } from "../../api/queries/teamWork";
+import { Author } from "../../ui/Author";
 import { CrystalLabel } from "../../ui/CrystalLabel";
 import { agentName, formatDate, formatTime } from "../../ui/format";
 import { IconButton } from "../../ui/IconButton";
@@ -75,7 +76,15 @@ function Row({ row, labels, crystalName }: { row: NewsRow; labels: boolean; crys
           </span>
         )}
         <span className="tw-news__meta">
-          <span>{who}</span>
+          {row.by.agent?.startsWith("model:") ? (
+            <Author
+              agent={row.by.agent}
+              person={row.by.uid ? { uid: row.by.uid, name: row.by.name } : undefined}
+              lang={lang}
+            />
+          ) : (
+            <span>{who}</span>
+          )}
           <span aria-hidden="true">·</span>
           <time dateTime={row.at}>{formatTime(row.at, lang)}</time>
           {labels && crystalName && <CrystalLabel name={crystalName} />}

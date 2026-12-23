@@ -1562,7 +1562,12 @@ async function fakeVersions(page, ref, st) {
   });
   await page.route(
     (u) => under(u, ""),
-    (route) => json(route, versionGraph(st.graph ?? "fork", ref)),
+    (route) => {
+      const g = versionGraph(st.graph ?? "fork", ref);
+      // st.who: Анна's dots written by someone else (her agent, scene 66)
+      if (st.who) g.nodes = g.nodes.map((n) => (n.who?.name === "Анна" ? { ...n, who: st.who } : n));
+      return json(route, g);
+    },
   );
   await page.route(
     (u) => under(u, "/compare"),
@@ -3514,6 +3519,57 @@ const scenes = {
     await row.locator('[data-row="newer"]').getByRole("button").click();
     await row.locator(".vsum__run").waitFor();
     await shot(page, "65-versions-summary-running");
+  },
+  // 66. one way to show an author: a person, her agent (the «AI» bubble), a model alone and the Catalyst side by side
+  async "66-authors"(page) {
+    const at = (h) => new Date(Date.now() - h * 3600_000).toISOString();
+    const anna = { uid: "0193b7c2-0000-7000-8000-00000000a001", name: "Анна" };
+    const ev = (id, agent, person, h, rel) => ({
+      id: `0193b7c2-0000-7000-8000-0000000ae${id}`,
+      type: "link_created",
+      at: at(h),
+      ref: "atm:0193b7c2-0000-7000-8000-0000000000b1",
+      label: "Датчик влажности В-2",
+      agent,
+      ...(person ? { person } : {}),
+      rel,
+    });
+    await page.route(
+      (u) => u.pathname.endsWith("/api/v1/changes"),
+      (route) =>
+        json(route, {
+          ref: null,
+          since: null,
+          until: null,
+          events: [
+            ev("001", "person:anna", anna, 1, "about"),
+            ev("002", "model:claude-code", anna, 2, "see_also"),
+            ev("003", "model:extractor", null, 3, "part_of"),
+            ev("004", "model:keeper", null, 4, "supports"),
+          ],
+        }),
+    );
+    await open(page, "/ui/changes?since=ever", 800);
+    await page.locator(".ev").first().waitFor();
+    await shot(page, "66-authors-changes");
+    const bubble = page.locator(".author__ai").first();
+    await bubble.hover().catch(() => {});
+    await shot(page, "66-authors-tooltip");
+    // the versions list: Анна's own revision and one her agent wrote with a known model
+    const ref = await find("Проверить крепление мачты");
+    await fakeVersions(page, ref, {
+      graph: "fork",
+      who: {
+        name: "Анна",
+        others: false,
+        agent: "model:claude-code",
+        observed_model: "claude-opus-5-6",
+        effort: "xhigh",
+      },
+    });
+    await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=versions`, 600);
+    await page.locator(".vrow").first().waitFor();
+    await shot(page, "66-authors-versions");
   },
   async "46-team-section"(page) {
     await fakeTeam(page, { states: [{ state: "in_sync", role: "admin" }] });
