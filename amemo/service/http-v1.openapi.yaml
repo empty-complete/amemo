@@ -1146,7 +1146,7 @@ paths:
         - { name: cursor, in: query, schema: { type: string } }
         - { $ref: "#/components/parameters/AuthorScope" }
         - { $ref: "#/components/parameters/Crystal" }
-        - { name: versions, in: query, schema: { type: string, enum: [newer, mine_newer, sets_only, look, kept, equal] }, description: "Only my records whose version in a cloud crystal (crystal, when given, names the cloud crystal) is in this summary row of GET /crystals/{id}/versions" }
+        - { name: versions, in: query, schema: { type: string, enum: [newer, mine_newer, sets_only, look, kept, equal] }, description: "Only my records whose version in a cloud crystal (crystal names the cloud crystal) is in this summary row of GET /crystals/{id}/versions. crystal is required with versions (400 without it); next_cursor is the last record shown, so records that leave the row while paging shift nothing" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/RecordList" } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -8735,6 +8735,9 @@ components:
       properties:
         name: { type: [string, "null"], description: "Who made the change, in the nominative («Анна»); null with others" }
         others: { type: boolean, description: "Several people changed it: the screen says «другие участники» / others" }
+        agent: { type: [string, "null"], description: "The agent id of the model that wrote the revision for this person, as in its changeset (model:claude-code); null when the person wrote it. A model with no known person: name null, agent set. A copy of a server record answers as the server does; null when the exchange did not bring the author agent, and for a caller who may not see the author" }
+        observed_model: { type: [string, "null"], description: "With agent: the model observed writing the revision, as in its RevisionCredit (the copy keeps the credit of a server revision); null when not known" }
+        effort: { type: [string, "null"], description: "With agent: the effort the model applied, as in its RevisionCredit; null when not known" }
 
     OtherVersion:
       type: object

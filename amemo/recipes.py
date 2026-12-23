@@ -105,6 +105,8 @@ def _response(conn: psycopg.Connection, recipe: str, channels: dict, *, query: s
               activity, limit: int, include_record: bool, semantic: str, reasons: dict, model,
               durations_ms: dict, useful: bool, log: bool, now, lang: str | None = None,
               weights: dict | None = None) -> dict:
+    from .versions import view as versions_view
+    channels = versions_view.fold_channels(conn, channels)    # one record per pair of versions, before the limit
     candidates = [row for rows in channels.values() if rows is not None for row in rows]
     multipliers = usefulness.multipliers(conn, candidates, now=now) if useful else None
     ranked = search._rrf(channels, weights or search.RANKING_V1["recipes"][recipe], limit=limit,
@@ -223,6 +225,15 @@ def _person(row: dict) -> dict:
     return {"person": row["person"]} if row.get("person") else {}
 
 
+def _status_reason(reason: str | None) -> str | None:
+    """The reason of a status change as this call may read it. Taking or merging a cloud version writes «versions:
+    take <revision> into atm:…»: a call limited to some crystals gets only «versions», so a chat without the cloud
+    crystal learns nothing of another version (amemo/versions/view.py: a hidden version leaves no trace)."""
+    if visibility.current() is not None and isinstance(reason, str) and reason.startswith("versions:"):
+        return "versions"
+    return reason
+
+
 def what_changed(conn: psycopg.Connection, *, ref: str | None = None,
                  since: datetime | None = None, until: datetime | None = None,
                  limit: int | None = None, who: str = "all", crystal=None) -> dict:
@@ -303,7 +314,7 @@ def what_changed(conn: psycopg.Connection, *, ref: str | None = None,
         for row in rows:
             add("status", row["id"], row["changed_at"],
                 ref=f"atm:{row['record_id']}", status=row["status"],
-                changed_at=row["changed_at"].isoformat(), agent=row["agent"], reason=row["reason"])
+                changed_at=row["changed_at"].isoformat(), agent=row["agent"], reason=_status_reason(row["reason"]))
 
         # переносы по папкам (amemo/folders.py): from / to — путь или None («без папки»)
         rows = cur.execute(
@@ -448,7 +459,12 @@ def similar(conn: psycopg.Connection, query: str, *, agent: str, activity=None,
     if query.startswith(("atm:", "ent:")):
         source = _source_document(conn, query)
         source_target, source_id, fts_query = source
-        exclude = (source_target, source_id)
+        # the other version of the same record is that record, not a similar one (amemo/versions): left out in the
+        # channels, before the limit
+        from .versions import view as versions_view
+        paired = [r[0] for r in conn.execute(versions_view.same_record_sql("%(id)s::uuid")[1:-1],
+                                             {"id": source_id})]
+        exclude = (source_target, [source_id, *paired])
     else:
         exclude = None
     filters = {"target": target, "kind": kind, "entity_class": entity_class,
@@ -905,6 +921,13 @@ def overview(conn: psycopg.Connection, *, limit: int | None = GRAPH_LIMIT, proje
     nodes_sql = (_overview_filtered(narrow and bool(tags), narrow and bool(kinds), folder if narrow else None,
                                     project=project_ref is not None, crystal=crystal is not None, authors=authors) if filtered
                  else _OVERVIEW_NODES[project_ref is not None])
+    if crystal is None:
+        # all crystals: a record and its version in a cloud crystal are one node, chosen before the limit and the
+        # total — the cloud row steps back when its own version is a node under the same filters (amemo/versions)
+        from .versions import view as versions_view
+        head, _, rest = nodes_sql.rpartition("nodes AS (")
+        nodes_sql = (f"{head}nodes_all AS MATERIALIZED ({rest}, nodes AS (SELECT n.* FROM nodes_all n WHERE "
+                     f"{versions_view.folded_sql('n', 'vpo.id IN (SELECT id FROM nodes_all)')})")
     degree_sql = _OVERVIEW_DEGREE
     if visibility.current() is not None:
         # All overview CTEs (degrees, project members, hubs and neighbours) share these relations.

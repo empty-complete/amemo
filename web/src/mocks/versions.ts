@@ -25,9 +25,9 @@ export const R = {
   proposal: rev(22),
 };
 export const ITEM = "0193b7c2-0000-7000-8000-0000000e0b01";
-const ANNA: S["VersionPerson"] = { name: "Анна", others: false };
-const ME_PERSON: S["VersionPerson"] = { name: "Вы", others: false };
-const PETR: S["VersionPerson"] = { name: "Пётр", others: false };
+const ANNA: S["VersionPerson"] = { name: "Анна", others: false, agent: null, observed_model: null, effort: null };
+const ME_PERSON: S["VersionPerson"] = { name: "Вы", others: false, agent: null, observed_model: null, effort: null };
+const PETR: S["VersionPerson"] = { name: "Пётр", others: false, agent: null, observed_model: null, effort: null };
 
 /** What the mock answers; tests change it, resetVersions() puts it back. */
 export const versionsMock = {

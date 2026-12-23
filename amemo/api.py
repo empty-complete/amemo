@@ -21,6 +21,7 @@ object, entity_class — то же, что kind; поле target ответа в
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
 import json
@@ -469,13 +470,7 @@ def similar(conn: psycopg.Connection, *, agent: str, ref=None, q=None, limit=Non
                              limit=_int(limit, "limit", low=1, high=100, default=10), provider=provider,
                              on_semantic_error="skip", lang=lang.current(), author=scope, owner=owner,
                              crystal=crystal)
-    if ref not in (None, ""):
-        # the other version of the same record is that record, not a similar one (amemo/versions)
-        _, record_id = records.resolve(conn, query)
-        paired = {f"atm:{r[0]}" for r in conn.execute(
-            "SELECT CASE WHEN mine = %(id)s THEN cloud ELSE mine END FROM version_pair WHERE different IS NULL "
-            "AND (mine = %(id)s OR cloud = %(id)s)", {"id": record_id}) if r[0] is not None}
-        result = {**result, "items": [i for i in result["items"] if i["ref"] not in paired]}
+    # the other version of the same record is left out by the recipe itself, before the limit (amemo/versions)
     return _search_result(conn, result, owner)
 
 
@@ -621,9 +616,25 @@ def _version_list(conn: psycopg.Connection, row, *, crystal=None, limit=None, cu
         raise BadRequest("versions: give the cloud crystal (crystal=…)")
     cid, _ = versions_store.require_cloud(conn, crystal)
     take = _int(limit, "limit", low=1, high=lookup.LIST_LIMIT, default=50)
-    start = _int(cursor, "cursor", low=0, default=0) if cursor is not None else 0
-    refs = versions_view.row_records(conn, cid, row)
+    keys = versions_view.row_keys(conn, cid, row)
+    order = [(str(at.isoformat()) if at is not None else "", str(i)) for at, i in keys]
+    start = 0
+    if cursor not in (None, ""):
+        # the cursor is the last record shown (its time and id), not a position: records that left the row while the
+        # person scrolled (updated) shift nothing, and none is skipped
+        try:
+            text = base64.urlsafe_b64decode(str(cursor) + "=" * (-len(str(cursor)) % 4)).decode()
+            last = tuple(text.split("|", 1))
+            if len(last) != 2:
+                raise ValueError(cursor)
+        except ValueError:
+            raise BadRequest(f"cursor {cursor!r}: next_cursor of the previous page is required") from None
+        start = next((n for n, k in enumerate(order) if (k[0], k[1]) < last), len(order))
+    refs = [f"atm:{i}" for _, i in keys]
     page = refs[start:start + take]
+    more = start + take < len(refs)
+    following = base64.urlsafe_b64encode("|".join(order[start + take - 1]).encode()).decode().rstrip("=") \
+        if more else None
     items = []
     for ref in page:
         summary = lookup.summary(conn, ref, lang=lang.current())
@@ -633,8 +644,7 @@ def _version_list(conn: psycopg.Connection, row, *, crystal=None, limit=None, cu
     for item in items:
         if item["ref"] in marks:
             item["other_version"] = marks[item["ref"]]
-    return {"items": items, "next_cursor": str(start + take) if start + take < len(refs) else None,
-            "total": len(refs)}
+    return {"items": items, "next_cursor": following, "total": len(refs)}
 
 
 def _summaries(conn: psycopg.Connection, items: list[dict]) -> list[dict]:
@@ -956,7 +966,10 @@ def pick(conn: psycopg.Connection, text, *, target=None) -> str:
     filters = {"target": None, "kind": _record_kinds(conn, target), "entity_class": None, "statuses": None}
     channels = [search_._code_exact(conn, query, **filters), search_._fts(conn, query, **filters),
                 search_._code_prefix(conn, query, **filters)]
-    refs = [list(dict.fromkeys(row["ref"] for row in rows)) for rows in channels]
+    # a record and its version in a cloud crystal are one record: the cloud row steps back for its own version in
+    # the same channel (amemo/versions), so a shared code or title still names one record
+    from .versions import view as versions_view
+    refs = [versions_view.fold_refs(conn, list(dict.fromkeys(row["ref"] for row in rows))) for rows in channels]
     exact, fts, prefix = refs
     if len(exact) == 1:
         return exact[0]
@@ -1422,7 +1435,10 @@ def tag_counts(conn: psycopg.Connection, *, q=None, limit=None, order=None, crys
     crystal = _crystal(conn, crystal)
     prefix = unicodedata.normalize("NFC", q.strip().lstrip("#")) if q else ""
     like = prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-    count = "count(DISTINCT c.atom_id)"
+    # all crystals: a record and its cloud version count once — the cloud row counts as its own version when that
+    # one steps it back (versions.view.shown_as_sql), so a tag on both versions or only on one counts the record once
+    from .versions import view as versions_view
+    count = "count(DISTINCT c.atom_id)" if crystal is not None else f"count(DISTINCT {versions_view.shown_as_sql('r')})"
     rank = "t" if whole else "max(c.recorded_at) DESC, t" if order == "recent" else f"{count} DESC, t"
     rows = conn.execute(
         f"SELECT t, {count} FROM atom r JOIN atom_current c ON c.atom_id = r.id, "

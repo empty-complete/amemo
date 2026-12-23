@@ -8022,6 +8022,12 @@ export interface components {
             name: string | null;
             /** @description Several people changed it: the screen says «другие участники» / others */
             others: boolean;
+            /** @description The agent id of the model that wrote the revision for this person, as in its changeset (model:claude-code); null when the person wrote it. A model with no known person: name null, agent set. A copy of a server record answers as the server does; null when the exchange did not bring the author agent, and for a caller who may not see the author */
+            agent?: string | null;
+            /** @description With agent: the model observed writing the revision, as in its RevisionCredit (the copy keeps the credit of a server revision); null when not known */
+            observed_model?: string | null;
+            /** @description With agent: the effort the model applied, as in its RevisionCredit; null when not known */
+            effort?: string | null;
         };
         /** @description The small mark of a record that has another version the caller may read: only newer, apart and retired get a mark; same and kept versions none. Search: the row is the version that matched */
         OtherVersion: {
@@ -10306,7 +10312,7 @@ export interface operations {
                 author?: components["parameters"]["AuthorScope"];
                 /** @description Only records of this crystal (GET /crystals); without it — every crystal. Applied before ranking, the limit and counting; on the graph an edge to an atom of another crystal is not shown. Not a UUID — 400, unknown id — 404 crystal_not_found */
                 crystal?: components["parameters"]["Crystal"];
-                /** @description Only my records whose version in a cloud crystal (crystal, when given, names the cloud crystal) is in this summary row of GET /crystals/{id}/versions */
+                /** @description Only my records whose version in a cloud crystal (crystal names the cloud crystal) is in this summary row of GET /crystals/{id}/versions. crystal is required with versions (400 without it); next_cursor is the last record shown, so records that leave the row while paging shift nothing */
                 versions?: "newer" | "mine_newer" | "sets_only" | "look" | "kept" | "equal";
             };
             header?: never;
