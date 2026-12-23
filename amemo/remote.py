@@ -187,8 +187,13 @@ def rebuild(conn: psycopg.Connection, old_crystal, new_remote: str) -> dict:
         raise RemoteError("the copy to continue from or the new connection is not here", code="not_found",
                           status=404)
     with conn.transaction():
-        conn.execute("UPDATE remote SET sync = false, sync_state = 'detached', sync_error = %s WHERE id = %s",
-                     (f"the crystal was made again on the server: it continues as {new_remote}", old[0]))
+        # complete = false: nothing of the old copy is «lost by the server» any more, it is only here
+        conn.execute("UPDATE remote SET sync = false, sync_state = 'detached', complete = false, sync_error = %s "
+                     "WHERE id = %s", (f"the crystal was made again on the server: it continues as {new_remote}",
+                                       old[0]))
+        # the server that confirmed these texts is gone: none of them is proven on a server now, so turning the old
+        # copy off keeps every text until the new crystal is shown to hold it (sync.purge, fixes-storage-3)
+        conn.execute("UPDATE sync_known SET confirmed = false, seq = NULL WHERE remote = %s", (old[0],))
         moved = conn.execute(
             "UPDATE version_pair p SET crystal = %s, earlier = coalesce(p.cloud, p.earlier), cloud = NULL "
             "WHERE p.crystal = %s AND NOT EXISTS (SELECT 1 FROM version_pair q WHERE q.mine = p.mine "

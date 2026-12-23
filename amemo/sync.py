@@ -2283,6 +2283,24 @@ def disable(conn: psycopg.Connection, name: str, *, confirm: bool, move_to=None,
             "sync": False, **({"notes": notes} if notes else {})}
 
 
+# a revision r of record a (cloud crystal of remote %(r)s) whose text another connected crystal holds under the same
+# wire id: the record and the content hash the server speaks (origin_hash, else content_hash) are equal
+_HELD_ELSEWHERE = ("EXISTS (SELECT 1 FROM atom a2 JOIN remote o ON o.crystal = a2.crystal AND o.id <> %(r)s "
+                   "JOIN atom_revision r2 ON r2.atom_id = a2.id WHERE coalesce(a2.origin, a2.id) = coalesce(a.origin, "
+                   "a.id) AND coalesce(r2.origin_hash, r2.content_hash) = coalesce(r.origin_hash, r.content_hash))")
+
+
+def only_here(conn: psycopg.Connection, remote: Remote) -> int:
+    """Records a server knew whose copy here has a text no server has confirmed and no other connected crystal holds:
+    turning the copy off keeps them (purge). After a server was made again from a bundle (remote.rebuild) these are the texts the new
+    server lacks."""
+    return conn.execute(
+        "SELECT count(DISTINCT a.id) FROM atom a JOIN atom_revision r ON r.atom_id = a.id WHERE a.crystal = %(c)s "
+        "AND EXISTS (SELECT 1 FROM sync_known k WHERE k.ref = a.id) "
+        "AND NOT EXISTS (SELECT 1 FROM sync_known k WHERE k.ref = r.id AND k.confirmed) "
+        f"AND NOT {_HELD_ELSEWHERE}", {"r": remote.id, "c": remote.crystal}).fetchone()[0]
+
+
 PURGE_TABLES = ("atom", "atom_revision", "link", "changeset", "status_log", "folder_log", "atom_about",
                 "atom_derived", "review_item", "verification", "revision_verbatim", "source", "crystal_log",
                 "object", "object_version", "object_status", "atom_use")
@@ -2319,6 +2337,11 @@ def purge(conn: psycopg.Connection, remote: Remote, *, expect_unsent: set | None
         if expect_unsent is not None and (set(atoms) | set(links)) - expect_unsent:
             raise SyncError(f"new records of {remote.name} appeared while synchronisation was being turned off: "
                             "nothing is removed — try again", code="unsent_records", status=409)
+        # a text another connected crystal holds under the same wire id is proven there (a server made again from a
+        # bundle, remote.rebuild): it counts as confirmed
+        conn.execute("UPDATE sync_known k SET confirmed = true FROM atom_revision r JOIN atom a ON a.id = r.atom_id "
+                     f"WHERE k.ref = r.id AND k.remote = %(r)s AND NOT k.confirmed AND a.crystal = %(c)s AND {_HELD_ELSEWHERE}",
+                     {"r": remote.id, "c": crystal})
         unconfirmed = {r[0] for r in conn.execute(
             "SELECT DISTINCT r.atom_id FROM atom_revision r JOIN atom a ON a.id = r.atom_id WHERE a.crystal = %s "
             "AND NOT EXISTS (SELECT 1 FROM sync_known k WHERE k.ref = r.id AND k.confirmed)", (crystal,)).fetchall()}
@@ -2647,7 +2670,7 @@ def plan(conn: psycopg.Connection, name: str, action: str) -> dict:
     return {"name": name, "action": action, "records": records_, "unsent_count": len(atoms), "unsent": unsent,
             "unsent_links": len(links), "move_required": action == "disable" and bool(atoms),
             "copy_kept": action == "disconnect" and records_ > 0, "blocked": blocked, "home": len(going_home),
-            "twins": twins}
+            "twins": twins, "only_here": only_here(conn, remote) if action == "disable" and remote.crystal else 0}
 
 
 def record_states(conn: psycopg.Connection, crystal) -> list[dict]:

@@ -5,7 +5,8 @@ import uuid
 
 import pytest
 
-from amemo import bundle, sync
+from amemo import bundle, remote, sync, team
+from amemo.ids import uuid7
 from amemo.ocfl_store import ObjectStore
 from sync_support import doc, publish, upload
 
@@ -87,3 +88,32 @@ def test_a_full_export_of_a_cloud_crystal_gives_links_their_server_ids(two, tmp_
                 if line}
     on_server = {str(r[0]) for r in server.execute("SELECT id FROM link").fetchall()}
     assert exported and exported <= on_server
+
+
+# --- fixes-storage-3 ---
+
+NEW = uuid7()
+
+
+def _rebuilt_server(monkeypatch, server):
+    """The server answers as if it was made again from a bundle: the same records, another crystal id."""
+    def request(method, url, *, body=None, token=None, opener=None):
+        if url.endswith("/join/preview"):
+            return {**team.preview(server, body["code"]), "crystal": {"id": str(NEW), "name": "Заново"}}
+        made = team.join(server, body["code"], name=body["name"], uid=body["uid"], device=body["device"])
+        return {**made, "crystal": {"id": str(NEW), "name": "Заново"}}
+    monkeypatch.setattr(remote, "_request", request)
+
+
+def test_turning_off_the_old_copy_of_a_rebuilt_server_keeps_texts_the_new_one_lacks(two, monkeypatch):
+    a, b, server = two["a"], two["b"], two["server"]
+    w = rid(a.write(doc("Написано в облаке за неделю")))
+    a.exchange()
+    b.exchange()
+    assert crystal_of(b.conn, w) == str(b.crystal)
+    code = team.invite(server, member=b.uid)["code"]
+    _rebuilt_server(monkeypatch, server)
+    remote.add(b.conn, "https://rebuilt.example", code, agent=b.agent, rebuilt=True)
+    assert sync.plan(b.conn, "team", "disable")["only_here"] == 1
+    sync.disable(b.conn, "team", confirm=True, agent=b.agent)
+    assert labels(b.conn, w) == ["Написано в облаке за неделю"]           # the text is still here

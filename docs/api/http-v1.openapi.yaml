@@ -6693,6 +6693,7 @@ components:
         blocked: { type: [string, "null"], enum: [in_flight, unsent_links, null], description: "in_flight — sent records wait for the answer; unsent_links — links of records on the server are not sent: exchange first" }
         home: { type: integer, description: "disable: records published from a personal crystal that go back there with their history (to the crystal it was merged into, else the main one); they need no move_to" }
         twins: { type: integer, description: "disable: records going home whose home crystal holds an imported copy of them; both texts stay there as two records" }
+        only_here: { type: integer, description: "disable: records known to a server with a text no server confirmed now (a server made again from a bundle lacks it); turning off keeps them here" }
 
     SyncRecordState:
       type: object
