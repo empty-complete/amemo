@@ -123,7 +123,7 @@ test("живой предпросмотр: разметка скрыта вне 
   await expect(body).not.toContainText("## ");
 });
 
-test("версии: значок открывает экран, точка показывает отличие от текущей", async ({ page }) => {
+test("версии: значок открывает экран, точка показывает отличие от текущей", async ({ page, isMobile }) => {
   await page.goto(`./atom/${N1}`);
   await page.getByRole("button", { name: /^Править, (⌘|Ctrl\+)E$/ }).click();
   await page.getByRole("textbox", { name: "Заголовок" }).fill("Проверить мачту после бури");
@@ -139,6 +139,8 @@ test("версии: значок открывает экран, точка по�
   await expect(list.getByRole("option").first()).toBeVisible();
   await list.getByRole("option").last().click();
   await expect(page.locator(".vpane__h")).toBeVisible();
+  // on a phone the pane covers the list: back to the list first
+  if (isMobile) await page.getByRole("button", { name: "К списку" }).click();
   // Esc in the list returns to the record
   await list.getByRole("option").last().press("Escape");
   await expect(page).not.toHaveURL(/view=versions/);

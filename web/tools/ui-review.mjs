@@ -113,7 +113,16 @@ function track(page) {
     if (r.method() === "GET" && url.pathname.startsWith("/api/v1/")) gets.add(url.pathname + url.search);
   });
   for (const end of ["requestfinished", "requestfailed"]) page.on(end, (r) => requests.delete(r));
+  // versions of a record: the sample service does not build them (501 not_ready, the contract's answer), and the
+  // scenes answer them with fakes; neither is the service's timing, so they are not asked again
+  page.on("response", (r) => {
+    const url = new URL(r.url());
+    if (r.status() === 501 && VERSIONS_PATH.test(url.pathname)) notTimed.add(url.pathname + url.search);
+  });
 }
+const VERSIONS_PATH = /\/versions(\/|$)/;
+/** GET addresses that time_requests.py must not ask: faked or not built by the sample service. */
+const notTimed = new Set();
 
 const slow = new Map();
 /** The page has its data: no request without an answer for half a second. A request that takes longer than `limit` is
@@ -620,8 +629,11 @@ function remoteOf(s) {
   };
 }
 
-const json = (route, body, status = 200) =>
-  route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+const json = (route, body, status = 200) => {
+  const url = new URL(route.request().url());
+  if (VERSIONS_PATH.test(url.pathname)) notTimed.add(url.pathname + url.search);
+  return route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+};
 
 /** Tags of scene 50: Cyrillic and Latin, two spellings of one name, a long name and one with a slash. */
 const TAG_LIST = [
@@ -5955,7 +5967,7 @@ const write = (file, data) => writeFileSync(join(out, file), `${JSON.stringify(d
 report.shots = counter;
 report.slow = Object.fromEntries(slow);
 write("scenes.json", report);
-write("requests.json", [...gets].sort());
+write("requests.json", [...gets].filter((g) => !notTimed.has(g)).sort());
 write("backgrounds.json", { theme, viewport: viewportName, scenes: backgrounds });
 write("anchors.json", { theme, viewport: viewportName, size: device.viewport, ...anchors });
 write("layout-shift.json", {
