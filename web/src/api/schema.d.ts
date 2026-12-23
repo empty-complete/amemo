@@ -5498,6 +5498,8 @@ export interface components {
             expires_at: string;
             /** @description The exchange format of the server (amem.sync/1) */
             format: string;
+            /** @description Up to 200 record ids of the crystal, no text: the device sees whether the crystal was rebuilt from a bundle of a crystal it keeps a copy of */
+            records?: string[];
         };
         RemotePreview: {
             /** @description The address as it will be stored: https://host[:port] */
@@ -5520,6 +5522,21 @@ export interface components {
             connected: boolean;
             /** @description This crystal is here with its exchange stopped (disconnected, access revoked, the server restored): connecting again resumes it with the copy kept */
             detached: boolean;
+            /** @description Another crystal id, but the address of a copy kept here or most of its record ids match one: «это тот же кристалл, созданный заново?» — /remotes needs the answer (rebuilt true or false). Absent when nothing matches */
+            rebuilt?: {
+                /**
+                 * Format: uuid
+                 * @description The crystal of the copy kept here
+                 */
+                crystal: string;
+                name: string;
+                /** @description The address of that copy */
+                url: string;
+                /** @enum {string} */
+                by: "address" | "records";
+                /** @description Record ids of the preview sample found in that copy */
+                matched: number;
+            };
         };
         CrystalSyncPlan: {
             name: string;
@@ -14440,6 +14457,8 @@ export interface operations {
                      * @default false
                      */
                     moved?: boolean;
+                    /** @description The answer to RemotePreview.rebuilt. true: the copy kept here stays readable as it is, and the pairs of own records and their answers move to the new crystal by record id; false: a new cloud crystal. Required when the preview names rebuilt — otherwise 409 rebuilt_question, before the code is spent */
+                    rebuilt?: boolean | null;
                 };
             };
         };

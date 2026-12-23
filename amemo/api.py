@@ -1704,7 +1704,8 @@ def remote_preview(conn: psycopg.Connection, *, agent: str, url, code, moved=Fal
     return remote.preview(conn, url, code, moved=moved)
 
 
-def remote_connect(conn: psycopg.Connection, *, agent: str, url, code, label=None, moved=False) -> dict:
+def remote_connect(conn: psycopg.Connection, *, agent: str, url, code, label=None, moved=False,
+                   rebuilt=None) -> dict:
     """«Подключить кристалл», шаг 2: принять приглашение (remote.add) под именем label здесь и завести кристалл в
     своей базе (sync.attach). Записи приносит первый обмен — служба начинает его сразу (busy в GET /crystals).
     Кристалл уже подключён — already_connected (409), код при этом не тратится: проверка идёт предпросмотром."""
@@ -1714,6 +1715,8 @@ def remote_connect(conn: psycopg.Connection, *, agent: str, url, code, label=Non
     url, code = _address_code(url, code)
     if not isinstance(moved, bool):
         raise BadRequest("moved: true or false")
+    if rebuilt is not None and not isinstance(rebuilt, bool):
+        raise BadRequest("rebuilt: true, false or null")
     seen = remote.preview(conn, url, code, moved=moved)
     if seen["connected"]:
         raise remote.RemoteError(f"the crystal {seen['crystal']['name']!r} is connected here already",
@@ -1721,7 +1724,7 @@ def remote_connect(conn: psycopg.Connection, *, agent: str, url, code, label=Non
     label = crystals.check_name(_str(label, "label").strip()) if label not in (None, "") else seen["label"]
     if not seen["detached"]:
         crystals._free(conn, label)
-    made = remote.add(conn, url, code, agent=agent, previewed=True, moved=moved)
+    made = remote.add(conn, url, code, agent=agent, previewed=seen, moved=moved, rebuilt=rebuilt)
     # код потрачен, подключение записано: дальше любая ошибка оставляет его видимо незавершённым (GET /crystals,
     # unfinished), его завершает POST /remotes/finish или фоновый обмен — не молчаливая половина
     try:

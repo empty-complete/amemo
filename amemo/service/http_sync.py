@@ -209,7 +209,7 @@ async def remote_connect(request: Request) -> JSONResponse:
     body = await _body(request)
     made = await _call(request, lambda conn: api.remote_connect(
         conn, agent=request.state.agent, url=body.get("url"), code=body.get("code"), label=body.get("label"),
-        moved=body.get("moved", False)))
+        moved=body.get("moved", False), rebuilt=body.get("rebuilt")))
     sync.BUSY.add(made["name"])
     threading.Thread(target=_first_exchange, args=(request.app, made["name"]), daemon=True,
                      name=f"amemo-first-exchange-{made['name']}").start()

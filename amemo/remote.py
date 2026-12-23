@@ -17,6 +17,7 @@ import platform
 import re
 import urllib.error
 import urllib.request
+import uuid
 from urllib.parse import urlsplit
 
 import psycopg
@@ -130,6 +131,62 @@ def taken(conn: psycopg.Connection, url: str, crystal_id, *, moved: bool = False
     return None
 
 
+def rebuilt(conn: psycopg.Connection, url: str, crystal_id, sample=None) -> dict | None:
+    """A copy kept here that the crystal crystal_id of the server url may be made again from (scenario 4: the server
+    rebuilt from a bundle names another crystal id): the copy of the same address, or the copy holding most record ids
+    of the server's sample (team.preview → records). None — no such copy, or the crystal is held here already. The
+    server names its ids itself, so nothing is decided by this: the person answers «это тот же кристалл, созданный
+    заново?» (add → rebuilt)."""
+    if not crystal_id:
+        return None
+    if conn.execute("SELECT 1 FROM remote WHERE crystal = %s UNION ALL SELECT 1 FROM crystal WHERE id = %s",
+                    (str(crystal_id), str(crystal_id))).fetchone():
+        return None
+    ids = []
+    for value in sample or []:
+        try:
+            ids.append(str(uuid.UUID(str(value))))
+        except ValueError:
+            continue
+    ids = ids[:team.PREVIEW_RECORDS]
+    best = None
+    for crystal, name, at in conn.execute(
+            "SELECT r.crystal, coalesce(c.name, r.crystal_name, r.name), r.url FROM remote r "
+            "LEFT JOIN crystal c ON c.id = r.crystal WHERE r.crystal IS NOT NULL AND r.crystal <> %s "
+            "ORDER BY r.added_at, r.name", (str(crystal_id),)).fetchall():
+        matched = conn.execute("SELECT count(DISTINCT coalesce(origin, id)) FROM atom WHERE crystal = %s AND "
+                               "coalesce(origin, id) = ANY(%s::uuid[])", (crystal, ids)).fetchone()[0] if ids else 0
+        by = "address" if at == url else "records" if ids and matched * 2 > len(ids) else None
+        if by is None:
+            continue
+        found = {"crystal": str(crystal), "name": name or "", "url": at or "", "by": by, "matched": matched}
+        # the same address first, then the copy with most of the sample
+        if best is None or (by == "address", matched) > (best["by"] == "address", best["matched"]):
+            best = found
+    return best
+
+
+def rebuild(conn: psycopg.Connection, old_crystal, new_remote: str) -> dict:
+    """The person answered «это тот же кристалл, созданный заново» — yes. The old copy stays readable as it is (its
+    exchange stops: the server does not name that crystal any more). The pairs of own records with the old copy and
+    their answers move to the new crystal by wire id: the cloud row of the old copy stays as earlier (its texts count
+    when the base is searched again), the new cloud row joins the pair when its record arrives (sync._Apply._pair).
+    Earlier answers hold: they are kept by version key."""
+    new = conn.execute("SELECT id, crystal FROM remote WHERE name = %s", (new_remote,)).fetchone()
+    old = conn.execute("SELECT id, name FROM remote WHERE crystal = %s", (str(old_crystal),)).fetchone()
+    if new is None or old is None or new[0] == old[0]:
+        raise RemoteError("the copy to continue from or the new connection is not here", code="not_found",
+                          status=404)
+    with conn.transaction():
+        conn.execute("UPDATE remote SET sync = false, sync_state = 'detached', sync_error = %s WHERE id = %s",
+                     (f"the crystal was made again on the server: it continues as {new_remote}", old[0]))
+        moved = conn.execute(
+            "UPDATE version_pair p SET crystal = %s, earlier = coalesce(p.cloud, p.earlier), cloud = NULL "
+            "WHERE p.crystal = %s AND NOT EXISTS (SELECT 1 FROM version_pair q WHERE q.mine = p.mine "
+            "AND q.crystal = %s)", (new[1], str(old_crystal), new[1])).rowcount
+    return {"pairs": moved, "old": old[1], "new": new_remote}
+
+
 def _refuse_taken(conn, url: str, crystal_id, moved: bool = False) -> None:
     why = taken(conn, url, crystal_id, moved=moved)
     if why:
@@ -168,7 +225,9 @@ def preview(conn: psycopg.Connection, address: str, code: str, *, opener=None, m
         label = row[0] if row else crystal.get("name") or final
     else:
         label = free_label(conn, crystal.get("name") or final)
+    again = rebuilt(conn, url, crystal.get("id"), seen.get("records"))
     return {"url": url, "crystal": {"id": crystal.get("id"), "name": crystal.get("name")}, "role": seen.get("role"),
+            **({"rebuilt": again} if again else {}),
             "label": label,
             "device": bool(seen.get("device")), "expires_at": seen.get("expires_at"),
             "name": held[0] if held else final,
@@ -194,27 +253,42 @@ def free_label(conn: psycopg.Connection, wanted: str) -> str:
 
 
 def add(conn: psycopg.Connection, address: str, code: str, *, agent: str, name: str | None = None,
-        device: str | None = None, opener=None, previewed: bool = False, moved: bool = False) -> dict:
-    """Принять приглашение сервера address кодом code от человека agent этой базы и запомнить кристалл."""
+        device: str | None = None, opener=None, previewed: bool | dict = False, moved: bool = False,
+        rebuilt: bool | None = None) -> dict:
+    """Принять приглашение сервера address кодом code от человека agent этой базы и запомнить кристалл.
+
+    rebuilt — ответ на «это тот же кристалл, созданный заново?» (preview → rebuilt): нужен, когда предпросмотр его
+    задал, иначе rebuilt_question до того, как код потрачен; true — remote.rebuild после входа. previewed — ответ
+    предпросмотра тем же кодом (api.remote_connect), True — предпросмотр был, без ответа."""
     url = base_url(address)
     if name is not None and conn.execute("SELECT 1 FROM remote WHERE name = %s", (_name(name, ""),)).fetchone():
         raise RemoteError(f"the name {name!r} is taken: amemo remote list", code="exists", status=409)
     me = identity.show(conn, agent)
     # до того, как код потрачен: сервер не может назвать кристалл этого устройства (taken). Сервер без предпросмотра
     # (старее) проверяется после входа и ещё раз при первом обмене (sync.attach)
+    seen = previewed if isinstance(previewed, dict) else None
     try:
         if not previewed:                     # api.remote_connect уже спросил предпросмотр тем же кодом
-            preview(conn, url, code, opener=opener, moved=moved)
+            seen = preview(conn, url, code, opener=opener, moved=moved)
     except RemoteError as e:
         if e.code != "server_old":
             raise
+    question = (seen or {}).get("rebuilt")
+    if question and rebuilt is None:
+        raise RemoteError(f"the server names another crystal, but it looks made again from the copy "
+                          f"«{question['name']}» kept here ({question['by']}): answer whether it is the same crystal "
+                          "made again (rebuilt true or false) — the code is not spent", code="rebuilt_question",
+                          status=409)
     made = _request("POST", f"{url}/api/v1/join", opener=opener,
                     body={"code": (code or "").strip(), "name": me["name"], "uid": me["uid"],
                           "device": device or platform.node() or "amemo"})
     named = (made.get("crystal") or {}).get("id")
     before = conn.execute("SELECT name FROM remote WHERE crystal = %s", (named,)).fetchone() if named else None
     try:
-        return _store(conn, url, made, name, moved)
+        stored = _store(conn, url, made, name, moved)
+        if question and rebuilt and before is None and named == (seen.get("crystal") or {}).get("id"):
+            stored["rebuilt"] = rebuild(conn, question["crystal"], stored["name"])
+        return stored
     except Exception as e:
         # код уже потрачен, а подключение здесь не записано: токен этого входа отзывается на сервере, здесь не
         # остаётся ничего наполовину. Новая строка удаляется; отключённая копия, которую подключали снова,
