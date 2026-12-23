@@ -7,6 +7,7 @@ import pytest
 
 from amemo import api, bundle, crystals, records, remote, sync, team
 from amemo.ids import uuid7
+from amemo.sync_ids import Ids
 from amemo.versions import store
 from amemo.ocfl_store import ObjectStore
 from sync_support import doc, publish, upload
@@ -276,3 +277,26 @@ def test_a_new_cloud_record_about_an_own_record_names_its_version_there(two, tmp
     b.exchange()
     assert server.execute("SELECT payload->'about' FROM atom_current WHERE atom_id = %s",
                           (new,)).fetchone()[0] == [f"atm:{p}"]                # it leaves with the wire id
+
+
+# --- fixes-storage-9 ---
+
+def test_forwarded_ids_are_looked_up_only_for_the_ids_a_message_names(two, tmp_path, monkeypatch):
+    b, server = two["b"], two["server"]
+    mine = [own(b, f"Своя {i}") for i in range(5)]
+    upload(b, server, two["world"]["admin"]["agent"], tmp_path, mine)
+    b.exchange()
+    r = sync.get(b.conn, "team")
+    twins = dict(b.conn.execute("SELECT origin, id FROM atom WHERE crystal = %s AND origin IS NOT NULL",
+                                (r.crystal,)).fetchall())
+    assert len(twins) == 5
+    ids = Ids(b.conn, r.id, r.crystal)
+    read = []
+    pairs = Ids._pairs
+    monkeypatch.setattr(Ids, "_pairs", lambda self, *a, **kw: read.append(pairs(self, *a, **kw)) or read[-1])
+    one = mine[0]
+    message = {"path": f"/records/atm:{twins[one]}", f"{twins[one]}": [f"see {twins[one]}", "no id here"]}
+    out = ids.outward(message)
+    assert out == {"path": f"/records/atm:{one}", f"{one}": [f"see {one}", "no id here"]}
+    assert ids.inward(out) == message
+    assert [len(x) for x in read] == [1, 1]                             # one pair read, not every pair of the crystal
