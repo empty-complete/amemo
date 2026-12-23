@@ -492,6 +492,17 @@ def test_a_new_link_reads_the_graph_again_and_keeps_the_question(dialogue_run, p
         assert listed.status_code == 200 and listed.json()["state"] == "queued"
     while tick(state):
         pass
+    if moment == "waiting":
+        # only a paid key is connected and the job had asked: it asks again, with today's key and price, before
+        # it spends; the person answers «continue»
+        asked = client.get("/api/v1/catalyst/jobs/" + job["id"]).json()
+        assert asked["state"] == "waiting_user" and asked["proposal"]["clients"] == ["codex-api"]
+        answered = client.post(f"/api/v1/catalyst/jobs/{job['id']}/actions", json={
+            "action": "confirm", "action_key": "c", "expected_version": asked["version"],
+            "proposal_id": asked["proposal"]["id"]})
+        assert answered.status_code == 200, answered.text
+        while tick(state):
+            pass
     # the question stays in the chat with its message, and the job reads the new edge
     (item,) = client.post(URL + "/threads/" + job["thread"], json={}).json()["items"]
     assert item["message"] == body["context"]["message"]

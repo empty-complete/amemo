@@ -1,5 +1,5 @@
 import { Button } from "@heroui/react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { type ReactNode, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -133,6 +133,20 @@ function RevisionFinding({
   );
 }
 
+/** The version of the owner's crystal policy, read every 5 s (one small read): a policy changed elsewhere (another
+ *  tab, a device) makes the open report and the library read again at once, while an idle report itself is not
+ *  read again. */
+function usePolicyVersion(owner: string) {
+  return useQuery({
+    queryKey: ["catalyst-policy", "revision", owner],
+    queryFn: async () => data(await api.GET("/catalyst/policy")),
+    select: (p) => p.version,
+    refetchInterval: 5000,
+    gcTime: 0,
+    retry: false,
+  }).data;
+}
+
 const OPEN_STATES = ["queued", "running", "paused", "waiting_user", "waiting_budget"];
 
 export function RevisionReport({
@@ -155,8 +169,12 @@ export function RevisionReport({
   const [offer, setOffer] = useState<RevisionOffer | null>(null);
   const [next, setNext] = useState("");
   const session = useCatalystSession();
+  const policy = usePolicyVersion(owner);
   const report = useQuery({
-    queryKey: ["revision-report", owner, id, against],
+    queryKey: ["revision-report", owner, id, against, policy],
+    // while a changed policy is read, the same report stays on the page; another report never shows the old one
+    placeholderData: (previous, query) =>
+      query?.queryKey[2] === id && query.queryKey[3] === against ? previous : undefined,
     queryFn: async () =>
       data(
         await api.GET("/catalyst/reports/{id}", {
@@ -444,8 +462,10 @@ export function RevisionLibrary({
   const { t, i18n } = useTranslation();
   const [open, setOpen] = useState(false);
   const [id, setId] = useState("");
+  const policy = usePolicyVersion(owner);
   const library = useQuery({
-    queryKey: ["revision-reports", owner],
+    queryKey: ["revision-reports", owner, policy],
+    placeholderData: keepPreviousData,
     enabled: open,
     gcTime: 0,
     retry: false,

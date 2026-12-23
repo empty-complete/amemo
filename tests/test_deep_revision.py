@@ -967,8 +967,14 @@ def test_a_revision_closed_during_a_page_goes_on_next_session(audit, pg):
         note(pg, f"Page {n}", body=f"Text of page {n}.", tags=[f"p{n}"])
     offer = audit.preview(mode="full")
     reply = audit.start(offer)
+    sent, closed, base = [], [], audit.state.catalyst_registry.complete
+
+    def send(choice, keys, instruction, inputs, parents, attempt):
+        # one call is one check of one page: the six checks of a page share its inputs, not their instruction
+        sent.append(json.dumps([instruction, inputs], sort_keys=True))
+        return base(choice, keys, instruction, inputs, parents, attempt)
+    audit.state.catalyst_registry.complete = send
     assert audit.tick()
-    closed, send = [], audit.state.catalyst_registry.complete
 
     def closing(*args):
         answer = send(*args)
@@ -981,9 +987,8 @@ def test_a_revision_closed_during_a_page_goes_on_next_session(audit, pg):
     assert pg.execute("SELECT state FROM catalyst_job WHERE id=%s", (reply["id"],)).fetchone() == ("queued",)
     report = audit.finish(offer)
     assert report["job"]["state"] in ("completed", "partial") and not report["coverage"]["pending"]
-    # the page whose answer arrived as the app closed is replayed, not sent again
-    sent = [json.dumps(inputs, sort_keys=True) for inputs, _, _ in audit.calls]
-    assert len(sent) == len(set(sent))
+    # the check whose answer arrived as the app closed is replayed, not sent again: no check of a page twice
+    assert len(sent) == len(set(sent)) == len(audit.calls)
 
 
 def test_a_hidden_member_leaves_the_group_and_the_finding_stays(audit, pg):
@@ -1031,3 +1036,34 @@ def test_a_note_marked_different_from_the_others_is_no_member(audit, pg):
     bodies = [body for unit in units for _, body in runtime.structural(pg, again["report"], units).get(unit, [])
               if body["kind"] == "duplicate"]
     assert bodies and all(body["members"] == 2 and str(c) not in json.dumps(body["evidence"]) for body in bodies)
+
+
+def test_a_denied_crystal_leaves_the_report_and_the_comparison_at_once(audit, pg):
+    """Two crystals, a full report and its repeat (reused pages and carried findings), a duplicate across both
+    crystals: after the policy denies the second crystal, the report, the comparison and their counts leave its
+    record out at the next read."""
+    other = crystals.create(pg, "Optics", agent="person:ann")["id"]
+    secret = "Mineral optics are confidential"
+    note(pg, "Ripple", body="The same sentence in both crystals.")
+    hidden = note(pg, secret, body="The same sentence in both crystals.", crystal=other)
+    note(pg, "Third", body="The same sentence in both crystals.")
+    both = [audit.crystal, str(other)]
+    first = audit.preview(crystals=both, mode="full")
+    audit.start(first)
+    audit.finish(first)
+    repeat = audit.client.post(PREVIEW, json={"prior": first["report"], "mode": "incremental"}).json()
+    audit.start(repeat)
+    shown = audit.finish(repeat)
+    assert str(hidden) in json.dumps(shown)
+    policy = audit.client.get(API + "/policy").json()
+    denied = audit.client.put(API + "/policy", json={"version": policy["version"], "crystal": str(other),
+                                                     "mode": "deny", "priority": "auto"})
+    assert denied.status_code == 200, denied.text
+    for params in ({}, {"against": first["report"]}):
+        r = audit.client.get(REPORTS + "/" + repeat["report"], params=params)
+        assert r.status_code == 200, r.text
+        text = json.dumps(r.json(), ensure_ascii=False)
+        assert str(hidden) not in text and secret not in text and str(other) not in text
+        assert r.json()["coverage"]["atoms"] == 2
+        duplicate = [f for f in r.json()["findings"] if f["kind"] == "duplicate"]
+        assert [f["members"] for f in duplicate] == [2]
