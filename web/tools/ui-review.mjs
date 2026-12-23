@@ -3103,7 +3103,7 @@ const scenes = {
       },
     );
     await open(page, `/ui/atom/${encodeURIComponent(ref)}`, 2500);
-    const signature = "Каталист · Astra 6.3 · xhigh";
+    const signature = "Каталист · Astra 6.3 XHigh";
     const mark = page.locator(".props").getByText(signature, { exact: true });
     const foot = page.locator(".foot").getByText(signature);
     await mark.waitFor();
