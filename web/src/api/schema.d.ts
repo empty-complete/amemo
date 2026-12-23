@@ -10295,7 +10295,7 @@ export interface operations {
                 author?: components["parameters"]["AuthorScope"];
                 /** @description Only records of this crystal (GET /crystals); without it — every crystal. Applied before ranking, the limit and counting; on the graph an edge to an atom of another crystal is not shown. Not a UUID — 400, unknown id — 404 crystal_not_found */
                 crystal?: components["parameters"]["Crystal"];
-                /** @description Only my records whose version in a cloud crystal (crystal, when given, names the cloud crystal) is in this summary row of GET /crystals/{id}/versions */
+                /** @description Only my records whose version in a cloud crystal (crystal names the cloud crystal) is in this summary row of GET /crystals/{id}/versions. crystal is required with versions (400 without it); next_cursor is the last record shown, so records that leave the row while paging shift nothing */
                 versions?: "newer" | "mine_newer" | "sets_only" | "look" | "kept" | "equal";
             };
             header?: never;

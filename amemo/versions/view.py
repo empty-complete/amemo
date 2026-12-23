@@ -350,17 +350,24 @@ def fold_search(conn: psycopg.Connection, items: list[dict]) -> list[dict]:
 def row_records(conn: psycopg.Connection, crystal: uuid.UUID, row: str) -> list[str]:
     """Own records (atm:…) of one row of the summary of a cloud crystal, newest change first; only records and
     versions this call may read."""
+    return [f"atm:{i}" for _, i in row_keys(conn, crystal, row)]
+
+
+def row_keys(conn: psycopg.Connection, crystal: uuid.UUID, row: str) -> list[tuple[Any, uuid.UUID]]:
+    """row_records as (sort time, own id), newest first: the cursor of the list is the last record shown, so a
+    record that leaves the row (updated meanwhile) shifts nothing."""
     if row == "equal":                 # equal records written separately: «Считать одной записью»
         pairs = store.equal_candidates(conn, crystal)
         seen = _visible(conn, [i for pair in pairs for i in pair])
-        return [f"atm:{m}" for m, c in pairs if m in seen and c in seen]
+        return [(None, m) for m, c in pairs if m in seen and c in seen]
     items = store.facts(conn, store.crystal_pairs(conn, crystal))
     seen = _visible(conn, [f.own.atom for f in items] + [f.cloud.atom for f in items if f.cloud])
     chosen = [f for f in items if store.row_of(f) == row and f.own.atom in seen
               and (f.cloud is None or f.cloud.atom in seen)]
-    chosen.sort(key=lambda f: (f.cloud.recorded_at if f.cloud and f.cloud.recorded_at else f.own.recorded_at,
-                               str(f.own.atom)), reverse=True)
-    return [f"atm:{f.own.atom}" for f in chosen]
+    keyed = [(f.cloud.recorded_at if f.cloud and f.cloud.recorded_at else f.own.recorded_at, f.own.atom)
+             for f in chosen]
+    keyed.sort(key=lambda k: (k[0], str(k[1])), reverse=True)
+    return keyed
 
 
 def stepping_back(conn: psycopg.Connection, ids: Iterable[uuid.UUID]) -> dict[uuid.UUID, uuid.UUID]:
@@ -553,43 +560,98 @@ def point(conn, revision: uuid.UUID | None) -> dict | None:
             "at": at.isoformat()}
 
 
+def _proposal_items(conn, revisions: Sequence[uuid.UUID]) -> dict[uuid.UUID, dict]:
+    """The proposals among revisions (local ids): revision → {item, open, person, device}. A proposal is a review
+    item divergence with details.proposal; its details name the author and the device it was sent from."""
+    out: dict[uuid.UUID, dict] = {}
+    if not revisions:
+        return out
+    for rid, item, state, details in conn.execute(
+            "SELECT atom_revision_id, id, state, details FROM review_item WHERE atom_revision_id = ANY(%s::uuid[]) "
+            "AND reason = 'divergence' AND details->>'proposal' = 'true' ORDER BY created_at, id",
+            (list(revisions),)):
+        d = details or {}
+        out[rid] = {"item": item, "open": state in ("queued", "claimed"), "person": d.get("person"),
+                    "device": d.get("device")}
+    return out
+
+
+def _deciding(*, team: bool, principal, remote: Mapping | None) -> tuple[str | None, str | None, bool]:
+    """Who looks at the graph, for the proposals: (their person on the server, their device, may they decide). On
+    the server — the member who came in; on a member's amemo — the member of the connection, while it is online
+    and not a reader's."""
+    if team:
+        role = getattr(principal, "role", None) if principal is not None else "admin"
+        person = getattr(principal, "person", None)
+        device = getattr(principal, "token_id", None)
+        return (str(person) if person else None, str(device) if device else None, role in ("member", "admin"))
+    if remote is None:
+        return None, None, False
+    return remote["member"], remote["device"], remote["role"] not in (None, "reader") and \
+        remote["connection"] == "online"
+
+
 def graph(conn: psycopg.Connection, ref, *, at=None, cursor=None, limit=50, agent=None, team=False,
           principal=None) -> dict:
-    """VersionGraph (GET /records/{ref}/versions)."""
+    """VersionGraph (GET /records/{ref}/versions). The lines: mine first when there is an own version; the main
+    version of each cloud crystal (on the server, and for a cloud record without an own version, it is the first
+    line); one line per person and device for the proposals and branches on the server. A crystal whose copy is
+    gone keeps its line with the date of the last exchange."""
     from .. import records
     _, record_id = records.resolve(conn, ref)
     items, seen = _pairs(conn, record_id)
     if record_id not in seen:
         raise records.RecordNotFound(f"no record {ref}")
-    own_rows = [f for f in items if state_name(f) is not None and f.own.atom in seen
-                and (f.cloud is None or f.cloud.atom in seen)]
-    own_atom = own_rows[0].own.atom if own_rows else record_id
     person = str(agent or "").startswith("person:")
-    is_cloud_record = bool(own_rows) and own_atom != record_id
+    record_crystal = _atom_crystal(conn, record_id)
+    cloud_record = team or store.is_cloud(conn, record_crystal)
+    if cloud_record:
+        # a cloud record (or the record on the server): its own version, if this computer keeps one
+        own_rows = [f for f in items if _shown_pair(f, seen) and f.cloud is not None and f.cloud.atom == record_id]
+        own_atom = own_rows[0].own.atom if own_rows and not team else None
+        own_rows = [f for f in own_rows if f.own.atom == own_atom] if own_atom else []
+    else:
+        merged = _merged(conn, record_id)
+        items, seen = _with_merged(conn, merged, items, seen)
+        family = {record_id, *merged}
+        own_rows = [f for f in items if _shown_pair(f, seen) and f.own.atom in family]
+        own_atom = record_id
+    has_own = own_atom is not None
     lines: list[dict] = []
-    atoms = [own_atom]
-    lines.append({"id": "mine" if not store.is_cloud(conn, _atom_crystal(conn, own_atom)) else "cloud",
-                  "ref": f"atm:{own_atom}", "kind": "own" if own_rows or not _is_cloud_atom(conn, own_atom)
-                  else "cloud", "crystal": _crystal(conn, _atom_crystal(conn, own_atom)), "who": None,
-                  "other_device": False, "head": None, "state": None, "base": None, "synced_at": None,
-                  "connection": None, "answer": None, "can": []})
-    line_of = {own_atom: lines[0]["id"]}
+    line_of: dict[uuid.UUID, str] = {}
+    remotes: dict[str, dict | None] = {}
+    if has_own:
+        own_crystal = _atom_crystal(conn, own_atom)
+        lines.append({"id": "mine", "ref": f"atm:{own_atom}", "kind": "own", "crystal": _crystal(conn, own_crystal),
+                      "who": None, "other_device": False, "head": None, "state": None, "base": None,
+                      "synced_at": None, "connection": None, "answer": None, "can": []})
+        line_of[own_atom] = "mine"
+    else:
+        remote = None if team else _remote(conn, record_crystal)
+        lines.append({"id": "cloud", "ref": f"atm:{record_id}", "kind": "cloud",
+                      "crystal": _crystal(conn, record_crystal), "who": None, "other_device": False, "head": None,
+                      "state": None, "base": None, "synced_at": remote["synced_at"] if remote else None,
+                      "connection": "server" if team else remote["connection"], "answer": None,
+                      "can": ["compare"]})
+        line_of[record_id] = "cloud"
+        remotes["cloud"] = remote
     for i, f in enumerate(own_rows):
-        if f.cloud is None or f.own.atom != own_atom:
-            continue
         remote = _remote(conn, f.pair.crystal)
         last = f.last
         key = f"cloud{i}"
-        line_of[f.cloud.atom] = key
-        atoms.append(f.cloud.atom)
-        lines.append({"id": key, "ref": f"atm:{f.cloud.atom}", "kind": "cloud",
+        remotes[key] = remote
+        if f.cloud is not None:
+            line_of[f.cloud.atom] = key
+        lines.append({"id": key, "ref": f"atm:{f.cloud.atom}" if f.cloud is not None else None, "kind": "cloud",
                       "crystal": _crystal(conn, f.pair.crystal), "who": None, "other_device": False,
-                      "head": str(f.cloud.revision) if f.cloud.revision else str(f.pair.wire),
+                      "head": str(f.cloud.revision) if f.cloud is not None and f.cloud.revision else
+                      str((last.seen_revision if last else None) or f.base_revision or f.pair.wire),
                       "state": state_name(f), "base": str(f.base_revision) if f.base_revision else None,
                       "synced_at": remote["synced_at"], "connection": remote["connection"],
                       "answer": {"id": str(last.id), "answer": last.answer, "at": last.at.isoformat()}
                       if last and last.answer in ("keep", "update", "merge", "own", "send", "same") else None,
-                      "can": ["compare", "different"] if person else ["compare"]})
+                      "can": (["compare", "different"] if person else ["compare"]) if f.cloud is not None else []})
+    atoms = list(line_of)
     rows = _rows(conn, atoms)
     heads = {}
     for r in rows:
@@ -600,44 +662,70 @@ def graph(conn: psycopg.Connection, ref, *, at=None, cursor=None, limit=50, agen
         if atom is not None and heads.get(atom):
             line["head"] = str(heads[atom])
     if lines[0]["head"] is None:
-        lines[0]["head"] = str(heads.get(own_atom) or (rows[-1]["id"] if rows else uuid.UUID(int=0)))
+        lines[0]["head"] = str(heads.get(atoms[0]) or (rows[-1]["id"] if rows else uuid.UUID(int=0)))
     wire_to_local = {r["wire"]: r["id"] for r in rows}
     bases = {f.base_revision for f in own_rows if f.base_revision}
-    kept = {a.seen_revision for f in own_rows for a in f.answers if a.answer == "keep" and a.undone_at is None}
+    answers = [a for f in own_rows for a in f.answers if a.undone_at is None]
+    kept = {a.seen_revision for a in answers if a.answer == "keep"}
+    sent_cloud = {a.seen_revision for a in answers if a.answer == "send"}
+    sent_own = {a.mine_after for a in answers if a.answer == "send"}
     own_keys = store.Keys(conn)
     own_keys.prepare([r["payload"] for r in rows])
     cloud_keys = {own_keys.key(r["payload"]) for r in rows if r["atom"] != own_atom}
+    proposals = _proposal_items(conn, [r["id"] for r in rows if r["atom"] != own_atom
+                                       and r["review_state"] in ("pending", "declined")])
     nodes = []
     previous: dict[uuid.UUID, uuid.UUID] = {}
-    branch_lines: dict[str, str] = {}
+    branch_lines: dict[tuple, str] = {}
     for r in rows:
         line = line_of.get(r["atom"], "mine")
-        if r["review_state"] in ("pending", "declined") and r["atom"] != own_atom:
-            author = r["agent"] or "?"
+        is_own = has_own and r["atom"] == own_atom
+        found = proposals.get(r["id"])
+        remote = remotes.get(line)
+        me, my_device, decides = _deciding(team=team, principal=principal, remote=remote)
+        # a version on the server that was not taken into the main one: a proposal waiting, or a kept branch
+        branch = not is_own and r["review_state"] in ("pending", "declined") and \
+            (found is not None or bool(r["parents"]))
+        author_mine = False
+        if branch:
+            author = (line, (found or {}).get("person") or r["agent"] or "?", (found or {}).get("device"))
+            author_mine = found is not None and me is not None and found["person"] == me
             if author not in branch_lines:
                 key = f"branch{len(branch_lines)}"
                 branch_lines[author] = key
-                lines.append({"id": key, "ref": None, "kind": "branch", "crystal": lines[-1]["crystal"]
-                              if len(lines) > 1 else None, "who": _who(conn, author),
-                              "other_device": author == agent, "head": str(r["id"]), "state": None, "base": None,
-                              "synced_at": None, "connection": None, "answer": None, "can": ["compare"]})
+                crystal = next(x["crystal"] for x in lines if x["id"] == line)
+                lines.append({"id": key, "ref": None, "kind": "branch", "crystal": crystal,
+                              "who": _who(conn, r["agent"]),
+                              "other_device": bool(author_mine and found.get("device") and my_device
+                                                   and found["device"] != my_device),
+                              "head": str(r["id"]), "state": None, "base": None, "synced_at": None,
+                              "connection": None, "answer": None, "can": ["compare"]})
             line = branch_lines[author]
             next(x for x in lines if x["id"] == line)["head"] = str(r["id"])
         parents = [wire_to_local.get(p, p) for p in (r["parents"] or [])] or \
             ([previous[r["atom"]]] if r["atom"] in previous else [])
         if r["review_state"] in ("none", "accepted"):
             previous[r["atom"]] = r["id"]
-        is_own = r["atom"] == own_atom
         current = heads.get(r["atom"]) == r["id"]
-        can = _node_can(r, is_own=is_own, current=current, has_own=bool(own_rows) and not is_cloud_record,
-                        person=person, line=line)
+        waiting = found is not None and found["open"] and r["review_state"] == "pending"
+        if not person:
+            can = []
+        elif waiting:
+            can = ["withdraw"] if author_mine else ["accept", "branch"] if decides else []
+        elif team:
+            can = []                    # on the server only proposals are answered; the rest is a member's amemo
+        elif is_own:
+            can = [] if current else ["take"]
+        else:
+            can = ["take", "merge"] if has_own else ["own"]
         nodes.append({"id": str(r["id"]), "line": line, "n": r["n"], "parents": [str(p) for p in parents],
                       "at": r["recorded_at"].isoformat(), "who": _who(conn, r["agent"]), "current": current,
                       "shared": r["wire"] in bases or (is_own and r["id"] in bases),
-                      "merge": len(r["parents"] or []) > 1, "sent": False,
+                      "merge": len(r["parents"] or []) > 1,
+                      "sent": (is_own and r["id"] in sent_own) or (not is_own and r["wire"] in sent_cloud),
                       "only_yours": is_own and bool(own_rows) and own_keys.key(r["payload"]) not in cloud_keys,
                       "kept": r["wire"] in kept, "has_text": True, "folded": 0,
-                      "proposal": None, "can": can})
+                      "proposal": str(found["item"]) if waiting else None, "can": can})
     nodes.sort(key=lambda n: (n["at"], n["id"]), reverse=True)
     nodes = _fold(nodes)
     start = int(cursor) if isinstance(cursor, str) and cursor.isdigit() else 0
@@ -655,20 +743,6 @@ def graph(conn: psycopg.Connection, ref, *, at=None, cursor=None, limit=50, agen
 
 def _atom_crystal(conn, atom: uuid.UUID) -> uuid.UUID:
     return conn.execute("SELECT crystal FROM atom WHERE id = %s", (atom,)).fetchone()[0]
-
-
-def _is_cloud_atom(conn, atom: uuid.UUID) -> bool:
-    return store.is_cloud(conn, _atom_crystal(conn, atom))
-
-
-def _node_can(r: Mapping, *, is_own: bool, current: bool, has_own: bool, person: bool, line: str) -> list[str]:
-    if not person:
-        return []
-    if line.startswith("branch"):
-        return ["take", "merge"] if has_own else ["own"]
-    if is_own:
-        return [] if current else ["take"]
-    return ["take", "merge"] if has_own else ["own"]
 
 
 IMPORTANT = ("current", "shared", "merge", "sent", "kept")

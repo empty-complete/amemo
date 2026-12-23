@@ -21,6 +21,7 @@ object, entity_class — то же, что kind; поле target ответа в
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
 import json
@@ -615,9 +616,25 @@ def _version_list(conn: psycopg.Connection, row, *, crystal=None, limit=None, cu
         raise BadRequest("versions: give the cloud crystal (crystal=…)")
     cid, _ = versions_store.require_cloud(conn, crystal)
     take = _int(limit, "limit", low=1, high=lookup.LIST_LIMIT, default=50)
-    start = _int(cursor, "cursor", low=0, default=0) if cursor is not None else 0
-    refs = versions_view.row_records(conn, cid, row)
+    keys = versions_view.row_keys(conn, cid, row)
+    order = [(str(at.isoformat()) if at is not None else "", str(i)) for at, i in keys]
+    start = 0
+    if cursor not in (None, ""):
+        # the cursor is the last record shown (its time and id), not a position: records that left the row while the
+        # person scrolled (updated) shift nothing, and none is skipped
+        try:
+            text = base64.urlsafe_b64decode(str(cursor) + "=" * (-len(str(cursor)) % 4)).decode()
+            last = tuple(text.split("|", 1))
+            if len(last) != 2:
+                raise ValueError(cursor)
+        except ValueError:
+            raise BadRequest(f"cursor {cursor!r}: next_cursor of the previous page is required") from None
+        start = next((n for n, k in enumerate(order) if (k[0], k[1]) < last), len(order))
+    refs = [f"atm:{i}" for _, i in keys]
     page = refs[start:start + take]
+    more = start + take < len(refs)
+    following = base64.urlsafe_b64encode("|".join(order[start + take - 1]).encode()).decode().rstrip("=") \
+        if more else None
     items = []
     for ref in page:
         summary = lookup.summary(conn, ref, lang=lang.current())
@@ -627,8 +644,7 @@ def _version_list(conn: psycopg.Connection, row, *, crystal=None, limit=None, cu
     for item in items:
         if item["ref"] in marks:
             item["other_version"] = marks[item["ref"]]
-    return {"items": items, "next_cursor": str(start + take) if start + take < len(refs) else None,
-            "total": len(refs)}
+    return {"items": items, "next_cursor": following, "total": len(refs)}
 
 
 def _summaries(conn: psycopg.Connection, items: list[dict]) -> list[dict]:

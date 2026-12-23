@@ -225,6 +225,15 @@ def _person(row: dict) -> dict:
     return {"person": row["person"]} if row.get("person") else {}
 
 
+def _status_reason(reason: str | None) -> str | None:
+    """The reason of a status change as this call may read it. Taking or merging a cloud version writes «versions:
+    take <revision> into atm:…»: a call limited to some crystals gets only «versions», so a chat without the cloud
+    crystal learns nothing of another version (amemo/versions/view.py: a hidden version leaves no trace)."""
+    if visibility.current() is not None and isinstance(reason, str) and reason.startswith("versions:"):
+        return "versions"
+    return reason
+
+
 def what_changed(conn: psycopg.Connection, *, ref: str | None = None,
                  since: datetime | None = None, until: datetime | None = None,
                  limit: int | None = None, who: str = "all", crystal=None) -> dict:
@@ -305,7 +314,7 @@ def what_changed(conn: psycopg.Connection, *, ref: str | None = None,
         for row in rows:
             add("status", row["id"], row["changed_at"],
                 ref=f"atm:{row['record_id']}", status=row["status"],
-                changed_at=row["changed_at"].isoformat(), agent=row["agent"], reason=row["reason"])
+                changed_at=row["changed_at"].isoformat(), agent=row["agent"], reason=_status_reason(row["reason"]))
 
         # переносы по папкам (amemo/folders.py): from / to — путь или None («без папки»)
         rows = cur.execute(
