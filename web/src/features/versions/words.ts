@@ -3,6 +3,7 @@
 import type { TFunction } from "i18next";
 import { ApiError, errorText } from "../../api/errors";
 import type { VersionLine, VersionNode, VersionPerson } from "../../api/queries/versions";
+import { agentName } from "../../ui/format";
 
 type T = TFunction | ((key: string, o?: Record<string, unknown>) => string);
 const tt = (t: T) => t as TFunction;
@@ -27,6 +28,14 @@ export function personName(t: T, who: VersionPerson | null | undefined): string 
   if (!who) return "";
   if (who.others) return tt(t)("versions.line.others");
   return who.name || tt(t)("versions.you");
+}
+
+/** The author in plain words (aria, tooltips): «Анна, Opus 5.6 XHigh» when an agent wrote for the person. */
+export function personSpoken(t: T, who: VersionPerson | null | undefined, lang: string): string {
+  const name = personName(t, who);
+  return who?.agent && !who.others
+    ? agentName(who.agent, lang, { uid: "", name }, who.observed_model, who.effort)
+    : name;
 }
 
 /** A short date: «21 дек.», with the year only when it is not this year; with time «21 дек., 14:02». */

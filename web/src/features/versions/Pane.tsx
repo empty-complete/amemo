@@ -26,7 +26,8 @@ import { Exposure, needsExposure } from "./Exposure";
 import { legacyN } from "./legacy";
 import { MergeStep } from "./MergeStep";
 import { SendVersion } from "./SendVersion";
-import { lineName, nodeName, personName, shortDate, versionError } from "./words";
+import { Who } from "./Who";
+import { lineName, nodeName, shortDate, versionError } from "./words";
 
 type View = components["schemas"]["RecordView"];
 type Can = VersionNode["can"][number];
@@ -220,7 +221,7 @@ export function Pane({
 
   const heading = (
     <h2 ref={headingRef} tabIndex={-1} className="vpane__h">
-      {name} · {personName(t, node.who)}, {shortDate(node.at, lang, true)}
+      {name} · <Who who={node.who} />, {shortDate(node.at, lang, true)}
     </h2>
   );
 

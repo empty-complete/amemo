@@ -27,7 +27,8 @@ import { RowPicture, Swatch } from "./Graph";
 import { layout, type Row } from "./lanes";
 import { legacyGraph, legacyId } from "./legacy";
 import { Pane } from "./Pane";
-import { codeOf, lineName, nodeName, personName, shortDate, versionError } from "./words";
+import { Who } from "./Who";
+import { codeOf, lineName, nodeName, personSpoken, shortDate, versionError } from "./words";
 import "./i18n/load";
 import "./versions.css";
 
@@ -70,7 +71,7 @@ export function rowSentence(
   const name = nodeName(t, node, line);
   const flags = flagWords(t, node);
   const head = [name, ...flags].join(", ");
-  const who = `${personName(t, node.who)}, ${shortDate(node.at, lang, true)}`;
+  const who = `${personSpoken(t, node.who, lang)}, ${shortDate(node.at, lang, true)}`;
   const say: string[] = [];
   if (node.shared) say.push(t("versions.say.shared"));
   if (node.merge) {
@@ -373,7 +374,7 @@ export function VersionsView({
                       ))}
                     </span>
                     <span className="vrow__meta">
-                      {personName(t, n.who)}, {shortDate(n.at, lang)}
+                      <Who who={n.who} />, {shortDate(n.at, lang)}
                     </span>
                     {n.folded > 0 && (
                       <span className="vrow__fold">{t("versions.folded", { count: n.folded })}</span>

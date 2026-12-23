@@ -5,8 +5,9 @@ import { Button as AriaButton, Tooltip, TooltipTrigger } from "react-aria-compon
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
+import { CreditAuthor } from "../../ui/Author";
 import { CrystalLabel } from "../../ui/CrystalLabel";
-import { creditName, formatDate, formatValue, type ValueLike } from "../../ui/format";
+import { formatDate, formatValue, type ValueLike } from "../../ui/format";
 import { Icon, type IconName } from "../../ui/icons";
 import { type LangString, pickText } from "../../ui/lang";
 import { useFamily } from "../../ui/useFamily";
@@ -176,7 +177,9 @@ export function Properties({
           </Row>
         ))}
       <Row icon="user" name={t("record.p_by")}>
-        <span>{creditName(view.credit, t)}</span>
+        <span>
+          <CreditAuthor credit={view.credit} />
+        </span>
         {p.confidence != null && view.credit?.writer?.startsWith("model:") && (
           <span className="muted">
             {" · "}
