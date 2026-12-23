@@ -106,7 +106,7 @@ test("file-only mobile capture safely retries a lost reply and reuses the upload
   const retry = form(page).getByRole("button", { name: "Retry", exact: true });
   await expect(retry).toBeVisible();
   await page.reload();
-  await expect(form(page).getByRole("combobox", { name: `Role for ${file.name}` })).toHaveValue("attachment");
+  await expect(selectValue(selectButton(form(page), `Role for ${file.name}`))).toHaveValue("attachment");
   const replay = page.waitForResponse((r) => r.url().endsWith("/api/v1/submit"));
   await retry.click();
   expect(await (await replay).json()).toMatchObject({ replayed: true, records: [{ ref: savedRef }] });

@@ -1,7 +1,7 @@
 import { Button } from "@heroui/react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
@@ -89,7 +89,11 @@ export function ReviewPage({
   const total = Math.max(0, (counts?.total ?? 0) - (loaded.length - items.length));
   const stats = useQuery({ ...q.reviewStats(7), enabled: state === "open" });
   const verifier = stats.data?.verifier;
-  const facet = firstPage?.facets ?? { docs: [], about: [] };
+  // while the queue loads for a new filter, the last known facets stay: otherwise the «Документ» and «Объект» rows
+  // leave the open «Фильтры» panel the moment one of them is chosen, and the next choice is gone with them
+  const lastFacets = useRef(firstPage?.facets);
+  if (firstPage?.facets) lastFacets.current = firstPage.facets;
+  const facet = firstPage?.facets ?? lastFacets.current ?? { docs: [], about: [] };
   const reasonFacet = firstPage?.facets?.reasons ?? [];
   const totals = useMemo(() => Object.fromEntries(reasonFacet.map((r) => [r.key, r.count])), [reasonFacet]);
   const batches = reasonFacet.filter((r) => batchable(r.key) && r.batch > 0);
