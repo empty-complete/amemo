@@ -243,3 +243,8 @@ INSERT INTO mirror_object (crystal, object_id, wire, origin)
 SELECT c.id, so.object_id, so.wire, so.origin FROM sync_object so JOIN remote r ON r.id = so.remote
 JOIN crystal c ON c.id = r.crystal
 ON CONFLICT (crystal, object_id) DO NOTHING;
+
+-- 9. A server names only the people it introduced here (review privacy-9): named_by is the crystal whose exchange
+--    gave the name (no foreign key: it survives a restore, where connections are made again). A name from the own
+--    base or from another server stays as it is.
+ALTER TABLE person ADD COLUMN named_by uuid;

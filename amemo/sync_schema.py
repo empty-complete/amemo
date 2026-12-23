@@ -108,7 +108,7 @@ COLUMNS: dict[str, dict[str, str]] = {
     "folder": {"path": SYNCED, "created_at": SYNCED, "created_by": LOCAL},
     "changeset": {"id": SYNCED, "agent": SYNCED, "person": SYNCED, "reason": SYNCED, "state": SYNCED,
                   "check_report": SYNCED, "created_at": SYNCED, "activity": LOCAL},
-    "person": {"uid": SYNCED, "name": SYNCED, "agent": LOCAL},
+    "person": {"uid": SYNCED, "name": SYNCED, "agent": LOCAL, "named_by": LOCAL},
     "review_item": {c: SYNCED for c in ("id", "target", "record_id", "atom_revision_id", "reason", "state",
                                         "changeset_id", "details", "created_at", "created_by", "claimed_by",
                                         "claimed_until", "closed_at")} | {"origin": LOCAL},

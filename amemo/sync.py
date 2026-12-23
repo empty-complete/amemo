@@ -502,9 +502,12 @@ class _Apply:
         return local
 
     def person(self, d: dict) -> None:
-        self.conn.execute("INSERT INTO person (uid, name) VALUES (%s, %s) ON CONFLICT (uid) DO UPDATE "
-                          "SET name = EXCLUDED.name WHERE person.agent IS NULL AND EXCLUDED.name IS NOT NULL",
-                          (d["uid"], d.get("name")))
+        # only a person without a name, or one this crystal's server named, takes the server's name (privacy-9)
+        self.conn.execute("INSERT INTO person (uid, name, named_by) VALUES (%(u)s, %(n)s, CASE WHEN %(n)s::text IS "
+                          "NOT NULL THEN %(c)s::uuid END) ON CONFLICT (uid) DO UPDATE SET name = EXCLUDED.name, "
+                          "named_by = EXCLUDED.named_by WHERE person.agent IS NULL AND EXCLUDED.name IS NOT NULL "
+                          "AND (person.name IS NULL OR person.named_by = EXCLUDED.named_by)",
+                          {"u": d["uid"], "n": d.get("name"), "c": self.remote.crystal})
 
     def changeset(self, d: dict) -> None:
         if d.get("person") is not None:
@@ -1148,7 +1151,7 @@ def fetch_files(conn: psycopg.Connection, remote: Remote, transport: Transport, 
         except StoreError:
             pass
         error = None
-        local = _local_copy(conn, store, object_id, digest)
+        local = _local_copy(conn, store, object_id, digest, remote.id)
         if local is not None:
             # the same content is already in the store (a personal object with the same file, the same file of
             # another server): copied from there instead of downloaded; add_version checks the digest again
@@ -1193,12 +1196,19 @@ def fetch_files(conn: psycopg.Connection, remote: Remote, transport: Transport, 
     return stored
 
 
-def _local_copy(conn, store, object_id, digest):
-    """A file in the store with this digest under another object, or None."""
+def _local_copy(conn, store, object_id, digest, remote_id):
+    """A file in the store with this digest that this server may know is here, or None: a file this server already
+    delivered (sync_object, pulled) or the personal file of the pair (the object whose id is this one's wire id: it
+    went to the server from here). Any other file is downloaded as before, so the server learns nothing about what
+    else is on this computer (review privacy-3)."""
     from .ocfl_store import StoreError
 
-    for other, n in conn.execute("SELECT object_id, n FROM object_version WHERE digest = %s AND object_id <> %s "
-                                 "ORDER BY object_id, n LIMIT 5", (digest, object_id)).fetchall():
+    for other, n in conn.execute(
+            "SELECT v.object_id, v.n FROM object_version v WHERE v.digest = %(d)s AND v.object_id <> %(o)s AND ("
+            "EXISTS (SELECT 1 FROM sync_object so WHERE so.object_id = v.object_id AND so.remote = %(r)s "
+            "AND so.origin = 'pulled') OR v.object_id = (SELECT wire FROM sync_object WHERE object_id = %(o)s "
+            "AND remote = %(r)s)) ORDER BY v.object_id, v.n LIMIT 5",
+            {"d": digest, "o": object_id, "r": remote_id}).fetchall():
         try:
             return store.content(other, n)
         except (StoreError, OSError):
@@ -1739,10 +1749,23 @@ def refresh_news(conn: psycopg.Connection, remote: Remote, transport: Transport 
     if not isinstance(body, dict) or not isinstance(body.get("events"), list) or \
             not isinstance(body.get("unread"), int):
         return None
-    cached = {"unread": body["unread"], "events": body["events"][:NEWS_CACHED], "cursor": body.get("cursor"),
+    from .sync_ids import Ids
+    # the events name records by the server's ids: cached with the local ids of this crystal, as forward answers them
+    # (review exchange-14: a twin must point to the cloud row, not to the own record)
+    events = Ids(conn, remote.id, remote.crystal).inward(body["events"][:NEWS_CACHED])
+    cached = {"unread": body["unread"], "events": events, "cursor": body.get("cursor"),
               "fetched_at": datetime.now(timezone.utc).isoformat()}
     conn.execute("UPDATE remote SET news = %s WHERE id = %s", (Jsonb(cached), remote.id))
     return cached
+
+
+def _local_record(conn, remote: Remote, wire) -> str:
+    """The local row of this crystal with wire id `wire` (a parked document names the server's id), else the id."""
+    from .sync_ids import Ids
+
+    found = _safe_uuid(wire)
+    local = Ids(conn, remote.id, remote.crystal).record(found) if found is not None else None
+    return str(local or wire)
 
 
 def _gaps(conn, remote: Remote) -> list[str]:
@@ -1968,7 +1991,7 @@ def summary(conn: psycopg.Connection, crystal) -> dict | None:
             "busy": remote.name in BUSY, "member": str(row[2]) if row[2] else None,
             "device": str(row[3]) if row[3] else None,
             "state": remote.state, "error": row[1], "unsent": unsent, "rejected": rejected, "diverged": diverged, "parked": parked,
-            "parked_reasons": reasons, "incomplete": [f"atm:{r}" for r in incomplete],
+            "parked_reasons": reasons, "incomplete": [f"atm:{_local_record(conn, remote, r)}" for r in incomplete],
             "needs_update": needs_update([r["reason"] for r in reasons]),
             # revisions and whole records the server lost: «есть только у вас», sent again only on request
             "lost": len(lost_revisions(conn, remote)) + len(lost_records(conn, remote)) +

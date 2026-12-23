@@ -383,3 +383,67 @@ def test_a_duplicate_pair_from_the_server_names_the_cloud_row(two, tmp_path):
     assert e.value.code == "different_crystals"
     with pytest.raises(api.Conflict):
         api.merge_records(b.conn, survivor=f"atm:{t}", retired=f"atm:{p}", agent=b.agent)
+
+
+# --- exchange-14: the cached news names the cloud row of a twin ---
+
+def test_cached_news_names_the_cloud_row(two, tmp_path):
+    import json
+
+    b = two["b"]
+    p = own(b, "Новость о близнеце")
+    upload(b, two["server"], two["world"]["admin"]["agent"], tmp_path, [p])
+    b.exchange()
+    t = b.conn.execute("SELECT id FROM atom WHERE crystal = %s AND origin = %s", (b.crystal, p)).fetchone()[0]
+
+    class News:
+        def request(self, method, path, **kw):
+            body = {"unread": 1, "events": [{"ref": f"atm:{p}", "kind": "edited"}], "cursor": None}
+            return sync.Answer(200, json.dumps(body).encode())
+
+    cached = sync.refresh_news(b.conn, sync.get(b.conn, "team"), News())
+    assert cached["events"][0]["ref"] == f"atm:{t}"
+    stored = b.conn.execute("SELECT news FROM remote WHERE name = 'team'").fetchone()[0]
+    assert stored["events"][0]["ref"] == f"atm:{t}"
+
+
+# --- privacy-3: the server does not learn which files are here ---
+
+def test_a_file_is_copied_locally_only_from_a_file_this_server_may_know(two):
+    from amemo.ids import uuid7
+
+    b = two["b"]
+    r = sync.get(b.conn, "team")
+    personal, cloud = uuid7(), uuid7()
+    digest = "sha256:" + "a" * 64
+    for object_id in (personal, cloud):
+        b.conn.execute("INSERT INTO object (id, kind, original_name, created_at) VALUES (%s, 'file', 'f.txt', now())",
+                       (object_id,))
+    b.conn.execute("INSERT INTO object_version (object_id, kind, n, digest, size, recorded_at) "
+                   "VALUES (%s, 'file', 1, %s, 1, now())", (personal, digest))
+    b.conn.execute("INSERT INTO sync_object (object_id, remote, origin) VALUES (%s, %s, 'pulled')", (cloud, r.id))
+
+    class Store:
+        def content(self, object_id, n):
+            return f"{object_id}/{n}"
+
+    assert sync._local_copy(b.conn, Store(), cloud, digest, r.id) is None      # a personal file: downloaded
+    b.conn.execute("UPDATE sync_object SET wire = %s WHERE object_id = %s", (personal, cloud))
+    assert sync._local_copy(b.conn, Store(), cloud, digest, r.id) == f"{personal}/1"   # its own pair
+
+
+# --- privacy-9: a server renames only the people it introduced ---
+
+def test_a_server_names_only_the_people_it_introduced(two):
+    from amemo.ids import uuid7
+
+    b = two["b"]
+    known, new = uuid7(), uuid7()
+    b.conn.execute("INSERT INTO person (uid, name) VALUES (%s, 'Анна')", (known,))     # from the own base
+    work = sync._Apply(b.conn, sync.get(b.conn, "team"), [])
+    with sync.applying(b.conn, b.crystal):
+        work.person({"uid": str(known), "name": "Кто-то другой"})
+        work.person({"uid": str(new), "name": "Боря"})
+        work.person({"uid": str(new), "name": "Борис"})
+    names = dict(b.conn.execute("SELECT uid, name FROM person WHERE uid = ANY(%s)", ([known, new],)).fetchall())
+    assert names == {known: "Анна", new: "Борис"}
