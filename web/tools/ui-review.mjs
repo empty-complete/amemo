@@ -2806,7 +2806,7 @@ const scenes = {
     const memory = page.locator(".kmem").first();
     await memory.waitFor();
     await memory.scrollIntoViewIfNeeded();
-    await page.locator(".kmem summary").first().click();
+    await memory.locator(".uifold__trigger").first().click();
     await shot(page, "41-catalyst-settings", { memory: await box(memory) });
   },
   // 45. Каталист контуром (демо /ui/lab/crystal): выбранное состояние в 160, 128, 32, 20 и 16 px, сетка всех
