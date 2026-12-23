@@ -2187,6 +2187,8 @@ paths:
                 outcome: { type: string, enum: [confirmed, partial, refuted, uncertain], description: "Человек — confirmed или refuted; модель (только пункты semantic) — любой из четырёх с confidence" }
                 note: { type: string, description: "Скрытое в <private>…</private> вырезается до записи (предупреждения в ответе нет)" }
                 confidence: { type: number, minimum: 0, maximum: 1, description: "Уверенность модели; у решения модели обязательна" }
+                choices: { type: object, additionalProperties: true, description: "Accepting a divergence or a proposed version merges it with the main version (three texts: its base, the main one, the proposal). Where both changed the same place: {place path: own | cloud | both | {write: value}}; own is the main version, cloud the proposal. Without them such a place gives 409 merge_places with places and whole_removes, and nothing is written" }
+                whole: { type: boolean, description: "«Взять целиком»: the text of the proposal whole; the 409 merge_places answer names what leaves the main text (whole_removes)" }
       responses:
         "200":
           description: OK
@@ -2200,6 +2202,26 @@ paths:
                   status: { $ref: "#/components/schemas/Status" }
                   queued: { type: array, items: { type: string, format: uuid } }
         "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /review/items/{id}/withdraw:
+    post:
+      tags: [review]
+      operationId: withdrawReviewItem
+      summary: "Withdraw a proposed version that waits (a divergence item with details.proposal): the author — their own, an administrator — any; only a person. The item closes without a decision and the revision stays in the history as a point of its branch (declined). A record of a connected cloud crystal is withdrawn on the server"
+      parameters: [{ $ref: "#/components/parameters/ItemId" }]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, revision_id, state]
+                properties:
+                  id: { type: string, format: uuid }
+                  revision_id: { type: string, format: uuid }
+                  state: { type: string, const: withdrawn }
         default: { $ref: "#/components/responses/Problem" }
 
   /changesets/{id}/revert:
@@ -3858,10 +3880,11 @@ paths:
           application/json:
             schema:
               type: object
-              required: [refs]
+              required: [refs, digest]
               properties:
                 refs: { type: array, items: { type: string }, minItems: 1 }
                 with_links: { type: boolean, default: false }
+                digest: { type: string, description: "Required: the digest of the publish preview (digest; digest_with_links with with_links; with records chosen by hand, the digest of a preview of exactly those records). A missing one or another one (the text, a link or a file changed after the preview) — 409 version_moved, and nothing is moved. A private record, a record about a person, a <private> mark (also in a link note or a file name) or a reference to a personal record — 409 with that code (amemo.outgoing). Everything the sending checks is checked before anything moves: a file that could not be sent — 409 personal_file. The own records stay as they are (import path, author, links): only the body on the wire leaves without import and origin fields" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [name, published], properties: { name: { type: string }, published: { type: array, items: { type: string } } } } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -5854,6 +5877,10 @@ components:
             allowed: { type: array, items: { type: string } }
             personal: { type: array, items: { type: string } }
             changed_at: { type: [string, "null"], format: date-time }
+        features:
+          type: array
+          items: { type: string }
+          description: "What this server can do beyond amem.sync/1 (an optional field: an older client ignores it, an older server has none). propose — a pushed record with propose waits for a member's decision whatever its base; withdraw — POST /review/items/{id}/withdraw; branches — revision documents carry parents and branch"
     SyncDocument:
       type: object
       required: [type]
@@ -5895,7 +5922,7 @@ components:
             properties:
               id: { type: string, format: uuid }
               reason: { type: [string, "null"] }
-              records: { type: array, items: { type: object, required: [id, revision, n, payload], additionalProperties: false, properties: { id: { type: string, format: uuid }, revision: { type: string, format: uuid }, n: { type: integer, minimum: 1 }, payload: { type: object } } } }
+              records: { type: array, items: { type: object, required: [id, revision, n, payload], additionalProperties: false, properties: { id: { type: string, format: uuid }, revision: { type: string, format: uuid }, n: { type: integer, minimum: 1 }, payload: { type: object }, base: { type: integer, minimum: 1, description: "An edit of a record the server knows, from this revision number (sending again after a restore)" }, propose: { type: boolean, const: true, description: "A proposed version (features: propose): it waits for a member's decision whatever its base; only a person" }, parent: { type: string, format: uuid, description: "With propose: the server's revision this version starts from" } } } }
               links: { type: array, items: { type: object, required: [id, rel, src, dst], properties: { id: { type: string, format: uuid }, rel: { type: string }, src: { type: string }, dst: { type: string } } } }
               objects: { type: array, items: { type: object, required: [id, kind], properties: { id: { type: string, format: uuid }, kind: { type: string, enum: [file, web, message] } } } }
     SyncPushed:
@@ -5913,7 +5940,7 @@ components:
               state: { type: string, enum: [accepted, rejected] }
               replayed: { type: boolean }
               report: { type: [object, "null"] }
-              records: { type: array, items: { type: object, required: [id, revision, status], properties: { id: { type: string }, revision: { type: string }, status: { type: string } } } }
+              records: { type: array, items: { type: object, required: [id, revision, status], properties: { id: { type: string }, revision: { type: string }, status: { type: string }, review_state: { type: string, enum: [none, pending, accepted, declined], description: "pending — the revision waits for a decision (a proposed version)" } } } }
     Connections:
       type: object
       required: [amemo_version, plugin_api, min_plugin_api, wizard_due, autostart, checked_at, programs]
@@ -6363,6 +6390,26 @@ components:
         records: { type: array, items: { $ref: "#/components/schemas/PublishRecord" } }
         missing: { type: array, items: { $ref: "#/components/schemas/PublishRecord" }, description: "Personal records refs refer to that are not in refs" }
         chain: { type: array, items: { $ref: "#/components/schemas/PublishRecord" }, description: "Everything with_links takes besides refs" }
+        outgoing: { type: array, items: { $ref: "#/components/schemas/OutgoingRecord" }, description: "What would leave for the server, record by record (refs and the chain): the same function builds the sending" }
+        digest: { type: string, description: "The digest of the sending of refs alone; publish carries it" }
+        digest_with_links: { type: string, description: "The digest of the sending of refs with the chain" }
+
+    OutgoingRecord:
+      type: object
+      required: [record, revision, body, removed, refused, new_tags, files, links, mentions, mentions_total, references, digest]
+      properties:
+        record: { type: string }
+        revision: { type: [string, "null"], format: uuid }
+        body: { type: object, description: "The text that leaves: without import and origin fields of provenance" }
+        removed: { type: array, items: { type: string }, description: "Fields that do not leave, such as provenance.import_path" }
+        refused: { type: array, items: { type: string, enum: [private_record, person_record, private_mark, personal_reference, no_record] }, description: "Why the record may not leave; empty — it may" }
+        new_tags: { type: array, items: { type: string }, description: "Tags the cloud crystal does not use yet" }
+        files: { type: array, items: { type: object, required: [object, name, kind, media_type, url, retrieved_at], properties: { object: { type: string }, name: { type: [string, "null"] }, kind: { type: string }, media_type: { type: [string, "null"] }, url: { type: [string, "null"], description: "The address of a cited page: it leaves as it is" }, retrieved_at: { type: [string, "null"], format: date-time } } }, description: "The files it cites, exactly as they leave" }
+        links: { type: array, items: { type: object, required: [rel, target, label, note, qualifiers, confidence], properties: { rel: { type: string }, target: { type: string }, label: { type: string }, note: { type: [string, "null"] }, qualifiers: { type: [object, "null"] }, confidence: { type: [number, "null"] } } }, description: "The links that leave with it (to a record of the cloud crystal or one that leaves too), exactly as they leave: their note and qualifiers are part of the digest" }
+        mentions: { type: array, items: { type: object, required: [ref, label, how], properties: { ref: { type: string }, label: { type: string }, how: { type: string, enum: [reference, title] } } }, description: "Personal records named in the text (atm: ids; [[Title]] and @Name by a title or another name), at most 50" }
+        mentions_total: { type: integer, description: "All personal records named in the text; more than mentions holds when the list was cut" }
+        references: { type: array, items: { type: object, required: [ref, label], properties: { ref: { type: string }, label: { type: string } } }, description: "Structured references to personal records that do not leave with it" }
+        digest: { type: string }
 
     PublishRecord:
       type: object

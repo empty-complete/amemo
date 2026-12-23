@@ -9,7 +9,7 @@ import pytest
 from amemo import canon, crystals, remote, sync
 from amemo.ids import uuid7
 from amemo.sync_ids import Ids
-from sync_support import doc, personal_rows, upload
+from sync_support import doc, personal_rows, publish, upload
 
 pytest_plugins = ["test_team_service", "sync_support"]
 
@@ -113,7 +113,7 @@ def test_a_cloud_record_about_the_server_record_points_to_the_cloud_row(twins):
 def test_publish_refuses_a_record_whose_version_is_already_there(twins):
     b, p = twins["b"], twins["p"]
     with pytest.raises(sync.SyncError) as e:
-        sync.publish(b.conn, "team", [f"atm:{p}"], with_links=False, agent=b.agent)
+        publish(b, [p])
     assert e.value.code == "version_there"
     assert b.conn.execute("SELECT crystal::text FROM atom WHERE id = %s", (p,)).fetchone()[0] == b.personal
 
@@ -123,7 +123,7 @@ def test_a_published_row_the_server_already_holds_goes_back_home(two, tmp_path):
     p = own(b, "Опубликована без сети")
     upload(b, two["server"], two["world"]["admin"]["agent"], tmp_path, [p])
     b.transport.cut = True                                             # offline: publishing only moves the row
-    sync.publish(b.conn, "team", [f"atm:{p}"], with_links=False, agent=b.agent)
+    publish(b, [p])
     b.transport.cut = False
     assert b.conn.execute("SELECT crystal FROM atom WHERE id = %s", (p,)).fetchone()[0] == b.crystal
     sync.pull(b.conn, "team", b.transport)
@@ -148,7 +148,7 @@ def test_crystals_move_refuses_a_second_version(twins):
 def test_disconnect_sends_published_records_home_and_a_reunion_pairs_them(two):
     a, b = two["a"], two["b"]
     p = own(b, "Моя ветка")
-    sync.publish(b.conn, "team", [f"atm:{p}"], with_links=False, agent=b.agent)
+    publish(b, [p])
     b.exchange()
     a.exchange()
     a.write(records=[(p, 1, doc("Анна продолжила"))])
@@ -174,7 +174,7 @@ def test_disconnect_sends_published_records_home_and_a_reunion_pairs_them(two):
 def test_disconnect_without_home_keeps_todays_behaviour(two):
     b = two["b"]
     p = own(b, "Остаётся якорем")
-    sync.publish(b.conn, "team", [f"atm:{p}"], with_links=False, agent=b.agent)
+    publish(b, [p])
     b.exchange()
     done = sync.disable(b.conn, "team", confirm=True, agent=b.agent, home=False)
     assert done["home"] == 0

@@ -53,6 +53,13 @@ class Proposal:
     # distinct_pair вместе с записью, причина — и в отчёт пакета
     distinct_from: list[dict] | None = None
     restore_revision: int | None = None
+    # предложение версии (спецификация версий записи, «Ветки на сервере»): ревизия ждёт решения участника при любой
+    # базе, даже текущей. {"base": id ревизии сервера, от которой начата версия, "person": uid, "device": id токена,
+    # "device_name": имя устройства} — ветка подписана автором и устройством (_proposal)
+    propose: dict | None = None
+
+
+PROPOSALS_MAX = 20            # ждущих версий одного участника у одной записи (на всех его устройствах)
 
 
 @dataclass
@@ -87,6 +94,8 @@ class _Plan:
     kept: bool = False                 # человек правит запись модели: статус прежний, пункт — по нему
     owner: str | None = None           # агент текущей ревизии существующей записи — читается под блокировкой
     diverged: tuple[int, int] | None = None   # расхождение: (база правки, текущая ревизия) — правка ждёт решения
+    branch: dict | None = None         # предложение версии: details пункта (база и текущая ревизия по id, ветка)
+    replaces: list = field(default_factory=list)   # открытые пункты прежнего предложения той же ветки
     before: str | None = None          # статус записи до пачки (под блокировкой); у новой — None
     person_status: str = "verified"    # статус новой записи человека (check.submit person_status)
 
@@ -111,6 +120,15 @@ class _NoBase(Exception):
     def __init__(self, item: Prepared):
         super().__init__(item.label)
         self.item = item
+
+
+class _BadProposal(Exception):
+    """Предложение версии нельзя принять: code — base_unknown (базы нет среди ревизий записи), person_only
+    (предлагает только человек), too_many_versions (PROPOSALS_MAX ждущих версий участника у записи)."""
+
+    def __init__(self, item: Prepared, code: str, message: str):
+        super().__init__(item.label)
+        self.item, self.code, self.message = item, code, message
 
 
 class _Retired(Exception):
@@ -184,6 +202,8 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, prop
         report.add(1, "violation", "base_revision_required", e.item.label,
                    "On a team server an edit names the revision it starts from: base_revision (the n from "
                    "amemo_get or the record view)")
+    except _BadProposal as e:
+        report.add(1, "violation", e.code, e.item.label, e.message)
     except _Retired as e:
         report.add(1, "violation", "retired_record", e.item.label,
                    f"The record was retired (status {e.status}) during the check: restore its status first",
@@ -285,9 +305,11 @@ def _write(conn, batch: Batch, plans: list[_Plan], checks: dict[str, list[Source
         row = conn.execute(f"SELECT status FROM {t} WHERE id = %s FOR NO KEY UPDATE", (p.item.record_id,)).fetchone()
         if row is None:
             raise records.RecordError(f"{p.item.label}: no such record")
-        if p.item.base_revision is None and on_stale == "diverge":
+        if p.item.propose is not None:
+            _proposal(conn, p, agent=agent)
+        elif p.item.base_revision is None and on_stale == "diverge":
             raise _NoBase(p.item)
-        if p.item.base_revision is not None:
+        if p.item.propose is None and p.item.base_revision is not None:
             now = conn.execute(f"SELECT n FROM {t}_current WHERE {t}_id = %s", (p.item.record_id,)).fetchone()
             if now is None or now[0] != p.item.base_revision:
                 if on_stale != "diverge" or now is None:
@@ -329,6 +351,7 @@ def _write(conn, batch: Batch, plans: list[_Plan], checks: dict[str, list[Source
             reasons = _reasons(conn, p, rev, _same_thing(report, p.item.label, named))
             if p.item.record_id is not None:
                 review.close_stale(conn, t, rev.record_id, at=at)
+            _replace_proposals(conn, p, agent=agent, at=at)
             details = _details(p, report, named)
             for why, extra in reasons:
                 # у source_changed свой вопрос — изменившийся файл: замечаний и кандидатов пакета в нём нет
@@ -350,6 +373,49 @@ def _write(conn, batch: Batch, plans: list[_Plan], checks: dict[str, list[Source
     semantic = any(q["reason"] == "semantic" for q in queued)
     return Submitted("approved", cs, body, out, queued,
                      {**levels, "5": "queued" if semantic else "not_applicable"}, not queued)
+
+
+def _proposal(conn, p: _Plan, *, agent: str) -> None:
+    """Предложение версии под блокировкой записи: ревизия ждёт решения, какой бы ни была база (решение 7 плана
+    версий). База — id ревизии этой записи на сервере (номер у двух историй может совпасть, id — нет): текущая,
+    прежняя или чужая ветка (продолжить её). details пункта всегда несут текущую ревизию — номер и id
+    (review._take_divergent по ним узнаёт правку, вышедшую после). Открытые пункты прежнего предложения той же
+    ветки (человек, устройство, запись) запоминаются в p.replaces: новое предложение их заменяет."""
+    t, record_id, propose = p.item.target, p.item.record_id, p.item.propose
+    if not _is_person(agent):
+        raise _BadProposal(p.item, "person_only", "only a person proposes a version: an agent writes a draft for "
+                                                  "the person instead")
+    base = propose.get("base")
+    row = conn.execute(f"SELECT n FROM {t}_revision WHERE id = %s AND {t}_id = %s",
+                       (base, record_id)).fetchone() if base is not None else None
+    if row is None:
+        raise _BadProposal(p.item, "base_unknown", "the version names a base revision this record does not have "
+                                                   "on the server: receive the record again")
+    now = conn.execute(f"SELECT id, n FROM {t}_current WHERE {t}_id = %s", (record_id,)).fetchone()
+    if now is None:
+        raise _BadProposal(p.item, "base_unknown", "the record has no current revision on the server")
+    person, device = str(propose.get("person") or ""), str(propose.get("device") or "")
+    open_ = conn.execute(
+        "SELECT id, atom_revision_id, details->>'device' FROM review_item WHERE record_id = %s AND reason = 'divergence' "
+        "AND state = ANY(%s) AND details->>'proposal' = 'true' AND details->>'person' = %s",
+        (record_id, list(review.OPEN), person)).fetchall()
+    p.replaces = [(item_id, rev) for item_id, rev, dev in open_ if dev == device]
+    if len(open_) - len(p.replaces) >= PROPOSALS_MAX:
+        raise _BadProposal(p.item, "too_many_versions", f"at most {PROPOSALS_MAX} versions of one member wait at a "
+                                                        "record: withdraw one first")
+    p.diverged = (row[0], now[1])
+    p.branch = {"proposal": True, "base_revision_id": str(base), "current_revision_id": str(now[0]),
+                "person": person, "device": device, "device_name": propose.get("device_name")}
+
+
+def _replace_proposals(conn, p: _Plan, *, agent: str, at) -> None:
+    """Новое предложение той же ветки заменяет прежнее в очереди: прежний пункт закрыт (obsolete, решения не было),
+    прежняя ревизия — точка ветки (declined), её текст остаётся в истории."""
+    for item_id, revision_id in p.replaces:
+        conn.execute("UPDATE review_item SET state = 'obsolete', closed_at = %s WHERE id = %s", (at, item_id))
+        if conn.execute(f"SELECT review_state FROM {p.item.target}_revision WHERE id = %s",
+                        (revision_id,)).fetchone()[0] == "pending":
+            records.decide(conn, p.item.target, revision_id, False, agent=agent)
 
 
 def _owner(conn, target: str, record_id: uuid.UUID) -> str | None:
@@ -399,7 +465,8 @@ def _reasons(conn, plan: _Plan, rev: records.Revision, duplicate: dict | None = 
     duplicate — пара предупреждения same_thing: у записи модели пункт duplicate вместо warning."""
     out: list[tuple[str, dict]] = []
     if plan.diverged is not None:
-        out.append(("divergence", {"base_revision": plan.diverged[0], "current_revision": plan.diverged[1]}))
+        out.append(("divergence", {"base_revision": plan.diverged[0], "current_revision": plan.diverged[1],
+                                   **(plan.branch or {})}))
     elif plan.person and not plan.kept:
         pass                       # запись человека проверена им самим; остаётся только вопрос о файле — source_changed
     elif plan.pending:

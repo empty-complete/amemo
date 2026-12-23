@@ -75,6 +75,14 @@ class Member:
         return sync.exchange(self.conn, self.name, self.transport, store=self.store)
 
 
+def publish(member: "Member", refs, *, with_links: bool = False) -> dict:
+    """Publish as the window does: the preview first, then the click with its digest (required, amemo.outgoing)."""
+    refs = [r if str(r).startswith("atm:") else f"atm:{r}" for r in refs]
+    preview = sync.publish_preview(member.conn, member.name, refs)
+    return sync.publish(member.conn, member.name, refs, with_links=with_links, agent=member.agent,
+                        digest=preview["digest_with_links" if with_links else "digest"])
+
+
 def doc(label: str, **extra) -> dict:
     return {"kind": "document", "label": {"ru": label}, **extra}
 
