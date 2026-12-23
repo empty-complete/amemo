@@ -736,8 +736,6 @@
     "f_work": "From work",
     "f_object": "Objects",
     "f_pending": "Awaiting a decision",
-    "legend": "Legend",
-    "l_pending": "awaiting a decision",
     "keys": "Arrow keys follow links · Enter opens the record · Esc clears selection",
     "empty": "The crystal is empty. Agents write to it over MCP or the CLI, and you can write the first note.",
     "write": "Write a note",

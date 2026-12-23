@@ -556,8 +556,10 @@
 .review__list > .review__more {
   align-self: center;
 }
-/* the tab names stay on one line; on a narrow column the tabs scroll instead of wrapping */
+/* the tab names stay on one line; on a narrow column the tabs scroll instead of wrapping. The row keeps its
+   height: in the phone's column (a flex column) a scrolling box could shrink to a cut strip of text */
 .rtabs {
+  flex-shrink: 0;
   overflow-x: auto;
   scrollbar-width: none;
 }
