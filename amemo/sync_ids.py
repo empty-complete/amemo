@@ -39,17 +39,20 @@ def held(conn, crystal, records, *, outside: bool = False) -> dict[uuid.UUID, uu
     For each local record id: the wire id under which the crystal holds it — the row's own wire id when the row is in
     the crystal, else the wire id of the row of the crystal with the same wire id (coalesce(origin, id)): the
     record's version is already there, so the record counts as published and a reference to it leaves with that wire
-    id. Records the crystal does not hold are left out. outside — only records of other crystals (twins). The
+    id; an own record paired with a cloud row of another id (version_pair) is held under that row's wire id. Records the crystal does not hold are left out. outside — only records of other crystals (twins). The
     preview (outgoing.links_of, outgoing.refusals), publish, publish_preview, _unit_body and queue_units all ask
     here."""
     ids = sorted({i for i in (_id(r) for r in records) if i is not None})
     if not ids:
         return {}
+    # a pair of an own record with a cloud row of another id («Вести свою версию», a copy, an import, equal texts,
+    # «Считать одной записью»; version_pair, not marked different) holds the record too (fixes-server-5)
     return dict(conn.execute(
-        "SELECT a.id, coalesce(t.origin, t.id) FROM atom a JOIN atom t ON t.crystal = %s "
-        "AND coalesce(t.origin, t.id) = coalesce(a.origin, a.id) WHERE a.id = ANY(%s)"
-        + (" AND a.crystal <> %s" if outside else ""),
-        (crystal, ids, crystal) if outside else (crystal, ids)).fetchall())
+        "SELECT p.mine, coalesce(c.origin, c.id) FROM version_pair p JOIN atom c ON c.id = p.cloud "
+        "AND c.crystal = %(c)s WHERE p.crystal = %(c)s AND p.different IS NULL AND p.mine = ANY(%(ids)s) "
+        "UNION ALL SELECT a.id, coalesce(t.origin, t.id) FROM atom a JOIN atom t ON t.crystal = %(c)s "
+        "AND coalesce(t.origin, t.id) = coalesce(a.origin, a.id) WHERE a.id = ANY(%(ids)s)"
+        + (" AND a.crystal <> %(c)s" if outside else ""), {"c": crystal, "ids": ids}).fetchall())
 
 
 class Ids:

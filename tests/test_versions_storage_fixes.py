@@ -3,6 +3,8 @@ points of the coordinator): every test fails without its fix."""
 import json
 import uuid
 
+import pytest
+
 from amemo import api, bundle, crystals, records, remote, sync, team
 from amemo.ids import uuid7
 from amemo.sync_ids import Ids
@@ -319,3 +321,31 @@ def test_the_base_walk_stops_at_an_old_style_accepted_proposal_that_was_main(ser
         uuid.UUID(d["revision"])
     base = review._base_body(kb, "atom", rid, {"base_revision_id": d["revision"]})
     assert base["body"]["ru"] == "A\nB\nZ"                              # D itself, not the revision before it
+
+
+# --- fixes-server-5 ---
+
+def test_a_record_paired_by_its_own_version_counts_as_held(two):
+    from amemo.versions import actions
+
+    a, b, server = two["a"], two["b"], two["server"]
+    c = rid(a.write(doc("Облачная запись")))
+    a.exchange()
+    b.exchange()
+    m = uuid.UUID(actions.own(b.conn, f"atm:{c}", {}, agent=b.agent)["ref"].split(":", 1)[1])
+    assert m != c and crystal_of(b.conn, m) == b.personal
+    y = rid(b.write(doc("Ссылается на свою версию", ref="@y", about=[f"atm:{m}"]),
+                    links=[{"rel": "see_also", "src": "@y", "dst": f"atm:{m}"}], crystal=None))
+    with pytest.raises(sync.SyncError) as e:
+        publish(b, [m])                                                 # its version is there already
+    assert e.value.code == "version_there"
+    with pytest.raises(crystals.CrystalError) as e:
+        crystals.move(b.conn, b.crystal, [f"atm:{m}"], agent=b.agent)
+    assert e.value.code == "version_there"
+    publish(b, [y])                                                     # no chain: m counts as published
+    b.exchange()
+    assert crystal_of(b.conn, m) == b.personal
+    assert server.execute("SELECT payload->'about' FROM atom_current WHERE atom_id = %s",
+                          (y,)).fetchone()[0] == [f"atm:{c}"]
+    assert server.execute("SELECT dst_atom FROM link WHERE src_atom = %s", (y,)).fetchone()[0] == c
+    assert server.execute("SELECT count(*) FROM atom WHERE id = %s", (m,)).fetchone()[0] == 0
