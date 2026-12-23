@@ -253,6 +253,33 @@ def fold_search(conn: psycopg.Connection, items: list[dict]) -> list[dict]:
     return kept
 
 
+def row_records(conn: psycopg.Connection, crystal: uuid.UUID, row: str) -> list[str]:
+    """Own records (atm:…) of one row of the summary of a cloud crystal, newest change first; only records and
+    versions this call may read."""
+    if row == "equal":                 # equal records written separately: «Считать одной записью»
+        pairs = store.equal_candidates(conn, crystal)
+        seen = _visible(conn, [i for pair in pairs for i in pair])
+        return [f"atm:{m}" for m, c in pairs if m in seen and c in seen]
+    items = store.facts(conn, store.crystal_pairs(conn, crystal))
+    seen = _visible(conn, [f.own.atom for f in items] + [f.cloud.atom for f in items if f.cloud])
+    chosen = [f for f in items if store.row_of(f) == row and f.own.atom in seen
+              and (f.cloud is None or f.cloud.atom in seen)]
+    chosen.sort(key=lambda f: (f.cloud.recorded_at if f.cloud and f.cloud.recorded_at else f.own.recorded_at,
+                               str(f.own.atom)), reverse=True)
+    return [f"atm:{f.own.atom}" for f in chosen]
+
+
+def fold_ids(conn: psycopg.Connection, ids: Iterable[uuid.UUID]) -> set[uuid.UUID]:
+    """Of the given records, the cloud rows whose own version is also among them: the map and lists show one
+    record, the own one, and leave these out."""
+    ids = list(dict.fromkeys(i for i in ids if i is not None))
+    if len(ids) < 2:
+        return set()
+    return {r[0] for r in conn.execute(
+        "SELECT cloud FROM version_pair WHERE different IS NULL AND mine = ANY(%(i)s::uuid[]) "
+        "AND cloud = ANY(%(i)s::uuid[])", {"i": ids})}
+
+
 # --- comparing two bodies in plain words ---
 
 def _labels(conn, refs: Iterable[str]) -> dict[str, str]:

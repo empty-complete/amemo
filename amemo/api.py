@@ -469,6 +469,13 @@ def similar(conn: psycopg.Connection, *, agent: str, ref=None, q=None, limit=Non
                              limit=_int(limit, "limit", low=1, high=100, default=10), provider=provider,
                              on_semantic_error="skip", lang=lang.current(), author=scope, owner=owner,
                              crystal=crystal)
+    if ref not in (None, ""):
+        # the other version of the same record is that record, not a similar one (amemo/versions)
+        _, record_id = records.resolve(conn, query)
+        paired = {f"atm:{r[0]}" for r in conn.execute(
+            "SELECT CASE WHEN mine = %(id)s THEN cloud ELSE mine END FROM version_pair WHERE different IS NULL "
+            "AND (mine = %(id)s OR cloud = %(id)s)", {"id": record_id}) if r[0] is not None}
+        result = {**result, "items": [i for i in result["items"] if i["ref"] not in paired]}
     return _search_result(conn, result, owner)
 
 
@@ -495,6 +502,8 @@ def _search_result(conn: psycopg.Connection, result: dict, owner: str | None = N
         hit["matches"] = [{"channel": m["channel"], "rank": m["rank"], "source_rank": m["source_rank"]}
                           for m in item["matches"]]
         hits.append(hit)
+    from .versions import view as versions_view
+    hits = versions_view.fold_search(conn, hits)       # one record per pair; marks of a newer or apart version
     coverage = result["embedding_coverage"]          # {total, covered, …} активной модели → доля; пустая база — 1
     if isinstance(coverage, dict):
         coverage = coverage["covered"] / coverage["total"] if coverage["total"] else 1.0
@@ -570,12 +579,15 @@ def folder_tree(conn: psycopg.Connection, *, crystal=None, author=None, owner: s
 
 
 def record_list(conn: psycopg.Connection, *, folder=None, kind=None, status=None, tag=None, about=None, limit=None,
-                cursor=None, nested=None, target=None, author=None, owner: str | None = None, crystal=None) -> dict:
+                cursor=None, nested=None, target=None, author=None, owner: str | None = None, crystal=None,
+                versions=None) -> dict:
     """RecordList: сводки записей под фильтром, страница по курсору; about — atm:… или объект (obj:<UUID>, UUID).
     author — all / mine / agents / keeper / ai relative to owner, in the query itself (recent Mine before a search query); every
     summary has its author class."""
     for name, value in (("folder", folder), ("about", about), ("cursor", cursor)):
         _str(value, name)
+    if versions is not None:
+        return _version_list(conn, versions, crystal=crystal, limit=limit, cursor=cursor, owner=owner)
     tags = [tag] if tag is None or isinstance(tag, str) else list(tag)
     for value in tags:
         _str(value, "tag")
@@ -586,9 +598,43 @@ def record_list(conn: psycopg.Connection, *, folder=None, kind=None, status=None
                                limit=_int(limit, "limit", low=1, high=lookup.LIST_LIMIT, default=50),
                                cursor=cursor or None, lang=lang.current(), author=_author(author), owner=owner,
                                crystal=_crystal(conn, crystal), with_credit=True)
-    return {"items": [{**item, "author": authorship.classify_credit(item["credit"], owner)}
-                      for item in _summaries(conn, page["items"])],
-            "next_cursor": page["next_cursor"], "total": page["total"]}
+    items = [{**item, "author": authorship.classify_credit(item["credit"], owner)}
+             for item in _summaries(conn, page["items"])]
+    from .versions import view as versions_view
+    marks = versions_view.other_versions(conn, [item["ref"] for item in items])
+    for item in items:
+        if item["ref"] in marks:
+            item["other_version"] = marks[item["ref"]]
+    return {"items": items, "next_cursor": page["next_cursor"], "total": page["total"]}
+
+
+def _version_list(conn: psycopg.Connection, row, *, crystal=None, limit=None, cursor=None,
+                  owner: str | None = None) -> dict:
+    """The records of one row of the summary of a cloud crystal (GET /records?versions=…&crystal=…): own records
+    whose version there is newer, mine newer, differs only in sets, needs a look, or was kept."""
+    from .versions import store as versions_store
+    from .versions import view as versions_view
+    rows = ("newer", "mine_newer", "sets_only", "look", "kept", "equal")
+    if row not in rows:
+        raise BadRequest(f"versions: one of {', '.join(rows)}")
+    if crystal is None:
+        raise BadRequest("versions: give the cloud crystal (crystal=…)")
+    cid, _ = versions_store.require_cloud(conn, crystal)
+    take = _int(limit, "limit", low=1, high=lookup.LIST_LIMIT, default=50)
+    start = _int(cursor, "cursor", low=0, default=0) if cursor is not None else 0
+    refs = versions_view.row_records(conn, cid, row)
+    page = refs[start:start + take]
+    items = []
+    for ref in page:
+        summary = lookup.summary(conn, ref, lang=lang.current())
+        items.append(summary)
+    items = _summaries(conn, items)
+    marks = versions_view.other_versions(conn, [item["ref"] for item in items])
+    for item in items:
+        if item["ref"] in marks:
+            item["other_version"] = marks[item["ref"]]
+    return {"items": items, "next_cursor": str(start + take) if start + take < len(refs) else None,
+            "total": len(refs)}
 
 
 def _summaries(conn: psycopg.Connection, items: list[dict]) -> list[dict]:
@@ -600,7 +646,7 @@ def _summaries(conn: psycopg.Connection, items: list[dict]) -> list[dict]:
 
 # --- запись ---
 
-def record(conn: psycopg.Connection, ref, *, revision=None) -> dict:
+def record(conn: psycopg.Connection, ref, *, revision=None, agent: str | None = None) -> dict:
     """RecordView: показанная ревизия записи (текущая; у записи, чьи ревизии все отклонены, — последняя), источники,
     открытые пункты очереди и полезность. revision — показать эту ревизию (сравнение, «Вернуть эту ревизию»):
     тело, источники, автор и время — её; статус, папка и пункты — записи. Такой ревизии нет — RecordNotFound."""
@@ -659,7 +705,20 @@ def record(conn: psycopg.Connection, ref, *, revision=None) -> dict:
         "merge": merge,
         # отметки «это разные» (утверждение модели или решение человека); человек может снять любую (H3 рецензии)
         "distinct": duplicates.marks_of(conn, record_id),
-    }
+    } | _versions_of(conn, record_id, agent)
+
+
+def _versions_of(conn: psycopg.Connection, record_id: uuid.UUID, agent: str | None) -> dict:
+    """{"versions": RecordVersions} when the record has a version this call may read; a model or an agent sees it
+    but can do nothing with it (every can is false)."""
+    from .versions import view as versions_view
+    found = versions_view.record_versions(conn, record_id, agent=agent)
+    if found is None:
+        return {}
+    if not str(agent or "").startswith("person:"):
+        found = {**found, "can": {k: False for k in found["can"]}, "send_off": None}
+        found.pop("exposes", None)
+    return {"versions": found}
 
 
 def record_for_agent(conn: psycopg.Connection, ref) -> dict:
