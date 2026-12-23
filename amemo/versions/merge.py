@@ -343,12 +343,43 @@ def _apart(acc: list[str], theirs: list[str], mine: list[str]) -> list[str]:
     paragraphs = bool(acc) and acc[-1].endswith("\n")
     heading = _SETEXT.fullmatch(mine[0].split("\n", 1)[0]) is not None
     if (paragraphs or heading) and not theirs[-1].endswith("\n"):
-        theirs = theirs[:-1] + [theirs[-1] + "\n"]
+        theirs = theirs[:-1] + [_Unit(theirs[-1] + "\n", getattr(theirs[-1], "side", None))]
     return theirs + mine
 
 
+class _Unit(str):
+    """A unit of text that knows which side wrote it (own or cloud)."""
+    side: str | None
+
+    def __new__(cls, text: str, side: str | None):
+        unit = super().__new__(cls, text)
+        unit.side = side
+        return unit
+
+
+def _once(out: list[str], base: list[str], own: list[str], cloud: list[str]) -> list[str]:
+    """A unit that is not in the base and stands exactly once in own and exactly once in cloud stands once in the
+    result, at the cloud's place: both wrote it (an accepted proposal), each side in another region. Units that one
+    side wrote several times stay as they are."""
+    in_base = {_ident(u) for u in base}
+    own_n, cloud_n = Counter(_ident(u) for u in own), Counter(_ident(u) for u in cloud)
+    out_n = Counter(_ident(u) for u in out)
+    twice = {k for k, n in out_n.items() if n > 1 and k and k not in in_base and own_n[k] == 1 and cloud_n[k] == 1}
+    if not twice:
+        return out
+    keep: dict[str, int] = {}
+    for i, u in enumerate(out):
+        k = _ident(u)
+        if k in twice and (k not in keep or (getattr(u, "side", None) == "cloud"
+                                             and getattr(out[keep[k]], "side", None) != "cloud")):
+            keep[k] = i
+    return [u for i, u in enumerate(out) if _ident(u) not in twice or keep[_ident(u)] == i]
+
+
 def _merge_lines(run: _Run, path: str, base: str, own: str, cloud: str) -> str:
-    B, O, C = units(base), units(own), units(cloud)
+    B = units(base)
+    O = [_Unit(u, "own") for u in units(own)]
+    C = [_Unit(u, "cloud") for u in units(cloud)]
     if max(len(B), len(O), len(C)) > MAX_UNITS:
         return _whole_text(run, path, base, own, cloud)
     ib = [_ident(u) for u in B]
@@ -508,7 +539,7 @@ def _merge_lines(run: _Run, path: str, base: str, own: str, cloud: str) -> str:
         if i < len(B):
             out.append(kept(i))
         i += 1
-    return "\n".join(out)
+    return "\n".join(_once(out, B, O, C))
 
 
 def _whole_text(run: _Run, path: str, base: Any, own: Any, cloud: Any) -> Any:
