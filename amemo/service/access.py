@@ -84,6 +84,11 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("GET", f"{V}/records/{{ref}}"): R, ("GET", f"{V}/records/{{ref}}/history"): R,
     ("GET", f"{V}/records/{{ref}}/links"): R, ("GET", f"{V}/records/{{ref}}/properties"): R,
     ("GET", f"{V}/records/{{ref}}/replacements"): R,
+    # версии записи на сервере: её ревизии и ветки участников — читателю; ответ на предложение (принять, взять
+    # целиком, оставить веткой, отозвать) — участнику-человеку; отозвать чужое может только администратор (обработчик)
+    ("GET", f"{V}/records/{{ref}}/versions"): R, ("GET", f"{V}/records/{{ref}}/versions/compare"): R,
+    ("POST", f"{V}/records/{{ref}}/versions/proposals/{{id}}/preview"): _r(MEMBER, person=True),
+    ("POST", f"{V}/records/{{ref}}/versions/proposals/{{id}}"): _r(MEMBER, person=True),
     ("GET", f"{V}/entities/{{ref}}/card"): R, ("GET", f"{V}/graph"): R, ("GET", f"{V}/graph/roles"): R,
     ("GET", f"{V}/graph/roles/bridge"): R, ("GET", f"{V}/changes"): R, ("GET", f"{V}/objects"): R,
     ("GET", f"{V}/objects/{{id}}"): R, ("GET", f"{V}/objects/{{id}}/versions/{{n}}/content"): R,
@@ -212,6 +217,12 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("POST", f"{V}/remotes/preview"): LOC, ("POST", f"{V}/remotes"): LOC, ("POST", f"{V}/remotes/finish"): LOC, ("DELETE", f"{V}/crystals/{{id}}/remote"): LOC,
     ("GET", f"{V}/crystals/{{id}}/sync/plan"): LOC, ("GET", f"{V}/crystals/{{id}}/sync/records"): LOC,
     ("POST", f"{V}/crystals/{{id}}/publish/preview"): LOC, ("POST", f"{V}/records/{{ref}}/personal-copy"): LOC,
+    # версии одной записи (спецификация 2026-12-23-amemo-record-versions-design): свою версию ведёт, обновляет,
+    # объединяет, отправляет и отменяет amemo участника — на сервере команды этих путей нет
+    **{("POST", f"{V}/records/{{ref}}/versions/{end}"): LOC
+       for end in ("merge/preview", "merge", "take", "keep", "own", "send/preview", "send", "different")},
+    ("POST", f"{V}/versions/undo"): LOC, ("GET", f"{V}/crystals/{{id}}/versions"): LOC,
+    ("POST", f"{V}/crystals/{{id}}/versions"): LOC,
     ("GET", f"{V}/crystals/{{id}}/team/members"): LOC, ("PATCH", f"{V}/crystals/{{id}}/team/members/{{uid}}"): LOC,
     ("DELETE", f"{V}/crystals/{{id}}/team/members/{{uid}}"): LOC, ("GET", f"{V}/crystals/{{id}}/team/invitations"): LOC,
     ("POST", f"{V}/crystals/{{id}}/team/invitations"): LOC,
