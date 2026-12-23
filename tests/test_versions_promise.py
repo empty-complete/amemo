@@ -202,7 +202,11 @@ def check_rules(m: Model, s) -> None:
         def lines(b):
             return collections.Counter(merge._ident(u) for u in merge.units((b or {}).get("body", {}).get("ru", ""))
                                        if u.strip())
-        base_lines, own_lines, cloud_lines = lines(m.base_body()), lines(m.own[-1]), lines(cloud)
+        # counted as the merge sees the texts: with the tag renames of both sides replayed
+        seen = merge._replay(dict(m.base_body()), dict(m.own[-1]), dict(cloud),
+                             [p for i, p in m.own_renames if i > m.own_reset],
+                             [p for i, p in m.server_renames if i > m.base_index()], True)
+        base_lines, own_lines, cloud_lines = (lines(x) for x in seen)
         for k, n in lines(plain.body).items():
             if k not in base_lines and own_lines[k] == 1 and cloud_lines[k] == 1:
                 assert n == 1, (k, plain.body)
