@@ -55,6 +55,21 @@ export const versionsQ = {
       gcTime: 0,
       retry: false,
     }),
+  /** An unsaved draft against the text saved since it was started (three texts, nothing written). */
+  draftPreview: (ref: string, base: string, payload: Record<string, unknown>) =>
+    queryOptions({
+      queryKey: ["versions", ref, "draft", base, JSON.stringify(payload)],
+      queryFn: async () =>
+        data(
+          await api.POST("/records/{ref}/versions/draft/preview", {
+            ...rec(ref),
+            body: { base_revision: base, payload },
+          }),
+        ),
+      staleTime: 0,
+      gcTime: 0,
+      retry: false,
+    }),
   proposalPreview: (ref: string, item: string) =>
     queryOptions({
       queryKey: ["versions", ref, "proposal", item],
@@ -131,6 +146,20 @@ export const versionsApi = {
           ...(choices ? { choices } : {}),
           ...(digest ? { digest } : {}),
         },
+      }),
+    ),
+  /** The draft with the choices applied: result.payload and the places that are left; never writes. */
+  draftApply: async (
+    ref: string,
+    base: string,
+    payload: Record<string, unknown>,
+    choices: VersionChoice[],
+    digest: string,
+  ) =>
+    data(
+      await api.POST("/records/{ref}/versions/draft/preview", {
+        ...rec(ref),
+        body: { base_revision: base, payload, choices, digest },
       }),
     ),
   undo: async (by: { changeset?: string; answer?: string; pairing?: string }) =>

@@ -8,3 +8,4 @@ export const VersionsView = lazy(() => load().then((m) => ({ default: m.Versions
 export const ProposalPane = lazy(() => load().then((m) => ({ default: m.ProposalPane })));
 export const CrystalSummary = lazy(() => load().then((m) => ({ default: m.CrystalSummary })));
 export const SendVersion = lazy(() => load().then((m) => ({ default: m.SendVersion })));
+export const DraftMerge = lazy(() => load().then((m) => ({ default: m.DraftMerge })));

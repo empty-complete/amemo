@@ -411,8 +411,8 @@
   "record": {
     "same_versions": "Both versions have the same text and properties.",
     "draft_conflict": "Compare your draft with the saved thought",
-    "draft_conflict_help": "These changes would be applied to saved version {{n}}. Review them before continuing to edit.",
-    "resume_draft": "Continue with these changes",
+    "draft_conflict_help": "The record changed while the draft waited.",
+    "resume_draft": "Continue",
     "drop_old_draft": "Discard draft and keep saved thought",
     "about": "About",
     "mode_human": "Note",
@@ -501,7 +501,9 @@
       "label": "Name the thought as a claim someone could argue with"
     },
     "properties": "Properties",
-    "mentions": "Mentions"
+    "mentions": "Mentions",
+    "saved_text": "Saved",
+    "draft_moved": "The record changed again. Press «Continue» again."
   },
   "source": {
     "panel": "Source",
