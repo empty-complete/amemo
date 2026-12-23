@@ -11,11 +11,14 @@ CREATE INDEX atom_origin ON atom (origin) WHERE origin IS NOT NULL;
 
 -- origin_hash: the server's content_hash when the body was translated (references rewritten to local ids); there
 -- and back gives it again. parents: wire ids of the revisions this one was made from, without a foreign key (a
--- parent may live only on another computer). NULL means «the previous revision of the same row».
+-- parent may live only on another computer). NULL means «the previous revision of the same row». origin_n: the
+-- server's number of a revision that got the next free local number because the copy already used the server's one
+-- (a server restored from an older backup numbers new revisions again); the exchange speaks the server's number.
 ALTER TABLE atom_revision
     ADD COLUMN origin uuid CHECK (origin <> id),
     ADD COLUMN origin_hash text CHECK (origin_hash ~ '^sha256-c[1-9][0-9]*:[0-9a-f]{64}$'),
-    ADD COLUMN parents uuid[];
+    ADD COLUMN parents uuid[],
+    ADD COLUMN origin_n integer CHECK (origin_n >= 1 AND origin_n <> n);
 CREATE UNIQUE INDEX atom_revision_origin ON atom_revision (atom_id, origin) WHERE origin IS NOT NULL;
 CREATE INDEX atom_revision_origin_any ON atom_revision (origin) WHERE origin IS NOT NULL;
 
@@ -46,13 +49,16 @@ FROM remote r WHERE r.crystal = c.id;
 -- 5. An own record and its version in a cloud crystal (filled by amemo/versions/store.py, part 3). One pair per own
 --    record and cloud crystal. crystal has no foreign key and cloud is set to NULL when the copy is removed: the
 --    pair, its base texts and the answers outlive disconnecting and purge. found: how the pair was found.
---    different: when the person said «these are different records» (state 0), NULL otherwise.
+--    different: when the person said «these are different records» (state 0), NULL otherwise. earlier: the cloud row
+--    of the copy this cloud crystal replaced (a server rebuilt from a bundle, amemo.remote.rebuild): its revisions
+--    count when the base of the pair is searched.
 CREATE TABLE version_pair (
     id         uuid PRIMARY KEY CHECK (id::text ~ '^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab]'),
     mine       uuid NOT NULL REFERENCES atom (id) ON DELETE CASCADE,
     crystal    uuid NOT NULL,
     wire       uuid NOT NULL,
     cloud      uuid REFERENCES atom (id) ON DELETE SET NULL,
+    earlier    uuid REFERENCES atom (id) ON DELETE SET NULL,
     found      text NOT NULL CHECK (found IN ('id', 'publish', 'own', 'copy', 'import', 'equal', 'person')),
     different  timestamptz,
     created_at timestamptz NOT NULL DEFAULT now(),

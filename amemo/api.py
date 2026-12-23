@@ -2997,7 +2997,7 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
                                          "server cites files of the team crystal (obj:), not a path on this device — "
                                          "a new file goes with a new record")
             # правка записи, которая уже на сервере: только со связью, ответ — сервера; копия догоняет сразу
-            body = {"proposals": proposals, "links": links or [], "reason": reason,
+            body = {"proposals": sync.server_numbers(conn, proposals), "links": links or [], "reason": reason,
                     **({"client_key": client_key} if client_key else {})}
             result = sync.forward(conn, remote, "POST", "/api/v1/submit", body, agent=agent)
             _catch_up(conn, remote, store)

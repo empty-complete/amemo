@@ -692,8 +692,8 @@ class _Apply:
                 "AND coalesce(r.origin, r.id) = %s", (self.remote.crystal, wire)).fetchone():
             raise SyncError(f"the revision {wire} differs here: the batch is not applied")
         if local is not None:
-            have = self.conn.execute("SELECT n, payload, content_hash, origin_hash, review_state FROM atom_revision "
-                                     "WHERE id = %s", (local,)).fetchone()
+            have = self.conn.execute("SELECT coalesce(origin_n, n), payload, content_hash, origin_hash, review_state "
+                                     "FROM atom_revision WHERE id = %s", (local,)).fetchone()
             if (have[0], self.ids.wire_hash(have[1], have[2], have[3])) != (d["n"], d["content_hash"]):
                 raise SyncError(f"the revision {wire} differs here: the batch is not applied")
             if have[4] == "pending" and d["review_state"] in ("accepted", "declined"):
@@ -704,10 +704,20 @@ class _Apply:
             self._credit(d, local)
             self.known(local, "revision")
             return
-        clash = self.conn.execute("SELECT id FROM atom_revision WHERE atom_id = %s AND n = %s",
-                                  (record_id, d["n"])).fetchone()
-        if clash is not None:
+        # the server's number held by another revision the server confirmed: two histories — not applied
+        if self.conn.execute(
+                "SELECT 1 FROM atom_revision r JOIN sync_known k ON k.ref = r.id AND k.confirmed "
+                "WHERE r.atom_id = %s AND coalesce(r.origin_n, r.n) = %s", (record_id, d["n"])).fetchone():
             raise SyncError(f"the record {d['record']} has another revision {d['n']} here: the batch is not applied")
+        # the number is used here by a revision the server does not have (lost when it was restored from an older
+        # backup, …): the new revision takes the next free number in order of arrival and keeps the server's
+        # number beside it (origin_n), so its text is seen at once; the lost one stays «есть только у вас»
+        n, origin_n = d["n"], None
+        if self.conn.execute("SELECT 1 FROM atom_revision WHERE atom_id = %s AND n = %s",
+                             (record_id, d["n"])).fetchone():
+            n = self.conn.execute("SELECT max(n) + 1 FROM atom_revision WHERE atom_id = %s",
+                                  (record_id,)).fetchone()[0]
+            origin_n = d["n"]
         local, origin = self.ids.fresh("atom_revision", wire)
         body = self.ids.body_in(d["payload"])
         content_hash = d["content_hash"] if body == d["payload"] else canon.content_hash(body)
@@ -715,12 +725,12 @@ class _Apply:
         parents = [_uuid(p, "revision.parents") for p in parents] if isinstance(parents, list) else None
         self.conn.execute(
             "INSERT INTO atom_revision (id, atom_id, n, schema_version, payload, content_hash, changeset_id, "
-            "valid_from, valid_to, recorded_at, review_state, reviewed_by, reviewed_at, origin, origin_hash, parents) "
-            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
-            (local, record_id, d["n"], d["schema_version"], Jsonb(body), content_hash, d["changeset"],
+            "valid_from, valid_to, recorded_at, review_state, reviewed_by, reviewed_at, origin, origin_hash, parents, "
+            "origin_n) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+            (local, record_id, n, d["schema_version"], Jsonb(body), content_hash, d["changeset"],
              d.get("valid_from"), d.get("valid_to"), d["recorded_at"], d["review_state"],
              self.agent(d.get("reviewed_by")), d.get("reviewed_at"), origin,
-             d["content_hash"] if content_hash != d["content_hash"] else None, parents))
+             d["content_hash"] if content_hash != d["content_hash"] else None, parents, origin_n))
         if d.get('ontology') is None:
             self.conn.execute('DELETE FROM revision_ontology WHERE revision=%s', (local,))
         else:
@@ -1649,6 +1659,28 @@ def forward(conn: psycopg.Connection, remote: Remote, method: str, path: str, bo
     return result
 
 
+def server_numbers(conn: psycopg.Connection, proposals):
+    """Proposals of an edit as the server numbers revisions: base_revision and restore_revision name a local number;
+    a revision renumbered here (origin_n, a server restored from an older backup) goes out under the server's number.
+    Anything else is returned as it is."""
+    if not isinstance(proposals, list):
+        return proposals
+    out = []
+    for p in proposals:
+        if isinstance(p, dict) and p.get("record_id"):
+            p = dict(p)
+            for field in ("base_revision", "restore_revision"):
+                n = p.get(field)
+                record = _safe_uuid(str(p["record_id"]).split(":")[-1])
+                if record is not None and isinstance(n, int) and not isinstance(n, bool):
+                    row = conn.execute("SELECT origin_n FROM atom_revision WHERE atom_id = %s AND n = %s",
+                                       (record, n)).fetchone()
+                    if row is not None and row[0] is not None:
+                        p[field] = row[0]
+        out.append(p)
+    return out
+
+
 # отложено из-за кода, которого эта версия не знает: вид связи или записи (внешний ключ на словарь), значение
 # перечня (CHECK-перечень) — копия ждёт обновления amemo, а не человека (рецензия PR #197, L1)
 _UNKNOWN_CODE = re.compile(r"concept|_scheme_\w*fkey|_check\b|violates check constraint", re.IGNORECASE)
@@ -1714,8 +1746,10 @@ def lost_revisions(conn, remote: Remote) -> list[tuple[uuid.UUID, uuid.UUID]]:
     rows = conn.execute(
         "SELECT DISTINCT ON (r.atom_id) r.atom_id, r.id FROM atom_revision r JOIN atom a ON a.id = r.atom_id "
         "JOIN sync_known ka ON ka.ref = a.id AND ka.confirmed AND ka.remote = %(r)s "
-        "WHERE a.crystal = %(c)s AND r.review_state <> 'declined' AND r.n > coalesce((SELECT max(r2.n) "
-        "FROM atom_revision r2 JOIN sync_known k2 ON k2.ref = r2.id AND k2.confirmed WHERE r2.atom_id = a.id), 0) "
+        "WHERE a.crystal = %(c)s AND r.review_state <> 'declined' AND NOT EXISTS (SELECT 1 FROM sync_known kr "
+        "WHERE kr.ref = r.id AND kr.confirmed) AND r.n > coalesce((SELECT max(r2.n) "
+        "FROM atom_revision r2 JOIN sync_known k2 ON k2.ref = r2.id AND k2.confirmed WHERE r2.atom_id = a.id "
+        "AND r2.origin_n IS NULL), 0) "
         "ORDER BY r.atom_id, r.n DESC", {"r": remote.id, "c": remote.crystal}).fetchall()
     return [(a, r) for a, r in rows]
 
@@ -1755,9 +1789,9 @@ def resend_lost(conn: psycopg.Connection, name: str, *, agent: str, transport: T
         payload, n, author = conn.execute(
             "SELECT r.payload, r.n, c.agent FROM atom_revision r JOIN changeset c ON c.id = r.changeset_id "
             "WHERE r.id = %s", (rev_id,)).fetchone()
-        base = conn.execute(
-            "SELECT max(r.n) FROM atom_revision r JOIN sync_known k ON k.ref = r.id AND k.confirmed "
-            "WHERE r.atom_id = %s", (atom_id,)).fetchone()[0]
+        base = conn.execute(            # the server's number of its newest revision (origin_n when renumbered here)
+            "SELECT max(coalesce(r.origin_n, r.n)) FROM atom_revision r JOIN sync_known k ON k.ref = r.id "
+            "AND k.confirmed WHERE r.atom_id = %s", (atom_id,)).fetchone()[0]
         if base is None:
             # у записи нет ни одной ревизии, которую сервер подтвердил: не от чего править — не останавливаться,
             # а сказать (текст остаётся здесь)

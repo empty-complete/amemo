@@ -94,7 +94,7 @@ COLUMNS: dict[str, dict[str, str]] = {
                                           "changeset_id", "valid_from", "valid_to", "recorded_at", "review_state",
                                           "reviewed_by", "reviewed_at")}
                      # 0059: origin and origin_hash map the server's id and hash; parents are wire ids
-                     | {"origin": LOCAL, "origin_hash": LOCAL, "parents": SYNCED},
+                     | {"origin": LOCAL, "origin_hash": LOCAL, "parents": SYNCED, "origin_n": LOCAL},
     "source": {c: SYNCED for c in ("id", "atom_revision_id", "position", "object_id", "object_version", "selectors",
                                    "quote", "edition_id", "role", "verdict", "page", "anchor", "checked_at")},
     "catalyst_credit": {c: SYNCED for c in ("revision", "writer", "person", "role", "observed_model", "effort",
