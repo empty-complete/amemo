@@ -224,10 +224,11 @@ Code, Codex, OpenCode or an API key: Settings → Catalyst. Larger jobs start wi
 - **Connections and budget.** You set the order of the connections and the limits in Settings → Catalyst → Job
   limits. The limits for API keys are zero by default: to use a key, raise the budget, tokens and model calls per 24
   hours. When a subscription reaches its limit, Catalyst asks whether to wait or to go on with the key, and names the
-  price of a step. Before a deep revision or research it shows the scope and the spending limit and waits for you.
+  price of a step. Without a subscription, or when the key comes first in the order, the key is used without a question,
+  within these limits. Before a deep revision or research it shows the scope and the spending limit and waits for you.
 - **What it may do.** **Crystal access** gives each crystal **Denied**, **Read only** or **Read and maintain**.
-  **Personal profile**, that is conclusions about you, is off until you allow it. Records change only after your
-  decision.
+  **Personal profile**, that is conclusions about you, is off until you allow it. By default your records
+  change only after your decision.
 - **Background work.** Catalyst looks for links between new records and for duplicates. It checks every proposal in a
   separate run; to have another model check, turn on **Check with another model**. **Catalyst verifies records** makes
   it check drafts against their sources; it is off by default.
