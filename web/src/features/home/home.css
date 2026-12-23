@@ -198,7 +198,6 @@
   max-width: none;
 }
 .home__scope .fld--inline {
-  width: 8rem;
   height: 28px;
   padding: 0 var(--s-sm);
   border: 0;
@@ -210,6 +209,23 @@
 }
 .home__scope .fld--inline:hover {
   background: var(--surface-tertiary);
+}
+/* the tag field, «Любой вид» and «Любая папка» are one width with one arrow (the field opens the tag list) */
+.home__scope .fld--inline,
+.home__scope .pillsel {
+  width: 10rem;
+  max-width: 100%;
+}
+.home__scope .pillsel select {
+  width: 100%;
+  max-width: none;
+}
+.home__scope .fld--inline {
+  padding-inline-end: calc(var(--s-sm) + 12px);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 16 16' fill='none' stroke='%23888' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.8 6 8 10.2 12.2 6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right var(--s-xs) center;
+  background-size: 12px;
 }
 .home__scope .fld--inline:focus-visible,
 .home__scope .pill button:focus-visible {

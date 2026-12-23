@@ -39,17 +39,17 @@ export function Check({
       {({ isSelected, isIndeterminate }) => (
         <>
           {look === "chip" ? (
-            isSelected && <Icon name="check" size={12} />
+            isSelected && <Icon name="tick" size={12} />
           ) : (
             <span className="uicheck__box" aria-hidden="true">
               {isIndeterminate ? (
-                <Icon name="dash" size={12} />
+                <Icon name="minus" size={12} strokeWidth={2} />
               ) : isSelected ? (
-                <Icon name="check" size={12} />
+                <Icon name="tick" size={12} strokeWidth={2} />
               ) : null}
             </span>
           )}
-          {children}
+          {children != null && children !== false && <span className="uicheck__text">{children}</span>}
         </>
       )}
     </Checkbox>

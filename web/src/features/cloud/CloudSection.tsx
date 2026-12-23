@@ -63,14 +63,16 @@ export function CloudSection() {
   const box = useRef<HTMLDivElement>(null);
   const link = useOpenLink();
   const follow = useRef(false);
+  const placed = useRef<HTMLElement | null>(null); // what this effect focused last, or the pressed switch
   const toggle = useMutation({
     mutationFn: (v: boolean) => (v ? startCloud() : stopCloud()),
     onSuccess: (data, v) => {
+      // the switch the person pressed holds the focus: the next action («Войти») may take it from there
+      placed.current = box.current?.querySelector<HTMLElement>('[role="switch"]') ?? null;
       put(data);
       follow.current = v;
     },
   });
-  const placed = useRef<HTMLElement | null>(null); // what this effect focused last
   useEffect(() => {
     const root = box.current;
     const now = status.data;
@@ -399,6 +401,7 @@ function SignInRow({ r, crystals, person }: { r: CloudSignIn; crystals: CloudCry
           <Button
             size="sm"
             variant="ghost"
+            className="cloud-item__write"
             isDisabled={busy || stale || chosen.length === 0}
             onPress={() => decide.mutate({ decision: "approve", write: true })}
           >

@@ -17,22 +17,6 @@
   max-width: 100%;
 }
 
-.search-filters:has(.uifold[data-expanded]) {
-  flex-basis: 100%;
-}
-
-.search-tools .uifold__trigger {
-  max-width: 100%;
-  color: var(--foreground);
-  font-weight: 400;
-  overflow-wrap: anywhere;
-}
-
-.search-active {
-  margin-inline-start: var(--s-xs);
-  color: var(--ink-2);
-}
-
 .search-tools fieldset {
   margin: var(--s-xs) 0 0;
   padding: 0;

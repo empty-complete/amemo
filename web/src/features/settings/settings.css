@@ -127,8 +127,12 @@
     flex-basis: 100%;
   }
   /* a field on its own line starts at the left edge and takes the full width, as the other rows (the name) */
+  /* (the cell is a grid: .settings__row > span) */
+  .settings__row > .settings__ctl:has(input.fld) {
+    justify-items: stretch;
+  }
   .settings__row > .settings__ctl:has(input.fld) > :first-child {
-    flex: 1 1 auto;
+    width: 100%;
     min-width: 0;
   }
   .settings__row > .settings__id code {

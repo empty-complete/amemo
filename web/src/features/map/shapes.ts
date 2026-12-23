@@ -1,6 +1,6 @@
 // Crystals on the memory map (Figma K-09): with «Все кристаллы» chosen, a record's crystal is told by the shape of its
 // node — the main crystal keeps circles, the others take a diamond, a square, a triangle, a hexagon, a triangle down,
-// a pentagon, a star and a cross. The fill still tells the family and a dashed ring still means «on review». More
+// a pentagon, a spark and a cross. The fill still tells the family and a dashed ring still means «on review». More
 // crystals than shapes: the first ones keep a shape each and the rest share the last, and the legend says how many.
 import type { MapNode } from "./model";
 
@@ -12,7 +12,7 @@ export type Shape =
   | "hexagon"
   | "down"
   | "pentagon"
-  | "star"
+  | "spark"
   | "cross";
 export const SHAPES: readonly Shape[] = [
   "circle",
@@ -22,7 +22,7 @@ export const SHAPES: readonly Shape[] = [
   "hexagon",
   "down",
   "pentagon",
-  "star",
+  "spark",
   "cross",
 ];
 /** Crystals that get a shape each; past it the last shape is shared. */
@@ -104,12 +104,12 @@ export function traceShape(ctx: Path, shape: Exclude<Shape, "circle">, x: number
       else ctx.lineTo(x + (dx ?? 0), y + (dy ?? 0));
     });
   } else {
-    // a hexagon, a pentagon and a star: points around the centre (the star alternates an inner radius)
+    // a hexagon, a pentagon and a spark: points around the centre (the spark alternates an inner radius)
     const n = shape === "hexagon" ? 6 : shape === "pentagon" ? 5 : 10;
     const start = shape === "hexagon" ? 0 : -Math.PI / 2;
     for (let i = 0; i < n; i++) {
       const a = start + ((Math.PI * 2) / n) * i;
-      const rr = shape === "star" ? (i % 2 ? r * 0.5 : r * 1.15) : shape === "pentagon" ? r * 1.05 : r;
+      const rr = shape === "spark" ? (i % 2 ? r * 0.5 : r * 1.15) : shape === "pentagon" ? r * 1.05 : r;
       const px = x + rr * Math.cos(a);
       const py = y + rr * Math.sin(a);
       if (i === 0) ctx.moveTo(px, py);

@@ -132,7 +132,7 @@
   align-items: flex-start;
   gap: var(--s-xs);
 }
-.cloud-item__crystal > span:not(.uicheck__box) {
+.cloud-item__crystal > .uicheck__text > span {
   display: flex;
   flex-direction: column;
 }
@@ -196,4 +196,19 @@
   width: 1px;
   height: 1px;
   overflow: hidden;
+}
+/* phone: «Не пускать» (the cross) closes the row of the first button; the longer «чтение и запись» goes under them */
+@media (max-width: 40rem) {
+  .cloud-item__acts:has(> .cloud-item__write) {
+    display: grid;
+    grid-template-columns: auto auto;
+    justify-content: space-between;
+    width: 100%;
+    margin-left: 0;
+  }
+  .cloud-item__acts > .cloud-item__write {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
 }

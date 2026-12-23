@@ -246,6 +246,7 @@
     "loading_more": "Loading…"
   },
   "filters": {
+    "remove": "Remove the filter «{{name}}»",
     "title": "Filters",
     "clear": "Clear filters",
     "tag": "Tags",
