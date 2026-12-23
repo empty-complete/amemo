@@ -358,6 +358,13 @@ def _store(conn: psycopg.Connection, url: str, made: dict, name: str | None, mov
         # подключается заново. Всё, что она знала, — неподтверждённое: сервер мог потерять это при восстановлении;
         # первая порция подтверждает то, что у сервера есть, а неподтверждённое копия не удаляет никогда
         with conn.transaction():
+            # a former copy merged into another crystal while its connection row stayed (detached): it comes back
+            # active under a free name, as _rejoin does without the row (fixes-storage-7)
+            gone = conn.execute("SELECT name FROM crystal WHERE id = %s AND retired_at IS NOT NULL",
+                                (crystal["id"],)).fetchone()
+            if gone is not None:
+                conn.execute("UPDATE crystal SET retired_at = NULL, merged_into = NULL, name = %s WHERE id = %s",
+                             (free_label(conn, gone[0]), crystal["id"]))
             conn.execute("UPDATE remote SET url = %s, token = %s, token_id = %s, crystal_name = %s, role = %s, "
                          "member = %s, checked_at = now(), state = 'connected', sync = true, cursor = 0, "
                          "cursor_mark = NULL, sync_state = NULL, sync_error = NULL, retry = false, complete = false "

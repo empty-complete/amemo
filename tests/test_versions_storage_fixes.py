@@ -5,7 +5,7 @@ import uuid
 
 import pytest
 
-from amemo import bundle, records, remote, sync, team
+from amemo import bundle, crystals, records, remote, sync, team
 from amemo.ids import uuid7
 from amemo.versions import store
 from amemo.ocfl_store import ObjectStore
@@ -216,3 +216,28 @@ def test_later_revisions_are_not_lost_while_the_full_read_goes_on(two):
     assert sync.summary(b.conn, b.crystal)["lost"] == 0
     sync.pull(b.conn, "team", b.transport)
     assert sync.lost_revisions(b.conn, sync.get(b.conn, "team")) == []
+
+
+# --- fixes-storage-7 ---
+
+def test_a_former_copy_merged_away_with_its_row_kept_comes_back_active(two, monkeypatch):
+    b, server = two["b"], two["server"]
+    sync.disable(b.conn, "team", confirm=True, agent=b.agent)
+    monkeypatch.setattr(remote, "_request", lambda *args, **kw: {})
+    remote.remove(b.conn, "team")
+    assert b.conn.execute("SELECT count(*) FROM remote WHERE crystal = %s", (b.crystal,)).fetchone()[0] == 1
+    crystals.merge(b.conn, b.crystal, b.personal, agent=b.agent)
+    code = team.invite(server, member=b.uid)["code"]
+    joined = {}
+
+    def request(method, url, *, body=None, token=None, opener=None):
+        if url.endswith("/join/preview"):
+            return team.preview(server, body["code"])
+        joined.update(team.join(server, body["code"], name=body["name"], uid=body["uid"], device=body["device"]))
+        return joined
+
+    monkeypatch.setattr(remote, "_request", request)
+    remote.add(b.conn, "http://127.0.0.1:8767", code, agent=b.agent)
+    assert b.conn.execute("SELECT retired_at, merged_into FROM crystal WHERE id = %s",
+                          (b.crystal,)).fetchone() == (None, None)
+    assert str(b.crystal) in {str(c["id"]) for c in crystals.listing(b.conn)}
