@@ -69,29 +69,6 @@
       "done_many": "{{count}} records are published. They go to the server with the next exchange.",
       "done_other": "{{count}} records are published. They go to the server with the next exchange."
     },
-    "divergence": {
-      "title": "Divergence",
-      "intro": "The record was changed here and on the server at the same time. No text is lost: the text you do not choose stays in the history.",
-      "current": "Now on the server",
-      "other": "The other edit",
-      "by": "{{who}}, {{when}}",
-      "keep": "Keep the current one",
-      "take": "Take the other one",
-      "merge": "Write a merged text",
-      "merged": "Merged text",
-      "save": "Save the merged text",
-      "done_keep": "The current text is kept.",
-      "done_take": "The other text is taken.",
-      "done_merge": "The merged text is saved.",
-      "gone": "The divergence is resolved already.",
-      "field": {
-        "label": "Title",
-        "summary_plain": "Summary",
-        "body": "Text",
-        "description": "Description"
-      },
-      "others": "The other differences ({{fields}}) are not text: they stay as in the current version. You can change them by editing the record."
-    },
     "section": {
       "members": "Members",
       "joined": "since {{date}}",

@@ -18,7 +18,7 @@ import { type Content, RecordContent } from "../record/Content";
 import { Properties } from "../record/Properties";
 import { kindLabel, recordPath } from "../records/RecordList";
 import { SourcePanel } from "../source/SourcePanel";
-import { DivergenceView } from "../team/lazy";
+import { ProposalPane } from "../versions/lazy";
 import { DiffFields } from "./DiffFields";
 import { fieldDiff, wordDiff } from "./diff";
 import { REASON_ICON } from "./reasons";
@@ -316,7 +316,16 @@ export function ReviewItemPane({
       {item.reason === "edit" && v.data.proposed && <Diff v={v.data} />}
       {item.reason === "divergence" && (
         <Suspense fallback={null}>
-          <DivergenceView view={v.data} />
+          {/* a suggested version: the merge step of the screen «Версии» (part 5 of the versions) */}
+          <ProposalPane
+            recordRef={record.ref}
+            itemId={item.id}
+            who={agentName(
+              (v.data.proposed as { agent?: string } | null)?.agent ?? item.author ?? record.agent,
+              i18n.language,
+            )}
+            crystal={(record as { crystal?: { name?: string } | null }).crystal?.name ?? ""}
+          />
         </Suspense>
       )}
       {item.reason === "source_changed" && <Versions v={v.data} />}
