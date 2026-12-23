@@ -31,7 +31,7 @@
   border-radius: var(--r-panel);
   background: var(--surface-secondary);
 }
-.bpreset > span {
+.bpreset > span:not(.uicheck__box) {
   display: grid;
   gap: var(--s-3xs);
 }
@@ -96,12 +96,7 @@
 }
 
 /* редкое — отчёт для чтения — под раскрывашкой, чтобы не путать с обычной подборкой */
-.bmore {
+.bmore .uifold__panel {
   display: grid;
   gap: var(--s-xs);
-}
-.bmore summary {
-  color: var(--muted);
-  font-size: var(--t-label);
-  cursor: pointer;
 }

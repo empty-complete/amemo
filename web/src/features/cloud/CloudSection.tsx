@@ -30,6 +30,7 @@ import {
 } from "./api";
 import { LinkFallback, useOpenLink } from "./OpenLink";
 import "./cloud.css";
+import { Check } from "../../ui/Check";
 
 const POLL = 3000; // мс: новый вход из чата появляется сам, пока раздел открыт и доступ включён
 
@@ -403,20 +404,18 @@ function SignInRow({ r, crystals, person }: { r: CloudSignIn; crystals: CloudCry
       <fieldset className="cloud-item__crystals">
         <legend className="cloud-item__code-label">{t("cloud.crystals_prompt")}</legend>
         {crystals.map((c) => (
-          <label key={c.id} className="cloud-item__crystal">
-            <input
-              type="checkbox"
-              checked={chosen.includes(c.id)}
-              disabled={busy}
-              onChange={(e) =>
-                setChosen((was) => (e.target.checked ? [...was, c.id] : was.filter((id) => id !== c.id)))
-              }
-            />
+          <Check
+            key={c.id}
+            className="cloud-item__crystal"
+            checked={chosen.includes(c.id)}
+            disabled={busy}
+            onChange={(on) => setChosen((was) => (on ? [...was, c.id] : was.filter((id) => id !== c.id)))}
+          >
             <span>
               {c.name}
               {c.team && <small className="muted cloud-item__team">{t("cloud.team_crystal")}</small>}
             </span>
-          </label>
+          </Check>
         ))}
       </fieldset>
       {stale && <p className="muted">{t("cloud.too_old")}</p>}

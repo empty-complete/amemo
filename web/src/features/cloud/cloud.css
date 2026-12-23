@@ -132,7 +132,7 @@
   align-items: flex-start;
   gap: var(--s-xs);
 }
-.cloud-item__crystal > span {
+.cloud-item__crystal > span:not(.uicheck__box) {
   display: flex;
   flex-direction: column;
 }

@@ -7,6 +7,7 @@ import { q, type RecordFilter } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { Icon } from "../../ui/icons";
 import { pickText } from "../../ui/lang";
+import { Select } from "../../ui/Select";
 import { useCrystal } from "../crystals/choice";
 import { useDebounced, useSuggest } from "../write/Suggest";
 import { knownSpelling, knownTag, useTagPool } from "../write/tagPool";
@@ -191,11 +192,11 @@ export function RecordFilters({
     <div className="filters recfilters" role="group" aria-label={t("filters.title")}>
       {lead}
       <TagFilter value={value.tag ?? []} onChange={(tag) => set({ tag })} />
-      <select
-        className="fld recfilters__sel"
-        aria-label={t("filters.kind")}
+      <Select
+        className="recfilters__sel"
+        label={t("filters.kind")}
         value={kind}
-        onChange={(e) => set({ kind: e.target.value ? [e.target.value] : [] })}
+        onChange={(v) => set({ kind: v ? [v] : [] })}
       >
         <option value="">{t("filters.kind_any")}</option>
         <optgroup label={t("filters.kinds")}>
@@ -205,12 +206,12 @@ export function RecordFilters({
             </option>
           ))}
         </optgroup>
-      </select>
-      <select
-        className="fld recfilters__sel"
-        aria-label={t("filters.status")}
+      </Select>
+      <Select
+        className="recfilters__sel"
+        label={t("filters.status")}
         value={status}
-        onChange={(e) => set({ status: e.target.value ? [e.target.value as Status] : [] })}
+        onChange={(v) => set({ status: v ? [v as Status] : [] })}
       >
         <option value="">{t("filters.status_any")}</option>
         {STATUSES.map((s) => (
@@ -218,7 +219,7 @@ export function RecordFilters({
             {t(`status.${s}`)}
           </option>
         ))}
-      </select>
+      </Select>
       <ObjectFilter value={value.about} onChange={(about) => set({ about })} />
       {hasFilter(value) && (
         <button type="button" className="chipbtn" onClick={() => onChange({})}>

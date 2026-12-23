@@ -7,6 +7,7 @@ import { ApiError, problemText } from "../../api/errors";
 import { contentUrl, type ObjectType, q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { AuthedImg } from "../../ui/FileLink";
+import { Fold } from "../../ui/Fold";
 import { Icon } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
 import { MarkdownView, SelectQuote, SlidesView } from "../source/FileViews";
@@ -161,8 +162,7 @@ export function SourcePicker({
           )}
           {!obj ? (
             <>
-              <details>
-                <summary>{t("documents.identifier")}</summary>
+              <Fold summary={t("documents.identifier")}>
                 <label>
                   {t("documents.identifier")}
                   <input value={identifier} onChange={(e) => setIdentifier(e.target.value)} />
@@ -189,7 +189,7 @@ export function SourcePicker({
                 >
                   {t("pick.done")}
                 </button>
-              </details>
+              </Fold>
               <div className="pick__find">
                 <input
                   className="fld"
@@ -411,8 +411,7 @@ export function SourcePicker({
                 </>
               )}
               {quote && (
-                <details>
-                  <summary>{t("documents.context")}</summary>
+                <Fold summary={t("documents.context")}>
                   <label>
                     {t("documents.prefix")}
                     <input value={prefix} onChange={(e) => setPrefix(e.target.value)} />
@@ -421,7 +420,7 @@ export function SourcePicker({
                     {t("documents.suffix")}
                     <input value={suffix} onChange={(e) => setSuffix(e.target.value)} />
                   </label>
-                </details>
+                </Fold>
               )}
               {kind !== "sheet" && kind !== "image" && (
                 <label className="pick__quote">

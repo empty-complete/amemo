@@ -7,6 +7,8 @@ import { api, data } from "../../api/client";
 import { errorText, problemFromResponse } from "../../api/errors";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
+import { FileButton } from "../../ui/FileButton";
+import { Fold } from "../../ui/Fold";
 import { EditionLinks } from "./EditionLinks";
 
 type S = components["schemas"];
@@ -226,10 +228,9 @@ function Actions({ doc, owner, revision, citedVersion }: { doc: Doc; owner: stri
             </ul>
           )}
           {doc.manage && (
-            <label>
+            <FileButton chosen={file?.name} onFiles={(files) => setFile(files[0] ?? null)}>
               {t("documents.newfile")}
-              <input type="file" onChange={(e) => setFile(e.currentTarget.files?.[0] ?? null)} />
-            </label>
+            </FileButton>
           )}
           {file && (
             <button type="button" disabled={replace.isPending} onClick={() => replace.mutate()}>
@@ -239,8 +240,7 @@ function Actions({ doc, owner, revision, citedVersion }: { doc: Doc; owner: stri
         </>
       )}
       {doc.manage && (
-        <details>
-          <summary>{t("documents.manage")}</summary>
+        <Fold summary={t("documents.manage")}>
           {(["remote", "archive"] as const).map((a) => (
             <button
               key={a}
@@ -299,7 +299,7 @@ function Actions({ doc, owner, revision, citedVersion }: { doc: Doc; owner: stri
               </button>
             </>
           )}
-        </details>
+        </Fold>
       )}
       {err && <p role="alert">{errorText(err, t("chat.offline"))}</p>}
     </section>

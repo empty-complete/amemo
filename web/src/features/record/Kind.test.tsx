@@ -5,6 +5,7 @@ import type { components } from "../../api/schema";
 import { i18n } from "../../app/i18n";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
+import { chooseValue, selectTrigger } from "../../test/select";
 import { RecordPage } from "./RecordPage";
 
 vi.mock("../source/PdfPage", () => ({ default: () => <div>PDF</div> }));
@@ -117,7 +118,7 @@ test("owner changes the kind of the revision shown; the choice is pinned and rec
   const kind = await section();
   await userEvent.click(within(kind).getByRole("button", { name: "Изменить вид…" }));
   const dialog = await screen.findByRole("dialog", { name: "Изменить вид" });
-  await userEvent.selectOptions(within(dialog).getByRole("combobox", { name: "Вид" }), "question");
+  await chooseValue(userEvent.setup(), "Вид", "question", dialog);
   await userEvent.click(within(dialog).getByRole("button", { name: "Сохранить" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   expect(puts).toEqual([{ kind: "question", revision: 1 }]);
@@ -133,7 +134,7 @@ test("a kind whose template the record does not meet keeps the current kind and 
   const kind = await section();
   await userEvent.click(within(kind).getByRole("button", { name: "Изменить вид…" }));
   const dialog = await screen.findByRole("dialog", { name: "Изменить вид" });
-  await userEvent.selectOptions(within(dialog).getByRole("combobox", { name: "Вид" }), "parameter");
+  await chooseValue(userEvent.setup(), "Вид", "parameter", dialog);
   await userEvent.click(within(dialog).getByRole("button", { name: "Сохранить" }));
   const alert = await within(dialog).findByRole("alert");
   expect(alert).toHaveTextContent("вид остался прежним");
@@ -167,8 +168,8 @@ test("a reviewed alias is offered under the kind it names; the kind code is what
   const kind = await section();
   await userEvent.click(within(kind).getByRole("button", { name: "Изменить вид…" }));
   const dialog = await screen.findByRole("dialog", { name: "Изменить вид" });
-  const option = within(dialog).getByRole("option", { name: "Заметка — Мысль" });
-  await userEvent.selectOptions(within(dialog).getByRole("combobox", { name: "Вид" }), option);
+  await userEvent.click(selectTrigger("Вид", dialog));
+  await userEvent.click(await screen.findByRole("option", { name: "Заметка — Мысль" }));
   await userEvent.click(within(dialog).getByRole("button", { name: "Сохранить" }));
   await waitFor(() => expect(puts).toEqual([{ kind: "note", revision: 1 }]));
 });

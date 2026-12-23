@@ -534,3 +534,76 @@
 .dupscan__text {
   overflow-wrap: anywhere;
 }
+/* the search takes the row, «Фильтры» sits at its end; the choices open in a panel */
+.rfilters {
+  flex-wrap: nowrap;
+  align-items: center;
+}
+.rfilters form {
+  flex: 1;
+  min-width: 0;
+}
+.rfilters form .fld {
+  width: 100%;
+}
+.rfilters__btn {
+  flex-shrink: 0;
+}
+.rfilters__count {
+  min-width: 18px;
+  padding: 0 var(--s-3xs);
+  border-radius: 999px;
+  background: var(--foreground);
+  color: var(--background);
+  font-size: var(--t-meta);
+  line-height: 18px;
+  text-align: center;
+}
+.rfilters__panel {
+  width: 320px;
+}
+.rfilters__dialog {
+  display: grid;
+  gap: var(--s-xs);
+  padding: var(--s-2xs);
+  outline: none;
+}
+.rfilters__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 11rem);
+  align-items: center;
+  gap: var(--s-xs);
+  font-size: var(--t-label);
+}
+.rfilters__reset {
+  justify-self: start;
+}
+/* «Показать ещё»: a normal button, not a bar across the column */
+.review__list > .review__more {
+  align-self: center;
+}
+/* the tab names stay on one line; on a narrow column the tabs scroll instead of wrapping */
+.rtabs {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.rtab {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+/* blocks over the queue keep to the column's width */
+.review__list > * {
+  min-width: 0;
+  max-width: calc(100% - 2 * var(--s-md));
+}
+.review__list > .queue {
+  max-width: none;
+}
+@media (max-width: 40rem) {
+  .rtab {
+    padding-inline: var(--s-xs);
+  }
+}
+.review__list > .clearpairs {
+  margin-inline: var(--s-md);
+}

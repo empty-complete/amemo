@@ -4,6 +4,7 @@ import { Icon } from "../../ui/icons";
 import type { CaptureFile } from "./captureFileStore";
 import { pdfSource } from "./captureSubmission";
 import "./captureFiles.css";
+import { Select } from "../../ui/Select";
 
 export function AddFiles({ disabled, onAdd }: { disabled: boolean; onAdd: (files: File[]) => void }) {
   const { t } = useTranslation();
@@ -62,17 +63,15 @@ export function CaptureFiles({
               <span className="capture-file-name" title={file.name}>
                 {file.name}
               </span>
-              <select
-                aria-label={t("captureFiles.role", { name: file.name })}
+              <Select
+                label={t("captureFiles.role", { name: file.name })}
                 disabled={disabled}
                 value={file.role}
-                onChange={(e) =>
-                  onEdit(file.id, { role: e.target.value === "source" ? "source" : "attachment" })
-                }
+                onChange={(v) => onEdit(file.id, { role: v === "source" ? "source" : "attachment" })}
               >
                 <option value="attachment">{t("captureFiles.attachment")}</option>
                 <option value="source">{t("captureFiles.source")}</option>
-              </select>
+              </Select>
               <button
                 type="button"
                 disabled={disabled}

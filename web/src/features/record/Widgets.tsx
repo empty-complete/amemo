@@ -12,6 +12,7 @@ import { Icon } from "../../ui/icons";
 import { KindChip } from "../../ui/KindChip";
 import { type LangString, pickText } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
+import { Select } from "../../ui/Select";
 import { eventText } from "../changes/event";
 import { LinkEvidence } from "../linkreview/LinkEvidence";
 import { WithdrawLink, WithdrawnLinks } from "../linkreview/OwnerActions";
@@ -201,9 +202,9 @@ function RevisionDiff({ view, n, revisions }: { view: View; n: number; revisions
           </pre>
         </details>
       )}
-      <label>
-        {t("record.version_from", { n })}{" "}
-        <select className="fld" value={to} onChange={(e) => setTo(Number(e.target.value))}>
+      <div className="vdiff__pick">
+        <span aria-hidden="true">{t("record.version_from", { n })}</span>
+        <Select label={t("record.version_from", { n })} value={String(to)} onChange={(v) => setTo(Number(v))}>
           {revisions
             .filter((v) => v !== n)
             .map((v) => (
@@ -211,8 +212,8 @@ function RevisionDiff({ view, n, revisions }: { view: View; n: number; revisions
                 {t("record.version_number", { n: v })}
               </option>
             ))}
-        </select>
-      </label>
+        </Select>
+      </div>
       {old.isError || (to !== view.revision && other.isError) ? (
         <RegionState state="error" message={t("region.offline")} />
       ) : !old.data || !target ? (

@@ -12,6 +12,8 @@ import { formatDate } from "../../ui/format";
 import { recordPath } from "../records/RecordList";
 import { parts as makeParts, type Part, requestKey, segments } from "./segments";
 import "./derived.css";
+import { Check } from "../../ui/Check";
+import { Select } from "../../ui/Select";
 
 type S = components["schemas"];
 type Derived = S["RecordDerived"];
@@ -344,20 +346,19 @@ function SplitDialog({ view, onClose, onDone }: { view: Derived; onClose: () => 
                         }}
                       />
                     </label>
-                    <label className="derived__skip">
-                      <input
-                        type="checkbox"
-                        checked={!skipped.has(i)}
-                        onChange={() => {
-                          const next = new Set(skipped);
-                          if (next.has(i)) next.delete(i);
-                          else next.add(i);
-                          setSkipped(next);
-                          reset();
-                        }}
-                      />
+                    <Check
+                      className="derived__skip"
+                      checked={!skipped.has(i)}
+                      onChange={() => {
+                        const next = new Set(skipped);
+                        if (next.has(i)) next.delete(i);
+                        else next.add(i);
+                        setSkipped(next);
+                        reset();
+                      }}
+                    >
                       {t("derived.keep_part")}
-                    </label>
+                    </Check>
                   </li>
                 ))}
               </ol>
@@ -485,19 +486,19 @@ function GroupDialog({
             <legend>{t("derived.pick")}</legend>
             {candidates.length === 0 && <p className="muted">{t("derived.no_candidates")}</p>}
             {candidates.map((c) => (
-              <label key={c.ref} className="derived__skip">
-                <input
-                  type="checkbox"
-                  checked={picked.has(c.ref)}
-                  onChange={() => {
-                    const next = new Set(picked);
-                    if (next.has(c.ref)) next.delete(c.ref);
-                    else next.add(c.ref);
-                    setPicked(next);
-                  }}
-                />
+              <Check
+                key={c.ref}
+                className="derived__skip"
+                checked={picked.has(c.ref)}
+                onChange={() => {
+                  const next = new Set(picked);
+                  if (next.has(c.ref)) next.delete(c.ref);
+                  else next.add(c.ref);
+                  setPicked(next);
+                }}
+              >
                 {c.label}
-              </label>
+              </Check>
             ))}
           </fieldset>
           <span role="status" aria-live="polite" className={error ? "derived__error" : "sr-only"}>
@@ -619,18 +620,14 @@ function MoleculeDialog({ id, recordRef, onClose }: { id: string; recordRef: str
                   </label>
                   {v.state === "active" && candidates.length > 0 && (
                     <div className="derived__row">
-                      <select
-                        aria-label={t("derived.add_pick")}
-                        value={add}
-                        onChange={(e) => setAdd(e.target.value)}
-                      >
+                      <Select label={t("derived.add_pick")} value={add} onChange={(v) => setAdd(v)}>
                         <option value="">{t("derived.add_pick")}</option>
                         {candidates.map((c) => (
                           <option key={c.ref} value={c.ref}>
                             {c.label}
                           </option>
                         ))}
-                      </select>
+                      </Select>
                       <Button
                         size="sm"
                         variant="ghost"
