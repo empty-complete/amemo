@@ -187,6 +187,7 @@
     "forget_info": "This also blocks future extraction from these sources. The original source notes remain in your crystal.",
     "sources": "Source revisions",
     "agreement": "Owner agreement",
-    "observation": "Observation"
+    "observation": "Observation",
+    "source_n": "Record {{n}}"
   }
 }

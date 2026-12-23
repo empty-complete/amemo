@@ -2235,7 +2235,7 @@ const scenes = {
     await panel.locator(".chat-threads").waitFor();
     await shot(page, "14b-catalyst-chats");
     await panel.getByRole("button", { name: t("chat.help") }).click();
-    await panel.locator(".chat-faq summary").first().click();
+    await panel.locator(".chat-faq .uifold__trigger").first().click();
     await shot(page, "14b-catalyst-questions");
     // нет модели: одно предложение и кнопка в настройки
     state.agents = state.agents.map((a) => ({
@@ -2401,15 +2401,20 @@ const scenes = {
   async "17-keeper-effort"(page) {
     await keeperMocks(page, { linker: { client: "claude-code", model: "claude-opus-5-5", effort: "high" } });
     await openKeeper(page);
-    const effort = page.getByRole("combobox", { name: t("keeper.effort") }).first();
+    // the app's select: a button named by its value and label, its levels in an open list
+    const effort = page.getByRole("button", { name: new RegExp(`${t("keeper.effort")}$`) }).first();
     await effort.waitFor();
     await effort.scrollIntoViewIfNeeded();
+    const value = (await effort.textContent()) ?? "";
+    await effort.click();
+    await page.getByRole("option").first().waitFor();
     await page.waitForTimeout(300);
     await shot(page, "17-keeper-effort", {
-      value: await effort.inputValue(),
-      options: await effort.locator("option").allTextContents(),
+      value,
+      options: await page.getByRole("option").allTextContents(),
       row: await box(page.locator(".kcard").first()),
     });
+    await page.keyboard.press("Escape");
   },
   // 18. страница приглашения сервера команды (/ui/join): код во фрагменте, имя введено, вход, отказ. Служба образца —
   // не сервер команды, поэтому ответ POST /api/v1/join подменяется (форма ответа — по контракту TeamJoined/Problem)
@@ -4001,10 +4006,10 @@ const scenes = {
           : route.continue(),
     );
     await openKeeper(page);
-    const memory = page.locator("details.kmem").first();
+    const memory = page.locator(".uifold.kmem").first();
     await memory.waitFor();
     await memory.scrollIntoViewIfNeeded();
-    await memory.locator("summary").first().click();
+    await memory.locator(".uifold__trigger").first().click();
     await page.waitForTimeout(300);
     await shot(page, "76-catalyst-memory", { memory: await box(memory) });
   },

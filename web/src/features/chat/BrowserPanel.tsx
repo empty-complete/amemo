@@ -5,6 +5,8 @@ import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
 import type { components } from "../../api/schema";
 import "../keeper/catalyst-ui.css";
+import { Check } from "../../ui/Check";
+import { Select } from "../../ui/Select";
 
 type Policy = components["schemas"]["BrowserPolicy"];
 export function BrowserSettings({ scope }: { scope: unknown[] }) {
@@ -31,14 +33,9 @@ export function BrowserSettings({ scope }: { scope: unknown[] }) {
       <h3>{t("research.browser")}</h3>
       {p && (
         <fieldset disabled={update.isPending}>
-          <label>
-            <input
-              type="checkbox"
-              checked={p.enabled}
-              onChange={(e) => update.mutate({ ...p, enabled: e.target.checked })}
-            />
+          <Check checked={p.enabled} onChange={(enabled) => update.mutate({ ...p, enabled })}>
             {t("research.enable")}
-          </label>
+          </Check>
           <p className="muted">{t("research.domain_policy")}</p>
           <table>
             <tbody>
@@ -64,14 +61,15 @@ export function BrowserSettings({ scope }: { scope: unknown[] }) {
             {t("research.domain")}
             <input value={host} onChange={(e) => setHost(e.target.value)} />
           </label>
-          <select
-            aria-label={t("research.rule")}
+          <Select
+            label={t("research.rule")}
             value={rule}
-            onChange={(e) => setRule(e.target.value === "allowed" ? "allowed" : "denied")}
+            disabled={update.isPending}
+            onChange={(value) => setRule(value === "allowed" ? "allowed" : "denied")}
           >
             <option value="denied">{t("research.denied")}</option>
             <option value="allowed">{t("research.allowed")}</option>
-          </select>
+          </Select>
           <button
             type="button"
             disabled={!host.trim()}

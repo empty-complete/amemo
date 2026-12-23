@@ -504,14 +504,10 @@ a.chat-ref:focus-visible {
 .chat-faq {
   border-bottom: 1px solid var(--separator);
 }
-.chat-faq summary {
+.chat-faq .uifold__trigger {
   padding: var(--s-xs) 0;
   font-size: var(--t-label);
   font-weight: 500;
-  cursor: pointer;
-}
-.chat-faq summary:focus-visible {
-  outline: 2px solid var(--focus);
 }
 .chat-faq p {
   margin: 0 0 var(--s-sm);

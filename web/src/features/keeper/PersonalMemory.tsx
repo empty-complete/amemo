@@ -8,6 +8,7 @@ import type { components } from "../../api/schema";
 import { ProfileConsent } from "./ProfileConsent";
 import { memoryKey, refreshMemory } from "./profile";
 import "./catalyst-ui.css";
+import { Fold } from "../../ui/Fold";
 
 type Note = components["schemas"]["CatalystMemoryNote"];
 type State = components["schemas"]["CatalystMemoryState"];
@@ -41,18 +42,18 @@ function MemoryEntry({ note, item }: { note: Note; item?: State["items"][number]
         </p>
       )}
       {item && item.sources.length > 0 && (
-        <details>
-          <summary>{t("memory.sources")}</summary>
+        <Fold level={4} summary={t("memory.sources")}>
           <ul>
-            {item.sources.map((s) => (
+            {item.sources.map((s, i) => (
               <li key={s.ref}>
+                {/* the record by a link, never by its id */}
                 <Link to="/atom/$ref" params={{ ref: s.ref }} search={{ view: "human" }}>
-                  {s.ref} · v{s.revision}
+                  {t("memory.source_n", { n: i + 1 })}
                 </Link>
               </li>
             ))}
           </ul>
-        </details>
+        </Fold>
       )}
       {action === null ? (
         (item ? (["correct", "delete", "forget"] as const) : (["include"] as const)).map((a) => (
@@ -119,8 +120,11 @@ export function PersonalMemory() {
       {state.error && <p role="alert">{errorText(state.error, t("region.offline"))}</p>}
       <div className="cat-ui">
         {state.data && (
-          <details className="kmem keeper-set__runs">
-            <summary>{t("memory.notes", { count: state.data.items.length })}</summary>
+          <Fold
+            className="kmem keeper-set__runs"
+            level={4}
+            summary={<>{t("memory.notes", { count: state.data.items.length })}</>}
+          >
             <label>
               {t("memory.agreement")}
               <textarea value={statement} maxLength={1000} onChange={(e) => setStatement(e.target.value)} />
@@ -139,17 +143,16 @@ export function PersonalMemory() {
                 <MemoryEntry key={n.ref} note={n} item={n} />
               ))}
             </ul>
-          </details>
+          </Fold>
         )}
         {!!state.data?.legacy.length && (
-          <details className="kmem keeper-set__runs">
-            <summary>{t("memory.legacy")}</summary>
+          <Fold className="kmem keeper-set__runs" level={4} summary={t("memory.legacy")}>
             <ul>
               {state.data.legacy.map((n) => (
                 <MemoryEntry key={n.ref} note={n} />
               ))}
             </ul>
-          </details>
+          </Fold>
         )}
       </div>
     </>

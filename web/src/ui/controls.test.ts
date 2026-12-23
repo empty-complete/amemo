@@ -28,16 +28,6 @@ const KEEP: Record<string, string> = {
   "../setup/Wizard.tsx": "the setup window is its own small bundle without React Aria",
 };
 
-/** Files of the Catalyst: part B of the interface pass changes them and empties this list. */
-const PART_B = [
-  "../features/chat/",
-  "../features/keeper/",
-  "../features/team/",
-  "../features/crystals/OntologyWizard.tsx",
-  "../features/crystals/OntologyImpact.tsx",
-  "../features/home/HomeMap.tsx",
-];
-
 const NATIVE: [string, RegExp][] = [
   ["select", /<select\b/],
   ["details", /<details\b/],
@@ -51,7 +41,7 @@ test("no native select, disclosure, checkbox or visible file input outside the s
   const files = Object.keys(sources);
   expect(files.length).toBeGreaterThan(100);
   const hits = files
-    .filter((f) => !SHARED.has(f) && !(f in KEEP) && !PART_B.some((p) => f.startsWith(p)))
+    .filter((f) => !SHARED.has(f) && !(f in KEEP))
     .flatMap((f) => {
       const text = sources[f] ?? "";
       const found = NATIVE.filter(([, re]) => re.test(text)).map(([name]) => name);
