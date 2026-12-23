@@ -31,11 +31,36 @@ SOURCE_SETS = ("sources", "attachments")
 STRING_SETS = ("tags", "aliases", "codes")
 
 
-def folded_sql(alias: str) -> str:
-    """SQL: the row alias is not a cloud row whose own version this call may read. «Все кристаллы» — lists, their
-    totals and the folder counters — show and count such a pair once, as the own record."""
-    return (f"NOT EXISTS (SELECT 1 FROM version_pair vpf WHERE vpf.cloud = {alias}.id AND vpf.different IS NULL "
-            f"AND {visibility.record_sql('vpf.mine')})")
+# the statuses that take a record out of use (state.RETIRED), as an SQL array literal
+_RETIRED = "ARRAY[" + ", ".join(f"'{s}'" for s in store.RETIRED) + "]::text[]"
+
+
+def _steps_back_from(cloud: str) -> str:
+    """FROM … WHERE of the one rule «this cloud row steps back for its own version»: a pair of the cloud row (an
+    SQL expression naming an atom id) not marked different, whose own row vpo this call may read and is in use.
+    Every screen asks it here (lists, totals, folder and tag counts, search, similar, the map, pick): one rule, not
+    one per screen."""
+    return (f"FROM version_pair vpf JOIN atom vpo ON vpo.id = vpf.mine WHERE vpf.cloud = {cloud} "
+            f"AND vpf.different IS NULL AND vpo.status <> ALL({_RETIRED}) AND {visibility.sql('vpo')}")
+
+
+def steps_back_sql(cloud: str, passes: str = "TRUE") -> str:
+    """SQL: the cloud row steps back — its own version is visible, in use, and passes the same filters (passes:
+    conditions on the own row vpo, as the screen applies them to the cloud row). A cloud row whose own version is
+    retired, hidden, or left out by a filter stays: then it is the only row of the record on the screen."""
+    return f"EXISTS (SELECT 1 {_steps_back_from(cloud)} AND ({passes}))"
+
+
+def folded_sql(alias: str, passes: str = "TRUE") -> str:
+    """SQL: the row alias is shown in «Все кристаллы» — it is not a cloud row that steps back (steps_back_sql).
+    Lists, their totals and the folder counters show and count such a pair once."""
+    return f"NOT {steps_back_sql(f'{alias}.id', passes)}"
+
+
+def shown_as_sql(alias: str) -> str:
+    """SQL: the id the row alias counts as in «Все кристаллы»: its own version when it steps back, else itself. Tag
+    counts count distinct such ids, so a tag on both versions, or only on one, counts the record once."""
+    return f"coalesce((SELECT vpf.mine {_steps_back_from(f'{alias}.id')} LIMIT 1), {alias}.id)"
 
 
 def paired_sql(a: str, b: str) -> str:
@@ -57,25 +82,38 @@ def _visible(conn, ids: Iterable[uuid.UUID]) -> set[uuid.UUID]:
 
 
 def state_name(f: PairFacts) -> str | None:
-    """The contract's VersionState of a pair (None: marked different, nothing shown)."""
+    """The contract's VersionState of a pair as the strip labels it (None: marked different, nothing shown): while a
+    proposal waits on the server, suggested_mine or suggested_other. Rights, marks and agents go by real_name."""
     s = f.state
     if s is None or s.kind == Kind.DIFFERENT:
         return None
     if f.proposal is not None and s.kind != Kind.SAME:
         return "suggested_mine" if f.proposal.get("mine") else "suggested_other"
+    return real_name(f)
+
+
+def real_name(f: PairFacts) -> str | None:
+    """The state of the pair itself, whether or not a proposal waits (a waiting proposal changes neither text)."""
+    s = f.state
+    if s is None or s.kind == Kind.DIFFERENT:
+        return None
     return {Kind.OWN_RETIRED: "own_retired", Kind.OWN_ALONE: "gone", Kind.SAME: "same",
             Kind.CLOUD_RETIRED: "retired", Kind.UNKNOWN: "unknown", Kind.OWN_GOES_ON: "mine_newer",
             Kind.CLOUD_NEWER: "newer"}.get(s.kind) or ("apart_clean" if s.places == 0 else "apart_same")
 
 
 def _remote(conn, crystal: uuid.UUID) -> dict:
-    row = conn.execute("SELECT role, sync_state, synced_at FROM remote WHERE crystal = %s", (crystal,)).fetchone()
+    row = conn.execute("SELECT role, sync_state, synced_at, sync, token_id, member FROM remote WHERE crystal = %s",
+                       (crystal,)).fetchone()
     if row is None:
-        return {"role": None, "connection": "disconnected", "synced_at": None}
-    role, sync_state, synced_at = row
-    connection = "online" if sync_state in (None, "in_sync", "partial") else \
+        return {"role": None, "connection": "disconnected", "synced_at": None, "member": None, "device": None}
+    role, sync_state, synced_at, sync, token, member = row
+    # sync off (sync.disable keeps the remote row with sync_state NULL) or detached: no longer connected
+    connection = "disconnected" if not sync or sync_state == "detached" else \
+        "online" if sync_state in (None, "in_sync", "partial") else \
         "offline" if sync_state == "offline" else "stopped"
-    return {"role": role, "connection": connection, "synced_at": synced_at.isoformat() if synced_at else None}
+    return {"role": role, "connection": connection, "synced_at": synced_at.isoformat() if synced_at else None,
+            "member": str(member) if member else None, "device": str(token) if token else None}
 
 
 def server_ok(conn, crystal: uuid.UUID) -> bool | None:
@@ -118,6 +156,39 @@ def exposure(conn, own_crystal: uuid.UUID, cloud_crystal: uuid.UUID, *, agent: s
 
 # --- RecordView.versions ---
 
+def _crystal_seen(crystal: uuid.UUID) -> bool:
+    """The call may read the crystal (a pair whose cloud copy is gone has no row to check)."""
+    allowed = visibility.current()
+    return allowed is None or crystal in allowed
+
+
+def _shown_pair(f: PairFacts, seen: set[uuid.UUID]) -> bool:
+    """A pair this call may know of: both rows readable, or, when the cloud copy is gone, the own row and the
+    crystal — else the answer is the one of a record without versions."""
+    if state_name(f) is None or f.own.atom not in seen:
+        return False
+    return f.cloud.atom in seen if f.cloud is not None else _crystal_seen(f.pair.crystal)
+
+
+def _merged(conn, record_id: uuid.UUID) -> list[uuid.UUID]:
+    """Records merged into this one (merged_into, amemo/merges.py): their versions are a line of this record."""
+    return [r[0] for r in conn.execute("SELECT src_atom FROM link WHERE rel = 'merged_into' AND dst_atom = %s "
+                                       "AND retired_at IS NULL ORDER BY src_atom", (record_id,))]
+
+
+def _with_merged(conn, merged_ids: Sequence[uuid.UUID], items: list[PairFacts],
+                 seen: set[uuid.UUID]) -> tuple[list[PairFacts], set[uuid.UUID]]:
+    """items and seen of a record together with the own pairs of the records merged into it (merged_ids): a
+    duplicate merged away keeps its cloud version, whose later edits are shown in «Версии» of the record that
+    stays."""
+    items, seen = list(items), set(seen)
+    for merged in merged_ids:
+        more, more_seen = _pairs(conn, merged)
+        items += [f for f in more if f.own.atom == merged]
+        seen |= more_seen
+    return items, seen
+
+
 def _pairs(conn, record_id: uuid.UUID) -> tuple[list[PairFacts], set[uuid.UUID]]:
     with conn.transaction():
         items = store.record_facts(conn, record_id)
@@ -134,8 +205,10 @@ def record_versions(conn: psycopg.Connection, record_id: uuid.UUID, *, agent: st
     if row is None:
         return None
     crystal_id, status, cloud_row = row
-    shown = [f for f in items if state_name(f) is not None and f.own.atom in seen
-             and (f.cloud is None or f.cloud.atom in seen)]
+    merged = [] if cloud_row else _merged(conn, record_id)
+    items, seen = _with_merged(conn, merged, items, seen)
+    family = {record_id, *merged}
+    shown = [f for f in items if _shown_pair(f, seen)]
     if cloud_row:
         mine = [f for f in shown if f.cloud is not None and f.cloud.atom == record_id]
         if not mine:
@@ -148,25 +221,36 @@ def record_versions(conn: psycopg.Connection, record_id: uuid.UUID, *, agent: st
         return {"total": 1 + len(mine), "other": _other(conn, f, mine_side=True), "dot": False,
                 "can": {"update": False, "merge": False, "keep": False, "send": False, "own": False,
                         "compare": True}, "send_off": None}
-    shown = [f for f in shown if f.own.atom == record_id and (f.cloud is not None or f.pair.cloud is None)]
+    shown = [f for f in shown if f.own.atom in family and (f.cloud is not None or f.pair.cloud is None)]
     if not shown:
         return None
-    shown.sort(key=lambda f: IMPORTANCE.index(state_name(f) or "same"))
+    # the record's own pairs first, then those of the records merged into it; within each, the most important
+    shown.sort(key=lambda f: (f.own.atom != record_id, IMPORTANCE.index(state_name(f) or "same")))
     f = shown[0]
-    name = state_name(f)
+    real = real_name(f)
     remote = _remote(conn, f.pair.crystal)
     quiet = bool(f.state and f.state.quiet)
-    live = f.cloud is not None and name not in ("gone", "own_retired", "unknown", "same")
+    # rights follow the real state; a proposal waiting on the server changes neither text (suggested_* is a label)
+    live = f.cloud is not None and f.own.atom == record_id and real not in ("gone", "own_retired", "unknown", "same")
     send_off = _send_off(conn, f, remote)
     return {
         "total": 1 + len(shown), "other": _other(conn, f, mine_side=False, remote=remote), "dot": quiet,
         "exposes": exposure(conn, crystal_id, f.pair.crystal, agent=agent),
-        "can": {"update": live and name not in ("mine_newer", "retired") and not quiet,
-                "merge": live and name in ("apart_clean", "apart_same", "newer") and not quiet,
-                "keep": live and name in ("newer", "apart_clean", "apart_same", "retired") and not quiet,
-                "send": send_off is None and name in ("mine_newer", "apart_clean", "apart_same"),
+        "can": {"update": live and real in ("newer", "apart_clean", "apart_same") and not quiet,
+                "merge": live and real in ("apart_clean", "apart_same", "newer") and not quiet,
+                "keep": live and real in ("newer", "apart_clean", "apart_same", "retired") and not quiet,
+                "send": live and send_off is None and real in ("mine_newer", "apart_clean", "apart_same")
+                and not _sent_already(f),
                 "own": False, "compare": f.cloud is not None},
         "send_off": send_off}
+
+
+def _sent_already(f: PairFacts) -> bool:
+    """My current text is the one I last sent and it still waits: sending it again would change nothing. After a
+    new edit a new proposal replaces the waiting one."""
+    last = f.last
+    return bool(last is not None and last.answer == "send" and last.mine_after == f.own.revision
+                and f.proposal is not None and f.proposal.get("mine"))
 
 
 def _send_off(conn, f: PairFacts, remote: Mapping) -> str | None:
@@ -193,12 +277,14 @@ def _other(conn, f: PairFacts, *, mine_side: bool, remote: Mapping | None = None
     split = conn.execute("SELECT count(*) FROM derived_part p JOIN derived_op o ON o.id = p.op_id "
                          "WHERE o.state = 'applied' AND o.parent_atom = %s", (f.own.atom,)).fetchone()[0] \
         if not mine_side else 0
-    out = {"ref": f"atm:{side.atom}" if side else f"atm:{f.pair.cloud or f.pair.wire}", "crystal": crystal,
+    # the cloud copy is gone (disconnected): no reference to a row that is not here — the own record stands for it
+    out = {"ref": f"atm:{side.atom}" if side else f"atm:{f.own.atom}", "crystal": crystal,
            "state": name, "who": _who(conn, side.agent if side else None),
            "at": side.recorded_at.isoformat() if side and side.recorded_at else None,
            "places": places if name == "apart_same" else 0, "kept": bool(f.last and f.last.answer == "keep"),
            "synced_at": remote["synced_at"], "connection": remote["connection"],
-           "head": str(side.revision) if side and side.revision else str(f.pair.wire), "mine": mine_side,
+           "head": str(side.revision) if side and side.revision else
+           str((f.last.seen_revision if f.last else None) or f.base_revision or f.pair.wire), "mine": mine_side,
            "proposal": str(f.proposal["item"]) if f.proposal else None}
     if split:
         out["parts"] = split
@@ -228,7 +314,7 @@ def other_versions(conn: psycopg.Connection, refs: Sequence[str]) -> dict[str, d
     seen = _visible(conn, [f.own.atom for f in items] + [f.cloud.atom for f in items if f.cloud])
     out: dict[str, dict] = {}
     for f in sorted(items, key=lambda f: IMPORTANCE.index(state_name(f) or "same")):
-        mark = MARKED.get(state_name(f) or "")
+        mark = MARKED.get(real_name(f) or "")       # a waiting proposal does not take the mark away
         if mark is None or f.cloud is None or (f.state and f.state.quiet):
             continue
         if f.last is not None and f.last.answer == "keep":       # «Оставить мою»: no mark until the next change
@@ -277,15 +363,95 @@ def row_records(conn: psycopg.Connection, crystal: uuid.UUID, row: str) -> list[
     return [f"atm:{f.own.atom}" for f in chosen]
 
 
+def stepping_back(conn: psycopg.Connection, ids: Iterable[uuid.UUID]) -> dict[uuid.UUID, uuid.UUID]:
+    """Of the given records (already filtered and visible to the call), the cloud rows that step back for their own
+    version, which is among them too and in use (the rule of steps_back_sql): cloud → own."""
+    ids = list(dict.fromkeys(i for i in ids if i is not None))
+    if len(ids) < 2:
+        return {}
+    return {r[0]: r[1] for r in conn.execute(
+        f"SELECT vpf.cloud, vpf.mine {_steps_back_from('vpf.cloud')} AND vpf.cloud = ANY(%(i)s::uuid[]) "
+        "AND vpf.mine = ANY(%(i)s::uuid[])", {"i": ids})}
+
+
 def fold_ids(conn: psycopg.Connection, ids: Iterable[uuid.UUID]) -> set[uuid.UUID]:
     """Of the given records, the cloud rows whose own version is also among them: the map and lists show one
     record, the own one, and leave these out."""
-    ids = list(dict.fromkeys(i for i in ids if i is not None))
-    if len(ids) < 2:
-        return set()
-    return {r[0] for r in conn.execute(
-        "SELECT cloud FROM version_pair WHERE different IS NULL AND mine = ANY(%(i)s::uuid[]) "
-        "AND cloud = ANY(%(i)s::uuid[])", {"i": ids})}
+    return set(stepping_back(conn, ids))
+
+
+def fold_refs(conn: psycopg.Connection, refs: Sequence[str]) -> list[str]:
+    """refs (atm:…) without the cloud rows that step back for an own version among them; order kept."""
+    ids = {}
+    for ref in refs:
+        if isinstance(ref, str) and ref.startswith("atm:"):
+            try:
+                ids[uuid.UUID(ref[4:])] = ref
+            except ValueError:
+                pass
+    drop = {ids[c] for c in stepping_back(conn, ids)}
+    return [r for r in refs if r not in drop]
+
+
+LEXICAL = ("code_exact", "code_prefix", "fts", "fts_any", "code_fuzzy")
+
+
+def fold_channels(conn: psycopg.Connection, channels: Mapping[str, list[dict] | None]) -> dict:
+    """Search channels with one row per record, before ranking and the limit: when both versions of a record are
+    candidates, one of them stands for both. The cloud row stays when only it matched by its words (a code, the full
+    text) and the own one only by meaning — the specification: «Если искомое слово есть только в облачной версии,
+    показывается она»; else the own row. The kept row takes, in each channel, the better rank of the two, so the
+    record stands at the better place of the two and a page of 10 holds 10 records."""
+    ids: dict[uuid.UUID, str] = {}
+    for rows in channels.values():
+        for row in rows or []:
+            try:
+                ids.setdefault(uuid.UUID(str(row["record_id"])), row["ref"])
+            except (KeyError, ValueError):
+                pass
+    pairs = stepping_back(conn, ids)
+    if not pairs:
+        return dict(channels)
+    lexical: dict[str, set[str]] = {}
+    for name in LEXICAL:
+        for row in channels.get(name) or []:
+            lexical.setdefault(row["ref"], set()).add(name)
+    into: dict[str, str] = {}
+    for cloud, mine in pairs.items():
+        c, m = ids[cloud], ids[mine]
+        if c in lexical and m not in lexical:
+            into[m] = c
+        else:
+            into[c] = m
+    rows_of: dict[str, dict] = {}
+    for rows in channels.values():
+        for row in rows or []:
+            rows_of.setdefault(row["ref"], row)
+    out: dict = {}
+    for name, rows in channels.items():
+        if rows is None:
+            out[name] = None
+            continue
+        best: dict[str, dict] = {}
+        for row in rows:
+            ref = into.get(row["ref"], row["ref"])
+            if ref != row["ref"]:
+                kept = rows_of[ref]
+                row = {**row, "ref": ref, "target": kept["target"], "record_id": kept["record_id"],
+                       "revision_id": kept["revision_id"]}
+            if ref not in best or row["rank"] < best[ref]["rank"]:
+                best[ref] = row
+        out[name] = sorted(best.values(), key=lambda r: r["rank"])
+    return out
+
+
+def same_record_sql(record: str) -> str:
+    """SQL: the ids of the other versions of the record (an expression naming an atom id) that this call may read
+    — «о записи» is also about its version in a cloud crystal, as about records merged into it."""
+    return (f"(SELECT CASE WHEN vps.mine = {record} THEN vps.cloud ELSE vps.mine END FROM version_pair vps "
+            f"JOIN atom vpa ON vpa.id = CASE WHEN vps.mine = {record} THEN vps.cloud ELSE vps.mine END "
+            f"WHERE (vps.mine = {record} OR vps.cloud = {record}) AND vps.cloud IS NOT NULL "
+            f"AND vps.different IS NULL AND {visibility.sql('vpa')})")
 
 
 # --- comparing two bodies in plain words ---
@@ -565,7 +731,7 @@ def for_agent(conn: psycopg.Connection, record_id: uuid.UUID) -> list[dict]:
     items, seen = _pairs(conn, record_id)
     out = []
     for f in items:
-        name = state_name(f)
+        name = real_name(f)
         if name not in ("newer", "apart_clean", "apart_same", "mine_newer") or f.cloud is None:
             continue
         if f.own.atom not in seen or f.cloud.atom not in seen:
