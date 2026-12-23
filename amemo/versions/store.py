@@ -220,7 +220,7 @@ def answer(conn: psycopg.Connection, pair: Pair, kind: str, *, agent: str, seen_
            mine_before: uuid.UUID | None = None, mine_after: uuid.UUID | None = None) -> uuid.UUID:
     """Append an answer about a pair. seen_body is kept only when no own revision has the same key (then purge can
     never take the base away and the own history already holds it)."""
-    if seen_body is not None and seen_key is not None and _own_has_key(conn, pair.mine, seen_key):
+    if seen_body is not None and seen_key is not None and _own_has_key(conn, pair.mine, seen_key, pair.crystal):
         seen_body = None
     conn.execute("INSERT INTO agent (id) VALUES (%s) ON CONFLICT (id) DO NOTHING", (agent,))
     answer_id = uuid7()
@@ -238,8 +238,8 @@ def undo_answers(conn: psycopg.Connection, ids: Sequence[uuid.UUID]) -> int:
                         "AND undone_at IS NULL", (list(ids),)).rowcount
 
 
-def _own_has_key(conn, mine: uuid.UUID, key: str) -> bool:
-    keys = Keys(conn)
+def _own_has_key(conn, mine: uuid.UUID, key: str, crystal: uuid.UUID | None = None) -> bool:
+    keys = Keys(conn, crystal)
     rows = conn.execute("SELECT payload FROM atom_revision WHERE atom_id = %s AND review_state <> 'declined'",
                         (mine,)).fetchall()
     keys.prepare([r[0] for r in rows])
@@ -250,11 +250,14 @@ def _own_has_key(conn, mine: uuid.UUID, key: str) -> bool:
 
 class Keys:
     """version_key of stored bodies: references through their shared id (a paired own record — the wire id of its
-    pair, a cloud row — its wire id), files by their digest. prepare() reads what a set of bodies needs in two
-    statements; key() is then pure."""
+    pair with crystal, a cloud row — its wire id), files by their digest. prepare() reads what a set of bodies needs
+    in two statements; key() is then pure. crystal — the cloud crystal of the comparison: an own record paired with
+    rows of two crystals under different wire ids is named by the one of this crystal (loss-24a); None — by the
+    smallest of them (a comparison that belongs to no crystal)."""
 
-    def __init__(self, conn: psycopg.Connection):
+    def __init__(self, conn: psycopg.Connection, crystal: uuid.UUID | None = None):
         self.conn = conn
+        self.crystal = crystal
         self.ids: dict[str, str] = {}
         self.files: dict[tuple[str, int], str] = {}
         self._asked: set[str] = set()
@@ -272,7 +275,7 @@ class Keys:
     def cached(self, revisions: Iterable[uuid.UUID]) -> dict[uuid.UUID, str]:
         """Keys of stored revisions computed before (a revision never changes; its key holds while the shared ids
         of the records it names are the same): revision → key. One statement for the ids of all of them."""
-        hits = {r: _KEY_CACHE[r] for r in revisions if r in _KEY_CACHE}
+        hits = {r: _KEY_CACHE[(self.crystal, r)] for r in revisions if (self.crystal, r) in _KEY_CACHE}
         self._ask({x for _, refs, _ in hits.values() for x in refs}, set())
         return {r: key for r, (key, refs, used) in hits.items() if tuple(self.ids.get(x, x) for x in refs) == used}
 
@@ -283,7 +286,7 @@ class Keys:
             if len(_KEY_CACHE) >= _KEY_CACHE_MAX:
                 _KEY_CACHE.clear()
             refs = tuple(sorted(_needs(body)[0]))
-            _KEY_CACHE[revision] = (key, refs, tuple(self.ids.get(x, x) for x in refs))
+            _KEY_CACHE[(self.crystal, revision)] = (key, refs, tuple(self.ids.get(x, x) for x in refs))
         return key
 
     def of(self, revision, body: Mapping[str, Any]) -> str:
@@ -300,8 +303,9 @@ class Keys:
         if ids:
             for local, wire in self.conn.execute(
                     "SELECT a.id::text, coalesce((SELECT min(p.wire::text) FROM version_pair p WHERE p.mine = a.id "
-                    "AND p.different IS NULL), coalesce(a.origin, a.id)::text) FROM atom a "
-                    "WHERE a.id = ANY(%s::uuid[])", (ids,)):
+                    "AND p.different IS NULL AND (%(c)s::uuid IS NULL OR p.crystal = %(c)s)), "
+                    "coalesce(a.origin, a.id)::text) FROM atom a WHERE a.id = ANY(%(ids)s::uuid[])",
+                    {"ids": ids, "c": self.crystal}):
                 if local != wire:
                     self.ids[local] = wire
         if files:
@@ -320,8 +324,9 @@ class Keys:
             return "raw:" + hashlib.sha256(repr(sorted(body.items())).encode()).hexdigest()
 
 
-# revision id → (version key, the record ids its body names, their shared ids then): see Keys.cached
-_KEY_CACHE: dict[uuid.UUID, tuple[str, tuple[str, ...], tuple[str, ...]]] = {}
+# (crystal of the comparison, revision id) → (version key, the record ids its body names, their shared ids then): see
+# Keys.cached
+_KEY_CACHE: dict[tuple, tuple[str, tuple[str, ...], tuple[str, ...]]] = {}
 _KEY_CACHE_MAX = 500_000
 
 
@@ -442,12 +447,18 @@ def facts(conn: psycopg.Connection, pairs: Sequence[Pair], *, histories: bool = 
     only where they are needed (a key not known yet, or two versions that differ); an equal pair has none."""
     if not pairs:
         return []
+    crystals = {p.crystal for p in pairs}
+    if len(crystals) > 1:
+        # each crystal compares under its own wire ids (Keys): an own record paired with two crystals has two keys
+        found = {f.pair.id: f for c in crystals for f in facts(conn, [p for p in pairs if p.crystal == c],
+                                                                histories=histories, light=light)}
+        return [found[p.id] for p in pairs if p.id in found]
     atoms = {p.mine for p in pairs} | {p.cloud for p in pairs if p.cloud}
     sides = {r[0]: Side(*r) for r in conn.execute(SIDES_LIGHT if light else SIDES, {"atoms": list(atoms)})}
     by_pair = answers(conn, [p.id for p in pairs])
     out = [PairFacts(p, sides[p.mine], sides.get(p.cloud) if p.cloud else None, by_pair.get(p.id, []))
            for p in pairs if p.mine in sides]
-    keys = Keys(conn)
+    keys = Keys(conn, next(iter(crystals)))
     known = keys.cached([s.revision for s in sides.values() if s.revision is not None])
     missing = []
     for s in sides.values():
@@ -657,11 +668,12 @@ def settle_sent(conn: psycopg.Connection, pairs: Sequence[Pair] = (), *, crystal
                if kind == "send" and review_state == "accepted" and body is not None]
     if not settled:
         return 0
-    keys = Keys(conn)
-    keys.prepare([b for _, _, b, _ in settled])
     by_id = {p.id: p for p in pairs} if pairs else \
         {p.id: p for p in (pair_by_id(conn, r[0]) for r in settled) if p is not None}
+    keys_of: dict = {}
     for pair, rev, body, mine in settled:
+        keys = keys_of.setdefault(by_id[pair].crystal, Keys(conn, by_id[pair].crystal))
+        keys.prepare([body])
         answer(conn, by_id[pair], "same", agent=SILENT, seen_key=keys.key(body), seen_revision=rev,
                mine_before=mine, mine_after=mine)
     return len(settled)
@@ -824,7 +836,7 @@ def equal_candidates(conn: psycopg.Connection, crystal: uuid.UUID) -> list[tuple
         {"crystal": crystal, "live": list(LIVE)}).fetchall()
     if not rows:
         return []
-    keys = Keys(conn)
+    keys = Keys(conn, crystal)
     keys.prepare([r[1] for r in rows] + [r[3] for r in rows])
     equal = [(a, b) for a, pa, b, pb in rows if keys.key(pa) == keys.key(pb)]
     count_a: dict = {}

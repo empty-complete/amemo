@@ -409,3 +409,23 @@ def test_a_broken_first_read_shows_how_far_it_is_and_goes_on_from_its_last_page(
     have = {r[0] for r in b.conn.execute("SELECT payload->'label'->>'ru' FROM atom_current c JOIN atom a "
                                          "ON a.id = c.atom_id WHERE a.crystal = %s", (b.crystal,)).fetchall()}
     assert have >= {f"Запись {i}" for i in range(3)}
+
+
+def test_a_reference_compares_under_the_wire_id_of_the_crystal_of_the_comparison(kb):
+    from versions_support import cloud_crystal, write
+
+    x, y = cloud_crystal(kb, "x"), cloud_crystal(kb, "y")
+    wy = uuid7()                                     # the smaller wire id: the one of the other crystal
+    wx = uuid7()
+    m = write(kb, doc("Узел"))
+    cx = write(kb, doc("Узел"), crystal=x)
+    cy = write(kb, doc("Узел"), crystal=y)
+    kb.execute("UPDATE atom SET origin = %s WHERE id = %s", (wx, cx))
+    kb.execute("UPDATE atom SET origin = %s WHERE id = %s", (wy, cy))
+    store.make_pair(kb, m, x, wx, cx, "id")
+    store.make_pair(kb, m, y, wy, cy, "id")
+    n = write(kb, doc("Заметка", about=[f"atm:{m}"]))
+    cn = write(kb, doc("Заметка", about=[f"atm:{cx}"]), crystal=x)
+    pair = store.make_pair(kb, n, x, cn, cn, "id")
+    f, = store.facts(kb, [pair])
+    assert f.own.key == f.cloud.key                  # the same text: «about» names one record in crystal x
