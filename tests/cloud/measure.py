@@ -38,10 +38,10 @@ def rss_by_name() -> dict[str, int]:
 
 
 def group(by_name: dict[str, int]) -> dict[str, int]:
-    """The web build (node, npm, esbuild) and the Python install (python, pip)."""
+    """The web build (node, npm, esbuild; vite's node process is named MainThread) and the Python install."""
     out = {"node": 0, "python": 0}
     for name, mb in by_name.items():
-        if name.startswith(("node", "npm", "esbuild")):
+        if name.startswith(("node", "npm", "esbuild", "MainThread")):
             out["node"] += mb
         elif name.startswith(("python", "pip")):
             out["python"] += mb
