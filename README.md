@@ -254,6 +254,13 @@ team.
   access log.
 - **A copy on your computer.** amemo keeps a copy of the cloud crystal. Without a network you can read it and add to
   it, and new records go when the connection is back.
+- **Your own records on the server.** Export records as a bundle, and the administrator imports it into the cloud
+  crystal. When you connect, amemo recognises your records and shows each one once, without duplicates. An exchange
+  never changes your text.
+- **Versions of one record.** If a record was changed in the cloud, its page says so. You decide: **Update mine**,
+  **Merge…**, **Keep mine** or **Send…**. Members accept a version that was sent, merge it or keep it as a branch.
+  **Versions** draws the graph of changes: press a dot to see how it differs from your current text. The previous text
+  stays in the versions, and an action can be undone. A reader compares and merges at home; a member can send a version.
 - **One person on several machines.** Copy **My id** from Settings → Profile on the first computer and paste it into
   **This is me on another machine** on the second. Do this before you connect cloud crystals.
 - **Projects and Trust.** Bind a repository folder to a crystal: Settings → Crystals → Projects → **Bind a folder**,
@@ -302,6 +309,7 @@ Record statuses, search recipes and the atom format are in the [library referenc
 
 - [x] A Windows app, a web UI, a CLI, an HTTP service and an MCP server.
 - [x] Several crystals on one computer; cloud crystals on your own server and team work.
+- [x] Versions of one record in your own and a cloud crystal: a graph of changes, comparing, merging.
 - [x] Moving notes from Obsidian, Notion and Evernote.
 - [x] Connecting Claude Code, Claude Desktop, Codex, Gemini CLI, Cursor, Kimi Code, OpenCode and cloud chats.
 - [x] Catalyst: answers from your records, checking drafts, duplicates, deep revision, research, your own specialists.
