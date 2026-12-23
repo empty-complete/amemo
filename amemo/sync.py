@@ -1763,7 +1763,15 @@ def _server_n(conn: psycopg.Connection, record, n: int) -> tuple[int, bool]:
     if row is None:
         return n, False
     origin_n, confirmed, clash, complete = row
-    if confirmed or not (clash or complete):
+    if confirmed:
+        return (origin_n or n), False
+    if not (clash or complete):
+        if conn.execute("SELECT 1 FROM atom_revision r JOIN sync_known k ON k.ref = r.id AND NOT k.confirmed "
+                        "WHERE r.atom_id = %s AND r.n = %s", (record, n)).fetchone():
+            # known before a reconnect and not confirmed again yet: the server may hold another text under this
+            # number (restored from a backup) that has not arrived. Nothing is sent until the first read ends.
+            raise SyncError("the first exchange with the server is still running: this record is not read again "
+                            "yet — save once it has finished", code="first_read_running", status=409)
         return (origin_n or n), False
     base = conn.execute(
         "SELECT max(coalesce(r.origin_n, r.n)) FROM atom_revision r JOIN sync_known k ON k.ref = r.id AND k.confirmed "
