@@ -3971,6 +3971,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/records/{ref}/versions/draft/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Merge an unsaved draft with the text saved since it was started, without writing: base is the revision the draft started from, mine is the draft, other is the current revision (heads {mine: base_revision, other: current}). Without choices it returns the places both changed and result.payload with the draft's text in the open places. With choices it needs the digest of the earlier preview, applies them and returns result.payload with the places that are left. 409 version_moved — the current revision moved since that digest; the screen asks again. It never writes: the screen saves result.payload by /submit with base_revision = heads.other. Only a person */
+        post: operations["previewDraftMerge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/records/{ref}/versions/merge": {
         parameters: {
             query?: never;
@@ -15956,6 +15973,48 @@ export interface operations {
                     "application/json": components["schemas"]["VersionMergePreview"];
                 };
             };
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    previewDraftMerge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: components["parameters"]["Ref"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * Format: uuid
+                     * @description The revision the draft started from
+                     */
+                    base_revision: string;
+                    /** @description The draft body, as it would be submitted */
+                    payload: {
+                        [key: string]: unknown;
+                    };
+                    choices?: components["schemas"]["VersionChoice"][];
+                    /** @description VersionMergePreview.digest of the earlier preview; required with choices */
+                    digest?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VersionMergePreview"];
+                };
+            };
+            400: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };

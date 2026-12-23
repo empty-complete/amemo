@@ -4480,6 +4480,30 @@ paths:
         "409": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
+  /records/{ref}/versions/draft/preview:
+    post:
+      tags: [versions]
+      operationId: previewDraftMerge
+      summary: "Merge an unsaved draft with the text saved since it was started, without writing: base is the revision the draft started from, mine is the draft, other is the current revision (heads {mine: base_revision, other: current}). Without choices it returns the places both changed and result.payload with the draft's text in the open places. With choices it needs the digest of the earlier preview, applies them and returns result.payload with the places that are left. 409 version_moved — the current revision moved since that digest; the screen asks again. It never writes: the screen saves result.payload by /submit with base_revision = heads.other. Only a person"
+      parameters: [{ $ref: "#/components/parameters/Ref" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [base_revision, payload]
+              properties:
+                base_revision: { type: string, format: uuid, description: "The revision the draft started from" }
+                payload: { type: object, additionalProperties: true, description: "The draft body, as it would be submitted" }
+                choices: { type: array, items: { $ref: "#/components/schemas/VersionChoice" } }
+                digest: { type: string, description: "VersionMergePreview.digest of the earlier preview; required with choices" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/VersionMergePreview" } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
   /records/{ref}/versions/merge:
     post:
       tags: [versions]
