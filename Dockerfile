@@ -85,15 +85,20 @@ FROM runtime AS release
 # --target web); есть миграции, которых у пакета нет, — сборка останавливается (иначе старый пакет откажет базе
 # сервера, собранного из этих исходников). Версия образа — в /usr/share/amemo/version.
 # AMEMO_VERSION — другая выпущенная версия вместо версии копии (CI берёт последнюю на PyPI); с ней остановки нет.
+# Зависимости — ровно те версии и хэши, что выпуск записал в constraints/amemo-release.txt (tools/pinned.py), а не
+# самые новые на день сборки.
 USER root
 ARG AMEMO_EXTRAS=""
 ARG AMEMO_VERSION=""
 COPY amemo /src/amemo/amemo
 COPY tools/image_version.py /usr/local/lib/amemo-image-version.py
+COPY tools/pinned.py /src/pinned.py
+COPY constraints/amemo-release.txt /src/amemo-release.txt
 RUN version=${AMEMO_VERSION:-$(python /usr/local/lib/amemo-image-version.py checkout /src/amemo/amemo)} \
- && pip install "amemo[web${AMEMO_EXTRAS:+,$AMEMO_EXTRAS}]==$version" \
+ && python /src/pinned.py install /src/amemo-release.txt "amemo[web${AMEMO_EXTRAS:+,$AMEMO_EXTRAS}]==$version" \
  && python /usr/local/lib/amemo-image-version.py release /src/amemo/amemo ${AMEMO_VERSION:+--older-ok} \
- && rm -rf /src/amemo
+ && install -D -m 644 /src/amemo-release.txt /usr/share/amemo/constraints.txt \
+ && rm -rf /src/amemo /src/pinned.py /src/amemo-release.txt
 # языковые данные OCR — в образе, не в томе: их задаёт сборка; amemo.toml не правится — настройки в окружении
 ARG OCR_LANGS=""
 ARG OCR_QUALITY=fast

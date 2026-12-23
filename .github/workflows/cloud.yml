@@ -10,7 +10,7 @@ on:
   pull_request:
     paths: ["amemo/**", "docker-compose.team.yml", "deploy/team/**", "Dockerfile", ".env.team.example",
             "docs/team-server.md", "pyproject.toml", "web/python/**", "tests/cloud/**", ".github/workflows/cloud.yml",
-            "tools/image_version.py"]
+            "tools/image_version.py", "tools/pinned.py", "constraints/**"]
   push:
     branches: [main]
   workflow_dispatch:

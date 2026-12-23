@@ -6,7 +6,7 @@ name: runtime
 on:
   pull_request:
     paths: ["tools/runtime.py", ".github/workflows/runtime.yml", "pyproject.toml", "amemo/localpg.py", "gate/**",
-            "amemo/cli/commands/local.py", "amemo/embed.py"]
+            "amemo/cli/commands/local.py", "amemo/embed.py", "tools/pinned.py", "constraints/**"]
   workflow_dispatch:
   workflow_call:
 
