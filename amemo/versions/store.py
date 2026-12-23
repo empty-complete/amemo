@@ -129,6 +129,12 @@ def discover(conn: psycopg.Connection, *, crystal: uuid.UUID | None = None,
     # came again has no pair with its row and is still found
     where.append("NOT EXISTS (SELECT 1 FROM version_pair vp WHERE vp.cloud = b.id)")
     cond = " AND ".join(where)
+    # every query below looks only at cloud rows without a pair: when there is none, nothing is read at all
+    if not conn.execute(
+            "SELECT EXISTS (SELECT 1 FROM atom b JOIN crystal cb ON cb.id = b.crystal "
+            f"WHERE {CLOUD_OF_B} AND (%(crystal)s::uuid IS NULL OR b.crystal = %(crystal)s) "
+            "AND NOT EXISTS (SELECT 1 FROM version_pair vp WHERE vp.cloud = b.id))", params).fetchone()[0]:
+        return 0
     found = []
     # by id: the cloud row's wire id is the own record's id
     found += [(a, c, w, b, "id") for a, c, w, b in conn.execute(
@@ -145,11 +151,7 @@ def discover(conn: psycopg.Connection, *, crystal: uuid.UUID | None = None,
         params)]
     # one note imported at home and on the server: the same source, vault, path and hash, one to one. Only when some
     # cloud row has no pair yet: the query reads the current text of every record
-    unpaired = conn.execute(
-        "SELECT EXISTS (SELECT 1 FROM atom b JOIN crystal cb ON cb.id = b.crystal "
-        f"WHERE {CLOUD_OF_B} AND (%(crystal)s::uuid IS NULL OR b.crystal = %(crystal)s) "
-        "AND NOT EXISTS (SELECT 1 FROM version_pair vp WHERE vp.cloud = b.id))", params).fetchone()[0]
-    found += [] if not unpaired else [(a, c, w, b, "import") for a, c, w, b in conn.execute(
+    found += [(a, c, w, b, "import") for a, c, w, b in conn.execute(
         "WITH own AS (SELECT a.id, p.payload->'provenance' AS pv FROM atom a JOIN crystal cr ON cr.id = a.crystal "
         f"  JOIN atom_current p ON p.atom_id = a.id WHERE {PERSONAL_CRYSTAL} "
         "  AND p.payload->'provenance' ? 'import_hash' AND p.payload->'provenance' ? 'import_path'), "
@@ -732,8 +734,9 @@ def summary(conn: psycopg.Connection, crystal) -> dict:
     cid, name = require_cloud(conn, crystal)
     with conn.transaction():
         discover(conn, crystal=cid)
-        settle_sent(conn, crystal_pairs(conn, cid))
-        items = facts(conn, crystal_pairs(conn, cid), light=True)
+        pairs = crystal_pairs(conn, cid)
+        settle_sent(conn, pairs)                       # writes answers only: the pairs stay as read
+        items = facts(conn, pairs, light=True)
         move_silently(conn, items)
     counts = dict.fromkeys(ROWS, 0)
     for f in items:
