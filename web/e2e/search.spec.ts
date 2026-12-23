@@ -47,7 +47,7 @@ test("фильтр списка записей живёт в адресе: пе�
     .getByRole("button", { name: /^Фильтры/ })
     .click();
   await page.getByRole("button", { name: /Статус$/ }).click();
-  await page.getByRole("option", { name: "Проверено" }).click();
+  await page.getByRole("option", { name: "Проверено", exact: true }).click();
   await page.keyboard.press("Escape");
   await expect(page).toHaveURL(/status=/);
   await expect(count).not.toHaveText(all ?? "");

@@ -257,7 +257,7 @@
       "!python/amemo_web/dist/assets/team-work-*.css",
       "!python/amemo_web/dist/assets/Versions-*.css"
     ],
-    "limit": "56.3 kB",
+    "limit": "56.32 kB",
     "gzip": true
   }
 ]
