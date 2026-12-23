@@ -17,7 +17,7 @@ const RULES: [RegExp, string, (m: RegExpMatchArray) => Record<string, string>][]
     "no_link_type",
     (m) => ({ code: m[1] ?? "" }),
   ],
-  [/^.+ '([^']*)': the loaded packs have no such code$/, "no_code", (m) => ({ code: m[1] ?? "" })],
+  [/^[a-z][a-z ]* '([^']*)': the loaded packs have no such code$/, "no_code", (m) => ({ code: m[1] ?? "" })],
   [/^(.+): a symbolic link — skipped$/, "symlink", (m) => ({ path: m[1] ?? "" })],
   [/^the text below the amemo marker is not brought in: move it above the marker$/, "below", () => ({})],
   [/^the record belongs to a connected cloud crystal: change it there$/, "cloud", () => ({})],
