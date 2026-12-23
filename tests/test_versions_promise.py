@@ -198,18 +198,35 @@ def check_rules(m: Model, s) -> None:
     # 3 and 4
     if s.kind == Kind.BOTH_CHANGED:
         plain, other = m.merged(), m.merged(shuffle=True)
-        # a line both wrote (not in the base, once in own and once in cloud) stands once
+        # a line both wrote (not in the base, once in own and once in cloud) stands once; twice only when a unit
+        # that is in the base, in own and in cloud stands between the two copies (the same line added in two
+        # separate places); never more, and never lost unless it is in a shown place
+        def idents(b):
+            return [merge._ident(u) for u in merge.units((b or {}).get("body", {}).get("ru", "")) if u.strip()]
+
         def lines(b):
-            return collections.Counter(merge._ident(u) for u in merge.units((b or {}).get("body", {}).get("ru", ""))
-                                       if u.strip())
+            return collections.Counter(idents(b))
         # counted as the merge sees the texts: with the tag renames of both sides replayed
         seen = merge._replay(dict(m.base_body()), dict(m.own[-1]), dict(cloud),
                              [p for i, p in m.own_renames if i > m.own_reset],
                              [p for i, p in m.server_renames if i > m.base_index()], True)
         base_lines, own_lines, cloud_lines = (lines(x) for x in seen)
-        for k, n in lines(plain.body).items():
-            if k not in base_lines and own_lines[k] == 1 and cloud_lines[k] == 1:
-                assert n == 1, (k, plain.body)
+        merged = idents(plain.body)
+        out_lines = collections.Counter(merged)
+        shown = " ".join(f"{p.own}\n{p.cloud}" for p in plain.places if isinstance(p.own, str) or
+                         isinstance(p.cloud, str))
+        for k in set(own_lines) & set(cloud_lines):
+            if k in base_lines or own_lines[k] != 1 or cloud_lines[k] != 1:
+                continue
+            n = out_lines[k]
+            if n == 0:
+                assert k in shown, (k, plain.body)
+                continue
+            assert n <= 2, (k, plain.body)
+            if n == 2:
+                first, second = (i for i, x in enumerate(merged) if x == k)
+                assert any(base_lines[x] and own_lines[x] and cloud_lines[x] for x in merged[first + 1:second]), \
+                    (k, plain.body)
         for p in plain.places:
             assert not merge._same(p.base, p.own) and not merge._same(p.base, p.cloud), p
         picks = {p.path: "cloud" for p in plain.places}
