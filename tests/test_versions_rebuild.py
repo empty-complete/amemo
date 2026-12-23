@@ -109,8 +109,8 @@ def test_yes_keeps_the_old_copy_readable_and_moves_the_pairs(twins, monkeypatch)
     old = b.conn.execute("SELECT sync, sync_state FROM remote WHERE name = 'team'").fetchone()
     assert old == (False, "detached")
     assert labels(b.conn, t) == ["Своя запись"]                         # the old copy stays as it was
-    row = b.conn.execute("SELECT crystal, cloud, earlier, wire FROM version_pair WHERE id = %s", (pair,)).fetchone()
-    assert row == (NEW, None, t, p)
+    row = b.conn.execute("SELECT crystal, cloud, wire FROM version_pair WHERE id = %s", (pair,)).fetchone()
+    assert row == (NEW, None, p)
     assert b.conn.execute("SELECT answer FROM version_answer WHERE pair = %s", (pair,)).fetchone()[0] == "keep"
     assert personal_rows(b.conn) == before
 

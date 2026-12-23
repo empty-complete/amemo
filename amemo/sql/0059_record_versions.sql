@@ -58,16 +58,13 @@ FROM remote r WHERE r.crystal = c.id;
 -- 5. An own record and its version in a cloud crystal (filled by amemo/versions/store.py, part 3). One pair per own
 --    record and cloud crystal. crystal has no foreign key and cloud is set to NULL when the copy is removed: the
 --    pair, its base texts and the answers outlive disconnecting and purge. found: how the pair was found.
---    different: when the person said «these are different records» (state 0), NULL otherwise. earlier: the cloud row
---    of the copy this cloud crystal replaced (a server rebuilt from a bundle, amemo.remote.rebuild): its revisions
---    count when the base of the pair is searched.
+--    different: when the person said «these are different records» (state 0), NULL otherwise.
 CREATE TABLE version_pair (
     id         uuid PRIMARY KEY CHECK (id::text ~ '^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab]'),
     mine       uuid NOT NULL REFERENCES atom (id) ON DELETE CASCADE,
     crystal    uuid NOT NULL,
     wire       uuid NOT NULL,
     cloud      uuid REFERENCES atom (id) ON DELETE SET NULL,
-    earlier    uuid REFERENCES atom (id) ON DELETE SET NULL,
     found      text NOT NULL CHECK (found IN ('id', 'publish', 'own', 'copy', 'import', 'equal', 'person')),
     different  timestamptz,
     created_at timestamptz NOT NULL DEFAULT now(),
@@ -80,11 +77,14 @@ CREATE INDEX version_pair_wire ON version_pair (crystal, wire);
 -- 6. Answers about a pair, append-only. The newest row that is not undone is the base of the next comparison.
 --    seen_key: version key of the cloud text that was shown; seen_revision: its wire revision id; seen_body: the text
 --    itself when it is not one of the own revisions (so purge cannot take the base away). mine_before / mine_after:
---    own revisions around the answer (local ids). Only undone_at may be set, once.
+--    own revisions around the answer (local ids). base: no person answered; the common text proven with the cloud
+--    row of a copy this cloud crystal replaced (a server made again from a bundle, amemo.remote.rebuild). Only
+--    undone_at may be set, once.
 CREATE TABLE version_answer (
     id            uuid PRIMARY KEY CHECK (id::text ~ '^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab]'),
     pair          uuid NOT NULL REFERENCES version_pair (id) ON DELETE CASCADE,
-    answer        text NOT NULL CHECK (answer IN ('keep', 'update', 'merge', 'own', 'send', 'same', 'different')),
+    answer        text NOT NULL CHECK (answer IN ('keep', 'update', 'merge', 'own', 'send', 'same', 'different',
+                                                    'base')),
     seen_key      text,
     seen_revision uuid,
     seen_body     jsonb CHECK (seen_body IS NULL OR jsonb_typeof(seen_body) = 'object'),

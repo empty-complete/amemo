@@ -7,6 +7,7 @@ import pytest
 
 from amemo import bundle, records, remote, sync, team
 from amemo.ids import uuid7
+from amemo.versions import store
 from amemo.ocfl_store import ObjectStore
 from sync_support import doc, publish, upload
 
@@ -162,3 +163,29 @@ def test_restoring_a_lost_revision_sends_its_text_from_the_confirmed_base(two):
     out = sync.server_numbers(a.conn, [{"record_id": str(record_id), "base_revision": 3, "restore_revision": 2}])
     assert "restore_revision" not in out[0] and out[0]["payload"]["label"] == {"ru": "Потерял сервер"}
     assert out[0]["base_revision"] == 2                                 # local 3 is the server's 2
+
+
+# --- fixes-storage-5 ---
+
+def test_a_pair_changed_on_both_sides_keeps_its_base_after_a_rebuilt_server(two, tmp_path, monkeypatch):
+    a, b, server = two["a"], two["b"], two["server"]
+    p = own(b, "Общий текст")
+    upload(b, server, two["world"]["admin"]["agent"], tmp_path, [p])
+    b.exchange()
+    a.exchange()
+    a.write(records=[(p, 1, doc("Правка коллеги"))])
+    a.exchange()
+    b.exchange()
+    b.write(records=[(p, 1, doc("Моя правка"))], crystal=None)
+    common = b.conn.execute("SELECT payload FROM atom_revision WHERE atom_id = %s AND n = 1", (p,)).fetchone()[0]
+    expected = store.Keys(b.conn).key(common)
+    pair = store.pairs_of(b.conn, p)[0]
+    assert store.facts(b.conn, [pair])[0].base_key == expected            # proven with the old cloud row
+    code = team.invite(server, member=b.uid)["code"]
+    _rebuilt_server(monkeypatch, server)
+    remote.add(b.conn, "https://rebuilt.example", code, agent=b.agent, rebuilt=True)
+    rows = b.conn.execute("SELECT answer, seen_key FROM version_answer WHERE pair = %s", (pair.id,)).fetchall()
+    assert rows == [("base", expected)]
+    moved = store.pair_by_id(b.conn, pair.id)
+    assert moved.crystal == NEW and moved.cloud is None
+    assert store.facts(b.conn, [moved])[0].base_key == expected

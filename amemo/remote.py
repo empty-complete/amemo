@@ -178,9 +178,9 @@ def rebuilt(conn: psycopg.Connection, url: str, crystal_id, sample=None) -> dict
 def rebuild(conn: psycopg.Connection, old_crystal, new_remote: str) -> dict:
     """The person answered «это тот же кристалл, созданный заново» — yes. The old copy stays readable as it is (its
     exchange stops: the server does not name that crystal any more). The pairs of own records with the old copy and
-    their answers move to the new crystal by wire id: the cloud row of the old copy stays as earlier (its texts count
-    when the base is searched again), the new cloud row joins the pair when its record arrives (sync._Apply._pair).
-    Earlier answers hold: they are kept by version key."""
+    their answers move to the new crystal by wire id; a pair without an answer gets the common text proven with the
+    old cloud row as the answer «base» (the new server holds only the current text), and the new cloud row joins the
+    pair when its record arrives (sync._Apply._pair). Earlier answers hold: they are kept by version key."""
     new = conn.execute("SELECT id, crystal FROM remote WHERE name = %s", (new_remote,)).fetchone()
     old = conn.execute("SELECT id, name FROM remote WHERE crystal = %s", (str(old_crystal),)).fetchone()
     if new is None or old is None or new[0] == old[0]:
@@ -194,8 +194,16 @@ def rebuild(conn: psycopg.Connection, old_crystal, new_remote: str) -> dict:
         # the server that confirmed these texts is gone: none of them is proven on a server now, so turning the old
         # copy off keeps every text until the new crystal is shown to hold it (sync.purge, fixes-storage-3)
         conn.execute("UPDATE sync_known SET confirmed = false, seq = NULL WHERE remote = %s", (old[0],))
+        # a pair without an answer keeps the common text proven with the old cloud row: it is written as the answer
+        # «base», since the new cloud row holds only the current text (fixes-storage-5)
+        from .versions import store
+        olds = [p for p in store.crystal_pairs(conn, old_crystal) if p.cloud is not None]
+        for f in store.facts(conn, olds):
+            if f.last is None and f.base_key is not None:
+                store.answer(conn, f.pair, "base", agent=store.SILENT, seen_key=f.base_key, seen_body=f.base_body,
+                             mine_before=f.own.revision, mine_after=f.own.revision)
         moved = conn.execute(
-            "UPDATE version_pair p SET crystal = %s, earlier = coalesce(p.cloud, p.earlier), cloud = NULL "
+            "UPDATE version_pair p SET crystal = %s, cloud = NULL "
             "WHERE p.crystal = %s AND NOT EXISTS (SELECT 1 FROM version_pair q WHERE q.mine = p.mine "
             "AND q.crystal = %s)", (new[1], str(old_crystal), new[1])).rowcount
     return {"pairs": moved, "old": old[1], "new": new_remote}
