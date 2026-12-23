@@ -89,6 +89,9 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("GET", f"{V}/records/{{ref}}/versions"): R, ("GET", f"{V}/records/{{ref}}/versions/compare"): R,
     ("POST", f"{V}/records/{{ref}}/versions/proposals/{{id}}/preview"): _r(MEMBER, person=True),
     ("POST", f"{V}/records/{{ref}}/versions/proposals/{{id}}"): _r(MEMBER, person=True),
+    # a draft merged with the text saved since («Продолжить», simple-9): writes nothing; on a team server for a
+    # member who may edit, as in the browser there
+    ("POST", f"{V}/records/{{ref}}/versions/draft/preview"): _r(MEMBER, person=True),
     ("GET", f"{V}/entities/{{ref}}/card"): R, ("GET", f"{V}/graph"): R, ("GET", f"{V}/graph/roles"): R,
     ("GET", f"{V}/graph/roles/bridge"): R, ("GET", f"{V}/changes"): R, ("GET", f"{V}/objects"): R,
     ("GET", f"{V}/objects/{{id}}"): R, ("GET", f"{V}/objects/{{id}}/versions/{{n}}/content"): R,
@@ -222,8 +225,7 @@ HTTP: dict[tuple[str, str], Rule] = {
     # версии одной записи (спецификация 2026-12-23-amemo-record-versions-design): свою версию ведёт, обновляет,
     # объединяет, отправляет и отменяет amemo участника — на сервере команды этих путей нет
     **{("POST", f"{V}/records/{{ref}}/versions/{end}"): LOC
-       for end in ("merge/preview", "draft/preview", "merge", "take", "keep", "own", "send/preview", "send",
-                   "different")},
+       for end in ("merge/preview", "merge", "take", "keep", "own", "send/preview", "send", "different")},
     ("POST", f"{V}/versions/undo"): LOC, ("GET", f"{V}/crystals/{{id}}/versions"): LOC,
     ("POST", f"{V}/crystals/{{id}}/versions"): LOC,
     ("GET", f"{V}/crystals/{{id}}/team/members"): LOC, ("PATCH", f"{V}/crystals/{{id}}/team/members/{{uid}}"): LOC,

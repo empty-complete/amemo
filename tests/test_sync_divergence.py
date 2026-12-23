@@ -164,3 +164,20 @@ def test_a_stale_edit_with_the_current_text_is_answered_same_and_waits_nowhere(s
     assert labels(kb, record_id) == {1: ("Исходный текст", "none"), 2: ("Одна и та же правка", "none")}
     assert kb.execute("SELECT count(*) FROM review_item WHERE record_id = %s AND reason = 'divergence'",
                       (record_id,)).fetchone()[0] == 0
+
+
+def test_a_member_merges_a_draft_on_the_team_server_and_nothing_is_written(server_, world, kb):
+    """simple-9 on a team server: «Продолжить» in the browser of a member; a reader may not, nothing is written."""
+    client = server_()
+    made = client.post(f"{V1}/submit", json=batch(fact(label="Исходный текст")), headers=auth(world, "admin")).json()
+    record_id = made["records"][0]["record_id"]
+    base = kb.execute("SELECT id FROM atom_current WHERE atom_id = %s", (record_id,)).fetchone()[0]
+    edit(client, world, "member", record_id, 1, "Правка участника")
+    before = labels(kb, record_id)
+    path = f"{V1}/records/atm:{record_id}/versions/draft/preview"
+    body = {"base_revision": str(base), "payload": fact(label="Черновик администратора")}
+    response = client.post(path, json=body, headers=auth(world, "admin"))
+    assert response.status_code == 200, response.text
+    assert response.json()["heads"]["mine"] == str(base)
+    assert client.post(path, json=body, headers=auth(world, "reader")).status_code == 403
+    assert labels(kb, record_id) == before
