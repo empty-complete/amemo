@@ -4926,7 +4926,7 @@ components:
           description: Why the connections without payment per use cannot run (the proposal's switch)
         ended:
           type: [string, "null"]
-          enum: [job_deadline, key_budget, null]
+          enum: [job_deadline, key_budget, browser_policy_changed, null]
         skip_reasons:
           type: object
           additionalProperties:
@@ -5047,7 +5047,7 @@ components:
           description: Why the connections without payment per use cannot run (the proposal's switch)
         ended:
           type: [string, "null"]
-          enum: [job_deadline, key_budget, null]
+          enum: [job_deadline, key_budget, browser_policy_changed, null]
         skip_reasons:
           type: object
           additionalProperties:
@@ -5283,7 +5283,7 @@ components:
         session: { type: boolean, description: "A desktop session runs jobs now; without it a queued job waits until the amemo app is open" }
         ended:
           type: [string, "null"]
-          enum: [job_deadline, key_budget, null]
+          enum: [job_deadline, key_budget, browser_policy_changed, null]
           description: Why the job was closed without finishing, when it was not one of its steps
         state:
           type: string
