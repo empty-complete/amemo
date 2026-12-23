@@ -260,3 +260,19 @@ def test_an_unsent_link_to_a_record_with_a_version_there_can_be_withdrawn(two, t
     assert b.conn.execute("SELECT retired_at IS NOT NULL FROM link WHERE id = %s", (link,)).fetchone()[0] is True
     b.exchange()
     assert server.execute("SELECT count(*) FROM link WHERE src_atom = %s", (r,)).fetchone()[0] == 0
+
+
+# --- point b: a new cloud record that names an own record with a version there ---
+
+def test_a_new_cloud_record_about_an_own_record_names_its_version_there(two, tmp_path):
+    b, server = two["b"], two["server"]
+    p = own(b, "Своя, есть в облаке")
+    upload(b, server, two["world"]["admin"]["agent"], tmp_path, [p])
+    b.exchange()
+    t = b.conn.execute("SELECT id FROM atom WHERE crystal = %s AND origin = %s", (b.crystal, p)).fetchone()[0]
+    new = rid(b.write(doc("Новая облачная", about=[f"atm:{p}"])))
+    body = b.conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (new,)).fetchone()[0]
+    assert body["about"] == [f"atm:{t}"]
+    b.exchange()
+    assert server.execute("SELECT payload->'about' FROM atom_current WHERE atom_id = %s",
+                          (new,)).fetchone()[0] == [f"atm:{p}"]                # it leaves with the wire id
