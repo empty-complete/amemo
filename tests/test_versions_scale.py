@@ -45,6 +45,8 @@ def test_twenty_thousand_records_answer_within_a_second(kb):
     lab = cloud_crystal(kb)
     mine = many(kb, [note(i) for i in range(N)])
     clouds = twins(kb, mine, lab)
+    # other members' records: cloud rows that have no pair and never will (actions-11)
+    many(kb, [{**note(N + i), "label": {"ru": f"Чужая {i}"}} for i in range(N)], crystal=lab, agent="model:server")
     # a member changed 1000 of them on the server, and I changed 500 others here
     payloads = dict(kb.execute("SELECT atom_id, payload FROM atom_current WHERE atom_id = ANY(%s)",
                                (clouds[:1000] + mine[1000:1500],)).fetchall())
@@ -53,12 +55,13 @@ def test_twenty_thousand_records_answer_within_a_second(kb):
               agent=PERSON)
     times: dict[str, float] = {}
     start = time.perf_counter()
-    first = store.summary(kb, lab)            # finds the 20 000 pairs by id and moves no base
+    first = store.summary(kb, lab)            # finds the 20 000 pairs by id in one statement and moves no base
     times["summary, first (finds the pairs)"] = time.perf_counter() - start
     summary = timed("summary", lambda: store.summary(kb, lab), times)
     assert summary["counts"]["newer"] == 1000 and summary["counts"]["mine_newer"] == 500
     assert summary["counts"]["same"] == N - 1500 and first["counts"] == summary["counts"]
     one = timed("state of one record", lambda: view.record_versions(kb, mine[5], agent=PERSON), times)
+    timed("settle of one record (before an action)", lambda: store.settle(kb, record=mine[6]), times)
     assert one["other"]["state"] == "newer"
     found = timed("search", lambda: api.search(kb, "порядок обхода участка", agent=PERSON, limit=20), times)
     refs = [h["ref"] for h in found["items"]]
@@ -69,5 +72,5 @@ def test_twenty_thousand_records_answer_within_a_second(kb):
     print("\nversions at 20 000 + 20 000 records (seconds):")
     for name, took in times.items():
         print(f"  {name}: {took:.3f}")
-    slow = {k: v for k, v in times.items() if v > LIMIT and not k.startswith("summary, first")}
+    slow = {k: v for k, v in times.items() if v > LIMIT}
     assert not slow, slow

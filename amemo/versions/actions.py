@@ -497,7 +497,7 @@ def _send_files(conn, remote, body: Mapping) -> tuple[list, list, str | None]:
     named with its versions; an own file whose id the server holds with the same content leaves under that id; an
     own file the server does not hold leaves with its versions and its bytes, which go before the proposal. A file
     the server holds with other content in a cited version — «file»: sending is off, nothing leaves."""
-    from .. import outgoing
+    from .. import outgoing, private
     from ..sync_ids import Ids
     ids = Ids(conn, remote.id, remote.crystal)
     cited: set[tuple[uuid.UUID, int]] = set()
@@ -524,6 +524,8 @@ def _send_files(conn, remote, body: Mapping) -> tuple[list, list, str | None]:
         meta = outgoing.object_wire(conn, object_id)
         if meta is None:
             return [], [], "file"
+        if private.marked_fields(meta):                  # as _unit_body: a <private> mark in a name never leaves
+            return [], [], "private"
         versions = conn.execute("SELECT n, digest, size FROM object_version WHERE object_id = %s AND n = ANY(%s) "
                                 "ORDER BY n", (object_id, wanted)).fetchall()
         objects_.append({"id": str(ids.object_wire(object_id)), "kind": meta["kind"], "original_name": meta["name"],
@@ -661,6 +663,9 @@ def send(conn: psycopg.Connection, ref, body, *, agent: str, objects=None) -> di
     if out.blocked == "nothing_new":
         raise VersionError("accepting this version would change nothing in the main text: there is nothing to send",
                            code="send_refused", status=409, reason="nothing_new")
+    if out.blocked == "private":
+        raise VersionError("a file this version cites holds a <private> mark: nothing was sent", code="send_refused",
+                           status=409, reason="private_mark")
     if out.blocked == "file":
         raise VersionError("the cloud crystal holds a file this version cites with other content: compare the two "
                            "files and cite the one in the cloud crystal — nothing was sent", code="send_refused",
