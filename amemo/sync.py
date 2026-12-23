@@ -606,7 +606,10 @@ class _Apply:
 
     def _pair(self, wire, cloud, found: str = "id") -> None:
         """A cloud row met an own row with the same wire id: one pair per own record and cloud crystal (found = id).
-        A pair whose cloud row was removed (disconnected, purged) gets the new row."""
+        A pair whose cloud row was removed (disconnected, purged) gets the new row, also one whose own record has
+        another id (an own version, «Вести свою версию»: loss-good-b)."""
+        self.conn.execute("UPDATE version_pair SET cloud = %s WHERE crystal = %s AND wire = %s AND cloud IS NULL",
+                          (cloud, self.remote.crystal, wire))
         for (mine,) in self.conn.execute(
                 "SELECT a.id FROM atom a JOIN crystal c ON c.id = a.crystal WHERE (a.id = %(w)s OR a.origin = %(w)s) "
                 "AND a.id <> %(cloud)s AND NOT EXISTS (SELECT 1 FROM remote r "

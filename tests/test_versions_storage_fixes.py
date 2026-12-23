@@ -429,3 +429,21 @@ def test_a_reference_compares_under_the_wire_id_of_the_crystal_of_the_comparison
     pair = store.make_pair(kb, n, x, cn, cn, "id")
     f, = store.facts(kb, [pair])
     assert f.own.key == f.cloud.key                  # the same text: «about» names one record in crystal x
+
+
+def test_an_own_version_is_paired_again_when_its_cloud_row_comes_back(two):
+    from amemo.versions import actions
+
+    a, b = two["a"], two["b"]
+    c = rid(a.write(doc("Облачная запись")))
+    a.exchange()
+    b.exchange()
+    m = uuid.UUID(actions.own(b.conn, f"atm:{c}", {}, agent=b.agent)["ref"].split(":", 1)[1])
+    pair_id, wire, row = b.conn.execute("SELECT id, wire, cloud FROM version_pair WHERE mine = %s",
+                                        (m,)).fetchone()
+    b.conn.execute("UPDATE version_pair SET cloud = NULL WHERE id = %s", (pair_id,))   # the row was removed
+    assert store.discover(b.conn, crystal=b.crystal) >= 1                           # the fourth rule
+    assert b.conn.execute("SELECT cloud FROM version_pair WHERE id = %s", (pair_id,)).fetchone()[0] == row
+    b.conn.execute("UPDATE version_pair SET cloud = NULL WHERE id = %s", (pair_id,))
+    sync._Apply(b.conn, sync.get(b.conn, "team"), [])._pair(wire, row)               # the row applied again
+    assert b.conn.execute("SELECT cloud FROM version_pair WHERE id = %s", (pair_id,)).fetchone()[0] == row

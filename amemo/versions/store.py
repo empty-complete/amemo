@@ -167,6 +167,12 @@ def discover(conn: psycopg.Connection, *, crystal: uuid.UUID | None = None,
         "  AND own.pv->'import_source' IS NOT DISTINCT FROM cloud.pv->'import_source') "
         f"SELECT m.a, m.c, m.w, m.b FROM m JOIN atom a ON a.id = m.a JOIN atom b ON b.id = m.b "
         f"WHERE m.na = 1 AND m.nb = 1 AND {cond}", params)]
+    # a pair that waits for its cloud row (it was removed: disconnected, purged) and a row with its wire id came
+    # again: whatever found it first (an own version «Вести свою версию» has a new id and no rule above finds it)
+    found += [(a, c, w, b, how) for a, c, w, b, how in conn.execute(
+        "SELECT p.mine, p.crystal, p.wire, b.id, p.found FROM version_pair p JOIN atom b ON b.crystal = p.crystal "
+        "AND coalesce(b.origin, b.id) = p.wire JOIN crystal cb ON cb.id = b.crystal JOIN atom a ON a.id = p.mine "
+        f"WHERE p.cloud IS NULL AND {CLOUD_OF_B} AND {cond}", params)]
     made = 0
     taken: set[uuid.UUID] = set()
     for mine, crystal_id, wire, cloud, how in found:
