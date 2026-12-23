@@ -147,3 +147,20 @@ def test_a_personal_base_still_refuses_a_stale_edit(start):
     response = client.post(f"{V1}/submit", json=second)
     assert response.status_code == 422
     assert any(i["code"] == "revision_stale" for i in response.json()["issues"])
+
+
+def test_a_stale_edit_with_the_current_text_is_answered_same_and_waits_nowhere(server_, world, kb):
+    """loss-8: the edit was made from revision 1, but its text is already the current one (another member wrote
+    the same): no waiting revision and no divergence item; the answer names the current revision as «same: main»."""
+    client = server_()
+    made = client.post(f"{V1}/submit", json=batch(fact(label="Исходный текст")), headers=auth(world, "admin")).json()
+    record_id = made["records"][0]["record_id"]
+    edit(client, world, "member", record_id, 1, "Одна и та же правка")
+    body = {"proposals": [{"target": "atom", "record_id": record_id, "base_revision": 1,
+                           "payload": fact(label="Одна и та же правка")}]}
+    response = client.post(f"{V1}/submit", json=body, headers=auth(world, "admin"))
+    assert response.status_code == 200, response.text
+    assert response.json()["records"][0]["created"] is False
+    assert labels(kb, record_id) == {1: ("Исходный текст", "none"), 2: ("Одна и та же правка", "none")}
+    assert kb.execute("SELECT count(*) FROM review_item WHERE record_id = %s AND reason = 'divergence'",
+                      (record_id,)).fetchone()[0] == 0
