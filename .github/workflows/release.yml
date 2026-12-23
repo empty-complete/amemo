@@ -11,7 +11,7 @@ on:
   push:
     tags: ["v*"]
   pull_request:
-    paths: ["pyproject.toml", "amemo/__init__.py", "web/python/**", "README.md", "tools/release.py", "gate/**", "tools/gate.py",
+    paths: ["pyproject.toml", "amemo/__init__.py", "web/python/**", "README.md", "docs/team-server.md", "tools/release.py", "gate/**", "tools/gate.py",
             ".github/workflows/release.yml", ".github/workflows/desktop.yml"]
   workflow_dispatch:
 

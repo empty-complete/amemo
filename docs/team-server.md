@@ -21,8 +21,8 @@ amemo. Each refused route answers `403 off_in_team` with the reason.
 
 ## Requirements
 
-- A VPS with a public IPv4 or IPv6 address, 2 GB of RAM and 20 GB of disk to start with; with 2 GB, add a swap file
-  for the build ("Size of the server" below has the measured numbers).
+- A VPS with a public IPv4 or IPv6 address, 1 GB of RAM and 20 GB of disk to start with ("Size of the server" below
+  has the measured numbers).
 - Docker Engine with the Compose plugin and git, for example on Debian or Ubuntu:
   `curl -fsSL https://get.docker.com | sudo sh && sudo apt-get install -y git`.
 - A domain name whose A/AAAA record points at the server. Check it before the first start: `dig +short
@@ -45,7 +45,7 @@ amemo. Each refused route answers `403 off_in_team` with the reason.
 ## Start
 
 ```sh
-git clone https://github.com/empty-complete/amemo.git && cd amemo
+git clone --depth 1 --branch v0.1.0a18 https://github.com/empty-complete/amemo.git && cd amemo
 cp .env.team.example .env.team
 $EDITOR .env.team                       # AMEMO_DOMAIN and AMEMO_PG_PASSWORD (openssl rand -hex 24)
 docker compose -f docker-compose.team.yml --env-file .env.team build
@@ -53,6 +53,16 @@ docker compose -f docker-compose.team.yml --env-file .env.team run --rm amemo sh
 docker compose -f docker-compose.team.yml --env-file .env.team up -d --wait
 curl -fsS https://team.example.org/health          # prints ok: Caddy has the certificate and the service answers
 ```
+
+`v0.1.0a18` is the release this document belongs to. The newest release is on
+<https://github.com/empty-complete/amemo/releases> (or `git ls-remote --tags --sort=-v:refname
+https://github.com/empty-complete/amemo.git 'v*' | head -1`); clone that tag and read its `docs/team-server.md`.
+`build` installs amemo of the release named by the checkout from PyPI (the `release` target of the `Dockerfile`, no
+Node) and prints one line `amemo 0.1.0a18 installed from PyPI (release v0.1.0a18)`; the image keeps it in
+`/usr/share/amemo/version`. A checkout that is not a release tag (a branch) builds too, with a warning: the image
+still holds the released package, not those sources; the sources and their web interface build with the `web` target
+(`build: {context: ., target: web}` in `docker-compose.team.yml`), which needs Node and about 1.5 GB of memory: that is
+for development and CI.
 
 Every `docker compose` command for this server needs both `-f docker-compose.team.yml` and `--env-file .env.team`:
 without the second, compose stops with `required variable AMEMO_PG_PASSWORD is missing a value`, whatever the
@@ -228,13 +238,15 @@ their unsent records stay on their device.
 ## Updating
 
 ```sh
-git pull
+git fetch --depth 1 origin tag v0.1.0a18 && git checkout v0.1.0a18      # the new release tag
 docker compose -f docker-compose.team.yml --env-file .env.team build
 docker compose -f docker-compose.team.yml --env-file .env.team exec amemo amemo backup create
 docker compose -f docker-compose.team.yml --env-file .env.team up -d --wait
 ```
 
-The service applies database migrations when it starts. The image does not update itself.
+The service applies database migrations when it starts. The image does not update itself. The new release tag is the
+newest on <https://github.com/empty-complete/amemo/releases>; the backup is made by the running old version before
+`up` starts the new one.
 
 ## Size of the server
 
