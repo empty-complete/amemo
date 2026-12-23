@@ -9,7 +9,7 @@
 CREATE OR REPLACE FUNCTION amemo_revision_review() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
     IF TG_OP = 'DELETE' THEN
-        RAISE EXCEPTION 'amem: ревизию нельзя удалить (%)', TG_TABLE_NAME;
+        RAISE EXCEPTION 'amemo: ревизию нельзя удалить (%)', TG_TABLE_NAME;
     END IF;
     -- the hash of the body that left for the server, written once when the body is sent (amemo.sync.push)
     IF TG_TABLE_NAME = 'atom_revision' AND (to_jsonb(OLD)->>'origin_hash') IS NULL
@@ -19,11 +19,11 @@ BEGIN
     END IF;
     IF (to_jsonb(NEW) - 'review_state' - 'reviewed_by' - 'reviewed_at')
        IS DISTINCT FROM (to_jsonb(OLD) - 'review_state' - 'reviewed_by' - 'reviewed_at') THEN
-        RAISE EXCEPTION 'amem: ревизию нельзя изменить — только решение проверки (%)', TG_TABLE_NAME;
+        RAISE EXCEPTION 'amemo: ревизию нельзя изменить — только решение проверки (%)', TG_TABLE_NAME;
     END IF;
     IF OLD.review_state <> 'pending' OR NEW.review_state NOT IN ('accepted', 'declined')
        OR NEW.reviewed_by IS NULL OR NEW.reviewed_at IS NULL THEN
-        RAISE EXCEPTION 'amem: решение проверки — только pending → accepted / declined, с автором и временем';
+        RAISE EXCEPTION 'amemo: решение проверки — только pending → accepted / declined, с автором и временем';
     END IF;
     RETURN NEW;
 END
