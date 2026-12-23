@@ -32,6 +32,25 @@ def _id(value) -> uuid.UUID | None:
         return None
 
 
+def held(conn, crystal, records, *, outside: bool = False) -> dict[uuid.UUID, uuid.UUID]:
+    """The one answer to «is the other end already there» (review 2: exchange-1, -3, life-2, -4, privacy-1, -2).
+
+    For each local record id: the wire id under which the crystal holds it — the row's own wire id when the row is in
+    the crystal, else the wire id of the row of the crystal with the same wire id (coalesce(origin, id)): the
+    record's version is already there, so the record counts as published and a reference to it leaves with that wire
+    id. Records the crystal does not hold are left out. outside — only records of other crystals (twins). The
+    preview (outgoing.links_of, outgoing.refusals), publish, publish_preview, _unit_body and queue_units all ask
+    here."""
+    ids = sorted({i for i in (_id(r) for r in records) if i is not None})
+    if not ids:
+        return {}
+    return dict(conn.execute(
+        "SELECT a.id, coalesce(t.origin, t.id) FROM atom a JOIN atom t ON t.crystal = %s "
+        "AND coalesce(t.origin, t.id) = coalesce(a.origin, a.id) WHERE a.id = ANY(%s)"
+        + (" AND a.crystal <> %s" if outside else ""),
+        (crystal, ids, crystal) if outside else (crystal, ids)).fetchall())
+
+
 class Ids:
     """Translation for one connection (remote id, crystal). Caches both directions for the life of a batch."""
 
@@ -70,9 +89,8 @@ class Ids:
     def record_wire(self, local) -> uuid.UUID:
         local = _id(local)
         if local not in self._records_out:
-            row = self.conn.execute("SELECT coalesce(origin, id) FROM atom WHERE id = %s AND crystal = %s",
-                                    (local, self.crystal)).fetchone()
-            self._records_out[local] = row[0] if row else local
+            # a row of another crystal whose version the crystal holds leaves with the wire id of that version
+            self._records_out[local] = held(self.conn, self.crystal, [local]).get(local, local)
         return self._records_out[local]
 
     # --- revisions, links, review items: the same rule, inside the crystal ---
