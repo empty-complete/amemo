@@ -31,6 +31,13 @@ SOURCE_SETS = ("sources", "attachments")
 STRING_SETS = ("tags", "aliases", "codes")
 
 
+def folded_sql(alias: str) -> str:
+    """SQL: the row alias is not a cloud row whose own version this call may read. «Все кристаллы» — lists, their
+    totals and the folder counters — show and count such a pair once, as the own record."""
+    return (f"NOT EXISTS (SELECT 1 FROM version_pair vpf WHERE vpf.cloud = {alias}.id AND vpf.different IS NULL "
+            f"AND {visibility.record_sql('vpf.mine')})")
+
+
 def paired_sql(a: str, b: str) -> str:
     """SQL: the records a and b (expressions naming atom ids) are two versions of one record. Level 4, similar
     records and link proposals leave such pairs out: a version is never a duplicate of, or linked to, itself."""

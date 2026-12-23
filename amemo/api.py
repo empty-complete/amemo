@@ -1061,8 +1061,10 @@ def graph(conn: psycopg.Connection, ref=None, *, depth=None, limit=None, project
     if start is not None:
         # Окрестность задаёт узлы и расстояния. Карте также нужны параллельные и поперечные связи.
         map_edges = recipes._graph_edges(conn, kept, frozenset(rels) if rels else None, inner=True)
+    shown_before = len(nodes)
     nodes, map_edges, kept = _fold_versions(conn, nodes, map_edges, start)
-    if limit is None and (len(kept) != found["total"] or found["truncated"]):
+    folded = shown_before - len(nodes)          # a record and its cloud version are one node and count once
+    if limit is None and (len(kept) != found["total"] - folded or found["truncated"]):
         raise RuntimeError("full graph overview did not return every ranked node")
     labels = _labels(conn, kept)
     signatures = credits.current(conn, kept)
@@ -1082,7 +1084,7 @@ def graph(conn: psycopg.Connection, ref=None, *, depth=None, limit=None, project
     edges = [{"src": edge["src"], "dst": edge["dst"], "rel": edge["rel"], "confidence": edge["confidence"]}
              for edge in map_edges if edge["src"] in kept and edge["dst"] in kept]
     return {"ref": start, "nodes": out_nodes, "edges": edges, "truncated": found["truncated"],
-            "total": found["total"]}
+            "total": found["total"] - folded}
 
 
 def _fold_versions(conn: psycopg.Connection, nodes: list[dict], edges: list[dict], start: str | None):
