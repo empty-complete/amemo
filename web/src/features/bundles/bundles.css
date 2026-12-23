@@ -31,7 +31,7 @@
   border-radius: var(--r-panel);
   background: var(--surface-secondary);
 }
-.bpreset > span:not(.uicheck__box) {
+.bpreset > .uicheck__text > span {
   display: grid;
   gap: var(--s-3xs);
 }

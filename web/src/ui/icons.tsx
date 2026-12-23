@@ -67,6 +67,9 @@ const paths = {
   ),
   chev: <path d="M6 3.8 10.2 8 6 12.2" />,
   down: <path d="M3.8 6 8 10.2 12.2 6" />,
+  /** the plain tick inside a box or a chip; «check» is the tick in a circle */
+  tick: <path d="m3.6 8.4 2.9 2.8 5.9-6.2" />,
+  minus: <path d="M4.2 8h7.6" />,
   check: (
     <>
       <circle cx="8" cy="8" r="6" />
