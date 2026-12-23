@@ -194,11 +194,14 @@ export function ReviewPage({
     return () => window.removeEventListener("keydown", onKey, true);
   });
 
-  const search = (patch: Record<string, string | undefined>) =>
-    navigate({
-      to: "/review",
-      search: { q: query, reason, state, group, object, about, who, crystal, folder, ...patch } as never,
-    });
+  // a filter changes the list, not the open item: the page stays on its route, so the open «Фильтры» panel stays
+  // open for the next choice (a move from /review/$itemId to /review mounted the page anew and closed it)
+  const search = (patch: Record<string, string | undefined>) => {
+    const next = { q: query, reason, state, group, object, about, who, crystal, folder, ...patch } as never;
+    return itemId
+      ? navigate({ to: "/review/$itemId", params: { itemId }, search: next })
+      : navigate({ to: "/review", search: next });
+  };
   // the search and one «Фильтры» button, as on the map: the choices (reason, crystal, folder, document, object, order)
   // open in a panel under it, so the column keeps its width on a phone
   const choices = [
