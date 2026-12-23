@@ -5002,6 +5002,8 @@ export interface components {
             base: string;
             /** Format: uuid */
             crystal: string;
+            /** @description A stable id of this computer for this server: a proposed version from the same computer stays one branch after it disconnects and joins again */
+            installation?: string;
             units: {
                 /** Format: uuid */
                 id: string;
@@ -5011,6 +5013,7 @@ export interface components {
                     id: string;
                     /** Format: uuid */
                     revision: string;
+                    /** @description With propose a hint only: the server gives the number */
                     n: number;
                     payload: Record<string, never>;
                     /** @description An edit of a record the server knows, from this revision number (sending again after a restore) */
@@ -5054,12 +5057,19 @@ export interface components {
                 records: {
                     id: string;
                     revision: string;
-                    status: string;
+                    status: string | null;
                     /**
                      * @description pending — the revision waits for a decision (a proposed version)
                      * @enum {string}
                      */
                     review_state?: "none" | "pending" | "accepted" | "declined";
+                    /** @description The number of the revision on the server */
+                    n?: number | null;
+                    /**
+                     * @description The proposed version equals the main one: nothing new was written, revision is the main revision
+                     * @enum {string}
+                     */
+                    same?: "main";
                 }[];
             }[];
         };
@@ -6164,6 +6174,8 @@ export interface components {
             }[];
             /** @description Сколько связей пакета выведено из оборота */
             links: number;
+            /** @description Записи, где отменено принятие предложенной версии: она снова ждёт решения */
+            reopened?: string[];
         };
         ChangesResult: {
             ref?: string | null;
@@ -11376,8 +11388,15 @@ export interface operations {
                     choices?: {
                         [key: string]: unknown;
                     };
-                    /** @description «Взять целиком»: the text of the proposal whole; the 409 merge_places answer names what leaves the main text (whole_removes) */
+                    /** @description «Взять целиком»: the text of the proposal whole; key, provenance, confidence and the private mark stay those of the main version. The 409 merge_places answer names what leaves the main text (whole_removes) */
                     whole?: boolean;
+                    /** @description The ids of the two texts that were shown (main and proposal of the 409 answer or of the item view); required with choices and whole. If the main version moved since, 409 version_moved with the new places, main and proposal, and nothing is written. Without shown (an older client) accepting merges only when the main version is the one the item was asked with and no place is in dispute */
+                    shown?: {
+                        /** Format: uuid */
+                        main: string;
+                        /** Format: uuid */
+                        proposal: string;
+                    };
                 };
             };
         };
@@ -11393,6 +11412,8 @@ export interface operations {
                         verification_id: string;
                         status: components["schemas"]["Status"];
                         queued?: string[];
+                        /** @description private_removed and secret_like in the text written in a place, as for an edit */
+                        warnings?: Record<string, never>[];
                     };
                 };
             };
