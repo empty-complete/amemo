@@ -1,6 +1,7 @@
 -- Versions of one record in several crystals (spec 2026-12-23-amemo-record-versions-design, plan
--- 2026-12-23-amemo-record-versions, decisions 1-6). Additive and instant: new nullable columns, indexes over ids that
--- are already unique, two new tables. No id, text or revision changes; nothing is backfilled.
+-- 2026-12-23-amemo-record-versions, decisions 1-6). Additive: new nullable columns, indexes over ids (one pass over
+-- atom_revision, link and review_item to build the wire-id indexes), new local tables. No id, text or revision
+-- changes; nothing is backfilled.
 
 -- 1. A row keeps the server's id when it is free here; otherwise it gets a local uuid7 and origin holds the server's
 --    id. Wire id = coalesce(origin, id). Inside the program every id is local (amemo/sync_ids.py translates at the
@@ -21,12 +22,17 @@ ALTER TABLE atom_revision
     ADD COLUMN origin_n integer CHECK (origin_n >= 1 AND origin_n <> n);
 CREATE UNIQUE INDEX atom_revision_origin ON atom_revision (atom_id, origin) WHERE origin IS NOT NULL;
 CREATE INDEX atom_revision_origin_any ON atom_revision (origin) WHERE origin IS NOT NULL;
+-- the exchange finds a revision, link or review item by its wire id (sync.py, sync_ids.py): one index lookup per
+-- document instead of a scan of the table (review exchange-5)
+CREATE INDEX atom_revision_wire ON atom_revision ((coalesce(origin, id)));
 
 ALTER TABLE link ADD COLUMN origin uuid CHECK (origin <> id);
 CREATE INDEX link_origin ON link (origin) WHERE origin IS NOT NULL;
+CREATE INDEX link_wire ON link ((coalesce(origin, id)));
 
 ALTER TABLE review_item ADD COLUMN origin uuid CHECK (origin <> id);
 CREATE INDEX review_item_origin ON review_item (origin) WHERE origin IS NOT NULL;
+CREATE INDEX review_item_wire ON review_item ((coalesce(origin, id)));
 
 -- 2. Objects of a copy: one object may belong to two servers (one file published to both), and a server object whose
 --    id is a personal object here becomes a separate object with wire = the server's id.
@@ -145,7 +151,10 @@ BEGIN
         target := nullif(current_setting('amemo.sync_crystal', true), '')::uuid;
         IF target IS NULL OR NOT EXISTS (SELECT 1 FROM remote WHERE crystal = target)
            OR home IS DISTINCT FROM target OR (old_home IS NOT NULL AND old_home IS DISTINCT FROM target)
-           OR (TG_TABLE_NAME = 'link' AND dst_home IS DISTINCT FROM target) THEN
+           OR (TG_TABLE_NAME = 'link' AND dst_home IS DISTINCT FROM target
+               -- retiring a link of this crystal that ends on a personal row (published before its target went
+               -- home, or to a record with a version here) is allowed: it only ends the link (exchange-6)
+               AND NOT (TG_OP = 'UPDATE' AND OLD.retired_at IS NULL AND NEW.retired_at IS NOT NULL)) THEN
             RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'amemo_sync: the exchange of a connected crystal '
                 'writes only rows of that crystal; this row belongs to another crystal';
         END IF;

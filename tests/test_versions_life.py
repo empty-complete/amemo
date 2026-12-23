@@ -323,3 +323,63 @@ def test_a_failed_twin_does_not_leave_a_dead_id_in_another_text(two, tmp_path, m
     label = b.conn.execute("SELECT payload->'label'->>'ru' FROM atom_current WHERE atom_id = %s",
                            (cloud_r,)).fetchone()[0]
     assert label == f"см. atm:{p}"
+
+
+# --- exchange-5: a document is found by its wire id through an index ---
+
+@pytest.mark.parametrize("sql", [
+    "SELECT 1 FROM atom_revision r JOIN atom a ON a.id = r.atom_id WHERE a.crystal = %s AND coalesce(r.origin, r.id) = %s",
+    "SELECT id FROM link WHERE %s IS NOT NULL AND coalesce(origin, id) = %s",
+    "SELECT id FROM review_item WHERE %s IS NOT NULL AND coalesce(origin, id) = %s",
+])
+def test_wire_id_lookups_use_an_index(two, sql):
+    from amemo.ids import uuid7
+
+    b = two["b"]
+    with b.conn.transaction():
+        b.conn.execute("SET LOCAL enable_seqscan = off")
+        plan = "\n".join(r[0] for r in b.conn.execute("EXPLAIN " + sql, (b.crystal, uuid7())).fetchall())
+    assert "_wire" in plan, plan
+
+
+# --- exchange-6: a link that ends on a personal row can be retired by the server ---
+
+def test_the_server_retires_a_link_to_a_record_with_a_version_here(two, tmp_path):
+    from amemo import records
+
+    b, server = two["b"], two["server"]
+    p = own(b, "Есть и в облаке")
+    upload(b, server, two["world"]["admin"]["agent"], tmp_path, [p])
+    b.exchange()
+    r = rid(b.write(doc("Ссылается на свою", ref="@r"), links=[{"rel": "see_also", "src": "@r", "dst": f"atm:{p}"}],
+                    crystal=None))
+    publish(b, [r])
+    b.exchange()
+    link = b.conn.execute("SELECT id FROM link WHERE src_atom = %s", (r,)).fetchone()[0]
+    on_server = server.execute("SELECT id FROM link WHERE coalesce(origin, id) = %s OR id = %s",
+                               (link, link)).fetchone()[0]
+    records.retire_link(server, on_server, agent=two["world"]["admin"]["agent"], reason="не нужна")
+    b.exchange()
+    assert b.conn.execute("SELECT retired_at IS NOT NULL FROM link WHERE id = %s", (link,)).fetchone()[0] is True
+    assert b.conn.execute("SELECT count(*) FROM sync_parked").fetchone()[0] == 0
+    assert sync.get(b.conn, "team").state == "in_sync"
+
+
+# --- exchange-7: a server review item names the cloud row, and a pair across crystals is refused ---
+
+def test_a_duplicate_pair_from_the_server_names_the_cloud_row(two, tmp_path):
+    from amemo import api
+
+    b = two["b"]
+    p = own(b, "Своя и облачная")
+    upload(b, two["server"], two["world"]["admin"]["agent"], tmp_path, [p])
+    b.exchange()
+    t = b.conn.execute("SELECT id FROM atom WHERE crystal = %s AND origin = %s", (b.crystal, p)).fetchone()[0]
+    work = sync._Apply(b.conn, sync.get(b.conn, "team"), [])
+    got = work._details(t, {"details": {"pair": f"atm:{p}", "score": 0.9}})
+    assert got == {"pair": f"atm:{t}", "score": 0.9}
+    with pytest.raises(api.Conflict) as e:
+        api.mark_distinct(b.conn, a=f"atm:{p}", b=f"atm:{t}", agent=b.agent)
+    assert e.value.code == "different_crystals"
+    with pytest.raises(api.Conflict):
+        api.merge_records(b.conn, survivor=f"atm:{t}", retired=f"atm:{p}", agent=b.agent)

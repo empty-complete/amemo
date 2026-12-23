@@ -2102,6 +2102,16 @@ def _team_copy_remote(conn: psycopg.Connection, ref: str):
     return sync.by_crystal(conn, row[0]) if row else None
 
 
+def _one_crystal(conn: psycopg.Connection, x: str, y: str) -> None:
+    """A pair is merged or marked different only inside one crystal: an own record and a cloud one are two versions
+    (version_pair), never duplicates to merge here or on the server (review exchange-7)."""
+    rows = conn.execute("SELECT DISTINCT crystal FROM atom WHERE id = ANY(%s::uuid[])",
+                        ([records.resolve(conn, x)[1], records.resolve(conn, y)[1]],)).fetchall()
+    if len(rows) > 1:
+        raise Conflict("the two records are in different crystals: they are not duplicates of one crystal",
+                       code="different_crystals")
+
+
 def merge_records(conn: psycopg.Connection, *, survivor, retired, text=None, review_item=None, agent: str,
                   store=None, choices=None) -> dict:
     """Объединить две записи одного вида (человек): retired становится заменённой, survivor получает объединённый
@@ -2113,6 +2123,7 @@ def merge_records(conn: psycopg.Connection, *, survivor, retired, text=None, rev
     survivor, retired = _atm(_str(survivor, "survivor")), _atm(_str(retired, "retired"))
     if not survivor or not retired:
         raise BadRequest("survivor and retired are required")
+    _one_crystal(conn, survivor, retired)
     remote = _team_copy_remote(conn, survivor)
     if remote is not None:
         from . import sync
@@ -2154,6 +2165,7 @@ def mark_distinct(conn: psycopg.Connection, *, a, b, reason=None, review_item=No
     """«Это разные» (человек): пара больше не предлагается. Пару подключённого командного кристалла запоминает
     сервер команды."""
     _merge_person(agent, "marks records different")
+    _one_crystal(conn, _atm(_str(a, "a")) or "", _atm(_str(b, "b")) or "")
     remote = _team_copy_remote(conn, _atm(_str(a, "a")) or "")
     if remote is not None:
         from . import sync

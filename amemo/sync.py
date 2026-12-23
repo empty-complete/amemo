@@ -822,6 +822,26 @@ class _Apply:
         self.conn.execute("UPDATE link SET retired_at = greatest(now(), created_at), retired_by = %s WHERE id = %s",
                           (cs, row[0]))
 
+    def _details(self, record_id, d: dict) -> dict:
+        """The details of a server review item with its ids made local, as the record and revision are: references
+        (atm:, ent:, obj:) in any string, the base revision by id and by the server's number (review exchange-7)."""
+        details = d.get("details") or {}
+        if not isinstance(details, dict):
+            return details
+        out = self.ids.body_in(details)
+        base = details.get("base_revision_id")
+        if isinstance(base, str) and _safe_uuid(base) is not None:
+            local = self.ids.revision(record_id, base)
+            if local is not None:
+                out["base_revision_id"] = str(local)
+        n = details.get("base_revision")
+        if isinstance(n, int) and not isinstance(n, bool):
+            row = self.conn.execute("SELECT n FROM atom_revision WHERE atom_id = %s AND origin_n = %s",
+                                    (record_id, n)).fetchone()
+            if row is not None:
+                out["base_revision"] = row[0]
+        return out
+
     def review(self, d: dict) -> None:
         wire = _uuid(d["id"], "review.id")
         record_id = self.ids.record(d["record"])
@@ -838,7 +858,7 @@ class _Apply:
             self.conn.execute(
                 "INSERT INTO review_item (id, target, record_id, atom_revision_id, reason, state, changeset_id, "
                 "details, created_at, created_by, origin) VALUES (%s, 'atom', %s, %s, %s, 'queued', %s, %s, %s, %s, %s)",
-                (local, record_id, revision, d["reason"], d.get("changeset"), Jsonb(d.get("details") or {}),
+                (local, record_id, revision, d["reason"], d.get("changeset"), Jsonb(self._details(record_id, d)),
                  d["created_at"], self.agent(d["created_by"]), origin))
             have = ("queued",)
         if have[0] in ("queued", "claimed") and d["state"] != have[0]:
