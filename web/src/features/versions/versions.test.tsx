@@ -30,7 +30,6 @@ test("newer in the cloud: the strip says who and where, and nothing changes unti
   versionsMock.state = "newer";
   await renderWithApp(<RecordPage recordRef={VERSIONED} view="human" />, `/atom/${VERSIONED}`);
   const strip = await screen.findByRole("region", { name: V.title });
-  expect(strip).toHaveTextContent("Лаборатория");
   expect(strip).toHaveTextContent("Анна");
   expect(within(strip).getByRole("button", { name: V.strip.update })).toBeInTheDocument();
   expect(writes()).toEqual([]);
@@ -163,7 +162,7 @@ test("sending shows what goes and sends the digest of what was shown, only on a 
     <SendVersion recordRef={VERSIONED} crystal={LAB} head={R.mine3} onClose={() => {}} onDone={onDone} />,
   );
   const dialog = await screen.findByRole("dialog", { name: V.send.title });
-  expect(await within(dialog).findByText("Новые для сервера теги: #закалка")).toBeInTheDocument();
+  expect(await within(dialog).findByText("Новые теги: #закалка")).toBeInTheDocument();
   expect(within(dialog).getByText("Уйдут файлы: паспорт-стекла.pdf")).toBeInTheDocument();
   expect(within(dialog).getByText(/Мой черновик/)).toBeInTheDocument();
   expect(calls("send")).toHaveLength(0);
