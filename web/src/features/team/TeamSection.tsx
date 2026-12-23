@@ -5,8 +5,8 @@
 // server's role table: a member who is not an administrator sees only their own devices.
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useMemo, useState } from "react";
 import type { TFunction } from "i18next";
+import { type ReactNode, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import type { TeamInvitationMade, TeamMember, TeamRole, TeamToken } from "../../api/queries/team";
@@ -551,7 +551,11 @@ function Log({ api, place }: { api: TeamApi; place: TeamPlace }) {
 /** The words of one log row: a join as the author of imported records (and the name they came with), a member
  *  readmitted, the same code again after a lost answer, otherwise the action. */
 function logWhat(e: { action: string; detail?: unknown }, t: TFunction): string {
-  const d = (e.detail ?? {}) as { as_author_name?: unknown; readmitted?: { role?: unknown }; repeated?: unknown };
+  const d = (e.detail ?? {}) as {
+    as_author_name?: unknown;
+    readmitted?: { role?: unknown };
+    repeated?: unknown;
+  };
   const n = authored(e.detail);
   if (n != null) {
     const before = typeof d.as_author_name === "string" && d.as_author_name ? d.as_author_name : null;
