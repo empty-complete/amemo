@@ -127,7 +127,7 @@ test("preview with the service's numbers, the name of the new crystal, the run a
   expect(screen.getByLabelText("Имя нового кристалла")).toHaveValue("Vault");
   await user.clear(screen.getByLabelText("Имя нового кристалла"));
   await user.type(screen.getByLabelText("Имя нового кристалла"), "основной");
-  expect(screen.getByRole("alert")).toHaveTextContent("Кристалл «Основной» уже есть.");
+  expect(screen.getByRole("alert")).toHaveTextContent("«Основной» уже есть");
   expect(screen.getByRole("button", { name: "Перенести 208 заметок" })).toBeDisabled();
   await user.clear(screen.getByLabelText("Имя нового кристалла"));
   await user.type(screen.getByLabelText("Имя нового кристалла"), "Vault");
@@ -216,7 +216,7 @@ test("again into an existing crystal: a taken name leads there; changed and edit
     await user.type(await screen.findByLabelText("Папка на этом компьютере"), "/home/sample/Vault");
     await user.click(screen.getByRole("button", { name: "Выбрать папку" }));
     expect(await screen.findByText("Шаг 2 из 3 · Просмотр")).toBeInTheDocument();
-    expect(screen.getByRole("alert")).toHaveTextContent("Кристалл «Vault» уже есть.");
+    expect(screen.getByRole("alert")).toHaveTextContent("«Vault» уже есть");
     await user.click(screen.getByRole("button", { name: "Подтянуть изменения в «Vault»" }));
     expect(screen.getByRole("radio", { name: "В существующий" })).toBeChecked();
     expect(selectTrigger("Кристалл")).toHaveTextContent("Vault");

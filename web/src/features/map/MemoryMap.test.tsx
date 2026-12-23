@@ -75,7 +75,7 @@ test("подпись карты говорит, сколько атомов и �
   await renderWithApp(<MemoryMap centerRef={E3} height={440} />, `/atom/${E3}`);
   expect(
     await screen.findByRole("application", {
-      name: /Карта памяти: 19 записей, 21 связь. Стрелки.*Enter.*Esc/,
+      name: /Карта памяти. 19 записей, 21 связь. Стрелки.*Enter.*Esc/,
     }),
   ).toBeInTheDocument();
 });
@@ -85,7 +85,7 @@ test("глубина 1 уменьшает окрестность", async () => {
   await renderWithApp(<MemoryMap centerRef={E3} height={440} />, `/atom/${E3}`);
   await screen.findByRole("application", { name: /19 записей/ });
   await user.click(screen.getByRole("radio", { name: "Глубина 1" }));
-  expect(await screen.findByRole("application", { name: /Карта памяти: \d запис/ })).toBeInTheDocument();
+  expect(await screen.findByRole("application", { name: /Карта памяти. \d запис/ })).toBeInTheDocument();
 });
 
 test("предел — честная строка", async () => {

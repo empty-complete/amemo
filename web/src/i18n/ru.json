@@ -692,7 +692,7 @@
     "record_field": "Поле записи",
     "explicit_link": "Явная связь",
     "recorded_note": "Записанное пояснение: {{note}}",
-    "label": "Карта памяти: {{records}}, {{links}}. Стрелки — связи, Enter — открыть, Esc — сброс",
+    "label": "Карта памяти. {{records}}, {{links}}. Стрелки — связи, Enter — открыть, Esc — сброс",
     "role": "интерактивная карта",
     "depth": "Глубина",
     "exact_missing": "Недоступно записей: {{count}}",

@@ -175,7 +175,7 @@ test("кристалл, чьё «Новое» не загрузилось, на�
   teamWorkMock.state.news.set(MAIN_CRYSTAL, { events: [{ ...EVENTS[0] }] });
   await renderWithApp(<NewsPage />, "/");
   await screen.findByRole("link", { name: /Фасад крепим/ });
-  expect(await screen.findByText(/«Новое» кристалла «Объект А» не загрузилось/)).toBeInTheDocument();
+  expect(await screen.findByText(/«Новое» в «Объект А» не загрузилось/)).toBeInTheDocument();
 });
 
 test("долистал до конца — отметка «прочитано» сдвигается сама, до cursor ответа", async () => {

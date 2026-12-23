@@ -53,8 +53,8 @@ test("подписка упёрлась в лимит: один вопрос н�
 });
 
 test.each([
-  ["provider_refused", /не вошёл в аккаунт или не установлен/],
-  ["provider_failed", /сейчас не отвечает/],
+  ["provider_refused", /Нет входа в Claude Code или Codex/],
+  ["provider_failed", /Claude Code или Codex не отвечает\. Продолжить/],
   ["runs_limit", /Запусков Каталиста за сутки больше нет/],
 ] as const)("причина %s — свой короткий текст", async (reason, text) => {
   await renderWithApp(

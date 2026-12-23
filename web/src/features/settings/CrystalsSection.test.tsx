@@ -74,7 +74,7 @@ test("merge asks once, names the count and the target, and reports the result", 
   expect(selectTrigger("Влить в", dialog)).toHaveTextContent("Основной");
   await user.click(within(dialog).getByRole("button", { name: "Влить 2 атома в «Основной»" }));
   expect(await screen.findByRole("status")).toHaveTextContent(
-    "Кристалл «Работа» влит в «Основной»: перенесено 2 атома.",
+    "«Работа» влит в «Основной»: перенесено 2 атома.",
   );
   await waitFor(() => expect(rows()).toHaveLength(1));
 });

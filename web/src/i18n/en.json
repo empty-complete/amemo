@@ -692,7 +692,7 @@
     "record_field": "Record field",
     "explicit_link": "Explicit link",
     "recorded_note": "Recorded explanation: {{note}}",
-    "label": "Memory Map: {{records}}, {{links}}. Arrows follow links, Enter opens, Esc clears",
+    "label": "Memory Map. {{records}}, {{links}}. Arrows follow links, Enter opens, Esc clears",
     "role": "interactive map",
     "depth": "Depth",
     "exact_missing": "Unavailable records: {{count}}",
