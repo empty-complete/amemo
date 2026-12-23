@@ -346,12 +346,27 @@ export const handlersTeam = [
       records: refs.map((r) => ({ ref: r, label: r, kind: "document", person: false })),
       missing: team.chain.filter((c) => wanted.has(c.ref)),
       chain: team.chain.filter((c) => !chosen.has(c.ref)),
+      outgoing: [],
+      digest: `sha256:${[...refs].sort().join(",")}`,
+      digest_with_links: `sha256:links:${[...refs].sort().join(",")}`,
     });
   }),
   http.post("/api/v1/crystals/:id/publish", async ({ params, request }) => {
     const bad = NOT_TEAM(params.id);
     if (bad) return bad;
-    const { refs, with_links } = (await request.json()) as { refs: string[]; with_links?: boolean };
+    const { refs, with_links, digest } = (await request.json()) as {
+      refs: string[];
+      with_links?: boolean;
+      digest?: string;
+    };
+    // the click carries the digest of the preview that was shown (amemo.outgoing): another one moves nothing
+    const sorted = [...refs].sort().join(",");
+    if (digest !== (with_links ? `sha256:links:${sorted}` : `sha256:${sorted}`)) {
+      return HttpResponse.json(
+        { code: "version_moved", detail: "the text changed after the preview" },
+        { status: 409 },
+      );
+    }
     const all = with_links ? [...refs, ...team.chain.map((c) => c.ref)] : refs;
     for (const ref of all) db.placement[ref] = TEAM;
     return HttpResponse.json({ name: "meteo", published: all });
