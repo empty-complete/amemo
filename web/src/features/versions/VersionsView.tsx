@@ -343,7 +343,9 @@ export function VersionsView({
                     <RowPicture g={g} lanes={L.lanes} width={L.width} />
                     <span className="vrow__text">
                       <span className="vrow__event">{r.text}</span>
-                      <span className="vrow__meta">{shortDate(r.at, lang, true)}</span>
+                      <time className="vrow__meta" dateTime={r.at}>
+                        {shortDate(r.at, lang, true)}
+                      </time>
                     </span>
                   </ListBoxItem>
                 );

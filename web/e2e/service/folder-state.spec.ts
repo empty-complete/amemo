@@ -111,10 +111,14 @@ test("the next note is actually stored in the moved default folder", async ({ pa
 });
 
 for (const action of ["move", "inline rename"] as const) {
-  test(`open History displays the folder event from a sidebar ${action}`, async ({ page, branch }) => {
-    await page.goto(`./atom/${branch.record}`);
-    await page.getByRole("button", { name: "History", exact: true }).click();
-    const events = page.locator(".hist li");
+  test(`the open versions screen displays the folder event from a sidebar ${action}`, async ({
+    page,
+    branch,
+  }) => {
+    // the screen «Версии» with its events (checks, statuses, folders and links) between the revisions
+    await page.goto(`./atom/${branch.record}?view=versions`);
+    await page.getByRole("checkbox", { name: "Show checks, statuses and links" }).check({ force: true });
+    const events = page.locator(".vrow--event");
     await expect(events.first()).toBeVisible();
     const before = await events.count();
     const renamed = action === "move" ? branch.moved : `${branch.name}-renamed`;

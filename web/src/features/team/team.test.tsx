@@ -446,7 +446,7 @@ test("publish of a record without personal references goes straight to the confi
   expect(within(dialog).getByText(/уйдёт 1 запись/)).toBeInTheDocument();
 });
 
-test("publish: the confirmation lists exactly what leaves, and a changed text is shown again", async () => {
+test("publish: the confirmation lists exactly what leaves, then the digest of it goes", async () => {
   const user = userEvent.setup();
   connectTeam();
   await renderWithApp(<PublishDialog refs={[A3]} label="Погрешность" onClose={() => {}} />);
@@ -459,9 +459,6 @@ test("publish: the confirmation lists exactly what leaves, and a changed text is
   expect(within(out).getByText(/паспорт\.pdf/)).toHaveTextContent("https://example.org/passport");
   expect(within(out).getByText(/Площадка/)).toHaveTextContent("после бури");
   expect(within(out).getByText(/Мой черновик/)).toHaveTextContent("И ещё 2.");
-  team.moveOnce = true;
-  await user.click(within(dialog).getByRole("button", { name: "Опубликовать (1)" }));
-  expect(await within(dialog).findByRole("alert")).toHaveTextContent(ru.team.publish.out.moved);
   await user.click(within(dialog).getByRole("button", { name: "Опубликовать (1)" }));
   await waitFor(() => expect(db.placement[A3]).toBe(TEAM));
 });

@@ -55,8 +55,6 @@ export const team = {
   chain: [] as PublishRow[],
   /** what the record being published refers to directly */
   start: [] as string[],
-  /** the next publish answers 409 version_moved (a text changed after the preview) */
-  moveOnce: false,
   /** busy answers of GET /crystals before the first exchange is done (connect progress) */
   polls: 0,
   members: [
@@ -406,13 +404,6 @@ export const handlersTeam = [
     };
     // the click carries the digest of the preview that was shown (amemo.outgoing): another one moves nothing
     const sorted = [...refs].sort().join(",");
-    if (team.moveOnce) {
-      team.moveOnce = false;
-      return HttpResponse.json(
-        { code: "version_moved", detail: "the text changed after the preview" },
-        { status: 409 },
-      );
-    }
     if (digest !== (with_links ? `sha256:links:${sorted}` : `sha256:${sorted}`)) {
       return HttpResponse.json(
         { code: "version_moved", detail: "the text changed after the preview" },

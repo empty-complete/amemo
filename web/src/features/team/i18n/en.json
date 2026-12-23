@@ -85,7 +85,9 @@
           "private_mark": "The record is marked personal.",
           "personal_reference": "It refers to a personal record that does not leave.",
           "no_record": "The record is gone."
-        }
+        },
+        "mentions_more_few": "And {{count}} more.",
+        "mentions_more_many": "And {{count}} more."
       }
     },
     "section": {
