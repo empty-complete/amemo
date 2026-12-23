@@ -266,16 +266,30 @@ def structural(conn, rid, units):
     load(sorted({a for unit in units for a in broken(unit)} - items.keys()))
     # one check of every excerpt: a unit that cites a record the reader may no longer see is skipped. Each excerpt
     # sits in a list of its own, so a foreign one leaves an empty list in its place instead of a refusal
-    flat = [(a, c) for a, cs in cites.items() for c in cs]
-    seen = visibility.clean(conn, [[c] for _, c in flat])
-    hidden = {a for (a, c), kept in zip(flat, seen, strict=True) if kept != [c]}
+    hidden, checked, tried = set(), set(), set()
+    while True:
+        flat = [(a, c) for a, cs in cites.items() if a not in checked for c in cs]
+        checked |= cites.keys()
+        if flat:
+            seen = visibility.clean(conn, [[c] for _, c in flat])
+            hidden |= {a for (a, c), kept in zip(flat, seen, strict=True) if kept != [c]}
+        # a hidden cited member gives its place to the next one: load and check those too
+        more = sorted({a for g in members.values() for a in [x for x in g if x not in hidden][:findings.CITED]}
+                      - items.keys() - tried)
+        if not more:
+            break
+        tried |= set(more)
+        load(more)
     out = {}
     for unit in units:
         key = items.get(unit, (None, {}))[1].get("body_key")
-        group = members[key] if unit in belongs.get(key, ()) else []
-        near = {unit, *pages.get(unit, ()), *group[:findings.CITED], *broken(unit)}
-        if near & hidden:
+        # the unit and the ends of its invalid links are named by its findings: one of them hidden skips the unit.
+        # A hidden neighbour on the page or a hidden member of the group only drops out: the rest stays.
+        if {unit, *broken(unit)} & hidden:
             continue
+        group = [a for a in members[key] if a not in hidden] if unit in belongs.get(key, ()) else []
+        group = group if len(group) >= 2 else []
+        near = {unit, *(a for a in pages.get(unit, ()) if a not in hidden), *group[:findings.CITED], *broken(unit)}
         page = {a: items[a] for a in near if a in items}
         sources = [c for a in sorted(near) for c in cites.get(a, [])]
         out[unit] = findings.structural(unit, page, sources, members=group)
