@@ -92,6 +92,9 @@ EXTENDED_COUNTS = {"0018_verbatim.sql": ("revision_verbatim",),
 # remote holds the plain tokens of the team crystals this person joined (0033, kept like Catalyst keys): a copy never
 # carries them either; after a restore the person adds the crystal again (amemo remote add with a device invitation).
 # sync_known and sync_outbox describe the exchange with that server (0036) and go with remote.
+# The copy itself stays in the dump with crystal.mirror (0059), origin and parents of its rows, and the local
+# version_pair and version_answer, and mirror_object (the objects of the copy with the server's ids, what
+# sync_object knew): restore adopts it again as a detached connection (remote.adopt).
 NO_DATA = ("catalyst_research_offer", "catalyst_research_grant", "document_attachment",
            "catalyst_team", "catalyst_team_commit", "catalyst_team_preview", "catalyst_role_state",
            "catalyst_revision_topic", "catalyst_report", "catalyst_snapshot_item", "catalyst_report_dependency", "catalyst_revision_unit",
@@ -820,8 +823,14 @@ def restore(source: Path, dsn: str, *, objects_root: Path | None = None) -> dict
                     raise BackupError(f"restore: {key} does not match the manifest")
             versions = _file_versions(conn)
             team_review = _team_review(conn, dump.get("created_at"))
+            # copies of cloud crystals (crystal.mirror, 0059) come back guarded and can be connected again; their
+            # tokens never were in the dump (NO_DATA). Nothing is sent by itself (remote.adopt)
+            from . import remote
+            mirrors = remote.adopt(conn)
         report = {"base_id": facts["base_id"], "migrations": [m["name"] for m in facts["migrations"]],
                   "counts": facts["counts"], "objects": None, "quiesced": quiesced}
+        if mirrors:
+            report["mirrors"] = mirrors
         if team_review is not None:
             report["team"] = team_review
         if tmp is not None:

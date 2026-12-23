@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type KeyboardEvent, type ReactNode, useRef, useState } from "react";
 import { ComboBox, Input, ListBox, ListBoxItem, Popover } from "react-aria-components";
 import { useTranslation } from "react-i18next";
-import { q, type RecordFilter } from "../../api/queries";
+import { q, type RecordFilter, VERSIONS_ROWS, type VersionsRow } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { FilterChip, FilterPill, FilterRow } from "../../ui/FilterPill";
 import { Icon } from "../../ui/icons";
@@ -208,7 +208,11 @@ export function RecordFilters({
   const kind = kindCode(kinds.data, value.kind?.[0] ?? "");
   const status = value.status?.[0] ?? "";
   const tags = value.tag ?? [];
-  const count = tags.length + (kind ? 1 : 0) + (status ? 1 : 0) + (value.about ? 1 : 0);
+  const versions = value.versions ?? "";
+  // the filter «Версии» is offered only with a cloud crystal, or when a link already chose it
+  const remotes = useQuery({ ...q.crystals(), select: (c) => c.crystals.some((x) => !!x.remote) });
+  const withVersions = !!remotes.data || !!versions;
+  const count = tags.length + (kind ? 1 : 0) + (status ? 1 : 0) + (value.about ? 1 : 0) + (versions ? 1 : 0);
   return (
     // biome-ignore lint/a11y/useSemanticElements: строка фильтров списка, не поля формы
     <div className="filters recfilters" role="group" aria-label={t("filters.title")}>
@@ -246,6 +250,22 @@ export function RecordFilters({
         <FilterRow label={t("filters.object")}>
           <ObjectFilter value={value.about} onChange={(about) => set({ about })} />
         </FilterRow>
+        {withVersions && (
+          <FilterRow label={t("version.filter")}>
+            <Select
+              label={t("version.filter")}
+              value={versions}
+              onChange={(v) => set({ versions: (v || undefined) as VersionsRow | undefined })}
+            >
+              <option value="">{t("version.filter_any")}</option>
+              {VERSIONS_ROWS.map((row) => (
+                <option key={row} value={row}>
+                  {t(`version.row.${row}`)}
+                </option>
+              ))}
+            </Select>
+          </FilterRow>
+        )}
       </FilterPill>
       {tags.map((tag) => (
         <FilterChip key={`t:${tag}`} onRemove={() => set({ tag: tags.filter((x) => x !== tag) })}>
@@ -258,6 +278,9 @@ export function RecordFilters({
         </FilterChip>
       )}
       {status && <FilterChip onRemove={() => set({ status: [] })}>{t(`status.${status}`)}</FilterChip>}
+      {versions && (
+        <FilterChip onRemove={() => set({ versions: undefined })}>{t(`version.row.${versions}`)}</FilterChip>
+      )}
       {value.about && <ObjectChip value={value.about} onRemove={() => set({ about: undefined })} />}
     </div>
   );

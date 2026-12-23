@@ -8,7 +8,6 @@ import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { CrystalLabel } from "../../ui/CrystalLabel";
 import { FilterChip, FilterPill } from "../../ui/FilterPill";
-import { creditName } from "../../ui/format";
 import { Highlight } from "../../ui/Highlight";
 import { RegionState } from "../../ui/RegionState";
 import { StatusText } from "../../ui/StatusText";
@@ -22,6 +21,8 @@ import type { SearchParams } from "./params";
 import { ScopeSelect } from "./ScopeSelect";
 import type { Scope } from "./scope";
 import "./search.css";
+import { CreditAuthor } from "../../ui/Author";
+import { RowVersionMark } from "../versions/marks";
 
 type Hit = components["schemas"]["SearchHit"];
 
@@ -47,7 +48,7 @@ const AUTHOR_LABEL: Record<string, string> = {
 function AuthorText({ author, credit }: Pick<Hit, "author" | "credit">) {
   const { t } = useTranslation();
   const key = AUTHOR_LABEL[author ?? "unknown"] ?? "search.authorUnknown";
-  return <span className="search-author">{credit ? creditName(credit, t) : t(key)}</span>;
+  return <span className="search-author">{credit ? <CreditAuthor credit={credit} /> : t(key)}</span>;
 }
 
 /** Mine before a query: the newest records whose current text was written by the owner. */
@@ -230,6 +231,7 @@ export function SearchResults({ params }: { params: SearchParams }) {
             <AuthorText author={h.author} credit={h.credit} />
           )}
           <RowSyncMark recordRef={h.ref} />
+          <RowVersionMark other={h.other_version} />
           {(h.status === "deprecated" || h.status === "superseded" || h.status === "rejected") && (
             <StatusText status={h.status} />
           )}

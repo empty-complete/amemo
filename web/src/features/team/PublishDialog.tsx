@@ -11,6 +11,7 @@ import { refreshTeam, remoteApi, teamQ } from "../../api/queries/team";
 import { Icon } from "../../ui/icons";
 import { PillSelect } from "../../ui/PillSelect";
 import { RegionState } from "../../ui/RegionState";
+import { Outgoing } from "./Outgoing";
 import { publishTargets, useCrystalList } from "./state";
 import "./i18n/load";
 import "./team-dialogs.css";
@@ -25,6 +26,20 @@ export function PublishDialog({
 }: {
   refs: string[];
   /** The record's title, for the heading. */
+  label: string;
+  onClose: () => void;
+  onDone?: (status: string) => void;
+}) {
+  return <Publish refs={refs} label={label} onClose={onClose} onDone={onDone} />;
+}
+
+function Publish({
+  refs,
+  label,
+  onClose,
+  onDone,
+}: {
+  refs: string[];
   label: string;
   onClose: () => void;
   onDone?: (status: string) => void;
@@ -56,10 +71,31 @@ export function PublishDialog({
   const missing = mode === "hand" ? (hand.size ? (check.data?.missing ?? []) : (p?.missing ?? [])) : [];
   const count =
     effective === "only" ? refs.length : effective === "chain" ? refs.length + chain.length : chosen.length;
+  // the click carries the digest of the preview that was shown: a text changed since then is refused
+  const digest =
+    effective === "hand"
+      ? hand.size
+        ? check.data?.digest
+        : p?.digest
+      : effective === "chain"
+        ? p?.digest_with_links
+        : p?.digest;
+  // exactly what leaves, as the preview of the records that will go built it
+  const outgoing =
+    effective === "hand"
+      ? hand.size
+        ? (check.data?.outgoing ?? [])
+        : (p?.outgoing ?? []).filter((o) => refs.includes(o.record))
+      : effective === "chain"
+        ? (p?.outgoing ?? [])
+        : (p?.outgoing ?? []).filter((o) => refs.includes(o.record));
+  const refused = outgoing.some((o) => o.refused.length > 0);
   const ready =
     !!crystal &&
     !!p &&
     !!effective &&
+    !!digest &&
+    !refused &&
     !(effective === "chain" && person) &&
     !(
       effective === "hand" &&
@@ -69,7 +105,7 @@ export function PublishDialog({
     );
 
   const publish = async () => {
-    if (!crystal || !effective) return;
+    if (!crystal || !effective || !digest) return;
     setBusy(true);
     setFailure("");
     try {
@@ -77,12 +113,18 @@ export function PublishDialog({
         crystal.id,
         effective === "hand" ? chosen : refs,
         effective === "chain",
+        digest,
       );
       refreshTeam(qc);
       onDone?.(t("team.publish.done", { count: done.published.length }));
       onClose();
     } catch (e) {
-      setFailure(errorText(e, t("region.offline")));
+      if ((e as { code?: string } | null)?.code === "version_moved") {
+        // a text changed since the preview: nothing left; read what would leave now and show it again
+        setFailure(t("team.publish.out.moved"));
+        void seen.refetch();
+        if (effective === "hand" && hand.size) void check.refetch();
+      } else setFailure(errorText(e, t("region.offline")));
       setBusy(false);
     }
   };
@@ -136,6 +178,7 @@ export function PublishDialog({
                 <Icon name="warn" />
                 <span>{t("team.publish.final")}</span>
               </p>
+              <Outgoing items={outgoing} />
             </div>
           ) : p.missing.length === 0 ? (
             <p id={`${ids}-text`} className="teamdlg__muted">
@@ -223,6 +266,8 @@ export function PublishDialog({
               )}
             </>
           )}
+          {/* a record that may not leave says why before anything is confirmed */}
+          {!confirming && refused && <Outgoing items={outgoing.filter((o) => o.refused.length > 0)} />}
           {failure && (
             <p className="crymerge__error" role="alert">
               {failure}
@@ -238,7 +283,7 @@ export function PublishDialog({
               {t("team.cancel")}
             </Button>
             {confirming ? (
-              <Button size="sm" isPending={busy} onPress={() => void publish()}>
+              <Button size="sm" isPending={busy} isDisabled={!ready} onPress={() => void publish()}>
                 {t("team.publish.do")} ({count})
               </Button>
             ) : (

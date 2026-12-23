@@ -216,6 +216,9 @@ def _record_filters(t: Target, path: str | None, kinds, statuses, nested: bool =
     where = [visibility.sql("rec")] if visibility.current() is not None else []
     if crystal:
         where.append("rec.crystal = %(crystal)s")
+    else:                                   # all crystals: a record and its cloud version count once (versions)
+        from .versions import view as versions_view
+        where.append(versions_view.folded_sql("rec"))
     if path == folders.NO_FOLDER:
         where.append("rec.folder IS NULL")
     elif path and nested:

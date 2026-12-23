@@ -26,6 +26,7 @@ import { MoveDialog } from "../write/MoveDialog";
 import { useMoveRecords } from "../write/move";
 import { hasFilter, RecordFilters } from "./RecordFilters";
 import "./records.css";
+import { RowVersionMark } from "../versions/marks";
 
 type Summary = components["schemas"]["RecordSummary"];
 type Vocab = components["schemas"]["VocabEntry"][];
@@ -110,6 +111,7 @@ export function RecordRow({
         </span>
         <span className="row__side">
           <RowSyncMark recordRef={r.ref} />
+          <RowVersionMark other={r.other_version} />
           <StatusText status={r.status} />
           <RelativeTime at={r.recorded_at} />
         </span>

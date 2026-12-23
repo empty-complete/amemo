@@ -1,0 +1,367 @@
+// The right side of the screen «Версии»: the chosen dot, what it differs in from the version it is compared with
+// (the service compares and gives readable values; here only words are marked), and at most two actions that the
+// service allows at this dot. Merging is a step in the same pane; sending opens the publish dialog.
+import { Button } from "@heroui/react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
+import { type KeyboardEvent, type RefObject, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { q } from "../../api/queries";
+import {
+  refreshVersions,
+  type VersionActionResult,
+  type VersionGraph,
+  type VersionNode,
+  versionsApi,
+  versionsQ,
+} from "../../api/queries/versions";
+import type { components } from "../../api/schema";
+import { Icon } from "../../ui/icons";
+import { RegionState } from "../../ui/RegionState";
+import { Select } from "../../ui/Select";
+import { DiffFields } from "../review/DiffFields";
+import { type FieldChange, fieldDiff, fromServiceChanges } from "../review/diff";
+import { useSubmit } from "../write/useSubmit";
+import { Exposure, needsExposure } from "./Exposure";
+import { legacyN } from "./legacy";
+import { MergeStep } from "./MergeStep";
+import { SendVersion } from "./SendVersion";
+import { Who } from "./Who";
+import { lineName, nodeName, shortDate, versionError } from "./words";
+
+type View = components["schemas"]["RecordView"];
+type Can = VersionNode["can"][number];
+
+/** What the chosen dot can be compared with: my current one, the revision before, the shared one, the other heads. */
+export function againstOptions(graph: VersionGraph, node: VersionNode) {
+  const own = graph.versions.find((l) => l.kind === "own");
+  const out: { key: string; id: string; line?: string }[] = [];
+  if (own && own.head !== node.id) out.push({ key: "mine", id: own.head });
+  const before = node.parents[0];
+  if (before && !out.some((o) => o.id === before)) out.push({ key: "before", id: before });
+  const shared = graph.nodes.find((n) => n.shared && n.id !== node.id);
+  if (shared && !out.some((o) => o.id === shared.id)) out.push({ key: "shared", id: shared.id });
+  for (const l of graph.versions)
+    if (l.kind !== "own" && l.head !== node.id && !out.some((o) => o.id === l.head))
+      out.push({ key: `head:${l.id}`, id: l.head, line: l.id });
+  return out;
+}
+
+export function Pane({
+  recordRef,
+  view,
+  graph,
+  node,
+  legacy,
+  narrow,
+  headingRef,
+  initialStep,
+  onBack,
+  onMoved,
+}: {
+  recordRef: string;
+  view: View;
+  graph: VersionGraph;
+  node: VersionNode;
+  legacy: boolean;
+  narrow: boolean;
+  headingRef: RefObject<HTMLHeadingElement | null>;
+  initialStep?: "merge";
+  onBack: () => void;
+  /** An action was done: its sentence, its undo, and the dot it made (the new current one) to choose. */
+  onMoved: (done?: { text: string; undo?: { changeset?: string; answer?: string }; id?: string }) => void;
+}) {
+  const { t, i18n } = useTranslation();
+  const lang = i18n.language;
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  const submit = useSubmit();
+  const line = graph.versions.find((l) => l.id === node.line);
+  const own = graph.versions.find((l) => l.kind === "own");
+  const cloud = graph.versions.find((l) => l.kind === "cloud");
+  const options = againstOptions(graph, node);
+  const [against, setAgainst] = useState(options[0]?.key ?? "");
+  const pick = options.find((o) => o.key === against) ?? options[0];
+  const [step, setStep] = useState<null | { kind: "merge" } | { kind: "proposal"; item: string }>(
+    initialStep === "merge" ? { kind: "merge" } : null,
+  );
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState("");
+  const [asking, setAsking] = useState(false);
+  const [sending, setSending] = useState(false);
+
+  // the service compares; the old history (legacy) compares the two texts here
+  const cmp = useQuery({
+    ...versionsQ.compare(recordRef, pick?.id ?? "", node.id),
+    enabled: !legacy && !!pick && node.has_text,
+  });
+  const nFrom = pick ? legacyN(pick.id) : null;
+  const nTo = legacyN(node.id);
+  const a = useQuery({ ...q.recordAt(view.ref, nFrom ?? 1), enabled: legacy && nFrom != null });
+  const b = useQuery({ ...q.recordAt(view.ref, nTo ?? 1), enabled: legacy && nTo != null });
+  const changes: FieldChange[] | undefined = legacy
+    ? a.data && b.data
+      ? fieldDiff(a.data.payload as Record<string, unknown>, b.data.payload as Record<string, unknown>)
+      : undefined
+    : cmp.data
+      ? cmp.data.same
+        ? []
+        : fromServiceChanges(cmp.data.changes)
+      : undefined;
+  const loading = legacy ? a.isPending || b.isPending : cmp.isPending;
+  const error = legacy ? (a.error ?? b.error) : cmp.error;
+
+  const name = nodeName(t, node, line);
+  const cloudOf = (l = line) => (l && l.kind !== "own" ? l : cloud);
+  const ownRef = own?.ref ?? recordRef;
+  const proposalRef = cloud?.ref ?? recordRef;
+  const offline = cloudOf()?.connection === "offline";
+
+  const done = (r: VersionActionResult, text: string) => {
+    refreshVersions(qc, ownRef);
+    onMoved({
+      text,
+      undo: r.changeset_id ? { changeset: r.changeset_id } : r.answer ? { answer: r.answer } : undefined,
+      id: r.revision_id ?? undefined,
+    });
+  };
+  const act = async (run: () => Promise<VersionActionResult>, text: string) => {
+    setBusy(true);
+    setFailure("");
+    try {
+      done(await run(), text);
+    } catch (e) {
+      setFailure(versionError(e, t));
+      refreshVersions(qc, ownRef);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const take = () => {
+    const n = legacyN(node.id);
+    if (legacy && n != null) {
+      // the old history: «Взять эту» is the restore of a revision, a new revision with the undo window
+      setBusy(true);
+      void qc
+        .fetchQuery(q.recordAt(view.ref, n))
+        .then((old) =>
+          submit(
+            {
+              proposals: [
+                {
+                  target: view.target,
+                  payload: old.payload as never,
+                  record_id: view.ref.replace(/^(atm|ent):/, ""),
+                  base_revision: view.revision,
+                  restore_revision: n,
+                },
+              ],
+              reason: t("record.restored", { n }),
+            },
+            {
+              label: view.ref,
+              what: t("record.restored", { n }),
+              kind: "revert",
+              about: [],
+              onDone: () => onMoved({ text: t("versions.done.take") }),
+              onIssues: (_, message) => setFailure(message),
+            },
+          ),
+        )
+        .catch((e) => setFailure(versionError(e, t)))
+        .finally(() => setBusy(false));
+      return;
+    }
+    if (!own) return;
+    void act(() => versionsApi.take(ownRef, node.id, own.head), t("versions.done.take"));
+  };
+  const fromCloud = line?.kind !== "own";
+  const run = (c: Can) => {
+    switch (c) {
+      case "take":
+        if (fromCloud && needsExposure(view.versions?.exposes)) setAsking(true);
+        else take();
+        return;
+      case "merge":
+        setStep({ kind: "merge" });
+        return;
+      case "own":
+        setBusy(true);
+        void versionsApi
+          .own(line?.ref ?? recordRef, node.id)
+          .then((made) => {
+            refreshVersions(qc, made.ref);
+            navigate({ to: "/atom/$ref", params: { ref: made.ref }, search: {} as never });
+          })
+          .catch((e) => setFailure(versionError(e, t)))
+          .finally(() => setBusy(false));
+        return;
+      case "send":
+        setSending(true);
+        return;
+      case "accept":
+        if (node.proposal) setStep({ kind: "proposal", item: node.proposal });
+        return;
+      case "branch":
+      case "withdraw":
+        if (node.proposal) {
+          const item = node.proposal;
+          void act(() => versionsApi.answer(proposalRef, item, c), t(`versions.done.${c}`));
+        }
+        return;
+    }
+  };
+  const needsNet = (c: Can) => c === "send" || c === "accept" || c === "branch" || c === "withdraw";
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === "Escape" && !step) {
+      e.preventDefault();
+      onBack();
+    }
+  };
+
+  const heading = (
+    <h2 ref={headingRef} tabIndex={-1} className="vpane__h">
+      {name} · <Who who={node.who} />, {shortDate(node.at, lang, true)}
+    </h2>
+  );
+
+  return (
+    <section className="vpane__in" aria-label={name} onKeyDown={onKey}>
+      {narrow && (
+        <button type="button" className="linkbtn vpane__back" onClick={onBack}>
+          <Icon name="back" size={14} />
+          {t("versions.to_list")}
+        </button>
+      )}
+      {step ? (
+        <MergeStep
+          aim={
+            step.kind === "merge"
+              ? { kind: "merge", recordRef: ownRef, other: node.id, otherName: lineName(t, line) }
+              : { kind: "proposal", recordRef: proposalRef, item: step.item, otherName: lineName(t, line) }
+          }
+          crystal={cloudOf()?.crystal?.name ?? ""}
+          onCancel={() => setStep(null)}
+          onDone={(r, what) => {
+            setStep(null);
+            done(r, t(`versions.done.${what}`));
+          }}
+        />
+      ) : (
+        <>
+          {heading}
+          {!node.has_text ? (
+            <p className="muted">{t("versions.no_text")}</p>
+          ) : !pick ? (
+            <p className="muted">{t("versions.is_current")}</p>
+          ) : (
+            <>
+              <div className="vpane__with">
+                <span className="vpane__key" aria-hidden="true">
+                  {t("versions.compare_with")}
+                </span>
+                <Select label={t("versions.compare_with")} look="pill" value={pick.key} onChange={setAgainst}>
+                  {options.map((o) => (
+                    <option key={o.key} value={o.key}>
+                      {o.line
+                        ? t("versions.against.head", {
+                            line: lineName(
+                              t,
+                              graph.versions.find((l) => l.id === o.line),
+                            ),
+                          })
+                        : t(`versions.against.${o.key}`)}
+                    </option>
+                  ))}
+                </Select>
+                <span className="vpane__key">{t("versions.key")}</span>
+              </div>
+              {loading ? (
+                <RegionState state="loading" />
+              ) : error || !changes ? (
+                <RegionState
+                  state="error"
+                  message={versionError(error, t)}
+                  retry={() => {
+                    void cmp.refetch();
+                    void a.refetch();
+                    void b.refetch();
+                  }}
+                />
+              ) : changes.length ? (
+                <DiffFields changes={changes} />
+              ) : (
+                <p className="muted">{t("versions.same")}</p>
+              )}
+              <span role="status" className="sr-only">
+                {changes ? t("versions.differences", { count: changes.length }) : ""}
+              </span>
+            </>
+          )}
+          {asking ? (
+            <Exposure
+              exposes={view.versions?.exposes}
+              crystal={cloudOf()?.crystal?.name ?? ""}
+              busy={busy}
+              onCancel={() => setAsking(false)}
+              onOk={() => {
+                setAsking(false);
+                take();
+              }}
+            />
+          ) : (
+            node.can.length > 0 && (
+              <div className="vpane__acts">
+                {node.can.slice(0, 2).map((c, i) => (
+                  <Button
+                    key={c}
+                    size="sm"
+                    variant={i === 0 ? "secondary" : "ghost"}
+                    isPending={busy && i === 0}
+                    isDisabled={busy || (offline && needsNet(c))}
+                    onPress={() => run(c)}
+                  >
+                    {t(`versions.act.${c}`)}
+                  </Button>
+                ))}
+              </div>
+            )
+          )}
+          {offline && node.can.some(needsNet) && (
+            <p className="muted vpane__note">{t("versions.error.needs_connection")}</p>
+          )}
+          {line?.can.includes("different") && line.state === "unknown" && node.current && (
+            <button
+              type="button"
+              className="linkbtn"
+              disabled={busy}
+              onClick={() =>
+                line.crystal &&
+                void act(
+                  () => versionsApi.different(ownRef, line.crystal?.id ?? ""),
+                  t("versions.done.different"),
+                )
+              }
+            >
+              {t("versions.act.different")}
+            </button>
+          )}
+        </>
+      )}
+      {failure && (
+        <p className="crymerge__error" role="alert">
+          {failure}
+        </p>
+      )}
+      {sending && cloud?.crystal && (
+        <SendVersion
+          recordRef={ownRef}
+          crystal={cloud.crystal}
+          head={node.id}
+          onClose={() => setSending(false)}
+          onDone={(text) => onMoved({ text })}
+        />
+      )}
+    </section>
+  );
+}
