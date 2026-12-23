@@ -143,8 +143,13 @@ def discover(conn: psycopg.Connection, *, crystal: uuid.UUID | None = None,
         f"WHERE cs.reason LIKE 'personal copy of atm:%%' AND {PERSONAL_CRYSTAL} "
         f"AND {CLOUD_OF_B} AND {cond}",
         params)]
-    # one note imported at home and on the server: the same source, vault, path and hash, one to one
-    found += [(a, c, w, b, "import") for a, c, w, b in conn.execute(
+    # one note imported at home and on the server: the same source, vault, path and hash, one to one. Only when some
+    # cloud row has no pair yet: the query reads the current text of every record
+    unpaired = conn.execute(
+        "SELECT EXISTS (SELECT 1 FROM atom b JOIN crystal cb ON cb.id = b.crystal "
+        f"WHERE {CLOUD_OF_B} AND (%(crystal)s::uuid IS NULL OR b.crystal = %(crystal)s) "
+        "AND NOT EXISTS (SELECT 1 FROM version_pair vp WHERE vp.cloud = b.id))", params).fetchone()[0]
+    found += [] if not unpaired else [(a, c, w, b, "import") for a, c, w, b in conn.execute(
         "WITH own AS (SELECT a.id, p.payload->'provenance' AS pv FROM atom a JOIN crystal cr ON cr.id = a.crystal "
         f"  JOIN atom_current p ON p.atom_id = a.id WHERE {PERSONAL_CRYSTAL} "
         "  AND p.payload->'provenance' ? 'import_hash' AND p.payload->'provenance' ? 'import_path'), "
@@ -275,6 +280,11 @@ class Keys:
             _KEY_CACHE[revision] = (key, refs, tuple(self.ids.get(x, x) for x in refs))
         return key
 
+    def of(self, revision, body: Mapping[str, Any]) -> str:
+        """The key of a stored revision: remembered, or computed and remembered (the body must have been prepared)."""
+        hit = self.cached([revision]).get(revision)
+        return hit if hit is not None else self.key_of(revision, body)
+
     def _ask(self, refs: set[str], files: set[tuple[str, int]]) -> None:
         refs -= self._asked
         files -= self._asked_files
@@ -389,13 +399,20 @@ class PairFacts:
         return None
 
 
-# atom_current has no origin column (0059 added it to atom_revision only): it is read from the revision row
-SIDES = ("SELECT a.id, a.crystal, a.status, c.id, c.n, coalesce(r.origin, r.id), c.payload, c.recorded_at, cs.agent "
-         "FROM atom a LEFT JOIN atom_current c ON c.atom_id = a.id LEFT JOIN atom_revision r ON r.id = c.id "
-         "LEFT JOIN changeset cs ON cs.id = c.changeset_id WHERE a.id = ANY(%s::uuid[])")
+# the current revision of each record, as atom_current gives it, but read only for these records: the view sorts every
+# revision of the base before a join can filter it (a DISTINCT ON); atom_current has no origin column either (0059
+# added it to atom_revision only). {payload}: the body, or NULL when the bodies are read later (facts(light=True)).
+_SIDES = ("WITH cur AS (SELECT DISTINCT ON (r.atom_id) r.atom_id, r.id, r.n, coalesce(r.origin, r.id) AS wire, "
+          "{payload} AS payload, r.recorded_at, r.changeset_id FROM atom_revision r "
+          "WHERE r.atom_id = ANY(%(atoms)s::uuid[]) AND r.review_state <> 'declined' "
+          "ORDER BY r.atom_id, (r.review_state = 'pending'), r.n DESC) "
+          "SELECT a.id, a.crystal, a.status, cur.id, cur.n, cur.wire, cur.payload, cur.recorded_at, cs.agent "
+          "FROM atom a LEFT JOIN cur ON cur.atom_id = a.id LEFT JOIN changeset cs ON cs.id = cur.changeset_id "
+          "WHERE a.id = ANY(%(atoms)s::uuid[])")
+SIDES = _SIDES.format(payload="r.payload")
+SIDES_LIGHT = _SIDES.format(payload="NULL::jsonb")
 
 
-SIDES_LIGHT = SIDES.replace("c.payload", "NULL::jsonb")
 
 
 def _load(conn, sides: Iterable[Side]) -> None:
@@ -420,7 +437,7 @@ def facts(conn: psycopg.Connection, pairs: Sequence[Pair], *, histories: bool = 
     if not pairs:
         return []
     atoms = {p.mine for p in pairs} | {p.cloud for p in pairs if p.cloud}
-    sides = {r[0]: Side(*r) for r in conn.execute(SIDES_LIGHT if light else SIDES, (list(atoms),))}
+    sides = {r[0]: Side(*r) for r in conn.execute(SIDES_LIGHT if light else SIDES, {"atoms": list(atoms)})}
     by_pair = answers(conn, [p.id for p in pairs])
     out = [PairFacts(p, sides[p.mine], sides.get(p.cloud) if p.cloud else None, by_pair.get(p.id, []))
            for p in pairs if p.mine in sides]
@@ -534,8 +551,8 @@ def _base(conn, f: PairFacts, keys: Keys, history: Mapping[uuid.UUID, list[tuple
         return
     own_rows, cloud_rows = history.get(f.own.atom, []), history.get(f.cloud.atom, [])
     found = content.common_revision(
-        [content.Revision(str(w), keys.key(b), h, _origin_hash(b)) for w, h, b, _, _ in own_rows],
-        [content.Revision(str(w), keys.key(b), h, _origin_hash(b)) for w, h, b, _, _ in cloud_rows])
+        [content.Revision(str(w), keys.of(rid, b), h, _origin_hash(b)) for w, h, b, rid, _ in own_rows],
+        [content.Revision(str(w), keys.of(rid, b), h, _origin_hash(b)) for w, h, b, rid, _ in cloud_rows])
     if found is None:
         return
     f.base_key, f.base_how = found.own.key, found.how
@@ -568,8 +585,10 @@ def _body_with_key(conn, f: PairFacts, keys: Keys, key: str) -> dict | None:
 _SET_FIELDS = set(content.SETS)
 
 
-def _without_sets(keys: Keys, body: Mapping) -> str:
-    return keys.key({k: v for k, v in body.items() if k not in _SET_FIELDS})
+def _without_sets(keys: Keys, body: Mapping, revision: uuid.UUID | None = None) -> str:
+    """The key of a body without its set fields (tags, aliases, …); remembered per revision like Keys.key_of."""
+    bare = {k: v for k, v in body.items() if k not in _SET_FIELDS}
+    return keys.key(bare) if revision is None else keys.of(("sets", revision), bare)
 
 
 def _state(f: PairFacts, keys: Keys) -> None:
@@ -589,7 +608,8 @@ def _state(f: PairFacts, keys: Keys) -> None:
         last_answer=last.answer if last else None, places=places))
     if f.cloud is not None and f.cloud.payload is not None and f.own.payload is not None \
             and f.state.kind in (state.Kind.BOTH_CHANGED, state.Kind.CLOUD_NEWER, state.Kind.OWN_GOES_ON):
-        f.sets_only = _without_sets(keys, f.own.payload) == _without_sets(keys, f.cloud.payload)
+        f.sets_only = _without_sets(keys, f.own.payload, f.own.revision) == \
+            _without_sets(keys, f.cloud.payload, f.cloud.revision)
 
 
 def _proposals(conn, out: Sequence[PairFacts]) -> None:
@@ -749,6 +769,10 @@ def set_later(conn: psycopg.Connection, crystal: uuid.UUID) -> None:
 def equal_candidates(conn: psycopg.Connection, crystal: uuid.UUID) -> list[tuple[uuid.UUID, uuid.UUID]]:
     """Unpaired live records of a personal crystal and of this cloud crystal with the same kind and label and equal
     version keys, one to one (an ambiguous name is not offered). (own id, cloud id)."""
+    if not conn.execute("SELECT EXISTS (SELECT 1 FROM atom b WHERE b.crystal = %s AND b.status = ANY(%s) "
+                        "AND NOT EXISTS (SELECT 1 FROM version_pair p WHERE p.cloud = b.id))",
+                        (crystal, list(LIVE))).fetchone()[0]:
+        return []                       # every cloud row has its pair: nothing to compare (no pass over the base)
     rows = conn.execute(
         "WITH cloud AS (SELECT b.id, b.kind, c.payload FROM atom b JOIN atom_current c ON c.atom_id = b.id "
         "  WHERE b.crystal = %(crystal)s AND b.status = ANY(%(live)s) "
