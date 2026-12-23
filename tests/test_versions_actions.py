@@ -7,7 +7,7 @@ from psycopg.types.json import Jsonb
 
 from amemo import db, folders, review, visibility
 from amemo.ids import uuid7
-from amemo.service import access
+from amemo.service import access, http_versions
 from amemo.versions import actions, store, view
 from amemo.versions.errors import VersionError
 from check_support import CHECK_PACK
@@ -88,8 +88,7 @@ def test_versions_actions_refuse_agent_token_and_cloud(kb):
                 call(agent)
             assert e.value.code == "person_required"
     assert snapshot(kb, mine) == before
-    writes = [key for key in access.HTTP if key[0] == "POST" and "/versions" in key[1]
-              and "/proposals/" not in key[1]]
+    writes = [("POST", r.path) for r in http_versions.ROUTES if "POST" in r.methods and "/proposals/" not in r.path]
     assert len(writes) == 10
     assert all(access.HTTP[key].role == access.OFF for key in writes), writes
 

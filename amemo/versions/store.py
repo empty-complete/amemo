@@ -352,9 +352,10 @@ class PairFacts:
         return None
 
 
-SIDES = ("SELECT a.id, a.crystal, a.status, c.id, c.n, coalesce(c.origin, c.id), c.payload, c.recorded_at, cs.agent "
-         "FROM atom a LEFT JOIN atom_current c ON c.atom_id = a.id LEFT JOIN changeset cs ON cs.id = c.changeset_id "
-         "WHERE a.id = ANY(%s::uuid[])")
+# atom_current has no origin column (0059 added it to atom_revision only): it is read from the revision row
+SIDES = ("SELECT a.id, a.crystal, a.status, c.id, c.n, coalesce(r.origin, r.id), c.payload, c.recorded_at, cs.agent "
+         "FROM atom a LEFT JOIN atom_current c ON c.atom_id = a.id LEFT JOIN atom_revision r ON r.id = c.id "
+         "LEFT JOIN changeset cs ON cs.id = c.changeset_id WHERE a.id = ANY(%s::uuid[])")
 
 
 def facts(conn: psycopg.Connection, pairs: Sequence[Pair], *, histories: bool = True) -> list[PairFacts]:

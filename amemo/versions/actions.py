@@ -403,8 +403,8 @@ def own(conn: psycopg.Connection, ref, body, *, agent: str, objects=None) -> dic
     from .. import api, crystals
     body = body or {}
     cloud_id = _record(conn, ref)
-    row = conn.execute("SELECT a.crystal, a.status, c.id, coalesce(c.origin, c.id), c.payload FROM atom a "
-                       "JOIN atom_current c ON c.atom_id = a.id WHERE a.id = %s", (cloud_id,)).fetchone()
+    row = conn.execute("SELECT a.crystal, a.status, c.id, coalesce(r.origin, r.id), c.payload FROM atom a "
+                       "JOIN atom_current c ON c.atom_id = a.id JOIN atom_revision r ON r.id = c.id WHERE a.id = %s", (cloud_id,)).fetchone()
     if row is None:
         raise VersionError(f"no record {ref}", code="not_found", status=404)
     cloud_crystal, cloud_status, head, wire_head, head_body = row
