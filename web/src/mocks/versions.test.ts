@@ -1,0 +1,111 @@
+// Every state of the versions mocks answers by the contract (test/setup.ts checks each mocked answer against it).
+import { CLOUD_REF, LAB, R, VERSIONED, type VersionState, versionsMock } from "./versions";
+
+const origin = typeof location === "undefined" ? "http://localhost" : location.origin;
+const get = (path: string) => fetch(`${origin}/api/v1${path}`);
+const post = (path: string, body: unknown) =>
+  fetch(`${origin}/api/v1${path}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+
+const STATES: VersionState[] = [
+  "same",
+  "newer",
+  "mine_newer",
+  "apart_clean",
+  "apart_same",
+  "retired",
+  "unknown",
+  "gone",
+  "own_retired",
+  "suggested_mine",
+  "suggested_other",
+];
+const ROLES = ["reader", "member", "admin"] as const;
+const enc = encodeURIComponent;
+
+async function everyRoute() {
+  const answers = [
+    await get(`/records/${enc(VERSIONED)}`),
+    await get(`/records/${enc(CLOUD_REF)}/versions`),
+    await get(`/records/${enc(VERSIONED)}/versions?at=${R.lab3}`),
+    await get(`/records/${enc(VERSIONED)}/versions/compare?from=${R.mine3}&to=${R.lab3}`),
+    await post(`/records/${enc(VERSIONED)}/versions/merge/preview`, { with: R.lab3 }),
+    await post(`/records/${enc(VERSIONED)}/versions/merge`, {
+      with: R.lab3,
+      heads: { mine: R.mine3, other: R.lab3 },
+      choices: [{ id: "p1", take: "mine" }],
+    }),
+    await post(`/records/${enc(VERSIONED)}/versions/take`, { revision: R.lab3, head: R.mine3 }),
+    await post(`/records/${enc(VERSIONED)}/versions/keep`, { with: R.lab3 }),
+    await post(`/records/${enc(CLOUD_REF)}/versions/own`, {}),
+    await post(`/records/${enc(VERSIONED)}/versions/send/preview`, { crystal: LAB.id }),
+    await post(`/records/${enc(VERSIONED)}/versions/send`, {
+      crystal: LAB.id,
+      digest: "sha256:3f1c",
+      head: R.mine3,
+    }),
+    await post(`/records/${enc(VERSIONED)}/versions/different`, { crystal: LAB.id }),
+    await post(`/records/${enc(CLOUD_REF)}/versions/proposals/x/preview`, {}),
+    await post(`/records/${enc(CLOUD_REF)}/versions/proposals/x`, { answer: "branch" }),
+    await post("/versions/undo", { changeset: R.mine3 }),
+    await get(`/crystals/${LAB.id}/versions`),
+    await get(`/records?versions=newer`),
+    await get(`/search?q=${enc("влажность")}`),
+  ];
+  return answers.map((a) => a.status);
+}
+
+test.each(STATES)("state %s: every route answers by the contract for every role", async (state) => {
+  for (const role of ROLES) {
+    versionsMock.state = state;
+    versionsMock.role = role;
+    const statuses = await everyRoute();
+    expect(statuses.every((s) => s < 500)).toBe(true);
+  }
+});
+
+test("no versions, one revision, no own version, kept, offline and an old server", async () => {
+  versionsMock.state = null;
+  expect((await (await get(`/records/${enc(VERSIONED)}`)).json()).versions).toBeUndefined();
+  versionsMock.single = true;
+  expect((await (await get(`/records/${enc(VERSIONED)}/versions`)).json()).nodes).toHaveLength(1);
+  versionsMock.ownMissing = true;
+  const cloud = await (await get(`/records/${enc(CLOUD_REF)}`)).json();
+  if (cloud.versions) expect(cloud.versions.can.own).toBe(true);
+  Object.assign(versionsMock, {
+    state: "newer",
+    single: false,
+    kept: true,
+    connection: "offline",
+    server: "old",
+  });
+  const view = await (await get(`/records/${enc(VERSIONED)}`)).json();
+  expect(view.versions.dot).toBe(true);
+  expect(view.versions.send_off).toBe("offline");
+  const sent = await post(`/records/${enc(VERSIONED)}/versions/send`, {
+    crystal: LAB.id,
+    digest: "x",
+    head: R.mine3,
+  });
+  expect(sent.status).toBe(409);
+});
+
+test("a failure of the next action, a stale stamp and a bulk run with stop", async () => {
+  versionsMock.state = "newer";
+  for (const code of ["version_moved", "template_check", "person_required"]) {
+    versionsMock.fail = code;
+    const r = await post(`/records/${enc(VERSIONED)}/versions/take`, { revision: R.lab3, head: R.mine3 });
+    expect((await r.json()).code).toBe(code);
+  }
+  expect((await post(`/crystals/${LAB.id}/versions`, { action: "update", stamp: "old" })).status).toBe(409);
+  expect((await post(`/crystals/${LAB.id}/versions`, { action: "update", stamp: "stamp-1" })).status).toBe(
+    202,
+  );
+  expect((await (await get(`/crystals/${LAB.id}/versions`)).json()).running).toBe("update");
+  expect((await post(`/crystals/${LAB.id}/versions`, { action: "stop" })).status).toBe(200);
+  expect((await post(`/crystals/${LAB.id}/versions`, { action: "later" })).status).toBe(200);
+  expect((await (await get(`/crystals/${LAB.id}/versions`)).json()).later).toBe(true);
+});

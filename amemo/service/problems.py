@@ -34,6 +34,7 @@ from ..check import CheckError
 from ..crystals import CrystalError
 from ..merges import MergeError
 from ..tags import TagError
+from ..versions.errors import VersionError
 from ..folders import FolderError
 from ..migrate import MigrationError
 from ..packs import PackError
@@ -190,6 +191,8 @@ def to_problem(exc: BaseException) -> Problem:
         return Problem(status, code, message)
     if isinstance(exc, (sync.SyncError, sync_docs.SyncError)):
         return Problem(exc.status, exc.code, message)
+    if isinstance(exc, VersionError):
+        return Problem(exc.status, exc.code, message, **exc.extra)
     if isinstance(exc, psycopg.errors.RaiseException) and message.startswith("amemo_sync:"):
         # сторож копии командного кристалла (0036): запись, которую знает сервер, меняют через сервер
         return Problem(409, "team_remote", message.removeprefix("amemo_sync:").strip().split("\n")[0])
