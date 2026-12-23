@@ -28,7 +28,7 @@ from ..ids import uuid7
 from . import merge as merge3_
 from . import state as states
 from . import store
-from .errors import VersionError, not_ready
+from .errors import VersionError
 from .store import PairFacts
 
 BATCH = 200                                  # records of one changeset of a bulk action (as a tag rename)
@@ -450,32 +450,299 @@ def own(conn: psycopg.Connection, ref, body, *, agent: str, objects=None) -> dic
             "changeset_id": str(made[2]), "answer": str(answer_id), "status": final}
 
 
-# --- send (part 4 builds the outgoing body: amemo/outgoing.py) ---
+# --- send («Отправить мою версию»): the outgoing body of amemo/outgoing.py, a proposal on the server ---
+
+SEND_OFF = {"private_record": "private", "private_mark": "private", "personal_reference": "private",
+            "person_record": "person", "no_record": "private"}
+
+
+def _own_to_cloud(conn, body: Mapping, crystal: uuid.UUID) -> dict[str, str]:
+    """Own records named in a body that have a version in this cloud crystal: own id → the cloud row's id."""
+    from .. import canon
+    ids = set()
+    for m in canon.CANON_REF.finditer(json.dumps(body, ensure_ascii=False)):
+        try:
+            ids.add(str(uuid.UUID(m.group(2))))
+        except ValueError:
+            pass
+    if not ids:
+        return {}
+    return {str(m): str(c) for m, c in conn.execute(
+        "SELECT mine, cloud FROM version_pair WHERE mine = ANY(%s::uuid[]) AND crystal = %s AND cloud IS NOT NULL "
+        "AND different IS NULL", (sorted(ids), crystal))}
+
+
+@dataclass
+class Outgoing:
+    t: Target
+    facts: PairFacts
+    crystal: uuid.UUID
+    item: dict                   # outgoing.build: body, refused, new_tags, files, mentions, digest
+    blocked: str | None
+    remote: Any
+
+
+def _outgoing(conn, ref, crystal) -> Outgoing:
+    """My version as it would leave for the cloud crystal: my text with the cloud row's own fields (key,
+    provenance, confidence, its visibility), references to my records turned into their cloud rows, built by
+    amemo/outgoing.py — the same function for the preview and the sending. blocked — why it cannot leave now, as
+    RecordVersions.send_off names it (a private mark, a record about a person, a reader, no connection)."""
+    from .. import outgoing, sync
+    cid, _ = store.require_cloud(conn, crystal)
+    t = _target(conn, ref, crystal=cid)
+    f = t.facts
+    if f is None or f.cloud is None or f.cloud.payload is None or str(f.pair.crystal) != str(cid):
+        raise VersionError("this record has no version in that cloud crystal: publish it instead", code="not_found",
+                           status=404)
+    mine = t.own_payload or {}
+    body = _own_body(mine, f.cloud.payload, _own_to_cloud(conn, mine, cid))
+    item = outgoing.build(conn, t.mine, crystal=cid, payload=body)
+    if (mine.get("scope") or {}).get("visibility") == "private" and "private_record" not in item["refused"]:
+        item["refused"].append("private_record")          # my private mark counts, not the cloud's visibility
+    blocked = next((SEND_OFF[c] for c in item["refused"] if c in SEND_OFF), None)
+    remote = sync.by_crystal(conn, cid)
+    if blocked is None:
+        if remote is None or not remote.sync or remote.state in sync.STOPPED:
+            blocked = "offline"
+        elif remote.role == "reader":
+            blocked = "reader"
+    return Outgoing(t, f, cid, item, blocked, remote)
+
+
+def _server_state(conn, out: Outgoing) -> tuple[dict, Any]:
+    """GET /sync/state of the server, which must take proposals; no connection — needs_connection."""
+    from .. import sync, sync_docs
+    transport = sync.transport_for(conn, out.remote.name)
+    try:
+        state_ = sync._state(conn, out.remote, transport)
+    except sync.SyncError as e:
+        if e.state == "offline":
+            raise VersionError("sending a version needs a connection: nothing is queued", code="needs_connection",
+                               status=409) from None
+        raise
+    from psycopg.types.json import Jsonb
+    conn.execute("INSERT INTO meta (key, value) VALUES (%s, %s) ON CONFLICT (key) DO UPDATE SET value = "
+                 "EXCLUDED.value", (f"versions_features:{out.crystal}", Jsonb(list(state_.get("features") or []))))
+    try:
+        sync_docs.require_feature(state_, "propose")
+    except sync_docs.ServerTooOld as e:
+        raise VersionError(str(e), code="old_server", status=409) from None
+    if state_.get("role") == "reader":
+        raise VersionError("a reader does not send versions", code="reader_cannot_send", status=403)
+    return state_, transport
+
 
 def send_preview(conn: psycopg.Connection, ref, body, *, agent: str, objects=None) -> dict:
+    """VersionSendPreview: exactly the body that would leave, its digest, what changes for others, and what
+    blocks it. Nothing leaves and nothing is written."""
+    from . import view
     _person(agent)
-    try:
-        from .. import outgoing                # noqa: F401 — part 4 (feat/versions-server)
-    except ImportError:
-        raise not_ready("sending a version (the outgoing body of part 4)") from None
-    raise not_ready("sending a version")
+    out = _outgoing(conn, ref, (body or {}).get("crystal"))
+    if out.blocked is None:
+        try:
+            _server_state(conn, out)
+        except VersionError as e:
+            out.blocked = {"needs_connection": "offline", "old_server": "old_server",
+                           "reader_cannot_send": "reader"}.get(e.code)
+            if out.blocked is None:
+                raise
+    item = out.item
+    only = conn.execute("SELECT count(*) FROM atom_revision WHERE atom_id = %s AND id <> %s",
+                        (out.t.mine, out.t.own_head)).fetchone()[0]
+    return {"crystal": view._crystal(conn, out.crystal), "digest": _digest(item), "body": item["body"],
+            "changes": view.changes(conn, out.facts.cloud.payload, item["body"]), "new_tags": item["new_tags"],
+            "files": [f["name"] or f["object"] for f in item["files"]],
+            "mentions": [{"label": m["label"] or m["ref"], "ref": m["ref"]} for m in item["mentions"] + item.get(
+                "references", [])],
+            "blocked": out.blocked, "only_yours": only}
+
+
+def _digest(item: dict) -> str:
+    from .. import outgoing
+    return outgoing.batch_digest([item])
 
 
 def send(conn: psycopg.Connection, ref, body, *, agent: str, objects=None) -> dict:
+    """Send my version as a proposal: it waits for a member's decision on the server whatever its base, and
+    neither my record nor the cloud copy changes here except by the exchange. Only with a connection: nothing is
+    queued. The click carries the digest of the preview; another body leaves nothing (digest_mismatch)."""
+    from .. import outgoing, sync
     _person(agent)
+    body = body or {}
+    head = _uuid(body.get("head"), "head")
+    out = _outgoing(conn, ref, body.get("crystal"))
+    if out.blocked == "offline":
+        raise VersionError("sending a version needs a connection: nothing is queued", code="needs_connection",
+                           status=409)
+    if out.blocked == "reader":
+        raise VersionError("a reader does not send versions", code="reader_cannot_send", status=403)
     try:
-        from .. import outgoing                # noqa: F401
-    except ImportError:
-        raise not_ready("sending a version (the outgoing body of part 4)") from None
-    raise not_ready("sending a version")
+        outgoing.require_allowed([out.item])
+    except outgoing.Refused as e:
+        raise VersionError(str(e), code="send_refused", status=409, reason=e.code) from None
+    try:
+        outgoing.require_digest(body.get("digest"), [out.item])
+    except outgoing.Refused:
+        raise VersionError("the text changed after the preview: look at it again before sending",
+                           code="digest_mismatch", status=409) from None
+    _check_head(out.t, head)
+    state_, transport = _server_state(conn, out)
+    from ..sync_ids import Ids
+    remote, f = out.remote, out.facts
+    ids = Ids(conn, remote.id, remote.crystal)
+    n = conn.execute("SELECT max(n) FROM atom_revision WHERE atom_id = %s", (f.cloud.atom,)).fetchone()[0] or 0
+    proposal = uuid7()
+    unit = {"id": str(uuid7()), "reason": "a proposed version",
+            "records": [{"id": str(ids.record_wire(f.cloud.atom)), "revision": str(proposal), "n": n + 1,
+                         "payload": ids.body_out(out.item["body"]), "propose": True,
+                         "parent": str(f.cloud.wire_revision)}]}
+    offered = state_.get("ontology")
+    try:
+        answer = sync._call(transport, "POST", "/api/v1/sync/push", json_body={
+            "format": sync.FORMAT, "base": str(remote.base), "crystal": str(remote.crystal), "units": [unit],
+            **({"ontology": {k: offered[k] for k in ("digest", "generation")}} if offered else {})})
+    except sync.SyncError as e:
+        if e.state == "offline":
+            raise VersionError("sending a version needs a connection: nothing is queued", code="needs_connection",
+                               status=409) from None
+        raise VersionError(str(e), code="send_refused", status=409, reason=e.code) from None
+    got = next((u for u in (sync._format(answer.json()).get("units") or []) if u.get("id") == unit["id"]), None)
+    if got is None or got.get("state") != "accepted":
+        issues = ((got or {}).get("report") or {}).get("issues") or []
+        raise VersionError("the server did not take the version: " + "; ".join(
+            str(i.get("message")) for i in issues[:3]), code="send_refused", status=409,
+            reason=(issues[0].get("code") if issues else "rejected"))
+    try:                                       # the proposal comes into the copy at once; a failure waits
+        sync.pull(conn, remote.name, transport, store=objects)
+    except sync.SyncError:
+        pass
+    with conn.transaction():
+        # seen_key — the cloud text my version was made against (the base stays it while the proposal waits);
+        # seen_revision — the proposal itself, so its outcome moves the base without a question (store.settle_sent)
+        answer_id = store.answer(conn, f.pair, "send", agent=agent, seen_key=f.cloud.key,
+                                 seen_revision=proposal, seen_body=f.cloud.payload, mine_before=out.t.own_head,
+                                 mine_after=out.t.own_head)
+    item = conn.execute("SELECT coalesce(i.origin, i.id) FROM review_item i JOIN atom_revision r "
+                        "ON r.id = i.atom_revision_id WHERE coalesce(r.origin, r.id) = %s ORDER BY i.created_at DESC "
+                        "LIMIT 1", (proposal,)).fetchone()
+    return {"ref": f"atm:{out.t.mine}", "revision": None, "revision_id": None, "changeset_id": None,
+            "answer": str(answer_id), "status": out.t.own_status, "proposal": str(item[0]) if item else None}
 
 
-def proposal_preview(conn: psycopg.Connection, ref, item, *, agent: str, principal=None) -> dict:
-    raise not_ready("answering a proposal (the server side of part 4)")
+# --- answers to a proposal waiting on the server (a review item «divergence» with details.proposal) ---
+
+PROPOSAL_ANSWERS = {"accept": "confirmed", "take": "confirmed", "branch": "refuted"}
 
 
-def proposal_answer(conn: psycopg.Connection, ref, item, body, *, agent: str, principal=None) -> dict:
-    raise not_ready("answering a proposal (the server side of part 4)")
+def _remote_of_item(conn, item_id: uuid.UUID):
+    """The connection of the cloud crystal that holds the item here (None on the server itself)."""
+    from .. import sync
+    if conn.execute("SELECT to_regclass('sync_known')").fetchone()[0] is None:
+        return None
+    row = conn.execute("SELECT a.crystal FROM review_item i JOIN atom a ON a.id = i.record_id WHERE i.id = %s",
+                       (item_id,)).fetchone()
+    return sync.by_crystal(conn, row[0]) if row else None
+
+
+def _proposal_item(conn, ref, item_id) -> dict:
+    from .. import review
+    iid = _uuid(item_id, "id")
+    record_id = _record(conn, ref)
+    row = conn.execute(f"{review._ITEM} WHERE ri.id = %s", (iid,)).fetchone()
+    item = review._row(row) if row else None
+    if item is None or str(item["record_id"]) != str(record_id) or item["reason"] != "divergence" \
+            or (item["details"] or {}).get("proposal") is not True:
+        raise VersionError(f"no proposal {iid} of this record", code="not_found", status=404)
+    return item
+
+
+def _forward(conn, remote, path: str, body, *, agent: str, objects=None) -> dict:
+    from .. import api, sync
+    try:
+        out = sync.forward(conn, remote, "POST", path, body, agent=agent)
+    except sync.SyncError as e:
+        raise VersionError(str(e), code=e.code or "refused", status=e.status or 409) from None
+    api._catch_up(conn, remote, objects)
+    return out
+
+
+def proposal_preview(conn: psycopg.Connection, ref, item, *, agent: str, principal=None, objects=None) -> dict:
+    """VersionMergePreview of accepting a proposal: merged with the main version of now from the revision it was
+    based on (part 4, review._take_divergent does the same when it writes). On a member's amemo the server
+    answers."""
+    from .. import review, verbatim
+    from . import view
+    _person(agent)
+    it = _proposal_item(conn, ref, item)
+    remote = _remote_of_item(conn, it["id"])
+    if remote is not None:
+        return _forward(conn, remote, f"/api/v1/records/atm:{it['record_id']}/versions/proposals/{it['id']}/preview",
+                        {}, agent=agent, objects=objects)
+    record_id = it["record_id"]
+    proposal = conn.execute("SELECT payload FROM atom_revision WHERE id = %s", (it["revision_id"],)).fetchone()[0]
+    exact = verbatim.overlay(conn, "atom", it["revision_id"], proposal)
+    current = conn.execute("SELECT c.id, c.payload, a.status, a.crystal FROM atom_current c JOIN atom a "
+                           "ON a.id = c.atom_id WHERE c.atom_id = %s", (record_id,)).fetchone()
+    own = verbatim.overlay(conn, "atom", current[0], current[1])
+    base = review._base_body(conn, "atom", record_id, it["details"] or {})
+    result = merge3_.merge3(base, own, exact)
+    removes = view.changes(conn, own, {**exact, **{k: own[k] for k in ("key", "provenance") if k in own}})
+    base_id = (it["details"] or {}).get("base_revision_id")
+    return {"base": view.point(conn, uuid.UUID(base_id)) if base_id else None,
+            "heads": {"mine": str(current[0]), "other": str(it["revision_id"])},
+            "joined": _joined(base, own, exact, result), "places": [_place_json(p) for p in result.places],
+            "result": {"payload": result.body, "changes": view.changes(conn, own, result.body)},
+            "status": current[2], "exposes": {"chats": [], "catalyst": False},
+            "take_whole": [c for c in removes if c["kind"] != "text" or c["from"]]}
+
+
+def proposal_answer(conn: psycopg.Connection, ref, item, body, *, agent: str, principal=None,
+                    objects=None) -> dict:
+    """accept — merge it with the main version of now (choices for every place); take — «Взять целиком»;
+    branch — «Оставить веткой» (declined, the text stays); withdraw — the author or an administrator takes it
+    back. On a member's amemo the server answers; the copy catches up at once."""
+    from .. import api, review
+    _person(agent)
+    body = body or {}
+    answer = body.get("answer")
+    if answer not in (*PROPOSAL_ANSWERS, "withdraw"):
+        raise VersionError("answer: accept, take, branch or withdraw", code="bad_request", status=400)
+    it = _proposal_item(conn, ref, item)
+    heads = body.get("heads") or {}
+    current = conn.execute("SELECT id FROM atom_current WHERE atom_id = %s", (it["record_id"],)).fetchone()
+    if answer in ("accept", "take") and heads.get("mine") is not None and current is not None \
+            and str(heads["mine"]) != str(current[0]):
+        raise VersionError("the main version moved since the preview: look again", code="version_moved")
+    remote = _remote_of_item(conn, it["id"])
+    if remote is not None:
+        _forward(conn, remote, f"/api/v1/records/atm:{it['record_id']}/versions/proposals/{it['id']}", body,
+                 agent=agent, objects=objects)
+    elif answer == "withdraw":
+        person = getattr(principal, "person", None)
+        admin = principal is None or getattr(principal, "role", None) == "admin"
+        try:
+            review.withdraw(conn, it["id"], agent=agent, person=person, admin=admin)
+        except review.ReviewError as e:
+            raise VersionError(str(e), code=e.code, status=403 if e.code == "forbidden" else 409) from None
+    else:
+        choices = {}
+        for c in body.get("choices") or []:
+            if not isinstance(c, dict) or not isinstance(c.get("id"), str) or c.get("take") not in (*MODEL_TO_PLACE,
+                                                                                                    "text"):
+                raise VersionError("choices: {id, take: mine | other | both | text, text}", code="bad_request",
+                                   status=400)
+            choices[c["id"]] = {"write": c.get("text", "")} if c["take"] == "text" else MODEL_TO_PLACE[c["take"]]
+        try:
+            api.review_resolve(conn, it["id"], agent=agent, outcome=PROPOSAL_ANSWERS[answer],
+                               choices=choices if answer == "accept" else None, whole=answer == "take")
+        except review.ReviewError as e:
+            raise VersionError(str(e), code="choice_missing" if e.code == "merge_places" else e.code,
+                               status=400 if e.code == "merge_places" else 409, **e.extra) from None
+    now = conn.execute("SELECT c.id, c.n, c.changeset_id, a.status FROM atom_current c JOIN atom a "
+                       "ON a.id = c.atom_id WHERE c.atom_id = %s", (it["record_id"],)).fetchone()
+    return {"ref": f"atm:{it['record_id']}", "revision": now[1] if now else None,
+            "revision_id": str(now[0]) if now else None, "changeset_id": None, "answer": None,
+            "status": now[3] if now else None, "proposal": str(it["id"])}
 
 
 # --- undo ---

@@ -32,11 +32,8 @@ from ..ids import uuid7
 from . import content, merge, state
 from .errors import VersionError
 
-RETIRED = ("rejected", "deprecated", "superseded")
+RETIRED = state.RETIRED
 LIVE = ("draft", "needs_review", "auto_verified", "verified")
-# the answers as stored (0059) and as the state machine names them (state.ANSWERS)
-AS_STATE = {"keep": state.KEPT, "update": "updated", "merge": "merged", "own": "own_version", "send": "sent",
-            "same": "same"}
 SILENT = "model:amemo-versions"            # the program itself: the silent answer «same» (rule 5 of the promise)
 CLOUD_CRYSTAL = ("(cr.mirror IS NOT NULL OR EXISTS (SELECT 1 FROM remote rt WHERE rt.crystal = cr.id))")
 CLOUD_OF_B = "(cb.mirror IS NOT NULL OR EXISTS (SELECT 1 FROM remote rt WHERE rt.crystal = cb.id))"
@@ -462,24 +459,56 @@ def _state(f: PairFacts, keys: Keys) -> None:
     f.state = state.state(state.Facts(
         own_key=f.own.key or "", cloud_key=cloud_key, base_key=f.base_key, different=f.pair.different is not None,
         own_retired=f.own.status in RETIRED, cloud_retired=f.cloud is not None and f.cloud.status in RETIRED,
-        last_answer=AS_STATE.get(last.answer) if last else None, places=places))
+        last_answer=last.answer if last else None, places=places))
     if f.cloud is not None and f.cloud.payload is not None and f.own.payload is not None \
             and f.state.kind in (state.Kind.BOTH_CHANGED, state.Kind.CLOUD_NEWER, state.Kind.OWN_GOES_ON):
         f.sets_only = _without_sets(keys, f.own.payload) == _without_sets(keys, f.cloud.payload)
 
 
 def _proposals(conn, out: Sequence[PairFacts]) -> None:
-    """An open proposal of the cloud record waiting on the server (a pending revision with an open review item)."""
+    """An open proposal of the cloud record waiting on the server: a pending revision that names its parents (the
+    parents column of part 2, not the details of the review item) and has an open review item. mine — it is the
+    version I sent (the answer «send» names it) or one sent under my name from another device."""
     clouds = {f.cloud.atom: f for f in out if f.cloud is not None}
     if not clouds:
         return
-    for atom, item, agent, at in conn.execute(
-            "SELECT r.atom_id, i.id, cs.agent, r.recorded_at FROM atom_revision r "
-            "JOIN review_item i ON i.atom_revision_id = r.id AND i.state IN ('queued', 'claimed') "
-            "JOIN changeset cs ON cs.id = r.changeset_id "
-            "WHERE r.atom_id = ANY(%s::uuid[]) AND r.review_state = 'pending' ORDER BY r.recorded_at",
+    for atom, item, agent, at, wire in conn.execute(
+            "SELECT r.atom_id, coalesce(i.origin, i.id), cs.agent, r.recorded_at, coalesce(r.origin, r.id) "
+            "FROM atom_revision r JOIN review_item i ON i.atom_revision_id = r.id AND i.state IN ('queued', 'claimed') "
+            "JOIN changeset cs ON cs.id = r.changeset_id WHERE r.atom_id = ANY(%s::uuid[]) "
+            "AND r.review_state = 'pending' AND r.parents IS NOT NULL ORDER BY r.recorded_at",
             (list(clouds),)):
-        clouds[atom].proposal = {"item": item, "agent": agent, "at": at}
+        f = clouds[atom]
+        sent = [a for a in f.answers if a.answer == "send" and a.undone_at is None]
+        mine = any(a.seen_revision == wire for a in sent) or any(a.agent == agent for a in sent)
+        if f.proposal is None or mine:
+            f.proposal = {"item": item, "agent": agent, "at": at, "mine": mine, "revision": wire}
+
+
+def settle_sent(conn: psycopg.Connection, pairs: Sequence[Pair]) -> int:
+    """A version I sent was accepted on the server (taken whole or merged with the main version): the base moves to
+    my sent text without a question — the silent answer «same» with its key. Kept as a branch (declined) or still
+    waiting: nothing changes, the base stays the cloud text it was made against."""
+    ids = [p.id for p in pairs]
+    if not ids:
+        return 0
+    rows = conn.execute(
+        "SELECT DISTINCT ON (va.pair) va.pair, va.seen_revision, va.answer, r.review_state, r.payload, va.mine_after "
+        "FROM version_answer va JOIN version_pair p ON p.id = va.pair "
+        "LEFT JOIN atom_revision r ON r.atom_id = p.cloud AND coalesce(r.origin, r.id) = va.seen_revision "
+        "WHERE va.pair = ANY(%s::uuid[]) AND va.undone_at IS NULL ORDER BY va.pair, va.at DESC, va.id DESC",
+        (ids,)).fetchall()
+    settled = [(pair, rev, body, mine) for pair, rev, kind, review_state, body, mine in rows
+               if kind == "send" and review_state == "accepted" and body is not None]
+    if not settled:
+        return 0
+    keys = Keys(conn)
+    keys.prepare([b for _, _, b, _ in settled])
+    by_id = {p.id: p for p in pairs}
+    for pair, rev, body, mine in settled:
+        answer(conn, by_id[pair], "same", agent=SILENT, seen_key=keys.key(body), seen_revision=rev,
+               mine_before=mine, mine_after=mine)
+    return len(settled)
 
 
 # --- one record, one crystal ---
@@ -487,6 +516,7 @@ def _proposals(conn, out: Sequence[PairFacts]) -> None:
 def record_facts(conn: psycopg.Connection, record_id: uuid.UUID) -> list[PairFacts]:
     """The pairs of a record (either side), found again first, with their states."""
     discover(conn, record=record_id)
+    settle_sent(conn, pairs_of(conn, record_id))
     return facts(conn, pairs_of(conn, record_id))
 
 
@@ -555,6 +585,7 @@ def summary(conn: psycopg.Connection, crystal) -> dict:
     cid, name = require_cloud(conn, crystal)
     with conn.transaction():
         discover(conn, crystal=cid)
+        settle_sent(conn, crystal_pairs(conn, cid))
         items = facts(conn, crystal_pairs(conn, cid))
         move_silently(conn, items)
     counts = dict.fromkeys(ROWS, 0)

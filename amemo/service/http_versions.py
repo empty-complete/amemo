@@ -81,8 +81,9 @@ async def proposal_preview(request: Request) -> JSONResponse:
     from ..versions import actions
     ref, item, agent = request.path_params["ref"], request.path_params["id"], request.state.agent
     principal = getattr(request.state, "team", None)
+    store = request.app.state.store
     return JSONResponse(await _call(request, lambda conn: actions.proposal_preview(
-        conn, ref, item, agent=agent, principal=principal)))
+        conn, ref, item, agent=agent, principal=principal, objects=store)))
 
 
 async def proposal_answer(request: Request) -> JSONResponse:
@@ -92,8 +93,9 @@ async def proposal_answer(request: Request) -> JSONResponse:
     body = await _body(request)
     ref, item, agent = request.path_params["ref"], request.path_params["id"], request.state.agent
     principal = getattr(request.state, "team", None)
+    store = request.app.state.store
     return JSONResponse(await _call(request, lambda conn: actions.proposal_answer(
-        conn, ref, item, body, agent=agent, principal=principal)))
+        conn, ref, item, body, agent=agent, principal=principal, objects=store)))
 
 
 async def undo(request: Request) -> JSONResponse:

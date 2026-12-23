@@ -55,7 +55,7 @@ def state_name(f: PairFacts) -> str | None:
     if s is None or s.kind == Kind.DIFFERENT:
         return None
     if f.proposal is not None and s.kind != Kind.SAME:
-        return "suggested_other"
+        return "suggested_mine" if f.proposal.get("mine") else "suggested_other"
     return {Kind.OWN_RETIRED: "own_retired", Kind.OWN_ALONE: "gone", Kind.SAME: "same",
             Kind.CLOUD_RETIRED: "retired", Kind.UNKNOWN: "unknown", Kind.OWN_GOES_ON: "mine_newer",
             Kind.CLOUD_NEWER: "newer"}.get(s.kind) or ("apart_clean" if s.places == 0 else "apart_same")
@@ -71,14 +71,13 @@ def _remote(conn, crystal: uuid.UUID) -> dict:
     return {"role": role, "connection": connection, "synced_at": synced_at.isoformat() if synced_at else None}
 
 
-def server_ok(conn, crystal: uuid.UUID) -> bool:
-    """The server of the crystal takes proposals (GET /sync/state features, part 4). Until the exchange records the
-    features, every server counts as old: sending stays off, comparing and merging here work."""
-    try:
-        row = conn.execute("SELECT state FROM remote WHERE crystal = %s", (crystal,)).fetchone()
-    except psycopg.Error:
-        return False
-    return bool(row and isinstance(row[0], str) and "proposals" in row[0])
+def server_ok(conn, crystal: uuid.UUID) -> bool | None:
+    """The server of the crystal takes proposals: the features of its GET /sync/state, as the last preview or
+    sending saw them (meta versions_features:<crystal>). None — not asked yet: the preview asks."""
+    row = conn.execute("SELECT value FROM meta WHERE key = %s", (f"versions_features:{crystal}",)).fetchone()
+    if row is None:
+        return None
+    return isinstance(row[0], list) and "propose" in row[0]
 
 
 def _who(conn, agent: str | None) -> dict:
@@ -173,7 +172,7 @@ def _send_off(conn, f: PairFacts, remote: Mapping) -> str | None:
         return "private"
     if payload.get("kind") == "person":
         return "person"
-    if not server_ok(conn, f.pair.crystal):
+    if server_ok(conn, f.pair.crystal) is False:
         return "old_server"
     return None
 
@@ -475,7 +474,7 @@ def graph(conn: psycopg.Connection, ref, *, at=None, cursor=None, limit=50, agen
             start = (index // limit) * limit
     page = nodes[start:start + limit]
     shown = str(at) if at is not None else lines[0]["head"]
-    server = "ok" if any(server_ok(conn, f.pair.crystal) for f in own_rows) else "old"
+    server = "old" if any(server_ok(conn, f.pair.crystal) is False for f in own_rows) else "ok"
     return {"shown": shown, "versions": lines, "nodes": page,
             "next": str(start + limit) if start + limit < len(nodes) else None, "shortened": False,
             "server": server}

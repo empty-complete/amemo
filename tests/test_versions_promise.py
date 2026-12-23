@@ -126,7 +126,7 @@ class Model:
                 **{k: mine[k] for k in OWN_FIELDS if k in mine}}
 
     def update(self):
-        self.answer("updated", self.with_own_fields(self.cloud()))
+        self.answer("update", self.with_own_fields(self.cloud()))
         self.own_reset = len(self.own) - 1
 
     def merge_(self):
@@ -135,10 +135,10 @@ class Model:
                  for p in first.places}
         done = self.merged(picks)
         assert done.done
-        self.answer("merged", done.body)
+        self.answer("merge", done.body)
 
     def keep(self):
-        self.answer("kept", None)
+        self.answer("keep", None)
 
     def undo(self):
         for i in range(len(self.answers) - 1, -1, -1):
