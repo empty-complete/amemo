@@ -460,13 +460,13 @@ def main(scenarios: list[str], *, setup, teardown=None) -> int:
                 world.server.logs()
                 break
     finally:
+        if teardown:
+            teardown(world)
         for line in world.report:
             log(f"report: {line}")
         summary = os.environ.get("GITHUB_STEP_SUMMARY")
         if summary and world.report:
             with open(summary, "a") as f:
                 f.write("\n".join(world.report) + "\n")
-        if teardown:
-            teardown(world)
         world.close()
     return 1 if failed else 0

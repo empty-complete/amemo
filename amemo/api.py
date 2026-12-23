@@ -1738,6 +1738,9 @@ def _unfinished(conn: psycopg.Connection, name: str, e: Exception):
     row = conn.execute("SELECT id FROM remote WHERE name = %s", (name,)).fetchone()
     if row is not None:
         sync.set_state(conn, row[0], "conflict", f"the connection is not finished: {reason}")
+    if getattr(e, "code", None) == "server_old":
+        raise remote.RemoteError(f"{reason}. The connection is kept and shown as unfinished: finish it after the "
+                                 "update, nothing was sent", code="server_old", status=409) from e
     raise remote.RemoteError(f"the server accepted the invitation, but the crystal is not set up here yet ({reason}). "
                              "The connection is kept and shown as unfinished: finish it, nothing was sent",
                              code="connect_unfinished", status=409) from e

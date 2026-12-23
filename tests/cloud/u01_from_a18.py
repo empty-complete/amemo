@@ -55,9 +55,11 @@ def run(world):
             said = "finished against the old server"
         except HTTPError as e:
             said = f"{e.status} {e.code}: {e.body.get('detail') if isinstance(e.body, dict) else e.body}"
-            check(e.code in ("server_old", "update_required", "connect_unfinished"),
-                  "finishing the connection against a server of 0.1.0a18 fails without saying the server is old",
-                  e.body)
+            check(e.code == "server_old", "finishing the connection against a server of 0.1.0a18 fails without "
+                  "saying that the server must be updated", e.body)
+        check("older amemo" in (p.team() or {}).get("remote", {}).get("error", "") or any(
+            "older amemo" in (u.get("error") or "") for u in p.crystals().get("unfinished") or []),
+              "the crystals list does not say that the server must be updated", p.crystals())
         world.report.append(f"- member updated, server on 0.1.0a18: {said}")
         check(p.sql("SELECT count(*) FROM atom").strip() >= own_before, "updating the member lost records")
     with step("the operator updates the server as in «Updating»: git pull (checkout of this build), build, backup, up"):

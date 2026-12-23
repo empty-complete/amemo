@@ -37,8 +37,8 @@ def run(world):
         observed = {label: {"own": d.count(label, d.personal),
                             "cloud": d.count(label) if d.team_id else None} for label in labels}
         log(f"observed: {observed}")
-        same_ids = d.team_id and all(d.sql(f"SELECT crystal FROM atom WHERE id = '{r.removeprefix('atm:')}'").strip()
-                                       == d.personal for r in refs)
+        same_ids = all(d.sql(f"SELECT crystal FROM atom WHERE id = '{r.removeprefix('atm:')}'").strip()
+                       == d.personal for r in refs)
         world.report.append(f"- bundle import, then connect (state that will change): {connected}; records "
                             f"{observed}; the own records keep their ids in the own crystal: {bool(same_ids)}")
         check(all(v["own"] >= 1 or (v["cloud"] or 0) >= 1 for v in observed.values()),
