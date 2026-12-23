@@ -61,6 +61,22 @@ def texts(kb, record_id) -> dict[int, tuple[str, str]]:
         (record_id,)).fetchall()}
 
 
+def shown(kb, item) -> dict:
+    """The ids of the two texts on the screen: the main version now and the proposal of the item."""
+    main = kb.execute("SELECT c.id FROM atom_current c JOIN review_item i ON i.record_id = c.atom_id "
+                      "WHERE i.id = %s", (item["id"],)).fetchone()[0]
+    return {"main": str(main), "proposal": str(item["revision"])}
+
+
+def accept(client, world, kb, item, role="member", status=200, digest=None, **extra):
+    """Accept item against the texts on the screen; digest — of the places the choices were made on (409 answer)."""
+    seen = {**shown(kb, item), **({"digest": digest} if digest else {})}
+    answer = client.post(f"{V1}/review/items/{item['id']}/resolve",
+                         json={"outcome": "confirmed", "shown": seen, **extra}, headers=auth(world, role))
+    assert answer.status_code == status, answer.text
+    return answer.json()
+
+
 def open_proposals(kb, record_id) -> list[dict]:
     rows = kb.execute("SELECT id, atom_revision_id, details FROM review_item WHERE record_id = %s "
                       "AND reason = 'divergence' AND state IN ('queued', 'claimed') ORDER BY created_at, id",
@@ -321,12 +337,10 @@ def three(server_, world, kb):
 
 @pytest.mark.parametrize("order", [(0, 1, 2), (2, 1, 0), (1, 2, 0)])
 def test_three_proposals_from_one_base_in_any_order_keep_every_edit(three, world, kb, order):
-    """Three answers, one per proposal; an older client's request (outcome alone) merges as well."""
+    """Three answers, one per proposal, each against the main version on the screen."""
     client, rid = three["client"], three["id"]
     for i in order:
-        answer = client.post(f"{V1}/review/items/{three['items'][i]['id']}/resolve", json={"outcome": "confirmed"},
-                             headers=auth(world, "member"))
-        assert answer.status_code == 200, answer.text
+        accept(client, world, kb, three["items"][i])
     body = kb.execute("SELECT payload->'body'->>'ru' FROM atom_current WHERE atom_id = %s", (rid,)).fetchone()[0]
     assert body == "Первая строка Бориса\nВторая строка Анны\nТретья строка Глеба"
     assert open_proposals(kb, rid) == []
@@ -338,15 +352,14 @@ def test_a_failure_in_the_middle_of_accepting_leaves_nothing_half_done(three, wo
     from amemo import review
     client, rid = three["client"], three["id"]
     first, second = three["items"][0], three["items"][1]
-    assert client.post(f"{V1}/review/items/{first['id']}/resolve", json={"outcome": "confirmed"},
-                       headers=auth(world, "member")).status_code == 200
+    accept(client, world, kb, first)
     before = (current(kb, rid), texts(kb, rid))
 
     def broken(*args, **kwargs):
         raise RuntimeError("the disk is full")
-    monkeypatch.setattr(review.credits, "copy", broken)
+    monkeypatch.setattr(review.records, "decide", broken)        # after the merged revision is written
     with pytest.raises(RuntimeError):
-        review.resolve(kb, second["id"], "confirmed", agent=world["member"]["agent"])
+        review.resolve(kb, second["id"], "confirmed", agent=world["member"]["agent"], shown=shown(kb, second))
     assert (current(kb, rid), texts(kb, rid)) == before
     assert kb.execute("SELECT state FROM review_item WHERE id = %s", (second["id"],)).fetchone()[0] == "queued"
 
@@ -355,6 +368,5 @@ def test_accepting_never_raises_the_status(three, world, kb):
     client, rid = three["client"], three["id"]
     from amemo import records
     records.set_status(kb, "atom", rid, "needs_review", agent="person:operator", reason="test")
-    client.post(f"{V1}/review/items/{three['items'][0]['id']}/resolve", json={"outcome": "confirmed"},
-                headers=auth(world, "member"))
+    accept(client, world, kb, three["items"][0])
     assert kb.execute("SELECT status FROM atom WHERE id = %s", (rid,)).fetchone()[0] == "needs_review"

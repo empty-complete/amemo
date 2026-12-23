@@ -664,7 +664,7 @@ async def resolve_review_item(request: Request) -> JSONResponse:
         return api.review_resolve(conn, request.path_params["id"], agent=request.state.agent,
                                   outcome=body.get("outcome"), note=body.get("note"),
                                   confidence=body.get("confidence"), store=request.app.state.store,
-                                  choices=body.get("choices"), whole=body.get("whole"))
+                                  choices=body.get("choices"), whole=body.get("whole"), shown=body.get("shown"))
     return JSONResponse(await _call(request, run))
 
 

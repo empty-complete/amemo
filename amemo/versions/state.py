@@ -5,7 +5,7 @@ The state is computed from facts only, so it is the same after every exchange an
 matches wins:
 
 0 DIFFERENT      the person marked «это разные записи»: nothing is shown;
-1 OWN_RETIRED    the own record is rejected, outdated or superseded: a line in «Версии»; bulk actions skip it;
+1 OWN_RETIRED    the own record is rejected, deprecated or superseded: a line in «Версии»; bulk actions skip it;
 2 OWN_ALONE      no cloud copy (disconnected, or the copy is gone): the date of the last exchange in «Версии»;
 3 SAME           equal version keys: nothing; the base moves silently (move_base);
 4 CLOUD_RETIRED  the cloud record is out of use: one line with the reason; «Отклонить и мою» is only offered;
@@ -40,10 +40,12 @@ class Kind(IntEnum):
     BOTH_CHANGED = 8
 
 
-# answers kept in version_answer (plan, «Tables»); every one of them remembers the cloud text it saw
-ANSWERS = ("same", "updated", "merged", "kept", "own_version", "sent", "withdrawn")
-KEPT = "kept"
-RETIRED = ("rejected", "outdated", "superseded")
+# answers kept in version_answer, by the names of migration 0059 (its CHECK); every one of them remembers the
+# cloud text it saw. different marks the pair (state 0) and is not a base
+ANSWERS = ("keep", "update", "merge", "own", "send", "same", "different")
+KEPT = "keep"
+# the statuses of the schema (model_v1.Status) that take a record out of use
+RETIRED = ("rejected", "deprecated", "superseded")
 
 
 @dataclass(frozen=True)

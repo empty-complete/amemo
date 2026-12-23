@@ -11,7 +11,7 @@ import pytest
 
 from amemo import outgoing, records, sync
 from amemo.ids import uuid7
-from sync_support import doc, publish
+from sync_support import doc, publish, upload
 from sync_support import outgoing as traffic
 
 pytest_plugins = ["test_team_service", "sync_support"]
@@ -496,3 +496,226 @@ def test_old_client_new_server_receives_a_proposal_and_its_answer_merges(two):
     b.exchange()
     assert b.conn.execute("SELECT payload->'body'->>'ru' FROM atom_current WHERE atom_id = %s",
                           (rid,)).fetchone()[0] == body
+
+
+# --- a version already in the cloud crystal (review 2: exchange-1, -3, -4, life-2, -4, -11, privacy-1, -2) ---
+# one rule answers «the other end is already there» (sync_ids.held): the preview, the refusals, publish and the
+# sending ask it the same way
+
+def twin(member, record_id):
+    row = member.conn.execute("SELECT id FROM atom WHERE crystal = %s AND origin = %s",
+                              (member.crystal, record_id)).fetchone()
+    return row[0] if row else None
+
+
+def uploaded(two, tmp_path, member, *record_ids) -> None:
+    """Own records go to the server as a bundle (ids kept), then the copy brings their versions beside them."""
+    upload(member, two["server"], two["world"]["admin"]["agent"], tmp_path, list(record_ids))
+    member.exchange()
+    assert all(twin(member, r) is not None for r in record_ids)
+
+
+def units_sent(member) -> list[dict]:
+    return [u for r in member.transport.sent if r["path"].endswith("/sync/push") and r["json"]
+            for u in r["json"]["units"]]
+
+
+def _key(value) -> str:
+    return json.dumps(value, sort_keys=True, ensure_ascii=False, default=str)
+
+
+def test_a_link_note_to_a_record_whose_version_is_there_is_shown_and_under_the_digest(two, tmp_path):
+    """exchange-1, life-2, privacy-1: the link and its note are in the preview, a link added after it moves nothing,
+    and what leaves is exactly what was shown, to the wire id of the version there."""
+    b = two["b"]
+    p = personal(b, doc("Уже на сервере"))
+    uploaded(two, tmp_path, b, p)
+    r = personal(b, doc("Новая заметка"))
+    records.commit(b.conn, [], [{"rel": "see_also", "src": f"atm:{r}", "dst": f"atm:{p}",
+                                 "note": {"ru": "мои сомнения"}}], agent=b.agent)
+    preview = sync.publish_preview(b.conn, "team", [f"atm:{r}"])
+    assert preview["missing"] == [] and preview["chain"] == []
+    [item] = preview["outgoing"]
+    assert item["refused"] == []
+    assert [(link["target"], link["note"]) for link in item["links"]] == [(f"atm:{p}", {"ru": "мои сомнения"})]
+    other = personal(b, doc("Вторая"))
+    uploaded(two, tmp_path, b, other)
+    records.commit(b.conn, [], [{"rel": "see_also", "src": f"atm:{r}", "dst": f"atm:{other}",
+                                 "note": {"ru": "не видно в предпросмотре"}}], agent=b.agent)
+    with pytest.raises(sync.SyncError) as e:
+        sync.publish(b.conn, "team", [f"atm:{r}"], with_links=False, agent=b.agent, digest=preview["digest"])
+    assert e.value.code == "version_moved"
+    assert crystal_of(b.conn, r) != b.crystal
+    preview = sync.publish_preview(b.conn, "team", [f"atm:{r}"])
+    [item] = preview["outgoing"]
+    b.transport.sent.clear()
+    sync.publish(b.conn, "team", [f"atm:{r}"], with_links=False, agent=b.agent, digest=preview["digest"])
+    b.exchange()
+    sent = sorted((link["dst"], link["note"]["ru"]) for u in units_sent(b) for link in u["links"])
+    assert sent == sorted((link["target"], link["note"]["ru"]) for link in item["links"])
+    assert sent == sorted([(f"atm:{other}", "не видно в предпросмотре"), (f"atm:{p}", "мои сомнения")])
+    assert sorted(r_[0] for r_ in two["server"].execute("SELECT dst_atom FROM link WHERE src_atom = %s",
+                                                         (r,)).fetchall()) == sorted([p, other])
+
+
+def test_publish_compares_the_sending_with_the_preview(two, tmp_path, monkeypatch):
+    """Before the move, publish builds what the sending will build: a link the preview did not list (here the
+    preview is made to forget it) refuses, and nothing moves."""
+    b = two["b"]
+    p = personal(b, doc("Уже на сервере"))
+    uploaded(two, tmp_path, b, p)
+    r = personal(b, doc("Со связью"))
+    records.commit(b.conn, [], [{"rel": "see_also", "src": f"atm:{r}", "dst": f"atm:{p}",
+                                 "note": {"ru": "тайная заметка"}}], agent=b.agent)
+    monkeypatch.setattr(outgoing, "links_of", lambda *a, **kw: [])
+    preview = sync.publish_preview(b.conn, "team", [f"atm:{r}"])
+    with pytest.raises(sync.SyncError) as e:
+        sync.publish(b.conn, "team", [f"atm:{r}"], with_links=False, agent=b.agent, digest=preview["digest"])
+    assert e.value.code == "version_moved" and "links" in str(e.value)
+    assert crystal_of(b.conn, r) != b.crystal
+    b.exchange()
+    assert "тайная заметка" not in traffic(b)
+
+
+@pytest.mark.parametrize("field", ["about", "derived_from", "scope.project"])
+def test_a_chain_with_a_twin_needs_no_publishing(two, tmp_path, field):
+    """exchange-3, life-4, privacy-2: a structured reference to an own record whose version is there counts as
+    published: nothing missing, nothing refused, and the record leaves with the reference to that wire id."""
+    b = two["b"]
+    p = personal(b, {"kind": "project", "label": {"ru": "Проект"}} if field == "scope.project" else doc("Основа"))
+    uploaded(two, tmp_path, b, p)
+    ref = f"atm:{p}"
+    extra = {"scope": {"project": ref}} if field == "scope.project" else {field: [ref]}
+    r = personal(b, doc("Ссылается", **extra))
+    preview = sync.publish_preview(b.conn, "team", [f"atm:{r}"])
+    assert preview["missing"] == [] and preview["chain"] == []
+    [item] = preview["outgoing"]
+    assert item["refused"] == [] and item["references"] == []
+    assert outgoing.build(b.conn, r, crystal=b.crystal)["refused"] == []
+    sync.publish(b.conn, "team", [f"atm:{r}"], with_links=False, agent=b.agent, digest=preview["digest"])
+    b.exchange()
+    assert unit_reason(b.conn, r) in (None, False)
+    payload = two["server"].execute("SELECT payload FROM atom_current WHERE atom_id = %s", (r,)).fetchone()[0]
+    assert payload == item["body"] and ref in json.dumps(payload)
+
+
+def test_two_records_cite_one_file_and_the_second_is_published_after_the_first_was_uploaded(two, tmp_path):
+    """exchange-4: the file id is on the server already; the same digest leaves under that id, another version of
+    the file is refused with a sentence that names it."""
+    from amemo import objects
+
+    b = two["b"]
+    (b.docs / "Расчёт.md").write_text("# Расчёт\n\nНагрузка 5 кН.\n", encoding="utf-8")
+    obj = objects.ingest(b.conn, b.store, b.docs, "Расчёт.md", agent=b.agent)
+    cites = {"attachments": [{"object": f"obj:{obj.object_id}", "object_version": obj.n}]}
+    first = personal(b, doc("Первая", **cites))
+    second = personal(b, doc("Вторая", **cites))
+    uploaded(two, tmp_path, b, first)
+    publish(b, [second])
+    b.exchange()
+    assert unit_reason(b.conn, second) in (None, False)
+    assert two["server"].execute("SELECT payload->'attachments'->0->>'object' FROM atom_current WHERE atom_id = %s",
+                                 (second,)).fetchone()[0] == f"obj:{obj.object_id}"
+    # another content of the same file: the server keeps its own version, so this one cannot leave
+    (b.docs / "Расчёт.md").write_text("# Расчёт\n\nНагрузка 7 кН.\n", encoding="utf-8")
+    newer = objects.ingest(b.conn, b.store, b.docs, "Расчёт.md", agent=b.agent)
+    assert newer.object_id == obj.object_id and newer.n != obj.n
+    third = personal(b, doc("Третья", attachments=[{"object": f"obj:{obj.object_id}", "object_version": newer.n}]))
+    with pytest.raises(sync.SyncError) as e:
+        publish(b, [third])
+    assert e.value.code == "personal_file" and "Расчёт.md" in str(e.value)
+    assert crystal_of(b.conn, third) != b.crystal
+
+
+@pytest.mark.parametrize("readable", [True, False])
+def test_sending_lost_records_again_takes_their_files(two, monkeypatch, readable):
+    """life-11: a record the server lost goes back with its file; when the file cannot go, the answer says so and
+    does not list the record as sent."""
+    from amemo import objects
+
+    a, server = two["a"], two["server"]
+    a.exchange()
+    (a.docs / "Чертёж.md").write_text("# Чертёж\n\nУзел Б.\n", encoding="utf-8")
+    obj = objects.ingest(a.conn, a.store, a.docs, "Чертёж.md", agent=a.agent)
+    a.conn.execute("INSERT INTO sync_object (object_id, remote, origin) SELECT %s, id, 'local' FROM remote",
+                   (obj.object_id,))
+    with sync.applying(a.conn, a.crystal):
+        made = records.commit(a.conn, [records.Item("atom", doc("Потерял сервер", attachments=[
+            {"object": f"obj:{obj.object_id}", "object_version": obj.n}]))], agent=a.agent, crystal=a.crystal)
+        gone = made.revisions[0].record_id
+        for ref, kind in ((gone, "atom"), (made.revisions[0].revision_id, "revision")):
+            a.conn.execute("INSERT INTO sync_known (ref, remote, kind, confirmed) SELECT %s, id, %s, false "
+                           "FROM remote", (ref, kind))
+    a.exchange()
+    assert sync.summary(a.conn, a.crystal)["lost"] == 1
+    if not readable:
+        def unreadable(object_id, n):
+            raise OSError("the store lost it")
+        monkeypatch.setattr(a.store, "content", unreadable)
+    done = sync.resend_lost(a.conn, "team", agent=a.agent, transport=a.transport, store=a.store)
+    on_server = server.execute("SELECT 1 FROM atom WHERE id = %s", (gone,)).fetchone()
+    if readable:
+        assert done["resent"] == [f"atm:{gone}"] and done["failed"] == []
+        assert on_server is not None
+        assert server.execute("SELECT 1 FROM object WHERE id = %s", (obj.object_id,)).fetchone() is not None
+    else:
+        assert done["resent"] == [] and on_server is None
+        assert [(f["ref"], f["code"]) for f in done["failed"]] == [(f"atm:{gone}", "file_missing")]
+
+
+@pytest.mark.parametrize("seed", [3, 17, 2026])
+def test_what_leaves_is_exactly_what_the_preview_listed(two, tmp_path, seed):
+    """The root of review 2: for random own records, links, files and twins, the requests recorded on the way out
+    carry exactly the records, links (with notes) and files the preview listed — nothing more, nothing less."""
+    import random
+
+    from amemo import objects
+
+    rng = random.Random(seed)
+    b = two["b"]
+    files = []
+    for i in range(2):
+        (b.docs / f"Файл {i}.md").write_text(f"# Файл {i}\n\nСодержимое {seed}-{i}.\n", encoding="utf-8")
+        files.append(objects.ingest(b.conn, b.store, b.docs, f"Файл {i}.md", agent=b.agent))
+
+    def cites() -> dict:
+        some = [f for f in files if rng.random() < 0.4]
+        return {"attachments": [{"object": f"obj:{f.object_id}", "object_version": f.n} for f in some]} if some else {}
+
+    there = [personal(b, doc(f"На сервере {i}", **cites())) for i in range(rng.randint(1, 3))]
+    uploaded(two, tmp_path, b, *there)
+    cloud = [uuid.UUID(str(b.write(doc(f"В облаке {i}"))["records"][0]["record_id"]))
+             for i in range(rng.randint(0, 2))]
+    b.exchange()
+    own: list = []
+    for i in range(rng.randint(2, 5)):
+        others = there + cloud + own
+        about = [f"atm:{t}" for t in rng.sample(others, k=min(len(others), rng.randint(0, 2)))]
+        own.append(personal(b, doc(f"Своя {i}", **({"about": about} if about else {}), **cites())))
+    links, pairs = [], set()
+    for src in own:
+        for dst in rng.sample(there + cloud + own, k=rng.randint(0, 3)):
+            if dst == src or frozenset((src, dst)) in pairs:
+                continue
+            pairs.add(frozenset((src, dst)))
+            note = {"note": {"ru": f"заметка {rng.randint(0, 999)}"}} if rng.random() < 0.6 else {}
+            links.append({"rel": "see_also", "src": f"atm:{src}", "dst": f"atm:{dst}", **note})
+    if links:
+        records.commit(b.conn, [], links, agent=b.agent)
+    start = [f"atm:{r}" for r in rng.sample(own, k=rng.randint(1, len(own)))]
+    preview = sync.publish_preview(b.conn, "team", start)
+    items = preview["outgoing"]
+    assert all(i["refused"] == [] for i in items), items
+    b.transport.sent.clear()
+    sync.publish(b.conn, "team", start, with_links=True, agent=b.agent, digest=preview["digest_with_links"])
+    b.exchange()
+    assert b.conn.execute("SELECT count(*) FROM sync_outbox WHERE state <> 'accepted'").fetchone()[0] == 0
+    units = units_sent(b)
+    assert sorted(_key([r["id"], r["payload"]]) for u in units for r in u["records"]) == \
+        sorted(_key([i["record"].removeprefix("atm:"), i["body"]]) for i in items)
+    assert sorted(_key([x["rel"], x["src"], x["dst"], x["note"], x["qualifiers"], x["confidence"]])
+                  for u in units for x in u["links"]) == \
+        sorted(_key([x["rel"], i["record"], x["target"], x["note"], x["qualifiers"], x["confidence"]])
+               for i in items for x in i["links"])
+    assert {o["id"] for u in units for o in u["objects"]} == \
+        {f["object"].removeprefix("obj:") for i in items for f in i["files"]}
