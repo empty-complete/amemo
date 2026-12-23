@@ -634,26 +634,29 @@ def _proposals(conn, out: Sequence[PairFacts]) -> None:
             f.proposal = {"item": item, "agent": agent, "at": at, "mine": mine, "revision": wire}
 
 
-def settle_sent(conn: psycopg.Connection, pairs: Sequence[Pair]) -> int:
+def settle_sent(conn: psycopg.Connection, pairs: Sequence[Pair] = (), *, crystal: uuid.UUID | None = None) -> int:
     """A version I sent was accepted on the server (taken whole or merged with the main version): the base moves to
     my sent text without a question — the silent answer «same» with its key. Kept as a branch (declined) or still
-    waiting: nothing changes, the base stays the cloud text it was made against."""
+    waiting: nothing changes, the base stays the cloud text it was made against. pairs, or every pair of crystal."""
     ids = [p.id for p in pairs]
-    if not ids:
+    if not ids and crystal is None:
         return 0
     rows = conn.execute(
-        "SELECT DISTINCT ON (va.pair) va.pair, va.seen_revision, va.answer, r.review_state, r.payload, va.mine_after "
-        "FROM version_answer va JOIN version_pair p ON p.id = va.pair "
-        "LEFT JOIN atom_revision r ON r.atom_id = p.cloud AND coalesce(r.origin, r.id) = va.seen_revision "
-        "WHERE va.pair = ANY(%s::uuid[]) AND va.undone_at IS NULL ORDER BY va.pair, va.at DESC, va.id DESC",
-        (ids,)).fetchall()
+        "SELECT l.pair, l.seen_revision, l.answer, r.review_state, r.payload, l.mine_after FROM ("
+        "  SELECT DISTINCT ON (va.pair) va.pair, va.seen_revision, va.answer, va.mine_after FROM version_answer va "
+        "  WHERE (va.pair = ANY(%(ids)s::uuid[]) OR va.pair IN (SELECT id FROM version_pair WHERE crystal = %(c)s)) "
+        "  AND va.undone_at IS NULL ORDER BY va.pair, va.at DESC, va.id DESC) l "
+        "JOIN version_pair p ON p.id = l.pair "
+        "JOIN atom_revision r ON r.atom_id = p.cloud AND coalesce(r.origin, r.id) = l.seen_revision "
+        "WHERE l.answer = 'send' AND r.review_state = 'accepted'", {"ids": ids, "c": crystal}).fetchall()
     settled = [(pair, rev, body, mine) for pair, rev, kind, review_state, body, mine in rows
                if kind == "send" and review_state == "accepted" and body is not None]
     if not settled:
         return 0
     keys = Keys(conn)
     keys.prepare([b for _, _, b, _ in settled])
-    by_id = {p.id: p for p in pairs}
+    by_id = {p.id: p for p in pairs} if pairs else \
+        {p.id: p for p in (pair_by_id(conn, r[0]) for r in settled) if p is not None}
     for pair, rev, body, mine in settled:
         answer(conn, by_id[pair], "same", agent=SILENT, seen_key=keys.key(body), seen_revision=rev,
                mine_before=mine, mine_after=mine)
@@ -667,6 +670,33 @@ def record_facts(conn: psycopg.Connection, record_id: uuid.UUID) -> list[PairFac
     discover(conn, record=record_id)
     settle_sent(conn, pairs_of(conn, record_id))
     return facts(conn, pairs_of(conn, record_id))
+
+
+# pairs of a crystal that are «same» without reading a body: not marked different, my record in use, the current
+# revisions of both rows have one content hash (one body: one version key), and the last answer, if any, saw the
+# current cloud revision (so its key is the cloud key: the base does not move). Everything else goes through facts().
+_PLAIN = (
+    "WITH p AS (SELECT id, mine, cloud FROM version_pair WHERE crystal = %(c)s AND different IS NULL "
+    "  AND cloud IS NOT NULL), "
+    "cur AS (SELECT DISTINCT ON (r.atom_id) r.atom_id, r.content_hash, coalesce(r.origin, r.id) AS wire "
+    "  FROM atom_revision r WHERE r.atom_id IN (SELECT mine FROM p UNION ALL SELECT cloud FROM p) "
+    "  AND r.review_state <> 'declined' ORDER BY r.atom_id, (r.review_state = 'pending'), r.n DESC), "
+    "last AS (SELECT DISTINCT ON (va.pair) va.pair, va.seen_revision FROM version_answer va "
+    "  WHERE va.pair IN (SELECT id FROM p) AND va.undone_at IS NULL ORDER BY va.pair, va.at DESC, va.id DESC), "
+    "plain AS (SELECT p.id FROM p JOIN atom a ON a.id = p.mine JOIN cur co ON co.atom_id = p.mine "
+    "  JOIN cur cc ON cc.atom_id = p.cloud LEFT JOIN last l ON l.pair = p.id "
+    "  WHERE a.status <> ALL(%(retired)s) AND co.content_hash = cc.content_hash "
+    "  AND (l.pair IS NULL OR l.seen_revision = cc.wire)) ")
+
+
+def crystal_pairs_split(conn: psycopg.Connection, crystal: uuid.UUID) -> tuple[int, list[Pair]]:
+    """The number of plainly equal pairs of a crystal (_PLAIN) and the other pairs, which need facts()."""
+    params = {"c": crystal, "retired": list(RETIRED)}
+    plain = conn.execute(_PLAIN + "SELECT count(*) FROM plain", params).fetchone()[0]
+    rest = [_pair(r) for r in conn.execute(
+        _PLAIN + f"SELECT {PAIR_COLUMNS} FROM version_pair WHERE crystal = %(c)s "
+        "AND id NOT IN (SELECT id FROM plain) ORDER BY id", params)]
+    return plain, rest
 
 
 def crystal_pairs(conn: psycopg.Connection, crystal: uuid.UUID) -> list[Pair]:
@@ -734,11 +764,12 @@ def summary(conn: psycopg.Connection, crystal) -> dict:
     cid, name = require_cloud(conn, crystal)
     with conn.transaction():
         discover(conn, crystal=cid)
-        pairs = crystal_pairs(conn, cid)
-        settle_sent(conn, pairs)                       # writes answers only: the pairs stay as read
+        settle_sent(conn, crystal=cid)
+        plain, pairs = crystal_pairs_split(conn, cid)
         items = facts(conn, pairs, light=True)
         move_silently(conn, items)
     counts = dict.fromkeys(ROWS, 0)
+    counts["same"] = plain
     for f in items:
         row = row_of(f)
         if row:
@@ -751,7 +782,7 @@ def summary(conn: psycopg.Connection, crystal) -> dict:
     return {"crystal": {"id": str(cid), "name": name},
             "running": run.action if run is not None and run.state == "running" else None,
             "done": run.done if run is not None else 0, "total": total,
-            "shared": sum(1 for f in items if f.pair.different is None and f.cloud is not None),
+            "shared": plain + sum(1 for f in items if f.pair.different is None and f.cloud is not None),
             "counts": counts, "stamp": stamp(now()),
             "synced_at": synced[0].isoformat() if synced and synced[0] else None,
             "later": later(conn, cid), "last": run.view() if run is not None and run.state != "running" else None}
