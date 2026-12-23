@@ -34,7 +34,7 @@ const merge = (a, b) => {
     a[k] = v && typeof v === "object" && a[k] && typeof a[k] === "object" ? merge(a[k], v) : v;
   return a;
 };
-for (const feature of ["team", "keeper", "chat", "crystals", "settings", "review"]) {
+for (const feature of ["team", "keeper", "chat", "crystals", "settings", "review", "versions"]) {
   merge(
     dict,
     JSON.parse(readFileSync(join(here, "..", "src", "features", feature, "i18n", "ru.json"), "utf8")),
@@ -1323,6 +1323,286 @@ async function connectionMocks(
   );
   return state;
 }
+
+// --- versions of one record (part 5): the service of the sample does not serve them yet (501), so every route of
+// the contract is answered here for one record; the graph, the strip state and failures are chosen per scene ---
+const VREV = (n) => `0193b7c2-0000-7000-8000-0000000f${n.toString(16).padStart(4, "0")}`;
+const V_LAB = { id: teamId(0), name: NAMES[0] };
+const V_FIELD = { id: teamId(1), name: NAMES[1] };
+const V_AT = (h) => new Date(Date.UTC(2026, 11, 22, 8) - h * 3_600_000).toISOString();
+const ANNA_V = { name: "Анна", others: false };
+const vnode = (id, line, n, parents, h, over = {}) => ({
+  id,
+  line,
+  n,
+  parents,
+  at: V_AT(h),
+  who: { name: null, others: false },
+  current: false,
+  shared: false,
+  merge: parents.length > 1,
+  sent: false,
+  only_yours: false,
+  kept: false,
+  has_text: true,
+  folded: 0,
+  proposal: null,
+  can: [],
+  ...over,
+});
+const vline = (id, kind, crystal, head, over = {}) => ({
+  id,
+  ref: `atm:0193b7c2-5e1a-7d40-9f2e-0000000${id.padEnd(5, "0").slice(0, 5)}`,
+  kind,
+  crystal,
+  who: null,
+  other_device: false,
+  head,
+  state: kind === "own" ? null : "apart_same",
+  base: kind === "own" ? null : VREV(1),
+  synced_at: kind === "own" ? null : V_AT(1),
+  connection: kind === "own" ? null : "online",
+  answer: null,
+  can: kind === "own" ? ["send"] : ["compare"],
+  ...over,
+});
+/** The pictures of the screen «Версии»: one line, a fork, a merge, three branches, a folded run, two servers. */
+function versionGraph(kind) {
+  const S = VREV(1);
+  const own = (head) => vline("mine", "own", null, head);
+  const lab = (head, over) => vline("lab", "cloud", V_LAB, head, over);
+  const shared = vnode(S, "mine", 1, [], 60, { shared: true, can: ["take"] });
+  const graphs = {
+    one: () => ({
+      versions: [own(VREV(4))],
+      nodes: [
+        vnode(VREV(4), "mine", 4, [VREV(3)], 1, { current: true }),
+        vnode(VREV(3), "mine", 3, [VREV(2)], 20, { can: ["take", "own"] }),
+        vnode(VREV(2), "mine", 2, [S], 40, { who: ANNA_V, can: ["take", "own"] }),
+        { ...shared, shared: false },
+      ],
+    }),
+    fork: () => ({
+      versions: [own(VREV(3)), lab(VREV(13))],
+      nodes: [
+        vnode(VREV(3), "mine", 3, [VREV(2)], 1, { current: true, only_yours: true, can: ["send"] }),
+        vnode(VREV(13), "lab", 3, [VREV(12)], 4, { current: true, who: ANNA_V, can: ["take", "merge"] }),
+        vnode(VREV(2), "mine", 2, [S], 20, { can: ["take"] }),
+        vnode(VREV(12), "lab", 2, [S], 30, { who: ANNA_V, can: ["take", "merge"] }),
+        shared,
+      ],
+    }),
+    merge: () => ({
+      versions: [own(VREV(4)), lab(VREV(13), { state: "newer" })],
+      nodes: [
+        vnode(VREV(4), "mine", 4, [VREV(3), VREV(12)], 1, { current: true }),
+        vnode(VREV(13), "lab", 3, [VREV(12)], 3, { current: true, who: ANNA_V, can: ["take", "merge"] }),
+        vnode(VREV(3), "mine", 3, [S], 20, { can: ["take"] }),
+        vnode(VREV(12), "lab", 2, [S], 30, { who: ANNA_V, can: ["take"] }),
+        shared,
+      ],
+    }),
+    three: () => ({
+      versions: [
+        own(VREV(3)),
+        lab(VREV(13)),
+        vline("petr", "branch", V_LAB, VREV(21), {
+          who: { name: "Пётр", others: false },
+          state: "suggested_other",
+        }),
+        vline("olga", "branch", V_LAB, VREV(31), {
+          who: { name: "Ольга", others: false },
+          state: "suggested_other",
+        }),
+      ],
+      nodes: [
+        vnode(VREV(3), "mine", 3, [S], 1, { current: true }),
+        vnode(VREV(21), "petr", 1, [VREV(13)], 2, {
+          current: true,
+          who: { name: "Пётр", others: false },
+          proposal: "0193b7c2-0000-7000-8000-0000000e0b01",
+          can: ["accept", "branch"],
+        }),
+        vnode(VREV(31), "olga", 1, [VREV(13)], 5, { current: true, who: { name: "Ольга", others: false } }),
+        vnode(VREV(13), "lab", 2, [S], 10, { current: true, who: ANNA_V, can: ["take", "merge"] }),
+        shared,
+      ],
+    }),
+    folded: () => ({
+      versions: [own(VREV(9))],
+      nodes: [
+        vnode(VREV(9), "mine", 9, [VREV(3)], 1, { current: true, folded: 5 }),
+        vnode(VREV(3), "mine", 3, [VREV(2)], 30, { can: ["take"] }),
+        vnode(VREV(2), "mine", 2, [S], 40, { can: ["take"] }),
+        { ...shared, shared: false },
+      ],
+    }),
+    servers: () => ({
+      versions: [
+        own(VREV(3)),
+        lab(VREV(13), { state: "newer" }),
+        vline("field", "cloud", V_FIELD, VREV(43), {
+          state: "apart_clean",
+          connection: "stopped",
+          synced_at: V_AT(26),
+        }),
+      ],
+      nodes: [
+        vnode(VREV(3), "mine", 3, [S], 2, { current: true }),
+        vnode(VREV(13), "lab", 2, [S], 4, { current: true, who: ANNA_V, can: ["take", "merge"] }),
+        vnode(VREV(43), "field", 2, [S], 26, { current: true, who: { name: null, others: true } }),
+        shared,
+      ],
+    }),
+  };
+  const g = graphs[kind]();
+  return { shown: g.versions[0].head, ...g, next: null, shortened: false, server: "ok" };
+}
+const V_CHANGES = [
+  {
+    field: "body",
+    slot: "ru",
+    kind: "text",
+    from: "Проверить крепление мачты после ветра.\n\nХомуты верхний и средний.\n\nЗаписать в журнал.",
+    to: "Проверить крепление мачты после ветра.\n\nХомуты верхний, средний и нижний.\n\nЗаписать в журнал.",
+    added: [],
+    removed: [],
+  },
+  {
+    field: "tags",
+    slot: null,
+    kind: "set",
+    from: null,
+    to: null,
+    added: [{ label: "ветер" }],
+    removed: [{ label: "буря" }],
+  },
+];
+/** Answers every versions route for `ref`; `st` is changed by the scene between shots. */
+async function fakeVersions(page, ref, st) {
+  const isRec = (u) => decodeURIComponent(u.pathname).endsWith(`/records/${ref}`);
+  const under = (u, tail) => decodeURIComponent(u.pathname).endsWith(`/records/${ref}/versions${tail}`);
+  const done = (over = {}) => ({
+    ref,
+    revision: 5,
+    revision_id: VREV(5),
+    changeset_id: "0193b7c2-0000-7000-8000-0000000c5001",
+    answer: null,
+    status: "verified",
+    ...over,
+  });
+  await page.route(isRec, async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const real = await route.fetch();
+    const view = await real.json();
+    return json(route, { ...view, ...(st.record ? { versions: st.record() } : {}) });
+  });
+  await page.route(
+    (u) => under(u, ""),
+    (route) => json(route, versionGraph(st.graph ?? "fork")),
+  );
+  await page.route(
+    (u) => under(u, "/compare"),
+    (route) => {
+      if (st.compareFails) return json(route, { code: "internal", title: "internal", status: 500 }, 500);
+      const q = new URL(route.request().url()).searchParams;
+      const same = q.get("from") === q.get("to") || st.same;
+      return json(route, { from: {}, to: {}, same, changes: same ? [] : V_CHANGES });
+    },
+  );
+  const preview = () => ({
+    base: { id: VREV(1) },
+    heads: { mine: VREV(3), other: VREV(13) },
+    joined: 4,
+    places: [
+      {
+        id: "p1",
+        field: "body",
+        slot: "ru",
+        part: 3,
+        base: "Хомуты верхний и средний.",
+        mine: "Хомуты верхний, средний и нижний.",
+        other: "Хомуты верхний и средний, растяжки.",
+        both_allowed: true,
+      },
+      {
+        id: "p2",
+        field: "label",
+        slot: "ru",
+        part: null,
+        base: "Проверить крепление мачты",
+        mine: "Проверить крепление мачты после ветра",
+        other: "Проверить мачту и растяжки",
+        both_allowed: false,
+      },
+    ],
+    result: { payload: {}, changes: V_CHANGES },
+    status: "verified",
+    exposes: { chats: [], catalyst: false },
+  });
+  await page.route(
+    (u) => under(u, "/merge/preview") || /\/versions\/proposals\/[^/]+\/preview$/.test(u.pathname),
+    (route) => json(route, { ...preview(), take_whole: V_CHANGES.slice(0, 1) }),
+  );
+  await page.route(
+    (u) => under(u, "/send/preview"),
+    (route) =>
+      json(route, {
+        crystal: V_LAB,
+        digest: "sha256:3f1c",
+        body: {},
+        changes: V_CHANGES,
+        new_tags: ["ветер"],
+        files: ["паспорт-мачты.pdf"],
+        mentions: [{ label: "Мой черновик", ref: "atm:0193b7c2-5e1a-7d40-9f2e-000000000016" }],
+        blocked: st.blocked ?? null,
+        only_yours: 2,
+      }),
+  );
+  for (const tail of ["/take", "/keep", "/merge", "/send", "/different", "/own"])
+    await page.route(
+      (u) => under(u, tail),
+      (route) =>
+        st.fail ? json(route, { code: st.fail, title: st.fail, status: 409 }, 409) : json(route, done()),
+    );
+  await page.route(
+    (u) => u.pathname.endsWith("/api/v1/versions/undo"),
+    (route) => json(route, { undone: 1, skipped: 0 }),
+  );
+}
+/** RecordView.versions of the strip scenes. */
+const stripVersions =
+  (state, over = {}) =>
+  () => ({
+    total: 2,
+    other: {
+      ref: "atm:0193b7c2-5e1a-7d40-9f2e-0000000c100b",
+      crystal: V_LAB,
+      state,
+      who: ANNA_V,
+      at: V_AT(3),
+      places: state === "apart_same" ? 2 : 0,
+      kept: false,
+      synced_at: V_AT(1),
+      connection: "online",
+      head: VREV(13),
+      mine: false,
+      proposal: state.startsWith("suggested") ? "0193b7c2-0000-7000-8000-0000000e0b01" : null,
+      parts: null,
+      ...over,
+    },
+    dot: false,
+    exposes: { chats: [], catalyst: false },
+    can: {
+      update: ["newer", "apart_clean", "apart_same", "retired"].includes(state),
+      merge: state.startsWith("apart"),
+      keep: ["newer", "apart_clean", "apart_same", "retired"].includes(state),
+      send: state === "mine_newer",
+      own: false,
+      compare: true,
+    },
+    send_off: null,
+  });
 
 // постоянная громкость сцены диктовки (amemo.effects.still.voice)
 const VOICE = { silent: "0", quiet: "0.3", loud: "0.85" };
@@ -2952,35 +3232,48 @@ const scenes = {
     await dialog.locator(".teamdlg__confirm").waitFor();
     await shot(page, "44-team-publish-confirm");
   },
-  // 52. «Сделать личную копию» записи облачного кристалла (G16): пункт меню «Ещё», затем открытая копия; запись
-  // облачная только для приложения (fakeTeam), поэтому ответ копирования подменён ссылкой на настоящую запись образца
-  async "52-team-personal-copy"(page) {
+  // 52. «Вести свою версию» записи облачного кристалла (replaces «Сделать личную копию»): пункт меню «Ещё», затем
+  // открытая своя версия; ответ подменён ссылкой на настоящую запись образца
+  async "52-versions-own"(page) {
     const ref = await find("Проверить крепление мачты");
     const copy = await find("Погрешность влажности В-2");
-    const crystals = await (await api.request.get(`${base}/api/v1/crystals`)).json();
-    const main = crystals.crystals.find((c) => c.main).id;
     await fakeTeam(page, { states: [{ state: "in_sync", role: "reader" }], teamRefs: [ref] });
+    await fakeVersions(page, ref, {
+      record: () => ({
+        total: 1,
+        other: null,
+        dot: false,
+        can: { update: false, merge: false, keep: false, send: false, own: true, compare: false },
+        send_off: "reader",
+      }),
+    });
     await page.route(
-      (url) => url.pathname.endsWith("/personal-copy"),
+      (url) => url.pathname.endsWith("/versions/own"),
       (route) =>
-        route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify({ ref: copy, origin: ref, crystal: main, created: true }),
+        json(route, {
+          ref: copy,
+          created: true,
+          revision: 1,
+          revision_id: VREV(31),
+          changeset_id: null,
+          answer: null,
+          status: "verified",
         }),
     );
     await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`);
     await page.getByRole("button", { name: t("record.more") }).click();
-    const item = page.getByRole("menuitem", { name: t("team.record.copy_menu") });
+    const item = page.getByRole("menuitem", { name: t("version.menu_own") });
     await item.waitFor();
     await item.hover();
-    await shot(page, "52-team-personal-copy-menu");
+    await shot(page, "52-versions-own-menu");
     await item.click();
     await page.waitForURL((url) => url.pathname.includes(copy.slice(4)));
     await page.locator("h1").first().waitFor();
     await page.waitForTimeout(400);
-    await shot(page, "52-team-personal-copy-open");
+    await shot(page, "52-versions-own-open");
   },
+  // 45. a diverged record of the exchange: «Сравнить» opens the screen «Версии» (the old history path while the
+  // service answers 501 for versions)
   async "45-team-divergence"(page) {
     const ref = await find("Проверить крепление мачты");
     await fakeTeam(page, {
@@ -2991,11 +3284,173 @@ const scenes = {
     });
     await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`);
     await page.getByRole("button", { name: t("team.record.compare") }).click();
-    await page.locator(".diverge__sides").waitFor();
-    await shot(page, "45-team-divergence");
-    await page.getByRole("button", { name: t("team.divergence.merge") }).click();
-    await page.locator(".diverge__merged").waitFor();
-    await shot(page, "45-team-divergence-merge");
+    await page.locator(".versions").waitFor();
+    await page.waitForTimeout(600);
+    await shot(page, "45-team-divergence-versions");
+  },
+  // 60. the strip of a record in every state that asks something, then the line after «Оставить мою»
+  async "60-versions-strip"(page) {
+    const ref = await find("Проверить крепление мачты");
+    const st = { record: stripVersions("newer") };
+    await fakeVersions(page, ref, st);
+    const states = [
+      ["newer", {}],
+      ["apart_clean", {}],
+      ["apart_same", {}],
+      ["mine_newer", {}],
+      ["suggested_other", {}],
+      ["suggested_mine", { who: { name: null, others: false } }],
+      ["retired", {}],
+      ["unknown", {}],
+      ["newer", { connection: "offline" }],
+    ];
+    for (const [state, over] of states) {
+      st.record = stripVersions(state, over);
+      await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`, 600);
+      await page.locator(".vstrip").waitFor();
+      await shot(page, `60-versions-strip-${state}${over.connection ? "-offline" : ""}`);
+    }
+    st.record = stripVersions("newer");
+    await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`, 600);
+    await page
+      .locator(".vstrip")
+      .getByRole("button", { name: t("versions.strip.keep") })
+      .click();
+    await page.locator(".vstrip__done").waitFor();
+    await shot(page, "60-versions-strip-kept");
+    st.fail = "needs_connection";
+    st.record = stripVersions("newer");
+    await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`, 600);
+    await page
+      .locator(".vstrip")
+      .getByRole("button", { name: t("versions.strip.update") })
+      .click();
+    await page.locator(".vstrip [role=alert]").waitFor();
+    await shot(page, "60-versions-strip-error");
+  },
+  // 61. the screen «Версии»: one line, a fork, a merge, three branches, a folded run, two servers
+  async "61-versions-graph"(page) {
+    const ref = await find("Проверить крепление мачты");
+    const st = { record: stripVersions("apart_same"), graph: "one" };
+    await fakeVersions(page, ref, st);
+    for (const kind of ["one", "fork", "merge", "three", "folded", "servers"]) {
+      st.graph = kind;
+      await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=versions`, 600);
+      await page.locator(".vlist .vrow").first().waitFor();
+      await shot(page, `61-versions-graph-${kind}`);
+    }
+  },
+  // 62. the difference of a dot (on a phone the second step), the same text, a failed comparison
+  async "62-versions-compare"(page) {
+    const ref = await find("Проверить крепление мачты");
+    const st = { record: stripVersions("apart_same"), graph: "fork" };
+    await fakeVersions(page, ref, st);
+    const at = (id) => `/ui/atom/${encodeURIComponent(ref)}?view=versions&at=${id}`;
+    await open(page, at(VREV(13)), 600);
+    await page.locator(".vpane .diff").waitFor();
+    await shot(page, "62-versions-compare");
+    await page
+      .locator(".diff__fold")
+      .first()
+      .click()
+      .catch(() => {});
+    await shot(page, "62-versions-compare-unfolded");
+    st.same = true;
+    await open(page, at(VREV(2)), 600);
+    await page.locator(".vpane__h").waitFor();
+    await shot(page, "62-versions-compare-same");
+    st.same = false;
+    st.compareFails = true;
+    await open(page, at(VREV(12)), 600);
+    await page.locator(".vpane .region-state, .vpane [role=alert]").first().waitFor();
+    await shot(page, "62-versions-compare-error");
+  },
+  // 63. the merge step in the same pane: places to choose, then all chosen
+  async "63-versions-merge"(page) {
+    const ref = await find("Проверить крепление мачты");
+    await fakeVersions(page, ref, { record: stripVersions("apart_same"), graph: "fork" });
+    await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=versions&at=${VREV(13)}&step=merge`, 600);
+    const step = page.locator(".vmerge");
+    await step.waitFor();
+    await shot(page, "63-versions-merge");
+    const groups = step.getByRole("radiogroup");
+    await groups.nth(0).getByRole("radio").nth(2).click({ force: true });
+    await groups.nth(1).getByRole("radio").nth(0).click({ force: true });
+    await page.waitForTimeout(300);
+    await shot(page, "63-versions-merge-chosen");
+  },
+  // 64. sending my version: what goes, new tags, files, a mention of a personal record; then a reader's refusal
+  async "64-versions-send"(page) {
+    const ref = await find("Проверить крепление мачты");
+    const st = { record: stripVersions("mine_newer"), graph: "fork" };
+    await fakeVersions(page, ref, st);
+    await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`, 600);
+    await page
+      .locator(".vstrip")
+      .getByRole("button", { name: t("versions.strip.send") })
+      .click();
+    const dialog = page.getByRole("dialog", { name: t("versions.send.title") });
+    await dialog.locator(".diff").waitFor();
+    await shot(page, "64-versions-send");
+    await page.keyboard.press("Escape");
+    st.blocked = "reader";
+    await page
+      .locator(".vstrip")
+      .getByRole("button", { name: t("versions.strip.send") })
+      .click();
+    await dialog.getByText(t("versions.send.blocked.reader")).waitFor();
+    await shot(page, "64-versions-send-reader");
+  },
+  // 65. the summary of a cloud crystal against my records: one line in its row, then the rows, then a bulk run
+  async "65-versions-summary"(page) {
+    await fakeTeam(page, { states: [{ state: "in_sync", role: "member" }] });
+    let running = null;
+    let doneN = 0;
+    await page.route(
+      (u) => u.pathname.endsWith(`/api/v1/crystals/${V_LAB.id}/versions`),
+      (route) => {
+        if (route.request().method() === "POST") {
+          running = "update";
+          doneN = 6;
+          return json(
+            route,
+            {
+              action: "update",
+              state: "running",
+              done: 0,
+              skipped: 0,
+              total: 20,
+              changeset_id: null,
+              pairing: null,
+            },
+            202,
+          );
+        }
+        return json(route, {
+          crystal: V_LAB,
+          running,
+          done: doneN,
+          total: 812,
+          shared: 412,
+          counts: { same: 380, newer: 20, mine_newer: 3, sets_only: 7, look: 5, kept: 2, equal: 1 },
+          stamp: "stamp-1",
+          synced_at: V_AT(1),
+          later: false,
+          last: null,
+        });
+      },
+    );
+    await open(page, "/ui/");
+    await openStorage(page);
+    const row = page.locator("[data-team-crystal]").first();
+    await row.locator(".vsum").waitFor();
+    await shot(page, "65-versions-summary-line");
+    await row.getByRole("button", { name: t("versions.summary.open") }).click();
+    await row.locator(".vsum__rows").waitFor();
+    await shot(page, "65-versions-summary");
+    await row.locator('[data-row="newer"]').getByRole("button").click();
+    await row.locator(".vsum__run").waitFor();
+    await shot(page, "65-versions-summary-running");
   },
   async "46-team-section"(page) {
     await fakeTeam(page, { states: [{ state: "in_sync", role: "admin" }] });
