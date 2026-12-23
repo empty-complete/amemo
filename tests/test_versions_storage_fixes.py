@@ -298,3 +298,24 @@ def test_forwarded_ids_are_looked_up_only_for_the_ids_a_message_names(two, tmp_p
     assert out == {"path": f"/records/atm:{one}", f"{one}": [f"see {one}", "no id here"]}
     assert ids.inward(out) == message
     assert [len(x) for x in read] == [1, 1]                             # one pair read, not every pair of the crystal
+
+
+# --- fixes-server-3 ---
+
+def test_the_base_walk_stops_at_an_old_style_accepted_proposal_that_was_main(server_, world, kb):
+    from amemo import review
+    from test_versions_server import lines_doc, push, version
+    from test_sync_server import record
+
+    client = server_()
+    first = {**record("Журнал"), "payload": lines_doc("A\nB")}
+    push(client, world, kb, first, role="admin")
+    rid = uuid.UUID(first["id"])
+    d = {**version(kb, rid, first["revision"], ""), "payload": lines_doc("A\nB\nZ")}
+    push(client, world, kb, d)
+    # accepted as before merges were written separately: the proposal itself became the main version
+    records.decide(kb, "atom", uuid.UUID(d["revision"]), True, agent=world["admin"]["agent"])
+    assert kb.execute("SELECT id FROM atom_current WHERE atom_id = %s", (rid,)).fetchone()[0] == \
+        uuid.UUID(d["revision"])
+    base = review._base_body(kb, "atom", rid, {"base_revision_id": d["revision"]})
+    assert base["body"]["ru"] == "A\nB\nZ"                              # D itself, not the revision before it
