@@ -1,0 +1,183 @@
+// Versions of one record in several crystals (spec 2026-12-23-amemo-record-versions-design; contract: the paths
+// /records/{ref}/versions…, /versions/undo and /crystals/{id}/versions). The service decides states and rights; the
+// screens only show what it answers and send what the person chose.
+import { type QueryClient, queryOptions } from "@tanstack/react-query";
+import { api, data } from "../client";
+import type { components } from "../schema";
+
+type S = components["schemas"];
+export type VersionGraph = S["VersionGraph"];
+export type VersionLine = S["VersionLine"];
+export type VersionNode = S["VersionNode"];
+export type VersionCompare = S["VersionCompare"];
+export type VersionChange = S["VersionChange"];
+export type VersionPlace = S["VersionPlace"];
+export type VersionChoice = S["VersionChoice"];
+export type VersionMergePreview = S["VersionMergePreview"];
+export type VersionSendPreview = S["VersionSendPreview"];
+export type VersionActionResult = S["VersionActionResult"];
+export type RecordVersions = S["RecordVersions"];
+export type OtherVersion = S["OtherVersion"];
+export type VersionState = S["VersionState"];
+export type VersionPerson = S["VersionPerson"];
+export type VersionExposure = S["VersionExposure"];
+export type CrystalVersions = S["CrystalVersions"];
+export type CrystalVersionsRun = S["CrystalVersionsRun"];
+export type VersionsRow = "newer" | "mine_newer" | "sets_only" | "look" | "kept" | "equal";
+
+const rec = (ref: string) => ({ params: { path: { ref } } });
+
+export const versionsQ = {
+  graph: (ref: string) =>
+    queryOptions({
+      queryKey: ["versions", ref],
+      queryFn: async () =>
+        data(await api.GET("/records/{ref}/versions", { params: { path: { ref }, query: { limit: 200 } } })),
+    }),
+  compare: (ref: string, from: string, to: string) =>
+    queryOptions({
+      queryKey: ["versions", ref, "compare", from, to],
+      queryFn: async () =>
+        data(
+          await api.GET("/records/{ref}/versions/compare", {
+            params: { path: { ref }, query: { from, to } },
+          }),
+        ),
+      staleTime: 30_000,
+    }),
+  /** Not cached between openings: a merge must start from the heads of now. */
+  mergePreview: (ref: string, other: string) =>
+    queryOptions({
+      queryKey: ["versions", ref, "merge", other],
+      queryFn: async () =>
+        data(await api.POST("/records/{ref}/versions/merge/preview", { ...rec(ref), body: { with: other } })),
+      staleTime: 0,
+      gcTime: 0,
+      retry: false,
+    }),
+  /** An unsaved draft against the text saved since it was started (three texts, nothing written). */
+  draftPreview: (ref: string, base: string, payload: Record<string, unknown>) =>
+    queryOptions({
+      queryKey: ["versions", ref, "draft", base, JSON.stringify(payload)],
+      queryFn: async () =>
+        data(
+          await api.POST("/records/{ref}/versions/draft/preview", {
+            ...rec(ref),
+            body: { base_revision: base, payload },
+          }),
+        ),
+      staleTime: 0,
+      gcTime: 0,
+      retry: false,
+    }),
+  proposalPreview: (ref: string, item: string) =>
+    queryOptions({
+      queryKey: ["versions", ref, "proposal", item],
+      queryFn: async () =>
+        data(
+          await api.POST("/records/{ref}/versions/proposals/{id}/preview", {
+            params: { path: { ref, id: item } },
+          }),
+        ),
+      staleTime: 0,
+      gcTime: 0,
+      retry: false,
+    }),
+  sendPreview: (ref: string, crystal: string) =>
+    queryOptions({
+      queryKey: ["versions", ref, "send", crystal],
+      queryFn: async () =>
+        data(await api.POST("/records/{ref}/versions/send/preview", { ...rec(ref), body: { crystal } })),
+      staleTime: 0,
+      gcTime: 0,
+      retry: false,
+    }),
+  crystal: (id: string) =>
+    queryOptions({
+      queryKey: ["versions", "crystal", id],
+      queryFn: async () => data(await api.GET("/crystals/{id}/versions", { params: { path: { id } } })),
+    }),
+};
+
+export const versionsApi = {
+  /** The next page of dots (VersionGraph.next). */
+  page: async (ref: string, cursor: string) =>
+    data(
+      await api.GET("/records/{ref}/versions", { params: { path: { ref }, query: { limit: 200, cursor } } }),
+    ),
+  take: async (ref: string, revision: string, head: string) =>
+    data(await api.POST("/records/{ref}/versions/take", { ...rec(ref), body: { revision, head } })),
+  keep: async (ref: string, other: string) =>
+    data(await api.POST("/records/{ref}/versions/keep", { ...rec(ref), body: { with: other } })),
+  own: async (ref: string, from?: string) =>
+    data(await api.POST("/records/{ref}/versions/own", { ...rec(ref), body: from ? { from } : {} })),
+  /** digest: VersionMergePreview.digest, sent back exactly as received next to the choices */
+  merge: async (
+    ref: string,
+    other: string,
+    heads: S["VersionHeads"],
+    choices: VersionChoice[],
+    digest: string,
+  ) =>
+    data(
+      await api.POST("/records/{ref}/versions/merge", {
+        ...rec(ref),
+        body: { with: other, heads, choices, digest },
+      }),
+    ),
+  send: async (ref: string, crystal: string, digest: string, head: string) =>
+    data(await api.POST("/records/{ref}/versions/send", { ...rec(ref), body: { crystal, digest, head } })),
+  different: async (ref: string, crystal: string) =>
+    data(await api.POST("/records/{ref}/versions/different", { ...rec(ref), body: { crystal } })),
+  answer: async (
+    ref: string,
+    item: string,
+    answer: "accept" | "take" | "branch" | "withdraw",
+    heads?: S["VersionHeads"],
+    choices?: VersionChoice[],
+    digest?: string,
+  ) =>
+    data(
+      await api.POST("/records/{ref}/versions/proposals/{id}", {
+        params: { path: { ref, id: item } },
+        body: {
+          answer,
+          ...(heads ? { heads } : {}),
+          ...(choices ? { choices } : {}),
+          ...(digest ? { digest } : {}),
+        },
+      }),
+    ),
+  /** The draft with the choices applied: result.payload and the places that are left; never writes. */
+  draftApply: async (
+    ref: string,
+    base: string,
+    payload: Record<string, unknown>,
+    choices: VersionChoice[],
+    digest: string,
+  ) =>
+    data(
+      await api.POST("/records/{ref}/versions/draft/preview", {
+        ...rec(ref),
+        body: { base_revision: base, payload, choices, digest },
+      }),
+    ),
+  undo: async (by: { changeset?: string; answer?: string; pairing?: string }) =>
+    data(await api.POST("/versions/undo", { body: by })),
+  apply: async (crystal: string, action: CrystalVersionsRun["action"], stamp?: string) =>
+    data(
+      await api.POST("/crystals/{id}/versions", {
+        params: { path: { id: crystal } },
+        body: { action, ...(stamp ? { stamp } : {}) },
+      }),
+    ),
+};
+
+/** After an action: the record, its versions, lists with marks and the crystal summaries read again. */
+export function refreshVersions(qc: QueryClient, ref?: string) {
+  void qc.invalidateQueries({ queryKey: ["versions"] });
+  if (ref) void qc.invalidateQueries({ queryKey: ["record", ref] });
+  void qc.invalidateQueries({ queryKey: ["history"] });
+  void qc.invalidateQueries({ queryKey: ["records"] });
+  void qc.invalidateQueries({ queryKey: ["search"] });
+}

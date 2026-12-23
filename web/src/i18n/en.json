@@ -409,14 +409,11 @@
     "home": "Home"
   },
   "record": {
-    "version_from": "Compare version {{n}} to",
-    "version_number": "Version {{n}}",
     "same_versions": "Both versions have the same text and properties.",
     "draft_conflict": "Compare your draft with the saved thought",
-    "draft_conflict_help": "These changes would be applied to saved version {{n}}. Review them before continuing to edit.",
-    "resume_draft": "Continue with these changes",
+    "draft_conflict_help": "The record changed while the draft waited.",
+    "resume_draft": "Continue",
     "drop_old_draft": "Discard draft and keep saved thought",
-    "restore_stale": "The thought changed while you were comparing versions. Compare with the new version before restoring.",
     "about": "About",
     "mode_human": "Note",
     "mode_source": "Source",
@@ -464,12 +461,10 @@
     "sources": "Sources",
     "attachments": "Attachments",
     "links": "Links",
-    "history": "History",
     "similar": "Similar",
     "out": "from here",
     "in": "to here",
     "no_links": "No links yet.",
-    "no_history": "No changes.",
     "no_similar": "No similar records.",
     "rel": {
       "see_also": "see also",
@@ -490,8 +485,6 @@
     "source_view": "Record source",
     "agent_view": "The record as the agent receives it",
     "not_found": "No record {{ref}}",
-    "compare_now": "Compare with current",
-    "restore": "Restore this revision",
     "restored": "restore of revision {{n}}",
     "same_as_now": "Same as the current one",
     "hint": {
@@ -508,7 +501,9 @@
       "label": "Name the thought as a claim someone could argue with"
     },
     "properties": "Properties",
-    "mentions": "Mentions"
+    "mentions": "Mentions",
+    "saved_text": "Saved",
+    "draft_moved": "The record changed again. Press «Continue» again."
   },
   "source": {
     "panel": "Source",
@@ -736,8 +731,6 @@
     "f_work": "From work",
     "f_object": "Objects",
     "f_pending": "Awaiting a decision",
-    "legend": "Legend",
-    "l_pending": "awaiting a decision",
     "keys": "Arrow keys follow links · Enter opens the record · Esc clears selection",
     "empty": "The crystal is empty. Agents write to it over MCP or the CLI, and you can write the first note.",
     "write": "Write a note",
@@ -1106,8 +1099,19 @@
       "valid_to": "Valid to",
       "qualifiers": "Own properties",
       "sources": "Sources",
-      "attachments": "Attachments"
+      "attachments": "Attachments",
+      "aliases": "Aliases",
+      "codes": "Codes",
+      "kind": "Kind",
+      "properties": "Properties",
+      "derived_from": "Derived from"
     },
+    "diff_removed": "removed:",
+    "diff_added": "added:",
+    "diff_unchanged_one": "{{count}} paragraph unchanged",
+    "diff_unchanged_few": "{{count}} paragraphs unchanged",
+    "diff_unchanged_many": "{{count}} paragraphs unchanged",
+    "diff_unchanged_other": "{{count}} paragraphs unchanged",
     "versions": "The source changed",
     "old": "Was (version {{n}})",
     "new": "Now (version {{n}})",
@@ -1410,6 +1414,9 @@
       "retired_record": "The record is retired: restore its status first",
       "revision_stale": "The record changed while you were editing it: open it again and repeat the edit",
       "base_revision_required": "On a team server an edit names the revision it starts from: open the record again and repeat the edit",
+      "base_unknown": "The server has no revision of this record that the version starts from: receive the record again",
+      "person_only": "Only a person proposes a version",
+      "too_many_versions": "20 of your versions already wait at this record: withdraw one first",
       "kind_not_allowed": "The kind is not allowed in this crystal: its administrator chooses the kinds",
       "personal_kind": "A model does not write a record of a personal kind into a cloud crystal: it stays in the personal crystal",
       "record_error": "The batch is not written",
@@ -2284,11 +2291,7 @@
       "compare": "Compare the texts",
       "needs_server": "No connection to the team server. This record can change only with a connection.",
       "revoked": "Access to the crystal is revoked. Its records cannot change.",
-      "detached": "The crystal is disconnected. Its records cannot change. Connect it again.",
-      "copy_menu": "Make a personal copy",
-      "copy_existing": "The personal copy made before is open.",
-      "copy_as_note": "Copied as a note: a deviation needs a link to a record of the cloud crystal.",
-      "copy_review": "The copy waits for review: the original is not verified yet."
+      "detached": "The crystal is disconnected. Its records cannot change. Connect it again."
     },
     "publish": {
       "menu": "Publish to a crystal…",
@@ -2650,5 +2653,31 @@
       "changed": "Another administrator changed the list. Check the new list and try again.",
       "note_needed": "Without notes a deviation cannot take «Was» as text: only a chosen record."
     }
+  },
+  "version": {
+    "mark": {
+      "newer": "newer",
+      "mine_newer": "yours newer",
+      "apart": "apart",
+      "retired": "retired"
+    },
+    "mark_tip": "There is a version in “{{crystal}}”",
+    "map_line": "There is a version in “{{crystal}}”",
+    "menu_own": "Keep my own",
+    "open": "Versions and history",
+    "icon": "Versions",
+    "icon_dot": "Versions: the cloud crystal has new changes",
+    "filter": "Versions",
+    "filter_any": "Any",
+    "row": {
+      "newer": "Newer there",
+      "mine_newer": "Yours are newer",
+      "sets_only": "Only tags differ",
+      "look": "Need a look",
+      "kept": "You kept yours",
+      "equal": "Recorded separately"
+    },
+    "own_made": "This is your version. Others will not see it.",
+    "own_existing": "You already had your version: it is open now."
   }
 }

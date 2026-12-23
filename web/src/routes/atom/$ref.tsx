@@ -5,12 +5,15 @@ import { RecordPage } from "../../features/record/RecordPage";
 export const Route = createFileRoute("/atom/$ref")({
   // view необязателен: ссылка на запись (recordPath) открывает её в виде для человека
   validateSearch: z.object({
-    view: z.enum(["human", "source", "agent"]).optional().catch(undefined),
+    view: z.enum(["human", "source", "agent", "versions"]).optional().catch(undefined),
     revision: z.coerce.number().int().positive().optional().catch(undefined),
+    /** the chosen dot of the screen «Версии» (a revision id) and the merge step opened from the strip */
+    at: z.string().optional().catch(undefined),
+    step: z.literal("merge").optional().catch(undefined),
   }),
   component: function AtomRoute() {
     const { ref } = Route.useParams();
-    const { view, revision } = Route.useSearch();
-    return <RecordPage recordRef={ref} view={view ?? "human"} revision={revision} />;
+    const { view, revision, at, step } = Route.useSearch();
+    return <RecordPage recordRef={ref} view={view ?? "human"} revision={revision} at={at} step={step} />;
   },
 });

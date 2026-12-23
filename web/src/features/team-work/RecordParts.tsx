@@ -8,12 +8,13 @@ import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
 import { tw } from "../../api/queries/teamWork";
 import type { components } from "../../api/schema";
-import { agentName, formatDate } from "../../ui/format";
+import { formatDate } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { type LangString, pickText } from "../../ui/lang";
 import { Body, type WikiTarget } from "../record/Body";
 import { recordPath } from "../records/RecordList";
 import "./parts.css";
+import { AUTHOR_SLOT, Author, WithAuthor } from "../../ui/Author";
 
 type View = components["schemas"]["RecordView"];
 type Payload = {
@@ -196,9 +197,12 @@ export function ReplacementChain({ view }: { view: View }) {
   const steps = chain.data;
   if (!steps || (!steps.before.length && !steps.after.length)) return null;
   const line = (s: Step) =>
-    s.agent && s.at
-      ? t("teamwork.parts.chain_line", { who: agentName(s.agent, lang), when: formatDate(s.at, lang, true) })
-      : null;
+    s.agent && s.at ? (
+      <WithAuthor
+        text={t("teamwork.parts.chain_line", { who: AUTHOR_SLOT, when: formatDate(s.at, lang, true) })}
+        author={<Author agent={s.agent} lang={lang} />}
+      />
+    ) : null;
   return (
     <section className="widget" aria-labelledby="tw-chain-title">
       <h2 id="tw-chain-title">{t("teamwork.parts.chain")}</h2>

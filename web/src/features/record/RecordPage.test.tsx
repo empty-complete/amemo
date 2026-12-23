@@ -40,17 +40,17 @@ test("запись: путь, заголовок, свойства, тело, и
 test.each([
   [
     { writer: "model:keeper", role: "catalyst", observed_model: "Astra 6.3", effort: "xhigh" },
-    "Каталист · Astra 6.3 · xhigh",
+    "Каталист · Astra 6.3 XHigh",
   ],
   [
     { writer: "model:keeper", role: "researcher", observed_model: "Astra 6.3", effort: "high" },
-    "Исследователь · Astra 6.3 · high",
+    "Исследователь · Astra 6.3 High",
   ],
   [{ writer: "model:keeper" }, "Каталист"],
-  [{ writer: "model:keeper", role: "dialectician", observed_model: "gpt-5.4" }, "Диалектик · gpt-5.4"],
+  [{ writer: "model:keeper", role: "dialectician", observed_model: "gpt-5.4" }, "Диалектик · GPT-5.4"],
   [{ writer: "model:keeper", role: "reviewer" }, "Рецензент"],
   [{ writer: "model:keeper", role: "unknown_specialist" }, "Агент"],
-  [{ writer: "model:claude-code" }, "Агент"],
+  [{ writer: "model:claude-code" }, "Claude Code"],
   [{ writer: "person:ann", person: { uid: A3.slice(4), name: "Анна" } }, "Анна"],
   [{ writer: null }, "Автор неизвестен"],
 ])("открытая версия показывает подпись текста %j", async (credit, signature) => {

@@ -3,7 +3,7 @@
 // progress. The code lives only in this dialog's state: it is never put in the address, in storage or in a log.
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import { Suspense, useId, useState } from "react";
 import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { ApiError, errorText } from "../../api/errors";
@@ -14,6 +14,7 @@ import { Icon } from "../../ui/icons";
 import { roleName } from "./words";
 import "./i18n/load";
 import "./team-dialogs.css";
+import { CrystalSummary } from "../versions/lazy";
 
 /** Where to read how to set up a team server: the app cannot create one. */
 export const SERVER_HELP = "https://github.com/empty-complete/amemo/blob/main/docs/team-server.md";
@@ -40,6 +41,7 @@ const CODES = [
   "crystal_taken",
   "connect_unfinished",
   "connect_failed",
+  "rebuilt_question",
 ];
 
 /** The error in the words of this dialog when the service named its case; otherwise its own text. */
@@ -60,6 +62,8 @@ export function ConnectDialog({ onClose }: { onClose: (status?: string) => void 
   const [url, setUrl] = useState("");
   const [code, setCode] = useState("");
   const [label, setLabel] = useState("");
+  // «это тот же кристалл, созданный заново?» — asked when the preview names a copy kept here (scenario 4)
+  const [rebuilt, setRebuilt] = useState<boolean | null>(null);
   const [step, setStep] = useState<Step>({ kind: "ask" });
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
@@ -90,6 +94,7 @@ export function ConnectDialog({ onClose }: { onClose: (status?: string) => void 
     try {
       const seen = await remoteApi.preview(url.trim(), code.trim());
       setLabel(seen.label);
+      setRebuilt(null);
       setStep({ kind: "seen", seen });
       if (seen.connected) setFailure(t("team.error.already_connected"));
     } catch (e) {
@@ -102,7 +107,12 @@ export function ConnectDialog({ onClose }: { onClose: (status?: string) => void 
     setBusy(true);
     setFailure("");
     try {
-      const done = await remoteApi.connect(url.trim(), code.trim(), label.trim());
+      const done = await remoteApi.connect(
+        url.trim(),
+        code.trim(),
+        label.trim(),
+        seen?.rebuilt ? rebuilt : null,
+      );
       setCode("");
       refreshTeam(qc);
       setStep({ kind: "done", id: done.crystal.id, name: done.crystal.name });
@@ -121,7 +131,13 @@ export function ConnectDialog({ onClose }: { onClose: (status?: string) => void 
 
   const seen = step.kind === "seen" ? step.seen : null;
   const canCheck = !!url.trim() && !!code.trim() && !busy;
-  const canConnect = !!seen && !seen.connected && !!label.trim() && label.length <= 80 && !busy;
+  const canConnect =
+    !!seen &&
+    !seen.connected &&
+    !!label.trim() &&
+    label.length <= 80 &&
+    !busy &&
+    (!seen.rebuilt || rebuilt !== null);
 
   return (
     <ModalOverlay isOpen onOpenChange={(open) => !open && close()} isDismissable className="modal-overlay">
@@ -142,6 +158,12 @@ export function ConnectDialog({ onClose }: { onClose: (status?: string) => void 
                   })}
                 </span>
               </p>
+              {/* after the first exchange: what this crystal holds of my records; nothing was replaced */}
+              {!running && (
+                <Suspense fallback={null}>
+                  <CrystalSummary crystal={{ id: step.id, name: step.name }} place="connect" />
+                </Suspense>
+              )}
               <div className="crymerge__actions">
                 <Button size="sm" onPress={close}>
                   {t("team.close")}
@@ -207,6 +229,37 @@ export function ConnectDialog({ onClose }: { onClose: (status?: string) => void 
                 )}
                 {seen?.device && <p className="teamdlg__note">{t("team.device")}</p>}
                 {seen?.detached && <p className="teamdlg__note">{t("team.detached")}</p>}
+                {seen?.rebuilt && !seen.connected && (
+                  <fieldset className="teamdlg__field">
+                    <legend>{t("team.rebuilt_question", { name: seen.rebuilt.name })}</legend>
+                    <p className="teamdlg__note">
+                      {t(
+                        seen.rebuilt.by === "address" ? "team.rebuilt_by_address" : "team.rebuilt_by_records",
+                        {
+                          name: seen.rebuilt.name,
+                        },
+                      )}
+                    </p>
+                    <label>
+                      <input
+                        type="radio"
+                        name={`${ids}-rebuilt`}
+                        checked={rebuilt === true}
+                        onChange={() => setRebuilt(true)}
+                      />{" "}
+                      {t("team.rebuilt_yes")}
+                    </label>
+                    <label>
+                      <input
+                        type="radio"
+                        name={`${ids}-rebuilt`}
+                        checked={rebuilt === false}
+                        onChange={() => setRebuilt(false)}
+                      />{" "}
+                      {t("team.rebuilt_no")}
+                    </label>
+                  </fieldset>
+                )}
                 {seen?.expires_at && (
                   <p className="teamdlg__note">
                     {t("team.expires", { date: formatDate(seen.expires_at, i18n.language) })}

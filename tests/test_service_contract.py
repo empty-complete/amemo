@@ -30,7 +30,8 @@ PERSON = "person:ann"
 METHODS = ("get", "post", "put", "patch", "delete")
 # пути контракта, которых в 4a ещё нет: часть D веба (шаблоны, «Мои виды», загрузка объектов, задачи агентам) —
 # служба сделает их в 4d; сделанный путь убирается отсюда (тест ниже не даст забыть)
-LATER_4D: frozenset[tuple[str, str]] = frozenset()       # часть 4d сделана; список — на будущие пути
+# часть 4d сделана; список — на будущие пути: черновик против сохранённого (versions, part 3 builds the route)
+LATER_4D: frozenset[tuple[str, str]] = frozenset({("/records/{ref}/versions/draft/preview", "post")})
 # маршруты службы вне контракта: сам контракт, живость, интерфейс (и /mcp — с частью 4b)
 OUTSIDE = frozenset({
     ("/api/v1/openapi.json", "get"), ("/health", "get"), ("/mcp", "post"), ("/mcp", "get"), ("/mcp", "delete"),
