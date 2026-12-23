@@ -27,7 +27,7 @@ def kb(pg, monkeypatch):
 
 
 def note(text: str, **extra) -> dict:
-    return {"kind": "note", "label": {"ru": text}, "summary_plain": {"ru": text}, **extra}
+    return {"kind": "note", "label": {"ru": text}, "summary_plain": {"ru": text}, "basis": "author", **extra}
 
 
 def mine_and_twin(kb, text="Порядок обхода", *, status="verified", **extra):
@@ -215,6 +215,20 @@ def test_bulk_update_is_undone_in_one_step(kb, monkeypatch):
     assert {mine: head(kb, mine)[2:] for mine, _ in pairs} == before
     assert kb.execute("SELECT count(*) FROM version_answer WHERE answer = 'update' AND undone_at IS NULL"
                       ).fetchone()[0] == 0
+
+
+def test_bulk_update_skips_and_counts_a_record_outside_the_template_check(kb):
+    """A version that does not pass the check of its kind here is skipped and counted; my row stays."""
+    lab, pairs = _many(kb, 2)
+    broken = pairs[0][1]
+    _, _, payload, _ = head(kb, broken)
+    write(kb, {k: v for k, v in payload.items() if k != "basis"} | {"summary_plain": {"ru": "без основания"}},
+          record_id=broken, agent="model:server")
+    before = snapshot(kb, pairs[0][0])
+    run = actions.crystal_apply(kb, lab, {"action": "update", "stamp": store.summary(kb, lab)["stamp"]},
+                                agent=PERSON)
+    assert (run["done"], run["skipped"]) == (1, 1)
+    assert snapshot(kb, pairs[0][0]) == before
 
 
 def test_bulk_update_skips_a_record_that_moved_after_the_summary(kb):
