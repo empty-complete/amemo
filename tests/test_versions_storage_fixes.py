@@ -205,7 +205,8 @@ def test_later_revisions_are_not_lost_while_the_full_read_goes_on(two):
     confirmed = "SELECT count(*) FROM sync_known WHERE ref = %s AND confirmed"
     for _ in range(20):                                                 # pages of one, until the record is confirmed
         r = sync.get(b.conn, "team")
-        batch = b.transport.request("GET", "/api/v1/sync/changes", params={"after": r.cursor, "limit": 1}).json()
+        params = {"after": r.cursor, "limit": 1, **({"mark": str(r.cursor_mark)} if r.cursor else {})}
+        batch = b.transport.request("GET", "/api/v1/sync/changes", params=params).json()
         sync.apply_batch(b.conn, r, batch)
         if b.conn.execute(confirmed, (record_id,)).fetchone()[0]:
             break
@@ -378,3 +379,88 @@ def test_an_edit_waits_for_the_first_read_after_a_reconnect(two):
     assert e.value.code == "first_read_running"
     sync.pull(b.conn, "team", b.transport)
     assert sync.server_numbers(b.conn, proposal) == proposal
+
+
+def test_a_broken_first_read_shows_how_far_it_is_and_goes_on_from_its_last_page(two):
+    a, b = two["a"], two["b"]
+    for i in range(3):
+        a.write(doc(f"Запись {i}"))
+    a.exchange()
+    pages = []
+
+    def cut_after_one(method, path, answer):
+        if path.endswith("/sync/changes"):
+            pages.append(json.loads(answer.body))
+            if len(pages) == 2:
+                raise sync.TransportError("the test cut the connection")
+        return answer
+    b.transport.rewrite = cut_after_one
+    with pytest.raises(sync.SyncError):
+        sync.pull(b.conn, "team", b.transport, limit=1)
+    b.transport.rewrite = None
+    first = pages[0]
+    assert first["more"] and first["last"] > first["next"]
+    assert sync.get(b.conn, "team").cursor == first["next"]                 # the applied page stays applied
+    assert sync.summary(b.conn, b.crystal)["reading"] == {"done": first["next"], "of": first["last"]}
+    b.transport.calls.clear()
+    sync.pull(b.conn, "team", b.transport)
+    assert sync.summary(b.conn, b.crystal)["reading"] is None
+    assert sync.get(b.conn, "team").cursor == first["last"]
+    have = {r[0] for r in b.conn.execute("SELECT payload->'label'->>'ru' FROM atom_current c JOIN atom a "
+                                         "ON a.id = c.atom_id WHERE a.crystal = %s", (b.crystal,)).fetchall()}
+    assert have >= {f"Запись {i}" for i in range(3)}
+
+
+def test_a_reference_compares_under_the_wire_id_of_the_crystal_of_the_comparison(kb):
+    from versions_support import cloud_crystal, write
+
+    x, y = cloud_crystal(kb, "x"), cloud_crystal(kb, "y")
+    wy = uuid7()                                     # the smaller wire id: the one of the other crystal
+    wx = uuid7()
+    m = write(kb, doc("Узел"))
+    cx = write(kb, doc("Узел"), crystal=x)
+    cy = write(kb, doc("Узел"), crystal=y)
+    kb.execute("UPDATE atom SET origin = %s WHERE id = %s", (wx, cx))
+    kb.execute("UPDATE atom SET origin = %s WHERE id = %s", (wy, cy))
+    store.make_pair(kb, m, x, wx, cx, "id")
+    store.make_pair(kb, m, y, wy, cy, "id")
+    n = write(kb, doc("Заметка", about=[f"atm:{m}"]))
+    cn = write(kb, doc("Заметка", about=[f"atm:{cx}"]), crystal=x)
+    pair = store.make_pair(kb, n, x, cn, cn, "id")
+    f, = store.facts(kb, [pair])
+    assert f.own.key == f.cloud.key                  # the same text: «about» names one record in crystal x
+
+
+def test_an_own_version_is_paired_again_when_its_cloud_row_comes_back(two):
+    from amemo.versions import actions
+
+    a, b = two["a"], two["b"]
+    c = rid(a.write(doc("Облачная запись")))
+    a.exchange()
+    b.exchange()
+    m = uuid.UUID(actions.own(b.conn, f"atm:{c}", {}, agent=b.agent)["ref"].split(":", 1)[1])
+    pair_id, wire, row = b.conn.execute("SELECT id, wire, cloud FROM version_pair WHERE mine = %s",
+                                        (m,)).fetchone()
+    b.conn.execute("UPDATE version_pair SET cloud = NULL WHERE id = %s", (pair_id,))   # the row was removed
+    assert store.discover(b.conn, crystal=b.crystal) >= 1                           # the fourth rule
+    assert b.conn.execute("SELECT cloud FROM version_pair WHERE id = %s", (pair_id,)).fetchone()[0] == row
+    b.conn.execute("UPDATE version_pair SET cloud = NULL WHERE id = %s", (pair_id,))
+    sync._Apply(b.conn, sync.get(b.conn, "team"), [])._pair(wire, row)               # the row applied again
+    assert b.conn.execute("SELECT cloud FROM version_pair WHERE id = %s", (pair_id,)).fetchone()[0] == row
+
+
+def test_a_record_that_is_a_version_in_another_cloud_crystal_is_not_published(two):
+    from versions_support import cloud_crystal, write
+
+    b = two["b"]
+    m = write(b.conn, doc("Своя"), agent=b.agent)
+    y = cloud_crystal(b.conn, "y")
+    cy = write(b.conn, doc("Своя"), crystal=y)
+    store.make_pair(b.conn, m, y, cy, cy, "id")
+    for call in (lambda: sync.publish_preview(b.conn, "team", [f"atm:{m}"]),
+                 lambda: sync.publish(b.conn, "team", [f"atm:{m}"], with_links=False, agent=b.agent, digest="x",
+                                      transport=b.transport)):
+        with pytest.raises(sync.SyncError) as e:
+            call()
+        assert e.value.code == "version_elsewhere"
+    assert crystal_of(b.conn, m) != b.crystal

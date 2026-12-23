@@ -606,7 +606,10 @@ class _Apply:
 
     def _pair(self, wire, cloud, found: str = "id") -> None:
         """A cloud row met an own row with the same wire id: one pair per own record and cloud crystal (found = id).
-        A pair whose cloud row was removed (disconnected, purged) gets the new row."""
+        A pair whose cloud row was removed (disconnected, purged) gets the new row, also one whose own record has
+        another id (an own version, «Вести свою версию»: loss-good-b)."""
+        self.conn.execute("UPDATE version_pair SET cloud = %s WHERE crystal = %s AND wire = %s AND cloud IS NULL",
+                          (cloud, self.remote.crystal, wire))
         for (mine,) in self.conn.execute(
                 "SELECT a.id FROM atom a JOIN crystal c ON c.id = a.crystal WHERE (a.id = %(w)s OR a.origin = %(w)s) "
                 "AND a.id <> %(cloud)s AND NOT EXISTS (SELECT 1 FROM remote r "
@@ -643,17 +646,16 @@ class _Apply:
                                   (d["status"], d["status_changed_at"], d.get("folder"), local, d["status"],
                                    d["status_changed_at"], d.get("folder")))
         for s in d.get("status_log") or []:
-            if self._log_id("status_log", s, local, "status", s["status"]) is not None:
+            if (log_id := self._log_id("status_log", s, local, "status", s["status"])) is not None:
                 self.conn.execute("INSERT INTO status_log (id, target, record_id, status, agent, reason, changed_at) "
                                   "VALUES (%s, 'atom', %s, %s, %s, %s, %s) ON CONFLICT (id) DO NOTHING",
-                                  (self._log_id("status_log", s, local, "status", s["status"]), local, s["status"],
-                                   self.agent(s["agent"]), s.get("reason"), s["changed_at"]))
+                                  (log_id, local, s["status"], self.agent(s["agent"]), s.get("reason"),
+                                   s["changed_at"]))
         for s in d.get("folder_log") or []:
-            if self._log_id("folder_log", s, local, "folder_to", s.get("folder_to")) is not None:
+            if (log_id := self._log_id("folder_log", s, local, "folder_to", s.get("folder_to"))) is not None:
                 self.conn.execute("INSERT INTO folder_log (id, target, record_id, folder_from, folder_to, agent, "
                                   "changed_at) VALUES (%s, 'atom', %s, %s, %s, %s, %s) ON CONFLICT (id) DO NOTHING",
-                                  (self._log_id("folder_log", s, local, "folder_to", s.get("folder_to")), local,
-                                   s.get("folder_from"), s.get("folder_to"), self.agent(s["agent"]),
+                                  (log_id, local, s.get("folder_from"), s.get("folder_to"), self.agent(s["agent"]),
                                    s["changed_at"]))
         self.known(local, "atom")
 
@@ -1011,8 +1013,10 @@ def apply_batch(conn: psycopg.Connection, remote: Remote, batch: dict, *, retry_
                             "exchange stops here — nothing is dropped; update amemo or ask the administrator",
                             code="too_many_parked")
         # пустая порция на той же отметке (повтор отложенного) не стирает отпечаток отметки
-        conn.execute("UPDATE remote SET cursor = %s, cursor_mark = coalesce(%s, cursor_mark), synced_at = now() "
-                     "WHERE id = %s", (batch["next"], batch.get("mark"), remote.id))
+        end = batch.get("last")
+        end = end if isinstance(end, int) and not isinstance(end, bool) and end >= batch["next"] else None
+        conn.execute("UPDATE remote SET cursor = %s, cursor_mark = coalesce(%s, cursor_mark), synced_at = now(), "
+                     "journal_end = %s WHERE id = %s", (batch["next"], batch.get("mark"), end, remote.id))
         settle(conn, remote)
     remote.cursor = batch["next"]
     remote.cursor_mark = batch.get("mark") or remote.cursor_mark
@@ -1026,8 +1030,8 @@ def restart(conn: psycopg.Connection, remote: Remote) -> None:
         conn.execute("UPDATE sync_known SET confirmed = false, seq = NULL WHERE remote = %s", (remote.id,))
         conn.execute("DELETE FROM sync_parked WHERE remote = %s", (remote.id,))
         conn.execute("DELETE FROM sync_fetch WHERE remote = %s", (remote.id,))
-        conn.execute("UPDATE remote SET cursor = 0, cursor_mark = NULL, retry = false, complete = false "
-                     "WHERE id = %s", (remote.id,))
+        conn.execute("UPDATE remote SET cursor = 0, cursor_mark = NULL, retry = false, complete = false, "
+                     "journal_end = NULL WHERE id = %s", (remote.id,))
 
 
 def retry_parked(conn: psycopg.Connection, remote: Remote) -> int:
@@ -2120,13 +2124,17 @@ def summary(conn: psycopg.Connection, crystal) -> dict | None:
         "SELECT DISTINCT coalesce(doc->>'record', doc->>'src', CASE WHEN kind = 'record' THEN ref END) AS rec "
         "FROM sync_parked WHERE remote = %s AND coalesce(doc->>'record', doc->>'src', CASE WHEN kind = 'record' "
         "THEN ref END) IS NOT NULL ORDER BY rec LIMIT 50", (remote.id,)).fetchall()]
-    row = conn.execute("SELECT synced_at, sync_error, member, token_id FROM remote WHERE id = %s",
-                       (remote.id,)).fetchone()
+    row = conn.execute("SELECT synced_at, sync_error, member, token_id, cursor, journal_end FROM remote "
+                       "WHERE id = %s", (remote.id,)).fetchone()
+    # a read that stopped before the end of the server's journal its last page named (the first exchange, a long
+    # one broken off): how far it is; it goes on from that page
+    reading = {"done": row[4], "of": row[5]} if row[5] and row[4] < row[5] else None
     return {"name": remote.name, "url": remote.url, "role": remote.role, "sync": remote.sync,
             "busy": remote.name in BUSY, "member": str(row[2]) if row[2] else None,
             "device": str(row[3]) if row[3] else None,
             "state": remote.state, "error": row[1], "unsent": unsent, "rejected": rejected, "diverged": diverged, "parked": parked,
             "parked_reasons": reasons, "incomplete": [f"atm:{_local_record(conn, remote, r)}" for r in incomplete],
+            "reading": reading,
             "needs_update": needs_update([r["reason"] for r in reasons]),
             # revisions and whole records the server lost: «есть только у вас», sent again only on request
             "lost": len(lost_revisions(conn, remote)) + len(lost_records(conn, remote)) +
@@ -2489,6 +2497,19 @@ def purge(conn: psycopg.Connection, remote: Remote, *, expect_unsent: set | None
     return kept
 
 
+def _refuse_paired_elsewhere(conn: psycopg.Connection, crystal, atoms) -> None:
+    """An own record that is already a version of a record of another cloud crystal (a pair with its cloud row) is
+    not published (loss-order-1): moved, its pair would have a cloud row as its own side. Keeping such a pair for
+    one record in several crystals belongs to the network design."""
+    there = [r[0] for r in conn.execute(
+        "SELECT DISTINCT p.mine FROM version_pair p WHERE p.mine = ANY(%s::uuid[]) AND p.crystal <> %s "
+        "AND p.cloud IS NOT NULL AND p.different IS NULL ORDER BY p.mine", (list(atoms), crystal)).fetchall()]
+    if there:
+        raise SyncError(f"{', '.join(f'atm:{a}' for a in there[:5])} is already a version of a record in another "
+                        "cloud crystal: it cannot be published here too — make a copy and publish the copy",
+                        code="version_elsewhere", status=409)
+
+
 def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links: bool, agent: str,
             digest: str | None = None, transport: Transport | None = None) -> dict:
     """Опубликовать личные записи в командный кристалл: та же запись (id, ревизии, автор) переходит в кристалл и при
@@ -2561,6 +2582,7 @@ def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links:
             raise SyncError(f"the records refer to {len(chain)} personal records: publish the chain (with_links) or "
                             f"remove the references: {', '.join(f'atm:{c}' for c in sorted(chain))}",
                             code="chain_required", status=409)
+        _refuse_paired_elsewhere(conn, remote.crystal, chosen)
         leaving = outgoing.batch(conn, sorted(chosen), crystal=remote.crystal)
         try:
             outgoing.require_allowed(leaving["items"])
@@ -2772,6 +2794,7 @@ def publish_preview(conn: psycopg.Connection, name: str, refs: list[str]) -> dic
         raise SyncError(f"synchronisation of {name} is off: turn it on first", code="sync_off", status=409)
     from .sync_ids import held
     start = [records.resolve(conn, ref)[1] for ref in refs]
+    _refuse_paired_elsewhere(conn, remote.crystal, start)
 
     def targets(atom_id) -> set:
         out = {r[0] for r in conn.execute("SELECT dst_atom FROM link WHERE src_atom = %s AND retired_at IS NULL",

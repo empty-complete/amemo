@@ -170,6 +170,12 @@ def _found_in_crystal(conn, crystal: uuid.UUID | None) -> list[tuple]:
         "  AND own.pv->'import_source' IS NOT DISTINCT FROM cloud.pv->'import_source') "
         f"SELECT m.a, m.c, m.w, m.b FROM m JOIN atom b ON b.id = m.b WHERE m.na = 1 AND m.nb = 1 AND {cond}",
         params)]
+    # a pair that waits for its cloud row (it was removed: disconnected, purged) and a row with its wire id came
+    # again: whatever found it first (an own version «Вести свою версию» has a new id and no rule above finds it)
+    found += [(a, c, w, b, how) for a, c, w, b, how in conn.execute(
+        "SELECT p.mine, p.crystal, p.wire, b.id, p.found FROM version_pair p JOIN atom b ON b.crystal = p.crystal "
+        "AND coalesce(b.origin, b.id) = p.wire JOIN crystal cb ON cb.id = b.crystal JOIN atom a ON a.id = p.mine "
+        f"WHERE p.cloud IS NULL AND {CLOUD_OF_B} AND {cond}", params)]
     return found
 
 
@@ -480,10 +486,12 @@ def _own_has_key(conn, mine: uuid.UUID, key: str, crystal: uuid.UUID | None = No
 
 class Keys:
     """version_key of stored bodies: references through their shared id (a paired own record — the wire id of its
-    pair, a cloud row — its wire id), files by their digest. prepare() reads what a set of bodies needs in two
-    statements; key() is then pure."""
+    pair with crystal, a cloud row — its wire id), files by their digest. prepare() reads what a set of bodies needs
+    in two statements; key() is then pure. crystal — the cloud crystal of the comparison: an own record paired with
+    rows of two crystals under different wire ids is named by the one of this crystal (loss-24a); None — by the
+    smallest of them (a comparison that belongs to no crystal)."""
 
-    def __init__(self, conn: psycopg.Connection, *, crystal: uuid.UUID | None = None):
+    def __init__(self, conn: psycopg.Connection, crystal: uuid.UUID | None = None):
         self.conn = conn
         # an own record paired with several cloud crystals is named by the wire id of its pair in this one
         # (actions-10): a text equals its copy in each crystal
@@ -532,9 +540,10 @@ class Keys:
         ids = list(refs)
         if ids:
             for local, wire in self.conn.execute(
-                    "SELECT a.id::text, coalesce((SELECT p.wire::text FROM version_pair p WHERE p.mine = a.id "
-                    "AND p.different IS NULL ORDER BY (p.crystal = %s) IS TRUE DESC, p.wire::text LIMIT 1), "
-                    "coalesce(a.origin, a.id)::text) FROM atom a WHERE a.id = ANY(%s::uuid[])", (self.crystal, ids)):
+                    "SELECT a.id::text, coalesce((SELECT min(p.wire::text) FROM version_pair p WHERE p.mine = a.id "
+                    "AND p.different IS NULL AND (%(c)s::uuid IS NULL OR p.crystal = %(c)s)), "
+                    "coalesce(a.origin, a.id)::text) FROM atom a WHERE a.id = ANY(%(ids)s::uuid[])",
+                    {"ids": ids, "c": self.crystal}):
                 if local != wire:
                     self.ids[local] = wire
         if files:

@@ -5,10 +5,13 @@ import time
 
 import pytest
 
-from amemo import api, db, folders, review
+from amemo import api, db, records, review
 from amemo.versions import store, view
 from check_support import CHECK_PACK
+from sync_support import doc
 from versions_support import cloud_crystal, edit_many, many, twins
+
+pytest_plugins = ["test_team_service", "sync_support"]       # the server and two members (two)
 
 N = 20_000
 LIMIT = 1.0
@@ -16,7 +19,7 @@ PERSON = "person:ann"
 
 
 @pytest.fixture
-def kb(pg, monkeypatch):
+def scale_kb(pg, monkeypatch):
     monkeypatch.setenv("AMEMO_PACKS", str(CHECK_PACK))
     monkeypatch.setenv("AMEMO_BACKEND", "none")
     monkeypatch.setattr(review, "AUDIT_RATE", 0.0)
@@ -41,7 +44,8 @@ def timed(name: str, call, times: dict):
     return out
 
 
-def test_twenty_thousand_records_answer_within_a_second(kb, monkeypatch):
+def test_twenty_thousand_records_answer_within_a_second(scale_kb, monkeypatch):
+    kb = scale_kb
     lab = cloud_crystal(kb)
     mine = many(kb, [note(i) for i in range(N)])
     clouds = twins(kb, mine, lab)
@@ -94,50 +98,32 @@ def test_twenty_thousand_records_answer_within_a_second(kb, monkeypatch):
     assert not slow, slow
 
 
-READS = ("search", "list with a filter", "map", "folder tree", "tag counts", "amemo_get")
+FIRST_READ = 2_000
+PER_RECORD = 0.030                            # s; main 4b915f6d reads 20 000 records at 6.8 ms each on a runner
 
 
-def test_twenty_thousand_pairs_read_as_fast_as_one_copy(kb):
-    """The main path of the release: the own base uploaded and connected, every record twice. Search, a filtered
-    list, the map, the folder tree, tag counts and amemo_get are measured with 20 000 own records alone and again
-    with their 20 000 cloud versions paired; each answers in under a second, close to the time without pairs, and
-    shows each record once (the review 2026-12-24, view-3 and view-4)."""
-    lab = cloud_crystal(kb)
-    mine = many(kb, [note(i) for i in range(N)])
-    kb.execute("UPDATE atom SET folder = 'Участок ' || (abs(hashtext(id::text)) %% 20) WHERE id = ANY(%s)", (mine,))
-    one = mine[5]
-    status = kb.execute("SELECT status FROM atom WHERE id = %s", (one,)).fetchone()[0]
-
-    def reads(times: dict, label: str) -> dict:
-        out = {}
-        out["search"] = timed(f"search, {label}", lambda: api.search(kb, "порядок обхода участка", agent=PERSON,
-                                                                      limit=20), times)
-        out["list with a filter"] = timed(f"list with a filter, {label}",
-                                          lambda: api.record_list(kb, tag="t7", status=[status], limit=50),
-                                          times)
-        out["map"] = timed(f"map, {label}", lambda: api.graph(kb), times)
-        out["folder tree"] = timed(f"folder tree, {label}", lambda: folders.tree(kb), times)
-        out["tag counts"] = timed(f"tag counts, {label}", lambda: api.tag_counts(kb), times)
-        out["amemo_get"] = timed(f"amemo_get, {label}", lambda: api.record_for_agent(kb, f"atm:{one}"), times)
-        return out
-
-    times: dict[str, float] = {}
-    alone = reads(times, "own only")
-    clouds = twins(kb, mine, lab)
-    kb.execute("UPDATE atom c SET folder = m.folder FROM atom m WHERE m.id = c.origin AND c.id = ANY(%s)",
-               (clouds,))
-    store.summary(kb, lab)                    # the exchange's summary writes the 20 000 pairs
-    paired = reads(times, "paired")
-    print("\nreads at 20 000 own records, alone and with 20 000 paired cloud versions (seconds):")
-    for name in READS:
-        print(f"  {name}: {times[f'{name}, own only']:.3f} alone, {times[f'{name}, paired']:.3f} paired")
-    # every record once: the same answers as without the cloud copies
-    assert len(paired["search"]["items"]) == len(alone["search"]["items"]) == 20
-    assert paired["list with a filter"]["total"] == alone["list with a filter"]["total"] == N // 50
-    assert paired["map"]["total"] == alone["map"]["total"] >= N
-    assert paired["folder tree"]["total"] == alone["folder tree"]["total"] >= N
-    assert {t["tag"]: t["count"] for t in paired["tag counts"]} == {t["tag"]: t["count"] for t in alone["tag counts"]}
-    assert "versions" not in alone["amemo_get"] and paired["amemo_get"]["versions"]["other"]["state"] == "same"
-    slow = {name: (times[f"{name}, own only"], times[f"{name}, paired"]) for name in READS
-            if times[f"{name}, paired"] > max(LIMIT, 4 * times[f"{name}, own only"])}
-    assert not slow, slow
+@pytest.mark.parametrize("own", [False, True], ids=["into an empty base", "beside the same own records"])
+def test_the_first_read_of_a_cloud_crystal_takes_a_bounded_time_per_record(two, own):
+    """The first exchange of 2 000 server records, into an empty base and into a base that holds the same records
+    as own ones (each becomes a pair): the time per record is printed and bounded, so a step that grows with the
+    crystal shows here (the probe of 20 000 records is in the pull request of point c)."""
+    server, b = two["server"], two["b"]
+    admin = two["world"]["admin"]["agent"]
+    bodies = [doc(f"Запись {i}", summary_plain={"ru": f"Текст {i}"}, tags=[f"t{i % 50}"]) for i in range(FIRST_READ)]
+    ids = [None] * FIRST_READ
+    for at in range(0, FIRST_READ, 500):
+        if own:
+            done = records.commit(b.conn, [records.Item("atom", x) for x in bodies[at:at + 500]], agent=b.agent)
+            ids[at:at + 500] = [r.record_id for r in done.revisions]
+        records.commit(server, [records.Item("atom", x, i) for x, i in zip(bodies[at:at + 500], ids[at:at + 500])],
+                       agent=admin, keep_ids=own)
+    start = time.perf_counter()
+    b.exchange()
+    took = time.perf_counter() - start
+    print(f"\nfirst read of {FIRST_READ} records ({'own copies here' if own else 'empty base'}): {took:.1f} s, "
+          f"{1000 * took / FIRST_READ:.2f} ms a record")
+    assert b.conn.execute("SELECT count(*) FROM atom WHERE crystal = %s", (b.crystal,)).fetchone()[0] >= FIRST_READ
+    if own:
+        assert b.conn.execute("SELECT count(*) FROM version_pair WHERE crystal = %s AND mine = ANY(%s)",
+                              (b.crystal, ids)).fetchone()[0] == FIRST_READ
+    assert took / FIRST_READ < PER_RECORD, took

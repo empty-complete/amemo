@@ -141,9 +141,9 @@ def on_new_version(conn, object_id: uuid.UUID, n: int, *, agent: str, at: dateti
         "LEFT JOIN atom_current c ON c.atom_id = r.id "
         "WHERE s.object_id = %(obj)s AND s.object_version < %(n)s AND NOT r.status = ANY(%(closing)s) "
         "AND (v.id = c.id OR (v.review_state = 'pending' AND v.n > coalesce(c.n, 0))) "
-        # a record of a connected crystal cites the version its server holds: the question is the server's, and
-        # a write into the copy is refused (the whole ingest would roll back)
-        "AND NOT EXISTS (SELECT 1 FROM remote rm WHERE rm.crystal = r.crystal) "
+        # a record of a crystal synchronised with a server cites the server's file: a new version of the file here
+        # is not that file, and the review of the server's records is the server's (the guard refuses it here)
+        "AND NOT EXISTS (SELECT 1 FROM remote rm WHERE rm.crystal = r.crystal AND rm.sync) "
         "GROUP BY v.atom_id, v.id ORDER BY v.id",
         {"obj": object_id, "n": n, "closing": list(CLOSING_STATUSES)}).fetchall()
     for record_id, revision_id, old in rows:
