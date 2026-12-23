@@ -1079,14 +1079,17 @@ def _state(conn, remote: Remote, transport: Transport, *, adopt: bool = False) -
     return state
 
 
-def pull(conn: psycopg.Connection, name: str, transport: Transport, *, store=None, limit: int = 500) -> dict:
+def pull(conn: psycopg.Connection, name: str, transport: Transport, *, store=None, limit: int = 500,
+         state: dict | None = None) -> dict:
     """Получить изменения до конца журнала. Ответ сервера больше предела — та же отметка с вдвое меньшей порцией
-    (до одной строки журнала). Сбой — состояние связи и SyncError; копия не тронута."""
+    (до одной строки журнала). Сбой — состояние связи и SyncError; копия не тронута. state — ответ GET /sync/state,
+    который обмен уже получил (loss-30): без него pull спрашивает сам."""
     remote = get(conn, name)
     if not remote.sync:
         return {"applied": 0, "batches": 0}
     try:
-        _state(conn, remote, transport)
+        if state is None:
+            _state(conn, remote, transport)
         applied = batches = 0
         restarted = False
         if conn.execute("SELECT retry FROM remote WHERE id = %s", (remote.id,)).fetchone()[0]:
@@ -1528,11 +1531,12 @@ def _local_report(code: str, message: str) -> dict:
                                                   "message": message}]}
 
 
-def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=None) -> dict:
+def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=None, state: dict | None = None) -> dict:
     """Отправить единицы unsent и sent (sent — ответа не было: тот же id) по порядку, по агенту пакета (модель —
     заголовком X-Amemo-Agent, как у POST /submit). Ответ — в одной транзакции: accepted — записи, ревизии и связи
     известны серверу; rejected — причина у единицы. Отказ сервера одной единице (4xx, слишком большое тело или файл,
-    нет прав) — её отказ, а не остановка обмена. Единица, которая не ушла (нет связи до отправки), снова unsent."""
+    нет прав) — её отказ, а не остановка обмена. Единица, которая не ушла (нет связи до отправки), снова unsent.
+    state — ответ GET /sync/state, который обмен уже получил (loss-30): без него push спрашивает сам."""
     from .sync_ids import held
     remote = get(conn, name)
     if not remote.sync or remote.state in STOPPED:
@@ -1540,7 +1544,7 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
     # Stage local edits even if the first request to the server fails. Sending
     # still requires the remote ontology check and the current generation.
     queue_units(conn, remote)
-    offered = _state(conn, remote, transport).get("ontology")
+    offered = (state if state is not None else _state(conn, remote, transport)).get("ontology")
     pin = {k: offered[k] for k in ("digest", "generation")} if offered else None
     rows = conn.execute("SELECT id, agent, records, revisions, links FROM sync_outbox WHERE remote = %s "
                         "AND state IN ('unsent', 'sent') ORDER BY created_at, id", (remote.id,)).fetchall()
@@ -1669,7 +1673,8 @@ def _exchange(conn: psycopg.Connection, name: str, transport: Transport | None =
     if remote.sync and remote.base is None:                # подключён, но копия ещё не заведена (remote.add)
         enable(conn, name, transport, store=store)
     try:
-        _state(conn, remote, transport)
+        # one GET /sync/state for the whole exchange: push and pull take this answer (loss-30)
+        state = _state(conn, remote, transport)
     except SyncError as e:
         set_state(conn, remote.id, e.state, str(e))
         raise
@@ -1679,16 +1684,16 @@ def _exchange(conn: psycopg.Connection, name: str, transport: Transport | None =
         # a new or renewed connection (reconnect, restore, a server at a new address) first reads the server
         # completely: what it still has is confirmed, own twins become cloud rows beside the own ones, and only
         # then anything is queued (plan decision 4)
-        pull(conn, name, transport, store=store)
+        pull(conn, name, transport, store=store, state=state)
     try:
-        pushed = push(conn, name, transport, store=store)
+        pushed = push(conn, name, transport, store=store, state=state)
     except SyncError as e:
         pushed, failed = {"sent": 0}, e
         # остановиться — только если обмен ждёт человека или связи нет совсем (запрос не ушёл); ответ 5xx, тайм-аут
         # после отправки — сервер жив: получение идёт, ошибка отправки остаётся видна
         if e.state in STOPPED or (e.state == "offline" and e.sent is False):
             raise
-    pulled = pull(conn, name, transport, store=store)
+    pulled = pull(conn, name, transport, store=store, state=state)
     refresh_news(conn, get(conn, name), transport)
     if failed is not None:
         set_state(conn, remote.id, failed.state, str(failed))
