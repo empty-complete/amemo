@@ -128,6 +128,7 @@ function Members({
                   </span>
                   <span className="teamrow__meta">
                     {t("team.section.joined", { date: formatDate(m.joined_at, i18n.language) })}
+                    {m.as_author != null && <> · {t("team.section.as_author", { count: m.as_author })}</>}
                   </span>
                 </span>
                 <span className="cryrow__acts">
@@ -479,7 +480,9 @@ function Log({ api, place }: { api: TeamApi; place: TeamPlace }) {
                 {formatDate(e.at, i18n.language, true)}
               </time>
               <span className="teamlog__what">
-                {t(`team.section.action.${e.action}`, { defaultValue: e.action })}
+                {authored(e.detail) != null
+                  ? t("team.section.joined_as_author", { count: authored(e.detail) })
+                  : t(`team.section.action.${e.action}`, { defaultValue: e.action })}
                 {e.person && <> · {who(e.person)}</>}
                 {e.actor && e.actor !== e.person && <> · {who(e.actor)}</>}
               </span>
@@ -490,4 +493,10 @@ function Log({ api, place }: { api: TeamApi; place: TeamPlace }) {
       )}
     </section>
   );
+}
+
+/** Сколько перенесённых записей было у человека, вошедшего под uid автора (detail.as_author строки join). */
+function authored(detail: unknown): number | null {
+  const n = (detail as { as_author?: unknown } | null)?.as_author;
+  return typeof n === "number" ? n : null;
 }

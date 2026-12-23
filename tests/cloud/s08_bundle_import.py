@@ -1,4 +1,8 @@
-"""A person imports a bundle of own records into the server and then connects (today's behaviour, it will change).
+"""A person imports a bundle of own records into the server and then connects with an ordinary invitation.
+
+The server knows the person's uid only as the author of the imported records, so the invitation is accepted under
+that uid: the person becomes a member, the records keep their author, the access log says «joined as the author of N
+imported records». Where the own records end up afterwards is the state that will change:
 
 STATE THAT WILL CHANGE: docs/superpowers/specs/2026-12-23-amemo-record-versions-design.md gives a record one identity
 across the own and the cloud crystal. Until then this scenario writes down what happens and checks only that nothing
@@ -27,19 +31,32 @@ def run(world):
         on_server = [server.sql(f"SELECT count(DISTINCT a.id) FROM atom a JOIN atom_revision r ON r.atom_id = a.id "
                                 f"WHERE r.payload->'label'->>'ru' = '{label}'").strip() for label in labels]
         check(all(n == "1" for n in on_server), "the imported records are not on the server once each", on_server)
-    with step("D connects; what happens to the own records today"):
-        try:
-            d.connect(server.invite(role="member"))
-            connected = "connected"
-        except Exception as e:                                  # noqa: BLE001 — today's behaviour is written down
-            connected = f"refused: {e}"
-        log(f"D: {connected}")
-        observed = {label: {"own": d.count(label, d.personal),
-                            "cloud": d.count(label) if d.team_id else None} for label in labels}
+    with step("D connects with an ordinary invitation: the server knows D's uid only as the author"):
+        d.connect(server.invite(role="member"))
+        joined = server.sql(f"SELECT detail->>'as_author' FROM access_log WHERE action = 'join' "
+                            f"AND person = '{d.uid}'").strip()
+        check(joined.isdigit() and int(joined) >= len(labels), "the access log does not say D joined as the author of the imported "
+                                          "records", joined)
+        role = server.sql(f"SELECT role FROM member WHERE person = '{d.uid}' AND removed_at IS NULL").strip()
+        check(role == "member", "D is not a member under the own uid", role)
+        authors = server.sql("SELECT string_agg(DISTINCT c.person::text, ',') FROM atom_revision r "
+                             "JOIN changeset c ON c.id = r.changeset_id WHERE r.payload->'label'->>'ru' IN "
+                             f"('{labels[0]}', '{labels[1]}')").strip()
+        check(authors == d.uid, "the imported records lost their author on the server", authors)
+    with step("D writes into the cloud crystal: the record reaches the server under D's uid"):
+        later = unique("Запись после входа")
+        d.write(later)
+        d.exchange()
+        person = server.sql("SELECT DISTINCT c.person FROM atom_revision r JOIN changeset c ON c.id = r.changeset_id "
+                            f"WHERE r.payload->'label'->>'ru' = '{later}'").strip()
+        check(person == d.uid, "a record of D reached the server under another person", person)
+    with step("what happens to the own records today (state that will change)"):
+        observed = {label: {"own": d.count(label, d.personal), "cloud": d.count(label)} for label in labels}
         log(f"observed: {observed}")
         same_ids = all(d.sql(f"SELECT crystal FROM atom WHERE id = '{r.removeprefix('atm:')}'").strip()
                        == d.personal for r in refs)
-        world.report.append(f"- bundle import, then connect (state that will change): {connected}; records "
-                            f"{observed}; the own records keep their ids in the own crystal: {bool(same_ids)}")
-        check(all(v["own"] >= 1 or (v["cloud"] or 0) >= 1 for v in observed.values()),
+        world.report.append(f"- bundle import, then connect: joined as the author of {joined} imported records; "
+                            f"records (state that will change) {observed}; the own records keep their ids in the "
+                            f"own crystal: {bool(same_ids)}")
+        check(all(v["own"] >= 1 or v["cloud"] >= 1 for v in observed.values()),
               "after importing a bundle and connecting, a record of D is in neither crystal", observed)
