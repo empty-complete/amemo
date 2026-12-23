@@ -770,6 +770,13 @@ def _require_empty_db(dsn: str) -> int:
     return version
 
 
+def _same_device(a: Path, b: Path) -> bool:
+    try:
+        return os.stat(a).st_dev == os.stat(b).st_dev
+    except OSError:
+        return True
+
+
 def _require_empty_dir(path: Path) -> None:
     if path.is_symlink() or (path.exists() and (not path.is_dir() or any(path.iterdir()))):
         raise BackupError(f"{path}: the objects folder is not empty — a restore goes only into an empty or new one")
@@ -797,8 +804,14 @@ def restore(source: Path, dsn: str, *, objects_root: Path | None = None) -> dict
     conninfo, env, password = _client(dsn)
     # объекты — во временную папку рядом с целью; копия сверяется с манифестом и списком версий до записи в базу,
     # на место встаёт одним переименованием, когда база восстановлена и сверена: сбой не оставляет полусобранной папки
-    tmp = (objects_root.parent / f".{objects_root.name}.restore-{uuid.uuid4().hex[:12]}.tmp"
-           if objects_root is not None else None)
+    # корень — точка монтирования (том Docker): соседняя папка лежит на другой файловой системе и rename в корень
+    # невозможен (EXDEV), а сам корень не удалить (EBUSY) — тогда временная папка внутри корня, и на место встаёт
+    # её содержимое, по переименованию на каждую запись верхнего уровня
+    inside = objects_root is not None and objects_root.is_dir() and not _same_device(objects_root,
+                                                                                     objects_root.parent)
+    tag = f"restore-{uuid.uuid4().hex[:12]}.tmp"
+    tmp = (None if objects_root is None else objects_root / f".{tag}" if inside
+           else objects_root.parent / f".{objects_root.name}.{tag}")
     try:
         if tmp is not None:
             copied = _copy_tree(objects_src, tmp)
@@ -827,9 +840,14 @@ def restore(source: Path, dsn: str, *, objects_root: Path | None = None) -> dict
         if tmp is not None:
             if versions != snap["objects"]["file_versions"]:
                 raise BackupError("restore: file versions in the base do not match the snapshot")
-            if objects_root.exists():
-                objects_root.rmdir()
-            os.replace(tmp, objects_root)
+            if inside:
+                for child in sorted(tmp.iterdir()):
+                    os.replace(child, objects_root / child.name)
+                tmp.rmdir()
+            else:
+                if objects_root.exists():
+                    objects_root.rmdir()
+                os.replace(tmp, objects_root)
             report["objects"] = {"root": str(objects_root), "file_versions": len(versions)}
     except BaseException:
         if tmp is not None:

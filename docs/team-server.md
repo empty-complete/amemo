@@ -175,10 +175,13 @@ including by moving a record into a path that does not exist yet.
 
 ```sh
 docker compose -f docker-compose.team.yml --env-file .env.team exec amemo amemo backup create
+docker compose -f docker-compose.team.yml --env-file .env.team exec amemo amemo backup create --snapshot
 docker compose -f docker-compose.team.yml --env-file .env.team exec amemo amemo backup list
 ```
 
-Backups go to the `amemo-team-backups` volume; copy them off the server (for example with `docker run --rm -v
+`backup create` copies the database; `backup create --snapshot` copies the database and the uploaded files (the
+`amemo-team-objects` volume) into one folder and prints its path. Keep a snapshot whenever members upload files: a
+database copy alone restores records whose files are missing. Backups go to the `amemo-team-backups` volume; copy them off the server (for example with `docker run --rm -v
 amemo-team-backups:/b alpine tar c /b`). A backup contains the whole crystal and the access tables (members,
 invitations, device tokens as SHA-256 hashes only, the access log).
 
@@ -195,18 +198,23 @@ out again.
 
 ### Restoring a backup
 
-`amemo backup restore` writes only into an empty database. Stop the service and Caddy, make the database empty,
-restore, start again:
+`amemo backup restore` writes only into an empty database and, for a snapshot, an empty objects volume. Stop the
+service and Caddy, empty the database (and the objects volume), restore, start again. A snapshot (with files):
 
 ```sh
-docker compose -f docker-compose.team.yml --env-file .env.team exec amemo amemo backup list     # the name of the copy
 docker compose -f docker-compose.team.yml --env-file .env.team stop amemo caddy
+docker compose -f docker-compose.team.yml --env-file .env.team rm -f amemo
+docker volume rm amemo-team-objects            # the files of now; the snapshot brings back the files of then
 docker compose -f docker-compose.team.yml --env-file .env.team exec db dropdb -U amemo amemo
 docker compose -f docker-compose.team.yml --env-file .env.team exec db createdb -U amemo amemo
 docker compose -f docker-compose.team.yml --env-file .env.team run --rm amemo \
-  amemo backup restore /var/lib/amemo/backups/<name>.json
+  amemo backup restore /var/lib/amemo/backups/<snapshot>
 docker compose -f docker-compose.team.yml --env-file .env.team up -d --wait
 ```
+
+`<snapshot>` is the path `backup create --snapshot` printed. A database copy (`<name>.json` from `backup list`)
+restores the same way without the two middle lines about the volume: `amemo backup restore
+/var/lib/amemo/backups/<name>.json`; the files already in the volume stay.
 
 The restore prints the members with their roles as of the copy. Check them as said above, then make a device
 invitation for each member (`amemo team invite --member <uid>` in the `exec amemo` form) and send it: each member
