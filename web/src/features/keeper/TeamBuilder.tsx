@@ -1,9 +1,12 @@
+import { Button, Tabs } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
 import type { components } from "../../api/schema";
+import { Fold } from "../../ui/Fold";
+import { IconButton } from "../../ui/IconButton";
 import { SpecialistEditor } from "./SpecialistEditor";
 import { StylePicker } from "./StylePicker";
 import { TeamHistory } from "./TeamHistory";
@@ -11,7 +14,16 @@ import type { Change } from "./teamTypes";
 import "./team-i18n/load";
 import "./catalyst-ui.css";
 
-export function TeamBuilder({ scope, initial = "" }: { scope: unknown[]; initial?: string }) {
+export function TeamBuilder({
+  scope,
+  initial = "",
+  onClose,
+}: {
+  scope: unknown[];
+  initial?: string;
+  /** A close icon in the head (the chat's team command); without it the editor has no close of its own. */
+  onClose?: () => void;
+}) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const key = ["catalyst-team", ...scope];
@@ -59,12 +71,17 @@ export function TeamBuilder({ scope, initial = "" }: { scope: unknown[]; initial
   };
   return (
     <section className="team-builder cat-ui cat-card" aria-label={t("teamBuilder.title")}>
+      <div className="team-builder__head">
+        <h4>{t("teamBuilder.title")}</h4>
+        {onClose && <IconButton icon="cross" label={t("teamBuilder.close")} onPress={onClose} />}
+      </div>
       {error && (
         <p role="alert">
           {errorText(error, t("chat.offline"))}{" "}
-          <button
-            type="button"
-            onClick={() => {
+          <Button
+            size="sm"
+            variant="outline"
+            onPress={() => {
               setOffer(null);
               apply.reset();
               preview.reset();
@@ -72,7 +89,7 @@ export function TeamBuilder({ scope, initial = "" }: { scope: unknown[]; initial
             }}
           >
             {t("teamBuilder.reload")}
-          </button>
+          </Button>
         </p>
       )}
       {!team ? (
@@ -86,55 +103,70 @@ export function TeamBuilder({ scope, initial = "" }: { scope: unknown[]; initial
               {t("teamBuilder.matches")} {offer.matches.join(", ")}
             </p>
           )}
-          {offer.control && <pre>{JSON.stringify(offer.control, null, 2)}</pre>}
-          {offer.remote && <pre>{JSON.stringify(offer.remote, null, 2)}</pre>}
-          {offer.temporary && <pre>{JSON.stringify(offer.temporary, null, 2)}</pre>}
-          {!!Object.keys(offer.local).length && <pre>{JSON.stringify(offer.local, null, 2)}</pre>}
-          {Object.entries(offer.files).map(([name, value]) => (
-            <details key={name} open>
-              <summary>{name}</summary>
-              {offer.before[name] !== value && (
-                <details>
-                  <summary>{t("teamBuilder.before")}</summary>
-                  <pre>{offer.before[name]}</pre>
-                </details>
-              )}
-              <pre>{value}</pre>
-            </details>
-          ))}
-          <button type="button" disabled={apply.isPending} onClick={() => apply.mutate(offer)}>
-            {t("teamBuilder.confirm")}
-          </button>
-          <button type="button" disabled={apply.isPending} onClick={() => setOffer(null)}>
-            {t("teamBuilder.cancel")}
-          </button>
+          {/* what will be written, for whoever wants to read it: files and raw values under «Подробнее» */}
+          <Fold summary={t("teamBuilder.details")} level={4}>
+            {offer.control && <pre>{JSON.stringify(offer.control, null, 2)}</pre>}
+            {offer.remote && <pre>{JSON.stringify(offer.remote, null, 2)}</pre>}
+            {offer.temporary && <pre>{JSON.stringify(offer.temporary, null, 2)}</pre>}
+            {!!Object.keys(offer.local).length && <pre>{JSON.stringify(offer.local, null, 2)}</pre>}
+            {Object.entries(offer.files).map(([name, value]) => (
+              <div key={name} className="team-builder__file">
+                <strong>{name}</strong>
+                {offer.before[name] !== value && offer.before[name] && (
+                  <Fold summary={t("teamBuilder.before")} level={4}>
+                    <pre>{offer.before[name]}</pre>
+                  </Fold>
+                )}
+                <pre>{value}</pre>
+              </div>
+            ))}
+          </Fold>
+          <div className="cat-finding__buttons">
+            <Button size="sm" isDisabled={apply.isPending} onPress={() => apply.mutate(offer)}>
+              {t("teamBuilder.confirm")}
+            </Button>
+            <Button size="sm" variant="ghost" isDisabled={apply.isPending} onPress={() => setOffer(null)}>
+              {t("teamBuilder.cancel")}
+            </Button>
+          </div>
         </>
       ) : (
-        <fieldset disabled={preview.isPending}>
-          <legend>{t("teamBuilder.title")}</legend>
-          {["style", "role", "git"].map((k) => (
-            <button type="button" key={k} aria-pressed={tab === k} onClick={() => go(k)}>
-              {t(`teamBuilder.tab_${k}`)}
-            </button>
-          ))}
-          {tab === "style" && (
+        <Tabs
+          className="team-builder__tabs"
+          selectedKey={tab}
+          onSelectionChange={(k) => go(String(k))}
+          isDisabled={preview.isPending}
+        >
+          <Tabs.ListContainer>
+            <Tabs.List aria-label={t("teamBuilder.title")}>
+              {["style", "role", "git"].map((k) => (
+                <Tabs.Tab key={k} id={k}>
+                  {t(`teamBuilder.tab_${k}`)}
+                  <Tabs.Indicator />
+                </Tabs.Tab>
+              ))}
+            </Tabs.List>
+          </Tabs.ListContainer>
+          <Tabs.Panel id="style">
             <StylePicker
               key={team.generation}
               team={team}
               review={review}
               initial={initial.replace(/^style\s*/, "")}
             />
-          )}
-          {tab === "role" && (
+          </Tabs.Panel>
+          <Tabs.Panel id="role">
             <SpecialistEditor
               key={team.generation}
               team={team}
               review={review}
               initial={initial.replace(/^role\s*/, "")}
             />
-          )}
-          {tab === "git" && <TeamHistory team={team} review={review} />}
-        </fieldset>
+          </Tabs.Panel>
+          <Tabs.Panel id="git">
+            <TeamHistory team={team} review={review} />
+          </Tabs.Panel>
+        </Tabs>
       )}
     </section>
   );

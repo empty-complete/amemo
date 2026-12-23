@@ -1,5 +1,6 @@
 // «Вопросы»: частые вопросы о Каталисте и слова приложения — из glossary.json, без обращения к модели.
 import { useTranslation } from "react-i18next";
+import { Fold } from "../../ui/Fold";
 import { langOf, questions, terms } from "./glossary";
 
 export function Questions() {
@@ -10,10 +11,9 @@ export function Questions() {
       <section aria-labelledby="chat-help-faq">
         <h3 id="chat-help-faq">{t("chat.faq")}</h3>
         {questions(lang).map((item) => (
-          <details key={item.id} className="chat-faq">
-            <summary>{item.q}</summary>
+          <Fold key={item.id} className="chat-faq" level={4} summary={item.q}>
             <p>{item.a}</p>
-          </details>
+          </Fold>
         ))}
       </section>
       <section aria-labelledby="chat-help-words">

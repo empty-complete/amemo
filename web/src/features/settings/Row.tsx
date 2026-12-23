@@ -2,6 +2,7 @@
 // состоянии (например, «Задано в окружении службы»); пояснение — info, за «i» рядом с подписью.
 import type { ReactNode } from "react";
 import { InfoTip } from "../../ui/InfoTip";
+import "./switch.css";
 
 /** info — an explanation behind «i» next to the label (not a line under it). */
 export function Row({

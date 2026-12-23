@@ -37,11 +37,16 @@ def row(conn, owner, lock=False):
     return generation, head, portable.defaults() | config
 
 
-def state(conn, owner, runtime):
+ACTIONS = {summary: op for op, summary in SUMMARIES.items()}
+
+
+def state(conn, owner, runtime, repo=None):
     generation, head, config = row(conn, owner)
     history_rows = conn.execute(
         "SELECT sha,summary FROM catalyst_team_commit WHERE owner=%s ORDER BY generation DESC LIMIT 100", (owner,)
     ).fetchall()
+    # the screen names each entry by its action and its date; the date is the commit's own
+    dates = history.dates(repo, [c for c, _ in history_rows]) if repo is not None else {}
     return dict(
         generation=generation,
         head=head,
@@ -50,7 +55,7 @@ def state(conn, owner, runtime):
         style=config["style"],
         language=config["language"],
         choices=choices(conn, runtime),
-        history=[dict(commit=c, summary=s) for c, s in history_rows],
+        history=[dict(commit=c, summary=s, action=ACTIONS.get(s), at=dates.get(c)) for c, s in history_rows],
     )
 
 
@@ -334,7 +339,7 @@ def apply(conn, owner, runtime, repo, body, remote_factory=packages.GitHub):
             (Jsonb(config), parent, owner),
         )
         conn.execute("DELETE FROM catalyst_team_preview WHERE owner=%s AND id=%s", (owner, id_))
-        return state(conn, owner, runtime)
+        return state(conn, owner, runtime, repo)
 
 
 SETS = ("tools", "sources")

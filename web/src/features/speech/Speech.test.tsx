@@ -4,6 +4,7 @@ import { HttpResponse, http } from "msw";
 import { changeLocale } from "../../app/i18n";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
+import { chooseValue, selectTrigger } from "../../test/select";
 import { crystalSignals } from "../../ui/crystal/signals";
 import { resetCanvas2DProbe } from "../../ui/motion/effects";
 import { settingsWindow } from "../settings/store";
@@ -131,9 +132,9 @@ it("only downloads the custom repository on explicit request and saves the langu
     }),
   );
   await renderWithApp(<SpeechSection />);
-  const language = await screen.findByRole("combobox", { name: "Spoken language" });
-  await userEvent.selectOptions(language, "ru");
-  await waitFor(() => expect(language).toHaveValue("ru"));
+  await screen.findByRole("button", { name: /Spoken language$/ });
+  await chooseValue(userEvent.setup(), "Spoken language", "ru");
+  await waitFor(() => expect(selectTrigger("Spoken language")).toHaveTextContent("Русский"));
   await userEvent.type(screen.getByRole("textbox"), "other/voice");
   expect(models).toEqual([]);
   await userEvent.click(screen.getByRole("button", { name: "Download" }));

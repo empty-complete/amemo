@@ -15,7 +15,7 @@
     "style": "Work style",
     "tab_style": "Behavior",
     "tab_role": "Specialists",
-    "tab_git": "Git settings",
+    "tab_git": "Git",
     "companion": "Companion",
     "explorer": "Explorer",
     "philosopher": "Philosopher",
@@ -84,7 +84,7 @@
     "document": "Selected document versions",
     "model": "Portable model preference",
     "effort": "Preferred effort",
-    "inherit": "Inherit",
+    "inherit": "Same as Catalyst",
     "economy": "Economy",
     "quality": "Quality",
     "temporary": "Use for one job, within 24 hours",
@@ -123,6 +123,19 @@
     "section_styles": "Style",
     "section_pins": "Package",
     "section_preferences": "Setting",
-    "model_policy": "Model"
+    "model_policy": "Model",
+    "details": "Details",
+    "reason_role": "Specialist saved",
+    "reason_temporary": "Temporary specialist",
+    "reason_local": "Specialist assignment changed",
+    "reason_select": "Work style chosen",
+    "reason_style": "Own style saved",
+    "reason_reset": "Back to factory settings",
+    "reason_restore": "Earlier version restored",
+    "reason_import": "Settings imported",
+    "reason_package": "Specialist imported",
+    "reason_publish": "Settings published",
+    "reason_other": "Settings changed",
+    "restore_one": "Restore: {{reason}}"
   }
 }

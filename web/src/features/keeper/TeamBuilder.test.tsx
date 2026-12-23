@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
+import { chooseValue } from "../../test/select";
 import { DialogueComposer } from "../chat/DialogueComposer";
 import { TeamBuilder } from "./TeamBuilder";
 import type { Change, Team } from "./teamTypes";
@@ -63,14 +64,15 @@ test("two reviewed style copies stay distinct, cancellation leaves the preset an
   );
   const view = await renderWithApp(<TeamBuilder scope={["owner"]} />);
   for (const confirm of [true, true, false]) {
-    await user.selectOptions(await screen.findByLabelText("Характер"), "scholar");
+    await screen.findByRole("button", { name: /Характер$/ });
+    await chooseValue(user, "Характер", "scholar");
     await user.click(screen.getByText("Настроить характер"));
-    await user.selectOptions(screen.getByLabelText("Инициатива"), "medium");
+    await chooseValue(user, "Инициатива", "medium");
     await user.click(screen.getByRole("button", { name: "Посмотреть изменение" }));
     await user.click(
       await screen.findByRole("button", { name: confirm ? "Подтвердить изменение" : "Отменить" }),
     );
-    await screen.findByLabelText("Характер");
+    await screen.findByRole("button", { name: /Характер$/ });
   }
   expect(team.generation).toBe(2);
   expect(team.styles.map((s) => s.id)).toEqual(["scholar", "copy-1", "copy-2"]);
@@ -86,7 +88,7 @@ test("two reviewed style copies stay distinct, cancellation leaves the preset an
     />,
   );
   await user.type(await screen.findByRole("textbox"), "/team style copy-1{Enter}");
-  expect(await screen.findByLabelText("Характер")).toHaveValue("copy-1");
+  expect(await screen.findByRole("button", { name: /Характер$/ })).toHaveTextContent("copy-1");
   await user.click(screen.getByRole("button", { name: "Проверить выбор" }));
   await user.click(await screen.findByRole("button", { name: "Подтвердить изменение" }));
   await waitFor(() => expect(team.style).toBe("copy-1"));
@@ -104,8 +106,8 @@ test("a GitHub mode says in one line what gh needs, and two saved versions can b
     styles: [],
     choices: [],
     history: [
-      { commit: "b".repeat(40), summary: "Select Catalyst work style" },
-      { commit: "a".repeat(40), summary: "Select Catalyst work style" },
+      { commit: "b".repeat(40), summary: "Select Catalyst work style", action: "select", at: 1_798_000_000 },
+      { commit: "a".repeat(40), summary: "Restore factory behavior", action: "reset", at: 1_797_000_000 },
     ],
   };
   let cli = "missing";
@@ -147,30 +149,35 @@ test("a GitHub mode says in one line what gh needs, and two saved versions can b
     }),
   );
   renderWithApp(<TeamBuilder scope={["gh"]} initial="git" />);
-  const select = await screen.findByRole("combobox");
-  await user.selectOptions(select, "private");
+  const repository = "Репозиторий команды";
+  await screen.findByRole("button", { name: /Репозиторий команды$/ });
+  await chooseValue(user, repository, "private");
   expect(await screen.findByRole("status")).toHaveTextContent(
     /^(Для публикации нужен GitHub CLI: установите gh\.|Publishing needs GitHub CLI: install gh\.)$/,
   );
-  await user.selectOptions(select, "package");
+  await chooseValue(user, repository, "package");
   expect(screen.getByRole("status")).toHaveTextContent(
     /^(Для закрытого репозитория установите gh\.|For a private repository, install gh\.)$/,
   );
   cli = "signed_out";
-  await user.selectOptions(select, "local");
+  await chooseValue(user, repository, "local");
   expect(screen.queryByRole("status")).toBeNull();
   await user.click(screen.getByText(/Local history|Локальная история/));
+  // one row per entry: a reason in words, never the bare hash
+  expect(screen.getByText("Выбран стиль работы")).toBeVisible();
+  expect(screen.getByText("Возврат к заводским")).toBeVisible();
+  expect(screen.queryByText(/bbbbbbbbbb|aaaaaaaaaa/)).toBeNull();
   const boxes = screen.getAllByRole("checkbox");
   await user.click(boxes[0]!);
   await user.click(boxes[1]!);
   await user.click(screen.getByRole("button", { name: /^(Compare|Сравнить)$/ }));
-  expect(await screen.findByText(/Имя: Observer → Watcher/)).toBeVisible();
-  expect(
-    screen.getByText(/Источники: Выбранные фрагменты → Выбранные фрагменты, Приложенный черновик/),
-  ).toBeVisible();
+  // each changed field is a row: its name, then the old and the new value
+  expect(await screen.findByText("Observer → Watcher")).toBeVisible();
+  expect(screen.getByText("Выбранные фрагменты → Выбранные фрагменты, Приложенный черновик")).toBeVisible();
   // a preference names its field once, with the texts of the values
-  expect(screen.getByText("· Характер: Учёный → Куратор")).toBeVisible();
-  // a long text shows only the changed part with a few words around it
+  expect(screen.getByText("Учёный → Куратор")).toBeVisible();
+  // a long text shows only the changed part with a few words around it, under «Подробнее»
+  await user.click(screen.getByRole("button", { name: "Подробнее" }));
   const excerpt = document.querySelector("section[aria-label] pre");
   expect(excerpt?.textContent).toMatch(
     /− …its source and a short reason\.\n\+ …its source and a clear reason\./,

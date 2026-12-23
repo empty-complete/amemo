@@ -12,6 +12,7 @@ import { type Card, ORDER, summarize } from "./properties/card";
 import { Notes } from "./properties/Notes";
 import "../records/records.css";
 import "./properties/card.css";
+import { Fold } from "../../ui/Fold";
 
 function Summary({ card }: { card: Card }) {
   const { t } = useTranslation();
@@ -42,14 +43,13 @@ function Summary({ card }: { card: Card }) {
       <p className="fill__line">{line}</p>
       {/* перечень незаполненного — по запросу: стена из сорока полей в строку не читается */}
       {s.blockers.length > 0 && (
-        <details className="fill__more">
-          <summary>{t("card.blockers_show")}</summary>
+        <Fold className="fill__more" summary={t("card.blockers_show")}>
           <ul>
             {s.blockers.map((b) => (
               <li key={b}>{b}</li>
             ))}
           </ul>
-        </details>
+        </Fold>
       )}
     </div>
   );

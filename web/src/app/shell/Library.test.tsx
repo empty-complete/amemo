@@ -8,6 +8,7 @@ import { resetQueue } from "../../features/write/submitQueue";
 import { UndoToasts } from "../../features/write/UndoToast";
 import { db } from "../../mocks/db";
 import { renderWithApp } from "../../test/render";
+import { selectTrigger } from "../../test/select";
 import { collapseAll, newNoteFolder, setNewNoteFolder } from "./folderTree";
 import { Library } from "./Library";
 
@@ -59,10 +60,11 @@ test("перенос папки с клавиатуры сохраняет ра�
     await user.keyboard("{Shift>}{F10}{/Shift}");
     await user.click(await screen.findByRole("menuitem", { name: "Переместить…" }));
     const dialog = within(await screen.findByRole("dialog"));
-    const dest = dialog.getByRole("combobox");
-    expect(dialog.queryByRole("option", { name: source })).toBeNull();
-    expect(dialog.queryByRole("option", { name: `${source}/Листы` })).toBeNull();
-    await user.selectOptions(dest, dialog.getByRole("option", { name: "Корень папок" }));
+    await user.click(selectTrigger("Куда переместить"));
+    expect(await screen.findByRole("option", { name: "Корень папок" })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: source })).toBeNull();
+    expect(screen.queryByRole("option", { name: `${source}/Листы` })).toBeNull();
+    await user.click(screen.getByRole("option", { name: "Корень папок" }));
     expect(dialog.getByRole("alert")).toHaveTextContent(/уже есть/i);
     expect(dialog.getByRole("button", { name: "Переместить" })).toBeDisabled();
     expect(rename).not.toHaveBeenCalled();

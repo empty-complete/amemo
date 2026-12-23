@@ -237,12 +237,19 @@ export function TagsSection() {
                   ) : (
                     <IconButton
                       icon="check"
+                      tipOnFocus
                       label={t("crystals.save")}
                       isDisabled={!canSave}
                       onPress={save}
                     />
                   )}
-                  <IconButton icon="cross" label={t("crystals.cancel")} isDisabled={busy} onPress={close} />
+                  <IconButton
+                    icon="cross"
+                    tipOnFocus
+                    label={t("crystals.cancel")}
+                    isDisabled={busy}
+                    onPress={close}
+                  />
                 </div>
                 {error && (
                   <p id="tag-name-error" className="cryrow__error" role="alert">

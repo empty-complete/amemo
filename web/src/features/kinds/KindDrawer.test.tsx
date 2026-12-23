@@ -15,7 +15,8 @@ test("новый вид: имя → код транслитом, свойств�
   await user.click(within(dlg).getByRole("button", { name: "Добавить свойство" }));
   const names = within(dlg).getAllByRole("textbox", { name: "Имя свойства" });
   await user.type(names[1] as HTMLElement, "Объект");
-  await user.selectOptions(within(dlg).getAllByRole("combobox", { name: "Тип" })[1] as HTMLElement, "object");
+  await user.click(within(dlg).getAllByRole("button", { name: /(^|\s)Тип$/ })[1] as HTMLElement);
+  await user.click(await screen.findByRole("option", { name: "Объект" }));
   await user.click(within(dlg).getAllByRole("checkbox", { name: "Нужно" })[1] as HTMLElement);
   const preview = within(dlg).getByRole("region", { name: "Как будет выглядеть" });
   expect(within(preview).getByText("Что нашли")).toBeInTheDocument();

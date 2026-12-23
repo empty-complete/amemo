@@ -275,9 +275,11 @@ def receipt(row):
 
 def about(row):
     """What the page needs to tell jobs apart and explain them: the kind, when it was made, the answer given to the
-    paid key question in this job (paid | wait), whether a paid key was offered and why it was closed (job_deadline)."""
+    paid key question in this job (paid | wait), whether a paid key was offered and why it was closed (job_deadline),
+    and whether a desktop session can run it now (without one a queued job waits for the app)."""
+    from . import recovery
     return {"intent": row["intent"], "created": int(row["created_at"].timestamp()), "switch": row["switch"],
-            "offered": row["offered"], "ended": row["ended"], "held": row["held"]}
+            "offered": row["offered"], "ended": row["ended"], "held": row["held"], "session": recovery.live()}
 
 
 def normalized(context):

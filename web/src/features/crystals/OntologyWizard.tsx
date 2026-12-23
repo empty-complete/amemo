@@ -1,9 +1,14 @@
+import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { ontology, type Preview, type Proposal } from "../../api/queries/ontology";
-import { OntologyImpact } from "./OntologyImpact";
+import { FileButton } from "../../ui/FileButton";
+import { Fold } from "../../ui/Fold";
+import { IconButton } from "../../ui/IconButton";
+import { Select } from "../../ui/Select";
+import { Fingerprint, OntologyImpact } from "./OntologyImpact";
 import "../chat/dialogue-i18n/CatalystTexts";
 import "../keeper/catalyst-ui.css";
 
@@ -95,13 +100,19 @@ export function OntologyWizard({ id, close }: { id: string; close: () => void })
       <h3>{t("ontology.title")}</h3>
       {state.data && (
         <p>
-          {t("ontology.active", { generation: state.data.generation })} <code>{state.data.digest}</code>
+          {t("ontology.active", { generation: state.data.generation })}{" "}
+          <Fingerprint value={state.data.digest} />
         </p>
       )}
       <fieldset disabled={busy || !!preview}>
-        <label>
-          {t("ontology.source")}{" "}
-          <select value={choice} onChange={(e) => setChoice(e.target.value as Choice)}>
+        <div className="team-field">
+          <span>{t("ontology.source")}</span>
+          <Select
+            label={t("ontology.source")}
+            value={choice}
+            disabled={busy || !!preview}
+            onChange={(value) => setChoice(value as Choice)}
+          >
             {(["core", "research", "project", "library", "import", "git", "rollback"] as const).map(
               (value) => (
                 <option key={value} value={value}>
@@ -109,33 +120,30 @@ export function OntologyWizard({ id, close }: { id: string; close: () => void })
                 </option>
               ),
             )}
-          </select>
-        </label>
+          </Select>
+        </div>
         {choice === "research" && <p>{t("ontology.researchQuestion")}</p>}
         {choice === "project" && <p>{t("ontology.projectQuestion")}</p>}
         {choice === "import" && (
           <>
-            <label>
-              {t("ontology.file")}{" "}
-              <input type="file" accept=".zip,.lock" onChange={(e) => setLock(e.target.files?.[0])} />
-            </label>
+            <FileButton
+              accept={[".zip", ".lock"]}
+              chosen={lock?.name}
+              disabled={busy || !!preview}
+              onFiles={([file]) => setLock(file)}
+            >
+              {t("ontology.file")}
+            </FileButton>
             {lock && !archive && (
-              <label>
-                {t("ontology.artifact")}{" "}
-                <input type="file" accept=".json" onChange={(e) => setArtifact(e.target.files?.[0])} />
-              </label>
+              <FileButton
+                accept={[".json"]}
+                chosen={artifact?.name}
+                disabled={busy || !!preview}
+                onFiles={([file]) => setArtifact(file)}
+              >
+                {t("ontology.artifact")}
+              </FileButton>
             )}
-            <label>
-              {t("ontology.ancestor")}{" "}
-              <select value={ancestor} onChange={(e) => setAncestor(e.target.value)}>
-                <option value="">{t("ontology.replace")}</option>
-                {state.data?.history?.map((h) => (
-                  <option key={h.generation} value={h.digest}>
-                    {h.generation} · {h.version}
-                  </option>
-                ))}
-              </select>
-            </label>
           </>
         )}
         {choice === "git" &&
@@ -152,64 +160,100 @@ export function OntologyWizard({ id, close }: { id: string; close: () => void })
             </label>
           ))}
         {choice === "rollback" && (
-          <label>
-            {t("ontology.version")}{" "}
-            <select value={rollback} onChange={(e) => setRollback(e.target.value)}>
+          <div className="team-field">
+            <span>{t("ontology.version")}</span>
+            <Select
+              label={t("ontology.version")}
+              value={rollback}
+              disabled={busy || !!preview}
+              onChange={setRollback}
+            >
               <option value="">{t("ontology.version")}</option>
               {state.data?.history?.map((h) => (
                 <option key={h.generation} value={h.digest}>
                   {h.generation} · {h.version}
                 </option>
               ))}
-            </select>
-          </label>
+            </Select>
+          </div>
         )}
-        <label>
-          {t("ontology.renames")} <textarea value={renames} onChange={(e) => setRenames(e.target.value)} />
-        </label>
-        <label>
-          {t("ontology.folder")} <input value={folder} onChange={(e) => setFolder(e.target.value)} />
-        </label>
+        {/* rarely used: the common ancestor of an import, renames and the folder */}
+        <Fold summary={t("ontology.advanced")} level={4}>
+          <div className="team-form">
+            {choice === "import" && (
+              <div className="team-field">
+                <span>{t("ontology.ancestor")}</span>
+                <Select
+                  label={t("ontology.ancestor")}
+                  value={ancestor}
+                  disabled={busy || !!preview}
+                  onChange={setAncestor}
+                >
+                  <option value="">{t("ontology.replace")}</option>
+                  {state.data?.history?.map((h) => (
+                    <option key={h.generation} value={h.digest}>
+                      {h.generation} · {h.version}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+            )}
+            <label>
+              {t("ontology.renames")}
+              <textarea value={renames} onChange={(e) => setRenames(e.target.value)} />
+            </label>
+            <label>
+              {t("ontology.folder")}
+              <input value={folder} onChange={(e) => setFolder(e.target.value)} />
+            </label>
+          </div>
+        </Fold>
       </fieldset>
       {preview && <OntologyImpact preview={preview} />}
       {(error || state.isError) && <p role="alert">{error || errorText(state.error, t("region.offline"))}</p>}
-      <button
-        type="button"
-        disabled={
-          busy ||
-          (preview
-            ? !preview.preview
-            : (choice === "rollback" && !rollback) ||
-              (choice === "import" && !lock) ||
-              (choice === "git" && !(git.url.trim() && git.ref.trim() && git.path.trim())))
-        }
-        onClick={() => void submit()}
-      >
-        {t(preview ? "ontology.apply" : "ontology.preview")}
-      </button>
-      <button type="button" disabled={busy} onClick={close}>
-        {t("ontology.cancel")}
-      </button>
-      <button
-        type="button"
-        disabled={busy}
-        onClick={async () => {
-          setBusy(true);
-          try {
-            const result = await ontology.fullCopy(id);
-            window.location.assign(result.download);
-          } catch (e) {
-            setError(errorText(e, t("region.offline")));
-          } finally {
-            setBusy(false);
+      {/* one main button; cancel is plain, the two downloads are icons with a tooltip */}
+      <div className="cat-finding__buttons ontology-acts">
+        <Button
+          size="sm"
+          isDisabled={
+            busy ||
+            (preview
+              ? !preview.preview
+              : (choice === "rollback" && !rollback) ||
+                (choice === "import" && !lock) ||
+                (choice === "git" && !(git.url.trim() && git.ref.trim() && git.path.trim())))
           }
-        }}
-      >
-        {t("ontology.fullCopy")}
-      </button>
-      <a href={`/api/v1/crystals/${id}/ontology/export`} download>
-        {t("ontology.export")}
-      </a>
+          onPress={() => void submit()}
+        >
+          {t(preview ? "ontology.apply" : "ontology.preview")}
+        </Button>
+        <Button size="sm" variant="ghost" isDisabled={busy} onPress={close}>
+          {t("ontology.cancel")}
+        </Button>
+        <span className="ontology-acts__downloads">
+          <IconButton
+            icon="zip"
+            label={t("ontology.fullCopy")}
+            isDisabled={busy}
+            onPress={async () => {
+              setBusy(true);
+              try {
+                const result = await ontology.fullCopy(id);
+                window.location.assign(result.download);
+              } catch (e) {
+                setError(errorText(e, t("region.offline")));
+              } finally {
+                setBusy(false);
+              }
+            }}
+          />
+          <IconButton
+            icon="download"
+            label={t("ontology.export")}
+            onPress={() => window.location.assign(`/api/v1/crystals/${id}/ontology/export`)}
+          />
+        </span>
+      </div>
     </section>
   );
 }

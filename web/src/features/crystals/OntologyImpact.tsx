@@ -1,5 +1,28 @@
+import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import type { Preview } from "../../api/queries/ontology";
+import { Fold } from "../../ui/Fold";
+import { IconButton } from "../../ui/IconButton";
+import { useCopy } from "../../ui/useCopy";
+
+/** A fingerprint or a commit, shortened to 8 characters with a copy icon for the whole value. */
+export function Fingerprint({ value }: { value: string }) {
+  const { t } = useTranslation();
+  const { copy, message } = useCopy(t("ontology.copy_failed"));
+  return (
+    <span className="ontology-print">
+      <code title={value}>{value.slice(0, 8)}</code>
+      <IconButton
+        icon="copy"
+        label={t("ontology.copy")}
+        onPress={() => void copy(value, t("ontology.copied"))}
+      />
+      <span className="sr-only" aria-live="polite">
+        {message}
+      </span>
+    </span>
+  );
+}
 
 type Concept = {
   scheme: string;
@@ -27,10 +50,7 @@ function DefinitionRows({ definitions }: { definitions: Definitions }) {
   const name = (scheme: string) =>
     ["kind", "rel", "property"].includes(scheme) ? t(`ontology.${scheme}`) : scheme;
   return (
-    <details>
-      <summary>
-        {t("ontology.definitions")} · {concepts.length + rules.length}
-      </summary>
+    <Fold summary={`${t("ontology.definitions")} · ${concepts.length + rules.length}`} level={4}>
       <ul>
         {concepts.map((c) => (
           <li key={`${c.scheme}.${c.code}`}>
@@ -73,7 +93,7 @@ function DefinitionRows({ definitions }: { definitions: Definitions }) {
           );
         })}
       </ul>
-    </details>
+    </Fold>
   );
 }
 
@@ -84,11 +104,11 @@ export function OntologyImpact({ preview }: { preview: Preview }) {
     <section aria-live="polite">
       <p>{t("ontology.impact", { records: preview.records, links: preview.links, move: preview.move })}</p>
       <p>
-        <code>{preview.digest}</code>
+        <Fingerprint value={preview.digest} />
       </p>
       {typeof commit === "string" && (
         <p>
-          {t("ontology.commit")} <code>{commit}</code>
+          {t("ontology.commit")} <Fingerprint value={commit} />
         </p>
       )}
       {(["added", "removed", "changed"] as const).map(
@@ -106,7 +126,10 @@ export function OntologyImpact({ preview }: { preview: Preview }) {
       )}
       {preview.transforms?.map((change) => (
         <p key={change.record}>
-          <code>{change.record}</code> · {change.from} → {change.to}
+          {/* the record by a link, never by its id */}
+          <Link to="/atom/$ref" params={{ ref: `atm:${change.record}` }} className="chat-source">
+            {change.from} → {change.to}
+          </Link>
         </p>
       ))}
       <DefinitionRows definitions={preview.definitions as Definitions} />

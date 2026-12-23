@@ -1,10 +1,12 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { createRef } from "react";
 import session from "../../mocks/fixtures/session.json";
 import { server } from "../../mocks/node";
 import { continueFromList } from "../../test/drafts";
 import { renderWithApp } from "../../test/render";
+import { chooseValue, selectTrigger } from "../../test/select";
 import type { CaptureFile } from "./captureFileStore";
 import { type CaptureCommands, QuickWrite } from "./QuickWrite";
 import { newQuickDraft, readQuickDrafts, storeQuickDraft } from "./quickDrafts";
@@ -84,9 +86,7 @@ test("files stay local until Save, roles survive reload, and a file alone names 
     new File(["two"], "Two.txt"),
     new File(["three"], "Three.txt"),
   );
-  fireEvent.change(screen.getByRole("combobox", { name: "Роль файла One.pdf" }), {
-    target: { value: "source" },
-  });
+  await chooseValue(userEvent.setup(), "Роль файла One.pdf", "source");
   expect(screen.getByRole("button", { name: "Запомнить" })).toBeDisabled();
   fireEvent.change(screen.getByLabelText("Цитата"), { target: { value: "Достаточно длинная цитата" } });
   fireEvent.change(screen.getByLabelText("Страница"), { target: { value: "3" } });
@@ -94,7 +94,7 @@ test("files stay local until Save, roles survive reload, and a file alone names 
   expect(vi.mocked(uploadObject)).not.toHaveBeenCalled();
   first.unmount();
   const other = await renderWithApp(home("guest"));
-  expect(screen.queryAllByRole("combobox")).toHaveLength(0);
+  expect(screen.queryAllByRole("button", { name: /Роль файла/ })).toHaveLength(0);
   other.unmount();
   await renderWithApp(home());
   expect(screen.getByLabelText("Страница")).toHaveValue(3);
@@ -213,7 +213,7 @@ test("the drafts list holds this vault's file drafts and earlier plain sheet dra
   first.unmount();
   const { field } = await continueFromList("Sheet.txt");
   expect(field).toHaveValue("");
-  expect(await screen.findByRole("combobox", { name: "Роль файла Sheet.txt" })).toBeVisible();
+  expect(await screen.findByRole("button", { name: /Роль файла Sheet\.txt$/ })).toBeVisible();
   expect(screen.queryByText("Черновики")).toBeNull();
 });
 

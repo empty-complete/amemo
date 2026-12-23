@@ -1,16 +1,19 @@
+import { Button } from "@heroui/react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
-import { errorText } from "../../api/errors";
+import { ApiError, errorText } from "../../api/errors";
 import type { components } from "../../api/schema";
 import { useCrystalAttention } from "../../ui/crystal/signals";
+import { Fold } from "../../ui/Fold";
 import { langOf } from "../../ui/lang";
+import { Select } from "../../ui/Select";
 import { BrowserPanel, type Citation } from "./BrowserPanel";
 import { launchContext, type Source } from "./context";
 import type { DialogueJob } from "./DialogueComposer";
-import { stateText } from "./jobState";
+import { codeWord, messageTitle, stateText } from "./jobState";
 import { ResearchOffer } from "./ResearchOffer";
 import { ResourceDecision, stepName } from "./ResourceDecision";
 import { RevisionReport } from "./RevisionReport";
@@ -27,9 +30,12 @@ type Finding = {
   evidence: Source[];
   unverified: boolean;
 };
+/** Quotes of the records a finding rests on: each one a link to its record (no ids, no character ranges). */
 function Sources({ items }: { items: Source[] }) {
+  const { t } = useTranslation();
+  if (!items.length) return null;
   return (
-    <ul>
+    <ul className="cat-finding__sources" aria-label={t("dialogue.finding_sources")}>
       {items.map((src) => (
         <li key={JSON.stringify(src)}>
           <Link
@@ -38,7 +44,7 @@ function Sources({ items }: { items: Source[] }) {
             params={{ ref: "atm:" + src.atom }}
             search={{ revision: src.number }}
           >
-            <q>{src.quote}</q> · v{src.number} [{src.start}, {src.end})
+            <q>{src.quote}</q>
           </Link>
         </li>
       ))}
@@ -92,79 +98,95 @@ function FindingCard({
   const error = preview.error ?? confirm.error;
   // a previewed change waits for the person to confirm it
   useCrystalAttention(!!offer);
+  // the conclusion and its state in one line: «Гипотеза · предварительно»
+  const kind = codeWord(t, "finding_kind", item.kind);
+  const status = item.unverified ? t("dialogue.insufficient") : codeWord(t, "finding_status", item.status);
+  const action = codeWord(t, "finding_action", item.action);
+  const offerKind = offer && t(`dialogue.job_kind.${offer.kind}`, { defaultValue: "" });
   return (
-    <section>
-      <p>{item.claim}</p>
-      <p>
-        {item.kind} · {item.action}
-      </p>
-      <p>{item.alternative}</p>
-      <p>{item.limitations}</p>
-      <p>{item.unverified ? t("dialogue.insufficient") : item.status}</p>
+    <section className="cat-finding">
+      <p className="cat-finding__claim">{item.claim}</p>
+      {(kind || status) && <p className="cat-finding__state">{[kind, status].filter(Boolean).join(" · ")}</p>}
+      {item.alternative && <p className="muted">{item.alternative}</p>}
+      {item.limitations && <p className="muted">{item.limitations}</p>}
+      {action && <p className="muted">{t("dialogue.finding_next", { action })}</p>}
       <Sources items={item.evidence} />
-      {item.citations && <BrowserPanel items={item.citations} />}
+      {item.citations && item.citations.length > 0 && <BrowserPanel items={item.citations} />}
       {!item.unverified && !item.research && (
         <ResearchOffer thread={thread} topic={item.claim} finding={{ job, index }} onStart={refresh} />
       )}
       {!item.unverified && !receipt && (
-        <details>
-          <summary>{t("dialogue.actions")}</summary>
-          <textarea
-            aria-label={t("dialogue.new_text")}
-            value={text}
-            onChange={(e) => {
-              setOffer(null);
-              setText(e.target.value);
-            }}
-          />
-          <select
-            aria-label={t("dialogue.source")}
-            value={source}
-            onChange={(e) => {
-              setOffer(null);
-              setSource(Number(e.target.value));
-            }}
-          >
-            {item.evidence.map((s, i) => (
-              <option key={JSON.stringify(s)} value={i}>
-                {s.quote}
-              </option>
-            ))}
-          </select>
-          <button
-            type="button"
-            disabled={item.research || preview.isPending || item.evidence[source]?.field !== "body"}
-            onClick={() => preview.mutate("edit")}
-          >
-            {t("dialogue.edit")}
-          </button>
-          <button type="button" disabled={preview.isPending} onClick={() => preview.mutate("create")}>
-            {t("dialogue.create")}
-          </button>
-          {offer && (
-            <div>
-              <p>
-                {offer.kind} · {offer.destination}
-              </p>
-              {offer.author && (
-                <p>
-                  {offer.author.role} · {offer.author.model}
-                </p>
-              )}
-              <ul>
-                {offer.dependencies.map((ref) => (
-                  <li key={ref}>{ref}</li>
+        <Fold summary={t("dialogue.actions")} level={4} className="cat-finding__actions">
+          <div className="cat-finding__form">
+            <textarea
+              className="fld"
+              aria-label={t("dialogue.new_text")}
+              value={text}
+              onChange={(e) => {
+                setOffer(null);
+                setText(e.target.value);
+              }}
+            />
+            {item.evidence.length > 1 && (
+              <Select
+                label={t("dialogue.source")}
+                value={String(source)}
+                onChange={(v) => {
+                  setOffer(null);
+                  setSource(Number(v));
+                }}
+              >
+                {item.evidence.map((s, i) => (
+                  <option key={JSON.stringify(s)} value={String(i)}>
+                    {s.quote}
+                  </option>
                 ))}
-              </ul>
-              <del>{offer.before}</del>
-              <ins>{offer.after}</ins>
-              <button type="button" disabled={confirm.isPending} onClick={() => confirm.mutate()}>
-                {t("dialogue.confirm")}
-              </button>
+              </Select>
+            )}
+            <div className="cat-finding__buttons">
+              <Button
+                size="sm"
+                variant="outline"
+                isDisabled={item.research || preview.isPending || item.evidence[source]?.field !== "body"}
+                onPress={() => preview.mutate("edit")}
+              >
+                {t("dialogue.edit")}
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                isDisabled={preview.isPending}
+                onPress={() => preview.mutate("create")}
+              >
+                {t("dialogue.create")}
+              </Button>
             </div>
-          )}
-          {error && <p role="alert">{errorText(error, t("chat.offline"))}</p>}
-        </details>
+            {offer && (
+              <div className="cat-finding__offer">
+                {(offerKind || offer.author) && (
+                  <p className="muted">
+                    {[
+                      offerKind,
+                      offer.author && stepName(t, offer.author),
+                      offer.author?.model,
+                      offer.dependencies.length
+                        ? t("dialogue.finding_basis", { count: offer.dependencies.length })
+                        : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </p>
+                )}
+                {offer.before && <del>{offer.before}</del>}
+                <ins>{offer.after}</ins>
+                <Button size="sm" isDisabled={confirm.isPending} onPress={() => confirm.mutate()}>
+                  {t("dialogue.confirm")}
+                </Button>
+              </div>
+            )}
+            {error && <p role="alert">{errorText(error, t("chat.offline"))}</p>}
+          </div>
+        </Fold>
       )}
       {receipt && (
         <Link to="/atom/$ref" params={{ ref: "atm:" + receipt }}>
@@ -204,11 +226,23 @@ export function Result({ job, thread, refresh }: { job: DialogueJob; thread: str
     reviewed ??
     job.steps.find((s) => s.state === "completed" && (s.role === "dialectician" || s.step === "specialist"));
   const result = last?.result as { findings?: Finding[]; sources?: Source[] } | undefined;
+  const cited = result?.findings?.some((f) => f.citations?.length);
   return (
     <>
-      <p role="status">{stateText(t, job.state, job.proposal)}</p>
+      {/* the state and who answered in one line */}
+      <p role="status" className="cat-result__state">
+        {/* a job that asks a question says so in the question itself, not in a state line above it */}
+        {[
+          (job.state === "waiting_user" && job.proposal) ||
+          (job.state === "waiting_budget" && job.proposal?.waiting)
+            ? null
+            : stateText(t, job.state, job.proposal),
+          last && stepName(t, last),
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+      </p>
       {job.ended && <p>{t(`error.code.${job.ended}`)}</p>}
-      {last && <p>{stepName(t, last)}</p>}
       {refusals(job).map(({ shown, done }) => {
         if (done) {
           // the step was tried again and finished: one quiet note
@@ -229,18 +263,20 @@ export function Result({ job, thread, refresh }: { job: DialogueJob; thread: str
             {stepName(t, shown)} ·{" "}
             {shown.reason === "browser_isolation_unavailable"
               ? t("research.isolation")
-              : short || t(`error.code.${shown.reason}`, { defaultValue: shown.reason ?? "" })}
+              : short || t(`error.code.${shown.reason}`, { defaultValue: t("chat.offline") })}
           </p>
         );
       })}
-      {job.steps
-        .filter((s) => s.step === "literature" && s.state === "completed")
-        .map((s) => (
-          <BrowserPanel
-            key={s.attempt_id}
-            items={(s.result as { bibliography?: Citation[] })?.bibliography ?? []}
-          />
-        ))}
+      {/* the sources the browser read, once: inside the findings when they cite them, otherwise here */}
+      {!cited &&
+        job.steps
+          .filter((s) => s.step === "literature" && s.state === "completed")
+          .map((s) => (
+            <BrowserPanel
+              key={s.attempt_id}
+              items={(s.result as { bibliography?: Citation[] })?.bibliography ?? []}
+            />
+          ))}
       {result?.sources && <Sources items={result.sources} />}
       {result?.findings?.map((item, i) => (
         <FindingCard
@@ -298,7 +334,10 @@ export function DialogueHistory({
   });
   const count = thread ? (history.data?.items.length ?? null) : 0;
   useEffect(() => onItems?.(count), [onItems, count]);
-  if (history.error) return <p role="alert">{errorText(history.error, t("chat.offline"))}</p>;
+  // a chat deleted meanwhile (another window): a plain sentence, the way out is «Новый чат» in the header
+  if (history.error instanceof ApiError && history.error.code === "no_thread")
+    return <li className="chat-note">{t("chat.errors.no_thread")}</li>;
+  if (history.error) return <li role="alert">{errorText(history.error, t("chat.offline"))}</li>;
   return (
     <>
       {history.data?.items.map((item) => (
@@ -315,7 +354,7 @@ export function DialogueHistory({
             </>
           ) : (
             <>
-              <p className="chat-q">{item.message}</p>
+              <p className="chat-q">{messageTitle(t, item.message)}</p>
               {item.job.report ? (
                 <RevisionReport
                   id={item.job.report}
@@ -331,7 +370,9 @@ export function DialogueHistory({
                   )}
                 />
               ) : (
-                <Result job={item.job} thread={thread ?? ""} refresh={() => void history.refetch()} />
+                <article className="cat-ui cat-card cat-result">
+                  <Result job={item.job} thread={thread ?? ""} refresh={() => void history.refetch()} />
+                </article>
               )}
               {/* the answer stays (a person often edits a note because of it), with one line below it; a job that
                   waits for a new selection shows only the button next to its reason and Stop */}

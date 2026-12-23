@@ -89,7 +89,7 @@
   {
     "name": "Лениво: тексты Каталиста на двух языках (диалог, отказы и состояния маршрутов, вопрос «ключ API или подождать» и названия подключений) — чат, настройки, онтология",
     "path": "python/amemo_web/dist/assets/CatalystTexts-*.js",
-    "limit": "13.8 kB",
+    "limit": "14.17 kB",
     "gzip": true
   },
   {
@@ -249,7 +249,7 @@
       "!python/amemo_web/dist/assets/shell-demo-*.css",
       "!python/amemo_web/dist/assets/team-work-*.css"
     ],
-    "limit": "55 kB",
+    "limit": "56.32 kB",
     "gzip": true
   }
 ]

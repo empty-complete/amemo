@@ -319,6 +319,10 @@ a.chat-ref:focus-visible {
   padding-block: var(--s-sm);
 }
 /* the pass scene shows its own crystal: this one keeps its room, so the chat does not jump */
+.chat-hero[data-size="small"] {
+  justify-content: flex-start;
+  padding-block: 0;
+}
 .chat-hero__room {
   display: block;
   width: 128px;
@@ -500,14 +504,10 @@ a.chat-ref:focus-visible {
 .chat-faq {
   border-bottom: 1px solid var(--separator);
 }
-.chat-faq summary {
+.chat-faq .uifold__trigger {
   padding: var(--s-xs) 0;
   font-size: var(--t-label);
   font-weight: 500;
-  cursor: pointer;
-}
-.chat-faq summary:focus-visible {
-  outline: 2px solid var(--focus);
 }
 .chat-faq p {
   margin: 0 0 var(--s-sm);
@@ -561,11 +561,38 @@ a.chat-ref:focus-visible {
   margin: 0;
   font-variant-numeric: tabular-nums;
 }
+/* not connected: the log (crystal, sentence, history, questions) is the one scrolling zone, as in a chat */
 .chat-empty {
   display: grid;
+  align-content: start;
   justify-items: start;
   gap: var(--s-sm);
   padding-top: var(--s-xs);
+}
+.chat-empty > .chat-turns {
+  justify-self: stretch;
+}
+/* under the log: what stands above the field (chips, offers, previews) scrolls by itself, the field stays */
+.chat-foot {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--s-xs);
+  padding-top: var(--s-xs);
+}
+.chat-foot > button,
+.chat-foot > .chat-textbtn {
+  align-self: flex-start;
+}
+.chat-preview {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: 45dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.chat-preview:empty {
+  display: none;
 }
 .chat-empty p {
   margin: 0;
@@ -625,4 +652,70 @@ fieldset.chat-thread__confirm {
 .chat-withheld {
   margin: 0;
   color: var(--muted);
+}
+
+/* a Catalyst result as a card: state line, findings, sources as links, actions */
+.cat-result__state {
+  color: var(--muted);
+}
+.cat-finding__claim {
+  font-weight: 600;
+}
+.cat-finding__form,
+.cat-finding__offer {
+  display: grid !important;
+  gap: var(--s-xs);
+}
+.cat-finding__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-xs);
+}
+.cat-cites ul {
+  display: grid;
+  gap: var(--s-2xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cat-cites li {
+  display: grid;
+  gap: var(--s-3xs);
+}
+
+/* the deep revision report: the date beside the title, findings as cards separated by a line */
+.cat-report h4 time {
+  font-weight: 400;
+}
+.cat-report > .cat-finding {
+  padding-top: var(--s-xs);
+  border-top: 1px solid var(--separator);
+}
+.cat-report .uifold {
+  flex: 1 1 100%;
+}
+.cat-finding__sources {
+  font-size: var(--t-meta);
+}
+.cat-finding__buttons > p {
+  flex: 1 1 100%;
+}
+/* the reports of the library: date on the left, state on the right, one row each */
+.cat-reports__row {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--s-sm);
+  width: 100%;
+  padding: var(--s-3xs) var(--s-xs);
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--foreground);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.cat-reports__row:hover,
+.cat-reports__row[aria-pressed="true"] {
+  background: var(--surface-secondary);
 }
