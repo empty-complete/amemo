@@ -338,9 +338,9 @@ def test_a_changed_link_note_after_the_preview_is_refused(two):
     preview = sync.publish_preview(a.conn, "team", [f"atm:{source}"])
     [link] = [i for i in preview["outgoing"] if i["record"] == f"atm:{source}"][0]["links"]
     assert (link["rel"], link["target"], link["note"]) == ("see_also", f"atm:{target}", {"ru": "по расчёту"})
-    old = a.conn.execute("SELECT id FROM link WHERE src_atom = %s", (source,)).fetchone()[0]
-    a.conn.execute("UPDATE link SET retired_at = now(), retired_by = %s WHERE id = %s", (a.agent, old))
-    records.commit(a.conn, [], [{"rel": "see_also", "src": f"atm:{source}", "dst": f"atm:{target}",
+    # after the preview, a new link with a note to a record that is already in the cloud crystal
+    cloud = uuid.UUID(a.write(doc("Уже в облаке"))["records"][0]["record_id"])
+    records.commit(a.conn, [], [{"rel": "see_also", "src": f"atm:{source}", "dst": f"atm:{cloud}",
                                  "note": {"ru": "другая заметка"}}], agent=a.agent)
     with pytest.raises(sync.SyncError) as e:
         sync.publish(a.conn, "team", [f"atm:{source}"], with_links=True, agent=a.agent,
