@@ -1,5 +1,8 @@
+import { Button } from "@heroui/react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Check } from "../../ui/Check";
+import { Select } from "../../ui/Select";
 import type { Definition, EditorProps, Team } from "./teamTypes";
 
 const texts = [
@@ -61,74 +64,85 @@ export function SpecialistEditor({ team, review, initial = "" }: EditorProps & {
     setForm(next);
   };
   return (
-    <section>
-      <label>
-        {t("teamBuilder.specialist")}{" "}
-        <select value={id} onChange={(e) => load(e.target.value)}>
+    <section className="team-form">
+      <div className="team-field">
+        <span>{t("teamBuilder.specialist")}</span>
+        <Select label={t("teamBuilder.specialist")} value={id} onChange={(value) => load(value)}>
           <option value="">{t("teamBuilder.blank")}</option>
           {team.roles.map((r) => (
             <option key={r.id} value={r.id}>
-              {r.alias || (r.builtin ? t(`teamBuilder.role_${r.id}`) : r.name)} · {r.id}
-              {r.archived ? " · " + t("teamBuilder.archived") : ""}
+              {r.alias || (r.builtin ? t(`teamBuilder.role_${r.id}`) : r.name)}
+              {r.archived ? ` · ${t("teamBuilder.archived")}` : ""}
             </option>
           ))}
-        </select>
-      </label>
+        </Select>
+      </div>
       {role && (
         <>
-          <p>
+          <p className="muted">
             {role.purpose}
             {!role.available && " · " + t("teamBuilder.unavailable")}
           </p>
           {role.archive_suggested && <p>{t("teamBuilder.suggestion")}</p>}
-          <button type="button" onClick={() => load(role.id, true)}>
-            {t("teamBuilder.template")}
-          </button>
-          {role.id !== "catalyst" && !role.temporary && (
-            <button
-              type="button"
-              disabled={role.running}
-              onClick={() => review({ action: "local", data: { id, patch: { archived: !role.archived } } })}
-            >
-              {t(role.archived ? "teamBuilder.reactivate" : "teamBuilder.archive")}
-            </button>
-          )}
-          {!role.temporary && (
-            <button
-              type="button"
-              onClick={() => review({ action: "local", data: { id, patch: { pinned: !role.pinned } } })}
-            >
-              {t(role.pinned ? "teamBuilder.unpin" : "teamBuilder.pin")}
-            </button>
-          )}
+          <div className="cat-finding__buttons">
+            <Button size="sm" variant="outline" onPress={() => load(role.id, true)}>
+              {t("teamBuilder.template")}
+            </Button>
+            {role.id !== "catalyst" && !role.temporary && (
+              <Button
+                size="sm"
+                variant="outline"
+                isDisabled={role.running}
+                onPress={() => review({ action: "local", data: { id, patch: { archived: !role.archived } } })}
+              >
+                {t(role.archived ? "teamBuilder.reactivate" : "teamBuilder.archive")}
+              </Button>
+            )}
+            {!role.temporary && (
+              <Button
+                size="sm"
+                variant="outline"
+                onPress={() => review({ action: "local", data: { id, patch: { pinned: !role.pinned } } })}
+              >
+                {t(role.pinned ? "teamBuilder.unpin" : "teamBuilder.pin")}
+              </Button>
+            )}
+          </div>
         </>
       )}
       <label>
-        {t("teamBuilder.alias")} <input value={alias} onChange={(e) => setAlias(e.target.value)} />
+        {t("teamBuilder.alias")}
+        <input value={alias} onChange={(e) => setAlias(e.target.value)} />
       </label>
       {!role?.builtin && (
-        <label>
-          {t("teamBuilder.connection")}{" "}
-          <select value={connection} onChange={(e) => connect(e.target.value)}>
+        <div className="team-field">
+          <span>{t("teamBuilder.connection")}</span>
+          <Select label={t("teamBuilder.connection")} value={connection} onChange={connect}>
             <option value="">{t("teamBuilder.unbound")}</option>
             {team.choices.map((c) => (
               <option value={binding(c)} key={binding(c)}>
-                {[c.client, c.model, c.effort].filter(Boolean).join(" · ")}
+                {[
+                  t(`dialogue.resource.via_${c.client}`, { defaultValue: c.client }),
+                  c.model,
+                  c.effort && t(`teamBuilder.${c.effort}`, { defaultValue: c.effort }),
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
               </option>
             ))}
-          </select>
-        </label>
+          </Select>
+        </div>
       )}
       {!role?.builtin && (
-        <label>
-          <input type="checkbox" checked={readSelected} onChange={(e) => allowRead(e.target.checked)} />
+        <Check checked={readSelected} onChange={allowRead}>
           {t("teamBuilder.read_selected")}
-        </label>
+        </Check>
       )}
       {role && (
-        <button
-          type="button"
-          onClick={() =>
+        <Button
+          size="sm"
+          variant="outline"
+          onPress={() =>
             review({
               action: "local",
               data: {
@@ -142,7 +156,7 @@ export function SpecialistEditor({ team, review, initial = "" }: EditorProps & {
           }
         >
           {t("teamBuilder.preview_local")}
-        </button>
+        </Button>
       )}
       {!role?.builtin && !role?.temporary && (
         <form
@@ -162,10 +176,10 @@ export function SpecialistEditor({ team, review, initial = "" }: EditorProps & {
             });
           }}
         >
-          <p>{t("teamBuilder.english")}</p>
+          <p className="muted">{t("teamBuilder.english")}</p>
           {texts.map((field) => (
             <label key={field}>
-              {t(`teamBuilder.${field}`)}{" "}
+              {t(`teamBuilder.${field}`)}
               <textarea
                 required
                 readOnly={field === "id" && !!role}
@@ -178,26 +192,30 @@ export function SpecialistEditor({ team, review, initial = "" }: EditorProps & {
             <fieldset key={field}>
               <legend>{t(`teamBuilder.${field}`)}</legend>
               {(field === "tools" ? ["open_sources"] : ["selection", "draft", "document"]).map((v) => (
-                <label key={v}>
-                  <input
-                    type="checkbox"
-                    checked={form[field].includes(v)}
-                    onChange={(e) =>
-                      setForm({
-                        ...form,
-                        [field]: e.target.checked ? [...form[field], v] : form[field].filter((x) => x !== v),
-                      })
-                    }
-                  />
+                <Check
+                  key={v}
+                  look="chip"
+                  checked={form[field].includes(v)}
+                  onChange={(on) =>
+                    setForm({
+                      ...form,
+                      [field]: on ? [...form[field], v] : form[field].filter((x) => x !== v),
+                    })
+                  }
+                >
                   {t(`teamBuilder.${v}`)}
-                </label>
+                </Check>
               ))}
             </fieldset>
           ))}
           {(["model", "effort"] as const).map((field) => (
-            <label key={field}>
-              {t(`teamBuilder.${field}`)}{" "}
-              <select value={form[field]} onChange={(e) => setForm({ ...form, [field]: e.target.value })}>
+            <div className="team-field" key={field}>
+              <span>{t(`teamBuilder.${field}`)}</span>
+              <Select
+                label={t(`teamBuilder.${field}`)}
+                value={form[field]}
+                onChange={(value) => setForm({ ...form, [field]: value })}
+              >
                 {(field === "model"
                   ? [
                       ...new Set([
@@ -214,16 +232,19 @@ export function SpecialistEditor({ team, review, initial = "" }: EditorProps & {
                     {t(`teamBuilder.${v}`, { defaultValue: v })}
                   </option>
                 ))}
-              </select>
-            </label>
+              </Select>
+            </div>
           ))}
           {!role && (
-            <label>
-              <input type="checkbox" checked={temporary} onChange={(e) => setTemporary(e.target.checked)} />
+            <Check checked={temporary} onChange={setTemporary}>
               {t("teamBuilder.temporary")}
-            </label>
+            </Check>
           )}
-          <button type="submit">{t("teamBuilder.preview")}</button>
+          <div className="cat-finding__buttons">
+            <Button size="sm" type="submit">
+              {t("teamBuilder.preview")}
+            </Button>
+          </div>
         </form>
       )}
     </section>

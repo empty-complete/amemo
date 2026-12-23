@@ -40,6 +40,11 @@ for (const feature of ["team", "keeper", "chat", "crystals", "settings", "review
     JSON.parse(readFileSync(join(here, "..", "src", "features", feature, "i18n", "ru.json"), "utf8")),
   );
 }
+// the team editor of the Catalyst loads its own texts
+merge(
+  dict,
+  JSON.parse(readFileSync(join(here, "..", "src", "features", "keeper", "team-i18n", "ru.json"), "utf8")),
+);
 // the Catalyst dialogue texts (chat, refusals and command hints) load with the chat; their file has no namespace
 dict.dialogue = JSON.parse(
   readFileSync(join(here, "..", "src", "features", "chat", "dialogue-i18n", "ru.json"), "utf8"),
@@ -3931,6 +3936,11 @@ const scenes = {
     await page.waitForLoadState("networkidle").catch(() => {});
     await page.waitForTimeout(800);
     await shot(page, "73-catalyst-team");
+    // the Git tab with its history: one row per entry
+    await panel.getByRole("tab", { name: t("teamBuilder.tab_git") }).click();
+    await panel.getByRole("button", { name: t("teamBuilder.history") }).click();
+    await page.waitForTimeout(300);
+    await shot(page, "73-catalyst-team-git");
   },
   async "74-catalyst-revision"(page) {
     const panel = await catalystChat(page, { reports: true });

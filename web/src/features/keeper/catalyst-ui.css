@@ -163,3 +163,54 @@
 .cat-ui code {
   overflow-wrap: anywhere;
 }
+
+/* the team editor: title and close icon on one line, tabs, forms of one column */
+.team-builder__head {
+  justify-content: space-between;
+  flex-wrap: nowrap !important;
+}
+.team-builder__head > h4 {
+  flex: 1 1 auto !important;
+}
+.team-builder__tabs {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+.team-form {
+  display: grid !important;
+  gap: var(--s-sm);
+  padding-top: var(--s-xs);
+}
+.team-form > label {
+  display: grid;
+  gap: var(--s-3xs);
+}
+.team-form fieldset {
+  display: flex !important;
+  flex-wrap: wrap;
+  gap: var(--s-xs);
+}
+.team-builder__file {
+  display: grid !important;
+  gap: var(--s-3xs);
+}
+/* one history entry is one row: box, reason, date, restore icon */
+.team-history li.team-history__row {
+  display: grid !important;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--s-xs);
+}
+.team-history__row > * {
+  flex: none !important;
+}
+.team-compare dl {
+  margin-top: var(--s-3xs);
+}
+.team-field {
+  display: grid !important;
+  gap: var(--s-3xs);
+}
+.team-field > span {
+  color: var(--muted);
+}

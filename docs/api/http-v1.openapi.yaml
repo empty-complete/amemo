@@ -4513,7 +4513,7 @@ components:
         style: {"type":"string"}
         language: {"type":"string","enum":["system","en","ru"]}
         choices: {"type":"array","items":{"$ref":"#/components/schemas/CatalystConnection"}}
-        history: {"type":"array","items":{"type":"object","additionalProperties":false,"required":["commit","summary"],"properties":{"commit":{"type":"string"},"summary":{"type":"string"}}}}
+        history: {"type":"array","items":{"type":"object","additionalProperties":false,"required":["commit","summary"],"properties":{"commit":{"type":"string"},"summary":{"type":"string"},"action":{"type":["string","null"],"description":"What the change did (role, temporary, local, select, style, reset, restore, import, package, publish); null for an entry of another kind"},"at":{"type":["integer","null"],"description":"Commit time, Unix seconds; null when the settings store cannot be read"}}}}
     TeamLocalChange:
       type: object
       additionalProperties: false

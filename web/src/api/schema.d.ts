@@ -3965,6 +3965,10 @@ export interface components {
             history: {
                 commit: string;
                 summary: string;
+                /** @description What the change did (role, temporary, local, select, style, reset, restore, import, package, publish); null for an entry of another kind */
+                action?: string | null;
+                /** @description Commit time, Unix seconds; null when the settings store cannot be read */
+                at?: number | null;
             }[];
         };
         TeamLocalChange: {
