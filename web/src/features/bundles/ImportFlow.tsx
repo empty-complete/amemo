@@ -157,7 +157,8 @@ export function ImportFlow() {
           {err}
         </p>
       )}
-      {rep && (
+      {rep?.format === "ontology" && <p role="status">{t("bundles.ontology_template")}</p>}
+      {rep && rep.format !== "ontology" && (
         <section className="bcard" aria-label={t("bundles.in_bundle")}>
           <h2>{t("bundles.in_bundle")}</h2>
           {notes ? (

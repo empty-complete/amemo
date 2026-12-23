@@ -564,3 +564,509 @@ def test_independent_reviewer_reopens_unverified_evidence_once_and_reports_parti
                (offer["report"], step))
     pending = audit.client.get(REPORTS + "/" + offer["report"]).json()
     assert pending["coverage"]["pending"] == 1 and pending["stopped"] == "provider_limit"
+
+
+def test_structural_pass_is_deterministic_and_needs_no_model():
+    def cite(atom):
+        return {"atom": atom, "quote": atom.upper(), "field": "body", "language": "en", "start": 0, "end": 1}
+
+    items = {
+        "a": ("m", {"body_key": "x", "kind_known": False, "unconfirmed_sources": True, "link_crystals": {"o": 3},
+                    "edges": [{"src": "a", "dst": "b", "valid": False, "cross_crystal": True},
+                              {"src": "c", "dst": "a", "valid": True, "cross_crystal": True}]}),
+        "b": ("o", {"body_key": "x", "kind_known": True}),
+        "c": ("o", {"body_key": "y", "kind_known": True}),
+    }
+    sources = [cite("a"), cite("b"), cite("c")]
+    found = findings.structural("a", items, sources)
+    assert found == findings.structural("a", items, sources)
+    kinds = {body["kind"]: {s["atom"] for s in body["evidence"]} for _, body in found}
+    assert kinds == {"duplicate": {"a", "b"}, "unknown_kind": {"a"}, "invalid_link": {"a", "b"},
+                     "unconfirmed_source": {"a"}, "placement": {"a", "b", "c"}}
+    assert all(body["structural"] and body["claim"] == "A" and not body["unverified"] for _, body in found)
+    # the same pair seen from the other page is the same topic
+    assert {t for t, b in found if b["kind"] == "duplicate"} == {
+        t for t, b in findings.structural("b", items, sources) if b["kind"] == "duplicate"}
+    # a topic names only its records: other neighbours on the page or a third link change nothing
+    def topic(found, kind):
+        return {t for t, b in found if b["kind"] == kind}
+    alone = {k: v for k, v in items.items() if k != "c"}
+    more = {**items, "a": ("m", {**items["a"][1], "link_crystals": {"o": 4}})}
+    for kind in ("placement", "duplicate"):
+        assert topic(found, kind) == topic(findings.structural("a", alone, sources), kind) == topic(
+            findings.structural("a", more, sources), kind)
+    # a selected fragment carries no pinned metadata: nothing to check structurally
+    assert findings.structural("a", {"a": ("m", {})}, [cite("a")]) == []
+
+    def kinds_of(found):
+        return {body["kind"] for _, body in found}
+    # a merged, rejected or deprecated copy is resolved already, and so is a pair the person called different
+    for status in findings.RETIRED:
+        retired = {**items, "b": ("o", {**items["b"][1], "status": status})}
+        assert "duplicate" not in kinds_of(findings.structural("a", retired, sources))
+        assert "duplicate" not in kinds_of(findings.structural("b", retired, sources))
+    assert "duplicate" not in kinds_of(findings.structural("a", items, sources, frozenset({frozenset("ab")})))
+    # links the page does not show count too: one link inside the record's own crystal keeps it in place
+    spread = {**items, "a": ("m", {**items["a"][1], "link_crystals": {"o": 3, "m": 1}})}
+    assert "placement" not in kinds_of(findings.structural("a", spread, sources))
+    assert "placement" not in kinds_of(findings.structural("a", {**items, "a": ("m", {**items["a"][1],
+                                                                 "link_crystals": {"o": 2, "n": 1}})}, sources))
+
+
+def test_structural_pass_reports_a_duplicate_the_models_did_not_name(audit, pg):
+    a = note(pg, "Copper", body="Copper conducts heat well.")
+    b = note(pg, "Copper again", body="Copper conducts heat well.")
+    audit.answer = lambda inputs: []
+    offer = audit.preview([a, b])
+    audit.start(offer)
+    result = audit.finish(offer)
+    assert result["state"] == "completed" and result["coverage"]["structural"] == 2
+    (duplicate,) = [f for f in result["findings"] if f["kind"] == "duplicate"]
+    assert duplicate["structural"] and {s["atom"] for s in duplicate["evidence"]} == {str(a), str(b)}
+
+
+def test_vanished_topic_is_resolved_only_after_its_pages_were_reviewed_again(audit, pg):
+    a = note(pg, "Claim to recheck")
+    first = audit.preview([a])
+    audit.start(first)
+    (finding,) = audit.finish(first)["findings"]
+    audit.answer = lambda inputs: []
+
+    def repeat():
+        offer = audit.client.post(PREVIEW, json={"prior": first["report"], "mode": "full"}).json()
+        audit.start(offer)
+        assert audit.finish(offer)["findings"] == []
+        return offer
+
+    def change(offer):
+        reply = audit.client.get(REPORTS + "/" + offer["report"], params={"against": first["report"]})
+        (row,) = reply.json()["comparison"]
+        assert row["topic"] == finding["topic"]
+        return row["change"]
+
+    # nothing changed: the model only stopped naming it
+    assert change(repeat()) == "unverified"
+    note(pg, "Claim to recheck", body="Claim to recheck, corrected", old=a)
+    again = repeat()
+    assert change(again) == "resolved"
+    # a page that was skipped (or only reused) in the later report proves nothing
+    pg.execute("UPDATE catalyst_revision_unit SET outcome='skipped' WHERE report=%s", (again["report"],))
+    assert change(again) == "unverified"
+
+
+def test_declined_finding_stays_declined_after_reload(audit, pg):
+    a = note(pg, "Finding to dismiss")
+    offer = audit.preview([a])
+    audit.start(offer)
+    (finding,) = audit.finish(offer)["findings"]
+    assert finding["declined"] is False
+    url = REPORTS + "/" + offer["report"] + "/declined"
+    before = knowledge_state(pg)
+    reply = audit.client.post(url, json={"topic": finding["topic"], "declined": True})
+    assert reply.json() == {"topic": finding["topic"], "declined": True}
+    assert audit.client.post(url, json={"topic": finding["topic"], "declined": True}).json()["declined"] is True
+    assert knowledge_state(pg) == before
+    (reloaded,) = audit.client.get(REPORTS + "/" + offer["report"]).json()["findings"]
+    assert reloaded["declined"] is True
+    assert audit.client.post(url, json={"topic": "0" * 64, "declined": True}).status_code == 404
+    audit.client.post(url, json={"topic": finding["topic"], "declined": False}).raise_for_status()
+    assert audit.client.get(REPORTS + "/" + offer["report"]).json()["findings"][0]["declined"] is False
+
+
+def test_declined_finding_stays_declined_in_the_next_report(audit, pg):
+    a = note(pg, "Finding to keep dismissed")
+    first = audit.preview([a])
+    audit.start(first)
+    (finding,) = audit.finish(first)["findings"]
+    audit.client.post(REPORTS + "/" + first["report"] + "/declined",
+                      json={"topic": finding["topic"], "declined": True}).raise_for_status()
+    # a reused page and a page reviewed again on the same revisions give the same finding: it stays declined
+    for mode in ("incremental", "full"):
+        offer = audit.client.post(PREVIEW, json={"prior": first["report"], "mode": mode}).json()
+        audit.start(offer)
+        (again,) = audit.finish(offer)["findings"]
+        assert again["topic"] == finding["topic"] and again["declined"] is True
+    # declining is not a change of the finding
+    url = REPORTS + "/" + offer["report"]
+    audit.client.post(url + "/declined", json={"topic": finding["topic"], "declined": False}).raise_for_status()
+    (row,) = audit.client.get(url, params={"against": first["report"]}).json()["comparison"]
+    assert row["change"] == "persistent"
+    audit.client.post(url + "/declined", json={"topic": finding["topic"], "declined": True}).raise_for_status()
+    # a new revision of the record is a new ground: the finding opens again
+    note(pg, "Finding to keep dismissed", body="Finding to keep dismissed, edited", old=a)
+    edited = audit.client.post(PREVIEW, json={"prior": first["report"], "mode": "full"}).json()
+    audit.start(edited)
+    (opened,) = audit.finish(edited)["findings"]
+    assert opened["declined"] is False
+
+
+def test_a_pair_marked_as_different_is_no_duplicate_in_the_next_incremental_report(audit, pg):
+    from amemo import duplicates
+
+    a = note(pg, "Copper", body="Copper conducts heat well.")
+    b = note(pg, "Copper again", body="Copper conducts heat well.")
+    audit.answer = lambda inputs: []
+    first = audit.preview([a, b])
+    audit.start(first)
+    assert [f["kind"] for f in audit.finish(first)["findings"]] == ["duplicate"]
+    duplicates.mark_distinct(pg, a, b, agent="person:ann")
+    for _ in range(2):
+        offer = audit.client.post(PREVIEW, json={"prior": first["report"], "mode": "incremental"}).json()
+        audit.start(offer)
+        result = audit.finish(offer)
+        # both pages are reused, and their structural findings are made again from today's decisions
+        assert result["coverage"]["reused"] == 2
+        assert [f for f in result["findings"] if f["kind"] == "duplicate"] == []
+
+
+def test_placement_counts_every_link_the_reader_may_see(audit, pg):
+    audit.answer = lambda inputs: []
+    work = crystals.create(pg, "Work", agent="person:ann")["id"]
+    home = crystals.create(pg, "Home", agent="person:ann")["id"]
+    basis = [note(pg, f"Basis {n}") for n in range(3)]
+    payload = {"kind": "note", "label": {"en": "Conclusion"}, "body": {"en": "Conclusion"}, "basis": "assumed",
+               "derived_from": [f"atm:{b}" for b in basis]}
+    conclusion = records.commit(pg, [records.Item("atom", payload)], agent="person:ann").revisions[0].record_id
+    elsewhere = [note(pg, f"Work {n}", crystal=work) for n in range(2)]
+    for far in elsewhere:
+        link(pg, "see_also", conclusion, far)
+
+    def placed(offer, record):
+        audit.start(offer)
+        reach, = pg.execute("SELECT metadata->'link_crystals' FROM catalyst_snapshot_item WHERE report=%s AND atom=%s",
+                            (offer["report"], record)).fetchone()
+        own = [f for f in audit.finish(offer)["findings"]
+               if f["kind"] == "placement" and f["evidence"][0]["atom"] == str(record)]
+        return reach, own
+
+    # derived_from inside its own crystal counts: three links stay at home
+    first = audit.preview([conclusion, *basis])
+    reach, found = placed(first, conclusion)
+    assert reach == {audit.crystal: 3, str(work): 2} and found == []
+    # the set-based count gives what a count per record gives
+    assert dict(pg.execute("SELECT atom::text,metadata->'link_crystals' FROM catalyst_snapshot_item WHERE report=%s",
+                           (first["report"],)).fetchall()) == dict(pg.execute(REACH_PER_RECORD, (first["report"],)))
+    # links into a crystal outside this revision count too
+    lone = note(pg, "Lone")
+    for far in elsewhere:
+        link(pg, "see_also", lone, far)
+    for n in range(5):
+        link(pg, "see_also", lone, note(pg, f"Home {n}", crystal=home))
+    reach, found = placed(audit.preview([lone, *elsewhere], crystals=[audit.crystal, str(work)]), lone)
+    assert reach == {str(work): 2, str(home): 5} and found == []
+
+
+# the count of 0057 before it was set-based: one lateral query per record (no private records in these tests)
+REACH_PER_RECORD = """
+    SELECT i.atom::text,coalesce((SELECT jsonb_object_agg(k.crystal,k.n) FROM (
+      SELECT far.crystal::text crystal,count(*) n FROM (
+        SELECT dst_atom far_id FROM link WHERE src_atom=i.atom AND retired_at IS NULL
+        UNION ALL SELECT src_atom FROM link WHERE dst_atom=i.atom AND retired_at IS NULL
+        UNION ALL SELECT about_id FROM atom_about WHERE revision_id=i.revision
+        UNION ALL SELECT atom_id FROM atom_derived WHERE revision_id=i.revision
+        UNION ALL SELECT cur.atom_id FROM atom_about ab JOIN atom_current cur ON cur.id=ab.revision_id
+          WHERE ab.about_id=i.atom
+        UNION ALL SELECT cur.atom_id FROM atom_derived dv JOIN atom_current cur ON cur.id=dv.revision_id
+          WHERE dv.atom_id=i.atom
+      ) l JOIN atom far ON far.id=l.far_id WHERE far.id<>i.atom GROUP BY far.crystal) k),'{}'::jsonb)
+    FROM catalyst_snapshot_item i WHERE i.report=%s
+"""
+
+
+def misplaced(audit, pg):
+    """A note in main whose two links lead into Work, reviewed with the two Work notes: one placement finding."""
+    audit.answer = lambda inputs: []
+    work = crystals.create(pg, "Work", agent="person:ann")["id"]
+    lone = note(pg, "Misplaced")
+    far = [note(pg, f"Work note {n}", crystal=work) for n in range(2)]
+    for other in far:
+        link(pg, "see_also", lone, other)
+    first = audit.preview([lone, *far], crystals=[audit.crystal, str(work)], mode="full")
+    audit.start(first)
+    (finding,) = [f for f in audit.finish(first)["findings"]
+                  if f["kind"] == "placement" and f["evidence"][0]["atom"] == str(lone)]
+    return work, lone, far, first, finding
+
+
+def test_a_note_outside_the_revision_reuses_every_page_and_still_moves_placement(audit, pg):
+    work, lone, far, first, finding = misplaced(audit, pg)
+    # a new note in a crystal outside the revision links to the misplaced one: no model reads link_crystals, so
+    # every page is reused, and the structural pass sees the new link
+    home = crystals.create(pg, "Home", agent="person:ann")["id"]
+    link(pg, "see_also", lone, note(pg, "Home note", crystal=home))
+    count = len(audit.calls)
+    offer = audit.client.post(PREVIEW, json={"prior": first["report"], "mode": "incremental"}).json()
+    audit.start(offer)
+    result = audit.finish(offer)
+    assert result["coverage"]["reused"] == 3 and len(audit.calls) == count
+    assert not [f for f in result["findings"] if f["topic"] == finding["topic"]]
+
+
+def test_a_declined_placement_stays_declined_when_only_its_neighbours_change(audit, pg):
+    work, lone, far, first, finding = misplaced(audit, pg)
+    audit.client.post(REPORTS + "/" + first["report"] + "/declined",
+                      json={"topic": finding["topic"], "declined": True}).raise_for_status()
+    note(pg, "Work note 0", body="Work note 0, edited", old=far[0])
+    link(pg, "see_also", lone, note(pg, "Work note 2", crystal=work))
+    offer = audit.client.post(PREVIEW, json={"prior": first["report"], "mode": "full"}).json()
+    audit.start(offer)
+    (again,) = [f for f in audit.finish(offer)["findings"] if f["topic"] == finding["topic"]]
+    assert again["declined"] is True
+
+
+def test_one_duplicate_finding_per_group_of_the_same_text(audit, pg):
+    from amemo.catalyst.revision import runtime
+
+    same = [note(pg, f"Copy {n}", body="The same sentence in every note.") for n in range(60)]
+    blank = [note(pg, f"Blank {n}", body="   ") for n in range(2)]
+    offer = audit.preview([*same, *blank])
+    units = [str(a) for a in [*same, *blank]]
+    found = runtime.structural(pg, offer["report"], units)
+    duplicates = {topic: body for unit in units for topic, body in found.get(unit, []) if body["kind"] == "duplicate"}
+    (body,) = duplicates.values()
+    # the group is one finding; it cites the first five members by id and counts all of them
+    assert body["members"] == 60 and [s["atom"] for s in body["evidence"]] == sorted(map(str, same))[:5]
+    # each member's page stores the same finding, blank notes are no duplicates
+    assert sum(1 for unit in units for _, b in found.get(unit, []) if b["kind"] == "duplicate") == 60
+    assert pg.execute("SELECT count(*) FROM catalyst_snapshot_item WHERE report=%s AND atom=ANY(%s) "
+                      "AND metadata->>'body_key' IS NOT NULL", (offer["report"], blank)).fetchone() == (0,)
+
+
+def test_the_map_reads_a_derived_note_and_a_note_that_mentions_another_alone(audit, pg):
+    basis = note(pg, "Basis")
+    payload = {"kind": "note", "label": {"en": "Derived"}, "body": {"en": "Derived"}, "basis": "assumed",
+               "derived_from": [f"atm:{basis}"]}
+    derived = records.commit(pg, [records.Item("atom", payload)], agent="person:ann").revisions[0].record_id
+    mentions = note(pg, "Mentions", body=f"See [[atm:{basis}|Basis]] for the ground.")
+    for record in (derived, mentions):
+        reply = audit.client.post(DIALOGUE + "/context", json={"atoms": [str(record)], "language": "en", "map": True})
+        assert reply.status_code == 200, reply.text
+        assert reply.json()["missing"] == 0 and [n["atom"] for n in reply.json()["nodes"]] == [str(record)]
+
+
+def test_a_decline_survives_a_stopped_report_and_a_new_connection(audit, pg):
+    a = note(pg, "Finding to keep dismissed after a stop")
+    first = audit.preview([a])
+    audit.start(first)
+    (finding,) = audit.finish(first)["findings"]
+    audit.client.post(REPORTS + "/" + first["report"] + "/declined",
+                      json={"topic": finding["topic"], "declined": True}).raise_for_status()
+    # a repeat that is stopped before its page: the decline is still the latest word on this topic
+    stopped = audit.client.post(PREVIEW, json={"prior": first["report"], "mode": "full"}).json()
+    job = audit.start(stopped)
+    version = audit.client.get(API + "/jobs/" + job["id"]).json()["version"]
+    audit.client.post(API + "/jobs/" + job["id"] + "/actions",
+                      json=dict(action="cancel", action_key="stop", expected_version=version)).raise_for_status()
+    # another connection changes the method: there is no baseline, the decline is still carried over
+    accounts.add(pg, "claude", "Second account", "second-fixture-key")
+    offer = audit.preview([a], mode="full")
+    audit.start(offer)
+    (again,) = audit.finish(offer)["findings"]
+    assert again["topic"] == finding["topic"] and again["declined"] is True
+
+
+def test_resolved_needs_every_page_that_found_the_topic(audit, pg):
+    a, b = note(pg, "Left claim"), note(pg, "Right claim")
+    link(pg, "see_also", a, b)
+    # both pages cite the same record: one topic found on two pages
+    audit.answer = lambda inputs: [{**audit.finding(inputs)[0], "evidence": [
+        min(inputs["sources"], key=lambda s: s["atom"])]}]
+    first = audit.preview([a, b])
+    audit.start(first)
+    (finding,) = audit.finish(first)["findings"]
+    assert pg.execute("SELECT count(*) FROM catalyst_finding WHERE report=%s", (first["report"],)).fetchone() == (2,)
+    audit.answer = lambda inputs: []
+    note(pg, "Left claim", body="Left claim, corrected", old=a)
+    note(pg, "Right claim", body="Right claim, corrected", old=b)
+    again = audit.client.post(PREVIEW, json={"prior": first["report"], "mode": "full"}).json()
+    audit.start(again)
+    audit.finish(again)
+
+    def change():
+        reply = audit.client.get(REPORTS + "/" + again["report"], params={"against": first["report"]})
+        (row,) = reply.json()["comparison"]
+        assert row["topic"] == finding["topic"]
+        return row["change"]
+
+    assert change() == "resolved"
+    pg.execute("DELETE FROM catalyst_revision_unit WHERE report=%s AND atom=%s", (again["report"], b))
+    assert change() == "unverified"
+
+
+def test_the_map_gets_the_readable_records_and_the_chat_gets_all_or_none(audit, pg):
+    a = note(pg, "Readable")
+    hidden = note(pg, "Hidden", private=True)
+    unknown = "0193b7c2-5e1a-7d40-9f2e-000000000000"
+    for other in (hidden, unknown):
+        ids = [str(a), str(other)]
+        assert audit.client.post(DIALOGUE + "/context", json={"atoms": ids, "language": "en"}).status_code == 403
+        reply = audit.client.post(DIALOGUE + "/context", json={"atoms": ids, "language": "en", "map": True})
+        assert reply.status_code == 200, reply.text
+        body = reply.json()
+        # an unknown and a hidden record look the same
+        assert body["missing"] == 1 and [n["atom"] for n in body["nodes"]] == [str(a)]
+        (node,) = body["nodes"]
+        assert node["title"] == "Readable" and node["kind"] == "note" and node["crystal"]["id"] == audit.crystal
+    assert "missing" not in audit.client.post(DIALOGUE + "/context",
+                                              json={"atoms": [str(a)], "language": "en"}).json()
+
+
+def test_a_note_citing_a_hidden_record_skips_only_its_own_unit(audit, pg):
+    audit.answer = lambda inputs: []
+    hidden = note(pg, "Hidden", private=True)
+    odd = note(pg, "Only an id", body=f"atm:{hidden}")
+    a = note(pg, "Copper", body="Copper conducts heat well.")
+    b = note(pg, "Copper again", body="Copper conducts heat well.")
+    first = audit.preview([odd, a, b])
+    audit.start(first)
+    done = audit.finish(first)
+    # a record whose revision the Catalyst may not read skips only itself: it is no neighbour of the copies
+    assert done["coverage"]["skipped"] == 1 and sum(done["skip_reasons"].values()) == 1
+    assert [f["kind"] for f in done["findings"] if f["kind"] == "duplicate"] == ["duplicate"]
+    # the incremental start runs the structural pass of every reused unit in one call: the odd note does not stop it
+    offer = audit.client.post(PREVIEW, json={"prior": first["report"], "mode": "incremental"}).json()
+    context = dict(message="/deep_revision", sources=[], scope=offer["scope"], report=offer["report"], confirm=True)
+    reply = audit.client.post(DIALOGUE, json=dict(thread=None, intent="deep_revision", client_key=offer["report"],
+                                                   context=context))
+    assert reply.status_code == 200, reply.text
+    result = audit.finish(offer)
+    assert [f["kind"] for f in result["findings"] if f["kind"] == "duplicate"] == ["duplicate"]
+
+
+
+def test_probe_the_start_of_an_incremental_repeat_with_2000_records(audit, pg):
+    """A probe on Actions: the start (snapshot, dependencies, reuse) of a repeat over 2000 unchanged records."""
+    import time
+
+    items = [records.Item("atom", {"kind": "note", "label": {"en": f"Note {n}"}, "body": {"en": f"Body {n}"},
+                                   "summary_plain": {"en": f"Note {n}"}, "tags": [f"t{n % 40}", f"u{n % 7}"],
+                                   "basis": "assumed"}) for n in range(2000)]
+    for at in range(0, 2000, 500):
+        records.commit(pg, items[at:at + 500], agent="person:ann")
+    first = audit.preview(mode="full")
+    job = audit.start(first)["id"]
+    # the baseline is filled in SQL, without a model: every page reviewed, the job completed
+    pg.execute("INSERT INTO catalyst_revision_unit(report,atom,outcome,checks) SELECT report,atom,'reviewed','{}' "
+               "FROM catalyst_snapshot_item WHERE report=%s ON CONFLICT DO NOTHING", (first["report"],))
+    pg.execute("UPDATE catalyst_job SET state='completed' WHERE id=%s", (job,))
+    pg.execute("UPDATE catalyst_report SET finished_at=now() WHERE id=%s", (first["report"],))
+    offer = audit.client.post(PREVIEW, json={"prior": first["report"], "mode": "incremental"}).json()
+    started = time.perf_counter()
+    audit.start(offer)
+    took = time.perf_counter() - started
+    deps, = pg.execute("SELECT count(*) FROM catalyst_report_dependency WHERE report=%s",
+                       (offer["report"],)).fetchone()
+    print(f"start of an incremental repeat over 2000 records: {took:.2f} s, {deps} dependencies")
+    reused, = pg.execute("SELECT count(*) FROM catalyst_revision_unit WHERE report=%s AND outcome='reused'",
+                         (offer["report"],)).fetchone()
+    print(f"{reused} pages reused")
+    assert deps >= 2000 and reused >= 2000
+    # a guard against quadratic growth only: a shared runner varies too much for a tight limit
+    assert took < 20, f"the start took {took:.2f} s"
+
+
+def test_a_revision_closed_during_a_page_goes_on_next_session(audit, pg):
+    for n in range(6):
+        note(pg, f"Page {n}", body=f"Text of page {n}.", tags=[f"p{n}"])
+    offer = audit.preview(mode="full")
+    reply = audit.start(offer)
+    sent, closed, base = [], [], audit.state.catalyst_registry.complete
+
+    def send(choice, keys, instruction, inputs, parents, attempt):
+        # one call is one check of one page: the six checks of a page share its inputs, not their instruction
+        sent.append(json.dumps([instruction, inputs], sort_keys=True))
+        return base(choice, keys, instruction, inputs, parents, attempt)
+    audit.state.catalyst_registry.complete = send
+    assert audit.tick()
+
+    def closing(*args):
+        answer = send(*args)
+        closed.append(True)   # the app closes while this page's answer arrives
+        return answer
+    audit.state.catalyst_registry.complete = closing
+    recovery.tick(audit.state.pool.connection, audit.state.catalyst_registry, audit.state.catalyst_owner,
+                  lambda: not closed)
+    audit.state.catalyst_registry.complete = send
+    assert pg.execute("SELECT state FROM catalyst_job WHERE id=%s", (reply["id"],)).fetchone() == ("queued",)
+    report = audit.finish(offer)
+    assert report["job"]["state"] in ("completed", "partial") and not report["coverage"]["pending"]
+    # the check whose answer arrived as the app closed is replayed, not sent again: no check of a page twice
+    assert len(sent) == len(set(sent)) == len(audit.calls)
+
+
+def test_a_hidden_member_leaves_the_group_and_the_finding_stays(audit, pg):
+    text = "Twelve notes say the very same thing."
+    same = [note(pg, f"Copy {n}", body=text) for n in range(12)]
+    audit.answer = lambda inputs: []
+    offer = audit.preview(same)
+    audit.start(offer)
+
+    def duplicate():
+        report = audit.client.get(REPORTS + "/" + offer["report"]).json()
+        return [f for f in report["findings"] if f["kind"] == "duplicate"]
+    (found,) = [f for f in audit.finish(offer)["findings"] if f["kind"] == "duplicate"]
+    assert found["members"] == 12
+    note(pg, "Copy 4", body=text, old=same[4], private=True)
+    (found,) = duplicate()
+    visible = sorted(str(a) for n, a in enumerate(same) if n != 4)
+    assert found["members"] == 11 and [s["atom"] for s in found["evidence"]] == visible[:5]
+    assert str(same[4]) not in json.dumps(found)
+    for n in range(1, 12):
+        if n != 4:
+            note(pg, f"Copy {n}", body=text, old=same[n], private=True)
+    assert duplicate() == []
+
+
+def test_a_note_marked_different_from_the_others_is_no_member(audit, pg):
+    from amemo import duplicates
+    from amemo.catalyst.revision import runtime
+
+    text = "Three notes say the very same thing."
+    a, b, c = (note(pg, f"Copy {n}", body=text) for n in range(3))
+    audit.answer = lambda inputs: []
+    offer = audit.preview([a, b, c])
+    audit.start(offer)
+    (found,) = [f for f in audit.finish(offer)["findings"] if f["kind"] == "duplicate"]
+    assert found["members"] == 3
+    duplicates.mark_distinct(pg, c, a, agent="person:ann")
+    duplicates.mark_distinct(pg, c, b, agent="person:ann")
+    # the report shows the group without it; a new pass neither cites nor counts it
+    report = audit.client.get(REPORTS + "/" + offer["report"]).json()
+    (found,) = [f for f in report["findings"] if f["kind"] == "duplicate"]
+    assert found["members"] == 2 and str(c) not in [s["atom"] for s in found["evidence"]]
+    again = audit.preview([a, b, c])
+    units = list(map(str, (a, b, c)))
+    bodies = [body for unit in units for _, body in runtime.structural(pg, again["report"], units).get(unit, [])
+              if body["kind"] == "duplicate"]
+    assert bodies and all(body["members"] == 2 and str(c) not in json.dumps(body["evidence"]) for body in bodies)
+
+
+def test_a_denied_crystal_leaves_the_report_and_the_comparison_at_once(audit, pg):
+    """Two crystals, a full report and its repeat (reused pages and carried findings), a duplicate across both
+    crystals: after the policy denies the second crystal, the report, the comparison and their counts leave its
+    record out at the next read."""
+    other = crystals.create(pg, "Optics", agent="person:ann")["id"]
+    secret = "Mineral optics are confidential"
+    note(pg, "Ripple", body="The same sentence in both crystals.")
+    hidden = note(pg, secret, body="The same sentence in both crystals.", crystal=other)
+    note(pg, "Third", body="The same sentence in both crystals.")
+    both = [audit.crystal, str(other)]
+    first = audit.preview(crystals=both, mode="full")
+    audit.start(first)
+    audit.finish(first)
+    repeat = audit.client.post(PREVIEW, json={"prior": first["report"], "mode": "incremental"}).json()
+    audit.start(repeat)
+    shown = audit.finish(repeat)
+    assert str(hidden) in json.dumps(shown)
+    policy = audit.client.get(API + "/policy").json()
+    denied = audit.client.put(API + "/policy", json={"version": policy["version"], "crystal": str(other),
+                                                     "mode": "deny", "priority": "auto"})
+    assert denied.status_code == 200, denied.text
+    for params in ({}, {"against": first["report"]}):
+        r = audit.client.get(REPORTS + "/" + repeat["report"], params=params)
+        assert r.status_code == 200, r.text
+        text = json.dumps(r.json(), ensure_ascii=False)
+        assert str(hidden) not in text and secret not in text and str(other) not in text
+        assert r.json()["coverage"]["atoms"] == 2
+        duplicate = [f for f in r.json()["findings"] if f["kind"] == "duplicate"]
+        assert [f["members"] for f in duplicate] == [2]

@@ -130,11 +130,17 @@ def expired(conn, registry, owner, live_check):
             uncertain = [(v and not jobs.settle_signin(conn, a),) for a, v in cut]
             row = jobs._row(conn, owner, job)
             try:
+                # a changed input plans again instead of pausing (a running or uncertain step never repeats)
+                row = jobs.replan(conn, registry, row, jobs.resources.settings(conn, owner))
                 jobs.verify(conn, registry, row)
-                valid = True
-            except jobs.Refused:
-                valid = False
-            jobs.change(conn, job, resume("interrupted", live_check(), valid, any(v for (v,) in uncertain)))
+                valid, code = True, None
+            except jobs.Refused as exc:
+                valid, code = False, exc.code
+            state = resume("interrupted", live_check(), valid, any(v for (v,) in uncertain))
+            if state == "paused" and code:
+                jobs.hold(conn, row, code)      # paused by the service: it tries again by itself
+            else:
+                jobs.change(conn, job, state)
 
 
 def tick(connect, registry, owner, live_check):

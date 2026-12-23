@@ -1640,11 +1640,15 @@ def crystal_sync(conn: psycopg.Connection, crystal_id, *, agent: str, action, co
     """Синхронизация подключённого кристалла: now — обменяться сейчас; enable — включить (копия скачивается);
     disable — выключить и удалить копию (только с confirm; неотправленные — в личный кристалл move_to);
     resend — отправить снова отклонённые записи refs (новой единицей) и обменяться; resend_lost — отправить снова
-    ревизии, которых у сервера больше нет (sync.resend_lost)."""
+    ревизии, которых у сервера больше нет (sync.resend_lost); adopt_ontology — после остановки ontology_changed
+    взять схему сервера (sync.adopt_ontology)."""
     from . import sync
 
-    if action not in ("now", "enable", "disable", "resend", "resend_lost"):
-        raise BadRequest("action: now, enable, disable, resend or resend_lost")
+    if action not in ("now", "enable", "disable", "resend", "resend_lost", "adopt_ontology"):
+        raise BadRequest("action: now, enable, disable, resend, resend_lost or adopt_ontology")
+    if action == "adopt_ontology":
+        _person_crystals(agent, "takes the server's ontology")
+        return sync.adopt_ontology(conn, _remote_of(conn, crystal_id).name, store=store)
     if action == "resend":
         _person_crystals(agent, "sends records again")
         if not isinstance(refs, list) or not refs or len(refs) > MOVE_LIMIT:
@@ -3440,13 +3444,45 @@ def upload_finish(state: Path, upload_id: str, part: Path, *, owner: str, quota:
             root = bundle.unpack(part, folder / UPLOAD_DIR)
             Path(part).unlink()
         _within_quota(state, owner, quota, folder, "bundle upload")
-        report = notes_md.inspect(root) if notes_md.is_notes(root) else _export_report(root) or bundle.inspect(root)
+        report = _ontology_report(root) or (notes_md.inspect(root) if notes_md.is_notes(root) else
+                                            _export_report(root) or bundle.inspect(migrate.unpacked_root(root)[0]))
         _write_meta(folder, {"owner": owner, "created_at": _now()})
     except BaseException:
         _remove(folder)
         Path(part).unlink(missing_ok=True)
         raise
     return {"upload_id": upload_id, "report": _jsonable(report)}
+
+
+def _ontology_report(root: Path) -> dict | None:
+    """Отчёт загрузки чистого шаблона онтологии (crystal.lock и схема, без манифеста); иначе None. Читает его
+    POST /crystals/{id}/ontology/preview с полем upload."""
+    from .ontology.lock import LOCK_LIMIT, parse_lock
+
+    root = migrate.unpacked_root(root)[0]
+    lock = root / "crystal.lock"
+    if (root / "manifest.json").exists() or not lock.is_file() or lock.is_symlink() or lock.stat().st_size > LOCK_LIMIT:
+        return None
+    try:
+        parse_lock(lock.read_bytes())
+    except (ValueError, KeyError, TypeError):
+        return None            # a file of another program with the same name
+    if any(f.name.casefold() != "readme.md" for f in root.rglob("*.md")):
+        return None            # notes beside a schema stay notes
+    files = sum(1 for f in root.rglob("*") if f.is_file())
+    return {"format": "ontology", "counts": {"files": files}, "ok": True, "damaged": [], "unexpected": []}
+
+
+def ontology_upload(state: Path, upload_id, owner: str) -> tuple[str, str]:
+    """crystal.lock и схема из своей загрузки (шаблон или полная копия, распакованные bundle.unpack); загрузка
+    после чтения удаляется."""
+    from .ontology import portable
+
+    folder, _ = _stored(state, UPLOADS, upload_id, owner)
+    try:
+        return portable.from_folder(folder / UPLOAD_DIR)
+    finally:
+        _remove(folder)
 
 
 def _export_report(root: Path) -> dict | None:
@@ -3484,7 +3520,8 @@ def bundle_import(conn: psycopg.Connection, store: ObjectStore, state: Path, upl
     if notes_md.is_notes(folder / UPLOAD_DIR):
         return _jsonable(notes_md.import_(conn, store, docs, folder / UPLOAD_DIR, agent=agent, dry_run=dry,
                                           crystal=crystal))
-    result = bundle.import_(conn, store, folder / UPLOAD_DIR, agent=agent, trust=trust, dry_run=dry, crystal=crystal)
+    result = bundle.import_(conn, store, migrate.unpacked_root(folder / UPLOAD_DIR)[0], agent=agent, trust=trust,
+                            dry_run=dry, crystal=crystal)
     out = {"changeset_id": str(result.changeset_id) if result.changeset_id is not None else None,
            "counts": result.counts, "queued": result.queued, "warnings": result.warnings,
            "collisions": result.collisions, "complete": result.complete}

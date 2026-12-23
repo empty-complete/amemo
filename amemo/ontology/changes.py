@@ -11,7 +11,7 @@ from ..ids import uuid7
 from psycopg.errors import LockNotAvailable
 from psycopg.types.json import Jsonb
 from . import artifact, registry
-from .lock import digest, encode, make_lock, parse_lock
+from .lock import ARTIFACT_LIMIT, check_path, decode, digest, encode, make_lock, parse_lock
 
 ABSENT = object()
 
@@ -67,10 +67,13 @@ def _candidate(conn, crystal, request, *, network):
         "folder",
         "library",
         "renames",
+        "git",
     }:
         raise ValueError("invalid ontology proposal")
-    if len({"builtin", "lock", "rollback", "library"} & request.keys()) != 1:
+    if len({"builtin", "lock", "rollback", "library", "git"} & request.keys()) != 1:
         raise ValueError("select one source")
+    if "git" in request:
+        return _from_git(request["git"], network=network)
     if "library" in request:
         if request["library"] is not True:
             raise ValueError("library must be true")
@@ -98,6 +101,21 @@ def _candidate(conn, crystal, request, *, network):
         lock, upload=upload.encode() if upload is not None else None, cached=cached, fetch_git=network
     )
     return {"format": "amemo.crystal-lock/1", "ontology": pin}, raw
+
+
+def _from_git(spec, *, network):
+    if not isinstance(spec, dict) or set(spec) != {"url", "ref", "path"}:
+        raise ValueError("a Git source needs url, ref and path")
+    check_path(spec["path"])
+    if not network:
+        raise ValueError("a Git source needs the network")
+    source = {"kind": "git", "url": spec["url"], "path": spec["path"]}
+    source["commit"] = artifact.resolve_ref(spec["url"], spec["ref"])
+    raw = artifact.git_blob(source)
+    doc = decode(raw, ARTIFACT_LIMIT)
+    if not isinstance(doc, dict) or not all(isinstance(doc.get(k), str) for k in ("id", "version", "core")):
+        raise ValueError("incompatible ontology")
+    return make_lock(doc, raw, source), raw
 
 
 def _facts(conn, crystal, folder):

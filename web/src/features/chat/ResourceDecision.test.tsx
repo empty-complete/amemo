@@ -235,6 +235,44 @@ test("время на открытой странице идёт: прошедш
   expect(screen.getByText("Ждёт подписку, попытка вот-вот начнётся")).toBeInTheDocument();
 });
 
+test("подключения изменились после ответа: вопрос задаётся снова, с ключом по имени", async () => {
+  await renderWithApp(
+    <ResourceDecision
+      job={job({ ...question, switch: "key_changed" }, "waiting_user", { switch: "ask" })}
+      refresh={() => {}}
+    />,
+  );
+  expect(await screen.findByText("Подключения изменились. Продолжить на ключе API?")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Продолжить на ключе API" })).toBeInTheDocument();
+  // nothing is left to wait for
+  expect(screen.queryByRole("button", { name: "Подождать" })).toBeNull();
+});
+
+test("задачу держит сервис: причина и только остановка", async () => {
+  await renderWithApp(
+    <ResourceDecision job={job(null, "paused", { held: "input_changed" })} refresh={() => {}} />,
+  );
+  expect(
+    await screen.findByText("Подключения или источники изменились. Задача ждёт; её можно остановить."),
+  ).toBeInTheDocument();
+  expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Остановить"]);
+});
+
+test("пауза, которую поставил человек, вопроса не показывает", async () => {
+  const { container } = await renderWithApp(
+    <ResourceDecision job={job(null, "paused", { held: null })} refresh={() => {}} />,
+  );
+  expect(container.querySelector(".resource-decision")).toBeNull();
+});
+
+test("вопрос без предложения, задачу держит сервис: причина и остановка", async () => {
+  await renderWithApp(
+    <ResourceDecision job={job(null, "waiting_user", { held: "connection_required" })} refresh={() => {}} />,
+  );
+  expect(await screen.findByText(/Каталисту не на чем работать/)).toBeInTheDocument();
+  expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Остановить"]);
+});
+
 /** A Settings-like list: the answered job leaves it, as GET /catalyst/jobs drops it. */
 function SettingsList() {
   const [jobs, setJobs] = useState([job(question)]);

@@ -83,6 +83,75 @@ test("ревизия остановилась: отчёт говорит поч�
   expect(await screen.findByText(/Claude Code или Codex исчерпал лимит подписки/)).toBeInTheDocument();
 });
 
+test("отклонённая находка остаётся свёрнутой после перезагрузки", async () => {
+  let declined = false;
+  const sent: unknown[] = [];
+  server.use(
+    http.get("/api/v1/session", () => HttpResponse.json({ ...session, owner: true })),
+    http.get(`*/api/v1/catalyst/reports/${ID}`, () => {
+      const value = report(true);
+      return HttpResponse.json({ ...value, findings: value.findings.map((f) => ({ ...f, declined })) });
+    }),
+    http.post(`*/api/v1/catalyst/reports/${ID}/declined`, async ({ request }) => {
+      const body = (await request.json()) as { topic: string; declined: boolean };
+      sent.push(body);
+      declined = body.declined;
+      return HttpResponse.json(body);
+    }),
+  );
+  const first = await renderWithApp(<RevisionReport id={ID} owner="owner-decline" />);
+  (await screen.findByRole("button", { name: "Отклонить находку" })).click();
+  expect(await screen.findByRole("button", { name: "Показать отклонённую находку" })).toBeInTheDocument();
+  expect(sent).toEqual([{ topic: "t1", declined: true }]);
+  first.unmount();
+  await renderWithApp(<RevisionReport id={ID} owner="owner-decline-reload" />);
+  expect(await screen.findByRole("button", { name: "Показать отклонённую находку" })).toBeInTheDocument();
+  expect(screen.queryByText("Две записи называют разную высоту мачты.")).toBeNull();
+});
+
+test("структурная находка: без пустых строк модели", async () => {
+  server.use(
+    http.get("/api/v1/session", () => HttpResponse.json({ ...session, owner: true })),
+    http.get(`*/api/v1/catalyst/reports/${ID}`, () => {
+      const value = report(true);
+      const item = { ...value.findings[0], kind: "duplicate", status: "structural", structural: true };
+      return HttpResponse.json({ ...value, findings: [item] });
+    }),
+  );
+  renderWithApp(<RevisionReport id={ID} owner="owner-structural" />);
+  expect(await screen.findByText(/Дубль · без модели/)).toBeInTheDocument();
+  // no model looked for primary sources
+  expect(screen.queryByText(/Проверенные первоисточники/)).toBeNull();
+});
+
+test("точный граф находки открывается на карте", async () => {
+  const atom = "0193b7c2-0000-7000-8000-0000000000c3";
+  const cite = {
+    atom,
+    crystal: "0193b7c2-0000-7000-8000-0000000000c4",
+    number: 1,
+    revision: "0193b7c2-0000-7000-8000-0000000000c5",
+    field: "body" as const,
+    language: "ru" as const,
+    start: 0,
+    end: 4,
+    quote: "Мачта",
+  };
+  server.use(
+    http.get("/api/v1/session", () => HttpResponse.json({ ...session, owner: true })),
+    http.get(`*/api/v1/catalyst/reports/${ID}`, () => {
+      const value = report(true);
+      return HttpResponse.json({ ...value, findings: [{ ...value.findings[0], evidence: [cite, cite] }] });
+    }),
+  );
+  await renderWithApp(<RevisionReport id={ID} owner="owner-map" />);
+  const link = await screen.findByRole("link", { name: "Точный граф оснований" });
+  const url = new URL(link.getAttribute("href") ?? "", "http://x");
+  expect(url.pathname).toBe("/");
+  expect(url.searchParams.get("view")).toBe("map");
+  expect(JSON.stringify(Object.fromEntries(url.searchParams))).toContain(`atm:${atom}`);
+});
+
 test("новая редакция документа: находка просит проверить заново", async () => {
   const value = report(true);
   value.findings = value.findings.map((f) => ({ ...f, document_changed: true }));

@@ -14,7 +14,7 @@
     "core": "Core",
     "research": "Research",
     "project": "Project",
-    "import": "Import crystal.lock",
+    "import": "Import: archive or crystal.lock",
     "rollback": "Restore a previous generation",
     "researchQuestion": "Which experiments test this hypothesis?",
     "projectQuestion": "Which deliverables contribute to this milestone?",
@@ -34,7 +34,22 @@
     "cancel": "Cancel",
     "export": "Download schema template",
     "disk": "The database has activated the ontology. Reopen this wizard to retry writing crystal.lock.",
-    "invalid": "Select crystal.lock and a supported ontology file."
+    "invalid": "Select an archive or crystal.lock and a valid schema file.",
+    "file": "A .zip archive or crystal.lock",
+    "git": "GitHub repository",
+    "ref": "Branch, tag or commit",
+    "path": "Path to the schema",
+    "commit": "Commit",
+    "kind": "Kind",
+    "rel": "Link",
+    "property": "Property",
+    "rule": "Rule",
+    "allowed": "allowed",
+    "required": "required",
+    "recommended": "recommended",
+    "no_links": "no links",
+    "field": "field",
+    "min": "at least {{count}}"
   },
   "crystal": {
     "label": "Catalyst: {{state}}",
@@ -675,6 +690,7 @@
     "label": "Memory Map. {{records}}, {{links}}. Arrow keys follow links, Enter opens the record, Esc clears the selection",
     "role": "interactive map",
     "depth": "Depth",
+    "exact_missing": "Unavailable records: {{count}}",
     "fit": "Fit",
     "full": "Full screen",
     "close": "Close",
@@ -1297,7 +1313,8 @@
     "obsidian": "For Obsidian — folders and .md files",
     "obsidian_hint": "The same records as Markdown notes in your folders. Such an archive also loads into amemo, without review statuses and history.",
     "report_more": "A report to read",
-    "anthology_title_ph": "For example, «Campus: loads»"
+    "anthology_title_ph": "For example, «Campus: loads»",
+    "ontology_template": "This is a schema template, not a bundle. Open “Settings → Crystals → Crystal ontology”."
   },
   "content": {
     "formula": "Formula",
@@ -2204,7 +2221,8 @@
       "format_newer": "The server is newer than this amemo. The exchange stopped.",
       "conflict": "The exchange stopped: the answer of the server did not fit.",
       "detached": "The crystal is disconnected. The copy is kept.",
-      "off": "Synchronisation is off. The records of the crystal are not here."
+      "off": "Synchronisation is off. The records of the crystal are not here.",
+      "ontology_changed": "The server's schema changed while this device has unsent changes. The exchange stopped."
     },
     "do": {
       "parked_one": "{{count}} document of the server is set aside: {{reason}}.",
@@ -2223,7 +2241,10 @@
       "format_newer": "Update amemo: Settings → Profile → Updates.",
       "conflict": "Reason: {{error}}. The exchange tries again. If the error stays, tell the administrator of the server.",
       "detached": "To continue the exchange, connect the crystal again.",
-      "off": "Turn synchronisation on to get the records."
+      "off": "Turn synchronisation on to get the records.",
+      "ontology_changed": "Take the server's schema: the changes go to the server for its check.",
+      "adopt_ontology": "Take the server's schema",
+      "adopted": "The server's schema is taken."
     },
     "unsent_one": "{{count}} record not sent",
     "unsent_few": "{{count}} records not sent",

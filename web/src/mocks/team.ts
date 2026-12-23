@@ -326,6 +326,7 @@ export const handlersTeam = [
     }
     if (body.action === "resend")
       team.records = team.records.filter((x) => !(body.refs ?? []).includes(x.ref));
+    if (body.action === "adopt_ontology") setRemote({ state: "in_sync", unsent: 0 });
     if (body.action === "resend_lost") {
       team.records = team.records.filter((x) => x.state !== "lost");
       setRemote({ lost: 0, state: "in_sync" });

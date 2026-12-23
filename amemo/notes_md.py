@@ -271,7 +271,12 @@ SKIP_DIRS = {".obsidian", ".trash", ".git"}
 
 def is_notes(root: Path) -> bool:
     """Папка загрузки — заметки Markdown (а не подборка): нет manifest.json, есть .md."""
-    return not (Path(root) / "manifest.json").is_file() and any(_notes(Path(root)))
+    from .migrate import unpacked_root
+
+    # a full copy zipped again lies in one top folder and holds the .md pages of its packs
+    if (Path(root) / "manifest.json").is_file() or (unpacked_root(Path(root))[0] / "manifest.json").is_file():
+        return False
+    return any(_notes(Path(root)))
 
 
 def _notes(root: Path):

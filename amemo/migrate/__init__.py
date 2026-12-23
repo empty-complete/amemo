@@ -196,7 +196,7 @@ def unpacked_root(root: Path) -> tuple[Path, str | None]:
     """Корень распакованного архива хранилища: архив с одной папкой наверху и без файлов рядом — эта папка (и её
     имя как предлагаемое имя кристалла), иначе сам корень и None."""
     root = Path(root)
-    entries = [e for e in root.iterdir() if not e.name.startswith(".")]
+    entries = [e for e in root.iterdir() if not e.name.startswith(".") and e.name != "__MACOSX"]   # Finder's zip
     if len(entries) == 1 and entries[0].is_dir() and not entries[0].is_symlink():
         return entries[0], entries[0].name
     return root, None

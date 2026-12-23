@@ -29,7 +29,6 @@ def method(registry, settings, choices):
             choices,
             settings["mode"],
             jobs.resources.live(settings["roles"], choices),
-            settings["order"],
             [registry.steps["revision_" + r].instruction for r in CHECKS],
         ]
     )

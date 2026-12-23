@@ -20,14 +20,16 @@ def atom_ids(values):
         raise Refused("invalid_selection") from None
 
 
-def projection(conn, atoms, language):
+def projection(conn, atoms, language, *, partial=False):
+    """The current revisions of the records. A missing or hidden record refuses the whole set, or, for the map
+    (partial), is left out: an unknown and a hidden id look the same."""
     if visibility.current() is None or language not in ("en", "ru"):
         raise Refused("invalid_scope", 403)
     ids = atom_ids(atoms)
     rows = conn.execute("SELECT a.id,a.crystal,r.id,r.n,r.payload,r.recorded_at FROM atom a "
                         "JOIN atom_current r ON r.atom_id=a.id WHERE a.id=ANY(%s::uuid[]) AND "
                         + visibility.sql("a"), (ids,)).fetchall()
-    if len(rows) != len(ids):
+    if len(rows) != len(ids) and not partial:
         raise Refused("source_unavailable", 403)
     exact = verbatim.load(conn, "atom", [r for _, _, r, _, _, _ in rows])
     return {str(a): (str(c), str(r), n, verbatim.apply(payload, exact.get(r)), at.isoformat())
@@ -46,30 +48,83 @@ def excerpt(atom, row, field, language, start, end):
                 language=language, start=start, end=end, quote=text[start:end])
 
 
-def preview(conn, ids, language):
-    rows = projection(conn, ids, language)
+def whole(atom, row, language):
+    """The excerpt that stands for a whole record: the first filled field, from its start, at most 320 characters."""
+    for field in ("body", "summary_plain", "label"):
+        slots = row[3].get(field) or {}
+        lang = next((k for k in (language, "en", "ru") if isinstance(slots, dict) and slots.get(k)), None)
+        if lang:
+            return excerpt(atom, row, field, lang, 0, min(len(slots[lang]), 320))
+    return None
+
+
+def renew(conn, sources):
+    """Sources at the records' current revisions, when every one stands for a whole record. None when one is a
+    fragment the person chose: only the person can choose it again."""
+    if not isinstance(sources, list) or not sources:
+        return None
+    try:
+        current = projection(conn, atom_ids([s.get("atom") if isinstance(s, dict) else None for s in sources]), "en")
+    except Refused:
+        return None
+    renewed = []
+    for src in sources:
+        if type(src.get("number")) is not int:
+            return None
+        old = conn.execute("SELECT a.crystal,r.id,r.n,r.payload,r.recorded_at FROM atom_revision r "
+                           "JOIN atom a ON a.id=r.atom_id WHERE a.id=%s AND r.n=%s",
+                           (src["atom"], src["number"])).fetchone()
+        if not old:
+            return None
+        crystal, rev, n, payload, at = old
+        payload = verbatim.apply(payload, verbatim.load(conn, "atom", [rev]).get(rev))
+        try:
+            value = whole(src["atom"], (str(crystal), str(rev), n, payload, at.isoformat()), src.get("language"))
+            if value is None or value != {"revision": value["revision"], **src}:
+                return None
+            fresh = whole(src["atom"], current[src["atom"]], src["language"])
+        except (Refused, KeyError):
+            return None
+        if fresh is None:
+            return None
+        renewed.append(fresh)
+    return renewed
+
+
+def preview(conn, ids, language, *, partial=False):
+    """The whole-record sources, internal edges and nodes of a set of records. The chat asks for all of them; the
+    map (partial) gets the readable ones and the number it may not draw."""
+    rows = projection(conn, ids, language, partial=partial)
     sources = []
     for atom in ids:
-        row = rows[atom]
-        for field in ("body", "summary_plain", "label"):
-            slots = row[3].get(field) or {}
-            lang = next((k for k in (language, "en", "ru") if isinstance(slots, dict) and slots.get(k)), None)
-            if lang:
-                sources.append(excerpt(atom, row, field, lang, 0, min(len(slots[lang]), 320)))
-                break
-        else:
+        found = whole(atom, rows[atom], language) if atom in rows else None
+        if found is not None and partial and visibility.clean(conn, {"sources": [found]}) != {"sources": [found]}:
+            found = None
+        if found is None:
+            if partial:
+                continue
             raise Refused("source_unavailable", 403)
+        sources.append(found)
     if visibility.clean(conn, {"sources": sources}) != {"sources": sources}:
         raise Refused("source_unavailable", 403)
+    missing = len(ids) - len(sources)
+    ids = [s["atom"] for s in sources]
     links = edges(conn, ids)
     neighbours = {"atm:" + atom: set() for atom in ids}
     for edge in links:
         if edge["src"] != edge["dst"]:
             neighbours[edge["src"]].add(edge["dst"])
             neighbours[edge["dst"]].add(edge["src"])
+    status = dict(conn.execute("SELECT id::text,status FROM atom WHERE id=ANY(%s::uuid[])", (ids,)).fetchall())
+    from .. import api, crystals
+    labels = api._labels(conn, ["atm:" + a for a in ids])
+    places = crystals.of_records(conn, ["atm:" + a for a in ids])
     nodes = [{"atom": s["atom"], "revision": s["revision"], "number": s["number"],
-              "degree": len(neighbours["atm:" + s["atom"]])} for s in sources]
-    return {"sources": sources, "edges": links, "nodes": nodes}
+              "degree": len(neighbours["atm:" + s["atom"]]), "status": status[s["atom"]],
+              "title": labels["atm:" + s["atom"]]["label"], "kind": labels["atm:" + s["atom"]].get("kind"),
+              "crystal": places.get("atm:" + s["atom"])} for s in sources]
+    out = {"sources": sources, "edges": links, "nodes": nodes}
+    return {**out, "missing": missing} if partial else out
 
 
 def edges(conn, ids):

@@ -36,6 +36,7 @@
   "center": "Center chat",
   "side": "Side panel",
   "stale": "The source changed. Review the current excerpts before comparing again.",
+  "stale_after": "The source changed after this answer",
   "reselect": "Review updated excerpts",
   "start": "Start a scoped request",
   "revision_scope": "Select a matching atom, fragment or crystal from the suggestions.",
@@ -45,6 +46,7 @@
   "revision_estimate": "{{atoms}} atoms in {{crystals}} crystals. Up to {{calls}} model calls and {{cost}} US cents.",
   "revision_start": "Confirm revision",
   "revision_show": "Show dismissed finding",
+  "revision_more": "{{count}} more",
   "revision_document_changed": "A document has a newer edition · check again",
   "revision_primary": "Verified primary sources · {{count}}",
   "revision_graph": "Exact evidence graph",
@@ -69,6 +71,7 @@
   "repeat_incremental": "Review changes",
   "repeat_full": "Repeat full revision",
   "revision_history": "Revision reports",
+  "pending_decisions": "Waiting for you",
   "revision_pending_reason": "Unfinished pages are excluded from completed checks. Job status · {{state}}",
   "revision_method": "Structural checks cover each snapshot atom. Specialists read selected excerpts with up to three related records. An independent reviewer checks their findings against those excerpts.",
   "revision_method_same_model": "Structural checks cover each snapshot atom. Specialists read selected excerpts with up to three related records. A reviewer on the same model checked their findings in a separate run, not another model.",
@@ -263,7 +266,10 @@
     "independence_codex": "Codex does not say which model answered, so it cannot do an independent review. Connect an API key or turn independent review off.",
     "job_deadline": "The job was closed: a day has passed since it started. Start it again.",
     "edition_not_in_documents": "This edition's file is not in the documents folder.",
-    "key_budget": "An API key is connected, but its budget is 0 or used up. Raise the budget in Settings → Catalyst."
+    "github_cli_missing": "Repository not found or private. Check the address; for a private repository and publishing, install gh and run gh auth login.",
+    "github_unreachable": "GitHub does not answer now. Check the network or try again later.",
+    "key_budget": "An API key is connected, but its budget is 0 or used up. Raise the budget in Settings → Catalyst.",
+    "browser_policy_changed": "The job was closed: the browser rules changed. What it found is kept."
   },
   "commands": {
     "title": "Commands",
@@ -278,14 +284,20 @@
     "refinement": "Refinement",
     "terminology": "Different terms",
     "missing_primary": "No primary source",
-    "insufficient_evidence": "Too little evidence"
+    "insufficient_evidence": "Too little evidence",
+    "duplicate": "Duplicate",
+    "unknown_kind": "Kind not in schema",
+    "invalid_link": "Link not in schema",
+    "unconfirmed_source": "Source not confirmed",
+    "placement": "Links lead to another crystal"
   },
   "finding_status": {
     "resolved": "resolved",
     "unresolved": "unresolved",
     "open": "open",
     "needs_context": "needs context",
-    "insufficient_evidence": "too little evidence"
+    "insufficient_evidence": "too little evidence",
+    "structural": "no model"
   },
   "attempt_replaced": "the first attempt failed; the step ran on another connection",
   "attempt_repeated": "the step ran on a repeated attempt",
@@ -307,6 +319,8 @@
     "switch_provider_refused": "Claude Code or Codex is not signed in or not installed. Continue on the API key or wait?",
     "switch_provider_failed": "Claude Code or Codex is not answering right now. Continue on the API key or wait?",
     "switch_runs_limit": "Catalyst has no runs left for today. Continue on the API key or wait?",
+    "switch_key_changed": "Connections changed. Continue on the API key?",
+    "held": "Connections or sources changed. The job waits; you can stop it.",
     "switch_detail": "{{clients}} · up to {{cost}} US cents per step, never more than the key's daily budget. The answer covers the whole job.",
     "switch_detail_unknown": "{{clients}} · step price unknown, never more than the key's daily budget. The answer covers the whole job.",
     "switch_waiting": "Waiting for the subscription, next try {{when}}",

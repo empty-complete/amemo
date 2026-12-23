@@ -51,6 +51,9 @@ export function RemoteRow({
     setFailure("");
     try {
       await remoteApi.sync(crystal.id, body);
+      if (body.action === "adopt_ontology")
+        // the crystal's kinds and forms come from the schema just taken
+        for (const key of ["ontology", "templates", "vocab"]) void qc.invalidateQueries({ queryKey: [key] });
       onStatus(done);
     } catch (e) {
       setFailure(teamError(e, t) || errorText(e, t("region.offline")));
@@ -170,6 +173,17 @@ export function RemoteRow({
             >
               <Icon name="upload" />
               {t("team.do.resend_lost")}
+            </Button>
+          )}
+          {person && state === "ontology_changed" && (
+            <Button
+              size="sm"
+              variant="ghost"
+              isPending={busy}
+              onPress={() => void run({ action: "adopt_ontology" }, t("team.do.adopted"))}
+            >
+              <Icon name="check" />
+              {t("team.do.adopt_ontology")}
             </Button>
           )}
           {person && ["other_server", "history_changed", "revoked", "detached"].includes(state) && (

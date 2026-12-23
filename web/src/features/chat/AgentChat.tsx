@@ -31,6 +31,7 @@ import { DialogueHistory } from "./DialogueHistory";
 import { GroupingProposal } from "./GroupingProposal";
 import { langOf, starter, type Task } from "./glossary";
 import { PassButton, PassStatus } from "./Pass";
+import { PendingDecisions } from "./PendingDecisions";
 import { Questions } from "./Questions";
 import { ResearchOffer } from "./ResearchOffer";
 import { RevisionLibrary } from "./RevisionReport";
@@ -249,7 +250,9 @@ function Conversation({
   useEffect(() => {
     const el = log.current;
     if (!el || !(n || send.isPending)) return;
-    const turn = send.isPending ? null : el.querySelector<HTMLElement>(".chat-turns > .chat-turn:last-child");
+    const turn = send.isPending
+      ? null
+      : [...el.querySelectorAll<HTMLElement>(".chat-turns > .chat-turn:not(.chat-turn--pending)")].at(-1);
     el.scrollTop = turn ? turn.offsetTop - 4 : el.scrollHeight;
   }, [n, send.isPending]);
   const scrollKey = draftKey(owner, thread);
@@ -297,6 +300,7 @@ function Conversation({
             />
           ))}
           <DialogueHistory owner={owner} thread={thread} onItems={setDialogueItems} />
+          <PendingDecisions scope={scope} thread={thread} />
         </ol>
         {send.isPending && (
           <div className="chat-turn">
@@ -532,6 +536,7 @@ export function AgentChat({
           <p>{t("chat.empty")}</p>
           <ol className="chat-turns">
             <DialogueHistory owner={ownerId} thread={current} />
+            <PendingDecisions scope={scope} thread={current} />
           </ol>
           <DialogueComposer
             owner={ownerId}

@@ -93,6 +93,7 @@ const CASES: [LinkState, Record<string, unknown>, RegExp | null][] = [
   ["format_newer", { state: "format_newer" }, /Обновите amemo/],
   ["conflict", { state: "conflict", error: "the base differs" }, /Причина: the base differs/],
   ["detached", { state: "detached", sync: false }, /подключите кристалл снова/],
+  ["ontology_changed", { state: "ontology_changed", unsent: 1 }, /Примите схему сервера/],
   ["off", { sync: false, state: null }, /Включите синхронизацию/],
 ];
 
@@ -119,6 +120,16 @@ test("records not sent are counted on the row; partial offers to send lost revis
   expect(row).toHaveTextContent("4 записи не отправлены");
   await user.click(within(row).getByRole("button", { name: "Отправить снова" }));
   expect(await screen.findByText("Ревизии отправлены снова.")).toBeInTheDocument();
+});
+
+test("a stop on a changed server schema offers to take it", async () => {
+  const user = userEvent.setup();
+  connectTeam({ state: "ontology_changed", unsent: 2 });
+  await renderWithApp(<CrystalsSection />);
+  const row = await teamRow();
+  expect(row).toHaveTextContent("Схема на сервере изменилась");
+  await user.click(within(row).getByRole("button", { name: "Принять схему сервера" }));
+  expect(await screen.findByText("Схема сервера принята.")).toBeInTheDocument();
 });
 
 test("exchange now from the menu; offline says why", async () => {

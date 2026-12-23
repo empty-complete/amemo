@@ -81,7 +81,9 @@ def verify_package(conn, pkg):
             raise ValueError("ontology checksum mismatch")
 
 
-def receive(conn, remote, pkg):
+def receive(conn, remote, pkg, *, adopt=False):
+    """Take the server's schema. With offline changes it stops (state ontology_changed) unless the owner chose to
+    adopt it: the changes keep their own pin and the server checks them when they are sent."""
     from ..sync import SyncError
 
     with conn.transaction():
@@ -102,8 +104,12 @@ def receive(conn, remote, pkg):
             "AND NOT EXISTS (SELECT 1 FROM sync_known k WHERE k.remote=%s AND k.ref=r.id) LIMIT 1",
             (remote.crystal, remote.id),
         ).fetchone()
-        if pending:
-            raise SyncError("reconcile offline changes before switching ontology", code="ontology_changed")
+        if pending and not adopt:
+            raise SyncError(
+                "the server's ontology changed while this device has unsent changes",
+                state="ontology_changed",
+                code="ontology_changed",
+            )
         conn.execute(
             "UPDATE crystal_ontology SET snapshot=%s,lock=%s,generation=generation+1 WHERE crystal=%s",
             (pkg["digest"], Jsonb(pkg["lock"]), remote.crystal),

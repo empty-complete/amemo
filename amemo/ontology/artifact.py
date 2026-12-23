@@ -11,6 +11,7 @@ import ssl
 import stat
 from contextlib import ExitStack, closing
 from pathlib import Path
+from urllib.parse import quote
 
 from .. import packs
 from ..model_v1 import Concept, Template
@@ -75,7 +76,15 @@ def local_blob(root, path):
             return stream.read(ARTIFACT_LIMIT + 1)
 
 
-def _github(path):
+def _github(path, accept="application/vnd.github+json"):
+    try:
+        return _github_call(path, accept)
+    except OSError as exc:
+        # DNS, connect, timeout or TLS: the network, not the path to the schema
+        raise ValueError("GitHub could not be reached, check the network") from exc
+
+
+def _github_call(path, accept):
     host = "api.github.com"
     addresses = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
     if not addresses or any(not ipaddress.ip_address(row[4][0]).is_global for row in addresses):
@@ -87,11 +96,44 @@ def _github(path):
         with ssl.create_default_context().wrap_socket(sock, server_hostname=host) as tls:
             with closing(http.client.HTTPSConnection(host, timeout=10)) as client:
                 client.sock = tls
-                client.request("GET", path, headers={"User-Agent": "amemo", "Accept": "application/vnd.github+json"})
+                client.request("GET", path, headers={"User-Agent": "amemo", "Accept": accept})
                 response = client.getresponse()
                 if response.status != 200:
                     raise ValueError("Git object unavailable")
+                if accept == SHA_ONLY:
+                    return response.read(41).decode("ascii", "replace").strip()
                 return decode(response.read(2 * ARTIFACT_LIMIT + 1), 2 * ARTIFACT_LIMIT)
+
+
+SHA_ONLY = "application/vnd.github.sha"
+FORBIDDEN = re.compile(r"[\x00-\x20\x7f~^:?*\[\\]|\.\.|@\{|//")
+
+
+def valid_ref(ref):
+    """What `git check-ref-format --branch` accepts; the name is only used quoted in an HTTPS path."""
+    return (
+        isinstance(ref, str)
+        and 0 < len(ref) <= 200
+        and ref != "@"
+        and not FORBIDDEN.search(ref)
+        and not ref.startswith(("-", "/"))
+        and not ref.endswith(("/", "."))
+        and not any(part.startswith(".") or part.endswith(".lock") for part in ref.split("/"))
+    )
+
+
+def resolve_ref(url, ref):
+    """A branch, tag or commit to the exact commit it names now; only the commit is stored."""
+    repo = isinstance(url, str) and REPOSITORY.fullmatch(url)
+    if not repo or repo[2] in {".", ".."}:
+        raise ValueError("unsupported Git repository")
+    if not valid_ref(ref):
+        raise ValueError("invalid Git branch or tag")
+    owner, name = repo.groups()
+    commit = _github(f"/repos/{owner}/{name.removesuffix('.git')}/commits/{quote(ref, safe='')}", SHA_ONLY)
+    if not re.fullmatch("[0-9a-f]{40}", commit):
+        raise ValueError("Git ref did not resolve to a commit")
+    return commit
 
 
 def git_blob(source):

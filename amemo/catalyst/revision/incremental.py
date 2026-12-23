@@ -1,12 +1,19 @@
 """Build the bounded input index, then invalidate both old and new reverse dependencies."""
 
 
-def dependencies(conn, report, selected):
+def dependencies(conn, report, selected, unreadable=()):
+    # A record the Catalyst may not read when the snapshot is made (unreadable) is never a neighbour: it is left
+    # out of the topic buckets and of the edge ends. Each unit keeps itself, so such a record skips only itself.
+    unreadable = list(unreadable)
     conn.execute(
         "INSERT INTO catalyst_revision_topic SELECT DISTINCT report,t,crystal,atom FROM "
-        "catalyst_snapshot_item i CROSS JOIN LATERAL unnest(i.topics || %s::text[]) t WHERE report=%s",
-        (["selection"] if selected["atoms"] is not None else [], report),
+        "catalyst_snapshot_item i CROSS JOIN LATERAL unnest(i.topics || %s::text[]) t WHERE report=%s "
+        "AND NOT (i.atom=ANY(%s::uuid[]))",
+        (["selection"] if selected["atoms"] is not None else [], report, unreadable),
     )
+    # fresh statistics after the bulk inserts of the snapshot and topics: the planner otherwise reads the tables as
+    # nearly empty and nests the topic probes over thousands of rows
+    conn.execute("ANALYZE catalyst_snapshot_item, catalyst_revision_topic")
     # Three indexed probes per topic. Large topic buckets and explicit selections
     # never materialize the Cartesian product. Prefer neighbours across crystals.
     conn.execute(
@@ -16,8 +23,9 @@ def dependencies(conn, report, selected):
           SELECT cid AS atom FROM (
             SELECT i.atom AS cid,0 AS priority
             UNION ALL
-            SELECT CASE WHEN e->>'src'=i.atom::text THEN (e->>'dst')::uuid ELSE (e->>'src')::uuid END,1
-              FROM jsonb_array_elements(i.metadata->'edges') e
+            SELECT end_atom,1 FROM (
+              SELECT CASE WHEN e->>'src'=i.atom::text THEN (e->>'dst')::uuid ELSE (e->>'src')::uuid END end_atom
+              FROM jsonb_array_elements(i.metadata->'edges') e) ends WHERE NOT (end_atom=ANY(%s::uuid[]))
             UNION ALL
             SELECT other.atom,other.priority FROM unnest(i.topics || %s::text[]) t CROSS JOIN LATERAL (
               (SELECT atom,2 priority FROM catalyst_revision_topic WHERE report=i.report AND topic=t
@@ -32,7 +40,7 @@ def dependencies(conn, report, selected):
           ) candidates GROUP BY cid ORDER BY min(priority),cid LIMIT 4
         ) n JOIN catalyst_snapshot_item c ON c.report=i.report AND c.atom=n.atom WHERE i.report=%s
     """,
-        (["selection"] if selected["atoms"] is not None else [], report),
+        (unreadable, ["selection"] if selected["atoms"] is not None else [], report),
     )
 
 
@@ -64,12 +72,21 @@ def reuse(conn, report, baseline):
     """,
         (baseline, report, baseline, report, report, baseline, report, baseline, report, baseline),
     )
+    # Model findings of a reused page are copied; structural ones are made again below from today's snapshot and
+    # decisions (a pair marked as different since then is no longer a duplicate).
     conn.execute(
         "INSERT INTO catalyst_finding SELECT %s,f.unit,f.topic,f.body FROM catalyst_finding f "
         "JOIN catalyst_revision_unit u ON u.report=%s AND u.atom=f.unit AND u.outcome='reused' "
-        "WHERE f.report=%s",
+        "WHERE f.report=%s AND NOT coalesce((f.body->>'structural')::boolean,false)",
         (report, report, baseline),
     )
+    from .runtime import carry_declines, store, structural
+
+    reused = [str(a) for (a,) in conn.execute(
+        "SELECT atom FROM catalyst_revision_unit WHERE report=%s AND outcome='reused' ORDER BY atom", (report,))]
+    for unit, values in structural(conn, report, reused).items():
+        store(conn, report, unit, values, carry=False)
+    carry_declines(conn, report)
     # The reused pages keep the baseline's same-model note even if the baseline report is deleted later.
     if conn.execute("SELECT 1 FROM catalyst_revision_unit WHERE report=%s AND outcome='reused' LIMIT 1",
                     (report,)).fetchone():

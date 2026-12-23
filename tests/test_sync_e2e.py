@@ -428,3 +428,12 @@ def test_server_ontology_change_preserves_offline_record(two):
     assert registry.state(a.conn, a.crystal) == previous
     assert revisions(a.conn, offline)
     assert not revisions(server, offline)
+    assert sync.get(a.conn, "team").state == "ontology_changed"
+    # the owner takes the server's schema: the offline record goes to the server's check
+    sync.adopt_ontology(a.conn, "team", a.transport, store=a.store)
+    assert registry.state(a.conn, a.crystal)["digest"] == registry.state(server, a.crystal)["digest"]
+    assert sync.get(a.conn, "team").state != "ontology_changed"
+    assert revisions(server, offline)
+    with pytest.raises(sync.SyncError) as exc:
+        sync.adopt_ontology(a.conn, "team", a.transport, store=a.store)
+    assert exc.value.code == "ontology_not_stopped"

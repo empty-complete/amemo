@@ -132,8 +132,9 @@ def test_http_review_replays_without_new_payment_and_preserves_credit(dialogue_r
     records.commit(pg, [records.Item("atom", {"kind": "note", "label": {"en": "Changed"},
                    "body": {"en": "😀 same same"}}, record_id=src["atom"])], agent="person:ann")
     assert client.post(job + "/confirm", json={k: offer[k] for k in ("id","fingerprint")} | {"confirm": True}).status_code == 409
+    # the answer stays (a person often edits a note because of it), and the item says which source changed
     stale, = client.get(thread).json()["items"]
-    assert stale["message"] == "" and stale["job"]["steps"] == [] and src["atom"] in stale["stale_atoms"]
+    assert stale["message"] and stale["job"]["steps"] and src["atom"] in stale["stale_atoms"]
 
 
 def test_ontology_command_is_scoped_and_only_previews(serve, pg):
@@ -168,6 +169,17 @@ def test_change_of_destination_ontology_invalidates_confirmed_draft(dialogue_run
     token = client.post(URL + "/preview", json=command).json()["preview"]["preview"]
     assert token
     client.post(f"/api/v1/crystals/{target}/ontology/apply", json={"preview": token}).raise_for_status()
+    # the finished answer stays: another set of types does not hide it; saving a finding keeps its own check
+    finished = client.get("/api/v1/catalyst/jobs/" + job.rsplit("/", 1)[1])
+    assert finished.status_code == 200 and finished.json()["state"] in ("completed", "partial")
+    home = str(crystals.main_id(pg))
+    # the types of the crystal the sources live in change too (the inbox is a crystal of its own): it still stays
+    assert home != target
+    command = {"command": "ontology", "crystal": home, "request": {"builtin": "research"}}
+    token = client.post(URL + "/preview", json=command).json()["preview"]["preview"]
+    client.post(f"/api/v1/crystals/{home}/ontology/apply", json={"preview": token}).raise_for_status()
+    again = client.get("/api/v1/catalyst/jobs/" + job.rsplit("/", 1)[1])
+    assert again.status_code == 200 and again.json()["state"] in ("completed", "partial")
     count = pg.execute("SELECT count(*) FROM atom_revision").fetchone()
     choice = {k: proposal[k] for k in ("id", "fingerprint")}
     denied = client.post(job + "/confirm", json={**choice, "confirm": True})
@@ -187,13 +199,97 @@ def test_http_direct_open_and_scope_fences(dialogue_run, pg):
     assert client.post(URL, json={**body,"client_key":"new-key"}).status_code == 409
 
 
-def test_change_of_billing_account_stops_dispatch(dialogue_run, pg):
-    client, state, body, calls, _ = dialogue_run
+def recording(state):
+    """A transport that answers every step with one valid finding on the first source it read, and records the
+    role and the sources."""
+    seen = []
+
+    def transport(choice, keys, instruction, inputs, parents, attempt):
+        role = "reviewer" if parents else "dialectician"
+        seen.append((role, inputs["sources"]))
+        answer = {"findings": [finding("Read", [inputs["sources"][0]])]}
+        return json.dumps(answer), ModelEvidence(choice.client, choice.model, choice.model, "observed",
+                                                           role, str(attempt), (choice.model,)), 60
+    state.catalyst_registry.complete = transport
+    return seen
+
+
+def tick(state):
+    return recovery.tick(state.pool.connection, state.catalyst_registry, state.catalyst_owner, lambda: True)
+
+
+def test_change_of_billing_account_plans_only_the_remaining_steps(dialogue_run, pg):
+    client, state, body, _, _ = dialogue_run
+    seen = recording(state)
     job = client.post(URL, json=body).json()["id"]
+    assert tick(state)
     accounts.add(pg, "openai", "Replacement", "replacement-fixture")
-    assert not recovery.tick(state.pool.connection, state.catalyst_registry, state.catalyst_owner, lambda: True)
-    assert pg.execute("SELECT state FROM catalyst_job WHERE id=%s", (job,)).fetchone() == ("paused",)
-    assert not calls
+    # the new connection renews the plan; the completed step is not sent (and paid) again
+    while tick(state):
+        pass
+    assert [role for role, _ in seen] == ["dialectician", "reviewer"]
+    # nothing sent was thrown away: this re-plan does not count towards the limit
+    assert pg.execute("SELECT replans FROM catalyst_job WHERE id=%s", (job,)).fetchone() == (0,)
+    assert pg.execute("SELECT step FROM catalyst_step WHERE job=%s ORDER BY step", (job,)).fetchall() == [
+        ("dialectician",), ("reviewer",)]
+
+
+def test_edited_whole_record_is_read_again_and_a_chosen_fragment_pauses(dialogue_run, pg):
+    client, state, body, _, _ = dialogue_run
+    seen = recording(state)
+    ids = body["context"]["scope"]["atoms"]
+    whole = client.post(URL + "/context", json={"atoms": ids, "language": "en"}).json()["sources"]
+    job = client.post(URL, json={**body, "client_key": "whole", "context": {**body["context"], "sources": whole}}).json()
+    # the fragment job is made before the edit too: its chosen excerpt still matches
+    fragment = client.post(URL, json={**body, "client_key": "fragment"}).json()
+    pg.execute("UPDATE catalyst_job SET state='paused' WHERE id=%s", (fragment["id"],))
+    records.commit(pg, [records.Item("atom", {"kind": "note", "label": {"en": "Evening"},
+                   "body": {"en": "Evening, corrected"}}, record_id=ids[1])], agent="person:ann")
+    while tick(state):
+        pass
+    assert pg.execute("SELECT state,replans FROM catalyst_job WHERE id=%s", (job["id"],)).fetchone() == (
+        "completed", 0)
+    pg.execute("UPDATE catalyst_job SET state='queued' WHERE id=%s", (fragment["id"],))
+    renewed = [s for role, s in seen if role == "dialectician"][0]
+    assert renewed[0] == whole[0] and renewed[1]["quote"] == "Evening, corrected"
+    assert renewed[1]["revision"] != whole[1]["revision"]
+    # a fragment the person chose is never chosen again for them: the job pauses and the chat asks to reselect
+    records.commit(pg, [records.Item("atom", {"kind": "note", "label": {"en": "Morning"},
+                   "body": {"en": "😀 other other"}}, record_id=ids[0])], agent="person:ann")
+    count = len(seen)
+    assert not tick(state)
+    assert pg.execute("SELECT state,replans FROM catalyst_job WHERE id=%s", (fragment["id"],)).fetchone() == (
+        "paused", 0)
+    assert len(seen) == count
+    # the job stays with its message, why it waits and Stop, and the way to select again
+    (stale,) = client.post(URL + "/threads/" + fragment["thread"], json={}).json()["items"]
+    assert ids[0] in stale["stale_atoms"] and stale["message"] and stale["job"]["held"] == "selection_changed"
+
+
+def test_a_renewed_plan_asks_again_and_resumes_with_the_known_version(dialogue_run, pg):
+    client, state, body, _, _ = dialogue_run
+    recording(state)
+    job = client.post(URL, json=body).json()["id"]
+    # an open question about one key and price
+    pg.execute("UPDATE catalyst_job SET state='waiting_user',proposal=%s WHERE id=%s",
+               (json.dumps({"id": "q", "step": "dialectician", "switch": "provider_limit", "clients": ["codex-api"],
+                            "cost": 28}), job))
+    accounts.add(pg, "claude", "Another key", "another-fixture-key")
+    listed = client.get("/api/v1/catalyst/jobs/" + job).json()
+    # the old question is gone; the next claim asks again with today's keys and prices, never spends without it
+    assert listed["state"] == "queued" and listed["proposal"] is None
+    assert pg.execute("SELECT switch FROM catalyst_job WHERE id=%s", (job,)).fetchone() == ("ask",)
+    # a resume with the version the page knew is not refused by the re-plan it causes
+    version = listed["version"]
+    paused = client.post(f"/api/v1/catalyst/jobs/{job}/actions",
+                         json={"action": "pause", "action_key": "p", "expected_version": version}).json()
+    accounts.add(pg, "openai", "Third key", "third-fixture")
+    resumed = client.post(f"/api/v1/catalyst/jobs/{job}/actions",
+                          json={"action": "resume", "action_key": "r", "expected_version": paused["version"]})
+    assert resumed.status_code == 200, resumed.text
+    assert resumed.json()["state"] == "queued"
+    # re-plans of a job that sent nothing are free
+    assert pg.execute("SELECT replans FROM catalyst_job WHERE id=%s", (job,)).fetchone() == (0,)
 
 
 def test_old_price_table_is_a_warning_not_a_refusal(dialogue_run, monkeypatch):
@@ -271,3 +367,145 @@ def test_policy_revocation_hides_findings_and_invalidates_the_write(dialogue_run
     assert client.post(endpoint + "/confirm", json=decision).status_code == 403
     with pytest.raises(Refused):
         dialogue.selected_finding(pg, state.catalyst_registry, state.catalyst_owner, login, issued["id"], 0)
+
+
+def test_four_edits_while_the_question_waits_keep_it_visible(dialogue_run, pg):
+    client, state, body, _, _ = dialogue_run
+    recording(state)
+    ids = body["context"]["scope"]["atoms"]
+    whole = client.post(URL + "/context", json={"atoms": ids, "language": "en"}).json()["sources"]
+    job = client.post(URL, json={**body, "context": {**body["context"], "sources": whole}}).json()
+    pg.execute("UPDATE catalyst_job SET state='waiting_user',proposal=%s WHERE id=%s",
+               (json.dumps({"id": "q", "step": "dialectician", "switch": "provider_limit", "clients": ["codex-api"],
+                            "cost": 28}), job["id"]))
+    for n in range(4):
+        records.commit(pg, [records.Item("atom", {"kind": "note", "label": {"en": "Evening"},
+                       "body": {"en": f"Evening, edit {n}"}}, record_id=ids[1])], agent="person:ann")
+        listed = client.get("/api/v1/catalyst/jobs/" + job["id"])
+        assert listed.status_code == 200, listed.text
+        assert listed.json()["state"] == "queued" and listed.json()["held"] is None
+    # waiting re-plans send nothing, so they never use up the limit; the chat keeps the question
+    assert pg.execute("SELECT replans FROM catalyst_job WHERE id=%s", (job["id"],)).fetchone() == (0,)
+    (item,) = client.post(URL + "/threads/" + job["thread"], json={}).json()["items"]
+    assert item["message"] == body["context"]["message"] and "stale_atoms" not in item
+
+
+def test_the_app_closing_during_a_paid_step_keeps_its_answer(dialogue_run, pg):
+    client, state, body, _, _ = dialogue_run
+    seen = recording(state)
+    answer = state.catalyst_registry.complete
+    live = {"on": True}
+
+    def closing(*args):
+        live["on"] = False      # the app closes while the answer arrives
+        return answer(*args)
+    state.catalyst_registry.complete = closing
+    job = client.post(URL, json=body).json()["id"]
+    recovery.tick(state.pool.connection, state.catalyst_registry, state.catalyst_owner, lambda: live["on"])
+    assert pg.execute("SELECT state FROM catalyst_job WHERE id=%s", (job,)).fetchone() == ("queued",)
+    state.catalyst_registry.complete = answer
+    live["on"] = True
+    while tick(state):
+        pass
+    assert [role for role, _ in seen] == ["dialectician", "reviewer"]
+    assert pg.execute("SELECT state FROM catalyst_job WHERE id=%s", (job,)).fetchone() in (("completed",), ("partial",))
+
+
+def test_the_only_key_removed_during_a_step_keeps_the_answer_and_the_job(dialogue_run, pg):
+    client, state, body, _, _ = dialogue_run
+    seen = recording(state)
+    answer = state.catalyst_registry.complete
+    key = next(a["id"] for a in accounts.listing(pg)["openai"] if a["kind"] == "api_key")
+
+    def removing(*args):
+        accounts.remove(pg, "openai", key)
+        return answer(*args)
+    state.catalyst_registry.complete = removing
+    job = client.post(URL, json=body).json()["id"]
+    assert tick(state)
+    state.catalyst_registry.complete = answer
+    assert pg.execute("SELECT state,held FROM catalyst_job WHERE id=%s", (job,)).fetchone() == (
+        "paused", "connection_required")
+    # the chat shows the job, why it waits, and Stop
+    listed = client.get("/api/v1/catalyst/jobs/" + job).json()
+    assert listed["state"] == "paused" and listed["held"] == "connection_required"
+    accounts.add(pg, "openai", "New key", "new-fixture-key")
+    pg.execute("UPDATE catalyst_job SET retry_at=now() WHERE id=%s", (job,))
+    # the first tick only puts the held job back in the queue
+    assert not tick(state)
+    assert pg.execute("SELECT state FROM catalyst_job WHERE id=%s", (job,)).fetchone() == ("queued",)
+    while tick(state):
+        pass
+    # the paid answer is replayed, not sent again
+    assert [role for role, _ in seen] == ["dialectician", "reviewer"]
+    assert pg.execute("SELECT state FROM catalyst_job WHERE id=%s", (job,)).fetchone() in (("completed",), ("partial",))
+
+
+@pytest.mark.parametrize("mode", ["edit", "create"])
+def test_a_changed_source_refuses_the_proposal_before_and_after_the_offer(dialogue_run, pg, mode):
+    client, state, body, _, _ = dialogue_run
+    job = URL + "/" + client.post(URL, json=body).json()["id"]
+    for _ in range(2):
+        assert tick(state)
+    b = body["context"]["sources"][1]["atom"]
+    # after the offer: the source changes, the confirmation writes nothing
+    offer = client.post(job + "/proposal", json={"mode": mode, "finding": 1}).json()
+    records.commit(pg, [records.Item("atom", {"kind": "note", "label": {"en": "Evening"},
+                   "body": {"en": "Evening, rewritten"}}, record_id=b)], agent="person:ann")
+    count = pg.execute("SELECT count(*) FROM atom_revision").fetchone()
+    denied = client.post(job + "/confirm", json={**{k: offer[k] for k in ("id", "fingerprint")}, "confirm": True})
+    assert denied.status_code == 409 and denied.json()["code"] == "selection_changed"
+    assert pg.execute("SELECT count(*) FROM atom_revision").fetchone() == count
+    # before the offer: both findings about this note are refused
+    for index in (0, 1):
+        refused = client.post(job + "/proposal", json={"mode": mode, "finding": index})
+        assert refused.status_code == 409 and refused.json()["code"] == "selection_changed"
+
+
+@pytest.mark.parametrize("moment", ["waiting", "step"])
+def test_a_new_link_reads_the_graph_again_and_keeps_the_question(dialogue_run, pg, moment):
+    client, state, body, _, _ = dialogue_run
+    seen = recording(state)
+    ids = body["context"]["scope"]["atoms"]
+    whole = client.post(URL + "/context", json={"atoms": ids, "language": "en"}).json()["sources"]
+    context = {**body["context"], "sources": whole, "edges": []}
+
+    def connect():
+        records.commit(pg, [], [{"src": f"atm:{ids[0]}", "dst": f"atm:{ids[1]}", "rel": "see_also"}],
+                       agent="person:ann")
+    if moment == "step":
+        answer, once = state.catalyst_registry.complete, []
+
+        def linking(*args):
+            if not once:
+                once.append(True)
+                connect()
+            return answer(*args)
+        state.catalyst_registry.complete = linking
+    job = client.post(URL, json={**body, "context": context}).json()
+    if moment == "waiting":
+        pg.execute("UPDATE catalyst_job SET state='waiting_user',proposal=%s WHERE id=%s",
+                   (json.dumps({"id": "q", "step": "dialectician", "switch": "provider_limit",
+                                "clients": ["codex-api"], "cost": 28}), job["id"]))
+        connect()
+        listed = client.get("/api/v1/catalyst/jobs/" + job["id"])
+        assert listed.status_code == 200 and listed.json()["state"] == "queued"
+    while tick(state):
+        pass
+    if moment == "waiting":
+        # only a paid key is connected and the job had asked: it asks again, with today's key and price, before
+        # it spends; the person answers «continue»
+        asked = client.get("/api/v1/catalyst/jobs/" + job["id"]).json()
+        assert asked["state"] == "waiting_user" and asked["proposal"]["clients"] == ["codex-api"]
+        answered = client.post(f"/api/v1/catalyst/jobs/{job['id']}/actions", json={
+            "action": "confirm", "action_key": "c", "expected_version": asked["version"],
+            "proposal_id": asked["proposal"]["id"]})
+        assert answered.status_code == 200, answered.text
+        while tick(state):
+            pass
+    # the question stays in the chat with its message, and the job reads the new edge
+    (item,) = client.post(URL + "/threads/" + job["thread"], json={}).json()["items"]
+    assert item["message"] == body["context"]["message"]
+    assert item["job"]["state"] in ("completed", "partial")
+    assert pg.execute("SELECT context->'edges' FROM catalyst_job WHERE id=%s", (job["id"],)).fetchone()[0] != []
+    assert seen

@@ -90,6 +90,8 @@ export interface MemoryMapProps {
   /** Named group to highlight (?molecule=…): only its members already on this map and visible in the author scope,
    * and only the real links among them; positions, selection and the camera stay as they are. */
   group?: MoleculeHighlight;
+  /** Open with exactly these records selected and isolated at depth 0. */
+  exact?: string[];
 }
 
 type MapRequest = Pick<
@@ -138,6 +140,21 @@ export function MemoryMap(props: MemoryMapProps) {
   const [picked, setPicked] = useState<{ key: string; ids: string[] } | null>(null);
   const picks = (picked?.key === selectionKey ? picked.ids : mapSelections.get(selectionKey)) ?? [];
   const [isolated, setIsolated] = useState(false);
+  const exactKey = props.exact?.join(",") ?? "";
+  const lastExact = useRef("");
+  // a new exact set, or the same set on a new history entry, selects again; leaving it ends the isolation
+  useEffect(() => {
+    const was = lastExact.current;
+    lastExact.current = exactKey;
+    if (!exactKey) {
+      if (was) setIsolated(false);
+      return;
+    }
+    const ids = exactKey.split(",");
+    mapSelections.set(selectionKey, ids);
+    setPicked({ key: selectionKey, ids });
+    setIsolated(true);
+  }, [exactKey, selectionKey]);
   const ask = useMutation({
     mutationFn: async (ids: string[]) =>
       data(
@@ -248,13 +265,19 @@ export function MemoryMap(props: MemoryMapProps) {
   // the group's visible part: members on this map and not hidden by the author scope, real links between them
   const selectedIds = picks.filter((id) => shown?.byId.has(id));
   const exact = induced(selectedIds, shown?.links ?? []);
+  // an exact set also asks for its records that the overview leaves out (merged, retired or outside the scope)
+  const isolatedIds = exactKey && picked?.key === selectionKey ? picks : selectedIds;
   const exactView = useQuery({
-    queryKey: ["dialogue-map", owner, selectedIds],
-    enabled: isolated && selectedIds.length > 0 && identity.data?.owner === true,
+    queryKey: ["dialogue-map", owner, isolatedIds],
+    enabled: isolated && isolatedIds.length > 0 && identity.data?.owner === true,
     queryFn: async () =>
       data(
         await api.POST("/catalyst/dialogue/context", {
-          body: { atoms: selectedIds.map((id) => id.replace(/^atm:/, "")), language: langOf(i18n.language) },
+          body: {
+            atoms: isolatedIds.map((id) => id.replace(/^atm:/, "")),
+            language: langOf(i18n.language),
+            map: true,
+          },
         }),
       ),
     retry: false,
@@ -268,8 +291,29 @@ export function MemoryMap(props: MemoryMapProps) {
     const nodes = graph.data.nodes
       .filter((n) => degrees.has(n.ref))
       .map((n) => ({ ...n, depth: 0, degree: degrees.get(n.ref) ?? 0 }));
+    const known = new Set(nodes.map((n) => n.ref));
+    // a record the overview leaves out is drawn from the answer: its title, kind and crystal
+    for (const node of data?.nodes ?? []) {
+      const ref = "atm:" + node.atom;
+      if (known.has(ref) || !node.status) continue;
+      known.add(ref);
+      nodes.push({
+        ref,
+        label: node.title ?? ref,
+        kind_or_class: node.kind ?? "",
+        family: "source",
+        status: node.status,
+        pending: node.status === "needs_review",
+        depth: 0,
+        degree: node.degree,
+        ...(node.crystal ? { crystal: node.crystal } : {}),
+      });
+    }
     return buildMap({ ...graph.data, nodes, edges: links, total: nodes.length, truncated: false });
   }, [isolated, graph.data, exactView.data, exactView.error]);
+  const missing = isolated && !exactView.error ? (exactView.data?.missing ?? 0) : 0;
+  // «Спросить» takes what is drawn: the isolated exact set, or the selection on the overview
+  const asked = isolated && isolatedModel ? isolatedModel.nodes.map((n) => n.id) : selectedIds;
   const group = useMemo(() => {
     const g = props.group;
     if (!model || !g || g.state !== "active") return undefined;
@@ -500,16 +544,23 @@ export function MemoryMap(props: MemoryMapProps) {
               {t("dialogue.select")}
             </button>
           )}
-          {identity.data?.owner && selectedIds.length > 0 && (
+          {identity.data?.owner && (selectedIds.length > 0 || isolated) && (
             <>
               <button type="button" aria-pressed={isolated} onClick={() => setIsolated(!isolated)}>
                 {t("map.depth")} 0
               </button>
-              <button type="button" disabled={ask.isPending} onClick={() => ask.mutate(exact.ids)}>
-                {t("dialogue.ask")} ({selectedIds.length})
-              </button>
+              {asked.length > 0 && (
+                <button
+                  type="button"
+                  disabled={ask.isPending}
+                  onClick={() => ask.mutate(isolated && isolatedModel ? asked : exact.ids)}
+                >
+                  {t("dialogue.ask")} ({asked.length})
+                </button>
+              )}
             </>
           )}
+          {isolated && missing > 0 && <span role="status">{t("map.exact_missing", { count: missing })}</span>}
           {(ask.error || (isolated && exactView.error)) && (
             <span role="alert">{errorText(ask.error ?? exactView.error, t("chat.offline"))}</span>
           )}

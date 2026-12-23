@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import session from "../../mocks/fixtures/session.json";
 import { server } from "../../mocks/node";
@@ -44,6 +44,48 @@ test("строки ролей: имя роли и подключение сло�
   expect(options).toContain("Ключ API Claude · claude-sonnet-5-5 · Низкое");
   const section = dialectician.closest("section");
   expect(section?.textContent).not.toMatch(/signin|dialectician|reviewer|claude-code ·|0193b7c2| low/);
+});
+
+test("порядок подключений меняется стрелкой «выше» и сохраняется", async () => {
+  const saved: unknown[] = [];
+  let order = ["claude-code", "codex", "opencode", "claude-api", "codex-api"];
+  const settings = () => ({
+    usage: [],
+    parallel: 2,
+    cost: 0,
+    tokens: 0,
+    calls: 0,
+    runs: 40,
+    enabled: true,
+    chat_reserve: 0,
+    mode: "balanced",
+    currency: "USD",
+    order,
+    roles: {},
+    choices: {},
+    tariff: { version: "v", checked: "2026-12-21", review_by: "2027-03-21", stale: false },
+  });
+  server.use(
+    http.get("/api/v1/session", () => HttpResponse.json({ ...session, owner: true })),
+    http.get("*/api/v1/catalyst/settings", () => HttpResponse.json(settings())),
+    http.put("*/api/v1/catalyst/settings", async ({ request }) => {
+      const body = (await request.json()) as { order: string[] };
+      saved.push(body);
+      order = body.order;
+      return HttpResponse.json(settings());
+    }),
+  );
+  await renderWithApp(<ResourceSettings scope={["order-test"]} />);
+  (await screen.findByRole("button", { name: "Выше: Ваш Codex" })).click();
+  await screen.findByRole("button", { name: "Выше: Ваш Claude Code" });
+  expect(saved).toEqual([{ order: ["codex", "claude-code", "opencode", "claude-api", "codex-api"] }]);
+  // the first one has nothing above it
+  expect(screen.queryByRole("button", { name: "Выше: Ваш Codex" })).toBeNull();
+  // OpenCode runs no step: it is not listed, and a key moves past it
+  expect(screen.queryByText("OpenCode")).toBeNull();
+  (await screen.findByRole("button", { name: "Выше: Ключ API Claude" })).click();
+  await waitFor(() => expect(saved).toHaveLength(2));
+  expect(saved[1]).toEqual({ order: ["codex", "claude-api", "opencode", "claude-code", "codex-api"] });
 });
 
 test("два Claude Code: роль показывает именно выбранную модель, а не первую того же входа", async () => {

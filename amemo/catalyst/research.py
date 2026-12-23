@@ -357,9 +357,7 @@ def register(registry, *, connections=tariffs.candidates, store=None):
             raise Refused("consent_required", 403)
         spec = row[0]
         snap = context_snapshot(conn, owner, spec["context"])
-        if jobs.digest(snap) != spec["sources"] or (
-            spec["browser_generation"] is not None and policy(conn, owner)["generation"] != spec["browser_generation"]
-        ):
+        if jobs.digest(snap) != spec["sources"]:
             raise Refused("selection_changed", 409)
         snap["revision"].update(
             connections=[asdict(c) for c in connections(conn)], tariff=tariffs.VERSION, consent_epoch=spec["epoch"]
@@ -368,6 +366,10 @@ def register(registry, *, connections=tariffs.candidates, store=None):
 
         if current_step().epoch != spec["epoch"]:
             raise Refused("scope_changed", 403)
+        if spec["browser_generation"] is not None and policy(conn, owner)["generation"] != spec["browser_generation"]:
+            # the consent named these browser rules: the research ends, it is not planned again. Checked last, so
+            # this code says that nothing else changed (a step under way may still store its answer)
+            raise Refused("browser_policy_changed", 409)
         snap["inputs"].update(
             words=spec["words"],
             url=spec["url"],
@@ -386,7 +388,7 @@ def register(registry, *, connections=tariffs.candidates, store=None):
         def rules():
             settings = policy(conn, owner)
             if settings["generation"] != inputs["browser_generation"]:
-                raise Refused("settings_changed", 403)
+                raise Refused("browser_policy_changed", 409)
             return settings
 
         hits = browser.search(inputs["words"], rules) if inputs["words"] else []

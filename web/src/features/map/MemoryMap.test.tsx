@@ -174,3 +174,102 @@ test("пусто — словами", async () => {
   await renderWithApp(<MemoryMap project="empty" height={440} />, "/");
   expect(await screen.findByText("Связей пока нет. Появятся, когда найдётся причина.")).toBeInTheDocument();
 });
+
+test("точный граф находки: ровно её атомы на глубине 0", async () => {
+  const id = (n: number) => `0193b7c2-5e1a-7d40-9f2e-0000000000f${n}`;
+  const node = (n: number) => ({
+    ref: `atm:${id(n)}`,
+    label: `Запись ${n}`,
+    kind_or_class: "note",
+    family: "source",
+    status: "verified",
+    pending: false,
+    degree: 2,
+    depth: 0,
+  });
+  server.use(
+    http.get("/api/v1/graph", () =>
+      HttpResponse.json({
+        ref: null,
+        nodes: [node(1), node(2), node(3)],
+        edges: [
+          { src: `atm:${id(1)}`, dst: `atm:${id(2)}`, rel: "supports" },
+          { src: `atm:${id(2)}`, dst: `atm:${id(3)}`, rel: "supports" },
+        ],
+        truncated: false,
+        total: 3,
+      }),
+    ),
+    http.post("*/api/v1/catalyst/dialogue/context", () =>
+      HttpResponse.json({
+        nodes: [1, 2].map((n) => ({ atom: id(n), revision: id(n), number: 1, degree: 1 })),
+        sources: [],
+        edges: [{ src: `atm:${id(1)}`, dst: `atm:${id(2)}`, rel: "supports" }],
+      }),
+    ),
+  );
+  await renderWithApp(<MemoryMap height={440} exact={[`atm:${id(1)}`, `atm:${id(2)}`]} />);
+  expect(await screen.findByRole("button", { name: "Запись 1" })).toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Запись 3" })).toBeNull());
+  expect(screen.getByRole("button", { name: "Запись 2" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /0$/, pressed: true })).toBeInTheDocument();
+});
+
+test("точный граф: запись вне обзора показана, недоступная — названа числом", async () => {
+  const id = (n: number) => `0193b7c2-5e1a-7d40-9f2e-0000000000e${n}`;
+  const node = {
+    ref: `atm:${id(1)}`,
+    label: "Запись 1",
+    kind_or_class: "note",
+    family: "source",
+    status: "verified",
+    pending: false,
+    degree: 1,
+    depth: 0,
+  };
+  const cite = (n: number) => ({
+    atom: id(n),
+    crystal: id(9),
+    number: 1,
+    revision: id(n),
+    field: "body",
+    language: "ru",
+    start: 0,
+    end: 9,
+    quote: `Слитая ${n}`,
+  });
+  server.use(
+    http.get("/api/v1/graph", () =>
+      HttpResponse.json({ ref: null, nodes: [node], edges: [], truncated: false, total: 1 }),
+    ),
+    // the merged record 2 is not on the overview; record 3 is no longer available. Like the server: the chat
+    // request refuses the set, the map request gets the readable records and the number of the others
+    http.post("*/api/v1/catalyst/dialogue/context", async ({ request }) => {
+      const body = (await request.json()) as { atoms: string[]; map?: boolean };
+      const known = [1, 2].map(id).filter((a) => body.atoms.includes(a));
+      if (!body.map && known.length !== body.atoms.length)
+        return HttpResponse.json({ error: { code: "source_unavailable" } }, { status: 403 });
+      return HttpResponse.json({
+        nodes: known.map((a, i) => ({
+          atom: a,
+          revision: a,
+          number: 1,
+          degree: 1,
+          status: i === 1 ? "superseded" : "verified",
+          title: i === 1 ? "Слитая 2" : "Запись 1",
+          kind: "note",
+          crystal: { id: id(9), name: "Работа" },
+        })),
+        sources: known.map((a, i) => cite(i + 1)),
+        edges: [{ src: `atm:${id(1)}`, dst: `atm:${id(2)}`, rel: "supports" }],
+        ...(body.map ? { missing: body.atoms.length - known.length } : {}),
+      });
+    }),
+  );
+  await renderWithApp(<MemoryMap height={440} exact={[`atm:${id(1)}`, `atm:${id(2)}`, `atm:${id(3)}`]} />);
+  expect(await screen.findByRole("button", { name: "Слитая 2" })).toBeInTheDocument();
+  expect(await screen.findByText("Недоступно записей: 1")).toBeInTheDocument();
+  // «Спросить» takes both drawn records, also the one the overview leaves out
+  expect(screen.getByRole("button", { name: /\(2\)$/ })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /0$/, pressed: true })).toBeInTheDocument();
+});

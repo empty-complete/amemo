@@ -138,3 +138,84 @@ def test_existing_service_cannot_reuse_a_revoked_desktop_lease(pg, dsn, monkeypa
     assert recovery.renew(pg, owner, second)
     recovery.release(pg, owner, first)
     assert recovery.valid(pg, second) and not recovery.valid(pg, first)
+
+
+def test_changed_input_plans_again_instead_of_pausing(pg, dsn):
+    db.prepare(pg)
+    owner = "base/person:ann"
+    seen = {"text": "first"}
+    reg = registry(dispatch.Connection(cost=0, tokens=0, calls=0))
+    reg.register_intent(
+        "reread",
+        lambda s: [dispatch.Step("read", "measure"), dispatch.Step("sum", "measure", ("read",))],
+        resolve=lambda conn, o, ctx: {"scope": ctx["scope"], "revision": "reread/1", "inputs": dict(seen),
+                                      "tools": []},
+    )
+    resources.configure(pg, owner, reg, {"cost": 10})
+    job = jobs.create(pg, reg, owner, {**BODY, "intent": "reread"})["id"]
+    connect = lambda: db.connect(dsn)
+    jobs.execute(connect, reg, jobs.claim(pg, reg, owner, job, lambda: True), lambda: True)
+    seen["text"] = "edited"
+    # the next claim builds a new plan from the edited input and starts again from its first step
+    ticket = jobs.claim(pg, reg, owner, job, lambda: True)
+    assert ticket["spec"]["key"] == "read" and ticket["row"]["snapshot"]["inputs"] == {"text": "edited"}
+    assert pg.execute("SELECT state FROM catalyst_job WHERE id=%s", (job,)).fetchone() == ("running",)
+    jobs.execute(connect, reg, ticket, lambda: True)
+    jobs.execute(connect, reg, jobs.claim(pg, reg, owner, job, lambda: True), lambda: True)
+    history = jobs.inspect(pg, reg, owner, job)
+    assert history["state"] == "completed" and [s["step"] for s in history["steps"]] == ["read", "sum"]
+    # the earlier plan keeps its attempt and charge under a renamed key
+    renamed = pg.execute("SELECT step FROM catalyst_step WHERE job=%s AND step LIKE '%%~%%'", (job,)).fetchall()
+    assert [step.split("~")[0] for (step,) in renamed] == ["read"]
+
+    # an input that keeps changing pauses the job for the owner, as before
+    other = jobs.create(pg, reg, owner, {**BODY, "client_key": "other", "thread": "t2", "intent": "reread"})["id"]
+    pg.execute("UPDATE catalyst_job SET replans=%s WHERE id=%s", (jobs.MAX_REPLANS, other))
+    seen["text"] = "edited again"
+    assert jobs.claim(pg, reg, owner, other, lambda: True) is None
+    assert pg.execute("SELECT state,held FROM catalyst_job WHERE id=%s", (other,)).fetchone() == (
+        "paused", "replan_limit")
+    # a refused try of a held job moves only its next time, not its version
+    pg.execute("UPDATE catalyst_job SET retry_at=now() WHERE id=%s", (other,))
+    (version,) = pg.execute("SELECT version FROM catalyst_job WHERE id=%s", (other,)).fetchone()
+    assert jobs.claim(pg, reg, owner, other, lambda: True) is None
+    assert pg.execute("SELECT state,version,retry_at>now() FROM catalyst_job WHERE id=%s", (other,)).fetchone() == (
+        "paused", version, True)
+    # a held job ends at its deadline like a waiting one
+    pg.execute("UPDATE catalyst_job SET deadline=now()-interval '1 day',retry_at=now() WHERE id=%s", (other,))
+    assert jobs.claim(pg, reg, owner, other, lambda: True) is None
+    assert pg.execute("SELECT state,ended FROM catalyst_job WHERE id=%s", (other,)).fetchone() == (
+        "failed", "job_deadline")
+
+
+def test_moving_a_connection_does_not_fence_a_running_step(pg):
+    db.prepare(pg)
+    owner = "base/person:ann"
+    reg = registry(dispatch.Connection(cost=0, tokens=0, calls=0))
+    resources.configure(pg, owner, reg, {"cost": 10})
+    (before,) = pg.execute("SELECT revision FROM catalyst_settings WHERE owner=%s", (owner,)).fetchone()
+    order = list(reversed(resources.PRIORITY))
+    assert resources.configure(pg, owner, reg, {"order": order})["order"] == order
+    # the next step reads the new order and limits; a step already running keeps its fence
+    assert pg.execute("SELECT revision FROM catalyst_settings WHERE owner=%s", (owner,)).fetchone() == (before,)
+    resources.configure(pg, owner, reg, {"cost": 20, "tokens": 5000, "calls": 4, "parallel": 1})
+    assert pg.execute("SELECT revision FROM catalyst_settings WHERE owner=%s", (owner,)).fetchone() == (before,)
+    resources.configure(pg, owner, reg, {"mode": "economy" if resources.settings(pg, owner)["mode"] != "economy"
+                                         else "balanced"})
+    assert pg.execute("SELECT revision FROM catalyst_settings WHERE owner=%s", (owner,)).fetchone() != (before,)
+
+
+def test_a_close_before_the_call_is_sent_leaves_the_job_queued(pg, dsn):
+    db.prepare(pg)
+    owner = "base/person:ann"
+    reg = registry(dispatch.Connection(cost=0, tokens=0, calls=0))
+    resources.configure(pg, owner, reg, {"cost": 2, "tokens": 1, "calls": 1})
+    job = jobs.create(pg, reg, owner, {**BODY, "intent": "measure"})["id"]
+    ticket = jobs.claim(pg, reg, owner, job, lambda: True)
+    # the app closes before the step sends anything: the step is interrupted, the job is not ended
+    jobs.execute(lambda: db.connect(dsn), reg, ticket, lambda: False)
+    assert jobs.inspect(pg, reg, owner, job)["state"] == "queued"
+    assert pg.execute("SELECT status,reason FROM catalyst_step WHERE attempt_id=%s",
+                      (ticket["attempt"],)).fetchone() == ("interrupted", "attempt_expired")
+    assert recovery.tick(lambda: db.connect(dsn), reg, owner, lambda: True)
+    assert jobs.inspect(pg, reg, owner, job)["state"] == "completed"

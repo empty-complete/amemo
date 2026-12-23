@@ -56,6 +56,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/catalyst/reports/{id}/declined": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Fold or unfold one finding of a revision report */
+        post: operations["declineRevisionFinding"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/catalyst/research/offers": {
         parameters: {
             query?: never;
@@ -519,6 +536,40 @@ export interface paths {
         put?: never;
         /** Confirm a versioned settings preview */
         post: operations["applyCatalystTeam"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalyst/team/compare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Files that differ between two saved settings versions */
+        post: operations["compareCatalystTeam"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalyst/team/github": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether the GitHub CLI is installed, signed in and reaches GitHub, from the HTTP status of gh api user only */
+        get: operations["getCatalystTeamGithub"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1262,27 +1313,6 @@ export interface paths {
         put?: never;
         /** Apply a confirmed ontology preview */
         post: operations["applyCrystalOntology"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/crystals/{id}/ontology/original/{base}/{revision}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-                base: string;
-                revision: string;
-            };
-            cookie?: never;
-        };
-        /** Read an imported original revision and its verified historical ontology offline */
-        get: operations["getOriginalCrystalRevision"];
-        put?: never;
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -4061,6 +4091,29 @@ export interface components {
             /** @constant */
             confirm: true;
         };
+        TeamCompare: {
+            /** @description Saved settings commit */
+            from: string;
+            /** @description Saved settings commit */
+            to: string;
+        };
+        TeamComparison: {
+            /** @description Roles, styles and pins by id, then preferences; only changed fields. tools and sources compare as sets */
+            changes: {
+                /** @enum {string} */
+                section: "roles" | "styles" | "pins" | "preferences";
+                id: string;
+                /** @enum {string} */
+                change: "added" | "removed" | "changed" | "renamed";
+                /** @description The old id of a renamed entry */
+                previous: string | null;
+                fields: {
+                    field: string;
+                    before: unknown;
+                    after: unknown;
+                }[];
+            }[];
+        };
         RevisionSelection: {
             atoms: string[] | null;
             crystals: string[];
@@ -4100,6 +4153,12 @@ export interface components {
             action: string;
             evidence: components["schemas"]["DialogueSource"][];
             unverified: boolean;
+            /** @description Found by the deterministic structural pass, without a model */
+            structural?: boolean;
+            /** @description A duplicate — how many records share this text; evidence cites the first five */
+            members?: number;
+            /** @description The owner folded this finding away */
+            declined?: boolean;
             primary_count: number;
             edges: {
                 /** Format: uuid */
@@ -4145,7 +4204,7 @@ export interface components {
             /** @description Why the connections without payment per use cannot run (the proposal's switch) */
             cause?: string | null;
             /** @enum {string|null} */
-            ended?: "job_deadline" | "key_budget" | null;
+            ended?: "job_deadline" | "key_budget" | "browser_policy_changed" | null;
             skip_reasons: {
                 [key: string]: number;
             };
@@ -4189,7 +4248,7 @@ export interface components {
             /** @description Why the connections without payment per use cannot run (the proposal's switch) */
             cause?: string | null;
             /** @enum {string|null} */
-            ended?: "job_deadline" | "key_budget" | null;
+            ended?: "job_deadline" | "key_budget" | "browser_policy_changed" | null;
             skip_reasons: {
                 [key: string]: number;
             };
@@ -4383,7 +4442,13 @@ export interface components {
                 revision: string;
                 number: number;
                 degree: number;
+                status?: components["schemas"]["Status"];
+                title?: string;
+                kind?: string | null;
+                crystal?: components["schemas"]["CrystalRef"] | null;
             }[];
+            /** @description With map: the requested records that are unknown or hidden */
+            missing?: number;
             sources: components["schemas"]["DialogueSource"][];
             edges: {
                 src: string;
@@ -4402,6 +4467,7 @@ export interface components {
             items: {
                 message: string;
                 job: components["schemas"]["CatalystJob"];
+                /** @description Only for a finished job (it keeps its message and steps; the page draws its line only below a completed or partial answer) or a job held with selection_changed: when one of its visible sources has a newer revision than the one the job read, every visible source of the job, to select again. Absent otherwise. A source that is no longer visible hides the whole item. */
                 stale_atoms?: string[];
             }[];
         };
@@ -4443,10 +4509,10 @@ export interface components {
             id: string;
             step: string;
             /**
-             * @description Why the connections without payment per use cannot run now; independent_review — independent review leaves only a paid key for the check (there is nothing to wait for)
+             * @description Why the connections without payment per use cannot run now; independent_review — independent review leaves only a paid key for the check (there is nothing to wait for); key_changed — the keys or prices differ from those an earlier answer named, or no sign-in is left to wait for: the job asks again before it spends, and «wait» is refused for this question (invalid_transition)
              * @enum {string}
              */
-            switch: "provider_refused" | "provider_limit" | "provider_timeout" | "provider_failed" | "runs_limit" | "independent_review";
+            switch: "provider_refused" | "provider_limit" | "provider_timeout" | "provider_failed" | "runs_limit" | "independent_review" | "key_changed";
             /** @description The paid connections the remaining steps may use, in the owner's order (empty while a temporary failure is retried) */
             clients: ("claude-api" | "codex-api")[];
             /** @description The highest price of one remaining step on those connections, in US cents (null when unknown) */
@@ -4471,18 +4537,22 @@ export interface components {
             created?: number;
             /** @description The start of the question (the list of jobs that wait) */
             message?: string;
+            /** @description The job's conversation (the list of jobs that wait) */
+            thread?: string;
             /**
-             * @description The answer to the paid key question in this job
+             * @description The answer to the paid key question in this job; ask — the job asked, was answered or lost a sign-in, so a paid turn needs a question that names its key first
              * @enum {string|null}
              */
-            switch?: "paid" | "wait" | null;
+            switch?: "paid" | "wait" | "ask" | null;
+            /** @description Why the service, not the person, holds the job (its input or connections changed) */
+            held?: string | null;
             /** @description A paid key was offered in this job */
             offered?: boolean;
             /**
              * @description Why the job was closed without finishing, when it was not one of its steps
              * @enum {string|null}
              */
-            ended?: "job_deadline" | "key_budget" | null;
+            ended?: "job_deadline" | "key_budget" | "browser_policy_changed" | null;
             /** @enum {string} */
             state: "queued" | "running" | "completed" | "waiting_user" | "waiting_budget" | "paused" | "interrupted" | "partial" | "failed" | "cancelled";
             version: number;
@@ -4774,30 +4844,6 @@ export interface components {
             /** Format: date-time */
             found_at: string;
         };
-        OriginalCrystalRevision: {
-            /** Format: uuid */
-            record: string;
-            /** Format: uuid */
-            base: string;
-            /** Format: uuid */
-            revision: string;
-            n: number;
-            content_hash: string;
-            payload: {
-                [key: string]: unknown;
-            };
-            /** Format: date-time */
-            recorded_at: string;
-            agent: string | null;
-            person: string | null;
-            credit: {
-                [key: string]: unknown;
-            } | null;
-            digest: string | null;
-            definitions: {
-                [key: string]: unknown;
-            } | null;
-        };
         OntologyState: {
             generation: number;
             digest: string;
@@ -4842,7 +4888,15 @@ export interface components {
             };
             /** @description Explicitly selected main-crystal folder to move after approval */
             folder?: string;
-        } & (unknown | unknown | unknown | unknown);
+            /** @description A public github.com repository; the branch, tag or commit is resolved to the exact commit, and only the commit is stored */
+            git?: {
+                url: string;
+                ref: string;
+                path: string;
+            };
+            /** @description upload_id from POST /bundles/inspect of a clean template or a full copy archive; crystal.lock and its schema are read from it, then the upload is removed */
+            upload?: string;
+        } & (unknown | unknown | unknown | unknown | unknown | unknown);
         OntologyPreview: {
             /** Format: uuid */
             preview: string | null;
@@ -5362,10 +5416,10 @@ export interface components {
             /** @description Synchronisation is on: the records of the crystal are in this base and follow the server */
             sync: boolean;
             /**
-             * @description partial — everything is received but the copy is incomplete (documents set aside); the reason is in error
+             * @description partial — everything is received but the copy is incomplete (documents set aside); the reason is in error. ontology_changed — the server's schema changed while this device has unsent changes: the person takes it (action adopt_ontology)
              * @enum {string|null}
              */
-            state: "in_sync" | "partial" | "offline" | "revoked" | "other_server" | "history_changed" | "format_newer" | "conflict" | "detached" | null;
+            state: "in_sync" | "partial" | "offline" | "revoked" | "other_server" | "history_changed" | "format_newer" | "conflict" | "detached" | "ontology_changed" | null;
             error: string | null;
             /** @description Records written here that the server does not have yet */
             unsent: number;
@@ -7747,6 +7801,39 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    declineRevisionFinding: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    topic: string;
+                    declined: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        topic: string;
+                        declined: boolean;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     prepareResearch: {
         parameters: {
             query?: never;
@@ -8187,6 +8274,8 @@ export interface operations {
                 "application/json": {
                     atoms: string[];
                     language: string;
+                    /** @description For the map: answer with the readable records and the number of the others (missing) instead of refusing the set */
+                    map?: boolean;
                 };
             };
         };
@@ -8548,6 +8637,55 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TeamState"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    compareCatalystTeam: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamCompare"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamComparison"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getCatalystTeamGithub: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        cli: "missing" | "signed_out" | "unreachable" | "ready";
+                    };
                 };
             };
             default: components["responses"]["Problem"];
@@ -10080,31 +10218,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OntologyState"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    getOriginalCrystalRevision: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-                base: string;
-                revision: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["OriginalCrystalRevision"];
                 };
             };
             default: components["responses"]["Problem"];
@@ -14000,10 +14113,10 @@ export interface operations {
             content: {
                 "application/json": {
                     /**
-                     * @description resend — send the refused records refs again (a new unit) and exchange; resend_lost — send again the revisions the server lost (only a person)
+                     * @description resend — send the refused records refs again (a new unit) and exchange; resend_lost — send again the revisions the server lost (only a person); adopt_ontology — after a stop on ontology_changed take the server's schema, unsent changes keep their own and go to the server's check (only a person)
                      * @enum {string}
                      */
-                    action: "now" | "enable" | "disable" | "resend" | "resend_lost";
+                    action: "now" | "enable" | "disable" | "resend" | "resend_lost" | "adopt_ontology";
                     /** @default false */
                     confirm?: boolean;
                     /** Format: uuid */

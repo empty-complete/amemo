@@ -133,6 +133,18 @@ def tainted_inputs_sql(allowed) -> str:
             "JOIN atom_revision vis_br ON vis_br.id=vis_bd.revision_id) SELECT vis_bad.id FROM vis_bad")
 
 
+def unselected_sql(alias: str, crystals: Iterable[uuid.UUID]) -> str:
+    """Like sql(alias), over every record of the given crystals (all the reader's policy lets it read), not only the
+    selected records and crystals; a closed revocation still sees nothing."""
+    allowed = frozenset() if current() == frozenset() else frozenset(uuid.UUID(str(c)) for c in crystals)
+    atoms, granted = _atoms.set(None), _crystals.set(allowed)
+    try:
+        return sql(alias)
+    finally:
+        _atoms.reset(atoms)
+        _crystals.reset(granted)
+
+
 def revision_sql(alias):
     allowed = current()
     if allowed is None:

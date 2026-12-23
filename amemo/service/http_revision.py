@@ -22,6 +22,9 @@ async def endpoint(request):
     def operate(conn):
         if team.initialised(conn):
             raise Refused("scope_unavailable", 403)
+        if body is not None and rid is not None:
+            with conn.transaction():
+                return reports.decline(conn, state.catalyst_owner, rid, body)
         if body is not None:
             return snapshot.preview(conn, state.catalyst_registry, state.catalyst_owner, body)
         with conn.transaction():
@@ -44,4 +47,5 @@ ROUTES = [
     Route(API + "/catalyst/revision/preview", endpoint, methods=["POST"]),
     Route(API + "/catalyst/reports", endpoint, methods=["GET"]),
     Route(API + "/catalyst/reports/{id:uuid}", endpoint, methods=["GET", "DELETE"]),
+    Route(API + "/catalyst/reports/{id:uuid}/declined", endpoint, methods=["POST"]),
 ]

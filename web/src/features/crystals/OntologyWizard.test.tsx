@@ -41,3 +41,87 @@ test("cancelling a folder preview never activates the branch or moves its record
   expect(close).toHaveBeenCalledOnce();
   expect(apply).not.toHaveBeenCalled();
 });
+
+const state = () => HttpResponse.json({ generation: 1, digest: "a".repeat(64), lock: {}, history: [] });
+const answer = (source: Record<string, unknown>) =>
+  HttpResponse.json({
+    preview: null,
+    generation: 1,
+    digest: "b".repeat(64),
+    source,
+    diff: { added: ["concept.kind.trial"], removed: [], changed: [] },
+    conflicts: [],
+    records: 0,
+    links: 0,
+    move: 0,
+    definitions: {
+      concepts: [
+        { scheme: "kind", code: "trial", family: "work", label: { ru: "Опыт", en: "Trial" } },
+        { scheme: "rel", code: "tests", label: { en: "tests" } },
+      ],
+      templates: [
+        {
+          code: "trial",
+          applies_to: "trial",
+          fields: [{ path: "body", required: true }],
+          links: {
+            required: [
+              { rel: "tests", to_kinds: ["claim"] },
+              { rel: "cites", severity: "warning" },
+            ],
+          },
+        },
+        { code: "note", applies_to: "note", links: { allowed: [] } },
+      ],
+    },
+  });
+
+test("one archive is uploaded and read by the service; definitions are rows, not JSON", async () => {
+  const sent: unknown[] = [];
+  server.use(
+    http.get("*/api/v1/crystals/:id/ontology", state),
+    http.post("*/api/v1/bundles/inspect", () =>
+      HttpResponse.json({ upload_id: "u1", report: { format: "ontology" } }),
+    ),
+    http.post("*/api/v1/crystals/:id/ontology/preview", async ({ request }) => {
+      sent.push(await request.json());
+      return answer({ kind: "local", path: "ontology.json" });
+    }),
+  );
+  const user = userEvent.setup();
+  await renderWithApp(<OntologyWizard id="one" close={() => {}} />);
+  await user.selectOptions(screen.getByRole("combobox", { name: /Источник/ }), "import");
+  const file = new File(["zip"], "ontology.zip", { type: "application/zip" });
+  await user.upload(screen.getByLabelText(/Архив \.zip/), file);
+  expect(screen.queryByLabelText(/Локальный файл схемы/)).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Посмотреть изменения" }));
+  await user.click(await screen.findByText(/Виды, поля и правила связей · 4/));
+  expect(screen.getByText(/· Опыт · Из работы/)).toBeVisible();
+  expect(screen.getByText(/нужно: tests → claim · желательно: cites · нужно поле: body/)).toBeVisible();
+  expect(screen.getByText(/· без связей/)).toBeVisible();
+  expect(document.querySelector("pre")).toBeNull();
+  expect(sent).toEqual([{ upload: "u1", renames: {} }]);
+});
+
+test("a Git branch is sent as a ref and the preview names the pinned commit", async () => {
+  let sent: unknown;
+  server.use(
+    http.get("*/api/v1/crystals/:id/ontology", state),
+    http.post("*/api/v1/crystals/:id/ontology/preview", async ({ request }) => {
+      sent = await request.json();
+      return answer({ kind: "git", commit: "c".repeat(40) });
+    }),
+  );
+  const user = userEvent.setup();
+  await renderWithApp(<OntologyWizard id="one" close={() => {}} />);
+  await user.selectOptions(screen.getByRole("combobox", { name: /Источник/ }), "git");
+  await user.type(screen.getByLabelText("Репозиторий GitHub"), "https://github.com/owner/schema");
+  await user.clear(screen.getByLabelText("Ветка, тег или коммит"));
+  await user.type(screen.getByLabelText("Ветка, тег или коммит"), "v1.2");
+  await user.click(screen.getByRole("button", { name: "Посмотреть изменения" }));
+  expect(await screen.findByText("c".repeat(40))).toBeVisible();
+  expect(sent).toEqual({
+    git: { url: "https://github.com/owner/schema", ref: "v1.2", path: "ontology.json" },
+    renames: {},
+  });
+});
