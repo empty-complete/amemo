@@ -2505,6 +2505,11 @@ def revert_changeset(conn: psycopg.Connection, changeset_id, *, agent: str, reas
             cs = uuid.UUID(_str(changeset_id, "id") or "")
         except ValueError:
             raise BadRequest(f"id {changeset_id!r}: the UUID of a changeset is required") from None
+    why = conn.execute("SELECT reason FROM changeset WHERE id = %s", (cs,)).fetchone()
+    if why is not None and (why[0] or "").startswith("versions"):
+        # an action about versions: its answers go back with its text, in one transaction (actions-14)
+        from .versions import actions as versions_actions
+        return versions_actions.revert_changeset(conn, cs, agent=agent, reason=_note(reason))
     return records.revert(conn, cs, agent=agent, reason=_note(reason))
 
 
