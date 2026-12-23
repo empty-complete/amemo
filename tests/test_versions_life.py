@@ -268,3 +268,58 @@ def test_a_link_the_server_lost_is_shown_and_sent_again_only_on_request(two):
     assert server.execute(on_server, (x,)).fetchone()[0] == 1
     assert sync.lost_links(a.conn, sync.get(a.conn, "team")) == []
     assert sync.get(a.conn, "team").state == "in_sync"
+
+
+# --- exchange-8, life-10, privacy-6: the files of a copy keep their ids after a restore ---
+
+def test_a_restore_keeps_the_server_ids_of_the_files_of_the_copy(two):
+    from amemo.ids import uuid7
+    from amemo.sync_ids import Ids
+
+    b = two["b"]
+    mine_, cloud = uuid7(), uuid7()
+    for object_id, name in ((mine_, "мой.txt"), (cloud, "server.txt")):
+        b.conn.execute("INSERT INTO object (id, kind, original_name, created_at) VALUES (%s, 'file', %s, now())",
+                       (object_id, name))
+    r = sync.get(b.conn, "team")
+    # a server file whose id is a personal file here: a separate object with wire = the server's id
+    b.conn.execute("INSERT INTO sync_object (object_id, remote, origin, wire) VALUES (%s, %s, 'pulled', %s)",
+                   (cloud, r.id, mine_))
+    assert b.conn.execute("SELECT wire, origin FROM mirror_object WHERE crystal = %s AND object_id = %s",
+                          (b.crystal, cloud)).fetchone() == (mine_, "pulled")
+    # a dump: no connection and no exchange tables, mirror_object stays
+    b.conn.execute("ALTER TABLE sync_object DISABLE TRIGGER sync_object_mirror")
+    b.conn.execute("DELETE FROM sync_object")
+    b.conn.execute("ALTER TABLE sync_object ENABLE TRIGGER sync_object_mirror")
+    b.conn.execute("DELETE FROM remote")
+    [name] = remote.adopt(b.conn)
+    r = sync.get(b.conn, name)
+    assert Ids(b.conn, r.id, r.crystal).object_wire(cloud) == mine_
+    assert Ids(b.conn, r.id, r.crystal).object(mine_) == cloud
+
+
+# --- exchange-13: a document that fails forgets the local id it chose ---
+
+def test_a_failed_twin_does_not_leave_a_dead_id_in_another_text(two, tmp_path, monkeypatch):
+    import psycopg
+
+    a, b = two["a"], two["b"]
+    p = own(b, "Своя, потом на сервере")
+    upload(b, two["server"], two["world"]["admin"]["agent"], tmp_path, [p])
+    r_id = rid(a.write(doc(f"см. atm:{p}")))
+    a.exchange()
+    original = sync._Apply.record
+
+    def failing(self, d):
+        if d.get("id") == str(p):
+            self.ids.new_record(p)                                   # the local id is chosen, then it fails
+            raise psycopg.errors.DataError("a kind this version does not know")
+        return original(self, d)
+
+    monkeypatch.setattr(sync._Apply, "record", failing)
+    b.exchange()
+    cloud_r = b.conn.execute("SELECT id FROM atom WHERE crystal = %s AND coalesce(origin, id) = %s",
+                             (b.crystal, r_id)).fetchone()[0]
+    label = b.conn.execute("SELECT payload->'label'->>'ru' FROM atom_current WHERE atom_id = %s",
+                           (cloud_r,)).fetchone()[0]
+    assert label == f"см. atm:{p}"

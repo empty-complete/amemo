@@ -956,6 +956,7 @@ def apply_batch(conn: psycopg.Connection, remote: Remote, batch: dict, *, retry_
                     conn.execute("DELETE FROM sync_parked WHERE id = %s", (pid,))
             except APPLY_ERRORS as e:
                 work.agents.clear()                  # агенты, вставленные в откаченной точке сохранения
+                work.ids.forget()                    # and the local ids chosen there (exchange-13)
                 if d["type"] == "record":
                     inside.discard(_safe_uuid(d.get("id")))
                 if d["type"] == "object":

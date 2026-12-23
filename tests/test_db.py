@@ -56,7 +56,8 @@ def test_trigger_functions_are_renamed(pg):
                      "amemo_catalyst_server_mode", "amemo_catalyst_remote_epoch", "amemo_catalyst_public",
                      "amemo_catalyst_revoke_derived", "amemo_credit_sync", "amemo_pin_revision",
                      "amemo_record_ontology_change", "amemo_link_rel_definition", "amemo_init_ontology",
-                     "amemo_atom_kind_definition", "amemo_definition_key", "amemo_version_answer_append_only"}
+                     "amemo_atom_kind_definition", "amemo_definition_key", "amemo_version_answer_append_only",
+                     "amemo_mirror_object"}
 
 
 def test_migrate_needs_utf8_database():

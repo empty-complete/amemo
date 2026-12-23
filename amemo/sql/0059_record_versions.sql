@@ -200,3 +200,37 @@ BEGIN
     END LOOP;
     RETURN NEW;
 END $$;
+
+-- 8. Which objects belong to the copy of a crystal, with the server's id: sync_object goes with remote and is not in a
+--    backup, this table is (it holds no token). remote.adopt rebuilds sync_object from it after a restore, so the
+--    files of the copy keep their ids (review exchange-8, life-10, privacy-6). A trigger keeps it in step.
+CREATE TABLE mirror_object (
+    crystal   uuid NOT NULL REFERENCES crystal (id) ON DELETE CASCADE,
+    object_id uuid NOT NULL REFERENCES object (id) ON DELETE CASCADE,
+    wire      uuid,
+    origin    text NOT NULL CHECK (origin IN ('pulled', 'local')),
+    PRIMARY KEY (crystal, object_id)
+);
+
+CREATE FUNCTION amemo_mirror_object() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP = 'DELETE' THEN
+        -- only an object leaving a living connection (purge); a connection removed whole keeps its mapping
+        DELETE FROM mirror_object m USING remote r
+        WHERE r.id = OLD.remote AND m.crystal = r.crystal AND m.object_id = OLD.object_id;
+        RETURN OLD;
+    END IF;
+    INSERT INTO mirror_object (crystal, object_id, wire, origin)
+    SELECT c.id, NEW.object_id, NEW.wire, NEW.origin FROM remote r JOIN crystal c ON c.id = r.crystal
+    WHERE r.id = NEW.remote
+    ON CONFLICT (crystal, object_id) DO UPDATE SET wire = EXCLUDED.wire, origin = EXCLUDED.origin;
+    RETURN NEW;
+END $$;
+
+CREATE TRIGGER sync_object_mirror AFTER INSERT OR UPDATE OR DELETE ON sync_object
+    FOR EACH ROW EXECUTE FUNCTION amemo_mirror_object();
+
+INSERT INTO mirror_object (crystal, object_id, wire, origin)
+SELECT c.id, so.object_id, so.wire, so.origin FROM sync_object so JOIN remote r ON r.id = so.remote
+JOIN crystal c ON c.id = r.crystal
+ON CONFLICT (crystal, object_id) DO NOTHING;

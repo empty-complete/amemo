@@ -93,7 +93,8 @@ EXTENDED_COUNTS = {"0018_verbatim.sql": ("revision_verbatim",),
 # carries them either; after a restore the person adds the crystal again (amemo remote add with a device invitation).
 # sync_known and sync_outbox describe the exchange with that server (0036) and go with remote.
 # The copy itself stays in the dump with crystal.mirror (0059), origin and parents of its rows, and the local
-# version_pair and version_answer: restore adopts it again as a detached connection (remote.adopt).
+# version_pair and version_answer, and mirror_object (the objects of the copy with the server's ids, what
+# sync_object knew): restore adopts it again as a detached connection (remote.adopt).
 NO_DATA = ("catalyst_research_offer", "catalyst_research_grant", "document_attachment",
            "catalyst_team", "catalyst_team_commit", "catalyst_team_preview", "catalyst_role_state",
            "catalyst_revision_topic", "catalyst_report", "catalyst_snapshot_item", "catalyst_report_dependency", "catalyst_revision_unit",

@@ -62,7 +62,7 @@ TABLES: dict[str, tuple[str, str | None]] = {
     "sync_parked": (LOCAL, None), "sync_fetch": (LOCAL, None),
     # versions of one record (0059): pairs of an own record and its cloud version, and the person's answers — this
     # computer only, part of the backup, never sent
-    "version_pair": (LOCAL, None), "version_answer": (LOCAL, None),
+    "version_pair": (LOCAL, None), "version_answer": (LOCAL, None), "mirror_object": (LOCAL, None),
     # Каталист разбирает очередь (0043): его вердикты, групповые решения, служебная память, найденные заметки
     "catalyst_verdict": (LOCAL, None), "review_batch": (LOCAL, None), "review_batch_item": (LOCAL, None),
     "catalyst_destination": (LOCAL, None), "catalyst_consent": (LOCAL, None),

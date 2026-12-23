@@ -434,6 +434,16 @@ def adopt(conn: psycopg.Connection, *, only=None) -> list[str]:
                                        "WHERE a.crystal = %(c)s")):
                 conn.execute(f"INSERT INTO sync_known (ref, remote, kind, confirmed) SELECT x.id, %(r)s, %(k)s, false "
                              f"FROM ({sql}) x ON CONFLICT (ref) DO NOTHING", {"c": crystal_id, "r": rid, "k": kind})
+            # the files of the copy with the server's ids (mirror_object, 0059); a dump made before it: the files the
+            # revisions of the copy cite, under their own ids (review exchange-8, life-10, privacy-6)
+            if conn.execute("SELECT 1 FROM mirror_object WHERE crystal = %s LIMIT 1", (crystal_id,)).fetchone():
+                conn.execute("INSERT INTO sync_object (object_id, remote, origin, wire) SELECT object_id, %s, origin, "
+                             "wire FROM mirror_object WHERE crystal = %s ON CONFLICT DO NOTHING", (rid, crystal_id))
+            else:
+                conn.execute("INSERT INTO sync_object (object_id, remote, origin) SELECT DISTINCT s.object_id, %s, "
+                             "'pulled' FROM source s JOIN atom_revision v ON v.id = s.atom_revision_id JOIN atom a "
+                             "ON a.id = v.atom_id WHERE a.crystal = %s AND s.object_id IS NOT NULL "
+                             "ON CONFLICT DO NOTHING", (rid, crystal_id))
         out.append(final)
     return out
 
