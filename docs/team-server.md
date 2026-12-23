@@ -216,6 +216,10 @@ docker compose -f docker-compose.team.yml --env-file .env.team up -d --wait
 restores the same way without the two middle lines about the volume: `amemo backup restore
 /var/lib/amemo/backups/<name>.json`; the files already in the volume stay.
 
+**After a restore every member's app shows «Доступ отозван» on purpose: the administrator makes a device invitation
+for each member on the server (`amemo team invite --member <uid>`), and each member connects the crystal again with
+it, keeping their copy and unsent records.**
+
 The restore prints the members with their roles as of the copy. Check them as said above, then make a device
 invitation for each member (`amemo team invite --member <uid>` in the `exec amemo` form) and send it: each member
 connects the crystal again in the app with that link (Settings → Кристаллы → Подключить кристалл); their copy and
@@ -288,8 +292,9 @@ doubles after failures, up to 15 minutes), right after an edit and on `amemo rem
   records refer to stay. `amemo crystal publish CRYSTAL REF... [--with-links]` moves personal records into the team
   crystal; they go to the server at the next exchange and cannot be taken back.
 
-After the server is restored from a backup or rebuilt, a member's amemo stops exchanging (`history_changed` or
-`other_server`) and keeps its copy untouched; connect the crystal again (`amemo remote add` with a device
+After the server is restored from a backup or rebuilt, a member's amemo stops exchanging (`revoked` after a restore,
+because a restore revokes every device token; `history_changed` or `other_server` after a rebuild) and keeps its copy
+untouched; connect the crystal again (`amemo remote add` with a device
 invitation).
 
 ## Working as a team
