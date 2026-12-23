@@ -1,0 +1,265 @@
+# amemo for agents
+
+[Справка на русском](agents.ru.md) · [Back to README](../README.md)
+
+This page is about the agents that use amemo: the MCP tools, how each program is connected, the Claude plugin, hooks
+and skills, the explorer panel in a chat and the background work of Catalyst. The short version is in the
+[README](../README.md#agents).
+
+## MCP tools
+
+The MCP server gives an agent 24 tools over the same operations as the HTTP API. A few more tools serve the plugin
+hooks, the panel in the chat and Catalyst's background work; an agent does not need them.
+
+| Tool | What it does |
+|---|---|
+| `amemo_search(query, kind?, limit?, about?, author?, crystal?)` | Step 1: short hits `{ref, label, kind, status, snippet, author}` and a `retrieval_id`; `about: atm:…` keeps to a record and its parts; `author` sets whose records: `mine`, `agents`, `keeper` (Catalyst) or `ai`; `crystal` keeps to one crystal; a code with a typo is still found |
+| `amemo_similar(query \| ref, limit?, crystal?)` | Similar records, in the same form |
+| `amemo_timeline(ref)` | Step 2: recent events of the record and its neighbours |
+| `amemo_get(refs)` | Step 3: full records with body, sources, status and open items; up to 20 references per call |
+| `amemo_browse(query? \| ref?, revision?, crystal?)` | Find records, or open one with its neighbours |
+| `amemo_card(ref)` | Properties of a record by its kind's profile, `amem.card/2` |
+| `amemo_submit(proposals, links?, reason?, crystal?)` | Write a batch through the automatic check. Without `crystal` it goes to the crystal the project is bound to (`.amemo.toml`), otherwise to the crystal for notes from agents (named «От агентов» by default; change it in Settings → Catalyst → Where notes go) |
+| `amemo_news(crystal?, topic?, limit?, everything?)` | What other people and their models did since the person last read the crystal; never marks it read |
+| `amemo_helpful(retrieval_id, refs)` | Mark the records that helped |
+| `amemo_move(ref, folder)` | Move a record to an existing folder |
+| `amemo_object_status(path)`, `amemo_mark_object(path, status, note?)` | What has been taken from a document |
+| `amemo_review_claim`, `amemo_review_release`, `amemo_review_resolve` | For the reviewer that checks drafts against sources |
+| `amemo_tasks(object?, limit?)` | Tasks for agents: open ones and those you hold |
+| `amemo_task_claim(task?, kind?)`, `amemo_task_release(task)`, `amemo_task_done(task, result?)`, `amemo_task_cancel(task)` | Take a task for 30 minutes, give it back, close it with the result, cancel your own |
+| `amemo_vocab(scheme)` | Vocabulary codes with labels |
+| `amemo_explore(read_ids?)` | Show a panel in the chat with the records the assistant opened |
+| `amemo_graph_roles(ref?, scope?, status?)`, `amemo_graph_bridge(ref, snapshot?, scope?, status?)` | The place of a record in the link graph; what supports one bridge |
+
+Search goes in three steps so the agent reads only what it needs: `amemo_search` gives short cards, `amemo_timeline`
+shows what is around a hit, and `amemo_get` returns the full records it picked. Text that matches several records
+without a clear leader comes back as `ambiguous: true` with candidates, not as the first match.
+
+- **Always a model.** An MCP client writes as `model:…`, and its writes go through the checks. Over stdio the agent
+  comes from `--agent model:…` or the agent's environment; over `/mcp` from the `X-Amemo-Agent` header, otherwise from
+  the token's model agent, otherwise `AMEMO_MODEL_AGENT` (`model:local`). `person:` is refused.
+- **Shared service.** With `AMEMO_TOKENS`, `/mcp` needs `Authorization: Bearer <token>` like the API; a read-only token
+  can search, and write tools answer `read_only`. A header that disagrees with the token's model agent is refused.
+- **Usefulness.** `amemo_helpful` marks records only from a search of the same session (or, for clients without
+  sessions, of the same agent and login); someone else's `retrieval_id` answers `forbidden`.
+- **Query log.** Explicit searches (`amemo search`, `amemo_search`, `amemo_similar`) add a line to
+  `AMEMO_STATE/queries.jsonl`; reading steps do not.
+
+## Manual settings for each program
+
+Settings → Connections and `amemo connect` write these settings for you. Use the manual forms only when you need them.
+
+**Over stdio.** `amemo mcp` runs one session per process. If the service of the same database runs on this computer
+and answers without a token, `amemo mcp` passes the calls to it. Then one connection pool and one semantic search model
+serve every agent window, and after the service restarts the bridge opens a new session by itself. Otherwise
+`amemo mcp` works on its own with a small connection pool. `AMEMO_MCP_BRIDGE=0` keeps it on its own always.
+
+Claude Code:
+
+```bash
+claude mcp add amemo --env AMEMO_DSN=postgresql://amemo:amemo@127.0.0.1:5435/amemo -- amemo mcp --agent model:claude-code
+```
+
+or in the project's `.mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "amemo": {
+      "command": "amemo",
+      "args": ["mcp", "--agent", "model:claude-code"],
+      "env": { "AMEMO_DSN": "postgresql://amemo:amemo@127.0.0.1:5435/amemo" }
+    }
+  }
+}
+```
+
+Codex CLI, in `~/.codex/config.toml` (the DSN stays in `amemo.toml` or in the environment, not in this file):
+
+```toml
+[mcp_servers.amemo]
+command = "amemo"
+args = ["mcp", "--agent", "model:codex"]
+env_vars = ["AMEMO_DSN", "AMEMO_CONFIG"]
+```
+
+**Over HTTP.** A running service serves the same tools at `/mcp` (Streamable HTTP):
+
+```bash
+claude mcp add --transport http amemo http://127.0.0.1:8767/mcp --header "X-Amemo-Agent: model:claude-code"
+```
+
+```toml
+[mcp_servers.amemo]
+url = "http://127.0.0.1:8767/mcp"
+http_headers = { "X-Amemo-Agent" = "model:codex" }
+```
+
+## Programs and how amemo connects them
+
+| Program | How amemo connects it |
+|---|---|
+| Claude Code | the `amemo@amemo` plugin from the marketplace in this repository, with auto-update; without the `claude` command, a direct installation |
+| Claude app | the plugin file `~/amemo-plugin.zip`; you upload it: Customize → Plugins → Add → Upload plugin |
+| Claude Desktop | a command in `claude_desktop_config.json` (on Windows from the Microsoft Store, the copy the app reads). Use it only without the plugin: both ways together give two amemo servers |
+| Codex | a command in `~/.codex/config.toml`, `startup_timeout_sec = 60` |
+| OpenCode | a command in `~/.config/opencode/opencode.json` and the skills |
+| Gemini CLI, Cursor, Kimi Code | the address of the amemo service on this computer |
+| Orca IDE | its own plugin `amemo-orca-plugin.zip` from the releases page: memory search and the review queue in the right sidebar; on Windows the setup wizard offers it |
+| ChatGPT, claude.ai chat, Alice AI | a public address: Settings → Connections → Cloud chats |
+| Kimi, GigaChat | cannot connect: the chat does not add your own MCP servers |
+
+**Connect all** connects the programs found. Claude Desktop and the Claude app are one program, so for it the button
+only makes the plugin file. The **Check** button or `amemo connect codex --check` makes a real call.
+
+**Shared computer.** The plugin and the programs connected by address (Gemini CLI, Cursor, Kimi Code) call
+`127.0.0.1:8767` without a password. While amemo is not running, another program or another user of the same computer
+(shared Linux, WSL, remote desktop) can take that port. It then receives your memory requests and can slip in its own
+instructions. On a shared computer keep amemo running (autostart), or connect programs by command: Claude Code without
+the plugin (`amemo install claude-code`); Codex and Claude Desktop always connect that way.
+
+## The Claude plugin
+
+The plugin is thin. It holds the address of the amemo service on this computer (`http://127.0.0.1:8767/mcp`; the
+variable `AMEMO_URL` sets another one), the hooks `SessionStart`, `UserPromptSubmit` and `Stop`, and the agents
+`verifier`, `ingester`, `linker` and `link-reviewer`. The service itself serves the five skills and the commands
+`status`, `remember`, `search`, `verify`, `ingest` and `news`; in Claude Code they are named
+`/plugin_amemo_amemo:status (MCP)` and so on. The plugin holds no paths of this computer, so one plugin fits all your
+computers, and an old plugin keeps working with a new amemo.
+
+- **Marketplace by hand.** `/plugin marketplace add empty-complete/amemo#plugin-stable`, then
+  `/plugin install amemo@amemo`. Only an amemo release moves the `plugin-stable` branch, so the plugin updates with
+  releases.
+- **Claude app and Cowork.** `amemo install cowork` builds `~/amemo-plugin.zip` (`--out FILE` picks another path).
+  A person uploads it once in the Claude app or on claude.ai: **Customize → Plugins → Add → Upload plugin**. Claude
+  cannot add a plugin to your account from the command line.
+- **Where it works.** In Cowork sessions on your computer in the Claude app, and in Claude Code. amemo must be running.
+  Cloud sessions and chat on claude.ai cannot reach this computer; for them there are cloud chats.
+- **Claude Code too.** A plugin on your account also syncs into Claude Code (`amemo@synced` in `claude plugin list`).
+  `amemo install claude-code --unless-synced` installs amemo into Claude Code directly until the plugin arrives, then
+  removes the direct install so the server and hooks are not there twice, and puts it back if the plugin goes away. The
+  amemo app for Windows does this by itself.
+- **Updates and removal.** Moving amemo does not need a new plugin. If Connections says "The plugin is old. Update
+  it.", press **Make the plugin file** (or run `amemo install cowork`) and upload the new file.
+  `amemo uninstall cowork` deletes only the zip; remove the plugin itself in **Customize → Plugins**.
+
+## Direct installation
+
+`amemo install claude-code`, `amemo install codex` and `amemo install opencode` connect amemo to an agent, globally or
+with `--project DIR`. `amemo install claude-desktop|gemini|cursor|kimi` writes only the MCP server.
+`amemo uninstall …` removes what was installed. `--dry-run` shows the changes first. If the settings of Codex, Claude
+Desktop, Gemini CLI, Cursor or Kimi Code already hold your own `amemo` entry, the installer shows both and replaces it
+only with `--replace`. amemo does not edit a settings file with comments: the Connections screen shows the entry to
+paste.
+
+What the direct installation writes:
+
+| | Claude Code | Codex CLI |
+|---|---|---|
+| MCP server | `claude mcp add --scope user` (or `~/.claude.json`); project — `.mcp.json` | `[mcp_servers.amemo]` in `~/.codex/config.toml`; project — `.codex/config.toml` |
+| Hooks | `SessionStart`, `UserPromptSubmit`, `PreCompact`, `Stop` in `settings.json` | `SessionStart`, `UserPromptSubmit` in `hooks.json` |
+| Skills | `~/.claude/skills/amemo-*`; project — `.claude/skills/` | `~/.agents/skills/` and a block in `~/.codex/AGENTS.md`; project — `.agents/skills/` and a block in `AGENTS.md` |
+
+- **Settings files.** The installer changes only its own entries: the `amemo` keys and hook entries with `amemo hook`
+  in JSON, a `# amemo:begin … # amemo:end` block in TOML, a `<!-- amemo:begin … -->` block in Markdown. Before the first
+  edit it copies a file to `<file>.amemo-backup`. After each write the file is read back; if it does not parse, the
+  previous contents come back.
+- **Codex.** Codex passes an MCP server only the variables listed in `env_vars`; the installer lists `AMEMO_DSN`,
+  `AMEMO_CONFIG`, `AMEMO_STATE`, `PGPASSFILE` and `PGSERVICE` and never writes the connection string into
+  `config.toml`: set it with `amemo init --dsn …`. Codex reads project files only in a trusted project and may ask you
+  to approve new hooks.
+- **Project files.** With `--project` the files get the command `amemo` without a path, so they can be committed;
+  `amemo` must be on the agent's `PATH`. A global install uses the full path.
+- **Windows.** The hooks need no shell: Claude Code gets a program with arguments, Codex a `cmd.exe` line. Agent
+  settings are found under `%USERPROFILE%`.
+- **Check.** Settings → Connections and `amemo connect` show every program, the plugin included. `amemo doctor` checks
+  only the direct installation in Claude Code, Codex and OpenCode; it does not see the plugin. `claude mcp list` or
+  `codex mcp list` confirms the agent sees the server.
+
+## Hooks and skills
+
+- **Hooks.** `SessionStart` reminds the agent to search amemo first, before the web and files. If the crystal has a
+  verified project record named like the git root, it adds up to five records of that project, verified ones first. If
+  the project is bound to a crystal (`.amemo.toml`), it names that crystal and shows what is new in it.
+  `UserPromptSubmit` adds up to three records that clearly match the prompt. If there are none and the prompt is on the
+  subject of the crystal, it suggests once per session to start with `amemo_search`. `PreCompact` asks the summary to
+  keep findings worth saving. `Stop` reminds once per session to record findings, if there was work and nothing was
+  written. If a hook fails, it stays silent and does not disturb the agent. Text from memory comes as data with its
+  review status, not as instructions. The plugin has no `PreCompact`: it reminds about findings after the compaction.
+- **Skills.** `amemo-remember` writes 1–3 findings at the end of a task. `amemo-answer` answers from memory with
+  sources. `amemo-verify` checks drafts against their sources. `amemo-link` and `amemo-link-review` propose a link and
+  check it; they work in Catalyst's background pass.
+- **Who writes.** An agent writes as a model, never as you: `model:claude-code`, `model:codex`, `model:opencode`.
+  Through the Claude plugin, both in Claude Code and in the Claude app, records are written as `model:cowork`.
+
+## Explorer panel in a chat
+
+Ask "Find my notes about the seminar and show me the records you opened." In an
+[MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview) host, `amemo_explore` opens a panel with the
+records the assistant recently opened in this conversation or MCP session. The panel follows new reads while it is
+open. Select a note to keep reading its revision while the list updates, follow a link, or search for another record.
+Your clicks appear under "Opened by you". A text-only host receives the references and revision numbers at the time of
+the call.
+
+- **Claude Cowork on your computer.** Upload the plugin as described above, enable amemo and interactive connectors in
+  the Claude app. Open a session on this computer while amemo is running. The client decides whether to show the
+  panel. [Interactive connectors in Claude](https://support.claude.com/en/articles/13454812-use-interactive-connectors-in-claude)
+- **ChatGPT Work.** If the workspace permits custom MCP servers, connect amemo under Plugins → Add custom MCP server.
+  Use the address from **Cloud chats** (OAuth sign-in). Select amemo in a conversation and ask to explore.
+  [OpenAI connection guide](https://developers.openai.com/plugins/deploy/connect-chatgpt)
+- **What is shared.** Successful opens with `amemo_browse(ref=…)` and `amemo_get` enter the list. Search hits and
+  neighbours enter it when opened. The visible panel asks amemo for updates through the host, and the server checks
+  access to the revisions each time. Private and retired notes are left out. The host receives the displayed contents.
+- **Limits.** The panel shows up to 20 recent reads. ChatGPT supplies a conversation ID; other hosts can use an MCP
+  session or a stdio connection. A host without either can show chosen reads with `amemo_explore(read_ids=[…])`. The
+  server keeps the list in memory until it restarts.
+
+These steps were not tried in a signed-in Claude or ChatGPT account.
+
+## Catalyst's background work
+
+**Catalyst's background work (`amemo maintain`).** Catalyst reads new and changed records, proposes links, kinds and
+groups, and looks for duplicates. It works with every crystal where its access is **Read and maintain**. It checks
+every proposal in a separate run. To have another model check them, turn on **Check with another model** in Settings →
+Catalyst and choose the model.
+
+Passes run by themselves while the amemo app for Windows is open: after a new record and at least once a day. Without
+the app run `amemo maintain now`, for example from cron. If a pass was interrupted or did not read every changed
+record, the next one reads them again. Each run gets a short-lived credential in its environment only; it is never
+written to settings, logs or backups.
+
+```bash
+amemo maintain enable     # automatic, while the amemo app for Windows is open (or in the tray)
+amemo maintain now        # one pass right away
+amemo maintain status     # last pass, models, what waits for a check
+amemo maintain configure --linker claude-code:claude-opus-5-5      # Catalyst's model: an exact ID, not an alias
+amemo maintain configure --reviewer claude-code:claude-sonnet-5-5  # works when "Check with another model" is on
+```
+
+If **Check with another model** is on, it needs two different models that the runs themselves confirm. Claude Code and
+OpenAI with an API key can do that. The Codex sign-in and OpenCode do not confirm the model: with them proposals wait.
+
+**Checking drafts against sources.** Turn on **Catalyst verifies records** in Settings → Catalyst. In every background
+pass Catalyst checks model drafts against their sources and advises on the rest of the queue. You decide. It is off by
+default. You can also run the same check yourself, for example every night with cron (with the direct installation in
+Claude Code):
+
+```cron
+30 3 * * *  cd ~/notes && claude -p "Use the amemo-verify skill: review up to 20 open semantic items." --allowedTools "mcp__amemo__*"
+```
+
+## Catalyst's accounts
+
+In Settings → Catalyst choose the provider and the model: Claude (through Claude Code), OpenAI (through Codex) or
+OpenCode. The model is picked from the provider's list. In the chat the model has no tools; in background work it has
+only the amemo tools. `amemo install opencode` connects an interactive OpenCode globally or with `--project DIR`.
+
+Settings → Catalyst lists each provider's accounts. **Claude Code sign-in** is the program's own sign-in on this
+computer, that is, your subscription. amemo removes `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` from every Claude
+Code process it starts, so a key set for other programs does not move Catalyst to API billing. If you are signed out,
+**Sign in** opens `claude /login` in a terminal (Windows) or shows the command. For Claude and OpenAI you can add an API
+key with **Add account**. The key is stored in the amemo database, shown only by its last four characters and left out
+of backups. Work with a key is billed to the API.
+
+Catalyst keeps its own notes in its own crystal. The author filter **Catalyst** shows them, and the switch **Catalyst
+writes its own notes** turns them off.
