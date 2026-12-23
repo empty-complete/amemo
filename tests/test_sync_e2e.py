@@ -208,9 +208,11 @@ def test_a_pulled_document_for_a_personal_record_is_refused(two):
     record = next(d for d in batch["documents"] if d["type"] == "record")
     batch["documents"].append({**record, "id": str(personal), "status": "rejected", "status_log": []})
     sync.apply_batch(b.conn, remote, batch)
+    # versions of one record: the document becomes a cloud row beside the personal one; the personal row stays
     assert b.conn.execute("SELECT status, crystal::text FROM atom WHERE id = %s", (personal,)).fetchone() == \
         ("verified", b.personal)
-    assert b.conn.execute("SELECT count(*) FROM sync_parked WHERE doc->>'id' = %s", (str(personal),)).fetchone()[0] == 1
+    assert b.conn.execute("SELECT status FROM atom WHERE origin = %s AND crystal = %s",
+                          (personal, b.crystal)).fetchone() == ("rejected",)
     assert b.conn.execute("SELECT 1 FROM sync_known WHERE ref = %s", (personal,)).fetchone() is None
 
 

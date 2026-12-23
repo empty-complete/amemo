@@ -566,6 +566,11 @@ class _Apply:
             "ORDER BY l.at DESC, l.id DESC LIMIT 1", (local, self.remote.crystal)).fetchone()
         if home is None:
             return False
+        if self.conn.execute("SELECT 1 FROM sync_outbox WHERE remote = %s AND state = 'sent' AND %s = ANY(records)",
+                             (self.remote.id, local)).fetchone():
+            # it left without an answer: the server's record may be this very one — wait for the answer (the document
+            # is parked and retried after it, see push)
+            raise SyncError(f"the record {local} was sent and the server has not answered yet")
         self.conn.execute("SELECT set_config('amemo.sync', 'local', true)")
         try:
             self.conn.execute("UPDATE atom SET crystal = %s WHERE id = %s", (home[0], local))
@@ -1457,6 +1462,9 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
                     rejected += 1
                     _reject_unit(conn, unit_id, got.get("report") or _local_report("rejected", "refused"))
                     blocked |= set(recs)
+                    # a document parked while this unit waited for its answer (_Apply._move_back) applies now
+                    conn.execute("UPDATE remote SET retry = true WHERE id = %s AND EXISTS (SELECT 1 FROM sync_parked "
+                                 "WHERE remote = %s)", (remote.id, remote.id))
     return {"sent": sent, "accepted": accepted, "rejected": rejected}
 
 
@@ -2049,17 +2057,35 @@ def purge(conn: psycopg.Connection, remote: Remote, *, expect_unsent: set | None
     return kept
 
 
-def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links: bool, agent: str) -> dict:
+def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links: bool, agent: str,
+            transport: Transport | None = None) -> dict:
     """Опубликовать личные записи в командный кристалл: та же запись (id, ревизии, автор) переходит в кристалл и при
     обмене уходит на сервер как новая. Записи, на которые она ссылается (связи из неё, «о чём», «выведено из»), из
     личных кристаллов: без with_links — отказ chain_required со списком; с with_links — переходят вместе, кроме
     записей о человеке (их не публикуют: ссылка на них — отказ person_in_chain). Вернуть, что перенесено."""
     from . import crystals
 
+    from .sync_ids import Ids
+
     remote = get(conn, name)
     if not remote.sync:
         raise SyncError(f"synchronisation of {name} is off: turn it on first", code="sync_off", status=409)
+    if remote.state not in STOPPED:
+        # pull first: the server may already hold one of these records (uploaded as a bundle, published from another
+        # computer). Without a connection publishing still works; a collision is then settled when the record
+        # arrives (_Apply._move_back)
+        try:
+            pull(conn, name, transport or transport_for(conn, name))
+        except SyncError as e:
+            if e.state != "offline":
+                raise
+        remote = get(conn, name)
+    ids = Ids(conn, remote.id, remote.crystal)
     start = {records.resolve(conn, ref)[1] for ref in refs}
+    there = sorted((a for a in start if ids.record(a) is not None), key=str)
+    if there:
+        raise SyncError(f"the crystal {name} already has a version of {', '.join(f'atm:{a}' for a in there[:5])}: "
+                        "compare the versions and send yours instead of publishing", code="version_there", status=409)
     chosen, frontier = set(start), list(start)
     chain: set[uuid.UUID] = set()
     while frontier:
@@ -2074,6 +2100,8 @@ def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links:
             home = conn.execute("SELECT crystal, kind FROM atom WHERE id = %s", (t,)).fetchone()
             if home is None or home[0] == remote.crystal or t in chosen:
                 continue
+            if ids.record(t) is not None:
+                continue                  # its version is already in the cloud crystal: counts as published
             if not with_links:
                 chain.add(t)
                 continue
