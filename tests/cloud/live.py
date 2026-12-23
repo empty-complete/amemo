@@ -14,8 +14,10 @@ import secrets
 import shutil
 import signal
 import socket
+import ssl
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -216,6 +218,8 @@ class Member:
         self.uid: str | None = None
         self.team_id: str | None = None          # the id of the connected cloud crystal
         self.personal: str | None = None         # the id of the main (personal) crystal
+        self.calls: list[dict] = []              # every request of the app's page to this amemo (request())
+        self.wire: Wire | None = None            # the member's own traffic with the server (World.member(wire=True))
 
     @property
     def env(self) -> dict:
@@ -224,7 +228,8 @@ class Member:
                 "AMEMO_DATA": str(h / "objects"), "AMEMO_DOCS": str(h / "docs"), "AMEMO_BACKUPS": str(h / "backups"),
                 "AMEMO_PORT": str(self.port), "AMEMO_HOST": "127.0.0.1", "AMEMO_AGENT": f"person:{self.key}",
                 "AMEMO_BACKEND": "none", "AMEMO_AUTO_UPDATE": "false", "SSL_CERT_FILE": os.environ.get(
-                    "SSL_CERT_FILE", ""), "PATH": f"{self.venv / 'bin'}:{os.environ['PATH']}"}
+                    "SSL_CERT_FILE", ""), "PATH": f"{self.venv / 'bin'}:{os.environ['PATH']}",
+                **(self.wire.env() if self.wire else {})}
 
     def cli(self, *args, input: str | None = None, check_: bool = True) -> subprocess.CompletedProcess:
         return sh(self.venv / "bin" / "amemo", *args, input=input, check_=check_, env=self.env)
@@ -295,6 +300,8 @@ class Member:
             parsed = json.loads(payload) if payload else None
         except ValueError:
             parsed = payload.decode(errors="replace")
+        self.calls.append({"at": time.time(), "method": method, "path": path, "params": params, "body": body,
+                           "status": status, "answer": parsed})
         if status not in ok:
             raise HTTPError(status, parsed if parsed is not None else "", method, path)
         return parsed
@@ -404,6 +411,191 @@ class Member:
     def sql(self, query: str) -> str:
         return sh("psql", self.dsn, "-At", "-c", query, quiet=True).stdout
 
+    # what the person is asked, and what of their own may never change
+
+    def questions(self) -> dict:
+        """Everything that waits for this person's answer, by kind, and the total: open review items by reason
+        (GET /review/items) and, per connected crystal, divergences, refused and lost records (GET /crystals).
+        QUESTION_PROBES adds kinds a newer amemo shows (the versions of a record): each is f(member) -> {kind: n}."""
+        found: dict[str, int] = {}
+        for state in ("queued", "claimed"):
+            for item in self.get("/api/v1/review/items", state=state, limit=500) or []:
+                key = f"review:{item.get('reason')}"
+                found[key] = found.get(key, 0) + 1
+        for c in self.crystals()["crystals"]:
+            remote = c.get("remote") or {}
+            for field in ("diverged", "rejected", "lost"):
+                if remote.get(field):
+                    found[f"crystal:{field}"] = found.get(f"crystal:{field}", 0) + int(remote[field])
+        for probe in QUESTION_PROBES:
+            for key, n in probe(self).items():
+                found[key] = found.get(key, 0) + n
+        return {"total": sum(found.values()), "by_kind": found}
+
+    def own_rows(self) -> dict[str, dict[str, str]]:
+        """Every row of the person's own crystals (not a copy of a cloud crystal), by table and id, as JSON text:
+        records, their revisions, links between them, status and folder history, sources and file versions."""
+        own = "(SELECT id FROM crystal WHERE id NOT IN (SELECT crystal FROM remote WHERE crystal IS NOT NULL))"
+        atoms = f"(SELECT id FROM atom WHERE crystal IN {own})"
+        queries = {
+            "atom": f"SELECT id, to_jsonb(t) FROM atom t WHERE crystal IN {own}",
+            "atom_revision": f"SELECT id, to_jsonb(t) FROM atom_revision t WHERE atom_id IN {atoms}",
+            "link": f"SELECT id, to_jsonb(t) FROM link t WHERE src_atom IN {atoms} OR dst_atom IN {atoms}",
+            "source": f"SELECT id, to_jsonb(t) FROM source t WHERE atom_revision_id IN "
+                      f"(SELECT id FROM atom_revision WHERE atom_id IN {atoms})",
+            "object_version": "SELECT object_id || ':' || n, to_jsonb(t) FROM object_version t",
+        }
+        rows: dict[str, dict[str, str]] = {}
+        for table, query in queries.items():
+            done = sh("psql", self.dsn, "-At", "-F", "\t", "-c", query, quiet=True, check_=False)
+            if done.returncode != 0:                          # a table this amemo does not have (older schema)
+                rows[table] = {}
+                continue
+            rows[table] = dict(line.split("\t", 1) for line in done.stdout.splitlines() if "\t" in line)
+        return rows
+
+
+QUESTION_PROBES: list = []               # f(member) -> {kind: count}: questions of a newer amemo (record versions)
+
+
+def rows_changed(before: dict[str, dict[str, str]], after: dict[str, dict[str, str]]) -> dict:
+    """What happened to the own rows between two Member.own_rows(): per table the ids lost, the ids changed and the
+    number added. Nothing lost and nothing changed is the promise of every exchange; added is a new own version."""
+    out = {}
+    for table in sorted(set(before) | set(after)):
+        b, a = before.get(table, {}), after.get(table, {})
+        lost = sorted(set(b) - set(a))
+        changed = sorted(k for k in set(b) & set(a) if json.loads(b[k]) != json.loads(a[k]))
+        if lost or changed or len(set(a) - set(b)):
+            out[table] = {"lost": lost, "changed": changed, "added": len(set(a) - set(b))}
+    return out
+
+
+def check_own_rows_kept(before: dict, after: dict, what: str, *, may_add: bool = True) -> None:
+    diff = rows_changed(before, after)
+    bad = {t: d for t, d in diff.items() if d["lost"] or d["changed"] or (d["added"] and not may_add)}
+    check(not bad, f"{what}: own rows were lost or changed", bad)
+
+
+# --- the traffic of one member with the server ---
+
+class Wire:
+    """A recording proxy between one member's amemo and the server (https_proxy of that amemo only): the member
+    opens a tunnel (CONNECT), the proxy ends its TLS with a certificate of its own authority for the domain (added
+    to the member's SSL_CERT_FILE) and opens its own TLS to the real server, checked against Caddy's authority. Both
+    directions are kept as bytes: what left the computer and what came back, in the order it happened."""
+
+    def __init__(self, key: str, server_ca: Path):
+        self.dir = WORK / f"wire-{key}"
+        self.dir.mkdir(parents=True, exist_ok=True)
+        self.server_ca = Path(server_ca)
+        self.port = free_port()
+        self.streams: list[dict] = []            # {"at", "sent": bytearray, "received": bytearray}
+        self._lock = threading.Lock()
+        self._certificates()
+        self._listener = socket.create_server(("127.0.0.1", self.port))
+        threading.Thread(target=self._accept, daemon=True).start()
+
+    def _certificates(self) -> None:
+        d = self.dir
+        if not (d / "leaf.pem").exists():
+            sh("openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=amemo wire",
+               "-keyout", d / "ca.key", "-out", d / "ca.pem", "-addext", "basicConstraints=critical,CA:TRUE",
+               "-addext", "keyUsage=critical,keyCertSign", quiet=True)
+            sh("openssl", "req", "-newkey", "rsa:2048", "-nodes", "-subj", f"/CN={DOMAIN}", "-keyout", d / "leaf.key",
+               "-out", d / "leaf.csr", quiet=True)
+            (d / "ext.cnf").write_text(f"subjectAltName=DNS:{DOMAIN}\nextendedKeyUsage=serverAuth\n")
+            sh("openssl", "x509", "-req", "-in", d / "leaf.csr", "-CA", d / "ca.pem", "-CAkey", d / "ca.key",
+               "-CAcreateserial", "-days", "2", "-extfile", d / "ext.cnf", "-out", d / "leaf.pem", quiet=True)
+        self.serving = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+        self.serving.load_cert_chain(d / "leaf.pem", d / "leaf.key")
+
+    def env(self) -> dict:
+        """The member trusts the proxy's authority as well as the server's, and reaches the server through it."""
+        bundle = self.dir / "trust.pem"
+        bundle.write_text(self.server_ca.read_text() + (self.dir / "ca.pem").read_text())
+        proxy = f"http://127.0.0.1:{self.port}"
+        return {"SSL_CERT_FILE": str(bundle), "https_proxy": proxy, "HTTPS_PROXY": proxy,
+                "no_proxy": "127.0.0.1,localhost", "NO_PROXY": "127.0.0.1,localhost"}
+
+    def _accept(self) -> None:
+        while True:
+            try:
+                client, _ = self._listener.accept()
+            except OSError:
+                return
+            threading.Thread(target=self._tunnel, args=(client,), daemon=True).start()
+
+    def _tunnel(self, client: socket.socket) -> None:
+        try:
+            head = b""
+            while b"\r\n\r\n" not in head:
+                chunk = client.recv(4096)
+                if not chunk:
+                    return
+                head += chunk
+            target = head.split(b" ", 2)[1].decode()          # CONNECT team.amemo.test:443 HTTP/1.1
+            host, _, port = target.rpartition(":")
+            client.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n")
+            inner = self.serving.wrap_socket(client, server_side=True)
+            upstream_ctx = ssl.create_default_context(cafile=str(self.server_ca))
+            upstream = upstream_ctx.wrap_socket(socket.create_connection((host, int(port or 443)), timeout=120),
+                                                server_hostname=host)
+            stream = {"at": time.time(), "sent": bytearray(), "received": bytearray()}
+            with self._lock:
+                self.streams.append(stream)
+            done = threading.Event()
+
+            def pump(src, dst, keep):
+                try:
+                    while (data := src.recv(65536)):
+                        keep.extend(data)
+                        dst.sendall(data)
+                except OSError:
+                    pass
+                finally:
+                    done.set()
+            threading.Thread(target=pump, args=(upstream, inner, stream["received"]), daemon=True).start()
+            pump(inner, upstream, stream["sent"])
+            done.wait(5)
+            for sock in (inner, upstream):
+                try:
+                    sock.close()
+                except OSError:
+                    pass
+        except (OSError, ssl.SSLError, ValueError, IndexError) as e:
+            log(f"wire: a tunnel failed: {type(e).__name__}: {e}")
+
+    def mark(self) -> int:
+        """A position in the recording: pass it to requests() or contains() for what happened after it."""
+        with self._lock:
+            return len(self.streams)
+
+    def requests(self, since: int = 0) -> list[tuple[str, str]]:
+        """(method, path) of every request the member's amemo sent to the server, in order."""
+        with self._lock:
+            sent = [bytes(s["sent"]) for s in self.streams[since:]]
+        found = []
+        for data in sent:
+            found += [(m.group(1).decode(), m.group(2).decode()) for m in
+                      re.finditer(rb"(?m)^(GET|POST|PUT|PATCH|DELETE|HEAD) (\S+) HTTP/1\.[01]\r$", data)]
+        return found
+
+    def contains(self, text: str, *, since: int = 0, direction: str = "sent") -> bool:
+        """Did this text cross the wire (sent: from the member to the server; received; both)? Looked up as UTF-8 and
+        as a JSON string with \\u escapes, the two forms the exchange writes."""
+        forms = {text.encode(), json.dumps(text)[1:-1].encode(), json.dumps(text, ensure_ascii=False)[1:-1].encode()}
+        with self._lock:
+            parts = [bytes(s[d]) for s in self.streams[since:]
+                     for d in (("sent", "received") if direction == "both" else (direction,))]
+        return any(f in p for p in parts for f in forms)
+
+    def close(self) -> None:
+        try:
+            self._listener.close()
+        except OSError:
+            pass
+
 
 def label_of(item: dict) -> str | None:
     label = item.get("label")
@@ -427,9 +619,12 @@ class World:
         self.notes: dict = {}                    # what a scenario hands to the next one (refs, links)
         self.report: list[str] = []              # lines for the job summary
 
-    def member(self, key: str, name: str | None = None, *, venv: str = "branch") -> Member:
+    def member(self, key: str, name: str | None = None, *, venv: str = "branch", wire: bool = False) -> Member:
+        """A member started on first use; wire — its traffic with the server is recorded (Member.wire)."""
         if key not in self.members:
             m = Member(key, name or key.capitalize(), self.venvs[venv])
+            if wire:
+                m.wire = Wire(key, self.server.ca)
             m.create_database()
             m.start()
             self.members[key] = m
@@ -438,6 +633,8 @@ class World:
     def close(self) -> None:
         for m in self.members.values():
             m.stop()
+            if m.wire:
+                m.wire.close()
 
 
 def main(scenarios: list[str], *, setup, teardown=None) -> int:
