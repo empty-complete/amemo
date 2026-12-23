@@ -4,7 +4,8 @@ name: cloud
 # check it through SSL_CERT_FILE), and members as separate installations of the built wheel, driven through the
 # routes of the app (tests/cloud). cloud — the scenarios s*.py on the sources of this checkout (target web);
 # cloud-release — the release target the operator builds (amemo[web] from PyPI) up to a healthy service;
-# cloud-upgrade — a server and members made by 0.1.0a18 updated to this build (u*.py). release.yml calls this workflow before anything is published.
+# cloud-upgrade — a server and members made by 0.1.0a18 updated to this build (u*.py). release.yml calls this
+# workflow before anything is published.
 on:
   pull_request:
     paths: ["amemo/**", "docker-compose.team.yml", "deploy/team/**", "Dockerfile", ".env.team.example",

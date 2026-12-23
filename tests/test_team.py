@@ -87,12 +87,14 @@ def test_presented_uid_already_known_here_is_refused_and_the_code_is_kept(kb):
 
 def authored(kb, store, docs, uid: uuid.UUID, *labels: str) -> list[str]:
     """Записи, перенесённые от человека uid: он известен серверу только как автор (строка person без агента)."""
-    from test_service_write import fact, written
+    from test_service_write import PERSON, written
 
     kb.execute("INSERT INTO person (uid, name) VALUES (%s, 'Ольга из переноса') ON CONFLICT DO NOTHING", (uid,))
     made = []
-    for label in labels:
-        rid = written(kb, store, docs, fact(label=label)).records[0]["record_id"]
+    for label in labels:                                        # заметка: вид, который командный кристалл принимает
+        note = {"ref": "@n", "kind": "note", "label": {"ru": label}, "summary_plain": {"ru": "Перенесённая заметка."},
+                "body": {"ru": f"{label}: текст заметки."}, "basis": "author"}
+        rid = written(kb, store, docs, note, agent=PERSON).records[0]["record_id"]
         kb.execute("UPDATE changeset SET person = %s WHERE id IN (SELECT changeset_id FROM atom_revision "
                    "WHERE atom_id = %s)", (uid, rid))
         made.append(str(rid))
