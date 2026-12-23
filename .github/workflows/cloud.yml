@@ -52,6 +52,10 @@ jobs:
       - name: The test domain points at this machine (the DNS record of a VPS)
         run: |
           echo "127.0.0.1 $CLOUD_DOMAIN" | sudo tee -a /etc/hosts
+          # docs/team-server.md, Requirements: nothing else may listen on 80 and 443 (a runner image, like a VPS image,
+          # sometimes has a web server running)
+          for unit in nginx apache2 caddy; do sudo systemctl stop "$unit" 2>/dev/null || true; done
+          if sudo ss -Hltnp '( sport = :80 or sport = :443 )' | grep .; then echo "::error::80 or 443 is taken"; exit 1; fi
           echo "CLOUD_WORK=$RUNNER_TEMP/cloud" >> "$GITHUB_ENV"
           echo "CLOUD_CADDYFILE=$RUNNER_TEMP/cloud/Caddyfile" >> "$GITHUB_ENV"
       - name: The wheel of this build, installed for the members
@@ -101,6 +105,10 @@ jobs:
       - name: The test domain, the server checkout of the release, members of the release from PyPI
         run: |
           echo "127.0.0.1 $CLOUD_DOMAIN" | sudo tee -a /etc/hosts
+          # docs/team-server.md, Requirements: nothing else may listen on 80 and 443 (a runner image, like a VPS image,
+          # sometimes has a web server running)
+          for unit in nginx apache2 caddy; do sudo systemctl stop "$unit" 2>/dev/null || true; done
+          if sudo ss -Hltnp '( sport = :80 or sport = :443 )' | grep .; then echo "::error::80 or 443 is taken"; exit 1; fi
           echo "CLOUD_WORK=$RUNNER_TEMP/cloud" >> "$GITHUB_ENV"
           echo "CLOUD_CADDYFILE=$RUNNER_TEMP/cloud/Caddyfile" >> "$GITHUB_ENV"
           echo "CLOUD_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"

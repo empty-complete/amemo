@@ -38,6 +38,9 @@ amemo. Each refused route answers `403 off_in_team` with the reason.
 
   A firewall of the hosting provider (a "security group") needs the same ports. Docker publishes ports past `ufw`, so
   do not rely on `ufw` to close a port that compose publishes.
+- Nothing else on the server listening on ports 80 and 443: some images come with a web server running. `sudo ss
+  -ltnp '( sport = :80 or sport = :443 )'` must print nothing; otherwise stop and disable that service (for example
+  `sudo systemctl disable --now nginx`), or Caddy fails to start with `address already in use`.
 
 ## Start
 
