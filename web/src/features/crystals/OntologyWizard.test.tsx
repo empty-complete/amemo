@@ -121,7 +121,10 @@ test("a Git branch is sent as a ref and the preview names the pinned commit", as
   const user = userEvent.setup();
   await renderWithApp(<OntologyWizard id="one" close={() => {}} />);
   await chooseValue(user, "Источник онтологии", "git");
-  await user.type(screen.getByLabelText("Репозиторий GitHub"), "https://github.com/owner/schema");
+  await user.type(
+    screen.getByRole("textbox", { name: "Репозиторий GitHub" }),
+    "https://github.com/owner/schema",
+  );
   await user.clear(screen.getByLabelText("Ветка, тег или коммит"));
   await user.type(screen.getByLabelText("Ветка, тег или коммит"), "v1.2");
   await user.click(screen.getByRole("button", { name: "Посмотреть изменения" }));
