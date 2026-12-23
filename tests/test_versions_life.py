@@ -73,27 +73,27 @@ def test_a_record_from_a_merged_crystal_goes_home_to_the_crystal_it_was_merged_i
 
 def test_disconnect_with_a_key_taken_at_home_brings_the_record_back_without_it(two):
     b = two["b"]
-    p = own(b, "Регламент", key="rules-1")
+    p = own(b, "Регламент", key="rules_1")
     publish(b, [p])
     b.exchange()
-    other = own(b, "Новый регламент", key="rules-1")
+    other = own(b, "Новый регламент", key="rules_1")
     done = sync.disable(b.conn, "team", confirm=True, agent=b.agent)
     assert done["home"] == 1
-    assert len(done["notes"]) == 1 and "rules-1" in done["notes"][0]
+    assert len(done["notes"]) == 1 and "rules_1" in done["notes"][0]
     assert b.conn.execute("SELECT crystal::text, key FROM atom WHERE id = %s", (p,)).fetchone() == (b.personal, None)
-    assert b.conn.execute("SELECT key FROM atom WHERE id = %s", (other,)).fetchone()[0] == "rules-1"
+    assert b.conn.execute("SELECT key FROM atom WHERE id = %s", (other,)).fetchone()[0] == "rules_1"
     assert b.conn.execute("SELECT payload->>'key' FROM atom_current WHERE atom_id = %s", (p,)).fetchone()[0] == \
-        "rules-1"                                                            # the text keeps it
+        "rules_1"                                                            # the text keeps it
 
 
 def test_a_record_going_home_past_a_taken_key_does_not_stop_the_exchange(two, tmp_path):
     b = two["b"]
-    p = own(b, "Опубликована без сети", key="rules-2")
+    p = own(b, "Опубликована без сети", key="rules_2")
     upload(b, two["server"], two["world"]["admin"]["agent"], tmp_path, [p])
     b.transport.cut = True
     publish(b, [p])
     b.transport.cut = False
-    own(b, "Заняла ключ", key="rules-2")
+    own(b, "Заняла ключ", key="rules_2")
     b.exchange()
     assert where(b.conn, p) == b.personal
     assert b.conn.execute("SELECT key FROM atom WHERE id = %s", (p,)).fetchone()[0] is None
@@ -172,6 +172,7 @@ def test_connecting_a_former_copy_again_keeps_own_notes_own(two, monkeypatch):
     note = own(b, "Написана после отключения", crystal=b.crystal)
     code, joined = _join(b, server, monkeypatch)
     remote.add(b.conn, URL, code, agent=b.agent)
+    b.conn.execute("UPDATE remote SET name = 'team' WHERE crystal = %s", (b.crystal,))
     b.transport.token = joined["token"]
     home = where(b.conn, note)
     assert home != str(b.crystal)                                         # a personal crystal of the same name
@@ -190,6 +191,7 @@ def test_a_merged_former_copy_comes_back_active_when_connected_again(two, monkey
     crystals.merge(b.conn, b.crystal, b.personal, agent=b.agent)
     code, joined = _join(b, server, monkeypatch)
     remote.add(b.conn, URL, code, agent=b.agent)
+    b.conn.execute("UPDATE remote SET name = 'team' WHERE crystal = %s", (b.crystal,))
     b.transport.token = joined["token"]
     assert b.conn.execute("SELECT retired_at, merged_into FROM crystal WHERE id = %s",
                           (b.crystal,)).fetchone() == (None, None)
@@ -268,7 +270,7 @@ def test_a_link_the_server_lost_is_shown_and_sent_again_only_on_request(two):
     x = rid(a.write(doc("Икс")))
     y = rid(a.write(doc("Игрек")))
     a.exchange()
-    a.write(links=[{"rel": "see_also", "src": f"atm:{x}", "dst": f"atm:{y}"}])
+    a.write(records=[(x, 1, doc("Икс, вторая"))], links=[{"rel": "see_also", "src": f"atm:{x}", "dst": f"atm:{y}"}])
     link = a.conn.execute("SELECT id FROM link WHERE src_atom = %s AND retired_at IS NULL", (x,)).fetchone()[0]
     # the server knew the link before it was restored from an older backup
     a.conn.execute("INSERT INTO sync_known (ref, remote, kind, confirmed) SELECT %s, id, 'link', false FROM remote",
