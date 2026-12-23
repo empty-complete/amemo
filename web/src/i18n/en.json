@@ -1263,6 +1263,7 @@
     "report": "Open report",
     "again": "Build another",
     "pick_file": "File: an amemo bundle (.zip) or Markdown notes (.md or a zipped Obsidian vault)",
+    "pick_button": "Choose a file",
     "inspect": "Inspect",
     "from": "From crystal {{base}} · built by {{agent}} · {{when}}",
     "in_bundle": "In the bundle",

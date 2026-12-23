@@ -4246,9 +4246,11 @@ const scenes = {
     await page.getByRole("tab", { name: t("bundles.tab_import") }).click();
     const flow = page.locator(".bimport");
     await flow.locator("input[type=file]").setInputFiles(note);
-    const select = flow.getByRole("combobox", { name: t("bundles.crystal") });
+    // the app's select: a button named «<value> <label>», its entries in the .crymenu list
+    const select = flow.getByRole("button", { name: new RegExp(`${t("bundles.crystal")}$`) });
     await select.waitFor();
-    await select.selectOption({ label: target });
+    await select.click();
+    await page.locator(".crymenu").getByRole("option", { name: target, exact: true }).click();
     await select.scrollIntoViewIfNeeded();
     await shot(page, "75-bundle-import-crystal", { flow: await box(flow) });
     await flow.getByRole("button", { name: t("bundles.dry") }).click();
@@ -4326,7 +4328,8 @@ const scenes = {
     await shot(page, "73-projects-bind-form", { form: await box(form) });
     await form.getByRole("textbox", { name: t("crystals.project_folder") }).fill(folder);
     const [first, second] = Object.values(made);
-    await form.getByRole("combobox", { name: t("crystals.project_crystal") }).selectOption(first.id);
+    await form.getByRole("button", { name: new RegExp(`${t("crystals.project_crystal")}$`) }).click();
+    await page.locator(`.crymenu [role="option"]:has([data-value="${first.id}"])`).click();
     await form.getByRole("button", { name: t("crystals.project_bind_do") }).click();
     const row = block.locator(".cryrow__item", { hasText: folder });
     await row.waitFor();
@@ -4334,7 +4337,8 @@ const scenes = {
     await shot(page, "73-projects-bound", { block: await box(block) });
     await block.getByRole("button", { name: t("crystals.project_bind") }).click();
     await form.getByRole("textbox", { name: t("crystals.project_folder") }).fill(folder);
-    await form.getByRole("combobox", { name: t("crystals.project_crystal") }).selectOption(second.id);
+    await form.getByRole("button", { name: new RegExp(`${t("crystals.project_crystal")}$`) }).click();
+    await page.locator(`.crymenu [role="option"]:has([data-value="${second.id}"])`).click();
     await form.getByRole("button", { name: t("crystals.project_bind_do") }).click();
     await form.locator(".projbind__confirm").waitFor();
     await shot(page, "73-projects-bind-replace", { form: await box(form) });

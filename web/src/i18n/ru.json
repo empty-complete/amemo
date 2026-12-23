@@ -1263,6 +1263,7 @@
     "report": "Открыть отчёт",
     "again": "Собрать другую",
     "pick_file": "Файл: подборка amemo (.zip), заметки Markdown (.md или .zip папки Obsidian)",
+    "pick_button": "Выбрать файл",
     "inspect": "Проверить",
     "from": "Из кристалла {{base}} · собрал {{agent}} · {{when}}",
     "in_bundle": "В подборке",
