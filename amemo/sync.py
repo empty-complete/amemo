@@ -111,8 +111,11 @@ class Transport:
 class UrlTransport(Transport):
     """urllib без переадресаций (remote._OPENER): токен не уходит на чужой адрес и не идёт по http."""
 
-    def __init__(self, url: str, token: str, timeout: float = 60.0):
+    def __init__(self, url: str, token: str, timeout: float = 60.0, first_timeout: float = 10.0):
         self.url, self.token, self.timeout = url, token, timeout
+        # a server that takes the connection and never answers is given up on after first_timeout, not timeout
+        # (simple-23): only until it has answered once
+        self.first_timeout, self.answered = first_timeout, False
 
     def request(self, method, path, *, params=None, json_body=None, data=None, headers=None) -> Answer:
         import urllib.error
@@ -129,10 +132,13 @@ class UrlTransport(Transport):
             head["Content-Type"] = "application/octet-stream"
         request = urllib.request.Request(url, data=data, method=method, headers=head)
         request.add_unredirected_header("Authorization", f"Bearer {self.token}")
+        timeout = self.timeout if self.answered else min(self.timeout, self.first_timeout)
         try:
-            with remote._open(request, self.timeout) as response:
+            with remote._open(request, timeout) as response:
+                self.answered = True
                 return Answer(response.status, _read(response), response.headers.get("Content-Type", ""))
         except urllib.error.HTTPError as e:
+            self.answered = True
             return Answer(e.code, e.read() or b"", e.headers.get("Content-Type", "") if e.headers else "")
         except (urllib.error.URLError, OSError) as e:
             raise TransportError(str(getattr(e, "reason", e)), sent=_maybe_sent(e)) from None
@@ -2655,37 +2661,65 @@ def _sending_differs(conn, remote: Remote, items: list[dict], body: dict) -> str
 _BACKOFF: dict[str, tuple[int, float]] = {}      # имя подключения → (сбоев подряд, не раньше этого time.monotonic)
 
 
-def exchange_all(conn: psycopg.Connection, *, store=None, now=None) -> bool:
+PARALLEL = 4                    # crystals exchanged at once by the background exchange (each on its own connection)
+
+
+def exchange_all(conn: psycopg.Connection, *, store=None, now=None, connect=None) -> bool:
     """Фоновый обмен службы: каждый подключённый кристалл с синхронизацией, кроме ждущих человека (revoked,
     other_server, history_changed, format_newer). У каждого — своя пауза после сбоев (30 с, вдвое, до 15 минут): сбой
     одного не замедляет другие. Любая ошибка обмена одного кристалла (не только SyncError) — его состояние conflict с
-    текстом ошибки; остальные обмениваются. Вернуть True."""
+    текстом ошибки; остальные обмениваются. connect — фабрика соединений (пул службы, контекстный менеджер): тогда
+    каждый кристалл обменивается в своём потоке со своим соединением, не больше PARALLEL сразу, и сервер, который
+    не отвечает, не задерживает другие (simple-23); без неё — по очереди на conn. Вернуть True."""
     import time
     now = time.monotonic() if now is None else now
     names = [r[0] for r in conn.execute("SELECT name FROM remote WHERE sync AND (sync_state IS NULL OR "
                                         "sync_state <> ALL(%s)) ORDER BY name", (list(STOPPED),)).fetchall()]
-    for name in names:
-        failures, due = _BACKOFF.get(name, (0, 0.0))
-        if now < due or name in BUSY:             # идёт свой обмен (первый после подключения, «обменяться сейчас»)
-            continue
-        try:
-            exchange(conn, name, store=store)
-            _BACKOFF.pop(name, None)
-        except Exception as e:                       # noqa: BLE001 — обмен одного кристалла не мешает другим
-            failures += 1
-            _BACKOFF[name] = (failures, now + min(30.0 * 2 ** min(failures, 10), 900.0))
-            if not isinstance(e, SyncError):
-                log.warning("sync %s: %s: %s", name, type(e).__name__, e)
-                try:
-                    conn.rollback() if not conn.autocommit else None
-                    row = conn.execute("SELECT id FROM remote WHERE name = %s", (name,)).fetchone()
-                    if row:
-                        set_state(conn, row[0], "conflict", f"{type(e).__name__}: {e}")
-                except psycopg.Error:
-                    pass
+    names = [n for n in names if now >= _BACKOFF.get(n, (0, 0.0))[1] and n not in BUSY]
+    if connect is None or len(names) < 2:
+        for name in names:
+            if connect is None:
+                _exchange_one(conn, name, store, now)
             else:
-                log.info("sync %s: %s (%s)", name, e, e.state)
+                with connect() as own:
+                    _exchange_one(own, name, store, now)
+        return True
+    from concurrent.futures import ThreadPoolExecutor
+
+    def one(name):
+        with connect() as own:
+            _exchange_one(own, name, store, now)
+    with ThreadPoolExecutor(max_workers=PARALLEL, thread_name_prefix="amemo-sync") as pool:
+        for future in [pool.submit(one, n) for n in names]:
+            try:
+                future.result()
+            except Exception as e:                   # noqa: BLE001 — no connection from the pool: the next round tries
+                log.warning("sync: %s: %s", type(e).__name__, e)
     return True
+
+
+def _exchange_one(conn: psycopg.Connection, name: str, store, now: float) -> None:
+    """One crystal of exchange_all: its exchange, and its pause after a failure."""
+    failures, _ = _BACKOFF.get(name, (0, 0.0))
+    if name in BUSY:                              # идёт свой обмен (первый после подключения, «обменяться сейчас»)
+        return
+    try:
+        exchange(conn, name, store=store)
+        _BACKOFF.pop(name, None)
+    except Exception as e:                       # noqa: BLE001 — обмен одного кристалла не мешает другим
+        failures += 1
+        _BACKOFF[name] = (failures, now + min(30.0 * 2 ** min(failures, 10), 900.0))
+        if not isinstance(e, SyncError):
+            log.warning("sync %s: %s: %s", name, type(e).__name__, e)
+            try:
+                conn.rollback() if not conn.autocommit else None
+                row = conn.execute("SELECT id FROM remote WHERE name = %s", (name,)).fetchone()
+                if row:
+                    set_state(conn, row[0], "conflict", f"{type(e).__name__}: {e}")
+            except psycopg.Error:
+                pass
+        else:
+            log.info("sync %s: %s (%s)", name, e, e.state)
 
 
 # --- для интерфейса: что будет, состояние записей, что тянет за собой публикация ---
