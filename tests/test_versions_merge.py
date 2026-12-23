@@ -1,5 +1,6 @@
 """The three-text merge (amemo/versions/merge.py): a place to choose only where both sides changed one part after the
 base; sets never ask; texts by units; the same three texts give the same version key on any computer."""
+import collections
 import copy
 import random
 
@@ -414,3 +415,22 @@ def test_take_whole_keeps_the_own_fields_of_the_main_version():
     assert "confidence" not in merge.take_whole(body(), proposal)
     assert merge.take_whole(body(key="main.k"), proposal)["key"] == "main.k"
     assert "scope" not in merge.take_whole(body(), body(scope={"visibility": "private"}))
+
+
+@pytest.mark.parametrize("base,own,cloud,lines", [
+    ("A\nB", "K\nA\nB2\nD", "K\nD\nB", ["K", "D", "B2"]),
+    ("A\nB", "A\nW\nX", "A2\nX\nB", ["A2", "X", "W"]),
+    ("A\nB", "X\nB", "C\nA\nX\nB2", ["C", "X", "B2"]),
+])
+def test_a_line_both_wrote_in_other_regions_stands_once(base, own, cloud, lines):
+    """The fuzzing of 4d380c16: a line both sides added (an accepted proposal), each in another region."""
+    out = merge.merge3(body(base), body(own), body(cloud))
+    result = out.body["body"]["ru"].split("\n")
+    assert out.done
+    assert result == lines
+    assert all(n == 1 for n in collections.Counter(result).values()), result
+
+
+def test_a_line_one_side_wrote_twice_stays_twice():
+    out = merge.merge3(body("A"), body("A\nX\nX"), body("A\nB"))
+    assert out.done and out.body["body"]["ru"].split("\n").count("X") == 2
