@@ -1,7 +1,9 @@
 """The live cloud check: python3 tests/cloud/run.py prepare | main | upgrade (README.md in this folder).
 
 prepare — .env.team and the test Caddyfile in the checkout (before the documented build); main — amemo init && amemo
-team init, up, then the scenarios s*.py in order; upgrade — the same from a checkout of 0.1.0a18, then u*.py;
+team init, up, then the scenarios s*.py in order and the version scenarios v*.py (each part runs even when one
+before it failed); versions — w*.py (random walk), p*.py (5000 records), m*.py (an older client), r*.py (the server
+rebuilt, last); older-server — o*.py, this client with a server built from CLOUD_OLD_REPO; upgrade — the same from a checkout of 0.1.0a18, then u*.py;
 release — the release target (built before with CLOUD_TARGET=release) only up to a healthy service.
 """
 import json
@@ -31,6 +33,14 @@ def started(server: live.Server, venvs: dict) -> live.World:
     return world
 
 
+def finished(world: live.World) -> int:
+    """Memory of the containers, and the table of the version scenarios: the number of those that failed."""
+    import versions
+
+    stats(world)
+    return versions.report(world)
+
+
 def stats(world: live.World) -> None:
     rows = world.server.stats()
     world.report.append("\n| container | memory | CPU |\n|---|---|---|")
@@ -43,9 +53,25 @@ def main(argv: list[str]) -> int:
     if what == "prepare":
         live.Server(Path(argv[1]) if len(argv) > 1 else live.ROOT).prepare()
         return 0
-    if what == "main":
+    if what == "main":                                       # the scenarios s*, then the versions v* (part 6)
         venvs = {"branch": Path(os.environ["CLOUD_VENV"])}
-        return live.main(scenarios("s"), setup=lambda: started(live.Server(), venvs), teardown=stats)
+        return live.main(scenarios("s") + scenarios("v"), setup=lambda: started(live.Server(), venvs),
+                         teardown=finished)
+    if what == "versions":                                   # the random walk, 5000 records, an older client, rebuilt
+        venvs = {"branch": Path(os.environ["CLOUD_VENV"]), "old": Path(os.environ["CLOUD_VENV_OLD"])}
+        return live.main(scenarios("w") + scenarios("p") + scenarios("m") + scenarios("r"),
+                         setup=lambda: started(live.Server(), venvs), teardown=finished)
+    if what == "older-server":                               # this client with a server of the older main
+        repo = Path(os.environ["CLOUD_OLD_REPO"])
+        venvs = {"branch": Path(os.environ["CLOUD_VENV"])}
+
+        def older():
+            server = live.Server(repo)
+            server.prepare()
+            with live.step("the older main: its own documented build"):
+                server.build()
+            return started(server, venvs)
+        return live.main(scenarios("o"), setup=older, teardown=finished)
     if what == "upgrade":
         repo = Path(os.environ["CLOUD_A18_REPO"])
         venvs = {"a18": Path(os.environ["CLOUD_VENV_A18"]), "a18q": Path(os.environ["CLOUD_VENV_A18Q"])}

@@ -1,0 +1,86 @@
+"""Version 4: the server was restored from a backup, then rebuilt from a bundle. Runs last: it replaces the server.
+
+Backup: the connection goes on; what the server lost is a line «есть только у вас»; the pairs and answers hold.
+Bundle: one question when connecting, «это тот же кристалл, созданный заново?»; yes — the pairs move by record id,
+earlier answers hold (kept by version key). (The check: «Asked: 1».)
+"""
+import re
+
+from live import check, log, sh, step, unique
+from versions import body_lines, edit_note, graph, keep, other, own, part, strip, write_note
+
+
+def three(label: str) -> list[str]:
+    return [f"{label}: раз", f"{label}: два", f"{label}: три"]
+
+
+def scenario_4(world):
+    def run(w):
+        server = world.server
+        a, b = w.member("v4a", "Антон"), w.member("v4b", "Божена")
+        x, y = unique("Узел до копии"), unique("Узел с ответом")
+        with step("4: Божена keeps own versions of two cloud notes and answers «Оставить мою» on one"):
+            xa, ya = write_note(a, x, three(x)), write_note(a, y, three(y))
+            a.exchange()
+            b.exchange()
+            xm, ym = own(b, xa), own(b, ya)
+            edit_note(a, ya, lines=three(y) + ["от Антона"])
+            a.exchange()
+            b.exchange()
+            keep(b, ym)
+        with step("4: a snapshot; then Антон edits x, Божена receives it; the server is restored from the copy"):
+            printed = server.amemo("backup", "create", "--snapshot").stdout
+            path = re.search(r"amemo backup restore (\S+)", printed).group(1)
+            edit_note(a, xa, lines=[f"{x}: после копии"] + three(x)[1:])
+            a.exchange()
+            b.exchange()
+            server.run("stop", "amemo", "caddy")
+            server.run("rm", "-f", "amemo")
+            sh("docker", "volume", "rm", "amemo-team-objects")
+            server.run("exec", "-T", "db", "dropdb", "-U", "amemo", "amemo")
+            server.run("exec", "-T", "db", "createdb", "-U", "amemo", "amemo")
+            server.run("run", "--rm", "amemo", "amemo", "backup", "restore", path)
+            server.up()
+        with step("4: Божена connects again: «есть только у вас» for what the server lost; pairs and answer hold"):
+            b.connect(server.invite(member=b.uid))
+            b.exchange()
+            w.look(b)
+            g = graph(b, xm)
+            check(any(n.get("only_yours") for n in g["nodes"] if n["line"] != g["versions"][0]["id"]),
+                  "the cloud revision the server lost is not shown as «есть только у вас»", g["nodes"][:6])
+            check((other(b, ym) or {}).get("kept"), "the answer «Оставить мою» did not hold after the restore",
+                  strip(b, ym))
+            check(body_lines(b, xm) == three(x), "my own text changed after the restore")
+        with step("4: the server is created again from a bundle of its crystal: one question, the pairs move"):
+            server.amemo("export", "/var/lib/amemo/backups/v4.zip")
+            server.run("stop", "amemo", "caddy")
+            server.run("rm", "-f", "amemo")
+            sh("docker", "volume", "rm", "amemo-team-objects")
+            server.run("exec", "-T", "db", "dropdb", "-U", "amemo", "amemo")
+            server.run("exec", "-T", "db", "createdb", "-U", "amemo", "amemo")
+            world.notes["admin_link"] = server.init()
+            server.up()
+            server.amemo("import", "/var/lib/amemo/backups/v4.zip", "--apply")
+            link = server.invite(role="member")
+            from live import LINK
+            url, code = LINK.fullmatch(link).groups()
+            b.request("DELETE", f"/api/v1/crystals/{b.team_id}/remote")
+            seen = b.post("/api/v1/remotes/preview", {"url": url, "code": code})
+            log(f"preview: {seen}")
+            check(seen.get("rebuilt"), "connecting to the rebuilt server does not ask «тот же кристалл, созданный "
+                  "заново?»", seen)
+            made = b.post("/api/v1/remotes", {"url": url, "code": code, "label": seen.get("label"), "rebuilt": True})
+            b.team_id = made["crystal"]["id"]
+            b.idle()
+            b.exchange()
+            w.look(b)
+            check(other(b, xm), "after «тот же кристалл» my own version has no pair with the rebuilt crystal",
+                  strip(b, xm))
+            check((other(b, ym) or {}).get("kept"), "the earlier answer did not hold on the rebuilt crystal",
+                  strip(b, ym))
+    part(world, "4", "the server was rebuilt from a backup or a bundle",
+         {"v4b": {"summary": 1, "strip": 1, "review": 0}, "v4a": {"summary": 0, "strip": 0, "review": 0}}, run)
+
+
+def run(world):
+    scenario_4(world)

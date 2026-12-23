@@ -4,7 +4,8 @@ name: cloud
 # check it through SSL_CERT_FILE), and members as separate installations of the built wheel, driven through the
 # routes of the app (tests/cloud). cloud — the scenarios s*.py on the sources of this checkout (target web);
 # cloud-release — the release target the operator builds (amemo[web] from PyPI) up to a healthy service;
-# cloud-upgrade — a server and members made by 0.1.0a18 updated to this build (u*.py). release.yml calls this
+# cloud-upgrade — a server and members made by 0.1.0a18 updated to this build (u*.py); cloud-versions — the
+# versions of one record beyond the twelve scenarios of job cloud (w*, p*, m*, r*, o*). release.yml calls this
 # workflow before anything is published.
 on:
   pull_request:
@@ -79,7 +80,7 @@ jobs:
             "GITHUB_STEP_SUMMARY=$GITHUB_STEP_SUMMARY" \
             python3 tests/cloud/measure.py image-build -- docker compose -f docker-compose.team.yml \
             -f "$CLOUD_WORK/compose.ci.yml" --env-file .env.team build
-      - name: Scenarios (tests/cloud/s*.py)
+      - name: Scenarios (tests/cloud/s*.py) and the versions of one record (v*.py)
         run: python3 tests/cloud/run.py main
       - if: failure()
         run: docker compose -f docker-compose.team.yml -f "$CLOUD_WORK/compose.ci.yml" --env-file .env.team logs --no-color
@@ -188,4 +189,60 @@ jobs:
         run: docker compose -f docker-compose.team.yml -f "$CLOUD_WORK/compose.ci.yml" --env-file .env.team logs --no-color
       - if: always()
         working-directory: ${{ runner.temp }}/server
+        run: docker compose -f docker-compose.team.yml -f "$CLOUD_WORK/compose.ci.yml" --env-file .env.team down -v
+
+  # The versions of one record beyond the twelve scenarios (job cloud runs those, v*.py): the random walk with three
+  # seeds at the same time, 5000 records, a client of the older main with this server, the server rebuilt from a
+  # backup and a bundle (last: it replaces the server), then this client with a server of the older main.
+  cloud-versions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      members-pg:
+        image: pgvector/pgvector:0.8.1-pg18
+        env: {POSTGRES_DB: members, POSTGRES_USER: members, POSTGRES_PASSWORD: members}
+        ports: ["5434:5432"]
+        options: >-
+          --health-cmd "pg_isready -U members -d members"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    env:
+      OLD: 4b915f6d                      # main before the versions of one record: the older side of mixed versions
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: The test domain, the older main checked out, the wheels of both
+        run: |
+          echo "127.0.0.1 $CLOUD_DOMAIN" | sudo tee -a /etc/hosts
+          for unit in nginx apache2 caddy; do sudo systemctl stop "$unit" 2>/dev/null || true; done
+          if sudo ss -Hltnp '( sport = :80 or sport = :443 )' | grep -vE ' 127\.0\.0\.([2-9]|[1-9][0-9]+):' | grep .; then
+            echo "::error::80 or 443 is taken"; exit 1; fi
+          echo "CLOUD_WORK=$RUNNER_TEMP/cloud" >> "$GITHUB_ENV"
+          echo "CLOUD_CADDYFILE=$RUNNER_TEMP/cloud/Caddyfile" >> "$GITHUB_ENV"
+          git worktree add --detach "$RUNNER_TEMP/old" "$OLD"
+          echo "CLOUD_OLD_REPO=$RUNNER_TEMP/old" >> "$GITHUB_ENV"
+          python -m pip install -q build
+          python -m build --wheel -o "$RUNNER_TEMP/dist" .
+          python -m build --wheel -o "$RUNNER_TEMP/dist-old" "$RUNNER_TEMP/old"
+          for v in venv venv-old; do python -m venv "$RUNNER_TEMP/$v"; done
+          "$RUNNER_TEMP/venv/bin/pip" install -q --disable-pip-version-check "$RUNNER_TEMP"/dist/amemo-*.whl
+          "$RUNNER_TEMP/venv-old/bin/pip" install -q --disable-pip-version-check "$RUNNER_TEMP"/dist-old/amemo-*.whl
+          echo "CLOUD_VENV=$RUNNER_TEMP/venv" >> "$GITHUB_ENV"
+          echo "CLOUD_VENV_OLD=$RUNNER_TEMP/venv-old" >> "$GITHUB_ENV"
+      - name: .env.team, the test Caddyfile and the build of this checkout
+        run: |
+          python3 tests/cloud/run.py prepare
+          docker compose -f docker-compose.team.yml -f "$CLOUD_WORK/compose.ci.yml" --env-file .env.team build
+      - name: Random walk, 5000 records, an older client, the server rebuilt (tests/cloud/w*, p*, m*, r*)
+        run: python3 tests/cloud/run.py versions
+      - if: always()
+        run: docker compose -f docker-compose.team.yml -f "$CLOUD_WORK/compose.ci.yml" --env-file .env.team down -v
+      - name: This client with a server of the older main (tests/cloud/o*.py)
+        if: always()
+        run: python3 tests/cloud/run.py older-server
+      - if: always()
+        working-directory: ${{ runner.temp }}/old
         run: docker compose -f docker-compose.team.yml -f "$CLOUD_WORK/compose.ci.yml" --env-file .env.team down -v

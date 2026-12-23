@@ -92,6 +92,64 @@ def wire_id(m: Member, ref: str) -> str:
     return "atm:" + (m.sql(f"SELECT coalesce(origin, id) FROM atom WHERE id = '{rid}'").strip() or rid)
 
 
+def find(m: Member, label: str, crystal: str | None = None) -> str:
+    """The record of a crystal (the cloud one by default) whose current text carries this label."""
+    crystal = crystal or m.team_id
+    q = label.replace("'", "''")
+    row = m.sql(f"SELECT a.id FROM atom a JOIN atom_revision r ON r.atom_id = a.id AND r.n = (SELECT max(n) FROM "
+                f"atom_revision x WHERE x.atom_id = a.id) "
+                f"WHERE a.crystal = '{crystal}' AND r.payload->'label'->>'ru' = '{q}' LIMIT 1").strip()
+    check(row, f"{m.name} has no record «{label}» in the crystal {crystal}")
+    return f"atm:{row}"
+
+
+def find_own(m: Member, label: str) -> str:
+    """My own record (in a crystal that is not a cloud copy) whose current text carries this label."""
+    q = label.replace("'", "''")
+    row = m.sql("SELECT a.id FROM atom a JOIN atom_revision r ON r.atom_id = a.id AND r.n = (SELECT max(n) FROM "
+                "atom_revision x WHERE x.atom_id = a.id) WHERE a.crystal NOT IN (SELECT crystal FROM remote WHERE "
+                f"crystal IS NOT NULL) AND r.payload->'label'->>'ru' = '{q}' LIMIT 1").strip()
+    check(row, f"{m.name} has no own record «{label}»")
+    return f"atm:{row}"
+
+
+def bundle_to_server(world, m: Member, refs: list[str], name: str) -> None:
+    """The person exports own records as a bundle and the operator imports it into the server (amemo import)."""
+    from live import WORK
+    path = WORK / f"{name}.zip"
+    path.unlink(missing_ok=True)
+    args = ["export", str(path)]
+    for ref in refs:
+        args += ["--ref", ref]
+    m.cli(*args)
+    world.server.run("cp", str(path), f"amemo:/var/lib/amemo/state/{name}.zip")
+    world.server.amemo("import", f"/var/lib/amemo/state/{name}.zip", "--apply")
+
+
+def count_in(m: Member, label: str, where: str) -> int:
+    """How many times a person sees a record with this label: in the list of all records, in search, on the map."""
+    if where == "list":
+        n, cursor = 0, None
+        while True:
+            page = m.get("/api/v1/records", **({"limit": 200} | ({"cursor": cursor} if cursor else {})))
+            n += sum(1 for i in page.get("items", []) if label_of_item(i) == label)
+            cursor = page.get("next_cursor")
+            if not cursor:
+                return n
+    if where == "search":
+        hits = m.get("/api/v1/search", q=label, limit=50).get("items", [])
+        return sum(1 for h in hits if h.get("label") == label)
+    if where == "map":
+        nodes = m.get("/api/v1/graph", limit=500).get("nodes", [])
+        return sum(1 for nd in nodes if label_of_item(nd) == label)
+    raise ValueError(where)
+
+
+def label_of_item(item: dict) -> str | None:
+    label = item.get("label")
+    return label.get("ru") if isinstance(label, dict) else label
+
+
 # --- the questions ---
 
 def asked_now(m: Member) -> set[str]:
@@ -390,11 +448,11 @@ def part(world, number: str, title: str, expected: dict, fn) -> None:
         m.stop() if m.key not in world.notes.get("keep_running", ()) else None
 
 
-def report(world) -> None:
-    """The table of scenarios and of questions for the job summary; raises when a scenario failed."""
+def report(world) -> int:
+    """The table of scenarios and of questions for the job summary; the number of scenarios that failed."""
     rows = world.notes.get("versions", [])
     if not rows:
-        return
+        return 0
     world.report.append("\n### Versions of one record: scenarios\n\n| № | scenario | outcome | seconds | first problem |"
                         "\n|---|---|---|---|---|")
     for number, title, outcome, failure, problems, seconds in rows:
@@ -413,8 +471,9 @@ def report(world) -> None:
         world.report.append(line)
     failed = [r for r in rows if r[2] != "ok"]
     if failed:
-        raise Failure(f"{len(failed)} of {len(rows)} version scenarios failed: "
-                      + ", ".join(r[0] for r in failed))
+        log(f"::error title=versions::{len(failed)} of {len(rows)} version scenarios failed: "
+            + ", ".join(r[0] for r in failed))
+    return len(failed)
 
 
 __all__ = ["STRIP", "Watch", "answer_proposal", "body_lines", "bulk", "check", "check_own_rows_kept", "cloud_ref_on",
