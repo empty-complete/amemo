@@ -68,7 +68,8 @@ test("a long answer without a chat model scrolls, its last button takes a click"
   await page.locator(".sidebar__keeper").click();
   const panel = page.locator("#agent-chat-panel");
   const log = panel.getByRole("log");
-  await expect(log.getByText(/^Вывод 6:/)).toBeAttached();
+  // the claim line of the last finding (its closed «save as record» panel keeps the same text in a hidden field)
+  await expect(log.getByRole("paragraph").filter({ hasText: /^Вывод 6:/ })).toBeAttached();
   // the field and the way to connect stay in sight while the log is long
   await expect(panel.getByRole("button", { name: "Подключить модель" })).toBeInViewport({ ratio: 1 });
   await expect(panel.getByRole("button", { name: "Начать запрос с выбором контекста" })).toBeInViewport({
