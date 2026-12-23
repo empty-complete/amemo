@@ -1850,6 +1850,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/review/items/{id}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Withdraw a proposed version that waits (a divergence item with details.proposal): the author — their own, an administrator — any; only a person. The item closes without a decision and the revision stays in the history as a point of its branch (declined). A record of a connected cloud crystal is withdrawn on the server */
+        post: operations["withdrawReviewItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/changesets/{id}/revert": {
         parameters: {
             query?: never;
@@ -4953,6 +4970,8 @@ export interface components {
                 /** Format: date-time */
                 changed_at: string | null;
             };
+            /** @description What this server can do beyond amem.sync/1 (an optional field: an older client ignores it, an older server has none). propose — a pushed record with propose waits for a member's decision whatever its base; withdraw — POST /review/items/{id}/withdraw; branches — revision documents carry parents and branch */
+            features?: string[];
         };
         /** @description Revision documents carry an optional server-issued credit. Client push units cannot assign credit. A document of amem.sync/1; fields by type are listed in docs/superpowers/plans/2026-12-14-amemo-crystal-sync.md, section (a) */
         SyncDocument: {
@@ -4989,6 +5008,8 @@ export interface components {
             base: string;
             /** Format: uuid */
             crystal: string;
+            /** @description A stable id of this computer for this server: a proposed version from the same computer stays one branch after it disconnects and joins again */
+            installation?: string;
             units: {
                 /** Format: uuid */
                 id: string;
@@ -4998,8 +5019,21 @@ export interface components {
                     id: string;
                     /** Format: uuid */
                     revision: string;
+                    /** @description With propose a hint only: the server gives the number */
                     n: number;
                     payload: Record<string, never>;
+                    /** @description An edit of a record the server knows, from this revision number (sending again after a restore) */
+                    base?: number;
+                    /**
+                     * @description A proposed version (features: propose): it waits for a member's decision whatever its base; only a person
+                     * @constant
+                     */
+                    propose?: true;
+                    /**
+                     * Format: uuid
+                     * @description With propose: the server's revision this version starts from
+                     */
+                    parent?: string;
                 }[];
                 links?: {
                     /** Format: uuid */
@@ -5029,7 +5063,19 @@ export interface components {
                 records: {
                     id: string;
                     revision: string;
-                    status: string;
+                    status: string | null;
+                    /**
+                     * @description pending — the revision waits for a decision (a proposed version)
+                     * @enum {string}
+                     */
+                    review_state?: "none" | "pending" | "accepted" | "declined";
+                    /** @description The number of the revision on the server */
+                    n?: number | null;
+                    /**
+                     * @description The proposed version equals the main one: nothing new was written, revision is the main revision
+                     * @enum {string}
+                     */
+                    same?: "main";
                 }[];
             }[];
         };
@@ -5462,6 +5508,8 @@ export interface components {
             expires_at: string;
             /** @description The exchange format of the server (amem.sync/1) */
             format: string;
+            /** @description Up to 200 record ids of the crystal, no text: the device sees whether the crystal was rebuilt from a bundle of a crystal it keeps a copy of */
+            records?: string[];
         };
         RemotePreview: {
             /** @description The address as it will be stored: https://host[:port] */
@@ -5484,6 +5532,21 @@ export interface components {
             connected: boolean;
             /** @description This crystal is here with its exchange stopped (disconnected, access revoked, the server restored): connecting again resumes it with the copy kept */
             detached: boolean;
+            /** @description Another crystal id, but the address of a copy kept here or most of its record ids match one: «это тот же кристалл, созданный заново?» — /remotes needs the answer (rebuilt true or false). Absent when nothing matches */
+            rebuilt?: {
+                /**
+                 * Format: uuid
+                 * @description The crystal of the copy kept here
+                 */
+                crystal: string;
+                name: string;
+                /** @description The address of that copy */
+                url: string;
+                /** @enum {string} */
+                by: "address" | "records";
+                /** @description Record ids of the preview sample found in that copy */
+                matched: number;
+            };
         };
         CrystalSyncPlan: {
             name: string;
@@ -5504,6 +5567,8 @@ export interface components {
              * @enum {string|null}
              */
             blocked: "in_flight" | "unsent_links" | null;
+            /** @description disable: records published from a personal crystal that go back there with their history (to the crystal it was merged into, else the main one); they need no move_to */
+            home?: number;
         };
         SyncRecordState: {
             ref: string;
@@ -5525,6 +5590,60 @@ export interface components {
             missing: components["schemas"]["PublishRecord"][];
             /** @description Everything with_links takes besides refs */
             chain: components["schemas"]["PublishRecord"][];
+            /** @description What would leave for the server, record by record (refs and the chain): the same function builds the sending */
+            outgoing?: components["schemas"]["OutgoingRecord"][];
+            /** @description The digest of the sending of refs alone; publish carries it */
+            digest?: string;
+            /** @description The digest of the sending of refs with the chain */
+            digest_with_links?: string;
+        };
+        OutgoingRecord: {
+            record: string;
+            /** Format: uuid */
+            revision: string | null;
+            /** @description The text that leaves: without import and origin fields of provenance */
+            body: Record<string, never>;
+            /** @description Fields that do not leave, such as provenance.import_path */
+            removed: string[];
+            /** @description Why the record may not leave; empty — it may */
+            refused: ("private_record" | "person_record" | "private_mark" | "personal_reference" | "no_record")[];
+            /** @description Tags the cloud crystal does not use yet */
+            new_tags: string[];
+            /** @description The files it cites, exactly as they leave */
+            files: {
+                object: string;
+                name: string | null;
+                kind: string;
+                media_type: string | null;
+                /** @description The address of a cited page: it leaves as it is */
+                url: string | null;
+                /** Format: date-time */
+                retrieved_at: string | null;
+            }[];
+            /** @description The links that leave with it (to a record of the cloud crystal or one that leaves too), exactly as they leave: their note and qualifiers are part of the digest */
+            links: {
+                rel: string;
+                target: string;
+                label: string;
+                note: string | null;
+                qualifiers: Record<string, never> | null;
+                confidence: number | null;
+            }[];
+            /** @description Personal records named in the text (atm: ids; [[Title]] and @Name by a title or another name), at most 50 */
+            mentions: {
+                ref: string;
+                label: string;
+                /** @enum {string} */
+                how: "reference" | "title";
+            }[];
+            /** @description All personal records named in the text; more than mentions holds when the list was cut */
+            mentions_total: number;
+            /** @description Structured references to personal records that do not leave with it */
+            references: {
+                ref: string;
+                label: string;
+            }[];
+            digest: string;
         };
         PublishRecord: {
             ref: string;
@@ -6097,6 +6216,8 @@ export interface components {
             }[];
             /** @description Сколько связей пакета выведено из оборота */
             links: number;
+            /** @description Записи, где отменено принятие предложенной версии: она снова ждёт решения */
+            reopened?: string[];
         };
         ChangesResult: {
             ref?: string | null;
@@ -11307,6 +11428,20 @@ export interface operations {
                     note?: string;
                     /** @description Уверенность модели; у решения модели обязательна */
                     confidence?: number;
+                    /** @description Accepting a divergence or a proposed version merges it with the main version (three texts: its base, the main one, the proposal). Where both changed the same place: {place path: own | cloud | both | {write: value}}; own is the main version, cloud the proposal. Without them such a place gives 409 merge_places with places and whole_removes, and nothing is written */
+                    choices?: {
+                        [key: string]: unknown;
+                    };
+                    /** @description «Взять целиком»: the text of the proposal whole; key, provenance, confidence and the private mark stay those of the main version. The 409 merge_places answer names what leaves the main text (whole_removes) */
+                    whole?: boolean;
+                    /** @description The ids of the two texts that were shown (main and proposal of the 409 answer or of the item view), and with choices the digest of the places of that 409 answer; required with choices and whole. If the texts moved since, 409 version_moved with the new places, digest, main and proposal, and nothing is written. Place paths end with ~ and a digest of the place. Without shown (an older client) accepting merges only when the main version is the one the item was asked with and no place is in dispute */
+                    shown?: {
+                        /** Format: uuid */
+                        main: string;
+                        /** Format: uuid */
+                        proposal: string;
+                        digest?: string;
+                    };
                 };
             };
         };
@@ -11322,10 +11457,42 @@ export interface operations {
                         verification_id: string;
                         status: components["schemas"]["Status"];
                         queued?: string[];
+                        /** @description private_removed and secret_like in the text written in a place, as for an edit */
+                        warnings?: Record<string, never>[];
                     };
                 };
             };
             409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    withdrawReviewItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        revision_id: string;
+                        /** @constant */
+                        state: "withdrawn";
+                    };
+                };
+            };
             default: components["responses"]["Problem"];
         };
     };
@@ -13040,7 +13207,7 @@ export interface operations {
                 content: {
                     "application/json": {
                         id: string;
-                        /** @description format, created_at, counts (у заметок Markdown — notes, objects, files), packs (имена), with_files, with_packs, selection, anthology */
+                        /** @description format, created_at, counts (у заметок Markdown — notes, objects, files; left_out — other versions of records left out: one version per record), packs (имена), with_files, with_packs, selection, anthology, warnings (when versions were left out) */
                         summary: Record<string, never>;
                         download: string;
                         report?: string | null;
@@ -14129,6 +14296,11 @@ export interface operations {
                     confirm?: boolean;
                     /** Format: uuid */
                     move_to?: string | null;
+                    /**
+                     * @description disable: records published from a personal crystal go back there with their whole history
+                     * @default true
+                     */
+                    home?: boolean;
                     /** @description resend: the refused records */
                     refs?: string[];
                 };
@@ -14164,6 +14336,8 @@ export interface operations {
                     refs: string[];
                     /** @default false */
                     with_links?: boolean;
+                    /** @description Required: the digest of the publish preview (digest; digest_with_links with with_links; with records chosen by hand, the digest of a preview of exactly those records). A missing one or another one (the text, a link or a file changed after the preview) — 409 version_moved, and nothing is moved. A private record, a record about a person, a <private> mark (also in a link note or a file name) or a reference to a personal record — 409 with that code (amemo.outgoing). Everything the sending checks is checked before anything moves: a file that could not be sent — 409 personal_file. The own records stay as they are (import path, author, links): only the body on the wire leaves without import and origin fields */
+                    digest: string;
                 };
             };
         };
@@ -14267,6 +14441,11 @@ export interface operations {
                     /** @description https://host[:port] of the team server */
                     url: string;
                     code: string;
+                    /**
+                     * @description The same server at a new address: connect the stopped copy of this crystal kept for another address (pulls before anything is sent)
+                     * @default false
+                     */
+                    moved?: boolean;
                 };
             };
         };
@@ -14297,6 +14476,13 @@ export interface operations {
                     code: string;
                     /** @description The name of the crystal here (1–80 characters); without it — the one /remotes/preview proposes */
                     label?: string | null;
+                    /**
+                     * @description The same server at a new address: connect the stopped copy of this crystal kept for another address (pulls before anything is sent)
+                     * @default false
+                     */
+                    moved?: boolean;
+                    /** @description The answer to RemotePreview.rebuilt. true: the copy kept here stays readable as it is, and the pairs of own records and their answers move to the new crystal by record id; false: a new cloud crystal. Required when the preview names rebuilt — otherwise 409 rebuilt_question, before the code is spent */
+                    rebuilt?: boolean | null;
                 };
             };
         };

@@ -1636,9 +1636,10 @@ def crystal_read(conn: psycopg.Connection, crystal_id, *, owner: str | None, age
 
 
 def crystal_sync(conn: psycopg.Connection, crystal_id, *, agent: str, action, confirm=False, move_to=None,
-                 store=None, refs=None) -> dict:
+                 store=None, refs=None, home=True) -> dict:
     """Синхронизация подключённого кристалла: now — обменяться сейчас; enable — включить (копия скачивается);
-    disable — выключить и удалить копию (только с confirm; неотправленные — в личный кристалл move_to);
+    disable — выключить и удалить копию (только с confirm; неотправленные — в личный кристалл move_to; home — записи,
+    опубликованные из личного кристалла, возвращаются туда со всей историей);
     resend — отправить снова отклонённые записи refs (новой единицей) и обменяться; resend_lost — отправить снова
     ревизии, которых у сервера больше нет (sync.resend_lost); adopt_ontology — после остановки ontology_changed
     взять схему сервера (sync.adopt_ontology)."""
@@ -1659,7 +1660,7 @@ def crystal_sync(conn: psycopg.Connection, crystal_id, *, agent: str, action, co
         return sync.exchange(conn, remote.name, store=store)
     if action == "resend_lost":
         _person_crystals(agent, "sends lost revisions again")
-        return sync.resend_lost(conn, _remote_of(conn, crystal_id).name, agent=agent)
+        return sync.resend_lost(conn, _remote_of(conn, crystal_id).name, agent=agent, store=store)
     if action != "now":
         _person_crystals(agent, "turns synchronisation on and off")
     remote = sync.by_crystal(conn, _crystal(conn, crystal_id))
@@ -1668,9 +1669,9 @@ def crystal_sync(conn: psycopg.Connection, crystal_id, *, agent: str, action, co
     if action == "enable":
         return sync.enable(conn, remote.name, store=store)
     if action == "disable":
-        if not isinstance(confirm, bool):
-            raise BadRequest("confirm: true or false")
-        return sync.disable(conn, remote.name, confirm=confirm, move_to=move_to or None, agent=agent)
+        if not isinstance(confirm, bool) or not isinstance(home, bool):
+            raise BadRequest("confirm, home: true or false")
+        return sync.disable(conn, remote.name, confirm=confirm, move_to=move_to or None, agent=agent, home=home)
     return sync.exchange(conn, remote.name, store=store)
 
 
@@ -1692,16 +1693,19 @@ def _address_code(url, code) -> tuple[str, str]:
     return url, code
 
 
-def remote_preview(conn: psycopg.Connection, *, agent: str, url, code) -> dict:
+def remote_preview(conn: psycopg.Connection, *, agent: str, url, code, moved=False) -> dict:
     """«Подключить кристалл», шаг 1: что даст приглашение (remote.preview) — код не тратится. Только человек."""
     from . import remote
 
     _person_crystals(agent, "connects a team crystal")
     url, code = _address_code(url, code)
-    return remote.preview(conn, url, code)
+    if not isinstance(moved, bool):
+        raise BadRequest("moved: true or false")
+    return remote.preview(conn, url, code, moved=moved)
 
 
-def remote_connect(conn: psycopg.Connection, *, agent: str, url, code, label=None) -> dict:
+def remote_connect(conn: psycopg.Connection, *, agent: str, url, code, label=None, moved=False,
+                   rebuilt=None) -> dict:
     """«Подключить кристалл», шаг 2: принять приглашение (remote.add) под именем label здесь и завести кристалл в
     своей базе (sync.attach). Записи приносит первый обмен — служба начинает его сразу (busy в GET /crystals).
     Кристалл уже подключён — already_connected (409), код при этом не тратится: проверка идёт предпросмотром."""
@@ -1709,14 +1713,18 @@ def remote_connect(conn: psycopg.Connection, *, agent: str, url, code, label=Non
 
     _person_crystals(agent, "connects a team crystal")
     url, code = _address_code(url, code)
-    seen = remote.preview(conn, url, code)
+    if not isinstance(moved, bool):
+        raise BadRequest("moved: true or false")
+    if rebuilt is not None and not isinstance(rebuilt, bool):
+        raise BadRequest("rebuilt: true, false or null")
+    seen = remote.preview(conn, url, code, moved=moved)
     if seen["connected"]:
         raise remote.RemoteError(f"the crystal {seen['crystal']['name']!r} is connected here already",
                                  code="already_connected", status=409)
     label = crystals.check_name(_str(label, "label").strip()) if label not in (None, "") else seen["label"]
     if not seen["detached"]:
         crystals._free(conn, label)
-    made = remote.add(conn, url, code, agent=agent, previewed=True)
+    made = remote.add(conn, url, code, agent=agent, previewed=seen, moved=moved, rebuilt=rebuilt)
     # код потрачен, подключение записано: дальше любая ошибка оставляет его видимо незавершённым (GET /crystals,
     # unfinished), его завершает POST /remotes/finish или фоновый обмен — не молчаливая половина
     try:
@@ -1841,9 +1849,10 @@ def remote_team(conn: psycopg.Connection, crystal_id, *, agent: str, method: str
         raise
 
 
-def crystal_publish(conn: psycopg.Connection, crystal_id, *, agent: str, refs, with_links=False) -> dict:
+def crystal_publish(conn: psycopg.Connection, crystal_id, *, agent: str, refs, with_links=False,
+                    digest=None) -> dict:
     """Опубликовать личные записи в подключённый командный кристалл (sync.publish): только человек — агент не
-    публикует сам, а показывает список и спрашивает."""
+    публикует сам, а показывает список и спрашивает. digest предпросмотра обязателен."""
     from . import sync
 
     _person_crystals(agent, "publishes records into a team crystal")
@@ -1851,10 +1860,14 @@ def crystal_publish(conn: psycopg.Connection, crystal_id, *, agent: str, refs, w
         raise BadRequest(f"refs: a non-empty list of references is required, at most {MOVE_LIMIT}")
     if not isinstance(with_links, bool):
         raise BadRequest("with_links: true or false")
+    if digest is not None and not isinstance(digest, str):
+        raise BadRequest("digest: the digest of the publish preview (a string)")
+    # a missing digest is refused by sync.publish (409 version_moved): the click carries what the person saw
     remote = sync.by_crystal(conn, _crystal(conn, crystal_id))
     if remote is None:
         raise BadRequest("this crystal is not connected to a team server")
-    return sync.publish(conn, remote.name, [_ref(r, "refs") for r in refs], with_links=with_links, agent=agent)
+    return sync.publish(conn, remote.name, [_ref(r, "refs") for r in refs], with_links=with_links, agent=agent,
+                        digest=digest)
 
 
 # ключ уникален в кристалле: у копии свой (спецификация синхронизации, «Ключ записи»); confidence заполняет только
@@ -2092,6 +2105,16 @@ def _team_copy_remote(conn: psycopg.Connection, ref: str):
     return sync.by_crystal(conn, row[0]) if row else None
 
 
+def _one_crystal(conn: psycopg.Connection, x: str, y: str) -> None:
+    """A pair is merged or marked different only inside one crystal: an own record and a cloud one are two versions
+    (version_pair), never duplicates to merge here or on the server (review exchange-7)."""
+    rows = conn.execute("SELECT DISTINCT crystal FROM atom WHERE id = ANY(%s::uuid[])",
+                        ([records.resolve(conn, x)[1], records.resolve(conn, y)[1]],)).fetchall()
+    if len(rows) > 1:
+        raise Conflict("the two records are in different crystals: they are not duplicates of one crystal",
+                       code="different_crystals")
+
+
 def merge_records(conn: psycopg.Connection, *, survivor, retired, text=None, review_item=None, agent: str,
                   store=None, choices=None) -> dict:
     """Объединить две записи одного вида (человек): retired становится заменённой, survivor получает объединённый
@@ -2103,6 +2126,7 @@ def merge_records(conn: psycopg.Connection, *, survivor, retired, text=None, rev
     survivor, retired = _atm(_str(survivor, "survivor")), _atm(_str(retired, "retired"))
     if not survivor or not retired:
         raise BadRequest("survivor and retired are required")
+    _one_crystal(conn, survivor, retired)
     remote = _team_copy_remote(conn, survivor)
     if remote is not None:
         from . import sync
@@ -2144,6 +2168,7 @@ def mark_distinct(conn: psycopg.Connection, *, a, b, reason=None, review_item=No
     """«Это разные» (человек): пара больше не предлагается. Пару подключённого командного кристалла запоминает
     сервер команды."""
     _merge_person(agent, "marks records different")
+    _one_crystal(conn, _atm(_str(a, "a")) or "", _atm(_str(b, "b")) or "")
     remote = _team_copy_remote(conn, _atm(_str(a, "a")) or "")
     if remote is not None:
         from . import sync
@@ -2403,29 +2428,77 @@ def _catch_up(conn: psycopg.Connection, remote, store) -> None:
 
 
 def review_resolve(conn: psycopg.Connection, item_id, *, agent: str, outcome, note=None, confidence=None,
-                   store=None) -> dict:
+                   store=None, choices=None, whole=None, shown=None) -> dict:
     """Решить пункт: verification_id, статус записи после решения и id новых пунктов (queued). Права — библиотека:
     человек решает всё (confirmed, refuted), модель — только semantic, не свой пакет и с уверенностью confidence.
-    Пункт записи подключённого командного кристалла решается на сервере (нужна связь); копия догоняет сразу."""
+    Пункт записи подключённого командного кристалла решается на сервере (нужна связь); копия догоняет сразу.
+
+    Текст, написанный в месте спора (choices {write}), — как любая правка: <private>…</private> вырезается до
+    пересылки и записи, о вырезанном и похожем на секрет — warnings (server-4). shown — id показанных текстов.
+    Принятие расхождения пересылается, только если сервер умеет объединять (features: merge): прежний сервер
+    заменил бы основную версию предложением целиком (server-10)."""
     iid = _item_id(item_id)
+    warnings: list[dict] = []
+    if choices is not None:
+        if not isinstance(choices, dict):
+            raise BadRequest("choices: an object {place: own | cloud | both | {write: value}} is required")
+        removed: list[str] = []
+        found: list = []
+        choices = _scrub(choices, "choices", removed, strip=True, secrets=found)
+        warnings = _private_removed("choices", removed) + _secret_like("choices", found)
+    if conn.execute("SELECT to_regclass('sync_known')").fetchone()[0] is not None:
+        from . import sync, sync_docs
+        row = conn.execute("SELECT a.crystal, i.reason FROM review_item i JOIN atom a ON a.id = i.record_id "
+                           "WHERE i.id = %s", (iid,)).fetchone()
+        remote = sync.by_crystal(conn, row[0]) if row else None
+        if remote is not None:
+            if row[1] == "divergence" and outcome == "confirmed":
+                try:
+                    sync_docs.require_feature(sync.features(conn, remote, agent=agent), "merge")
+                except sync_docs.ServerTooOld as e:
+                    raise sync.SyncError(str(e), code=e.code, status=409) from None
+            body = {"outcome": outcome, **({"note": note} if note is not None else {}),
+                    **({"confidence": confidence} if confidence is not None else {}),
+                    **({"choices": choices} if choices is not None else {}),
+                    **({"whole": whole} if whole is not None else {}),
+                    **({"shown": shown} if shown is not None else {})}
+            result = sync.forward(conn, remote, "POST", f"/api/v1/review/items/{iid}/resolve", body, agent=agent)
+            _catch_up(conn, remote, store)
+            return {**result, "warnings": warnings} if warnings else result
+    if outcome in (None, ""):
+        raise BadRequest(f"outcome: an outcome is required — {', '.join(OUTCOMES)}")
+    if whole is not None and not isinstance(whole, bool):
+        raise BadRequest("whole: true or false")
+    result = review.resolve(conn, iid, _enum(outcome, "outcome", OUTCOMES), agent=agent,
+                            confidence=_number(confidence, "confidence", low=0, high=1),
+                            note=_note(note), choices=choices, whole=bool(whole), shown=shown)
+    return {"verification_id": str(result["verification_id"]), "status": result["status"],
+            "queued": [str(q["id"]) for q in result["queued"]], **({"warnings": warnings} if warnings else {})}
+
+
+def review_withdraw(conn: psycopg.Connection, item_id, *, agent: str, person=None, admin: bool = True,
+                    store=None) -> dict:
+    """Отозвать ждущее предложение версии (review.withdraw): автор — своё, администратор — любое, только человек.
+    Пункт записи подключённого облачного кристалла отзывается на сервере (нужна связь); копия догоняет сразу.
+    На сервере person и admin даёт вход (служба), в своём amemo человек — владелец."""
+    iid = _item_id(item_id)
+    if not agent.startswith("person:"):
+        raise review.ReviewError("only a person withdraws a version", code="forbidden")
     if conn.execute("SELECT to_regclass('sync_known')").fetchone()[0] is not None:
         from . import sync
         row = conn.execute("SELECT a.crystal FROM review_item i JOIN atom a ON a.id = i.record_id WHERE i.id = %s",
                            (iid,)).fetchone()
         remote = sync.by_crystal(conn, row[0]) if row else None
         if remote is not None:
-            body = {"outcome": outcome, **({"note": note} if note is not None else {}),
-                    **({"confidence": confidence} if confidence is not None else {})}
-            result = sync.forward(conn, remote, "POST", f"/api/v1/review/items/{iid}/resolve", body, agent=agent)
+            from . import sync_docs
+            try:
+                sync_docs.require_feature(sync.features(conn, remote, agent=agent), "withdraw")
+            except sync_docs.ServerTooOld as e:
+                raise sync.SyncError(str(e), code=e.code, status=409) from None
+            result = sync.forward(conn, remote, "POST", f"/api/v1/review/items/{iid}/withdraw", {}, agent=agent)
             _catch_up(conn, remote, store)
             return result
-    if outcome in (None, ""):
-        raise BadRequest(f"outcome: an outcome is required — {', '.join(OUTCOMES)}")
-    result = review.resolve(conn, iid, _enum(outcome, "outcome", OUTCOMES), agent=agent,
-                            confidence=_number(confidence, "confidence", low=0, high=1),
-                            note=_note(note))
-    return {"verification_id": str(result["verification_id"]), "status": result["status"],
-            "queued": [str(q["id"]) for q in result["queued"]]}
+    return review.withdraw(conn, iid, agent=agent, person=person, admin=admin)
 
 
 def review_enqueue(conn: psycopg.Connection, *, agent: str, ref, reason, note=None) -> dict:
@@ -2966,7 +3039,7 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
                                          "server cites files of the team crystal (obj:), not a path on this device — "
                                          "a new file goes with a new record")
             # правка записи, которая уже на сервере: только со связью, ответ — сервера; копия догоняет сразу
-            body = {"proposals": proposals, "links": links or [], "reason": reason,
+            body = {"proposals": sync.server_numbers(conn, proposals), "links": links or [], "reason": reason,
                     **({"client_key": client_key} if client_key else {})}
             result = sync.forward(conn, remote, "POST", "/api/v1/submit", body, agent=agent)
             _catch_up(conn, remote, store)
@@ -3383,7 +3456,8 @@ def bundle_export(conn: psycopg.Connection, store: ObjectStore, state: Path, *, 
         summary = _jsonable({"format": manifest["format"], "created_at": manifest["created_at"],
                              "counts": manifest["counts"], "packs": [p["name"] for p in manifest["packs"]],
                              "with_files": manifest["with_files"], "with_packs": manifest["with_packs"],
-                             "selection": manifest["selection"], "anthology": is_anthology})
+                             "selection": manifest["selection"], "anthology": is_anthology,
+                             **({"warnings": manifest["warnings"]} if manifest.get("warnings") else {})})
         _within_quota(state, owner, quota, folder, "bundle export")
         _write_meta(folder, {"owner": owner, "created_at": _now(), "anthology": is_anthology,
                              "filename": _filename(title or ("amemo-notes" if fmt == "markdown" else None), bid)})

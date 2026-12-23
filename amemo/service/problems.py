@@ -85,12 +85,14 @@ CODE_TITLES = {"read_only": "Read only", "snapshot_stale": "The graph changed", 
 RESERVED = frozenset({"type", "title", "status", "code", "detail"})       # расширения их не заменяют
 REVIEW = {"closed": (409, "review_closed"), "forbidden": (403, "review_forbidden"),
           "claimed": (403, "review_forbidden"), "stale": (400, "review_bad"), "bad_outcome": (400, "review_bad"),
-          "invalid": (400, "review_bad"), "not_found": (404, "not_found")}
+          "invalid": (400, "review_bad"), "not_found": (404, "not_found"), "merge_places": (409, "merge_places"),
+          "version_moved": (409, "version_moved"), "private_mark": (409, "private_mark"),
+          "merge_invalid": (422, "merge_invalid")}
 FOLDER = {"exists": (409, "folder_exists"), "not_empty": (409, "folder_not_empty"),
           "not_found": (404, "folder_not_found")}
 CRYSTAL = {"destination": (409, "system_destination"), "exists": (409, "crystal_exists"), "not_found": (404, "crystal_not_found"),
            "retired": (409, "crystal_retired"), "main": (409, "crystal_main"), "invalid": (422, "crystal_invalid"),
-           "service": (409, "crystal_service")}
+           "service": (409, "crystal_service"), "version_there": (409, "version_there")}
 TAG = {"not_found": (404, "tag_not_found"), "exists": (409, "tag_exists"), "invalid": (422, "tag_invalid"),
        "unwritable": (409, "tag_unwritable")}
 MINE = {"exists": (409, "template_exists"), "in_use": (409, "template_in_use"), "invalid": (422, "template_invalid"),
@@ -164,7 +166,7 @@ def to_problem(exc: BaseException) -> Problem:
             at = exc.at.isoformat() if isinstance(exc.at, datetime) else None
             who = f"resolved by {exc.by}" if exc.by else "closed without a decision"
             return Problem(status, code, f"{message} ({who}{', ' + at if at else ''})", by=exc.by, at=at)
-        return Problem(status, code, message)
+        return Problem(status, code, message, **exc.extra)
     if isinstance(exc, FolderError):
         status, code = FOLDER.get(exc.code, (422, "folder_invalid"))
         return Problem(status, code, message)
@@ -189,7 +191,10 @@ def to_problem(exc: BaseException) -> Problem:
         status, code = TASK.get(exc.code, (400, "bad_request"))
         return Problem(status, code, message)
     if isinstance(exc, (sync.SyncError, sync_docs.SyncError)):
-        return Problem(exc.status, exc.code, message)
+        # fields of the server's problem (places, whole_removes, base, main, proposal, issues …) reach the person
+        # through their own amemo (server-9)
+        extra = {k: v for k, v in (getattr(exc, "extra", None) or {}).items() if k not in RESERVED and k != "headers"}
+        return Problem(exc.status, exc.code, message, **extra)
     if isinstance(exc, psycopg.errors.RaiseException) and message.startswith("amemo_sync:"):
         # сторож копии командного кристалла (0036): запись, которую знает сервер, меняют через сервер
         return Problem(409, "team_remote", message.removeprefix("amemo_sync:").strip().split("\n")[0])
