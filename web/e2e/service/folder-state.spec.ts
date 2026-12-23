@@ -117,7 +117,7 @@ for (const action of ["move", "inline rename"] as const) {
   }) => {
     // the screen «Версии» with its events (checks, statuses, folders and links) between the revisions
     await page.goto(`./atom/${branch.record}?view=versions`);
-    await page.getByRole("checkbox", { name: "Show checks, statuses and links" }).check({ force: true });
+    await page.getByRole("checkbox", { name: "Checks and links" }).check({ force: true });
     const events = page.locator(".vrow--event");
     await expect(events.first()).toBeVisible();
     const before = await events.count();

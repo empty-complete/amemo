@@ -99,9 +99,7 @@ export function SendVersion({
                 </p>
               ) : (
                 <>
-                  <p className="vsend__note">
-                    {t("versions.send.only_text")} {t("versions.send.waits")}
-                  </p>
+                  <p className="vsend__note">{t("versions.send.only_text")}</p>
                   <p className="crymerge__warn">
                     <Icon name="warn" />
                     <span>{t("versions.send.seen_by", { crystal: p.crystal.name })}</span>
