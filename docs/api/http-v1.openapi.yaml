@@ -8734,6 +8734,8 @@ components:
         name: { type: [string, "null"], description: "Who made the change, in the nominative («Анна»); null with others" }
         others: { type: boolean, description: "Several people changed it: the screen says «другие участники» / others" }
         agent: { type: [string, "null"], description: "The agent id of the model that wrote the revision for this person, as in its changeset (model:claude-code); null when the person wrote it. A model with no known person: name null, agent set. A copy of a server record answers as the server does; null when the exchange did not bring the author agent, and for a caller who may not see the author" }
+        observed_model: { type: [string, "null"], description: "With agent: the model observed writing the revision, as in its RevisionCredit (the copy keeps the credit of a server revision); null when not known" }
+        effort: { type: [string, "null"], description: "With agent: the effort the model applied, as in its RevisionCredit; null when not known" }
 
     OtherVersion:
       type: object
