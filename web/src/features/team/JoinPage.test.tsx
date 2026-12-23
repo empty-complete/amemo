@@ -140,12 +140,13 @@ test("приглашение для другого человека — коро
     http.post("/api/v1/join", () =>
       HttpResponse.json(
         {
+          type: "about:blank",
           title: "Conflict",
           status: 409,
           code: "identity_mismatch",
           detail: "this invitation is for another person",
         },
-        { status: 409 },
+        { status: 409, headers: { "Content-Type": "application/problem+json" } },
       ),
     ),
   );
