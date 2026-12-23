@@ -189,3 +189,30 @@ def test_a_pair_changed_on_both_sides_keeps_its_base_after_a_rebuilt_server(two,
     moved = store.pair_by_id(b.conn, pair.id)
     assert moved.crystal == NEW and moved.cloud is None
     assert store.facts(b.conn, [moved])[0].base_key == expected
+
+
+# --- fixes-storage-6 ---
+
+def test_later_revisions_are_not_lost_while_the_full_read_goes_on(two):
+    a, b = two["a"], two["b"]
+    record_id = rid(a.write(doc("Первая")))
+    a.write(records=[(record_id, 1, doc("Вторая"))])
+    a.write(records=[(record_id, 2, doc("Третья"))])
+    a.exchange()
+    b.exchange()
+    sync.restart(b.conn, sync.get(b.conn, "team"))
+    confirmed = "SELECT count(*) FROM sync_known WHERE ref = %s AND confirmed"
+    for _ in range(20):                                                 # pages of one, until the record is confirmed
+        r = sync.get(b.conn, "team")
+        batch = b.transport.request("GET", "/api/v1/sync/changes", params={"after": r.cursor, "limit": 1}).json()
+        sync.apply_batch(b.conn, r, batch)
+        if b.conn.execute(confirmed, (record_id,)).fetchone()[0]:
+            break
+    r = sync.get(b.conn, "team")
+    third = b.conn.execute("SELECT id FROM atom_revision WHERE atom_id = %s AND n = 3", (record_id,)).fetchone()[0]
+    assert b.conn.execute(confirmed, (record_id,)).fetchone()[0] == 1
+    assert b.conn.execute(confirmed, (third,)).fetchone()[0] == 0        # its later revision comes later
+    assert sync.lost_revisions(b.conn, r) == []
+    assert sync.summary(b.conn, b.crystal)["lost"] == 0
+    sync.pull(b.conn, "team", b.transport)
+    assert sync.lost_revisions(b.conn, sync.get(b.conn, "team")) == []
