@@ -454,7 +454,7 @@ test("publish: the confirmation lists exactly what leaves, then the digest of it
   await within(dialog).findByText(ru.team.publish.none);
   await user.click(within(dialog).getByRole("button", { name: "Опубликовать…" }));
   const out = within(dialog).getByRole("list", { name: ru.team.publish.out.title });
-  expect(within(out).getByText("Останутся у вас: provenance.import_path")).toBeInTheDocument();
+  expect(within(out).getByText("Останутся у вас: откуда запись пришла при переносе")).toBeInTheDocument();
   expect(within(out).getByText("Новые для кристалла теги: #мачта")).toBeInTheDocument();
   expect(within(out).getByText(/паспорт\.pdf/)).toHaveTextContent("https://example.org/passport");
   expect(within(out).getByText(/Площадка/)).toHaveTextContent("после бури");
