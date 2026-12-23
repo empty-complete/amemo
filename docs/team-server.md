@@ -250,16 +250,16 @@ newest on <https://github.com/empty-complete/amemo/releases>; the backup is made
 
 ## Size of the server
 
-Measured by the `cloud` job of CI (`.github/workflows/cloud.yml`, a 4-core runner) on every change of the server:
+Measured by CI (`.github/workflows/cloud.yml`, a 4-core runner) on every change of the server:
 
-- **Building the image** (`docker compose … build`, the web interface included) takes about 75 seconds there and
-  about 1.5 GB of memory above an idle machine at its peak: the web build (Node, `vite build`) alone reaches 1.3 GB,
-  `npm ci` 0.6 GB before it, the Python install 0.2 GB. On one or two cores expect a few minutes.
-- **The running server** with a small crystal: the service about 90 MB, PostgreSQL about 60 MB, Caddy about 15 MB.
+- **Building the image** (`docker compose … build`, the `release` target): about 60 seconds and about 0.3 GB of
+  memory above an idle machine at its peak, almost all of it `pip` installing amemo from PyPI (job `cloud-release`).
+- **The running server** with a small crystal: the service about 90 MB, PostgreSQL about 45–60 MB, Caddy about 15 MB.
 
-So 2 GB of RAM is enough to run the server, and enough to build on a clean machine, but an update builds while the
-server keeps running: on a 2 GB VPS add a swap file once before the first build, so that a peak of the web build does
-not stop the build or the server:
+So **1 GB of RAM is enough** to build and run the server, also when an update builds while the server keeps running;
+no swap is needed. Building the sources with the `web` target (development, CI) is different: the web interface is
+built with Node, which takes about 75 seconds and about 1.5 GB of memory at its peak (`vite build` alone 1.3 GB,
+`npm ci` 0.6 GB; job `cloud`). On a small machine add a swap file before such a build:
 
 ```sh
 sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile
