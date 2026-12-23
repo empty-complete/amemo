@@ -295,3 +295,25 @@ def test_the_next_page_of_a_summary_row_skips_nothing_after_an_update(kb):
     actions.take(kb, ref(shown), {"revision": str(heads[cloud]), "head": str(head(kb, shown)[0])}, agent=PERSON)
     rest = api.record_list(kb, versions="newer", crystal=str(lab), limit=5, cursor=first["next_cursor"])
     assert sorted(listed(rest)) == sorted(ref(m) for m in mine if m != shown)
+
+
+# --- VersionPerson.agent: an edit by the person's agent is told apart from the person's own ---
+
+def test_an_edit_by_the_agent_of_a_person_names_both_and_a_narrow_chat_gets_no_model(kb):
+    from amemo import identity
+    lab = cloud_crystal(kb)
+    mine = write(kb, note("Порядок"), status="verified")
+    cloud = twin(kb, mine, lab)
+    cloud_edit(kb, cloud, {"summary_plain": {"ru": "правка агента"}}, agent="model:claude-code")
+    ann = identity.show(kb, PERSON)
+    kb.execute("UPDATE changeset SET person = %s WHERE id = (SELECT changeset_id FROM atom_current WHERE atom_id = %s)",
+               (ann["uid"], cloud))
+    shown = view.graph(kb, ref(mine), agent=PERSON)
+    [dot] = [n for n in shown["nodes"] if n["current"] and n["line"] != "mine"]
+    assert dot["who"] == {"name": ann["name"], "others": False, "agent": "model:claude-code"}
+    mine_dot = next(n for n in shown["nodes"] if n["line"] == "mine")
+    assert mine_dot["who"]["agent"] is None
+    assert view.record_versions(kb, mine, agent=PERSON)["other"]["who"]["agent"] == "model:claude-code"
+    with visibility.using(frozenset(r[0] for r in kb.execute("SELECT id FROM crystal"))):
+        dot = next(n for n in view.graph(kb, ref(mine), agent=PERSON)["nodes"] if n["id"] == dot["id"])
+    assert dot["who"]["agent"] is None

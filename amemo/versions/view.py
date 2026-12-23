@@ -125,12 +125,27 @@ def server_ok(conn, crystal: uuid.UUID) -> bool | None:
     return isinstance(row[0], list) and "propose" in row[0]
 
 
-def _who(conn, agent: str | None) -> dict:
-    """VersionPerson: the name of a person this base knows; others (a model, an unknown person) as «другие»."""
+def _who(conn, agent: str | None, person=None) -> dict:
+    """VersionPerson: the name of a person this base knows (the agent, when it is a person, or the person the
+    changeset was written for); agent — the model that wrote it for that person (changeset.agent), as the exchange
+    brings it, so a copy answers as the server does. A model with no known person: name null, agent set; nothing
+    known: «другие». A call limited to some crystals (a cloud chat) gets no model name."""
     from .. import identity
-    found = identity.find(conn, agent) if agent and agent.startswith("person:") else None
-    name = (found or {}).get("name")
-    return {"name": name, "others": name is None}
+    name = None
+    if person is not None:
+        row = conn.execute("SELECT name FROM person WHERE uid = %s", (person,)).fetchone()
+        name = row[0] if row else None
+    if name is None and agent and agent.startswith("person:"):
+        name = (identity.find(conn, agent) or {}).get("name")
+    model = agent if agent and not agent.startswith("person:") and visibility.current() is None else None
+    return {"name": name, "others": name is None and model is None, "agent": model}
+
+
+def _author(conn, revision) -> tuple[str | None, Any]:
+    """(changeset agent, changeset person) of a revision (local id)."""
+    row = conn.execute("SELECT cs.agent, cs.person FROM atom_revision r JOIN changeset cs ON cs.id = r.changeset_id "
+                       "WHERE r.id = %s", (revision,)).fetchone() if revision is not None else None
+    return (row[0], row[1]) if row else (None, None)
 
 
 def _crystal(conn, crystal_id: uuid.UUID) -> dict:
@@ -279,7 +294,7 @@ def _other(conn, f: PairFacts, *, mine_side: bool, remote: Mapping | None = None
         if not mine_side else 0
     # the cloud copy is gone (disconnected): no reference to a row that is not here — the own record stands for it
     out = {"ref": f"atm:{side.atom}" if side else f"atm:{f.own.atom}", "crystal": crystal,
-           "state": name, "who": _who(conn, side.agent if side else None),
+           "state": name, "who": _who(conn, *(_author(conn, side.revision) if side else (None, None))),
            "at": side.recorded_at.isoformat() if side and side.recorded_at else None,
            "places": places if name == "apart_same" else 0, "kept": bool(f.last and f.last.answer == "keep"),
            "synced_at": remote["synced_at"], "connection": remote["connection"],
@@ -536,10 +551,11 @@ def _values(conn, items: list, back: Mapping[str, str]) -> list[dict]:
 # --- the screen «Версии»: lines and dots ---
 
 def _rows(conn, atoms: Sequence[uuid.UUID]) -> list[dict]:
-    return [dict(zip(("id", "atom", "wire", "n", "parents", "recorded_at", "agent", "review_state", "payload"), r))
+    return [dict(zip(("id", "atom", "wire", "n", "parents", "recorded_at", "agent", "review_state", "payload",
+                      "person"), r))
             for r in conn.execute(
                 "SELECT r.id, r.atom_id, coalesce(r.origin, r.id), r.n, r.parents, r.recorded_at, cs.agent, "
-                "r.review_state, r.payload FROM atom_revision r JOIN changeset cs ON cs.id = r.changeset_id "
+                "r.review_state, r.payload, cs.person FROM atom_revision r JOIN changeset cs ON cs.id = r.changeset_id "
                 f"WHERE r.atom_id = ANY(%s::uuid[]) AND {visibility.revision_sql('r')} ORDER BY r.atom_id, r.n",
                 (list(atoms),))]
 
@@ -548,15 +564,15 @@ def point(conn, revision: uuid.UUID | None) -> dict | None:
     """VersionPoint of a revision (local or wire id)."""
     if revision is None:
         return None
-    row = conn.execute("SELECT r.id, r.atom_id, r.n, r.recorded_at, cs.agent, a.crystal FROM atom_revision r "
+    row = conn.execute("SELECT r.id, r.atom_id, r.n, r.recorded_at, cs.agent, a.crystal, cs.person FROM atom_revision r "
                        "JOIN atom a ON a.id = r.atom_id JOIN changeset cs ON cs.id = r.changeset_id "
                        "WHERE r.id = %(r)s OR r.origin = %(r)s ORDER BY (r.id = %(r)s) DESC LIMIT 1",
                        {"r": revision}).fetchone()
     if row is None:
         return None
-    rid, atom, n, at, agent, crystal = row
+    rid, atom, n, at, agent, crystal, person = row
     line = "mine" if not store.is_cloud(conn, crystal) else _crystal(conn, crystal)["name"]
-    return {"revision_id": str(rid), "ref": f"atm:{atom}", "line": line, "n": n, "who": _who(conn, agent),
+    return {"revision_id": str(rid), "ref": f"atm:{atom}", "line": line, "n": n, "who": _who(conn, agent, person),
             "at": at.isoformat()}
 
 
@@ -695,7 +711,7 @@ def graph(conn: psycopg.Connection, ref, *, at=None, cursor=None, limit=50, agen
                 branch_lines[author] = key
                 crystal = next(x["crystal"] for x in lines if x["id"] == line)
                 lines.append({"id": key, "ref": None, "kind": "branch", "crystal": crystal,
-                              "who": _who(conn, r["agent"]),
+                              "who": _who(conn, r["agent"], r["person"]),
                               "other_device": bool(author_mine and found.get("device") and my_device
                                                    and found["device"] != my_device),
                               "head": str(r["id"]), "state": None, "base": None, "synced_at": None,
@@ -719,7 +735,7 @@ def graph(conn: psycopg.Connection, ref, *, at=None, cursor=None, limit=50, agen
         else:
             can = ["take", "merge"] if has_own else ["own"]
         nodes.append({"id": str(r["id"]), "line": line, "n": r["n"], "parents": [str(p) for p in parents],
-                      "at": r["recorded_at"].isoformat(), "who": _who(conn, r["agent"]), "current": current,
+                      "at": r["recorded_at"].isoformat(), "who": _who(conn, r["agent"], r["person"]), "current": current,
                       "shared": r["wire"] in bases or (is_own and r["id"] in bases),
                       "merge": len(r["parents"] or []) > 1,
                       "sent": (is_own and r["id"] in sent_own) or (not is_own and r["wire"] in sent_cloud),
