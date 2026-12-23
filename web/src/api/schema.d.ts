@@ -1850,6 +1850,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/review/items/{id}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Withdraw a proposed version that waits (a divergence item with details.proposal): the author — their own, an administrator — any; only a person. The item closes without a decision and the revision stays in the history as a point of its branch (declined). A record of a connected cloud crystal is withdrawn on the server */
+        post: operations["withdrawReviewItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/changesets/{id}/revert": {
         parameters: {
             query?: never;
@@ -4947,6 +4964,8 @@ export interface components {
                 /** Format: date-time */
                 changed_at: string | null;
             };
+            /** @description What this server can do beyond amem.sync/1 (an optional field: an older client ignores it, an older server has none). propose — a pushed record with propose waits for a member's decision whatever its base; withdraw — POST /review/items/{id}/withdraw; branches — revision documents carry parents and branch */
+            features?: string[];
         };
         /** @description Revision documents carry an optional server-issued credit. Client push units cannot assign credit. A document of amem.sync/1; fields by type are listed in docs/superpowers/plans/2026-12-14-amemo-crystal-sync.md, section (a) */
         SyncDocument: {
@@ -4994,6 +5013,18 @@ export interface components {
                     revision: string;
                     n: number;
                     payload: Record<string, never>;
+                    /** @description An edit of a record the server knows, from this revision number (sending again after a restore) */
+                    base?: number;
+                    /**
+                     * @description A proposed version (features: propose): it waits for a member's decision whatever its base; only a person
+                     * @constant
+                     */
+                    propose?: true;
+                    /**
+                     * Format: uuid
+                     * @description With propose: the server's revision this version starts from
+                     */
+                    parent?: string;
                 }[];
                 links?: {
                     /** Format: uuid */
@@ -5024,6 +5055,11 @@ export interface components {
                     id: string;
                     revision: string;
                     status: string;
+                    /**
+                     * @description pending — the revision waits for a decision (a proposed version)
+                     * @enum {string}
+                     */
+                    review_state?: "none" | "pending" | "accepted" | "declined";
                 }[];
             }[];
         };
@@ -5519,6 +5555,43 @@ export interface components {
             missing: components["schemas"]["PublishRecord"][];
             /** @description Everything with_links takes besides refs */
             chain: components["schemas"]["PublishRecord"][];
+            /** @description What would leave for the server, record by record (refs and the chain): the same function builds the sending */
+            outgoing?: components["schemas"]["OutgoingRecord"][];
+            /** @description The digest of the sending of refs alone; publish carries it */
+            digest?: string;
+            /** @description The digest of the sending of refs with the chain */
+            digest_with_links?: string;
+        };
+        OutgoingRecord: {
+            record: string;
+            /** Format: uuid */
+            revision: string | null;
+            /** @description The text that leaves: without import and origin fields of provenance */
+            body: Record<string, never>;
+            /** @description Fields that do not leave, such as provenance.import_path */
+            removed: string[];
+            /** @description Why the record may not leave; empty — it may */
+            refused: ("private_record" | "person_record" | "private_mark" | "personal_reference" | "no_record")[];
+            /** @description Tags the cloud crystal does not use yet */
+            new_tags: string[];
+            files: {
+                object: string;
+                name: string | null;
+                kind: string;
+            }[];
+            /** @description Personal records named in the text */
+            mentions: {
+                ref: string;
+                label: string;
+                /** @enum {string} */
+                how: "reference" | "title";
+            }[];
+            /** @description Structured references to personal records that do not leave with it */
+            references: {
+                ref: string;
+                label: string;
+            }[];
+            digest: string;
         };
         PublishRecord: {
             ref: string;
@@ -11321,6 +11394,36 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    withdrawReviewItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        revision_id: string;
+                        /** @constant */
+                        state: "withdrawn";
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     revertChangeset: {
         parameters: {
             query?: never;
@@ -14156,6 +14259,8 @@ export interface operations {
                     refs: string[];
                     /** @default false */
                     with_links?: boolean;
+                    /** @description The digest of the publish preview (digest, or digest_with_links with with_links): another one — 409 preview_changed. A private record, a record about a person, a <private> mark or a reference to a personal record — 409 with that code (amemo.outgoing) */
+                    digest?: string;
                 };
             };
         };

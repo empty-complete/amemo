@@ -520,6 +520,43 @@ def _take_divergent(conn, t: str, record_id: uuid.UUID, revision_id: uuid.UUID, 
     return added
 
 
+# --- предложения версий: отозвать своё ---
+
+def withdraw(conn: psycopg.Connection, item_id: uuid.UUID | str, *, agent: str, person: uuid.UUID | str | None,
+             admin: bool = False, now: datetime | None = None) -> dict:
+    """Отозвать ждущее предложение версии (пункт divergence с details.proposal): автор — своё, администратор —
+    любое; только человек. Пункт закрывается без решения (obsolete), ревизия остаётся точкой ветки (declined):
+    её текст виден всем, как и прежде, — скрыть ветку нельзя, её копии уже на других компьютерах."""
+    _require_autocommit(conn)
+    item_id = _id(item_id)
+    if _kind(agent) != "human":
+        raise ReviewError("only a person withdraws a version", code="forbidden")
+    now = _now(now)
+    head = conn.execute(f"SELECT record_id FROM review_item ri WHERE id = %s AND {visible_item()}",
+                        (item_id,)).fetchone()
+    if head is None:
+        raise ReviewError(f"no queue item {item_id}", code="not_found")
+    with conn.transaction():
+        records._ensure_agent(conn, agent)
+        last = records._lock(conn, "atom", head[0])
+        at = max(now, last)
+        row = conn.execute(f"{_ITEM} WHERE ri.id = %s FOR UPDATE OF ri", (item_id,)).fetchone()
+        item = _row(row)
+        details = item["details"] or {}
+        if item["reason"] != "divergence" or details.get("proposal") is not True:
+            raise ReviewError(f"the item {item_id} is not a proposed version", code="invalid")
+        if item["state"] not in OPEN:
+            raise _closed(conn, f"the item {item_id} is already closed ({item['state']})", item_id,
+                          item["closed_at"])
+        if not admin and (person is None or details.get("person") != str(person)):
+            raise ReviewError("a member withdraws only their own version; an administrator withdraws any",
+                              code="forbidden")
+        _close(conn, item_id, "obsolete", at)
+        if _review_state(conn, "atom", item["revision_id"]) == "pending":
+            records.decide(conn, "atom", item["revision_id"], False, agent=agent)
+    return {"id": str(item_id), "revision_id": str(item["revision_id"]), "state": "withdrawn"}
+
+
 # --- ручная постановка и список ---
 
 def _record(conn, ref: str) -> tuple[str, uuid.UUID]:

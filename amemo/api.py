@@ -1838,7 +1838,8 @@ def remote_team(conn: psycopg.Connection, crystal_id, *, agent: str, method: str
         raise
 
 
-def crystal_publish(conn: psycopg.Connection, crystal_id, *, agent: str, refs, with_links=False) -> dict:
+def crystal_publish(conn: psycopg.Connection, crystal_id, *, agent: str, refs, with_links=False,
+                    digest=None) -> dict:
     """Опубликовать личные записи в подключённый командный кристалл (sync.publish): только человек — агент не
     публикует сам, а показывает список и спрашивает."""
     from . import sync
@@ -1848,10 +1849,13 @@ def crystal_publish(conn: psycopg.Connection, crystal_id, *, agent: str, refs, w
         raise BadRequest(f"refs: a non-empty list of references is required, at most {MOVE_LIMIT}")
     if not isinstance(with_links, bool):
         raise BadRequest("with_links: true or false")
+    if digest is not None and not isinstance(digest, str):
+        raise BadRequest("digest: the digest of the publish preview (a string)")
     remote = sync.by_crystal(conn, _crystal(conn, crystal_id))
     if remote is None:
         raise BadRequest("this crystal is not connected to a team server")
-    return sync.publish(conn, remote.name, [_ref(r, "refs") for r in refs], with_links=with_links, agent=agent)
+    return sync.publish(conn, remote.name, [_ref(r, "refs") for r in refs], with_links=with_links, agent=agent,
+                        digest=digest)
 
 
 # ключ уникален в кристалле: у копии свой (спецификация синхронизации, «Ключ записи»); confidence заполняет только
@@ -2423,6 +2427,26 @@ def review_resolve(conn: psycopg.Connection, item_id, *, agent: str, outcome, no
                             note=_note(note))
     return {"verification_id": str(result["verification_id"]), "status": result["status"],
             "queued": [str(q["id"]) for q in result["queued"]]}
+
+
+def review_withdraw(conn: psycopg.Connection, item_id, *, agent: str, person=None, admin: bool = True,
+                    store=None) -> dict:
+    """Отозвать ждущее предложение версии (review.withdraw): автор — своё, администратор — любое, только человек.
+    Пункт записи подключённого облачного кристалла отзывается на сервере (нужна связь); копия догоняет сразу.
+    На сервере person и admin даёт вход (служба), в своём amemo человек — владелец."""
+    iid = _item_id(item_id)
+    if not agent.startswith("person:"):
+        raise review.ReviewError("only a person withdraws a version", code="forbidden")
+    if conn.execute("SELECT to_regclass('sync_known')").fetchone()[0] is not None:
+        from . import sync
+        row = conn.execute("SELECT a.crystal FROM review_item i JOIN atom a ON a.id = i.record_id WHERE i.id = %s",
+                           (iid,)).fetchone()
+        remote = sync.by_crystal(conn, row[0]) if row else None
+        if remote is not None:
+            result = sync.forward(conn, remote, "POST", f"/api/v1/review/items/{iid}/withdraw", {}, agent=agent)
+            _catch_up(conn, remote, store)
+            return result
+    return review.withdraw(conn, iid, agent=agent, person=person, admin=admin)
 
 
 def review_enqueue(conn: psycopg.Connection, *, agent: str, ref, reason, note=None) -> dict:

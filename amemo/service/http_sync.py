@@ -141,7 +141,7 @@ async def sync_push(request: Request) -> JSONResponse:
     agent = request.state.agent
     return JSONResponse(await _sync_call(request, lambda conn: sync_docs.push(
         conn, state.store, state.settings.docs, state.settings.state, body, agent=agent, person=principal.person,
-        provider=provider(request))))
+        provider=provider(request), token=principal.token_id)))
 
 
 async def crystal_sync(request: Request) -> JSONResponse:
@@ -161,7 +161,7 @@ async def crystal_publish(request: Request) -> JSONResponse:
     body = await _body(request)
     return JSONResponse(await _call(request, lambda conn: api.crystal_publish(
         conn, request.path_params["id"], agent=request.state.agent, refs=body.get("refs"),
-        with_links=body.get("with_links", False))))
+        with_links=body.get("with_links", False), digest=body.get("digest"))))
 
 
 async def personal_copy(request: Request) -> JSONResponse:

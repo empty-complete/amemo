@@ -667,6 +667,21 @@ async def resolve_review_item(request: Request) -> JSONResponse:
     return JSONResponse(await _call(request, run))
 
 
+async def withdraw_review_item(request: Request) -> JSONResponse:
+    """Отозвать своё ждущее предложение версии: только человек (person_only; на сервере команды — Rule person и
+    own_proposal), автор — своё, администратор — любое."""
+    if not request.app.state.team:          # сервер команды: человек — по таблице ролей (Rule person)
+        session.person_only(request, "withdrawing a version")
+    principal = getattr(request.state, "team", None)
+
+    def run(conn):
+        return api.review_withdraw(conn, request.path_params["id"], agent=request.state.agent,
+                                   person=principal.person if principal is not None else None,
+                                   admin=principal is None or principal.role == "admin",
+                                   store=request.app.state.store)
+    return JSONResponse(await _call(request, run))
+
+
 async def revert_changeset(request: Request) -> JSONResponse:
     body = await _body(request)
     return JSONResponse(await _call(request, lambda conn: api.revert_changeset(
@@ -1479,6 +1494,7 @@ ROUTES = [
     Route(f"{API}/review/items", list_review_items, methods=["GET"]),
     Route(f"{API}/review/items/{{id}}", get_review_item, methods=["GET"]),
     Route(f"{API}/review/items/{{id}}/resolve", resolve_review_item, methods=["POST"]),
+    Route(f"{API}/review/items/{{id}}/withdraw", withdraw_review_item, methods=["POST"]),
     Route(f"{API}/review/batch", preview_review_batch, methods=["GET"]),
     Route(f"{API}/review/batch", apply_review_batch, methods=["POST"]),
     Route(f"{API}/review/batch/{{id}}/undo", undo_review_batch, methods=["POST"]),
