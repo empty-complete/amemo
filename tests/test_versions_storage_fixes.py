@@ -447,3 +447,20 @@ def test_an_own_version_is_paired_again_when_its_cloud_row_comes_back(two):
     b.conn.execute("UPDATE version_pair SET cloud = NULL WHERE id = %s", (pair_id,))
     sync._Apply(b.conn, sync.get(b.conn, "team"), [])._pair(wire, row)               # the row applied again
     assert b.conn.execute("SELECT cloud FROM version_pair WHERE id = %s", (pair_id,)).fetchone()[0] == row
+
+
+def test_a_record_that_is_a_version_in_another_cloud_crystal_is_not_published(two):
+    from versions_support import cloud_crystal, write
+
+    b = two["b"]
+    m = write(b.conn, doc("Своя"), agent=b.agent)
+    y = cloud_crystal(b.conn, "y")
+    cy = write(b.conn, doc("Своя"), crystal=y)
+    store.make_pair(b.conn, m, y, cy, cy, "id")
+    for call in (lambda: sync.publish_preview(b.conn, "team", [f"atm:{m}"]),
+                 lambda: sync.publish(b.conn, "team", [f"atm:{m}"], with_links=False, agent=b.agent, digest="x",
+                                      transport=b.transport)):
+        with pytest.raises(sync.SyncError) as e:
+            call()
+        assert e.value.code == "version_elsewhere"
+    assert crystal_of(b.conn, m) != b.crystal

@@ -2491,6 +2491,19 @@ def purge(conn: psycopg.Connection, remote: Remote, *, expect_unsent: set | None
     return kept
 
 
+def _refuse_paired_elsewhere(conn: psycopg.Connection, crystal, atoms) -> None:
+    """An own record that is already a version of a record of another cloud crystal (a pair with its cloud row) is
+    not published (loss-order-1): moved, its pair would have a cloud row as its own side. Keeping such a pair for
+    one record in several crystals belongs to the network design."""
+    there = [r[0] for r in conn.execute(
+        "SELECT DISTINCT p.mine FROM version_pair p WHERE p.mine = ANY(%s::uuid[]) AND p.crystal <> %s "
+        "AND p.cloud IS NOT NULL AND p.different IS NULL ORDER BY p.mine", (list(atoms), crystal)).fetchall()]
+    if there:
+        raise SyncError(f"{', '.join(f'atm:{a}' for a in there[:5])} is already a version of a record in another "
+                        "cloud crystal: it cannot be published here too — make a copy and publish the copy",
+                        code="version_elsewhere", status=409)
+
+
 def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links: bool, agent: str,
             digest: str | None = None, transport: Transport | None = None) -> dict:
     """Опубликовать личные записи в командный кристалл: та же запись (id, ревизии, автор) переходит в кристалл и при
@@ -2563,6 +2576,7 @@ def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links:
             raise SyncError(f"the records refer to {len(chain)} personal records: publish the chain (with_links) or "
                             f"remove the references: {', '.join(f'atm:{c}' for c in sorted(chain))}",
                             code="chain_required", status=409)
+        _refuse_paired_elsewhere(conn, remote.crystal, chosen)
         leaving = outgoing.batch(conn, sorted(chosen), crystal=remote.crystal)
         try:
             outgoing.require_allowed(leaving["items"])
@@ -2774,6 +2788,7 @@ def publish_preview(conn: psycopg.Connection, name: str, refs: list[str]) -> dic
         raise SyncError(f"synchronisation of {name} is off: turn it on first", code="sync_off", status=409)
     from .sync_ids import held
     start = [records.resolve(conn, ref)[1] for ref in refs]
+    _refuse_paired_elsewhere(conn, remote.crystal, start)
 
     def targets(atom_id) -> set:
         out = {r[0] for r in conn.execute("SELECT dst_atom FROM link WHERE src_atom = %s AND retired_at IS NULL",
