@@ -231,9 +231,9 @@ def _proposal(monkeypatch, *, mine: bool):
 
 def test_a_waiting_proposal_of_mine_offers_no_update_and_a_new_edit_sends_again(kb, monkeypatch):
     lab = cloud_crystal(kb)
-    connected(kb, lab)
     mine = write(kb, note("Порядок"), status="verified")
     twin(kb, mine, lab)
+    connected(kb, lab)                        # after the cloud row is written: then its rows change only by sync
     my_edit(kb, mine, {"summary_plain": {"ru": "Порядок, мой вариант"}})
     (f,) = store.record_facts(kb, mine)
     store.answer(kb, f.pair, "send", agent=PERSON, seen_key=f.cloud.key, seen_revision=uuid.uuid4(),
@@ -271,7 +271,8 @@ def test_a_narrow_chat_reads_no_revision_in_the_reason_of_a_lowered_status(kb):
     assert head(kb, mine)[3] == "needs_review"
 
     def reasons():
-        return [e["reason"] for e in recipes.what_changed(kb, ref=ref(mine))["events"] if e["type"] == "status"]
+        return [e["reason"] for e in recipes.what_changed(kb, ref=ref(mine))["events"]
+                if e["type"] == "status" and isinstance(e.get("reason"), str)]
     assert any(r.startswith("versions: take") for r in reasons())         # the person's own history keeps it
     with visibility.using([main_crystal(kb, mine)]):
         narrow = reasons()

@@ -527,7 +527,7 @@ def links(conn: psycopg.Connection, node: uuid.UUID | str, *, at: datetime | Non
     # the links of its versions in cloud crystals are its links too (amemo/versions): drawn from this record, as on
     # the map; a link that both versions have is listed once
     from .versions import view as versions_view
-    record_id = _uuid(node)
+    record_id = as_uuid(node)
     family = {record_id} | {r[0] for r in conn.execute(versions_view.same_record_sql("%(id)s::uuid")[1:-1],
                                                      {"id": record_id})}
     sql = ("SELECT l.id, l.rel, l.src_atom AS src, l.dst_atom AS dst, l.note, l.qualifiers, l.confidence, "
