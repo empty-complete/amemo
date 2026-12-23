@@ -5,6 +5,7 @@ import {
   request as pwRequest,
   test,
 } from "@playwright/test";
+import { tick } from "../check";
 
 // the shared machine can be heavily loaded: assertions wait longer than the 5 s default
 const expect = baseExpect.configure({ timeout: 20_000 });
@@ -75,7 +76,7 @@ test("split: preview exact fragments, apply, child link to parent, Back, undo wi
   // the label is a fragment of the record text too: keep only the two body sentences as parts
   const boxes = dialog.getByRole("checkbox", { name: "Включить эту часть" });
   const count = await boxes.count();
-  for (let i = 0; i < count - 2; i++) await boxes.nth(i).uncheck();
+  for (let i = 0; i < count - 2; i++) await tick(boxes.nth(i), false);
   const last = dialog.getByRole("textbox", { name: `Часть ${count}` });
   await last.fill(`После испытания крепления сравнить два покрытия.`);
   await dialog.getByRole("button", { name: "Проверить" }).click();
@@ -197,7 +198,7 @@ for (const lang of ["ru", "en"] as const) {
     const dialog = await more(page, en ? /Make a group/ : /Собрать группу/);
     await dialog.getByRole("textbox", { name: en ? "Name" : "Название" }).fill(en ? "Coating" : "Покрытие");
     await dialog.getByRole("textbox", { name: en ? "Why together" : "Почему вместе" }).fill("Q + A");
-    await dialog.getByRole("checkbox", { name: /Второе покрытие/ }).check();
+    await tick(dialog.getByRole("checkbox", { name: /Второе покрытие/ }));
     await dialog.getByRole("button", { name: en ? "Create group" : "Создать группу" }).click();
     const group = page.getByRole("dialog", { name: en ? "Coating" : "Покрытие" });
     await expect(group).toContainText("Q + A");

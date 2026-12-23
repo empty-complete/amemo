@@ -384,3 +384,22 @@ def test_validator_catches_damaged_copy(store, tmp_path):
     add(store, tmp_path, oid, 1, b"A")
     store.content(oid, 1).write_bytes(b"B")
     assert not validate(store.root)[0]
+
+
+def test_a_root_that_is_a_mount_point_works_inside_itself(store, tmp_path, monkeypatch):
+    """Том Docker на /var/lib/amemo/objects: папка рядом с корнем — на другой файловой системе, переименование оттуда
+    невозможно (EXDEV, найдено живой проверкой сервера команды). Временная папка — внутри корня и после записи
+    удаляется: в покое корень проходит валидатор, след сбоя внутри разбирает init."""
+    monkeypatch.setattr(ocfl_store, "_same_device", lambda a, b: False)
+    assert store.deposit == store.root / ocfl_store.INNER_DEPOSIT
+    oid = uuid7()
+    add(store, tmp_path, oid, 1, b"A")
+    add(store, tmp_path, oid, 2, b"B")
+    assert store.content(oid, 2).read_bytes() == b"B"
+    assert not store.deposit.exists()
+    assert not store.root.with_name(store.root.name + ".tmp").exists()
+    assert_valid(store)
+    _leave_mark(store, oid)
+    store.init(create=False)
+    assert not store.deposit.exists()
+    assert_valid(store)

@@ -21,11 +21,26 @@ amemo. Each refused route answers `403 off_in_team` with the reason.
 
 ## Requirements
 
-- A VPS with a public IPv4 or IPv6 address, 2 GB of RAM and 20 GB of disk to start with.
-- Docker Engine with the Compose plugin.
-- A domain name whose A/AAAA record points at the server.
-- Ports 80 and 443 open to the internet (Caddy uses 80 for the certificate challenge). Nothing else needs to be
-  open: the service and PostgreSQL listen only on the internal Docker network.
+- A VPS with a public IPv4 or IPv6 address, 2 GB of RAM and 20 GB of disk to start with; with 2 GB, add a swap file
+  for the build ("Size of the server" below has the measured numbers).
+- Docker Engine with the Compose plugin and git, for example on Debian or Ubuntu:
+  `curl -fsSL https://get.docker.com | sudo sh && sudo apt-get install -y git`.
+- A domain name whose A/AAAA record points at the server. Check it before the first start: `dig +short
+  team.example.org` (or `getent hosts team.example.org`) must print the address of the server; Caddy cannot get a
+  certificate until it does.
+- Ports 80 and 443 (TCP, and UDP 443 for HTTP/3) open to the internet (Caddy uses 80 for the certificate challenge).
+  Nothing else needs to be open: the service and PostgreSQL listen only on the internal Docker network. With `ufw`:
+
+  ```sh
+  sudo ufw allow OpenSSH && sudo ufw allow 80/tcp && sudo ufw allow 443/tcp && sudo ufw allow 443/udp
+  sudo ufw enable
+  ```
+
+  A firewall of the hosting provider (a "security group") needs the same ports. Docker publishes ports past `ufw`, so
+  do not rely on `ufw` to close a port that compose publishes.
+- Nothing else on the server listening on ports 80 and 443: some images come with a web server running. `sudo ss
+  -ltnp '( sport = :80 or sport = :443 )'` must print nothing; otherwise stop and disable that service (for example
+  `sudo systemctl disable --now nginx`), or Caddy fails to start with `address already in use`.
 
 ## Start
 
@@ -36,12 +51,21 @@ $EDITOR .env.team                       # AMEMO_DOMAIN and AMEMO_PG_PASSWORD (op
 docker compose -f docker-compose.team.yml --env-file .env.team build
 docker compose -f docker-compose.team.yml --env-file .env.team run --rm amemo sh -c "amemo init && amemo team init"
 docker compose -f docker-compose.team.yml --env-file .env.team up -d --wait
+curl -fsS https://team.example.org/health          # prints ok: Caddy has the certificate and the service answers
 ```
 
-`amemo team init` turns on team mode and prints the **first administrator invitation** once: a code and a link
-`https://<domain>/join#<code>`. Keep it private; it is valid for 7 days (`--days N`) and works once. Running
-`amemo team init` again prints the state and makes no new invitation while an administrator exists or an
-administrator invitation is still waiting. Team mode never switches off.
+Every `docker compose` command for this server needs both `-f docker-compose.team.yml` and `--env-file .env.team`:
+without the second, compose stops with `required variable AMEMO_PG_PASSWORD is missing a value`, whatever the
+command. `docker compose -f docker-compose.team.yml --env-file .env.team ps` shows the three services; `amemo` and
+`db` are `healthy`. If `curl` fails, `docker compose -f docker-compose.team.yml --env-file .env.team logs caddy` says
+why (most often: the DNS record does not point here yet, or port 80 is closed).
+
+`amemo team init` (the `run` line above) turns on team mode and prints the **first administrator invitation** once,
+in that terminal: a code and a link `https://<domain>/join#<code>`. Keep it private; it is valid for 7 days
+(`--days N`) and works once. Running `amemo team init` again prints the state and makes no new invitation while an
+administrator exists or an administrator invitation is still waiting. If the link is lost before anyone used it,
+make another one: `docker compose -f docker-compose.team.yml --env-file .env.team exec amemo amemo team invite --role
+admin`. Team mode never switches off.
 
 The service refuses to start on the network before team mode is on, and refuses to start in team mode unless
 `AMEMO_PUBLIC_URL` is an `https://` address. Behind Caddy the compose file sets `AMEMO_PUBLIC_URL` from
@@ -96,11 +120,11 @@ Administrators invite people in the app (Settings → Кристаллы → the
 answer carries the code and the link once) or on the server:
 
 ```sh
-docker compose -f docker-compose.team.yml exec amemo amemo team invite --role member        # or reader, admin
-docker compose -f docker-compose.team.yml exec amemo amemo team members
-docker compose -f docker-compose.team.yml exec amemo amemo team role <uid> reader
-docker compose -f docker-compose.team.yml exec amemo amemo team remove <uid>
-docker compose -f docker-compose.team.yml exec amemo amemo team log
+docker compose -f docker-compose.team.yml --env-file .env.team exec amemo amemo team invite --role member        # or reader, admin
+docker compose -f docker-compose.team.yml --env-file .env.team exec amemo amemo team members
+docker compose -f docker-compose.team.yml --env-file .env.team exec amemo amemo team role <uid> reader
+docker compose -f docker-compose.team.yml --env-file .env.team exec amemo amemo team remove <uid>
+docker compose -f docker-compose.team.yml --env-file .env.team exec amemo amemo team log
 ```
 
 - An invitation code is 256 random bits, is shown once, works once and expires (7 days by default, at most 30).
@@ -150,8 +174,8 @@ including by moving a record into a path that does not exist yet.
 ## Backups
 
 ```sh
-docker compose -f docker-compose.team.yml exec amemo amemo backup create
-docker compose -f docker-compose.team.yml exec amemo amemo backup list
+docker compose -f docker-compose.team.yml --env-file .env.team exec amemo amemo backup create
+docker compose -f docker-compose.team.yml --env-file .env.team exec amemo amemo backup list
 ```
 
 Backups go to the `amemo-team-backups` volume; copy them off the server (for example with `docker run --rm -v
@@ -169,16 +193,54 @@ or `amemo team role` for anyone removed or demoted since, and only then create a
 (`amemo team invite --member <uid>`), or an administrator invitation (`amemo team invite --role admin`), and send them
 out again.
 
+### Restoring a backup
+
+`amemo backup restore` writes only into an empty database. Stop the service and Caddy, make the database empty,
+restore, start again:
+
+```sh
+docker compose -f docker-compose.team.yml --env-file .env.team exec amemo amemo backup list     # the name of the copy
+docker compose -f docker-compose.team.yml --env-file .env.team stop amemo caddy
+docker compose -f docker-compose.team.yml --env-file .env.team exec db dropdb -U amemo amemo
+docker compose -f docker-compose.team.yml --env-file .env.team exec db createdb -U amemo amemo
+docker compose -f docker-compose.team.yml --env-file .env.team run --rm amemo \
+  amemo backup restore /var/lib/amemo/backups/<name>.json
+docker compose -f docker-compose.team.yml --env-file .env.team up -d --wait
+```
+
+The restore prints the members with their roles as of the copy. Check them as said above, then make a device
+invitation for each member (`amemo team invite --member <uid>` in the `exec amemo` form) and send it: each member
+connects the crystal again in the app with that link (Settings → Кристаллы → Подключить кристалл); their copy and
+their unsent records stay on their device.
+
 ## Updating
 
 ```sh
 git pull
 docker compose -f docker-compose.team.yml --env-file .env.team build
-docker compose -f docker-compose.team.yml exec amemo amemo backup create
+docker compose -f docker-compose.team.yml --env-file .env.team exec amemo amemo backup create
 docker compose -f docker-compose.team.yml --env-file .env.team up -d --wait
 ```
 
 The service applies database migrations when it starts. The image does not update itself.
+
+## Size of the server
+
+Measured by the `cloud` job of CI (`.github/workflows/cloud.yml`, a 4-core runner) on every change of the server:
+
+- **Building the image** (`docker compose … build`, the web interface included) takes about 75 seconds there and
+  about 1.5 GB of memory above an idle machine at its peak: the web build (Node, `vite build`) alone reaches 1.3 GB,
+  `npm ci` 0.6 GB before it, the Python install 0.2 GB. On one or two cores expect a few minutes.
+- **The running server** with a small crystal: the service about 90 MB, PostgreSQL about 60 MB, Caddy about 15 MB.
+
+So 2 GB of RAM is enough to run the server, and enough to build on a clean machine, but an update builds while the
+server keeps running: on a 2 GB VPS add a swap file once before the first build, so that a peak of the web build does
+not stop the build or the server:
+
+```sh
+sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile
+echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
+```
 
 ## What is logged
 

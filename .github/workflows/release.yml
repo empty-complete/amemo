@@ -122,9 +122,14 @@ jobs:
   # amemo-gate, затем amemo-web, затем amemo. amemo последним: amemo[web] требует amemo-web и amemo-gate той же
   # версии, и сбой загрузки не оставляет на PyPI amemo с дополнениями, которых нет (ревью R31). Первую загрузку
   # amemo-gate проект создаёт ожидающий издатель (Trusted Publishing, окружение pypi)
+  # the team server started for real, with members, before anything is published (cloud.yml)
+  cloud:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    uses: ./.github/workflows/cloud.yml
+
   publish-gate:
     if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: [build, plugin-channel]
+    needs: [build, plugin-channel, cloud]
     runs-on: ubuntu-latest
     environment:
       name: pypi
