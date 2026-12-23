@@ -5,13 +5,6 @@ import glossary from "./glossary.json";
 type Bundle = { default: object };
 const bundles = import.meta.glob<Bundle>("../**/*i18n/{ru,en}.json", { eager: true });
 
-/** Bundles of the Catalyst (chat, keeper settings, team): part B of the interface pass changes them; a rule that fails
- * there is noted here with its reason, and part B empties this list. */
-const PART_B: Record<string, string> = {
-  "../features/chat/dialogue-i18n/ru.json": "«учётная запись» in the sign-in sentences of the providers",
-  "../features/team/i18n/ru.json": "«учётной записи» in team.device",
-};
-
 /** English that a Russian text keeps on purpose: menu paths of other programs, names of their buttons. */
 const RU_LATIN_KEYS = new Set(["plugin.menu"]);
 
@@ -46,7 +39,6 @@ test("no word from the «do not write» column of the glossary", () => {
     ),
   );
   const hits = files
-    .filter((file) => !(file in PART_B))
     .flatMap((file) =>
       flat((bundles[file] as Bundle).default).flatMap(([key, text]) =>
         rules
