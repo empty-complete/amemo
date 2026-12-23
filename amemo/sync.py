@@ -20,6 +20,7 @@ id записи другого кристалла — отказ порции (�
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import logging
 import re
@@ -58,10 +59,11 @@ class SyncError(ValueError):
     """Отказ обмена: state — состояние связи, в которое он переводит (conflict, offline, …), code — для службы."""
 
     def __init__(self, message: str, *, state: str = "conflict", code: str = "sync_conflict", status: int = 409,
-                 sent: bool | None = None):
+                 sent: bool | None = None, extra: dict | None = None):
         super().__init__(message)
         self.state, self.code, self.status = state, code, status
         self.sent = sent            # у offline: False — запрос точно не ушёл; True — мог уйти (ответ потерян)
+        self.extra = extra or {}    # поля задачи сервера сверх detail и code (места спора при принятии, …)
 
 
 # --- транспорт ---
@@ -1456,7 +1458,9 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
                     continue
                 _call(transport, "PUT", f"/api/v1/sync/objects/{digest}", data=data, headers=headers)
             answer = _call(transport, "POST", "/api/v1/sync/push", headers=headers, json_body={
-                "format": FORMAT, "base": str(remote.base), "crystal": str(remote.crystal), "units": [body], **({'ontology': pin} if pin else {})})
+                "format": FORMAT, "base": str(remote.base), "crystal": str(remote.crystal), "units": [body],
+                **({'installation': inst} if (inst := installation(conn, remote)) else {}),
+                **({'ontology': pin} if pin else {})})
             out = _format(answer.json())
         except SyncError as e:
             if e.state == "offline" and e.sent is False:
@@ -1588,9 +1592,28 @@ def forward(conn: psycopg.Connection, remote: Remote, method: str, path: str, bo
         if err.state in ("revoked", "history_changed"):
             set_state(conn, remote.id, err.state, str(err))
         problem = answer.json() if answer.body else {}
-        raise SyncError(str((problem or {}).get("detail") or err), state=err.state,
-                        code=(problem or {}).get("code") or err.code, status=answer.status)
+        problem = problem if isinstance(problem, dict) else {}
+        extra = ids.inward({k: v for k, v in problem.items() if k not in ("type", "title", "status", "code", "detail")})
+        raise SyncError(str(problem.get("detail") or err), state=err.state,
+                        code=problem.get("code") or err.code, status=answer.status, extra=extra)
     return ids.inward(answer.json())
+
+
+def features(conn: psycopg.Connection, remote: Remote, *, agent: str, transport: Transport | None = None) -> dict:
+    """GET /sync/state сервера — его возможности (features) перед действием, которого прежний сервер не поймёт
+    (sync_docs.require_feature)."""
+    return forward(conn, remote, "GET", "/api/v1/sync/state", None, agent=agent, transport=transport)
+
+
+def installation(conn: psycopg.Connection, remote: Remote) -> str | None:
+    """Постоянный id этого компьютера для этого сервера (push: installation): версия, предложенная с того же
+    компьютера, остаётся одной веткой и после отключения и нового приглашения (server-15). Из id своей базы и id
+    облачного кристалла: сервер не может сопоставить один компьютер у двух серверов."""
+    from . import crystals
+    own = crystals.main_id(conn)
+    if own is None or remote.crystal is None:
+        return None
+    return "sha256:" + hashlib.sha256(f"amemo-installation:{own}:{remote.crystal}".encode()).hexdigest()
 
 
 # отложено из-за кода, которого эта версия не знает: вид связи или записи (внешний ключ на словарь), значение
