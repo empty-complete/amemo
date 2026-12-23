@@ -519,11 +519,12 @@ class _Apply:
                 (d["id"], d["kind"], d.get("original_name"), d.get("media_type"), d.get("format_puid"), d.get("url"),
                  d.get("retrieved_at"), d["created_at"]))
             self.conn.execute("INSERT INTO sync_object (object_id, remote, origin) VALUES (%s, %s, 'pulled') "
-                              "ON CONFLICT (object_id) DO NOTHING", (d["id"], self.remote.id))
+                              "ON CONFLICT (object_id, remote) DO NOTHING", (d["id"], self.remote.id))
         elif self.conn.execute("SELECT 1 FROM sync_object WHERE object_id = %s AND remote = %s",
                                (d["id"], self.remote.id)).fetchone() is None:
             raise SyncError(f"the object {d['id']} is a personal object here: the server does not change it")
-        elif self.conn.execute("SELECT origin FROM sync_object WHERE object_id = %s", (d["id"],)).fetchone()[0] \
+        elif self.conn.execute("SELECT origin FROM sync_object WHERE object_id = %s AND remote = %s",
+                                   (d["id"], self.remote.id)).fetchone()[0] \
                 != "pulled" and any(v["n"] not in {r[0] for r in self.conn.execute(
                     "SELECT n FROM object_version WHERE object_id = %s", (d["id"],))} for v in d.get("versions") or []):
             # объект этого устройства (заведённый для командной записи или опубликованный личный): сервер не добавляет
@@ -1802,7 +1803,8 @@ def purge(conn: psycopg.Connection, remote: Remote, *, expect_unsent: set | None
         for object_id in sorted(objects_):
             try:
                 with conn.transaction():
-                    conn.execute("DELETE FROM sync_object WHERE object_id = %s", (object_id,))
+                    conn.execute("DELETE FROM sync_object WHERE object_id = %s AND remote = %s",
+                                 (object_id, remote.id))
                     conn.execute("DELETE FROM object_status WHERE object_id = %s", (object_id,))
                     conn.execute("DELETE FROM object_version WHERE object_id = %s", (object_id,))
                     conn.execute("DELETE FROM object WHERE id = %s", (object_id,))
