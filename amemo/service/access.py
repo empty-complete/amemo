@@ -222,7 +222,8 @@ HTTP: dict[tuple[str, str], Rule] = {
     # версии одной записи (спецификация 2026-12-23-amemo-record-versions-design): свою версию ведёт, обновляет,
     # объединяет, отправляет и отменяет amemo участника — на сервере команды этих путей нет
     **{("POST", f"{V}/records/{{ref}}/versions/{end}"): LOC
-       for end in ("merge/preview", "merge", "take", "keep", "own", "send/preview", "send", "different")},
+       for end in ("merge/preview", "draft/preview", "merge", "take", "keep", "own", "send/preview", "send",
+                   "different")},
     ("POST", f"{V}/versions/undo"): LOC, ("GET", f"{V}/crystals/{{id}}/versions"): LOC,
     ("POST", f"{V}/crystals/{{id}}/versions"): LOC,
     ("GET", f"{V}/crystals/{{id}}/team/members"): LOC, ("PATCH", f"{V}/crystals/{{id}}/team/members/{{uid}}"): LOC,

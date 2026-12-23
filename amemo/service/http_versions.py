@@ -127,6 +127,7 @@ ROUTES = [
     Route(R, get_versions, methods=["GET"]),
     Route(f"{R}/compare", compare, methods=["GET"]),
     Route(f"{R}/merge/preview", _action("merge_preview"), methods=["POST"]),
+    Route(f"{R}/draft/preview", _action("draft_preview"), methods=["POST"]),
     Route(f"{R}/merge", _action("merge"), methods=["POST"]),
     Route(f"{R}/take", _action("take"), methods=["POST"]),
     Route(f"{R}/keep", _action("keep"), methods=["POST"]),

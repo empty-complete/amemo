@@ -299,6 +299,68 @@ def merge_preview(conn: psycopg.Connection, ref, body, *, agent: str, objects=No
             "status": status, "exposes": view.exposure(conn, t.own_crystal, dot["crystal"], agent=agent)}
 
 
+def draft_preview(conn: psycopg.Connection, ref, body, *, agent: str, objects=None) -> dict:
+    """VersionMergePreview of an unsaved draft (simple-9): base — the revision the draft started from, mine — the
+    draft, other — the current revision of the record. Without choices: the places and the merged body; with
+    choices: the digest of the earlier preview is required (another one — 409 version_moved), and the body with the
+    places left. Nothing is written or kept: the draft passes the same <private> cut as an ordinary submit and
+    lives only in this answer."""
+    from .. import api, visibility
+    from . import view
+    _person(agent)
+    body = body or {}
+    record_id = _record(conn, ref)
+    if conn.execute(f"SELECT 1 FROM atom a WHERE a.id = %s AND {visibility.sql('a')}",
+                    (record_id,)).fetchone() is None:
+        raise VersionError(f"{ref}: no such record", code="not_found", status=404)
+    payload = body.get("payload")
+    if not isinstance(payload, dict):
+        raise VersionError("payload: the body of the draft is required", code="bad_request", status=400)
+    try:
+        payload = api._scrub(payload, "payload", [], strip=True)
+    except api.BadRequest as e:
+        raise VersionError(str(e), code="bad_request", status=400) from None
+    base_ref = body.get("base_revision")
+    if isinstance(base_ref, bool) or not isinstance(base_ref, (int, str)):
+        raise VersionError("base_revision: the revision number or id the draft started from", code="bad_request",
+                           status=400)
+    if isinstance(base_ref, int):
+        base = conn.execute("SELECT id, n, payload, review_state FROM atom_revision WHERE atom_id = %s AND n = %s",
+                            (record_id, base_ref)).fetchone()
+    else:
+        base = conn.execute("SELECT id, n, payload, review_state FROM atom_revision WHERE atom_id = %s AND id = %s",
+                            (record_id, _uuid(base_ref, "base_revision"))).fetchone()
+    current = conn.execute("SELECT c.id, c.n, c.payload, a.status, a.crystal FROM atom_current c JOIN atom a "
+                           "ON a.id = c.atom_id WHERE c.atom_id = %s", (record_id,)).fetchone()
+    if current is None:
+        raise VersionError(f"{ref}: no such record", code="not_found", status=404)
+    # the main line is linear: a main revision up to the current one is its ancestor; a waiting or declined one is
+    # a branch the draft did not start from the main text of
+    if base is None or base[3] not in ("none", "accepted") or base[1] > current[1]:
+        raise VersionError("base_revision is not an earlier main revision of this record", code="not_ancestor",
+                           status=409)
+    choices_in = body.get("choices")
+    try:
+        if choices_in:
+            choices = {}
+            for c in choices_in:
+                if not isinstance(c, dict) or not isinstance(c.get("id"), str) \
+                        or c.get("take") not in (*MODEL_TO_PLACE, "text"):
+                    raise VersionError("choices: {id, take: mine | other | both | text, text}", code="bad_request",
+                                       status=400)
+                choices[c["id"]] = {"write": c.get("text", "")} if c["take"] == "text" else MODEL_TO_PLACE[c["take"]]
+            result = merge3_.merge_chosen(base[2], payload, current[2], choices=choices, digest=body.get("digest"))
+        else:
+            result = merge3_.merge3(base[2], payload, current[2])
+    except merge3_.MergeError as e:
+        raise _merge_error(e) from None
+    return {"base": view.point(conn, base[0]), "digest": result.digest,
+            "heads": {"mine": str(base[0]), "other": str(current[0])},
+            "joined": _joined(base[2], payload, current[2], result), "places": [_place_json(p) for p in result.places],
+            "result": {"payload": result.body, "changes": view.changes(conn, payload, result.body)},
+            "status": current[3], "exposes": {"chats": [], "catalyst": False}}
+
+
 def _joined(base, own, other, result: merge3_.Merge) -> int:
     """Places that joined by themselves: top-level parts that differ between own and other and are not places."""
     open_fields = {p.path.split(".", 1)[0].split("[", 1)[0] for p in result.places}

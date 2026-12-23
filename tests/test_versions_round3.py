@@ -438,3 +438,65 @@ def test_seen_body_is_stored_by_wire_and_json(kb):
     assert row == ({"x": 1}, None)
     with pytest.raises(Exception):
         kb.execute("UPDATE version_answer SET taken_body = %s WHERE id = %s", (Jsonb({"y": 1}), a))
+
+
+# --- simple-9: the merge of an unsaved draft with what was saved since ---
+
+def _draft(kb, mine, base, body, **extra):
+    return actions.draft_preview(kb, ref(mine), {"base_revision": str(base), "payload": body, **extra},
+                                 agent=PERSON)
+
+
+def _saved(kb):
+    mine = write(kb, note("Черновик", "A\n\nB\n\nC"), status="verified")
+    return mine, head(kb, mine)[0], head(kb, mine)[2]
+
+
+def test_simple_9_a_draft_equal_to_the_saved_text_has_no_place(kb):
+    mine, base, body = _saved(kb)
+    before = snapshot(kb, mine)
+    out = _draft(kb, mine, base, body)
+    assert out["places"] == [] and out["result"]["payload"]["body"] == body["body"]
+    assert out["heads"] == {"mine": str(base), "other": str(base)}
+    assert snapshot(kb, mine) == before
+
+
+def test_simple_9_a_change_on_one_side_and_in_different_places_is_kept(kb):
+    mine, base, body = _saved(kb)
+    my_edit(kb, mine, {"body": {"ru": "A\n\nB\n\nC другой"}})              # saved meanwhile by someone else
+    out = _draft(kb, mine, base, {**body, "body": {"ru": "A мой\n\nB\n\nC"}})
+    assert out["places"] == []
+    assert out["result"]["payload"]["body"]["ru"] == "A мой\n\nB\n\nC другой"
+    only_mine = _draft(kb, mine, head(kb, mine)[0], {**body, "body": {"ru": "A\n\nB мой\n\nC другой"}})
+    assert only_mine["places"] == [] and only_mine["result"]["payload"]["body"]["ru"] == "A\n\nB мой\n\nC другой"
+
+
+def test_simple_9_one_place_both_changed_is_asked_and_chosen(kb):
+    mine, base, body = _saved(kb)
+    my_edit(kb, mine, {"body": {"ru": "A\n\nB их\n\nC"}})
+    draft = {**body, "body": {"ru": "A\n\nB мой\n\nC"}}
+    shown = _draft(kb, mine, base, draft)
+    assert len(shown["places"]) == 1
+    place = shown["places"][0]["id"]
+    with pytest.raises(VersionError):                                   # choices without the digest
+        _draft(kb, mine, base, draft, choices=[{"id": place, "take": "mine"}])
+    chosen = _draft(kb, mine, base, draft, choices=[{"id": place, "take": "mine"}], digest=shown["digest"])
+    assert chosen["places"] == [] and chosen["result"]["payload"]["body"]["ru"] == "A\n\nB мой\n\nC"
+    # the saved text moved after the preview: the old digest does not fit
+    my_edit(kb, mine, {"body": {"ru": "A\n\nB их снова\n\nC"}})
+    with pytest.raises(VersionError) as e:
+        _draft(kb, mine, base, draft, choices=[{"id": place, "take": "mine"}], digest=shown["digest"])
+    assert e.value.code == "version_moved" and e.value.status == 409
+
+
+def test_simple_9_a_base_that_is_no_earlier_main_revision_is_refused(kb):
+    lab = cloud_crystal(kb)
+    mine = write(kb, note("Черновик", "A"), status="verified")
+    cloud = twin(kb, mine, lab)
+    waiting = branch(kb, cloud, head(kb, cloud)[0], {"body": {"ru": "A ветка"}})
+    with pytest.raises(VersionError) as e:
+        _draft(kb, cloud, waiting, head(kb, cloud)[2])
+    assert e.value.code == "not_ancestor" and e.value.status == 409
+    with pytest.raises(VersionError) as e:
+        _draft(kb, mine, waiting, head(kb, mine)[2])                    # a revision of another record
+    assert e.value.code == "not_ancestor"
