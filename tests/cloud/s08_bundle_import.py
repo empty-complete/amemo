@@ -35,14 +35,15 @@ def run(world):
         d.connect(server.invite(role="member"))
         joined = server.sql(f"SELECT detail->>'as_author' FROM access_log WHERE action = 'join' "
                             f"AND person = '{d.uid}'").strip()
-        check(joined.isdigit() and int(joined) >= len(labels), "the access log does not say D joined as the author of the imported "
-                                          "records", joined)
+        check(joined.isdigit() and int(joined) >= len(labels),
+              "the access log does not say D joined as the author of the imported records", joined)
         role = server.sql(f"SELECT role FROM member WHERE person = '{d.uid}' AND removed_at IS NULL").strip()
         check(role == "member", "D is not a member under the own uid", role)
-        authors = server.sql("SELECT string_agg(DISTINCT c.person::text, ',') FROM atom_revision r "
-                             "JOIN changeset c ON c.id = r.changeset_id WHERE r.payload->'label'->>'ru' IN "
-                             f"('{labels[0]}', '{labels[1]}')").strip()
-        check(authors == d.uid, "the imported records lost their author on the server", authors)
+        keys = ", ".join(f"'{r}'" for r in refs)
+        authors = server.sql("SELECT string_agg(DISTINCT value, ',') FROM changeset c, "
+                             "jsonb_each_text(c.check_report->'author_persons') WHERE c.check_report->>'format' = "
+                             f"'amem.import/1' AND key IN ({keys})").strip()
+        check(authors == d.uid, "the import does not name D as the author of the records", authors)
     with step("D writes into the cloud crystal: the record reaches the server under D's uid"):
         later = unique("Запись после входа")
         d.write(later)

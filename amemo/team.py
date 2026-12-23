@@ -446,8 +446,12 @@ def _author_only(conn, person: uuid.UUID, agent) -> int | None:
                     "SELECT 1 FROM access_log WHERE person = %(p)s OR actor = %(p)s LIMIT 1",
                     {"p": person}).fetchone() is not None:
         return None
-    return conn.execute("SELECT count(DISTINCT r.atom_id) FROM atom_revision r JOIN changeset c ON c.id = r.changeset_id "
-                        "WHERE c.person = %(p)s", {"p": person}).fetchone()[0]
+    from . import authorship                         # автор переноса — в отчёте импорта, автор обмена — в changeset
+
+    return conn.execute(
+        f"SELECT count(*) FROM atom a WHERE {authorship.origin_person_sql('atom', 'a.id')} = %(p)s OR EXISTS ("
+        "SELECT 1 FROM atom_revision r JOIN changeset c ON c.id = r.changeset_id WHERE r.atom_id = a.id "
+        "AND c.person = %(p)s)", {"p": person}).fetchone()[0]
 
 
 # --- вход по токену ---
