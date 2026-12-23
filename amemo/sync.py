@@ -1776,6 +1776,7 @@ def server_numbers(conn: psycopg.Connection, proposals):
     a revision renumbered here (origin_n, a server restored from an older backup) goes out under the server's number.
     A lost revision (one the server no longer has, _server_n) as a base goes out as the newest confirmed revision
     before it; restoring a lost revision sends its text as an edit from there. Anything else is returned as it is."""
+    from . import outgoing
     if not isinstance(proposals, list):
         return proposals
     out = []
