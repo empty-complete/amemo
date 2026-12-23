@@ -281,6 +281,19 @@ def _call(transport: Transport, method: str, path: str, **kw) -> Answer:
     return answer
 
 
+def server_state(transport: Transport) -> dict:
+    """GET /sync/state. Сервер без этого пути (0.1.0a18 и старше: синхронизации ещё нет) отвечает 404 not_found —
+    это server_old с понятной причиной, а не «сервер ответил 404» (найдено живой проверкой обновления с 0.1.0a18)."""
+    try:
+        answer = _call(transport, "GET", "/api/v1/sync/state")
+    except SyncError as e:
+        if e.code in ("not_found", "http_404"):
+            raise SyncError("the team server runs an older amemo without synchronisation: ask its administrator to "
+                            "update it (docs/team-server.md, Updating)", code="server_old", status=409) from None
+        raise
+    return _format(answer.json())
+
+
 def _format(body) -> dict:
     if not isinstance(body, dict):
         raise SyncError("the answer of the server is not an object")
@@ -869,7 +882,7 @@ FETCH_PAUSE, FETCH_PAUSE_MAX = 60.0, 24 * 3600.0            # с: пауза п�
 def _state(conn, remote: Remote, transport: Transport, *, adopt: bool = False) -> dict:
     """GET /sync/state: формат и база сервера — до любого push и pull; роль обновляется (участника могли перевести
     в читатели)."""
-    state = _format(_call(transport, "GET", "/api/v1/sync/state").json())
+    state = server_state(transport)
     if remote.base is not None and str(state.get("base")) != str(remote.base):
         raise SyncError("the server has another base: it was rebuilt or this is another server — connect again",
                         state="other_server", code="other_server")
@@ -1616,7 +1629,7 @@ def attach(conn: psycopg.Connection, name: str, transport: Transport | None = No
 
     transport = transport or transport_for(conn, name)
     remote = get(conn, name)
-    state = _format(_call(transport, "GET", "/api/v1/sync/state").json())
+    state = server_state(transport)
     base, crystal = _uuid(state.get("base"), "base"), _uuid(state.get("crystal"), "crystal")
     if remote.base is not None and remote.base != base:
         set_state(conn, remote.id, "other_server", "the server has another base")

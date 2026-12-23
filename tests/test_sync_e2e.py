@@ -437,3 +437,15 @@ def test_server_ontology_change_preserves_offline_record(two):
     with pytest.raises(sync.SyncError) as exc:
         sync.adopt_ontology(a.conn, "team", a.transport, store=a.store)
     assert exc.value.code == "ontology_not_stopped"
+
+
+def test_a_server_without_synchronisation_is_named_old():
+    """Сервер 0.1.0a18 не знает /sync/state (404 not_found): участник слышит, что сервер старый и его надо обновить,
+    а не «сервер ответил 404» (живая проверка обновления с 0.1.0a18)."""
+    class Old(sync.Transport):
+        def request(self, method, path, *, params=None, json_body=None, data=None, headers=None):
+            return sync.Answer(404, b'{"code": "not_found", "title": "Not found"}', "application/problem+json")
+
+    with pytest.raises(sync.SyncError) as e:
+        sync.server_state(Old())
+    assert e.value.code == "server_old" and "update it" in str(e.value)
