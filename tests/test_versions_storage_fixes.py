@@ -3,8 +3,6 @@ points of the coordinator): every test fails without its fix."""
 import json
 import uuid
 
-import pytest
-
 from amemo import api, bundle, crystals, records, remote, sync, team
 from amemo.ids import uuid7
 from amemo.sync_ids import Ids
