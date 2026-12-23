@@ -335,6 +335,20 @@ export function SearchResults({ params }: { params: SearchParams }) {
             {label("status", code)}
           </FilterChip>
         ))}
+        {/* all of them away in one click, in sight (the panel's own button is behind the pill); focus goes back to
+            the pill, the button itself disappears */}
+        {active.length > 0 && (
+          <button
+            type="button"
+            className="navlink uifilter__reset"
+            onClick={() => {
+              filters.current?.querySelector<HTMLElement>(".uifilter__btn")?.focus();
+              set({ kind: [], status: [] });
+            }}
+          >
+            {t("filters.clear")}
+          </button>
+        )}
       </div>
       {res.isPending ? (
         <RegionState state="loading" />
