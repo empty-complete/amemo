@@ -20,7 +20,11 @@ def bind(conn, registry, owner, context, job):
     if not row:
         raise Refused("preview_consumed", 409)
     selection, mode, baseline = row
-    incremental.dependencies(conn, report, selection)
+    # a record the Catalyst may not read now skips only itself: it is no neighbour of another record (one set)
+    with registry.boundary(conn, owner, context):
+        unreadable = [a for (a,) in conn.execute(
+            "SELECT i.atom FROM catalyst_snapshot_item i WHERE i.report=%s AND NOT " + item_visible("i"), (report,))]
+    incremental.dependencies(conn, report, selection, unreadable)
     if mode == "incremental" and baseline:
         with registry.boundary(conn, owner, context):
             incremental.reuse(conn, report, baseline)
@@ -30,6 +34,17 @@ def authorized(conn, report, unit):
     # Every input to every specialist is a dependency, including neighbours the
     # reviewer ultimately chose not to cite in the prose.
     return conn.execute("SELECT " + visible_unit("%s::uuid", "%s::uuid"), (report, unit)).fetchone()[0]
+
+
+def item_visible(item):
+    """The pinned record of a snapshot item, as the reader may read it now (the same tests as visible_unit)."""
+    return f"""EXISTS (
+          SELECT FROM atom a JOIN atom_revision r ON r.id={item}.revision AND r.atom_id={item}.atom
+          WHERE a.id={item}.atom AND a.crystal={item}.crystal
+            AND EXISTS (SELECT FROM atom_current cur_rev WHERE cur_rev.atom_id={item}.atom)
+            AND {visibility.sql("a")} AND {visibility.revision_sql("r")} AND NOT EXISTS (
+              SELECT FROM jsonb_array_elements({item}.metadata->'documents') doc
+              WHERE NOT {visibility.object_sql("(doc->>'object')::uuid", "(doc->>'edition')::int")}))"""
 
 
 def visible_unit(report, unit, *, self_only=False):

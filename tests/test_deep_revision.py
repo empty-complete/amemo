@@ -919,7 +919,10 @@ def test_a_note_citing_a_hidden_record_skips_only_its_own_unit(audit, pg):
     b = note(pg, "Copper again", body="Copper conducts heat well.")
     first = audit.preview([odd, a, b])
     audit.start(first)
-    audit.finish(first)
+    done = audit.finish(first)
+    # a record whose revision the Catalyst may not read skips only itself: it is no neighbour of the copies
+    assert done["coverage"]["skipped"] == 1 and sum(done["skip_reasons"].values()) == 1
+    assert [f["kind"] for f in done["findings"] if f["kind"] == "duplicate"] == ["duplicate"]
     # the incremental start runs the structural pass of every reused unit in one call: the odd note does not stop it
     offer = audit.client.post(PREVIEW, json={"prior": first["report"], "mode": "incremental"}).json()
     context = dict(message="/deep_revision", sources=[], scope=offer["scope"], report=offer["report"], confirm=True)

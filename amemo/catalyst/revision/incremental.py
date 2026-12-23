@@ -1,11 +1,15 @@
 """Build the bounded input index, then invalidate both old and new reverse dependencies."""
 
 
-def dependencies(conn, report, selected):
+def dependencies(conn, report, selected, unreadable=()):
+    # A record the Catalyst may not read when the snapshot is made (unreadable) is never a neighbour: it is left
+    # out of the topic buckets and of the edge ends. Each unit keeps itself, so such a record skips only itself.
+    unreadable = list(unreadable)
     conn.execute(
         "INSERT INTO catalyst_revision_topic SELECT DISTINCT report,t,crystal,atom FROM "
-        "catalyst_snapshot_item i CROSS JOIN LATERAL unnest(i.topics || %s::text[]) t WHERE report=%s",
-        (["selection"] if selected["atoms"] is not None else [], report),
+        "catalyst_snapshot_item i CROSS JOIN LATERAL unnest(i.topics || %s::text[]) t WHERE report=%s "
+        "AND NOT (i.atom=ANY(%s::uuid[]))",
+        (["selection"] if selected["atoms"] is not None else [], report, unreadable),
     )
     # fresh statistics after the bulk inserts of the snapshot and topics: the planner otherwise reads the tables as
     # nearly empty and nests the topic probes over thousands of rows
@@ -19,8 +23,9 @@ def dependencies(conn, report, selected):
           SELECT cid AS atom FROM (
             SELECT i.atom AS cid,0 AS priority
             UNION ALL
-            SELECT CASE WHEN e->>'src'=i.atom::text THEN (e->>'dst')::uuid ELSE (e->>'src')::uuid END,1
-              FROM jsonb_array_elements(i.metadata->'edges') e
+            SELECT end_atom,1 FROM (
+              SELECT CASE WHEN e->>'src'=i.atom::text THEN (e->>'dst')::uuid ELSE (e->>'src')::uuid END end_atom
+              FROM jsonb_array_elements(i.metadata->'edges') e) ends WHERE NOT (end_atom=ANY(%s::uuid[]))
             UNION ALL
             SELECT other.atom,other.priority FROM unnest(i.topics || %s::text[]) t CROSS JOIN LATERAL (
               (SELECT atom,2 priority FROM catalyst_revision_topic WHERE report=i.report AND topic=t
@@ -35,7 +40,7 @@ def dependencies(conn, report, selected):
           ) candidates GROUP BY cid ORDER BY min(priority),cid LIMIT 4
         ) n JOIN catalyst_snapshot_item c ON c.report=i.report AND c.atom=n.atom WHERE i.report=%s
     """,
-        (["selection"] if selected["atoms"] is not None else [], report),
+        (unreadable, ["selection"] if selected["atoms"] is not None else [], report),
     )
 
 

@@ -307,8 +307,13 @@ def test_dynamic_pages_are_decided_by_a_real_trial_and_a_failure_is_tried_again_
     assert browser.isolation_available() is True and len(runs) == 2  # a success holds for the process
 
 
-@pytest.mark.parametrize("moment", ["literature", "after_lanes"])
-def test_browser_rules_saved_during_a_research_end_it_and_keep_what_it_found(case, pg, monkeypatch, moment):
+@pytest.mark.parametrize(("moment", "paid", "end"), [
+    ("literature", 0, "failed"),       # the job ends before the critique is sent: nothing is paid
+    ("critique", 1, "partial"),        # the critique answer that was being received is kept and shown
+    ("after_lanes", 1, "partial"),     # both lanes answered, the next step never starts
+])
+def test_browser_rules_saved_during_a_research_end_it_and_keep_what_it_found(case, pg, monkeypatch, moment, paid,
+                                                                             end):
     """The consent named the browser rules: new rules end the research for good (browser_policy_changed), it is
     not planned again, and an answer that is already there is shown."""
     client, request, calls = case
@@ -325,6 +330,14 @@ def test_browser_rules_saved_during_a_research_end_it_and_keep_what_it_found(cas
         return [{"url": "https://doi.org/10.1234/perception", "text": "Perception in the MLP.", "author": "D. Author"}]
 
     monkeypatch.setattr(browser, "search", search)
+    registry = client.app.state.catalyst_registry
+    answer = registry.complete
+
+    def answering(*args):
+        if moment == "critique":
+            save_rules()            # while the critique's answer is being received
+        return answer(*args)
+    registry.complete = answering
     client.put(route, json={"enabled": True, "generation": 0, "allowed": [], "denied": []}).raise_for_status()
     offer = client.post(OFFERS, json={**request, "words": "MLP perception"}).json()
     client.post(DECISIONS, json=decision(offer, "permit_day")).raise_for_status()
@@ -339,8 +352,8 @@ def test_browser_rules_saved_during_a_research_end_it_and_keep_what_it_found(cas
     finished = client.get(BASE + "jobs/" + job)
     assert finished.status_code == 200, finished.text
     value = finished.json()
-    assert value["state"] in ("partial", "failed") and value["ended"] == "browser_policy_changed"
-    assert pg.execute("SELECT state FROM catalyst_job WHERE id=%s", (job,)).fetchone()[0] in ("partial", "failed")
-    # the paid critique answer that arrived is kept and shown, and nothing was paid twice
-    assert len(calls) == 1
-    assert any(s["state"] == "completed" and s["role"] != "reviewer" for s in value["steps"])
+    assert value["state"] == end and value["ended"] == "browser_policy_changed"
+    # a paid answer that arrived is kept and shown, and nothing was paid twice
+    assert len(calls) == paid
+    if paid:
+        assert any(s["state"] == "completed" and s["role"] != "reviewer" for s in value["steps"])
