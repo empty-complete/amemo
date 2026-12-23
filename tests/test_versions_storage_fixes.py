@@ -379,3 +379,33 @@ def test_an_edit_waits_for_the_first_read_after_a_reconnect(two):
     assert e.value.code == "first_read_running"
     sync.pull(b.conn, "team", b.transport)
     assert sync.server_numbers(b.conn, proposal) == proposal
+
+
+def test_a_broken_first_read_shows_how_far_it_is_and_goes_on_from_its_last_page(two):
+    a, b = two["a"], two["b"]
+    for i in range(3):
+        a.write(doc(f"Запись {i}"))
+    a.exchange()
+    pages = []
+
+    def cut_after_one(method, path, answer):
+        if path.endswith("/sync/changes"):
+            pages.append(json.loads(answer.body))
+            if len(pages) == 2:
+                raise sync.TransportError("the test cut the connection")
+        return answer
+    b.transport.rewrite = cut_after_one
+    with pytest.raises(sync.SyncError):
+        sync.pull(b.conn, "team", b.transport, limit=1)
+    b.transport.rewrite = None
+    first = pages[0]
+    assert first["more"] and first["last"] > first["next"]
+    assert sync.get(b.conn, "team").cursor == first["next"]                 # the applied page stays applied
+    assert sync.summary(b.conn, b.crystal)["reading"] == {"done": first["next"], "of": first["last"]}
+    b.transport.calls.clear()
+    sync.pull(b.conn, "team", b.transport)
+    assert sync.summary(b.conn, b.crystal)["reading"] is None
+    assert sync.get(b.conn, "team").cursor == first["last"]
+    have = {r[0] for r in b.conn.execute("SELECT payload->'label'->>'ru' FROM atom_current c JOIN atom a "
+                                         "ON a.id = c.atom_id WHERE a.crystal = %s", (b.crystal,)).fetchall()}
+    assert have >= {f"Запись {i}" for i in range(3)}

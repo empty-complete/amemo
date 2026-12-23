@@ -1011,8 +1011,10 @@ def apply_batch(conn: psycopg.Connection, remote: Remote, batch: dict, *, retry_
                             "exchange stops here — nothing is dropped; update amemo or ask the administrator",
                             code="too_many_parked")
         # пустая порция на той же отметке (повтор отложенного) не стирает отпечаток отметки
-        conn.execute("UPDATE remote SET cursor = %s, cursor_mark = coalesce(%s, cursor_mark), synced_at = now() "
-                     "WHERE id = %s", (batch["next"], batch.get("mark"), remote.id))
+        end = batch.get("last")
+        end = end if isinstance(end, int) and not isinstance(end, bool) and end >= batch["next"] else None
+        conn.execute("UPDATE remote SET cursor = %s, cursor_mark = coalesce(%s, cursor_mark), synced_at = now(), "
+                     "journal_end = %s WHERE id = %s", (batch["next"], batch.get("mark"), end, remote.id))
         settle(conn, remote)
     remote.cursor = batch["next"]
     remote.cursor_mark = batch.get("mark") or remote.cursor_mark
@@ -1026,8 +1028,8 @@ def restart(conn: psycopg.Connection, remote: Remote) -> None:
         conn.execute("UPDATE sync_known SET confirmed = false, seq = NULL WHERE remote = %s", (remote.id,))
         conn.execute("DELETE FROM sync_parked WHERE remote = %s", (remote.id,))
         conn.execute("DELETE FROM sync_fetch WHERE remote = %s", (remote.id,))
-        conn.execute("UPDATE remote SET cursor = 0, cursor_mark = NULL, retry = false, complete = false "
-                     "WHERE id = %s", (remote.id,))
+        conn.execute("UPDATE remote SET cursor = 0, cursor_mark = NULL, retry = false, complete = false, "
+                     "journal_end = NULL WHERE id = %s", (remote.id,))
 
 
 def retry_parked(conn: psycopg.Connection, remote: Remote) -> int:
@@ -2114,13 +2116,17 @@ def summary(conn: psycopg.Connection, crystal) -> dict | None:
         "SELECT DISTINCT coalesce(doc->>'record', doc->>'src', CASE WHEN kind = 'record' THEN ref END) AS rec "
         "FROM sync_parked WHERE remote = %s AND coalesce(doc->>'record', doc->>'src', CASE WHEN kind = 'record' "
         "THEN ref END) IS NOT NULL ORDER BY rec LIMIT 50", (remote.id,)).fetchall()]
-    row = conn.execute("SELECT synced_at, sync_error, member, token_id FROM remote WHERE id = %s",
-                       (remote.id,)).fetchone()
+    row = conn.execute("SELECT synced_at, sync_error, member, token_id, cursor, journal_end FROM remote "
+                       "WHERE id = %s", (remote.id,)).fetchone()
+    # a read that stopped before the end of the server's journal its last page named (the first exchange, a long
+    # one broken off): how far it is; it goes on from that page
+    reading = {"done": row[4], "of": row[5]} if row[5] and row[4] < row[5] else None
     return {"name": remote.name, "url": remote.url, "role": remote.role, "sync": remote.sync,
             "busy": remote.name in BUSY, "member": str(row[2]) if row[2] else None,
             "device": str(row[3]) if row[3] else None,
             "state": remote.state, "error": row[1], "unsent": unsent, "rejected": rejected, "diverged": diverged, "parked": parked,
             "parked_reasons": reasons, "incomplete": [f"atm:{_local_record(conn, remote, r)}" for r in incomplete],
+            "reading": reading,
             "needs_update": needs_update([r["reason"] for r in reasons]),
             # revisions and whole records the server lost: «есть только у вас», sent again only on request
             "lost": len(lost_revisions(conn, remote)) + len(lost_records(conn, remote)) +

@@ -5237,6 +5237,8 @@ export interface components {
             /** Format: uuid */
             mark: string | null;
             more: boolean;
+            /** @description Where the server's journal ends in this snapshot (an optional field of amem.sync/1: an older client ignores it, an older server has none); a client shows how far its read is */
+            last?: number;
             documents: components["schemas"]["SyncDocument"][];
         };
         SyncPush: {
@@ -5732,6 +5734,11 @@ export interface components {
             needs_update?: boolean;
             /** @description Records of the copy that lack a document from the server (atm:<id>), up to 50 */
             incomplete: string[];
+            /** @description A read of the server that has not reached the end of its journal yet (the first exchange): position done of of; it goes on from the last page applied. null — nothing left to read */
+            reading?: {
+                done: number;
+                of: number;
+            } | null;
             /** @description Records whose revision the server had before a reconnection and does not have now (restored from a backup); kept here, sent again only on request (amemo remote sync NAME --resend-lost) */
             lost: number;
             /** Format: date-time */

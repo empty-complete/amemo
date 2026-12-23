@@ -133,10 +133,12 @@ def changes(conn: psycopg.Connection, *, after: int = 0, mark: str | None = None
         from .ontology import exchange
         ontology = exchange.package(conn, crystal)
         documents = build(conn, crystal, refs)
+        # last — optional: where the journal ends in this snapshot, so a client shows how far its first read is
+        journal_end = last(conn)[0]
     end = rows[-1] if rows else None
     return {"format": FORMAT, "base": str(crystal), "crystal": str(crystal), "after": after,
             "next": end.seq if end else after, "mark": str(end.mark) if end else mark, "more": more,
-            "documents": documents, "ontology": ontology}
+            "documents": documents, "ontology": ontology, "last": journal_end}
 
 
 # --- документы ---

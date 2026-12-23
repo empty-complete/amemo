@@ -6210,6 +6210,7 @@ components:
         next: { type: integer }
         mark: { type: [string, "null"], format: uuid }
         more: { type: boolean }
+        last: { type: integer, description: "Where the server's journal ends in this snapshot (an optional field of amem.sync/1: an older client ignores it, an older server has none); a client shows how far its read is" }
         documents: { type: array, items: { $ref: "#/components/schemas/SyncDocument" } }
     SyncPush:
       type: object
@@ -6630,6 +6631,7 @@ components:
         parked_reasons: { type: array, items: { type: object, required: [reason, count], properties: { reason: { type: string }, count: { type: integer } } }, description: "The most frequent reasons documents were set aside" }
         needs_update: { type: boolean, description: "Documents were set aside because the server writes kinds or values this version of amemo does not know (for example a new link kind): update amemo, then they apply" }
         incomplete: { type: array, items: { type: string }, description: "Records of the copy that lack a document from the server (atm:<id>), up to 50" }
+        reading: { type: ["object", "null"], required: [done, of], properties: { done: { type: integer }, of: { type: integer } }, description: "A read of the server that has not reached the end of its journal yet (the first exchange): position done of of; it goes on from the last page applied. null — nothing left to read" }
         lost: { type: integer, description: "Records whose revision the server had before a reconnection and does not have now (restored from a backup); kept here, sent again only on request (amemo remote sync NAME --resend-lost)" }
         synced_at: { type: [string, "null"], format: date-time }
 

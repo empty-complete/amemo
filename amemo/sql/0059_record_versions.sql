@@ -47,6 +47,9 @@ ALTER TABLE remote ADD COLUMN retry boolean NOT NULL DEFAULT false;
 -- false from a restart of reading (reconnect, restored server, restore, purge) until a page with more = false is
 -- applied: before that, what is unconfirmed is not «lost» yet (review privacy-8)
 ALTER TABLE remote ADD COLUMN complete boolean NOT NULL DEFAULT true;
+-- the end of the server's journal named by the last page read (its optional field last): with cursor it says how far
+-- an unfinished read is; NULL — the server does not send it
+ALTER TABLE remote ADD COLUMN journal_end bigint;
 UPDATE remote SET retry = true WHERE EXISTS (SELECT 1 FROM sync_parked p WHERE p.remote = remote.id);
 
 -- 4. The crystal row itself says which cloud crystal it copies: address, base and name. It travels in a backup (the
