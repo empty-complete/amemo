@@ -271,10 +271,18 @@ def test_a_link_the_server_lost_is_shown_and_sent_again_only_on_request(two):
     y = rid(a.write(doc("Игрек")))
     a.exchange()
     a.write(records=[(x, 1, doc("Икс, вторая"))], links=[{"rel": "see_also", "src": f"atm:{x}", "dst": f"atm:{y}"}])
+    a.exchange()
     link = a.conn.execute("SELECT id FROM link WHERE src_atom = %s AND retired_at IS NULL", (x,)).fetchone()[0]
-    # the server knew the link before it was restored from an older backup
-    a.conn.execute("INSERT INTO sync_known (ref, remote, kind, confirmed) SELECT %s, id, 'link', false FROM remote",
-                   (link,))
+    # the server is restored from a backup made before the link: the row and its journal line are gone there, and
+    # the copy knows the link without a confirmation (as after a restart of reading)
+    with server.transaction():
+        for table in ("link", "sync_log"):
+            server.execute(f"ALTER TABLE {table} DISABLE TRIGGER USER")
+        server.execute("DELETE FROM sync_log WHERE ref = %s", (link,))
+        server.execute("DELETE FROM link WHERE id = %s", (link,))
+        for table in ("link", "sync_log"):
+            server.execute(f"ALTER TABLE {table} ENABLE TRIGGER USER")
+    a.conn.execute("UPDATE sync_known SET confirmed = false WHERE ref = %s", (link,))
     a.exchange()
     on_server = "SELECT count(*) FROM link WHERE src_atom = %s AND retired_at IS NULL"
     assert server.execute(on_server, (x,)).fetchone()[0] == 0              # not sent by itself
