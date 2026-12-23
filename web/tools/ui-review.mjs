@@ -3935,10 +3935,7 @@ const scenes = {
   async "74-catalyst-revision"(page) {
     const panel = await catalystChat(page, { reports: true });
     await panel.getByRole("button", { name: t("chat.threads") }).click();
-    await panel
-      .locator("summary")
-      .filter({ hasText: t("dialogue.revision_history") })
-      .click();
+    await panel.getByRole("button", { name: t("dialogue.revision_history") }).click();
     await panel.locator(`[data-report="${REPORT.id}"]`).click();
     const report = panel.locator("article").filter({ hasText: t("dialogue.revision_title") });
     await report.waitFor();
@@ -4044,10 +4041,7 @@ const scenes = {
     await shot(page, "79-catalyst-replaced", { line: await box(quiet) });
     const panel = await catalystChat(page, { reports: true, stopped: true });
     await panel.getByRole("button", { name: t("chat.threads") }).click();
-    await panel
-      .locator("summary")
-      .filter({ hasText: t("dialogue.revision_history") })
-      .click();
+    await panel.getByRole("button", { name: t("dialogue.revision_history") }).click();
     await panel.locator(`[data-report="${REPORT_STOPPED.id}"]`).click();
     const report = panel.locator("article").filter({ hasText: t("dialogue.revision_title") });
     await report.waitFor();
@@ -4056,10 +4050,7 @@ const scenes = {
     // a revision that waits for the subscription says so, not «Ожидает бюджета»
     const waits = await catalystChat(page, { reports: true, waiting: true });
     await waits.getByRole("button", { name: t("chat.threads") }).click();
-    await waits
-      .locator("summary")
-      .filter({ hasText: t("dialogue.revision_history") })
-      .click();
+    await waits.getByRole("button", { name: t("dialogue.revision_history") }).click();
     await waits.locator(`[data-report="${REPORT_WAITING.id}"]`).click();
     const waitingReport = waits.locator("article").filter({ hasText: t("dialogue.revision_title") });
     await waitingReport.waitFor();
