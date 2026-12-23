@@ -49,7 +49,8 @@
       "!python/amemo_web/dist/assets/DeviationForm-*.js",
       "!python/amemo_web/dist/assets/KindsDialog-*.js",
       "!python/amemo_web/dist/assets/ConnectionWizard-*.js",
-      "!python/amemo_web/dist/assets/CatalystTexts-*.js"
+      "!python/amemo_web/dist/assets/CatalystTexts-*.js",
+      "!python/amemo_web/dist/assets/Versions-*.js"
     ],
     "limit": "530 kB",
     "gzip": true
@@ -239,6 +240,12 @@
     "gzip": true
   },
   {
+    "name": "Лениво: версии записи (строка, экран «Версии», объединение, отправка, сводка кристалла) и их тексты",
+    "path": ["python/amemo_web/dist/assets/Versions-*.js", "python/amemo_web/dist/assets/Versions-*.css"],
+    "limit": "30 kB",
+    "gzip": true
+  },
+  {
     "name": "CSS приложения (HeroUI — только используемые компоненты; кристалл Каталиста — около 1,5 kB; «Подключения» и мастер — около 0,7 kB; части записи командного кристалла — около 0,3 kB)",
     "path": [
       "python/amemo_web/dist/assets/*.css",
@@ -247,7 +254,8 @@
       "!python/amemo_web/dist/assets/TeamBuilder-*.css",
       "!python/amemo_web/dist/assets/AgentChat-*.css",
       "!python/amemo_web/dist/assets/shell-demo-*.css",
-      "!python/amemo_web/dist/assets/team-work-*.css"
+      "!python/amemo_web/dist/assets/team-work-*.css",
+      "!python/amemo_web/dist/assets/Versions-*.css"
     ],
     "limit": "56.3 kB",
     "gzip": true

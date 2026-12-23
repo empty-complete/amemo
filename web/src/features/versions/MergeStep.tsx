@@ -1,0 +1,261 @@
+// Merging, as a step in the same pane (no new dialog): the service joins what one side changed and lists only the
+// places both changed after the base; nothing is chosen in advance and saving waits until every place has a choice.
+// One call writes the merged revision. If a version moved meanwhile, nothing is written: the preview is read again
+// and the choices of places that did not change stay.
+import { Button } from "@heroui/react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useId, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import {
+  refreshVersions,
+  type VersionActionResult,
+  type VersionChoice,
+  type VersionMergePreview,
+  type VersionPlace,
+  versionsApi,
+  versionsQ,
+} from "../../api/queries/versions";
+import { Choice } from "../../ui/Choice";
+import { Fold } from "../../ui/Fold";
+import { RegionState } from "../../ui/RegionState";
+import { DiffFields } from "../review/DiffFields";
+import { fromServiceChanges } from "../review/diff";
+import { Exposure, needsExposure } from "./Exposure";
+import { codeOf, versionError } from "./words";
+
+type Take = VersionChoice["take"];
+interface Picked {
+  take: Take;
+  text?: string;
+  /** The texts of the place when it was chosen: a choice stays only while they are the same. */
+  mine: string | null;
+  other: string | null;
+}
+
+export type MergeAim =
+  | { kind: "merge"; recordRef: string; other: string; otherName: string }
+  | { kind: "proposal"; recordRef: string; item: string; otherName: string };
+
+/** The choices that still fit a new preview: same place id and the same two texts. */
+export function keptChoices(old: Record<string, Picked>, places: VersionPlace[]): Record<string, Picked> {
+  const out: Record<string, Picked> = {};
+  for (const p of places) {
+    const c = old[p.id];
+    if (c && c.mine === p.mine && c.other === p.other) out[p.id] = c;
+  }
+  return out;
+}
+
+export function MergeStep({
+  aim,
+  crystal,
+  onDone,
+  onCancel,
+}: {
+  aim: MergeAim;
+  /** The name of the other side's crystal, for the warning about readers of my crystal. */
+  crystal: string;
+  onDone: (r: VersionActionResult, what: "merge" | "accept" | "take_whole") => void;
+  /** Back to the comparison; absent in the review queue, where the step is the whole pane. */
+  onCancel?: () => void;
+}) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const ids = useId();
+  // the heading takes the focus once, when the places are there
+  const focused = useRef(false);
+  const preview = useQuery(
+    aim.kind === "merge"
+      ? versionsQ.mergePreview(aim.recordRef, aim.other)
+      : versionsQ.proposalPreview(aim.recordRef, aim.item),
+  );
+  const [choices, setChoices] = useState<Record<string, Picked>>({});
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState("");
+  const [asking, setAsking] = useState(false);
+  const p: VersionMergePreview | undefined = preview.data;
+  // a new preview (after «version moved») keeps only the choices that still fit
+  useEffect(() => {
+    if (p) setChoices((old) => keptChoices(old, p.places));
+  }, [p]);
+
+  if (preview.isPending) return <RegionState state="loading" />;
+  if (preview.isError || !p)
+    return (
+      <div className="vmerge">
+        <RegionState state="error" message={versionError(preview.error, t)} retry={() => preview.refetch()} />
+        {onCancel && (
+          <div className="vmerge__acts">
+            <Button size="sm" variant="ghost" onPress={onCancel}>
+              {t("versions.cancel")}
+            </Button>
+          </div>
+        )}
+      </div>
+    );
+
+  const open = p.places.filter(
+    (x) => !choices[x.id] || (choices[x.id]?.take === "text" && !choices[x.id]?.text),
+  );
+  const ready = open.length === 0;
+  const fieldName = (x: VersionPlace) => t(`review.field.${x.field}`, { defaultValue: x.field });
+  const placeName = (x: VersionPlace) =>
+    x.part != null
+      ? t("versions.merge.place", { field: fieldName(x), part: x.part })
+      : t("versions.merge.place_field", { field: fieldName(x) });
+  const show = (s: string | null) => (s?.trim() ? s : t("versions.merge.empty"));
+  const run = async (what: "merge" | "accept" | "take_whole") => {
+    const list: VersionChoice[] = p.places.flatMap((x): VersionChoice[] => {
+      const c = choices[x.id];
+      if (!c) return [];
+      return c.take === "text"
+        ? [{ id: x.id, take: "text", text: c.text ?? "" }]
+        : [{ id: x.id, take: c.take }];
+    });
+    setBusy(true);
+    setFailure("");
+    try {
+      const r =
+        aim.kind === "merge"
+          ? await versionsApi.merge(aim.recordRef, aim.other, p.heads, list)
+          : await versionsApi.answer(
+              aim.recordRef,
+              aim.item,
+              what === "take_whole" ? "take" : "accept",
+              p.heads,
+              what === "take_whole" ? undefined : list,
+            );
+      refreshVersions(qc, aim.recordRef);
+      onDone(r, what);
+    } catch (e) {
+      setFailure(versionError(e, t));
+      // a head moved: nothing was written; read the places again, the fitting choices stay
+      if (codeOf(e) === "version_moved") void preview.refetch();
+    } finally {
+      setBusy(false);
+    }
+  };
+  const save = () => {
+    if (needsExposure(p.exposes) && aim.kind === "merge") setAsking(true);
+    else void run(aim.kind === "merge" ? "merge" : "accept");
+  };
+
+  return (
+    <section className="vmerge" aria-labelledby={`${ids}-h`}>
+      <h2
+        id={`${ids}-h`}
+        tabIndex={-1}
+        className="vpane__h"
+        ref={(el) => {
+          if (el && !focused.current) {
+            focused.current = true;
+            el.focus();
+          }
+        }}
+      >
+        {t("versions.merge.title")}
+      </h2>
+      <p className="vmerge__count">
+        {p.places.length
+          ? t("versions.merge.count", { done: p.joined, open: open.length, all: p.places.length })
+          : t("versions.merge.clean", { done: p.joined })}
+      </p>
+      {!p.base && <p className="vmerge__note">{t("versions.merge.no_base")}</p>}
+      {p.places.map((x) => {
+        const c = choices[x.id];
+        const pick = (take: Take) =>
+          setChoices((old) => ({
+            ...old,
+            [x.id]: { take, text: old[x.id]?.text ?? x.mine ?? "", mine: x.mine, other: x.other },
+          }));
+        return (
+          <div key={x.id} className="vmerge__place">
+            <Choice
+              label={placeName(x)}
+              heading={placeName(x)}
+              value={c?.take ?? null}
+              onChange={(v) => pick(v as Take)}
+              options={[
+                { value: "mine", name: t("versions.merge.mine"), detail: show(x.mine) },
+                { value: "other", name: aim.otherName, detail: show(x.other) },
+                ...(x.both_allowed ? [{ value: "both", name: t("versions.merge.both") }] : []),
+                { value: "text", name: t("versions.merge.text") },
+              ]}
+            />
+            {c?.take === "text" && (
+              <label className="vmerge__own">
+                <span className="sr-only">{t("versions.merge.text_label")}</span>
+                <textarea
+                  className="fld"
+                  rows={3}
+                  aria-label={`${placeName(x)}: ${t("versions.merge.text_label")}`}
+                  value={c.text ?? ""}
+                  onChange={(e) =>
+                    setChoices((old) => ({
+                      ...old,
+                      [x.id]: { ...(old[x.id] as Picked), text: e.target.value },
+                    }))
+                  }
+                />
+              </label>
+            )}
+          </div>
+        );
+      })}
+      <span role="status" className="sr-only">
+        {p.places.length > 0 &&
+          (open.length ? t("versions.merge.left", { count: open.length }) : t("versions.merge.all_chosen"))}
+      </span>
+      <Fold
+        level={3}
+        summary={t("versions.merge.result")}
+        defaultOpen={ready}
+        key={ready ? "open" : "closed"}
+      >
+        {p.result.changes.length ? (
+          <DiffFields changes={fromServiceChanges(p.result.changes)} />
+        ) : (
+          <p className="muted">{t("versions.same")}</p>
+        )}
+      </Fold>
+      {aim.kind === "proposal" && !!p.take_whole?.length && (
+        <div className="vmerge__whole">
+          <p className="vmerge__note">{t("versions.merge.take_whole_loses")}</p>
+          <DiffFields changes={fromServiceChanges(p.take_whole)} />
+        </div>
+      )}
+      {asking && (
+        <Exposure
+          exposes={p.exposes}
+          crystal={crystal}
+          busy={busy}
+          onCancel={() => setAsking(false)}
+          onOk={() => {
+            setAsking(false);
+            void run("merge");
+          }}
+        />
+      )}
+      {failure && (
+        <p className="crymerge__error" role="alert">
+          {failure}
+        </p>
+      )}
+      <div className="vmerge__acts">
+        {onCancel && (
+          <Button size="sm" variant="ghost" onPress={onCancel} isDisabled={busy}>
+            {t("versions.cancel")}
+          </Button>
+        )}
+        {aim.kind === "proposal" && (
+          <Button size="sm" variant="outline" isDisabled={busy} onPress={() => void run("take_whole")}>
+            {t("versions.merge.take_whole")}
+          </Button>
+        )}
+        <Button size="sm" isDisabled={!ready || busy || asking} isPending={busy} onPress={save}>
+          {aim.kind === "merge" ? t("versions.merge.save") : t("versions.merge.accept")}
+        </Button>
+      </div>
+    </section>
+  );
+}

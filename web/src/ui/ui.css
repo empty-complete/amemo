@@ -746,3 +746,65 @@
 .uifilter__row .fld {
   width: 100%;
 }
+
+/* Choice: one value of a few, rows with a tick (ui/Choice.tsx) */
+.choice {
+  display: grid;
+  gap: var(--s-3xs);
+}
+.choice__head {
+  color: var(--muted);
+  font-size: var(--t-meta);
+}
+.choice__opt {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  align-items: start;
+  column-gap: var(--s-xs);
+  min-height: 40px;
+  padding: var(--s-xs) var(--s-sm);
+  border: 1px solid var(--separator);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+.choice__opt[data-hovered] {
+  background: var(--surface-secondary);
+}
+.choice__opt[data-selected] {
+  border-color: var(--foreground);
+}
+.choice__opt[data-focus-visible] {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+.choice__opt[data-disabled] {
+  opacity: 0.5;
+  cursor: default;
+}
+.choice__mark {
+  display: inline-flex;
+  width: 18px;
+  height: 18px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+}
+.choice__opt[data-selected] .choice__mark {
+  border-color: var(--foreground);
+}
+.choice__name {
+  font-weight: 500;
+}
+.choice__detail {
+  grid-column: 2;
+  color: var(--ink-2);
+  font-size: var(--t-label);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+@media (pointer: coarse) {
+  .choice__opt {
+    min-height: 44px;
+  }
+}

@@ -60,7 +60,11 @@ export default defineConfig({
                     id,
                   )
                 ? "markdown"
-                : undefined,
+                : // the screens of the versions of a record and their words: one lazy chunk; the strip's guard
+                  // (VersionBar), the lazy entry points and the row marks stay in the main chunk
+                  /src\/(features\/versions\/(?!VersionBar|lazy|marks)|api\/queries\/versions\.ts)/.test(id)
+                  ? "Versions"
+                  : undefined,
       },
     },
   },
