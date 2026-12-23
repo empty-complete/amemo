@@ -233,7 +233,8 @@ Code, Codex, OpenCode or an API key: Settings → Catalyst. Larger jobs start wi
   separate run; to have another model check, turn on **Check with another model**. **Catalyst verifies records** makes
   it check drafts against their sources; it is off by default.
 
-Larger jobs and background passes run while the amemo app for Windows is open; without it run `amemo maintain now`.
+Larger jobs and background work run while the amemo app for Windows is open. On Linux and macOS larger jobs do not run
+yet, and `amemo maintain now` starts a background pass.
 The jobs of the Catalyst team have not been tried on real subscriptions and keys yet. More in
 [docs/agents.md](https://github.com/empty-complete/amemo/blob/v0.1.0a19/docs/agents.md#catalysts-background-work).
 

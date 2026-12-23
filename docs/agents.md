@@ -224,7 +224,8 @@ every proposal in a separate run. To have another model check them, turn on **Ch
 Catalyst and choose the model.
 
 Passes run by themselves while the amemo app for Windows is open: after a new record and at least once a day. Without
-the app run `amemo maintain now`, for example from cron. If a pass was interrupted or did not read every changed
+the app run `amemo maintain now`, for example from cron. Larger jobs from the chat (`/deep_revision`, `/research`,
+`/literature_review`) are not started by this command: they need the open app for Windows. If a pass was interrupted or did not read every changed
 record, the next one reads them again. Each run gets a short-lived credential in its environment only; it is never
 written to settings, logs or backups.
 
