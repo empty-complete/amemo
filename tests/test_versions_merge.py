@@ -235,3 +235,8 @@ def test_a_place_is_only_where_both_changed():
         for p in merge.merge3(base, own, cloud).places:
             assert not merge._same(p.base, p.own) and not merge._same(p.base, p.cloud), p
             assert not merge._same(p.own, p.cloud), p
+
+
+def test_sides_that_differ_only_in_blank_lines_made_the_same_change():
+    out = merge.merge3(body("один\nдва\nтри"), body("один\nтри"), body("один\n\nтри"))
+    assert out.done and out.body["body"]["ru"] == "один\nтри"

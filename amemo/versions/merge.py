@@ -196,6 +196,11 @@ def _ident(unit: str) -> str:
     return unit.rstrip()
 
 
+def _words(region: list[str]) -> list[str]:
+    """A region without its blank lines: two sides that differ only there made the same change."""
+    return [line.rstrip() for unit in region for line in unit.split("\n") if line.strip()]
+
+
 def _ops(base: list[str], side: list[str]) -> list[tuple[str, int, int, int, int]]:
     return difflib.SequenceMatcher(None, [_ident(u) for u in base], [_ident(u) for u in side],
                                    autojunk=False).get_opcodes()
@@ -256,7 +261,7 @@ def _merge_lines(run: _Run, path: str, base: str, own: str, cloud: str) -> str:
         if present == {"cloud"}:
             return region("cloud", lo, hi)
         mine, theirs = region("own", lo, hi), region("cloud", lo, hi)
-        if [_ident(u) for u in mine] == [_ident(u) for u in theirs]:
+        if _words(mine) == _words(theirs):                     # the same change, maybe with other blank lines
             return mine
         if lo == hi:
             run.out.both_added.append(f"{path}@{lo}")
