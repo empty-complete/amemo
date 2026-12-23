@@ -54,6 +54,8 @@ class ReviewError(ValueError):
     - claimed — пункт держит другой агент;
     - not_found — нет пункта или записи;
     - invalid — неверный аргумент;
+    - merge_places, version_moved, private_mark, merge_invalid — принятие версии: места спора, основная версия ушла
+      вперёд после показа, метка <private> в объединённом тексте, объединённый текст не прошёл проверку;
     - merge_places — принять предложение нельзя одним нажатием: обе стороны изменили одно место после базы;
       extra — места (places), что ушло бы при «Взять целиком» (whole_removes), ничего не записано."""
 
@@ -340,7 +342,8 @@ def _record_error(message: str, e: records.RecordError) -> ReviewError:
 def resolve(conn: psycopg.Connection, item_id: uuid.UUID | str, outcome: str, *, agent: str,
             confidence: float | None = None, note: str | None = None, now: datetime | None = None,
             run_id: uuid.UUID | None = None, model: str | None = None,
-            place: dict | None = None, choices: dict | None = None, whole: bool = False) -> dict:
+            place: dict | None = None, choices: dict | None = None, whole: bool = False,
+            shown: dict | None = None) -> dict:
     """Решить пункт (разд. 8.5): вердикт, закрытие done, последствия по причине и исходу.
 
     run_id, model, place — кто проверял и по какому месту источника (проход Каталиста, maintenance.verify):
@@ -356,6 +359,9 @@ def resolve(conn: psycopg.Connection, item_id: uuid.UUID | str, outcome: str, *,
                           code="invalid")
     if not isinstance(whole, bool):
         raise ReviewError("whole: true or false", code="invalid")
+    if shown is not None and (not isinstance(shown, dict) or set(shown) != {"main", "proposal"}
+                              or not all(isinstance(v, str) for v in shown.values())):
+        raise ReviewError("shown: {main, proposal} — the ids of the revisions that were shown", code="invalid")
     _require_autocommit(conn)
     item_id = _id(item_id)
     method = _kind(agent)
@@ -395,7 +401,8 @@ def resolve(conn: psycopg.Connection, item_id: uuid.UUID | str, outcome: str, *,
             else:
                 _check(conn, item, agent, method, now)
                 result = _apply(conn, item, outcome, method, agent=agent, confidence=confidence, note=note, at=at,
-                                run_id=run_id, model=model, place=place, choices=choices, whole=whole)
+                                run_id=run_id, model=model, place=place, choices=choices, whole=whole,
+                                shown=shown)
     except records.RecordError as e:
         raise _record_error(f"item {item_id}: {e}", e) from e
     if stale:
@@ -431,7 +438,7 @@ def _review_state(conn, target: str, revision_id: uuid.UUID) -> str:
 
 
 def _apply(conn, item: dict, outcome: str, method: str, *, agent: str, confidence, note, at: datetime,
-           run_id=None, model=None, place=None, choices=None, whole=False) -> dict:
+           run_id=None, model=None, place=None, choices=None, whole=False, shown=None) -> dict:
     t, record_id, revision_id, reason = item["target"], item["record_id"], item["revision_id"], item["reason"]
     verification_id = uuid7()
     conn.execute("INSERT INTO verification (id, review_item_id, method, outcome, confidence, agent, note, created_at, "
@@ -469,7 +476,7 @@ def _apply(conn, item: dict, outcome: str, method: str, *, agent: str, confidenc
         if _review_state(conn, t, revision_id) == "pending":
             if outcome == "confirmed":
                 _take_divergent(conn, t, record_id, revision_id, agent=agent, item=item, at=at, choices=choices,
-                                whole=whole)
+                                whole=whole, shown=shown)
             else:
                 records.decide(conn, t, revision_id, False, agent=agent)
             final = True
@@ -506,68 +513,244 @@ def _apply(conn, item: dict, outcome: str, method: str, *, agent: str, confidenc
     return {"verification_id": verification_id, "status": status, "queued": new}
 
 
+def _wire(conn, t: str, revision_id) -> str:
+    """Id ревизии, как его знают все копии (coalesce(origin, id), план версий, решение 1)."""
+    row = conn.execute(f"SELECT coalesce(origin, id) FROM {t}_revision WHERE id = %s", (revision_id,)).fetchone()
+    return str(row[0] if row else revision_id)
+
+
+def _by_wire(conn, t: str, record_id: uuid.UUID, wire) -> tuple | None:
+    """(id, payload, review_state, n) ревизии записи по её общему id (у копии свой id может отличаться)."""
+    try:
+        wire = uuid.UUID(str(wire))
+    except ValueError:
+        return None
+    return conn.execute(f"SELECT id, payload, review_state, n FROM {t}_revision WHERE {t}_id = %s "
+                        "AND coalesce(origin, id) = %s ORDER BY n LIMIT 1", (record_id, wire)).fetchone()
+
+
 def _base_body(conn, t: str, record_id: uuid.UUID, details: dict) -> dict | None:
-    """Текст, от которого начата правка: у предложения — ревизия сервера по id (base_revision_id), у прежнего
-    расхождения — по номеру base_revision этой записи. Нет — None: общего прошлого не доказано."""
-    if details.get("base_revision_id"):
-        row = conn.execute(f"SELECT id, payload FROM {t}_revision WHERE id = %s AND {t}_id = %s",
-                           (details["base_revision_id"], record_id)).fetchone()
-    elif isinstance(details.get("base_revision"), int):
-        row = conn.execute(f"SELECT id, payload FROM {t}_revision WHERE {t}_id = %s AND n = %s",
-                           (record_id, details["base_revision"])).fetchone()
-    else:
-        row = None
+    """Точка отсчёта принятия — ревизия основной линии, от которой сделан первый шаг ветки (решение server-1):
+    от базы предложения (base_revision_id, у прежнего расхождения — номер base_revision) вверх по базам предложений,
+    пока ревизия сама — предложение. Иначе продолженная ветка потеряла бы прежние шаги: основная версия их не
+    держала, и merge3 счёл бы их убранными. Нет ревизии — None: общего прошлого не доказано."""
+    row, seen = None, set()
+    while True:
+        if details.get("base_revision_id"):
+            row = _by_wire(conn, t, record_id, details["base_revision_id"])
+        elif isinstance(details.get("base_revision"), int) and not isinstance(details.get("base_revision"), bool):
+            row = conn.execute(f"SELECT id, payload, review_state, n FROM {t}_revision WHERE {t}_id = %s AND n = %s",
+                               (record_id, details["base_revision"])).fetchone()
+        else:
+            row = None
+        if row is None or row[2] == "none" or row[0] in seen:
+            break
+        seen.add(row[0])
+        up = conn.execute(
+            f"SELECT details FROM review_item WHERE {t}_revision_id = %s AND reason = 'divergence' "
+            "ORDER BY created_at, id LIMIT 1", (row[0],)).fetchone()
+        if up is None or not (up[0] or {}).get("base_revision_id") and not isinstance(
+                (up[0] or {}).get("base_revision"), int):
+            break
+        details = up[0]
     return None if row is None else verbatim.overlay(conn, t, row[0], row[1])
 
 
-def _take_divergent(conn, t: str, record_id: uuid.UUID, revision_id: uuid.UUID, *, agent: str, item: dict,
-                    at: datetime, choices: dict | None = None, whole: bool = False) -> None:
-    """Принять расходящуюся правку или предложенную версию — объединить её с текущей основной версией, а не
-    заменить (прежде принятие брало тело правки целиком и убирало чужую правку из текущего текста; так делал и
-    прежний клиент, присылая тот же запрос — теперь и для него объединение).
+# поля, которые у основной версии всегда свои (versions.merge: _DIFFERENT_HERE, SCOPE_RULES; спецификация,
+# «Объединение»): «Взять целиком» их не берёт и, если у основной их нет, не добавляет
+_OWN_FIELDS = ("key", "provenance", "confidence")
 
-    merge3(база правки, текущая, правка): текущая — «своя» сторона сервера (ключ, происхождение, уверенность и
-    видимость остаются её), правка — «облачная» (её добавления в одном месте идут первыми). Спорных мест нет или все
-    выбраны (choices) — в одной транзакции правка принимается (accepted) и объединённый текст становится текущей
-    ревизией поверх неё; пункт закрывает вызывающий. Есть невыбранные места — ReviewError merge_places с местами и
-    тем, что ушло бы при «Взять целиком»; ничего не записано. whole — текст правки целиком (кроме полей, которые
-    всегда свои у основной версии)."""
+
+def _whole(own: dict, exact: dict) -> dict:
+    merged = {k: v for k, v in exact.items() if k not in _OWN_FIELDS and k != "ref"}
+    merged.update({k: own[k] for k in _OWN_FIELDS if k in own})
+    scope = {k: v for k, v in (exact.get("scope") or {}).items() if k != "visibility"}
+    if (own.get("scope") or {}).get("visibility") is not None:
+        scope["visibility"] = own["scope"]["visibility"]
+    if scope:
+        merged["scope"] = scope
+    else:
+        merged.pop("scope", None)
+    return merged
+
+
+def _clean_choices(choices: dict) -> dict:
+    """Текст, который человек написал сам в месте спора, — как любая правка: метка <private> вырезается (вторая
+    линия после api.review_resolve; копия облачного кристалла пересылает уже вырезанное). В месте текста (путь
+    с @) пишется только строка: другое значение молча убрало бы строку обеих сторон."""
+    from . import private
+    out = {}
+    for path, pick in choices.items():
+        if isinstance(pick, dict) and set(pick) == {"write"}:
+            value = pick["write"]
+            if "@" in str(path) and not isinstance(value, str):
+                raise ReviewError(f"choices[{path!r}]: a text place is written as a string", code="invalid")
+            if isinstance(value, str):
+                value = private.strip(value)
+            pick = {"write": value}
+        out[path] = pick
+    return out
+
+
+def _moved_extra(conn, t, record_id, revision_id, base, own, exact, current_id) -> dict:
+    """Что показать снова, когда основная версия ушла вперёд: места и «Взять целиком» против новой основной и id
+    обоих показываемых текстов."""
+    from .versions import merge as versions_merge
+    try:
+        result = versions_merge.merge3(base, own, exact)
+        places = versions_merge.places_json(result)
+    except versions_merge.MergeError:
+        places = []
+    return {"places": places, "whole_removes": _removes(own, exact), "base": base is not None,
+            "main": _wire(conn, t, current_id), "proposal": _wire(conn, t, revision_id)}
+
+
+def _removes(own: dict, exact: dict) -> list[str]:
+    return sorted(k for k in {*own, *exact} if k not in ("ref", *_OWN_FIELDS) and own.get(k) != exact.get(k))
+
+
+def _stale_sources(conn, t: str, revision_id: uuid.UUID):
+    """Источники ревизии на устаревших версиях файлов — строки для source_changed_details (как check._reasons)."""
+    return conn.execute(
+        "SELECT s.object_id, array_agg(DISTINCT s.object_version ORDER BY s.object_version), latest.n FROM source s "
+        "CROSS JOIN LATERAL (SELECT max(n) AS n FROM object_version v WHERE v.object_id = s.object_id) latest "
+        f"WHERE s.{t}_revision_id = %s AND s.object_version < latest.n "
+        "GROUP BY s.object_id, latest.n ORDER BY s.object_id", (revision_id,)).fetchall()
+
+
+def _carry(conn, t: str, record_id: uuid.UUID, main_id, proposal_id, merged_id, *, agent: str, at) -> None:
+    """Открытые вопросы об основной версии не снимаются объединением (решение server-11): тот же вопрос (причина и
+    details) переходит на объединённую ревизию, прежний пункт закрыт. source_changed ставится заново по источникам
+    объединённой ревизии: она может цитировать прежнюю версию файла с любой стороны. Итоги сверки неизменённых
+    источников переходят от родителей."""
+    rows = conn.execute(
+        f"SELECT id, reason, details, changeset_id FROM review_item WHERE {t}_revision_id = %s AND state = ANY(%s) "
+        "AND reason NOT IN ('divergence', 'source_changed') ORDER BY created_at, id",
+        (main_id, list(OPEN))).fetchall()
+    for item_id, reason, details, changeset_id in rows:
+        _close(conn, item_id, "obsolete", at)
+        insert_item(conn, t, record_id, merged_id, reason, changeset_id=changeset_id,
+                    details={**(details or {}), "carried_from": str(item_id)}, agent=agent, at=at)
+    stale = _stale_sources(conn, t, merged_id)
+    if stale:
+        insert_item(conn, t, record_id, merged_id, "source_changed", changeset_id=None,
+                    details=source_changed_details(stale), agent=agent, at=at)
+    conn.execute(
+        "UPDATE source m SET verdict = p.verdict, page = p.page, anchor = p.anchor, checked_at = p.checked_at "
+        "FROM (SELECT DISTINCT ON (object_id, object_version, quote, selectors::text) object_id, object_version, "
+        "quote, selectors, verdict, page, anchor, checked_at FROM source WHERE atom_revision_id = ANY(%s) "
+        "AND verdict IS NOT NULL ORDER BY object_id, object_version, quote, selectors::text, checked_at DESC) p "
+        "WHERE m.atom_revision_id = %s AND m.verdict IS NULL AND p.object_id = m.object_id "
+        "AND p.object_version = m.object_version AND p.quote IS NOT DISTINCT FROM m.quote "
+        "AND p.selectors::text IS NOT DISTINCT FROM m.selectors::text", ([main_id, proposal_id], merged_id))
+
+
+def _take_divergent(conn, t: str, record_id: uuid.UUID, revision_id: uuid.UUID, *, agent: str, item: dict,
+                    at: datetime, choices: dict | None = None, whole: bool = False,
+                    shown: dict | None = None) -> None:
+    """Принять расходящуюся правку или предложенную версию — объединить её с текущей основной версией, а не
+    заменить.
+
+    merge3(точка отсчёта ветки, текущая, правка): текущая — «своя» сторона сервера (ключ, происхождение, уверенность и
+    видимость остаются её), правка — «облачная». shown — id показанных человеку текстов {main, proposal}: выбор мест
+    и «Взять целиком» без них не принимаются, другие — 409 version_moved с новыми местами, ничего не записано
+    (server-2). Прежний клиент (outcome без shown) объединяет, только если основная версия та, с которой пункт
+    показан (details.current_revision_id), и спорных мест нет. Объединённый текст проходит ту же проверку, что любая
+    правка (уровень 1 и виды кристалла); отказ ничего не меняет (server-5). Ревизия объединения пишется раньше
+    решения: предложение не становится текущим даже на миг (server-13); её родители — [основная, предложение]
+    (server-12), подпись — принявшего, кроме случая, когда текст равен предложению (server-6). Пункт закрывает
+    вызывающий."""
     from .versions import merge as versions_merge
 
     proposal = conn.execute(f"SELECT payload, content_hash FROM {t}_revision WHERE id = %s",
                             (revision_id,)).fetchone()
-    current = conn.execute(f"SELECT id, payload, content_hash FROM {t}_current WHERE {t}_id = %s",
-                           (record_id,)).fetchone()
+    current = conn.execute(f"SELECT id, payload, n FROM {t}_current WHERE {t}_id = %s", (record_id,)).fetchone()
     exact = verbatim.overlay(conn, t, revision_id, proposal[0])
     if current is None:
         records.decide(conn, t, revision_id, True, agent=agent)
         return
-    base = _base_body(conn, t, record_id, item.get("details") or {})
+    details = item.get("details") or {}
+    base = _base_body(conn, t, record_id, details)
     own = verbatim.overlay(conn, t, current[0], current[1])
+    if shown is not None:
+        moved = (str(shown.get("main")) != _wire(conn, t, current[0])
+                 or str(shown.get("proposal")) != _wire(conn, t, revision_id))
+    elif choices or whole:
+        raise ReviewError("choices and whole name the texts that were shown: shown {main, proposal} is required",
+                          code="invalid")
+    elif details.get("current_revision_id"):
+        moved = str(details["current_revision_id"]) != _wire(conn, t, current[0])
+    elif isinstance(details.get("current_revision"), int):
+        moved = details["current_revision"] != current[2]
+    else:
+        moved = False
+    if moved:
+        raise ReviewError("the main version changed after these texts were shown: look at the places again — "
+                          "nothing is written", code="version_moved",
+                          extra=_moved_extra(conn, t, record_id, revision_id, base, own, exact, current[0]))
     if whole:
-        merged = {**exact, **{k: own[k] for k in ("key", "provenance") if k in own}}
-        merged.pop("ref", None)
+        merged = _whole(own, exact)
     else:
         try:
-            result = versions_merge.merge3(base, own, exact, choices=choices or {})
+            result = versions_merge.merge3(base, own, exact, choices=_clean_choices(choices or {}))
         except versions_merge.MergeError as e:
             raise ReviewError(str(e), code="invalid") from e
         if not result.done:
-            removes = sorted(k for k in {*own, *exact} if k not in ("ref", "key", "provenance")
-                             and own.get(k) != exact.get(k))
             raise ReviewError(
                 f"both changed the same place since the base ({len(result.places)}): choose in each place, or take "
                 "the proposal whole — nothing is written", code="merge_places",
-                extra={"places": versions_merge.places_json(result), "whole_removes": removes,
-                       "base": base is not None})
+                extra={"places": versions_merge.places_json(result), "whole_removes": _removes(own, exact),
+                       "base": base is not None, "main": _wire(conn, t, current[0]),
+                       "proposal": _wire(conn, t, revision_id)})
         merged = result.body
+    merged.pop("ref", None)
+    from . import private
+    if private.marked_fields(merged):
+        raise ReviewError("the merged text holds a <private> mark: it would go to every member — remove the private "
+                          "part first; nothing is written", code="private_mark")
+    from .check import validate
+    issues = validate(conn, t, record_id, merged, agent=agent)
+    if issues:
+        raise ReviewError("the merged text does not pass the check: " + "; ".join(
+            f"{i['code']}: {i['message']}" for i in issues[:3]) + " — nothing is written", code="merge_invalid",
+            extra={"issues": issues})
+    main_id = current[0]
+    made = records.commit(
+        conn, [records.Item(t, merged, record_id, checkpoint=True,
+                            parents=[uuid.UUID(_wire(conn, t, main_id)), uuid.UUID(_wire(conn, t, revision_id))])],
+        agent=agent, reason=f"merge: the version of revision {item['revision_id']} is merged with the main one")
+    merged_id = made.revisions[0].revision_id
     records.decide(conn, t, revision_id, True, agent=agent)
-    now = conn.execute(f"SELECT content_hash FROM {t}_current WHERE {t}_id = %s", (record_id,)).fetchone()
-    from . import canon
-    if now is None or canon.content_hash(canon.canonical(merged, t)) != now[0]:
-        made = records.commit(conn, [records.Item(t, merged, record_id, checkpoint=True)], agent=agent,
-                              reason=f"merge: the version of revision {item['revision_id']} is merged with the main one")
-        credits.copy(conn, made.revisions[0].revision_id, revision_id)
+    if made.revisions[0].content_hash == proposal[1]:
+        credits.copy(conn, merged_id, revision_id)       # the text is the proposal's own: its writer signs it
+    _carry(conn, t, record_id, main_id, revision_id, merged_id, agent=agent, at=at)
+
+
+def reopen(conn, t: str, record_id: uuid.UUID, proposal_wire, *, agent: str, at: datetime,
+           changeset_id: uuid.UUID) -> uuid.UUID | None:
+    """Отмена принятия (records.revert ревизии объединения): предложение снова ждёт решения (server-3). Решённую
+    ревизию не открыть заново, поэтому её точный текст пишется новой ждущей ревизией (подпись — автора предложения,
+    родитель — она сама) с тем же вопросом divergence; основная версия при этом уже возвращена к тексту до
+    принятия. Предложения нет — None. Вызывается в транзакции отмены, запись заблокирована."""
+    row = _by_wire(conn, t, record_id, proposal_wire)
+    if row is None:
+        return None
+    asked = conn.execute(f"SELECT details FROM review_item WHERE {t}_revision_id = %s AND reason = 'divergence' "
+                         "ORDER BY created_at DESC, id DESC LIMIT 1", (row[0],)).fetchone()
+    if asked is None:
+        return None
+    body = verbatim.overlay(conn, t, row[0], row[1])
+    plan = records._Planned(records.Item(t, body, record_id, review_state="pending", checkpoint=True,
+                                         parents=[uuid.UUID(_wire(conn, t, row[0]))]),
+                            record_id, f"{records.PREFIX[t]}:{record_id}", new=False)
+    records._prepare_body(conn, plan, {})
+    made = records._write_revision(conn, plan, changeset_id, agent, "undo of an accept: the version waits again", at)
+    credits.copy(conn, made.revision_id, row[0])
+    now = conn.execute(f"SELECT id, n FROM {t}_current WHERE {t}_id = %s", (record_id,)).fetchone()
+    insert_item(conn, t, record_id, made.revision_id, "divergence", changeset_id=changeset_id,
+                details={**(asked[0] or {}), "current_revision_id": _wire(conn, t, now[0]),
+                         "current_revision": now[1], "reopened_from": _wire(conn, t, row[0])}, agent=agent, at=at)
+    return made.revision_id
 
 
 # --- предложения версий: отозвать своё ---

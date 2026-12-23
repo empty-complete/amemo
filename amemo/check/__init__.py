@@ -29,7 +29,7 @@ from typing import Literal
 
 import psycopg
 
-from .. import authorship, objects, records, review, team_kinds
+from .. import authorship, objects, records, review, team_kinds, verbatim
 from ..ids import uuid7
 from ..ocfl_store import ObjectStore
 from . import level1, level2, level3, level4, numbers
@@ -96,6 +96,7 @@ class _Plan:
     diverged: tuple[int, int] | None = None   # расхождение: (база правки, текущая ревизия) — правка ждёт решения
     branch: dict | None = None         # предложение версии: details пункта (база и текущая ревизия по id, ветка)
     replaces: list = field(default_factory=list)   # открытые пункты прежнего предложения той же ветки
+    same: uuid.UUID | None = None      # предложение равно основной версии: новой ревизии нет, ответ «уже есть»
     before: str | None = None          # статус записи до пачки (под блокировкой); у новой — None
     person_status: str = "verified"    # статус новой записи человека (check.submit person_status)
 
@@ -306,7 +307,7 @@ def _write(conn, batch: Batch, plans: list[_Plan], checks: dict[str, list[Source
         if row is None:
             raise records.RecordError(f"{p.item.label}: no such record")
         if p.item.propose is not None:
-            _proposal(conn, p, agent=agent)
+            _proposal(conn, p, agent=agent, status=row[0])
         elif p.item.base_revision is None and on_stale == "diverge":
             raise _NoBase(p.item)
         if p.item.propose is None and p.item.base_revision is not None:
@@ -324,13 +325,18 @@ def _write(conn, batch: Batch, plans: list[_Plan], checks: dict[str, list[Source
     for p in plans:
         if p.item.record_id is None:
             _decide(p, None)
-    planned = [{"label": p.item.label, "target": p.item.target, "planned_status": p.status, "risk": list(p.risk)}
-               for p in plans]
+    planned = [{"label": p.item.label, "target": p.item.target, "planned_status": p.status, "risk": list(p.risk),
+                **({"same": "main", "record_id": str(p.item.record_id), "revision_id": str(p.same)}
+                   if p.same is not None else {})} for p in plans]
     body = report.as_json(levels=levels, records=planned, templates=list(batch.templates), degraded=degraded)
     items = [records.Item(p.item.target, p.item.payload, p.item.record_id,
                           status=p.status if p.item.record_id is None else None,
                           review_state="pending" if p.pending else "none",
-                          checkpoint=p.person and p.item.base_revision is not None,
+                          # a proposal is its own revision even when another person's waiting one has the same text
+                          checkpoint=(p.person and p.item.base_revision is not None)
+                          or (p.item.propose is not None and p.same is None),
+                          proposal=p.item.propose is not None,
+                          parents=[uuid.UUID(p.branch["base_revision_id"])] if p.branch and p.same is None else None,
                           restore_revision=p.item.restore_revision) for p in plans]
     result = records.commit(conn, items, batch.links, agent=agent, activity=activity, reason=reason,
                             check_report=body, crystal=crystal)
@@ -351,7 +357,6 @@ def _write(conn, batch: Batch, plans: list[_Plan], checks: dict[str, list[Source
             reasons = _reasons(conn, p, rev, _same_thing(report, p.item.label, named))
             if p.item.record_id is not None:
                 review.close_stale(conn, t, rev.record_id, at=at)
-            _replace_proposals(conn, p, agent=agent, at=at)
             details = _details(p, report, named)
             for why, extra in reasons:
                 # у source_changed свой вопрос — изменившийся файл: замечаний и кандидатов пакета в нём нет
@@ -360,6 +365,9 @@ def _write(conn, batch: Batch, plans: list[_Plan], checks: dict[str, list[Source
                                           details=item_details, agent=agent, at=at)
                 if item is not None:
                     queued.append({**item, "label": label})
+        if p.item.propose is not None:
+            # a newer version of the same branch closes the older one, also when it equals the main version (server-7)
+            _replace_proposals(conn, p, agent=agent, at=at)
         status = conn.execute(f"SELECT status FROM {t} WHERE id = %s", (rev.record_id,)).fetchone()[0]
         state = conn.execute(f"SELECT review_state FROM {t}_revision WHERE id = %s", (rev.revision_id,)).fetchone()[0]
         out.append({"label": label, "target": t, "record_id": rev.record_id, "revision_id": rev.revision_id,
@@ -375,7 +383,7 @@ def _write(conn, batch: Batch, plans: list[_Plan], checks: dict[str, list[Source
                      {**levels, "5": "queued" if semantic else "not_applicable"}, not queued)
 
 
-def _proposal(conn, p: _Plan, *, agent: str) -> None:
+def _proposal(conn, p: _Plan, *, agent: str, status: str | None = None) -> None:
     """Предложение версии под блокировкой записи: ревизия ждёт решения, какой бы ни была база (решение 7 плана
     версий). База — id ревизии этой записи на сервере (номер у двух историй может совпасть, id — нет): текущая,
     прежняя или чужая ветка (продолжить её). details пункта всегда несут текущую ревизию — номер и id
@@ -385,6 +393,9 @@ def _proposal(conn, p: _Plan, *, agent: str) -> None:
     if not _is_person(agent):
         raise _BadProposal(p.item, "person_only", "only a person proposes a version: an agent writes a draft for "
                                                   "the person instead")
+    if status == "rejected":
+        raise _BadProposal(p.item, "retired_record", "this record of the cloud crystal is rejected: a version cannot "
+                                                     "be proposed to it — ask a member to restore it first")
     base = propose.get("base")
     row = conn.execute(f"SELECT n FROM {t}_revision WHERE id = %s AND {t}_id = %s",
                        (base, record_id)).fetchone() if base is not None else None
@@ -395,17 +406,33 @@ def _proposal(conn, p: _Plan, *, agent: str) -> None:
     if now is None:
         raise _BadProposal(p.item, "base_unknown", "the record has no current revision on the server")
     person, device = str(propose.get("person") or ""), str(propose.get("device") or "")
+    installation, name = propose.get("installation"), propose.get("device_name")
+    # the same computer is one branch: the same token, the same installation, or a token that was revoked when the
+    # computer disconnected and the same device name (it joined again with a new invitation, server-15)
     open_ = conn.execute(
-        "SELECT id, atom_revision_id, details->>'device' FROM review_item WHERE record_id = %s AND reason = 'divergence' "
-        "AND state = ANY(%s) AND details->>'proposal' = 'true' AND details->>'person' = %s",
-        (record_id, list(review.OPEN), person)).fetchall()
-    p.replaces = [(item_id, rev) for item_id, rev, dev in open_ if dev == device]
+        "SELECT i.id, i.atom_revision_id, i.details->>'device', i.details->>'installation', t.revoked_at IS NOT NULL, "
+        "t.device FROM review_item i LEFT JOIN access_token t ON t.id::text = i.details->>'device' "
+        "WHERE i.record_id = %s AND i.reason = 'divergence' AND i.state = ANY(%s) AND i.details->>'proposal' = 'true' "
+        "AND i.details->>'person' = %s", (record_id, list(review.OPEN), person)).fetchall()
+    p.replaces = [(item_id, rev) for item_id, rev, dev, inst, revoked, old_name in open_
+                  if dev == device or (installation and inst == installation)
+                  or (revoked and dev != device and name is not None and old_name == name)]
     if len(open_) - len(p.replaces) >= PROPOSALS_MAX:
         raise _BadProposal(p.item, "too_many_versions", f"at most {PROPOSALS_MAX} versions of one member wait at a "
                                                         "record: withdraw one first")
     p.diverged = (row[0], now[1])
     p.branch = {"proposal": True, "base_revision_id": str(base), "current_revision_id": str(now[0]),
-                "person": person, "device": device, "device_name": propose.get("device_name")}
+                "person": person, "device": device, "device_name": name,
+                **({"installation": installation} if installation else {})}
+    # the same text as the main version is answered as what it is: already there (server-7)
+    try:
+        body_hash, exact = records.body_hash(conn, records.Item(t, p.item.payload, record_id))
+    except records.RecordError:
+        return                       # e.g. a reference to a new record of the same unit: commit settles it
+    same = conn.execute(f"SELECT id FROM {t}_current WHERE {t}_id = %s AND content_hash = %s",
+                        (record_id, body_hash)).fetchone()
+    if same is not None and verbatim.load(conn, t, [same[0]]).get(same[0], {}) == exact:
+        p.same = same[0]
 
 
 def _replace_proposals(conn, p: _Plan, *, agent: str, at) -> None:
@@ -416,6 +443,17 @@ def _replace_proposals(conn, p: _Plan, *, agent: str, at) -> None:
         if conn.execute(f"SELECT review_state FROM {p.item.target}_revision WHERE id = %s",
                         (revision_id,)).fetchone()[0] == "pending":
             records.decide(conn, p.item.target, revision_id, False, agent=agent)
+
+
+def validate(conn, target: str, record_id: uuid.UUID, payload: dict, *, agent: str) -> list[dict]:
+    """Уровень 1 и виды кристалла над одним новым текстом существующей записи, без записи: тот же отказ, что у
+    любой правки (принятие версии как объединение, review._take_divergent). Нарушения [{code, where, message}]."""
+    crystal = conn.execute(f"SELECT crystal FROM {target} WHERE id = %s", (record_id,)).fetchone()[0]
+    report = Report()
+    batch = level1.check(conn, [Proposal(target, payload, record_id=record_id)], [], report, agent=agent,
+                         crystal=crystal)
+    team_kinds.check(conn, batch, report, crystal=crystal, agent=agent)
+    return [{"code": i.code, "where": i.where, "message": i.message} for i in report.violations()]
 
 
 def _owner(conn, target: str, record_id: uuid.UUID) -> str | None:
