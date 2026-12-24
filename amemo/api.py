@@ -382,20 +382,21 @@ def thought_suggestions(conn: psycopg.Connection, text, crystal=None) -> list[di
     from . import visibility
     memory = authorship.memory_sql("a.id", owner=None, active=False, params=params)
     match += f" AND NOT ({memory}) AND {visibility.sql('a')}"
-    rows = conn.execute(
-        f"SELECT a.id, {title}, r.recorded_at, c.id, c.name FROM atom a JOIN atom_current r ON r.atom_id = a.id "
-        f"JOIN crystal c ON c.id = a.crystal{join} "
-        "WHERE a.status IN ('draft', 'needs_review', 'auto_verified', 'verified') "
-        "AND coalesce(r.payload->'scope'->>'visibility', '') <> 'private'"
-        f"{match} ORDER BY {rank}r.recorded_at DESC, a.id DESC LIMIT %(take)s",
-        {**params, "take": 3 if crystal_id is not None else 3 * FOLD_WIDER}).fetchall()
+    sql = (f"SELECT a.id, {title}, r.recorded_at, c.id, c.name FROM atom a JOIN atom_current r ON r.atom_id = a.id "
+           f"JOIN crystal c ON c.id = a.crystal{join} "
+           "WHERE a.status IN ('draft', 'needs_review', 'auto_verified', 'verified') "
+           "AND coalesce(r.payload->'scope'->>'visibility', '') <> 'private'"
+           f"{match} {{only}}ORDER BY {rank}r.recorded_at DESC, a.id DESC LIMIT %(take)s")
+    rows = conn.execute(sql.replace("{only}", ""), {**params, "take": 3 if crystal_id is not None else 3 * FOLD_WIDER}
+                        ).fetchall()
     if crystal_id is None:
-        # all crystals: a record and its cloud version are one thought — the cloud row steps back for its own one
-        # among the found (view-r4-suggestions-twice); folded in Python on a wider page, then cut, so the query
-        # costs what it cost
-        from .versions import view as versions_view
-        kept = set(versions_view.fold_refs(conn, [f"atm:{r[0]}" for r in rows]))
-        rows = [r for r in rows if f"atm:{r[0]}" in kept][:3]
+        # all crystals: a record and its cloud version are one thought (view-r4-suggestions-twice) — each row is
+        # replaced by the version it is shown as when that one passes the same conditions, so the thought is the own
+        # one even when every cloud row is newer than every own row (a base uploaded as a bundle:
+        # r4v-suggest-only-cloud-rows)
+        rows = _shown_rows(conn, rows, lambda only: conn.execute(
+            sql.replace("{only}", "AND a.id = ANY(%(only)s::uuid[]) "), {**params, "only": only, "take": len(only)}
+        ).fetchall())[:3]
     return [{"ref": f"atm:{record_id}", "title": (private.strip(label).strip().splitlines() or [""])[0][:220],
              "recorded_at": _iso(at), "crystal": {"id": str(place), "name": place_name}}
             for record_id, label, at, place, place_name in rows]
@@ -1083,8 +1084,10 @@ def graph(conn: psycopg.Connection, ref=None, *, depth=None, limit=None, project
     map_edges = found["edges"]
     if start is not None:
         # Окрестность задаёт узлы и расстояния. Карте также нужны параллельные и поперечные связи.
-        # The links of the nodes' versions too, drawn from the nodes (amemo/versions).
-        map_edges = recipes._version_edges(conn, kept, frozenset(rels) if rels else None)
+        # All crystals: the links of the nodes' versions too, drawn from the nodes (amemo/versions); one crystal: its
+        # own lines only (view-r5-one-crystal-foreign-lines)
+        map_edges = (recipes._version_edges(conn, kept, frozenset(rels) if rels else None) if crystal is None
+                     else recipes._graph_edges(conn, kept, frozenset(rels) if rels else None, inner=True))
     shown_before = len(nodes)
     nodes, map_edges, kept = _fold_versions(conn, nodes, map_edges, start)
     folded = shown_before - len(nodes)          # a record and its cloud version are one node and count once
@@ -1486,23 +1489,41 @@ def suggest(conn: psycopg.Connection, *, q=None, target=None, kind=None, limit=N
     limit = _int(limit, "limit", low=1, high=50, default=SUGGEST_LIMIT)
     text = unicodedata.normalize("NFC", (q or "").strip().lstrip("@#["))
     esc = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-    rows = conn.execute(
-        "SELECT ref, target, kind_or_class, label FROM ("
-        "SELECT 'atm:' || r.id AS ref, 'atom' AS target, r.kind AS kind_or_class, "
-        "coalesce(c.payload->'label'->>%(lang)s, c.payload->'label'->>'ru', c.payload->'label'->>'en') AS label, "
-        "c.recorded_at AS at FROM atom r JOIN atom_current c ON c.atom_id = r.id "
-        "WHERE r.status NOT IN ('rejected', 'deprecated', 'superseded') "
-        "AND (%(kinds)s::text[] IS NULL OR r.kind = ANY(%(kinds)s::text[]))) x "
-        f"WHERE {lang.unicode_lower('label')} LIKE {lang.unicode_lower('%(any)s')} "
-        f"ORDER BY {lang.unicode_lower('label')} LIKE {lang.unicode_lower('%(start)s')} DESC, at DESC, ref LIMIT %(limit)s",
-        {"lang": lang.current() or "ru", "any": f"%{esc}%", "start": f"{esc}%", "limit": limit * FOLD_WIDER,
-         "kinds": kinds}).fetchall()
-    # a record and its cloud version are one suggestion: the cloud row steps back for its own one among the found
-    # (view-r4-suggestions-twice); folded in Python on a wider page, then cut, so the query costs what it cost
+    sql = ("SELECT id, target, kind_or_class, label FROM ("
+           "SELECT r.id, 'atom' AS target, r.kind AS kind_or_class, "
+           "coalesce(c.payload->'label'->>%(lang)s, c.payload->'label'->>'ru', c.payload->'label'->>'en') AS label, "
+           "c.recorded_at AS at FROM atom r JOIN atom_current c ON c.atom_id = r.id "
+           "WHERE r.status NOT IN ('rejected', 'deprecated', 'superseded') {only}"
+           "AND (%(kinds)s::text[] IS NULL OR r.kind = ANY(%(kinds)s::text[]))) x "
+           f"WHERE {lang.unicode_lower('label')} LIKE {lang.unicode_lower('%(any)s')} "
+           f"ORDER BY {lang.unicode_lower('label')} LIKE {lang.unicode_lower('%(start)s')} DESC, at DESC, id "
+           "LIMIT %(limit)s")
+    params = {"lang": lang.current() or "ru", "any": f"%{esc}%", "start": f"{esc}%", "kinds": kinds}
+    rows = conn.execute(sql.replace("{only}", ""), {**params, "limit": limit * FOLD_WIDER}).fetchall()
+    # a record and its cloud version are one suggestion (view-r4-suggestions-twice): each row is replaced by the
+    # version it is shown as when that one passes the same conditions (text, kind), so a pick names the own record
+    # even when every cloud row is newer than every own row (r4v-suggest-only-cloud-rows)
+    rows = _shown_rows(conn, rows, lambda only: conn.execute(
+        sql.replace("{only}", "AND r.id = ANY(%(only)s::uuid[]) "), {**params, "only": only, "limit": len(only)}
+    ).fetchall())[:limit]
+    return [{"ref": f"atm:{i}", "target": t, "kind_or_class": k, "label": label or f"atm:{i}"}
+            for i, t, k, label in rows]
+
+
+def _shown_rows(conn: psycopg.Connection, rows: list, read) -> list:
+    """rows (first column the record id) with each row replaced by the version it is shown as in «Все кристаллы»
+    (versions.view.shown_as) when read(ids) — the same query for those ids — returns that version, i.e. it passes
+    the same conditions; else the row stays itself. Order kept, repeats removed."""
     from .versions import view as versions_view
-    kept = set(versions_view.fold_refs(conn, [r[0] for r in rows]))
-    rows = [r for r in rows if r[0] in kept][:limit]
-    return [{"ref": r, "target": t, "kind_or_class": k, "label": label or r} for r, t, k, label in rows]
+    shown = versions_view.shown_as(conn, [r[0] for r in rows])
+    passing = {r[0]: r for r in read(sorted(set(shown.values())))} if shown else {}
+    out, seen = [], set()
+    for row in rows:
+        row = passing.get(shown.get(row[0]), row)
+        if row[0] not in seen:
+            seen.add(row[0])
+            out.append(row)
+    return out
 
 
 def templates(conn: psycopg.Connection, *, target=None, crystal=None, library=False) -> list[dict]:

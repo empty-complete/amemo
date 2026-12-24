@@ -573,13 +573,15 @@ def fold_channels(conn: psycopg.Connection, channels: Mapping[str, list[dict] | 
     if not groups:
         return dict(channels)
     # how strongly each row matched by its words: its strongest lexical channel (STRENGTH), and within «any of the
-    # words» its rank there — a weak match of one version does not stand for an exact one of another
+    # words» its match value there — a weak match of one version does not stand for an exact one of another
     # (view-r4-any-word-is-enough); a row found only by meaning is weakest
     weakest = (len(LEXICAL), 0)
     strength: dict[str, tuple[int, int]] = {}
     for name in LEXICAL:
         for row in channels.get(name) or []:
-            mine = (STRENGTH[name], row["rank"] if name == "fts_any" else 0)
+            # within «any of the words» the match value (ts_rank_cd, higher is better), not the position: equal
+            # texts are a tie, and a tie keeps the own row (r4v-any-word-tie-shows-cloud)
+            mine = (STRENGTH[name], -(row.get("source_rank") or 0) if name == "fts_any" else 0)
             strength[row["ref"]] = min(strength.get(row["ref"], weakest), mine)
     into: dict[str, str] = {}
     for group in groups:                # the first stands for all, unless another one matched more strongly
