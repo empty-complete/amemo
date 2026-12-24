@@ -14,10 +14,14 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # A job that hangs is stopped at timeout-minutes, well above its usual time (tests: 14 to 20 minutes before
+  # pytest-xdist); a test that runs longer than 300 s prints the stacks of its process (faulthandler_timeout), so the
+  # log shows where it hangs.
   # the suite in parts that run at the same time, each with its own database (tools/test_shard.py); the checks that are
   # not pytest run once, in part 1. The required check is the job test below: it passes only when every part passed
   tests:
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -79,9 +83,9 @@ jobs:
           python tools/test_shard.py "$PART" 4 > part.txt
           wc -l part.txt
           mapfile -t files < part.txt
-          pytest -q -p no:cacheprovider -rA --durations=20 -n auto --dist loadfile -m "not serial" "${files[@]}" | tee pytest.log
+          pytest -q -p no:cacheprovider -rA --durations=20 -o faulthandler_timeout=300 -n auto --dist loadfile -m "not serial" "${files[@]}" | tee pytest.log
           set +e
-          pytest -q -p no:cacheprovider -rA --durations=20 -m serial "${files[@]}" | tee -a pytest.log
+          pytest -q -p no:cacheprovider -rA --durations=20 -o faulthandler_timeout=300 -m serial "${files[@]}" | tee -a pytest.log
           code=${PIPESTATUS[0]}
           set -e
           [ "$code" = 0 ] || [ "$code" = 5 ]      # 5: none of these files has a serial test
@@ -122,6 +126,7 @@ jobs:
     needs: tests
     if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Every part of the suite passed
         env:
@@ -135,6 +140,7 @@ jobs:
   # содержимое для базы изменилось с последнего выпуска, обязан поднять версию (tools/check_pack_versions.py)
   upgrade:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     env:
       ADMIN_DSN: postgresql://test:test@localhost:5433/test
     services:
@@ -188,6 +194,7 @@ jobs:
   # образ службы: обе цели Dockerfile, служба из compose отвечает /health и проходит amemo doctor
   docker:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - run: docker compose config -q
@@ -217,6 +224,7 @@ jobs:
   # database»; колесо ветки — через uv tool install, как у пользователя; затем tools/windows_smoke.py
   windows:
     runs-on: windows-latest
+    timeout-minutes: 30
     env:
       PG_INSTALLER: https://get.enterprisedb.com/postgresql/postgresql-18.6-5-windows-x64.exe
       PG_INSTALLER_SHA256: 227E2BC08091B4C2B8338C7D61B11D057F895711480B006F90BFCFCD2410A58A

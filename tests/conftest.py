@@ -136,10 +136,15 @@ WORKER = os.environ.get("PYTEST_XDIST_WORKER", "")
 
 
 def _worker_dsn(dsn: str) -> str:
+    """The same address with the worker's database; a URL stays a URL, so the test ids (pg5433) stay the same."""
+    from urllib.parse import urlsplit
+
     from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
-    params = conninfo_to_dict(dsn)
-    return make_conninfo(**{**params, "dbname": f"{params.get('dbname') or 'test'}_{WORKER}"})
+    name = f"{conninfo_to_dict(dsn).get('dbname') or 'test'}_{WORKER}"
+    if "://" in dsn:
+        return urlsplit(dsn)._replace(path=f"/{name}").geturl()
+    return make_conninfo(dsn, dbname=name)
 
 
 TEST_DSNS = [_worker_dsn(dsn) for dsn in ADMIN_DSNS] if WORKER else ADMIN_DSNS
