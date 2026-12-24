@@ -123,6 +123,9 @@ def discover(conn: psycopg.Connection, *, crystal: uuid.UUID | None = None,
     pairs were written or completed. A writing call: settle() runs it, never a reading route."""
     if record is not None:
         return _make_pairs(conn, _found_for_record(conn, record))
+    # a base that already holds a pair waiting in the crystal its own record moved into heals here (exchange-r4-1)
+    conn.execute("DELETE FROM version_pair p USING atom a WHERE p.cloud IS NULL AND a.id = p.mine "
+                 "AND a.crystal = p.crystal AND (%(c)s::uuid IS NULL OR p.crystal = %(c)s)", {"c": crystal})
     made = _pairs_by_id(conn, crystal)
     made += _make_pairs(conn, _found_in_crystal(conn, crystal), analyze=False)
     if made >= 500:
@@ -204,10 +207,12 @@ def _found_in_crystal(conn, crystal: uuid.UUID | None) -> list[tuple]:
         params)]
     # a pair that waits for its cloud row (it was removed: disconnected, purged) and a row with its wire id came
     # again: whatever found it first (an own version «Вести свою версию» has a new id and no rule above finds it)
+    # never the record itself, and only while my record is at home (exchange-r4-1)
     found += [(a, c, w, b, how) for a, c, w, b, how in conn.execute(
         "SELECT p.mine, p.crystal, p.wire, b.id, p.found FROM version_pair p JOIN atom b ON b.crystal = p.crystal "
         "AND coalesce(b.origin, b.id) = p.wire JOIN crystal cb ON cb.id = b.crystal JOIN atom a ON a.id = p.mine "
-        f"WHERE p.cloud IS NULL AND {CLOUD_OF_B} AND {cond}", params)]
+        f"JOIN crystal cr ON cr.id = a.crystal WHERE p.cloud IS NULL AND b.id <> p.mine AND {CLOUD_OF_B} "
+        f"AND {PERSONAL_CRYSTAL} AND {cond}", params)]
     return found
 
 
@@ -683,6 +688,11 @@ class PairFacts:
     base_at_cloud: datetime | None = None
     renames_own: list = field(default_factory=list)      # tag renames (from, to) since the base, in order
     renames_cloud: list = field(default_factory=list)
+    # the seen text is not in the line of the present cloud row (a server made again from an older bundle): the
+    # state is shown, but the pair stays out of the bulk lines (loss-r4-2, decision 4)
+    unproven: bool = False
+    # my revisions written by undone actions of any pair of my record (loss-r4-7); None — read from this pair only
+    gone: frozenset | None = None
 
     @property
     def last(self) -> AnswerRow | None:
@@ -774,6 +784,7 @@ def _facts_of_crystal(conn, crystal: uuid.UUID, pairs: Sequence[Pair], *, histor
         if s.payload is not None:
             s.key = keys.key_of(s.revision, s.payload)
     differ = [f for f in out if _differs(f)]
+    _gone(conn, differ)
     if light:
         _load(conn, [x for f in differ for x in (f.own, f.cloud)])
     # the stored texts of the answers name records by wire id: back to the local ids of this crystal (one statement)
@@ -781,11 +792,15 @@ def _facts_of_crystal(conn, crystal: uuid.UUID, pairs: Sequence[Pair], *, histor
     local = wire_to_local(conn, crystal, ref_ids(*stored)) if stored else {}
     keys.prepare([x.payload for f in differ for x in (f.own, f.cloud) if x.payload] + stored)
     need_history = [f for f in differ if f.newest(seen=True) is None] if histories else []
-    history = _histories(conn, [x for f in need_history for x in (f.own.atom, f.cloud.atom)]) if need_history else {}
+    # an answered text that is no revision of the present cloud row by id: its texts decide (loss-r4-2)
+    doubtful = _seen_elsewhere(conn, [f for f in differ if f.newest(seen=True) is not None])
+    loaded = need_history + doubtful
+    history = _histories(conn, [x for f in loaded for x in (f.own.atom, f.cloud.atom)]) if loaded else {}
     if history:
         keys.prepare([body for rows in history.values() for _, _, body, _, _ in rows])
+    doubt = {f.pair.id for f in doubtful}
     for f in out:
-        _base(conn, f, keys, history, local, light=light)
+        _base(conn, f, keys, history, local, light=light, doubt=f.pair.id in doubt)
     if histories:
         _met_again(conn, [f for f in out if _apart(f)], keys)
     _renames(conn, out)
@@ -863,22 +878,74 @@ def _histories(conn, atoms: Sequence[uuid.UUID]) -> dict[uuid.UUID, list[tuple]]
     return out
 
 
+def _gone(conn, items: Sequence[PairFacts]) -> None:
+    """f.gone for these pairs: my revisions written by undone update, merge and own answers of every pair of my
+    record, also those with other cloud crystals (loss-r4-7). One statement."""
+    if not items:
+        return
+    by_mine: dict[uuid.UUID, set] = {}
+    for mine, rev in conn.execute(
+            "SELECT p.mine, va.mine_after FROM version_answer va JOIN version_pair p ON p.id = va.pair "
+            "WHERE p.mine = ANY(%s::uuid[]) AND va.undone_at IS NOT NULL AND va.mine_after IS NOT NULL "
+            "AND va.mine_after IS DISTINCT FROM va.mine_before AND va.answer IN ('update', 'merge', 'own')",
+            (list({f.own.atom for f in items}),)):
+        by_mine.setdefault(mine, set()).add(rev)
+    for f in items:
+        f.gone = frozenset(by_mine.get(f.own.atom, ()))
+
+
 def _not_undone(f: PairFacts, own_rows: Sequence[tuple]) -> list[tuple]:
     """My revisions without those an undone action wrote: an undone update is no proof that my text held the cloud
     text, else the undo would leave the cloud text answered (actions-14)."""
-    gone = {a.mine_after for a in f.answers if a.undone_at is not None and a.mine_after != a.mine_before
-            and a.answer in ("update", "merge", "own")}
+    gone = f.gone if f.gone is not None else {
+        a.mine_after for a in f.answers if a.undone_at is not None and a.mine_after != a.mine_before
+        and a.answer in ("update", "merge", "own")}
     return [row for row in own_rows if row[3] not in gone] if gone else list(own_rows)
 
 
+def _seen_elsewhere(conn, items: Sequence[PairFacts]) -> list[PairFacts]:
+    """Pairs whose newest seen revision is not a revision of their present cloud row (by wire id), or that saw a
+    text without a revision (the answer «base» of remote.rebuild): one statement for all of them."""
+    items = [f for f in items if f.cloud is not None]
+    if not items:
+        return []
+    asked = [(f.cloud.atom, f.newest(seen=True).seen_revision) for f in items]
+    pairs = [(a, r) for a, r in asked if r is not None]
+    there = {(a, w) for a, w in conn.execute(
+        "SELECT r.atom_id, coalesce(r.origin, r.id) FROM atom_revision r JOIN unnest(%s::uuid[], %s::uuid[]) "
+        "q(a, w) ON r.atom_id = q.a AND coalesce(r.origin, r.id) = q.w",
+        ([a for a, _ in pairs], [r for _, r in pairs]))} if pairs else set()
+    return [f for f, (a, r) in zip(items, asked) if r is None or (a, r) not in there]
+
+
+def _went_back(f: PairFacts, keys: Keys, history: Mapping[uuid.UUID, list[tuple]], seen) -> bool:
+    """The seen text is not in the line of the present cloud row (loss-r4-2). Its text among the row's revisions
+    proves it after all. When the cloud head is the text of one of my earlier revisions, the cloud went back: that
+    text is the base, so my text is the newer one. Otherwise the answer stays the base, unproven: it is shown, and
+    left out of the bulk lines. True when the base was set here."""
+    cloud_rows = history.get(f.cloud.atom, [])
+    if seen.seen_key in {keys.of(rid, b) for _, _, b, rid, _ in cloud_rows}:
+        return False
+    own_rows = _not_undone(f, history.get(f.own.atom, []))
+    if any(keys.of(rid, b) == f.cloud.key for _, _, b, rid, _ in own_rows):
+        f.base_key, f.base_revision, f.base_how = f.cloud.key, f.cloud.wire_revision, "key"
+        f.base_body = f.cloud.payload
+        f.taken_revision, f.taken_body = f.cloud.wire_revision, None
+        return True
+    f.unproven = True
+    return False
+
+
 def _base(conn, f: PairFacts, keys: Keys, history: Mapping[uuid.UUID, list[tuple]], local: Mapping[str, str], *,
-          light: bool = False) -> None:
+          light: bool = False, doubt: bool = False) -> None:
     seen = f.newest(seen=True)
     taken = f.newest(taken=True)
     if taken is not None:
         f.taken_revision = taken.taken_revision
         if taken.taken_body is not None:
             f.taken_body = map_refs(taken.taken_body, local)
+    if seen is not None and doubt and _went_back(f, keys, history, seen):
+        return
     if seen is not None:
         f.base_key, f.base_revision, f.base_how = seen.seen_key, seen.seen_revision, "answer"
         f.base_body = map_refs(seen.seen_body, local) if seen.seen_body is not None else None
@@ -1027,10 +1094,17 @@ class Dot:
 
 
 def dots(conn: psycopg.Connection, atom: uuid.UUID) -> list[Dot]:
-    """Every revision of a cloud row, oldest first."""
-    return [Dot(w, n, rs, tuple(p) if p else None, b, at) for w, n, rs, p, b, at in conn.execute(
-        "SELECT coalesce(origin, id), n, review_state, parents, payload, recorded_at FROM atom_revision "
-        "WHERE atom_id = %s ORDER BY n", (atom,))]
+    """Every revision of a cloud row, oldest first. A parent that is no revision of this row (the id of the
+    revision in the source base of a bundle, bundle._parents) counts as no parent (loss-r4-1): the revision is
+    then main by its state, and its ancestors go on through the main revision before it."""
+    rows = conn.execute("SELECT coalesce(origin, id), n, review_state, parents, payload, recorded_at "
+                        "FROM atom_revision WHERE atom_id = %s ORDER BY n", (atom,)).fetchall()
+    known = {r[0] for r in rows}
+    out = []
+    for w, n, rs, p, b, at in rows:
+        here = tuple(x for x in (p or ()) if x in known)
+        out.append(Dot(w, n, rs, here or None, b, at))
+    return out
 
 
 def _ancestors(history: Sequence[Dot], wire) -> dict:
@@ -1099,11 +1173,18 @@ def taken_of(conn: psycopg.Connection, f: PairFacts, history: Sequence[Dot] | No
     dot = next((d for d in history if str(d.wire) == str(wire)), None)
     if dot is not None:
         return wire, dot.payload
-    if f.taken_body is not None:
-        return wire, f.taken_body
-    if str(wire) == str(f.base_revision) and f.base_body is not None:
-        return wire, f.base_body
-    return None
+    body = f.taken_body if f.taken_body is not None else \
+        f.base_body if str(wire) == str(f.base_revision) else None
+    if body is None:
+        return None
+    # the taken revision is not one of the present cloud row (a server made again from a bundle gives its
+    # revisions new ids): the server knows only its own, so the parent is the newest revision here with the same
+    # text, or nothing is proven (loss-r4-5)
+    keys = Keys(conn, crystal=f.pair.crystal)
+    keys.prepare([body, *[d.payload for d in history]])
+    want = keys.key(body)
+    same = [d for d in history if d.review_state in ("none", "accepted") and keys.key(d.payload) == want]
+    return (same[-1].wire, same[-1].payload) if same else None
 
 
 def settle_sent(conn: psycopg.Connection, pairs: Sequence[Pair] = (), *, crystal: uuid.UUID | None = None) -> int:
@@ -1245,6 +1326,8 @@ def row_of(f: PairFacts) -> str | None:
     s = f.state
     if s is None or s.kind in (state.Kind.DIFFERENT, state.Kind.OWN_RETIRED, state.Kind.OWN_ALONE):
         return None
+    if f.unproven and not s.quiet and s.kind != state.Kind.SAME:
+        return "look"                  # an unproven base is asked about, never taken in bulk (loss-r4-2)
     if s.quiet:
         return "kept"
     if s.kind == state.Kind.SAME:
