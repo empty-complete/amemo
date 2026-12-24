@@ -765,6 +765,7 @@ def send(conn: psycopg.Connection, ref, body, *, agent: str, objects=None) -> di
             # when it arrives with the next exchange it is mine, and its outcome moves my base
             with conn.transaction():
                 _sent(conn, out, proposal, agent=agent)
+            _files_sent(conn, out)
             raise VersionError("the answer of the server was lost: the version may already wait there — the next "
                                "exchange shows it", code="send_unknown", status=409) from None
         raise VersionError(str(e), code="send_refused", status=409, reason=e.code) from None
@@ -774,6 +775,7 @@ def send(conn: psycopg.Connection, ref, body, *, agent: str, objects=None) -> di
         raise VersionError("the server did not take the version: " + "; ".join(
             str(i.get("message")) for i in issues[:3]), code="send_refused", status=409,
             reason=(issues[0].get("code") if issues else "rejected"))
+    _files_sent(conn, out)
     try:                                       # the proposal comes into the copy at once; a failure waits
         sync.pull(conn, remote.name, transport, store=objects)
     except sync.SyncError:
@@ -785,6 +787,17 @@ def send(conn: psycopg.Connection, ref, body, *, agent: str, objects=None) -> di
                         "LIMIT 1", (proposal,)).fetchone()
     return {"ref": f"atm:{out.t.mine}", "revision": None, "revision_id": None, "changeset_id": None,
             "answer": str(answer_id), "status": out.t.own_status, "proposal": str(item[0]) if item else None}
+
+
+def _files_sent(conn, out: Outgoing) -> None:
+    """The files the sent version cites are files of the cloud crystal sent from here, as when publishing: the
+    proposal that comes back names them by these ids, else the copy sets it aside (fixes-server-4)."""
+    from .. import outgoing
+    cited = [uuid.UUID(o) for o in outgoing.objects_of(out.item["body"])]
+    if cited:
+        with conn.transaction():
+            conn.execute("INSERT INTO sync_object (object_id, remote, origin) SELECT o.id, %s, 'local' FROM object o "
+                         "WHERE o.id = ANY(%s) ON CONFLICT DO NOTHING", (out.remote.id, cited))
 
 
 def _sent(conn, out: Outgoing, proposal: uuid.UUID, *, agent: str) -> uuid.UUID:
