@@ -163,8 +163,8 @@ docker compose -f docker-compose.team.yml --env-file .env.team exec amemo amemo 
 - A person id that is already known in this crystal cannot join with an ordinary invitation, with one exception: an
   id the server knows only as the author of imported or exchanged records (never a member, no token, no invitation of
   its own). The person who joins with it becomes a member under it and the records keep their author; the access log
-  and the member list say so, with the name the records came with («joined as the author of 12 records, before:
-  Olga», «вошёл как автор 12 записей, раньше: Ольга»; also in `amemo team members` and `amemo team log`). **A second
+  and the member list say so, with the name the records came with («joined as the author of 12 imported records,
+  before: Olga», «вход как автор 12 перенесённых записей, раньше: Ольга»; also in `amemo team members` and `amemo team log`). **A second
   device of a member** joins with a *device invitation*: the member creates one for themselves with a signed-in device
   (`POST /api/v1/team/invitations` with `{"member": "<their uid>"}`), or an administrator creates one for a member
   who lost every device (`amemo team invite --member <uid>`). A device invitation keeps the member's role and expires
@@ -178,7 +178,8 @@ docker compose -f docker-compose.team.yml --env-file .env.team exec amemo amemo 
   they send replaces the old one and the access log has a new `join_device` row that says so. Their old tokens stay
   revoked.
 - If a connection breaks after the server accepted the code but before the answer arrived (a timeout), connecting
-  again with the same code from the same device within 15 minutes gives a new token, as long as the first one was
+  again with the same code from the same device within 15 minutes (`amemo remote add`, Connect a crystal in Settings
+  or the browser page) gives a new token, as long as the first one was
   never used. The browser page keeps its person id with the code for the session, so pressing Join again there does
   the same. Later, or from another device, the code is used up: ask the administrator for a device invitation.
 - A device invitation pasted into the amemo of another computer that still has its own id is refused before the code
@@ -188,16 +189,18 @@ docker compose -f docker-compose.team.yml --env-file .env.team exec amemo amemo 
 ### When someone joined under another person's id
 
 The person id is not secret, so someone with an ordinary invitation can join under the id of an author of imported
-records before that author does. The member list shows it («joined as the author of N records, before: Olga»), and the
+records before that author does. The member list shows it («joined as the author of N imported records, before: Olga»), and the
 author then gets `409 identity_taken`. To give the id back without losing anything:
 
-1. Revoke the taker's devices, not the membership: the cross next to each device under their row in the member list
-   (or `GET` and `DELETE /api/v1/team/tokens`).
-2. Make a device invitation for that id (`amemo team invite --member <uid>`) and send it to the real author. Joining
-   with it gives them a token under their id, and the name they send replaces the taker's.
+1. Remove the member (`amemo team remove <uid>`, or Remove in the member list). This revokes every token of the id
+   and deletes the device invitations made for it, including one the taker may have kept for themselves.
+2. Readmit the real author: make a device invitation for that id (`amemo team invite --member <uid>`, or Readmit
+   (Вернуть) under Removed (Исключённые)) and send it to them. Joining with it lifts the removal and gives them a token
+   under their id, and the name they send replaces the taker's.
 3. Invite the taker again with an ordinary invitation if they should stay; they get an id of their own.
 
-Removing the taker first also works now: the device invitation then readmits the id.
+Revoking the taker's devices without removing the member is not enough: the taker keeps the name, and a device
+invitation they made for that id still lets them back in.
 
 Each device gets its own token (`amt_…`, 256 random bits, shown once; only its hash is stored). A member lists and
 revokes their own devices (`GET`/`DELETE /api/v1/team/tokens`); an administrator sees and revokes any. Revocation,

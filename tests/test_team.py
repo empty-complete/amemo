@@ -1,7 +1,9 @@
 """Командный кристалл на уровне базы (amemo/team.py): режим команды, приглашения, вход по токену, роли, последний
 администратор (в том числе при двух одновременных соединениях), журнал доступа."""
+import re
 import threading
 import uuid
+from pathlib import Path
 
 import psycopg
 import pytest
@@ -251,6 +253,56 @@ def test_a_removed_member_is_readmitted_with_a_device_invitation(kb):
     with pytest.raises(team.TeamError) as e:                    # для действующего участника роль не меняют так
         team.invite(kb, member=uid, role="admin")
     assert e.value.code == "bad_request"
+
+
+def test_an_author_id_taken_by_someone_else_goes_back_by_remove_and_readmit(kb, store, docs):
+    """Весь путь из docs/team-server.md «When someone joined under another person's id»: перенос с автором Ольгой,
+    Mallory входит обычным приглашением под её id и заводит себе приглашение устройства на 30 дней; администратор
+    исключает участника и возвращает id приглашением устройства. Ольга — участник под своим именем, токены Mallory
+    отозваны, а сохранённое Mallory приглашение не принимается."""
+    world = initialised(kb)
+    olga = ids.uuid7()
+    authored(kb, store, docs, olga, "Анкер держит кронштейн фасада")
+    taker = joined(kb, "reader", "Mallory", uid=str(olga), device="laptop")
+    kept = team.invite(kb, member=str(olga), days=30, actor=olga)   # читатель — для своего id
+    with pytest.raises(team.TeamError) as e:
+        team.join(kb, team.invite(kb, role="member")["code"], name="Ольга", uid=str(olga), device="olga")
+    assert e.value.code == "identity_taken"
+    taken = str(e.value)
+    team.remove(kb, olga, actor=world["admin"])
+    back = team.invite(kb, member=str(olga), role="member", actor=world["admin"])
+    came = team.join(kb, back["code"], name="Ольга", uid=str(olga), device="olga")
+    assert came["member"]["name"] == "Ольга" and came["member"]["role"] == "member"
+    row = team.member(kb, olga)
+    assert row["removed_at"] is None and row["name"] == "Ольга" and row["tokens"] == 1
+    assert kb.execute("SELECT name FROM person WHERE uid = %s", (olga,)).fetchone()[0] == "Ольга"
+    assert team.authenticate(kb, taker["token"]) is None
+    with pytest.raises(team.TeamError) as e:                    # приглашение, сохранённое захватчиком, удалено
+        team.join(kb, kept["code"], name="Mallory", uid=str(olga), device="mallory")
+    assert e.value.code == "invitation_invalid"
+    with pytest.raises(team.TeamError):
+        team.preview(kb, kept["code"])
+    assert team.authenticate(kb, came["token"]).person == olga
+    guide = (Path(__file__).parents[1] / "docs" / "team-server.md").read_text(encoding="utf-8")
+    steps = guide.split("### When someone joined under another person's id", 1)[1].split("\n\n", 3)[2]
+    assert steps.startswith("1. Remove the member") and "amemo team invite --member" in steps
+    # отказ identity_taken называет раздел руководства, который в нём есть
+    section = re.search(r"docs/team-server\.md, ([^)]+)\)", taken).group(1)
+    assert f"\n## {section}\n" in guide
+
+
+def test_the_guide_quotes_the_screen_text_of_a_taken_author_id():
+    """Руководство цитирует строку журнала так, как её показывает приложение (web/src/features/team/i18n)."""
+    import json
+    root = Path(__file__).parents[1]
+    guide = (root / "docs" / "team-server.md").read_text(encoding="utf-8")
+    guide = re.sub(r"\s+", " ", guide)
+    for lang, name in (("ru", "Ольга"), ("en", "Olga")):
+        texts = json.loads((root / "web/src/features/team/i18n" / f"{lang}.json").read_text(encoding="utf-8"))
+        section = texts["team"]["section"]
+        shown = (section["joined_as_author_many" if lang == "ru" else "joined_as_author_other"]
+                 .replace("{{count}}", "12") + ", " + section["before"].replace("{{name}}", name))
+        assert f"«{shown}»" in guide, shown
 
 
 def test_the_author_count_reads_each_import_report_once(kb):

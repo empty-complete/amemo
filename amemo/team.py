@@ -574,7 +574,7 @@ def _join_new(conn, role: str, name, uid, device: str, invited_by, reserved: fro
                 raise TeamError(f"the id {person} is already taken in this crystal (a member, a removed member or "
                                 "the person of this server): another device of a member joins with a device "
                                 "invitation, and an administrator readmits a removed member with a device "
-                                "invitation for this id (docs/team-server.md, Members)", code="identity_taken")
+                                "invitation for this id (docs/team-server.md, Invitations)", code="identity_taken")
     else:
         person = uuid7()                              # человек пришёл без идентификатора (браузер): выдаёт сервер
     before = conn.execute("SELECT name FROM person WHERE uid = %s", (person,)).fetchone() if authored is not None \
