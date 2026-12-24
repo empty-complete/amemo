@@ -46,11 +46,22 @@ def test_probe_first_read(two, own, monkeypatch):
     stats: dict[str, list] = collections.defaultdict(lambda: [0, 0.0])
     plain = psycopg.Connection.execute
     if os.environ.get("PROBE_PLAIN") == "1":       # the time alone: no statement counting, no profiler
+        served = [0.0]
+        request = b.transport.request
+
+        def timed(method, path, **kw):            # the server answers in this process: its time apart
+            at = time.perf_counter()
+            try:
+                return request(method, path, **kw)
+            finally:
+                served[0] += time.perf_counter() - at
+        b.transport.request = timed
         started = time.perf_counter()
         b.exchange()
         took = time.perf_counter() - started
         print(f"\n== plain first read of {N} records, {'own copies here' if own else 'empty base'}: {took:.1f} s, "
-              f"{took / N * 1000:.2f} ms a record")
+              f"{took / N * 1000:.2f} ms a record; the server's answers {served[0]:.1f} s, applying here "
+              f"{took - served[0]:.1f} s")
         assert b.conn.execute("SELECT count(*) FROM atom WHERE crystal = %s", (b.crystal,)).fetchone()[0] == N
         return
 
