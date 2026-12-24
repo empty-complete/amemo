@@ -2717,7 +2717,7 @@ const scenes = {
     await shot(page, "36-migration-choice", { apps: await box(page.locator(".migr__apps")) });
     const fixtures = join(here, "..", "..", "tests", "fixtures");
     await page.locator("#migr-path").fill(join(fixtures, "notion-export"));
-    await page.getByRole("button", { name: t("migrate.folder_pick") }).click();
+    await page.getByRole("button", { name: t("migrate.folder_next") }).click();
     await page.locator("#migr-name").waitFor();
     await page.waitForTimeout(300);
     await shot(page, "36-migration-preview-notion");
@@ -2727,7 +2727,7 @@ const scenes = {
       .click();
     await page.locator(".migr__app", { hasText: "Evernote" }).click();
     await page.locator("#migr-path").fill(join(fixtures, "evernote"));
-    await page.getByRole("button", { name: t("migrate.folder_pick") }).click();
+    await page.getByRole("button", { name: t("migrate.folder_next") }).click();
     await page.locator("#migr-name").waitFor();
     await page.waitForTimeout(300);
     await shot(page, "36-migration-preview-evernote");
@@ -2751,12 +2751,12 @@ const scenes = {
     await shot(page, "36-migration-source");
     const path = page.locator("#migr-path");
     await path.fill("/tmp/sample/state");
-    await page.getByRole("button", { name: t("migrate.folder_pick") }).click();
+    await page.getByRole("button", { name: t("migrate.folder_next") }).click();
     await page.locator(".migr__empty").waitFor();
     await shot(page, "36-migration-empty");
     await page.getByRole("button", { name: t("migrate.change") }).click();
     await path.fill(join(here, "..", "..", "tests", "fixtures", "obsidian-vault"));
-    await page.getByRole("button", { name: t("migrate.folder_pick") }).click();
+    await page.getByRole("button", { name: t("migrate.folder_next") }).click();
     const name = page.locator("#migr-name");
     await name.waitFor();
     await page.waitForTimeout(300);
