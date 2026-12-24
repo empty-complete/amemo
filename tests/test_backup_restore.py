@@ -70,7 +70,7 @@ def test_dump_restores_records_marks_and_search(pgdb, tmp_path, docs):
         assert backup._facts(conn)["counts"] == made["counts"]          # знания не изменились
 
 
-def test_snapshot_restore_opens_the_old_copy_and_the_file_in_place(pgdb, tmp_path, docs):
+def test_snapshot_restore_opens_the_old_file_version(pgdb, tmp_path, docs):
     """П10.17: версия 1 — прежняя копия, версия 2 — файл на месте без копии. Снимок держит первую и называет вторую
     в objects.outside; после восстановления первая читается из хранилища, вторая — из папки документов (lit-1)."""
     src, dst = pgdb(), pgdb()
