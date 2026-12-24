@@ -1090,7 +1090,21 @@ def _state(conn, remote: Remote, transport: Transport, *, adopt: bool = False) -
         from . import team_kinds
         if conn.execute("SELECT 1 FROM crystal WHERE id = %s", (remote.crystal,)).fetchone() is not None:
             team_kinds.from_state(conn, remote.crystal, state["kinds"])
+    if remote.crystal is not None:
+        remember_features(conn, remote.crystal, state)
     return state
+
+
+def remember_features(conn: psycopg.Connection, crystal, state: dict) -> None:
+    """What the server of the crystal can do (the features of its GET /sync/state), for the versions view
+    (view.server_ok): written by every exchange and by the send preview, which both read the state here; only when it
+    changed, so an exchange without changes writes nothing. A state without a list is an old server: an empty list."""
+    features = sorted({str(f) for f in state.get("features") or []})
+    key = f"versions_features:{crystal}"
+    row = conn.execute("SELECT value FROM meta WHERE key = %s", (key,)).fetchone()
+    if row is None or row[0] != features:
+        conn.execute("INSERT INTO meta (key, value) VALUES (%s, %s) ON CONFLICT (key) DO UPDATE SET value = "
+                     "EXCLUDED.value", (key, Jsonb(features)))
 
 
 def pull(conn: psycopg.Connection, name: str, transport: Transport, *, store=None, limit: int = 500,
