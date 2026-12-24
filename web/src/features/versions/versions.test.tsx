@@ -2,6 +2,8 @@
 // the merge step, sending and the crystal summary against the mocks of the contract (mocks/versions.ts).
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { HttpResponse, http } from "msw";
+import { server } from "../../mocks/node";
 import { LAB, R, VERSIONED, versionsMock } from "../../mocks/versions";
 import { renderWithApp } from "../../test/render";
 import { RecordPage } from "../record/RecordPage";
@@ -32,6 +34,20 @@ test("newer in the cloud: the strip says who and where, and nothing changes unti
   const strip = await screen.findByRole("region", { name: V.title });
   expect(strip).toHaveTextContent("Анна");
   expect(within(strip).getByRole("button", { name: V.strip.update })).toBeInTheDocument();
+  expect(writes()).toEqual([]);
+});
+
+test("no common text proven (state unknown): «Сравнить» is the one action, never «Обновить»", async () => {
+  versionsMock.state = "unknown";
+  await renderWithApp(<RecordPage recordRef={VERSIONED} view="human" />, `/atom/${VERSIONED}`);
+  const strip = await screen.findByRole("region", { name: V.title });
+  expect(
+    within(strip)
+      .getAllByRole("button")
+      .map((b) => b.textContent),
+  ).toEqual([V.strip.compare]);
+  expect(within(strip).queryByRole("button", { name: V.strip.update })).toBeNull();
+  expect(strip).not.toHaveTextContent("[object Object]");
   expect(writes()).toEqual([]);
 });
 
@@ -120,6 +136,24 @@ test("merge: nothing is chosen for me and saving waits until every place is chos
   });
 });
 
+test("merge without a proven base: every difference is a place, saving carries the digest", async () => {
+  const user = userEvent.setup();
+  versionsMock.state = "unknown";
+  versionsMock.places = 1;
+  const onDone = vi.fn();
+  await renderWithApp(merge(onDone));
+  expect(await screen.findByText(V.merge.no_base)).toBeInTheDocument();
+  const save = screen.getByRole("button", { name: V.merge.save });
+  expect(save).toBeDisabled();
+  await user.click(within(screen.getByRole("radiogroup")).getByRole("radio", { name: /^Лаборатория/ }));
+  await user.click(save);
+  await waitFor(() => expect(onDone).toHaveBeenCalled());
+  expect(calls("merge")[0]?.body).toMatchObject({
+    digest: "sha256:mock",
+    choices: [{ id: "p1", take: "other" }],
+  });
+});
+
 test("merge: a version that moved writes nothing and keeps the choices that still fit", async () => {
   const user = userEvent.setup();
   versionsMock.state = "apart_same";
@@ -163,12 +197,73 @@ test("sending shows what goes and sends the digest of what was shown, only on a 
   );
   const dialog = await screen.findByRole("dialog", { name: V.send.title });
   expect(await within(dialog).findByText("Новые теги: #закалка")).toBeInTheDocument();
-  expect(within(dialog).getByText("Файлы: паспорт-стекла.pdf")).toBeInTheDocument();
+  expect(within(dialog).getByText(V.send.files_title)).toBeInTheDocument();
+  expect(within(dialog).getByText("паспорт-стекла.pdf")).toBeInTheDocument();
+  // a page shows its name and its address, as in the publish window
+  expect(within(dialog).getByText(/ГОСТ 30698/)).toHaveTextContent(
+    "ГОСТ 30698 · https://example.org/gost-30698",
+  );
+  expect(dialog).not.toHaveTextContent("[object Object]");
   expect(within(dialog).getByText(/Мой черновик/)).toBeInTheDocument();
   expect(calls("send")).toHaveLength(0);
   await user.click(within(dialog).getByRole("button", { name: V.send.do }));
   await waitFor(() => expect(calls("send")).toHaveLength(1));
   expect(calls("send")[0]?.body).toEqual({ crystal: LAB.id, digest: "sha256:3f1c", head: R.mine3 });
+});
+
+test.each(["needs_connection", "send_refused", "send_unknown", "version_moved"] as const)(
+  "a refused send (%s) shows its own short line, never the text of the server",
+  async (code) => {
+    const user = userEvent.setup();
+    versionsMock.state = "mine_newer";
+    await renderWithApp(
+      <SendVersion recordRef={VERSIONED} crystal={LAB} head={R.mine3} onClose={() => {}} onDone={() => {}} />,
+    );
+    const dialog = await screen.findByRole("dialog", { name: V.send.title });
+    const go = await within(dialog).findByRole("button", { name: V.send.do });
+    await waitFor(() => expect(go).toBeEnabled());
+    versionsMock.fail = code;
+    await user.click(go);
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(V.error[code]);
+    expect(within(dialog).getByRole("alert")).not.toHaveTextContent(code);
+  },
+);
+
+test("an answer the screens do not know shows one short line, not the text of the server", async () => {
+  const user = userEvent.setup();
+  versionsMock.state = "mine_newer";
+  await renderWithApp(
+    <SendVersion recordRef={VERSIONED} crystal={LAB} head={R.mine3} onClose={() => {}} onDone={() => {}} />,
+  );
+  const dialog = await screen.findByRole("dialog", { name: V.send.title });
+  const go = await within(dialog).findByRole("button", { name: V.send.do });
+  await waitFor(() => expect(go).toBeEnabled());
+  versionsMock.fail = "strange_case";
+  await user.click(go);
+  expect(await within(dialog).findByRole("alert")).toHaveTextContent(V.error.failed);
+});
+
+test("more personal records than the list carries: «И ещё N» from mentions_total", async () => {
+  server.use(
+    http.post("/api/v1/records/:ref/versions/send/preview", () =>
+      HttpResponse.json({
+        crystal: LAB,
+        digest: "sha256:3f1c",
+        body: {},
+        changes: [],
+        new_tags: [],
+        files: [],
+        mentions: [{ label: "Мой черновик", ref: "atm:0193b7c2-5e1a-7d40-9f2e-000000000016" }],
+        mentions_total: 31,
+        blocked: null,
+      }),
+    ),
+  );
+  await renderWithApp(
+    <SendVersion recordRef={VERSIONED} crystal={LAB} head={R.mine3} onClose={() => {}} onDone={() => {}} />,
+  );
+  const dialog = await screen.findByRole("dialog", { name: V.send.title });
+  expect(await within(dialog).findByText(/Мой черновик/)).toHaveTextContent("И ещё 30.");
 });
 
 test("a reader cannot send: the reason, and the button is off", async () => {
@@ -198,6 +293,38 @@ test("the summary lists only rows with records; «Обновить» carries the
   await user.click(within(summary).getByRole("button", { name: V.summary.update }));
   await waitFor(() => expect(calls("crystal")).toHaveLength(1));
   expect(calls("crystal")[0]?.body).toEqual({ action: "update", stamp: "stamp-1" });
+});
+
+test("records the server refused: one line with the number, «Показать» lists them", async () => {
+  const user = userEvent.setup();
+  server.use(
+    http.get("/api/v1/crystals/:id/sync/records", () =>
+      HttpResponse.json({
+        records: [
+          {
+            ref: "atm:0193b7c2-5e1a-7d40-9f2e-0000000000a1",
+            label: "Отчёт",
+            state: "rejected",
+            reason: "x",
+            item: null,
+          },
+          {
+            ref: "atm:0193b7c2-5e1a-7d40-9f2e-0000000000a2",
+            label: "План",
+            state: "unsent",
+            reason: null,
+            item: null,
+          },
+        ],
+      }),
+    ),
+  );
+  await renderWithApp(<CrystalSummary crystal={LAB} place="row" />);
+  expect(await screen.findByText("Не отправлена: 1.")).toBeInTheDocument();
+  await user.click(screen.getAllByRole("button", { name: V.summary.show }).at(-1) as HTMLElement);
+  expect(await screen.findByRole("link", { name: "Отчёт" })).toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: "План" })).toBeNull();
+  expect(writes()).toEqual([]);
 });
 
 test("in the crystal row the summary is one line with «Открыть»", async () => {

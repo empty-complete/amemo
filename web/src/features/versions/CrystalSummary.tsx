@@ -8,6 +8,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { teamQ } from "../../api/queries/team";
 import {
   type CrystalVersionsRun,
   refreshVersions,
@@ -17,6 +18,7 @@ import {
 } from "../../api/queries/versions";
 import { Icon } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
+import { recordPath } from "../records/RecordList";
 import { codeOf, versionError } from "./words";
 import "./i18n/load";
 import "./versions.css";
@@ -42,14 +44,53 @@ const ROWS: Row[] = [
   { key: "equal", action: "pair_equal" },
 ];
 
-export function CrystalSummary({
-  crystal,
-  place,
-}: {
+type Place = {
   crystal: { id: string; name: string };
   /** connect — the last step of the connect dialog; row — the crystal's row in Settings (one line, «Открыть»). */
   place: "connect" | "row";
-}) {
+};
+
+export function CrystalSummary(props: Place) {
+  return (
+    <>
+      <Summary {...props} />
+      <NotSent crystal={props.crystal} />
+    </>
+  );
+}
+
+/** Records the server refused (a lost record sent again included, sync.resend_lost «failed»): one line with the
+ * number and «Показать», which lists them; each record page offers sending it again. Nothing when there are none or
+ * the crystal is not connected here. */
+function NotSent({ crystal }: { crystal: { id: string; name: string } }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const q = useQuery({ ...teamQ.records(crystal.id), retry: false });
+  const refused = (q.data?.records ?? []).filter((r) => r.state === "rejected");
+  if (!refused.length) return null;
+  return (
+    <div className="vsum vsum--row vsum--unsent">
+      <p>{t("versions.summary.unsent", { count: refused.length })}</p>
+      {!open ? (
+        <Button size="sm" variant="ghost" onPress={() => setOpen(true)}>
+          {t("versions.summary.show")}
+        </Button>
+      ) : (
+        <ul className="vsum__unsent" aria-label={t("versions.summary.unsent", { count: refused.length })}>
+          {refused.map((r) => (
+            <li key={r.ref}>
+              <Link className="navlink" {...recordPath(r.ref)}>
+                {r.label || r.ref}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function Summary({ crystal, place }: Place) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const [open, setOpen] = useState(place === "connect");

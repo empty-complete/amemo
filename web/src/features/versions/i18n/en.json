@@ -138,7 +138,7 @@
       "changes": "What changes",
       "no_changes": "No differences.",
       "new_tags": "New tags: {{tags}}",
-      "files": "Files: {{files}}",
+      "files_title": "Files:",
       "mentions": "Mentions private records: {{names}}. They do not leave.",
       "only_text": "Only this text leaves.",
       "seen_by": "Everyone in «{{crystal}}» will see it. No taking back.",
@@ -152,7 +152,9 @@
         "nothing_new": "Nothing to send: the texts match.",
         "file": "The server has another file with this name."
       },
-      "unproven": "May take back others' changes."
+      "unproven": "May take back others' changes.",
+      "mentions_more_one": "And {{count}} more.",
+      "mentions_more_other": "And {{count}} more."
     },
     "summary": {
       "title": "Versions in “{{crystal}}”",
@@ -185,7 +187,9 @@
       "done_pair_equal": "One record: {{count}}.",
       "stopped": "Stopped. What is done stays: {{count}}.",
       "skipped": "Skipped, changed: {{count}}.",
-      "stale": "The summary changed."
+      "stale": "The summary changed.",
+      "unsent_one": "Not sent: {{count}}.",
+      "unsent_other": "Not sent: {{count}}."
     },
     "error": {
       "version_moved": "A new change came. Look again.",
@@ -202,7 +206,10 @@
       "copy_file_missing": "The file has not come from the server yet.",
       "person_required": "Only a person can do this.",
       "not_ready": "The service has no versions. Update amemo.",
-      "send_unknown": "The answer was lost. The next exchange shows it."
+      "send_unknown": "The answer was lost. The next exchange shows it.",
+      "failed": "It did not work. Try again.",
+      "own_retired": "Your record is archived.",
+      "nothing_new": "Nothing to send."
     }
   }
 }

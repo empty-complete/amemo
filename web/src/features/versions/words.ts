@@ -3,6 +3,7 @@
 import type { TFunction } from "i18next";
 import { ApiError, errorText } from "../../api/errors";
 import type { VersionLine, VersionNode, VersionPerson } from "../../api/queries/versions";
+import { i18n } from "../../app/i18n";
 import { agentName } from "../../ui/format";
 
 type T = TFunction | ((key: string, o?: Record<string, unknown>) => string);
@@ -59,6 +60,8 @@ const CODES = new Set([
   "reader_cannot_send",
   "send_refused",
   "send_unknown",
+  "own_retired",
+  "nothing_new",
   "template_check",
   "choice_missing",
   "stamp_stale",
@@ -69,10 +72,13 @@ const CODES = new Set([
   "not_ready",
 ]);
 
-/** A refused action in the words of the versions screens when the service named its case; otherwise its own text. */
+/** A refused action in the words of the screens: the line of its code, a lost connection, or one short line.
+ * The text the service wrote (English, for agents and logs) is never shown here. */
 export function versionError(e: unknown, t: T): string {
-  if (e instanceof ApiError && e.code && CODES.has(e.code)) return tt(t)(`versions.error.${e.code}`);
-  return errorText(e, tt(t)("region.offline"));
+  if (!(e instanceof ApiError) || e.status === 0) return errorText(e, tt(t)("region.offline"));
+  if (e.code && CODES.has(e.code)) return tt(t)(`versions.error.${e.code}`);
+  if (e.code && i18n.exists(`error.code.${e.code}`)) return tt(t)(`error.code.${e.code}`);
+  return tt(t)("versions.error.failed");
 }
 
 export const codeOf = (e: unknown) => (e instanceof ApiError ? e.code : undefined);

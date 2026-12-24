@@ -180,18 +180,6 @@ export function VersionStrip({
               </Button>
             )
           )}
-          {o.state === "unknown" && !o.mine && (
-            <Button
-              size="sm"
-              variant="ghost"
-              isDisabled={busy}
-              onPress={() =>
-                void act(() => versionsApi.different(view.ref, o.crystal.id), t("versions.done.different"))
-              }
-            >
-              {t("versions.act.different")}
-            </Button>
-          )}
         </div>
       )}
       {offline && o.state === "mine_newer" && (

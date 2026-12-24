@@ -14,6 +14,10 @@ import { versionError } from "./words";
 import "./i18n/load";
 import "./versions.css";
 
+/** All the personal records the text names: the list carries at most 50; mentions_total (newer services) counts all. */
+const mentionsTotal = (p: { mentions: unknown[]; mentions_total?: number | null }) =>
+  Math.max(p.mentions_total ?? 0, p.mentions.length);
+
 export function SendVersion({
   recordRef,
   label = "",
@@ -82,13 +86,25 @@ export function SendVersion({
                 </p>
               )}
               {p.files.length > 0 && (
-                <p className="vsend__note">{t("versions.send.files", { files: p.files.join(", ") })}</p>
+                <div className="vsend__files">
+                  <span className="vsend__note">{t("versions.send.files_title")}</span>
+                  <ul>
+                    {p.files.map((f) => (
+                      <li key={f.object}>
+                        {f.name || f.object}
+                        {f.url && <span className="vsend__url"> · {f.url}</span>}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               )}
-              {p.mentions.length > 0 && (
+              {mentionsTotal(p) > 0 && (
                 <p className="crymerge__warn">
                   <Icon name="warn" />
                   <span>
                     {t("versions.send.mentions", { names: p.mentions.map((m) => m.label).join(", ") })}
+                    {mentionsTotal(p) > p.mentions.length &&
+                      ` ${t("versions.send.mentions_more", { count: mentionsTotal(p) - p.mentions.length })}`}
                   </span>
                 </p>
               )}

@@ -408,3 +408,12 @@
   font-size: var(--t-meta);
   line-height: 18px;
 }
+.vsend__files ul {
+  margin: var(--s-2xs) 0 0;
+  padding-left: var(--s-md);
+  font-size: var(--t-label);
+}
+.vsend__url {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}

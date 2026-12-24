@@ -1500,6 +1500,19 @@ function versionGraph(kind, ref) {
         { ...shared, shared: false },
       ],
     }),
+    // no common text proven (state unknown): no shared dot, the cloud line offers «Это разные»
+    unproven: () => ({
+      versions: [
+        own(VREV(3)),
+        lab(VREV(13), { state: "unknown", base: null, can: ["compare", "different"] }),
+      ],
+      nodes: [
+        vnode(VREV(3), "mine", 3, [VREV(2)], 1, { current: true }),
+        vnode(VREV(13), "lab", 2, [VREV(12)], 4, { current: true, who: ANNA_V, can: ["take", "merge"] }),
+        vnode(VREV(2), "mine", 2, [], 20, { can: ["take"] }),
+        vnode(VREV(12), "lab", 1, [], 30, { who: ANNA_V, can: ["take", "merge"] }),
+      ],
+    }),
     servers: () => ({
       versions: [
         own(VREV(3)),
@@ -1579,7 +1592,8 @@ async function fakeVersions(page, ref, st) {
     },
   );
   const preview = () => ({
-    base: { id: VREV(1) },
+    digest: "sha256:mock",
+    base: st.noBase ? null : { id: VREV(1) },
     heads: { mine: VREV(3), other: VREV(13) },
     joined: 4,
     places: [
@@ -1588,7 +1602,7 @@ async function fakeVersions(page, ref, st) {
         field: "body",
         slot: "ru",
         part: 3,
-        base: "Хомуты верхний и средний.",
+        base: st.noBase ? null : "Хомуты верхний и средний.",
         mine: "Хомуты верхний, средний и нижний.",
         other: "Хомуты верхний и средний, растяжки.",
         both_allowed: true,
@@ -1598,7 +1612,7 @@ async function fakeVersions(page, ref, st) {
         field: "label",
         slot: "ru",
         part: null,
-        base: "Проверить крепление мачты",
+        base: st.noBase ? null : "Проверить крепление мачты",
         mine: "Проверить крепление мачты после ветра",
         other: "Проверить мачту и растяжки",
         both_allowed: false,
@@ -1621,7 +1635,24 @@ async function fakeVersions(page, ref, st) {
         body: {},
         changes: V_CHANGES,
         new_tags: ["ветер"],
-        files: ["паспорт-мачты.pdf"],
+        files: [
+          {
+            object: "obj:0193b7c2-0000-7000-8000-0000000f0a01",
+            name: "паспорт-мачты.pdf",
+            kind: "file",
+            media_type: "application/pdf",
+            url: null,
+            retrieved_at: null,
+          },
+          {
+            object: "obj:0193b7c2-0000-7000-8000-0000000f0a02",
+            name: "Монтаж мачт",
+            kind: "page",
+            media_type: "text/html",
+            url: "https://example.org/mast-guide",
+            retrieved_at: V_AT(30),
+          },
+        ],
         mentions: [{ label: "Мой черновик", ref: "atm:0193b7c2-5e1a-7d40-9f2e-000000000016" }],
         blocked: st.blocked ?? null,
         only_yours: 2,
@@ -3490,6 +3521,16 @@ const scenes = {
     await groups.nth(1).getByRole("radio").nth(0).click({ force: true });
     await page.waitForTimeout(300);
     await shot(page, "63-versions-merge-chosen");
+    // no common text proven: the comparison of the cloud head offers «Взять», «Объединить» and «Это разные»,
+    // and the merge asks in every place
+    const unproven = { record: stripVersions("unknown"), graph: "unproven", noBase: true };
+    await fakeVersions(page, ref, unproven);
+    await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=versions&at=${VREV(13)}`, 600);
+    await page.locator(".vpane__acts").waitFor();
+    await shot(page, "63-versions-unproven-compare");
+    await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=versions&at=${VREV(13)}&step=merge`, 600);
+    await page.locator(".vmerge").waitFor();
+    await shot(page, "63-versions-unproven-merge");
   },
   // 64. sending my version: what goes, new tags, files, a mention of a personal record; then a reader's refusal
   async "64-versions-send"(page) {
