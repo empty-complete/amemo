@@ -463,6 +463,62 @@ def _order(docs: list[dict]) -> list[dict]:
                                        d.get("n") if isinstance(d.get("n"), int) else 0))
 
 
+class _Page:
+    """What one statement per kind knows about the rows a page names (the first read brings thousands of new
+    records): records of the crystal with these wire ids, ids taken in atom and atom_revision, revisions of the
+    crystal, log rows, own records with these ids. Kept up to date with what the page writes; dropped (ok = False)
+    when a savepoint rolls back, and then every question goes to the base as before."""
+
+    def __init__(self, conn, crystal, docs):
+        recs = {_safe_uuid(d.get("id")) for d in docs if d.get("type") == "record"} - {None}
+        revs = {_safe_uuid(d.get("id")) for d in docs if d.get("type") == "revision"} - {None}
+        logs = {(t, _safe_uuid(x.get("id"))) for d in docs if d.get("type") == "record"
+                for t in ("status_log", "folder_log") for x in (d.get(t) or []) if isinstance(x, dict)}
+        logs = {(t, i) for t, i in logs if i is not None}
+        self.ok = bool(recs)
+        self.new_records: set = set()
+        self.new_revs: dict = {}
+        self.new_ns: set = set()
+        self.absent: set = set()
+        self.atom_taken: set = set()
+        self.rev_crystal: set = set()
+        self.rev_taken: set = set()
+        self.logs: dict = {}
+        self.own: dict = {}
+        if not self.ok:
+            return
+        ids = list(recs)
+        found = {r[0] for r in conn.execute("SELECT coalesce(origin, id) FROM atom WHERE crystal = %s "
+                                            "AND coalesce(origin, id) = ANY(%s)", (crystal, ids)).fetchall()}
+        self.absent = recs - found
+        self.atom_taken = {r[0] for r in conn.execute("SELECT id FROM atom WHERE id = ANY(%s)", (ids,)).fetchall()}
+        for mine, wire in conn.execute(
+                "SELECT a.id, w.w FROM unnest(%s::uuid[]) w(w) JOIN atom a ON a.id = w.w OR a.origin = w.w "
+                "JOIN crystal c ON c.id = a.crystal WHERE NOT EXISTS (SELECT 1 FROM remote r "
+                "WHERE r.crystal = a.crystal) ORDER BY a.id", (ids,)).fetchall():
+            self.own.setdefault(wire, []).append(mine)
+        if revs:
+            self.rev_crystal = {r[0] for r in conn.execute(
+                "SELECT coalesce(r.origin, r.id) FROM atom_revision r JOIN atom a ON a.id = r.atom_id "
+                "WHERE a.crystal = %s AND coalesce(r.origin, r.id) = ANY(%s)", (crystal, list(revs))).fetchall()}
+            self.rev_taken = {r[0] for r in conn.execute("SELECT id FROM atom_revision WHERE id = ANY(%s)",
+                                                         (list(revs),)).fetchall()}
+        for table in ("status_log", "folder_log"):
+            wanted = [i for t, i in logs if t == table]
+            if wanted:
+                have = dict(conn.execute(f"SELECT id, record_id FROM {table} WHERE id = ANY(%s)",
+                                         (wanted,)).fetchall())
+                self.logs.update({(table, i): have.get(i) for i in wanted})
+
+    def created(self, wire, local) -> None:
+        self.new_records.add(local)
+        self.absent.discard(wire)
+        self.atom_taken.add(local)
+
+    def drop(self) -> None:
+        self.ok = False
+
+
 class _Apply:
     """Применение документов одной порции в транзакции вызывающего (amemo.sync = 'apply')."""
 
@@ -481,6 +537,8 @@ class _Apply:
         from .sync_ids import Ids
         self.ids = Ids(conn, remote.id, remote.crystal)     # wire ids of the server ↔ local rows of this crystal
         self._fresh: dict[tuple, uuid.UUID] = {}
+        self._agent_cache: dict[tuple, str] = {}
+        self.page = _Page(conn, remote.crystal, docs)       # what one statement per page knows (first read)
         self.seq: int | None = None          # отметка журнала, с которой пришёл применяемый документ
         self.page_next: int | None = None    # отметка, до которой дойдёт копия с этой порцией
 
@@ -498,6 +556,12 @@ class _Apply:
         return local
 
     def _local_agent(self, server_agent, uid):
+        key = (server_agent, uid)
+        if key not in self._agent_cache:
+            self._agent_cache[key] = self._name_agent(server_agent, uid)
+        return self._agent_cache[key]
+
+    def _name_agent(self, server_agent, uid):
         local = server_agent
         if server_agent.startswith("person:"):
             own = self.conn.execute("SELECT agent FROM person WHERE uid = %s", (uid,)).fetchone() if uid else None
@@ -517,6 +581,7 @@ class _Apply:
         return local
 
     def person(self, d: dict) -> None:
+        self._agent_cache.clear()
         # only a person without a name, or one this crystal's server named, takes the server's name (privacy-9)
         self.conn.execute("INSERT INTO person (uid, name, named_by) VALUES (%(u)s, %(n)s, CASE WHEN %(n)s::text IS "
                           "NOT NULL THEN %(c)s::uuid END) ON CONFLICT (uid) DO UPDATE SET name = EXCLUDED.name, "
@@ -610,10 +675,11 @@ class _Apply:
         another id (an own version, «Вести свою версию»: loss-good-b)."""
         self.conn.execute("UPDATE version_pair SET cloud = %s WHERE crystal = %s AND wire = %s AND cloud IS NULL",
                           (cloud, self.remote.crystal, wire))
-        for (mine,) in self.conn.execute(
+        mines = [(m,) for m in self.page.own.get(wire, []) if m != cloud] if self.page.ok else self.conn.execute(
                 "SELECT a.id FROM atom a JOIN crystal c ON c.id = a.crystal WHERE (a.id = %(w)s OR a.origin = %(w)s) "
                 "AND a.id <> %(cloud)s AND NOT EXISTS (SELECT 1 FROM remote r "
-                "WHERE r.crystal = a.crystal) ORDER BY a.id", {"w": wire, "cloud": cloud}).fetchall():
+                "WHERE r.crystal = a.crystal) ORDER BY a.id", {"w": wire, "cloud": cloud}).fetchall()
+        for (mine,) in mines:
             self.conn.execute(
                 "INSERT INTO version_pair (id, mine, crystal, wire, cloud, found) VALUES (%s, %s, %s, %s, %s, %s) "
                 "ON CONFLICT (mine, crystal) DO UPDATE SET cloud = EXCLUDED.cloud WHERE version_pair.cloud IS NULL",
@@ -621,16 +687,19 @@ class _Apply:
 
     def record(self, d: dict) -> None:
         wire = _uuid(d["id"], "record.id")
-        local = self.ids.record(wire)
+        page = self.page
+        local = None if page.ok and wire in page.absent else self.ids.record(wire)
         moved = local is not None and self._move_back(local)
         if moved:
             local = None
+            page.drop()                          # an own record moved home: what the page read is not true now
         if local is None:
-            local, origin = self.ids.new_record(wire)
+            local, origin = self.ids.new_record(wire, taken=(wire in page.atom_taken) if page.ok else None)
             self.conn.execute("INSERT INTO atom (id, kind, status, created_at, status_changed_at, folder, crystal, origin) "
                               "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
                               (local, d["kind"], d["status"], d["created_at"], d["status_changed_at"],
                                d.get("folder"), self.remote.crystal, origin))
+            page.created(wire, local)
             self._pair(wire, local, "publish" if moved else "id")
         else:
             # документ, пришедший с журнала раньше уже применённого (отложенный и применённый позже), не возвращает
@@ -664,8 +733,14 @@ class _Apply:
         when it is free; a row with that id that belongs to another record (an own record with the same history)
         does not swallow the cloud row: it gets a new id, and is recognised again by (record, value, time)."""
         wire = _uuid(s.get("id"), f"{table}.id")
-        row = self.conn.execute(f"SELECT record_id FROM {table} WHERE id = %s", (wire,)).fetchone()
+        page = self.page
+        if page.ok and local in page.new_records and (table, wire) in page.logs:
+            row = (page.logs[(table, wire)],) if page.logs[(table, wire)] is not None else None
+        else:
+            row = self.conn.execute(f"SELECT record_id FROM {table} WHERE id = %s", (wire,)).fetchone()
         if row is None:
+            if page.ok:
+                page.logs[(table, wire)] = local          # the caller writes it now
             return wire
         if row[0] == local:
             return None
@@ -703,10 +778,14 @@ class _Apply:
         record_id = self.ids.record(d["record"])
         if record_id is None:
             raise SyncError(f"revision {wire}: its record {d['record']} is not here")
-        local = self.ids.revision(record_id, wire)
-        if local is None and self.conn.execute(
+        page = self.page
+        # a record made by this page has only the revisions this page wrote: what one statement per page read
+        # answers the questions below without a statement each (the same answers)
+        fast = page.ok and record_id in page.new_records
+        local = page.new_revs.get((record_id, wire)) if fast else self.ids.revision(record_id, wire)
+        if local is None and (wire in page.rev_crystal if fast else self.conn.execute(
                 "SELECT 1 FROM atom_revision r JOIN atom a ON a.id = r.atom_id WHERE a.crystal = %s "
-                "AND coalesce(r.origin, r.id) = %s", (self.remote.crystal, wire)).fetchone():
+                "AND coalesce(r.origin, r.id) = %s", (self.remote.crystal, wire)).fetchone()):
             raise SyncError(f"the revision {wire} differs here: the batch is not applied")
         if local is not None:
             have = self.conn.execute("SELECT coalesce(origin_n, n), payload, content_hash, origin_hash, review_state "
@@ -722,7 +801,7 @@ class _Apply:
             self.known(local, "revision")
             return
         # the server's number held by another revision the server confirmed: two histories — not applied
-        if self.conn.execute(
+        if ((record_id, d["n"]) in page.new_ns) if fast else self.conn.execute(
                 "SELECT 1 FROM atom_revision r JOIN sync_known k ON k.ref = r.id AND k.confirmed "
                 "WHERE r.atom_id = %s AND coalesce(r.origin_n, r.n) = %s", (record_id, d["n"])).fetchone():
             raise SyncError(f"the record {d['record']} has another revision {d['n']} here: the batch is not applied")
@@ -730,12 +809,17 @@ class _Apply:
         # backup, …): the new revision takes the next free number in order of arrival and keeps the server's
         # number beside it (origin_n), so its text is seen at once; the lost one stays «есть только у вас»
         n, origin_n = d["n"], None
-        if self.conn.execute("SELECT 1 FROM atom_revision WHERE atom_id = %s AND n = %s",
-                             (record_id, d["n"])).fetchone():
+        if not fast and self.conn.execute("SELECT 1 FROM atom_revision WHERE atom_id = %s AND n = %s",
+                                          (record_id, d["n"])).fetchone():
             n = self.conn.execute("SELECT max(n) + 1 FROM atom_revision WHERE atom_id = %s",
                                   (record_id,)).fetchone()[0]
             origin_n = d["n"]
-        local, origin = self.ids.fresh("atom_revision", wire)
+        local, origin = self.ids.fresh("atom_revision", wire,
+                                       taken=(wire in page.rev_taken) if fast else None)
+        page.new_revs[(record_id, wire)] = local
+        page.new_ns.add((record_id, n))
+        page.rev_crystal.add(wire)
+        page.rev_taken.add(local)
         body = self.ids.body_in(d["payload"])
         content_hash = d["content_hash"] if body == d["payload"] else canon.content_hash(body)
         parents = d.get("parents")
@@ -1020,6 +1104,8 @@ def _apply_docs(conn, remote: Remote, work: "_Apply", everything, seq, seq_of, i
                 conn.execute("DELETE FROM sync_parked WHERE id = %s", (pid,))
         except APPLY_ERRORS as e:
             work.agents.clear()                  # агенты, вставленные в откаченной точке сохранения
+            work._agent_cache.clear()
+            work.page.drop()                     # what the page knew may name rows of the rolled back savepoint
             work.ids.forget()                    # and the local ids chosen there (exchange-13)
             if d["type"] == "record":
                 inside.discard(_safe_uuid(d.get("id")))
