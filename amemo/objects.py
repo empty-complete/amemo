@@ -207,7 +207,7 @@ def _add_path(conn, path: str, object_id: uuid.UUID, at: datetime) -> None:
 # же размером и отпечатком — по путям любого объекта, у которого есть версия с этим digest. На сервере команды байты
 # всегда копия: там locate смотрит только копии.
 
-_DIGESTS: dict[str, tuple[int, int, str]] = {}   # память процесса: путь → (размер, mtime_ns, digest)
+_DIGESTS: dict[str, tuple[int, int, int, str]] = {}   # память процесса: путь → (размер, mtime_ns, inode, digest)
 _DIGESTS_MAX = 4096
 _DIGESTS_LOCK = threading.Lock()
 
@@ -216,11 +216,11 @@ class NotHere(StoreError):
     """У версии нет копии, и в папке документов нет файла с её содержимым."""
 
 
-def _remember(file: Path, size: int, mtime_ns: int, digest: str) -> None:
+def _remember(file: Path, st: os.stat_result, digest: str) -> None:
     with _DIGESTS_LOCK:
         if len(_DIGESTS) >= _DIGESTS_MAX:
             _DIGESTS.pop(next(iter(_DIGESTS)))
-        _DIGESTS[str(file)] = (size, mtime_ns, digest)
+        _DIGESTS[str(file)] = (st.st_size, st.st_mtime_ns, st.st_ino, digest)
 
 
 def _file_digest(file: Path, size: int | None) -> str | None:
@@ -233,8 +233,8 @@ def _file_digest(file: Path, size: int | None) -> str | None:
     if size is not None and st.st_size != size:
         return None
     got = _DIGESTS.get(str(file))
-    if got is not None and got[:2] == (st.st_size, st.st_mtime_ns):
-        return got[2]
+    if got is not None and got[:3] == (st.st_size, st.st_mtime_ns, st.st_ino):
+        return got[3]
     try:
         with open(file, "rb") as f:
             digest = "sha256:" + hashlib.file_digest(f, "sha256").hexdigest()
@@ -242,7 +242,7 @@ def _file_digest(file: Path, size: int | None) -> str | None:
     except OSError:
         return None
     if (after.st_size, after.st_mtime_ns) == (st.st_size, st.st_mtime_ns):   # файл менялся, пока читался, — не помнить
-        _remember(file, st.st_size, st.st_mtime_ns, digest)
+        _remember(file, st, digest)
     return digest
 
 
@@ -304,6 +304,16 @@ def _find(conn, store: ObjectStore, object_id: uuid.UUID, n: int, *, among: list
         if found is not None:
             return found, "in_place"
     return None, None
+
+
+def edition_file(conn: psycopg.Connection, docs: Path | None, object_id: uuid.UUID, n: int) -> Path | None:
+    """Файл папки документов с содержимым версии n (размер, потом отпечаток) по путям этого объекта, или None.
+    Только папка документов, никогда хранилище: «Показать в папке» не показывает копию."""
+    row = conn.execute("SELECT digest, size FROM object_version WHERE object_id = %s AND n = %s",
+                       (object_id, n)).fetchone()
+    if row is None or row[0] is None:
+        return None
+    return _in_docs(conn, docs, row[0], row[1], [object_id])
 
 
 def locate(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UUID | str, n: int, *,
@@ -433,7 +443,7 @@ def ingest(conn: psycopg.Connection, store: ObjectStore, docs: Path, path: str, 
             size = st.st_size
     except OSError as e:
         raise ObjectError(f"{path}: the file is not readable ({e.strerror or e})") from e
-    _remember(file, size, st.st_mtime_ns, digest)      # locate не перечитает файл, пока он тот же
+    _remember(file, st, digest)                        # locate не перечитает файл, пока он тот же
     with conn.transaction():
         # агент — до блокировки объектов, как в submit (разд. 7.5, шаг 1): пункты новой версии пишутся от его имени
         conn.execute("INSERT INTO agent (id) VALUES (%s) ON CONFLICT (id) DO NOTHING", (agent,))
