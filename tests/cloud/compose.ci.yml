@@ -1,7 +1,19 @@
 # Only for the live cloud check (tests/cloud): Caddy gets the shipped Caddyfile with local_certs added to its global
 # options (tests/cloud/live.py, Server.prepare), so it issues the certificate of the test domain from its own
-# authority instead of Let's Encrypt. Nothing else of docker-compose.team.yml changes.
+# authority instead of Let's Encrypt. The image is built from the sources of this checkout (target web) unless
+# CLOUD_TARGET says release (the job cloud-release, with CLOUD_AMEMO_VERSION — the last version on PyPI).
 services:
+  amemo:
+    build:
+      target: ${CLOUD_TARGET:-web}
+      args:
+        AMEMO_VERSION: ${CLOUD_AMEMO_VERSION:-}
   caddy:
+    # 127.0.0.1 only: a runner may have its own proxy on 127.0.0.2:443, which a bind to 0.0.0.0:443 collides with;
+    # the test domain points at 127.0.0.1 (/etc/hosts)
+    ports: !override
+      - "127.0.0.1:80:80"
+      - "127.0.0.1:443:443"
+      - "127.0.0.1:443:443/udp"
     volumes:
       - ${CLOUD_CADDYFILE:?run tests/cloud/run.py prepare first}:/etc/caddy/Caddyfile:ro

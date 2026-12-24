@@ -1,7 +1,10 @@
 # Образ службы amemo (спецификация подпроекта 4, разд. 7). Цели:
-#   service — amemo serve (по умолчанию);
-#   web     — то же плюс статика веб-интерфейса (amemo[web]: пакет amemo-web из web/python), служба отдаёт её по /ui.
-# Сборка: docker build -t amemo .   или   docker build --target web -t amemo-web .
+#   service — amemo serve из исходников (по умолчанию);
+#   web     — то же плюс статика веб-интерфейса (amemo[web]: пакет amemo-web из web/python), служба отдаёт её по /ui;
+#             сборка веб-части идёт через Node и берёт около 1,5 ГБ памяти — для разработки и CI (tests/cloud);
+#   release — amemo[web] той версии, что в amemo/__init__.py этой копии, из PyPI: без Node, около 0,3 ГБ памяти
+#             при сборке; ей собирает сервер команды docker-compose.team.yml (docs/team-server.md, с метки релиза).
+# Сборка: docker build -t amemo .   или   docker build --target web -t amemo-web .   или   --target release
 # Внутри — клиент PostgreSQL 18 (pg_dump, pg_restore) для amemo backup; смысловой поиск — по
 # --build-arg AMEMO_EXTRAS=embed (fastembed, образ заметно больше), а включает его в запущенной службе
 # amemo embed enable --yes: модель (~250 МБ) ложится в AMEMO_MODELS на томе состояния. Распознавание сканов PDF — по
@@ -17,7 +20,7 @@ COPY amemo/agents/glossary.json /src/amemo/agents/glossary.json
 RUN npm run build
 
 
-FROM python:3.12-slim-bookworm AS base
+FROM python:3.12-slim-bookworm AS runtime
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
 # клиент PostgreSQL 18 из репозитория PGDG: в Debian — старее, а pg_dump не снимает базу новее себя
 RUN printf 'Acquire::Retries "5";\n' > /etc/apt/apt.conf.d/80-retries \
@@ -32,20 +35,6 @@ RUN printf 'Acquire::Retries "5";\n' > /etc/apt/apt.conf.d/80-retries \
  && apt-get install -y --no-install-recommends postgresql-client-18 \
  && apt-get purge -y curl && apt-get autoremove -y && rm -rf /var/lib/apt/lists/*
 ENV AMEMO_PG_BIN=/usr/lib/postgresql/18/bin
-
-ARG AMEMO_EXTRAS=""
-COPY pyproject.toml README.md LICENSE.txt /src/amemo/
-COPY amemo /src/amemo/amemo
-RUN if [ -n "$AMEMO_EXTRAS" ]; then pip install "/src/amemo[$AMEMO_EXTRAS]"; else pip install /src/amemo; fi \
- && rm -rf /src/amemo
-
-# языковые данные OCR — в образе, не в томе: их задаёт сборка; amemo.toml не правится — настройки в окружении
-ARG OCR_LANGS=""
-ARG OCR_QUALITY=fast
-ENV AMEMO_OCR_DATA=/usr/share/amemo/tessdata \
-    AMEMO_OCR_LANGUAGES="${OCR_LANGS}"
-RUN install -d /usr/share/amemo/tessdata \
- && if [ -n "$OCR_LANGS" ]; then amemo ocr install --no-config --quality "$OCR_QUALITY" $OCR_LANGS; fi
 
 # данные, состояние и бэкапы — тома (docker-compose.yml); служба не от root
 RUN useradd --system --uid 10001 --user-group --home-dir /var/lib/amemo amemo \
@@ -68,6 +57,52 @@ USER amemo
 # amemo init — миграции и корень хранилища (повтор безопасен); без AMEMO_TOKENS — --no-auth: порт наружу только
 # 127.0.0.1 (compose), с AMEMO_TOKENS — вход по токенам
 CMD ["sh", "-c", "amemo init && if [ -n \"$AMEMO_TOKENS\" ]; then exec amemo serve; else exec amemo serve --no-auth; fi"]
+
+
+FROM runtime AS base
+USER root
+ARG AMEMO_EXTRAS=""
+COPY pyproject.toml README.md LICENSE.txt /src/amemo/
+COPY amemo /src/amemo/amemo
+COPY tools/image_version.py /usr/local/lib/amemo-image-version.py
+RUN if [ -n "$AMEMO_EXTRAS" ]; then pip install "/src/amemo[$AMEMO_EXTRAS]"; else pip install /src/amemo; fi \
+ && python /usr/local/lib/amemo-image-version.py sources \
+ && rm -rf /src/amemo
+# языковые данные OCR — в образе, не в томе: их задаёт сборка; amemo.toml не правится — настройки в окружении
+ARG OCR_LANGS=""
+ARG OCR_QUALITY=fast
+ENV AMEMO_OCR_DATA=/usr/share/amemo/tessdata \
+    AMEMO_OCR_LANGUAGES="${OCR_LANGS}"
+RUN install -d /usr/share/amemo/tessdata \
+ && if [ -n "$OCR_LANGS" ]; then amemo ocr install --no-config --quality "$OCR_QUALITY" $OCR_LANGS; fi
+
+USER amemo
+
+
+FROM runtime AS release
+# amemo[web] из PyPI той версии, что записана в этой копии (amemo/__init__.py): без Node и без сборки веб-части.
+# Копия не на метке релиза — сборка предупреждает: образ берёт выпущенный пакет, а не эти исходники (их собирает
+# --target web); есть миграции, которых у пакета нет, — сборка останавливается (иначе старый пакет откажет базе
+# сервера, собранного из этих исходников). Версия образа — в /usr/share/amemo/version.
+# AMEMO_VERSION — другая выпущенная версия вместо версии копии (CI берёт последнюю на PyPI); с ней остановки нет.
+USER root
+ARG AMEMO_EXTRAS=""
+ARG AMEMO_VERSION=""
+COPY amemo /src/amemo/amemo
+COPY tools/image_version.py /usr/local/lib/amemo-image-version.py
+RUN version=${AMEMO_VERSION:-$(python /usr/local/lib/amemo-image-version.py checkout /src/amemo/amemo)} \
+ && pip install "amemo[web${AMEMO_EXTRAS:+,$AMEMO_EXTRAS}]==$version" \
+ && python /usr/local/lib/amemo-image-version.py release /src/amemo/amemo ${AMEMO_VERSION:+--older-ok} \
+ && rm -rf /src/amemo
+# языковые данные OCR — в образе, не в томе: их задаёт сборка; amemo.toml не правится — настройки в окружении
+ARG OCR_LANGS=""
+ARG OCR_QUALITY=fast
+ENV AMEMO_OCR_DATA=/usr/share/amemo/tessdata \
+    AMEMO_OCR_LANGUAGES="${OCR_LANGS}"
+RUN install -d /usr/share/amemo/tessdata \
+ && if [ -n "$OCR_LANGS" ]; then amemo ocr install --no-config --quality "$OCR_QUALITY" $OCR_LANGS; fi
+
+USER amemo
 
 
 FROM base AS web
