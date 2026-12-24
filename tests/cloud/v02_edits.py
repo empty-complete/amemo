@@ -128,6 +128,9 @@ def scenario_9_11(world):
         pairs = [pair(w, a, b, n) for n in names]
         (aa, am), (ba, bm), (ca, cm), (da, dm), (ea, em) = pairs
         with step("9/11: on the server Алла merges B into A: own A sees newer, own B sees «выведена»"):
+            # Богдан's B differs from the cloud B: with equal texts the state is SAME, which comes before CLOUD
+            # RETIRED in the state machine of the check (3 before 4)
+            edit_note(b, bm, lines=three(names[1]) + [f"{names[1]}: дома"])
             merged_record(a, aa, ba)
             a.exchange()
             b.exchange()

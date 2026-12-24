@@ -71,6 +71,7 @@ def scenario_1(world):
             for i in range(9):
                 check(pair_of(d, refs[i]), f"own record {i} has no pair with its cloud version", refs[i])
         with step("1: «Обновить» in the summary takes the 4 newer texts; undo brings mine back; again"):
+            shown = summary(d)["counts"]["newer"]               # «Обновить» acts on the number shown
             done = bulk(d, "update")
             check(done["summary"]["counts"]["newer"] == 0, "after «Обновить» records are still newer", done)
             for i in range(4):
@@ -82,10 +83,11 @@ def scenario_1(world):
                   not any(i.get("record") in refs for i in d.get("/api/v1/review/items", state="queued", limit=500)),
                   "«Обновить» made review items")
             back = undo(d, refs[:4], changeset=done["changeset_id"])
-            check(back["undone"] == 4, "undo of «Обновить» did not take back all four", back)
+            check(back["undone"] == shown, f"undo of «Обновить» did not take back all {shown} it updated", back)
             for i in range(4):
                 check(body_lines(d, refs[i]) == lines_of(labels[i]), "undo did not bring my text back", i)
-            check(summary(d)["counts"]["newer"] == 4, "after undo the four are not newer again", summary(d))
+            check(summary(d)["counts"]["newer"] == shown, "after undo the updated records are not newer again",
+                  summary(d))
             bulk(d, "update")
         with step("1: «Объединить» in the summary for the two that differ only in tags"):
             bulk(d, "merge_sets")
