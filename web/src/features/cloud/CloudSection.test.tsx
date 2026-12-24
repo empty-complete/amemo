@@ -37,7 +37,7 @@ test("выключено: тот же переключатель и одна ф�
   const open = await screen.findByRole("switch", { name: "Открыть доступ" });
   expect(open).not.toBeChecked();
   expect(screen.getByText(/сторонний сервис Tailscale/)).toBeInTheDocument();
-  expect(screen.getByText(/лично — бесплатно/)).toBeInTheDocument();
+  expect(screen.getByText(/Личный аккаунт бесплатный/)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Свой адрес" })).toHaveAttribute("aria-expanded", "false");
   expect(screen.queryByText(/туннел|funnel/i)).toBeNull();
   await waitFor(() => expect(open).toBeEnabled());
