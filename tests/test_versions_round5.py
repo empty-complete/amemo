@@ -153,6 +153,20 @@ def test_actions_r5_2_a_merge_after_an_old_branch_takes_the_new_main_text(kb):
     assert taken is not None and str(taken[0]) == str(wire(kb, c3))
 
 
+def test_actions_r5_2_a_merge_after_a_first_send_takes_the_new_main_text(kb):
+    lab = cloud_crystal(kb)
+    mine = write(kb, note("Регламент", "A", "5"), status="verified")
+    cloud = twin(kb, mine, lab)
+    now = my_edit(kb, mine, {"label": {"ru": "Регламент мой"}})
+    store.answer(kb, facts_in(kb, mine, lab).pair, "send", agent=PERSON, mine_before=now, mine_after=now,
+                 proposal=uuid7())                         # the first answer: the proposal waits
+    c2 = cloud_edit(kb, cloud, {"summary_plain": {"ru": "7"}})
+    merge_all(kb, mine, c2)
+    my_edit(kb, mine, {"summary_plain": {"ru": "5"}})      # I disagree with 7: 7 → 5 must be proposed
+    taken = store.taken_of(kb, facts_in(kb, mine, lab))
+    assert taken is not None and str(taken[0]) == str(wire(kb, c2))
+
+
 def test_actions_r5_3_a_merge_after_a_rebuilt_server_takes_the_merged_revision(kb):
     lab = cloud_crystal(kb)
     mine = write(kb, note("Регламент", "c1"), status="verified")
