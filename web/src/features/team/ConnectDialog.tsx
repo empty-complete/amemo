@@ -44,10 +44,14 @@ export function connectError(e: unknown, t: (k: string, o?: Record<string, unkno
   if (e.code === "bad_address" || e.code === "not_https") return t("team.error.not_https");
   const known = [
     "invitation_invalid",
+    "identity_mismatch",
     "unreachable",
+    "bad_answer",
     "server_old",
     "update_required",
     "crystal_taken",
+    "crystal_exists",
+    "already_connected",
     "connect_unfinished",
   ];
   if (known.includes(e.code)) return t(`team.error.${e.code}`);

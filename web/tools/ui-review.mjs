@@ -2481,12 +2481,19 @@ const scenes = {
       await page.waitForTimeout(600);
     };
     await openJoin();
+    // предпросмотр сразу: кристалл, роль, «Открыть в amemo» и «Войти здесь»
+    await page.getByRole("button", { name: t("join.here") }).waitFor();
+    await shot(page, "18-join-code", {
+      url: page.url(),
+      codeInUrl: page.url().includes(code),
+      openApp: await page.getByRole("link", { name: t("join.open_app") }).getAttribute("href"),
+    });
+    await page.getByRole("button", { name: t("join.here") }).click();
     const name = page.getByLabel(t("join.name"));
-    await shot(page, "18-join-code", { url: page.url(), codeInUrl: page.url().includes(code) });
     await name.fill("Вера Петрова");
     await shot(page, "18-join-name");
     await page.getByRole("button", { name: t("join.enter") }).click();
-    await page.getByText(t("join.uid")).waitFor();
+    await page.getByRole("link", { name: t("join.open") }).waitFor();
     await shot(page, "18-join-joined");
     answer = "refused";
     await page.evaluate(() => {
@@ -2498,8 +2505,6 @@ const scenes = {
       }
     });
     await openJoin();
-    await name.fill("Ева");
-    await page.getByRole("button", { name: t("join.enter") }).click();
     await page.getByRole("alert").waitFor();
     await shot(page, "18-join-refused", { alert: await page.getByRole("alert").textContent() });
   },
@@ -2880,20 +2885,41 @@ const scenes = {
     const dialog = page.getByRole("dialog", { name: t("team.connect_title") });
     await dialog.waitFor();
     await shot(page, "40-team-connect-empty");
-    await dialog.getByLabel(t("team.address")).fill("http://team.example.org");
-    await dialog.getByLabel(t("team.code")).fill("m3f9a1c0e5b7d2a4c6e8f0a1b3c5d7e9");
-    await dialog.getByRole("button", { name: t("team.check") }).click();
+    // одно поле «Ссылка»: вставленная ссылка проверяется сразу; http — отказ без запроса
+    await dialog
+      .getByLabel(t("team.link"))
+      .fill("http://team.example.org/join#m3f9a1c0e5b7d2a4c6e8f0a1b3c5d7e9");
     await dialog.getByRole("alert").waitFor();
     await shot(page, "40-team-connect-not-https", { alert: await dialog.getByRole("alert").textContent() });
-    await dialog.getByLabel(t("team.address")).fill("https://team.example.org");
-    await dialog.getByRole("button", { name: t("team.check") }).click();
-    await dialog.getByLabel(t("team.label")).waitFor();
+    await dialog
+      .getByLabel(t("team.link"))
+      .fill("https://team.example.org/join#m3f9a1c0e5b7d2a4c6e8f0a1b3c5d7e9");
+    await dialog.getByLabel(t("team.name")).waitFor();
     await shot(page, "40-team-connect-seen");
+    await dialog.getByLabel(t("team.name")).fill("Анна Новикова");
+    await dialog.getByText(t("team.everywhere")).waitFor();
+    await shot(page, "40-team-connect-everywhere");
     await dialog.getByRole("button", { name: t("team.connect_do"), exact: true }).click();
     await dialog.locator(".teamdlg__progress").waitFor();
     await shot(page, "40-team-connect-receiving");
     await page.waitForTimeout(5000);
     await shot(page, "40-team-connect-received");
+  },
+  // 89. ссылка со страницы приглашения (#open=): до «Продолжить» запросов нет, видно только имя сервера
+  async "89-connect"(page) {
+    await fakeTeam(page, { states: [] });
+    const link = "https://team.example.org/join#m3f9a1c0e5b7d2a4c6e8f0a1b3c5d7e9";
+    let asked = 0;
+    page.on("request", (r) => {
+      if (r.url().includes("/api/v1/remotes/preview")) asked++;
+    });
+    await open(page, `/ui/#open=${encodeURIComponent(link)}`);
+    const dialog = page.getByRole("dialog", { name: t("team.connect_title") });
+    await dialog.getByRole("button", { name: t("team.go_on") }).waitFor();
+    await shot(page, "89-connect-offered", { asked, hashLeft: page.url().includes("#open=") });
+    await dialog.getByRole("button", { name: t("team.go_on") }).click();
+    await dialog.getByLabel(t("team.name")).waitFor();
+    await shot(page, "89-connect-seen", { asked });
   },
   async "41-team-states"(page) {
     await fakeTeam(page, { states: STATES });

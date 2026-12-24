@@ -190,65 +190,55 @@ test("in the desktop app the server page opens in the browser through the app", 
 
 // --- connect ---
 
-test("connect: a pasted link fills both fields, the server names the crystal and role, then the first exchange", async () => {
+test("connect: a pasted link is checked at once, the server names the crystal and role, then the first exchange", async () => {
   const user = userEvent.setup();
   await renderWithApp(<CrystalsSection />);
   await user.click(await screen.findByRole("button", { name: "Подключить кристалл" }));
-  const dialog = await screen.findByRole("dialog", { name: "Подключить облачный кристалл" });
-  const address = within(dialog).getByLabelText("Адрес сервера");
-  await user.click(address);
+  const dialog = await screen.findByRole("dialog", { name: ru.team.connect_title });
+  await user.click(within(dialog).getByLabelText(ru.team.link));
   await user.paste("https://team.example.org/join#m3f9a1c0e5b7d2a4c");
-  expect(address).toHaveValue("https://team.example.org");
-  expect(within(dialog).getByLabelText("Код приглашения")).toHaveValue("m3f9a1c0e5b7d2a4c");
-  expect(within(dialog).getByRole("link", { name: /Как поднять сервер команды/ })).toHaveAttribute(
-    "href",
-    expect.stringContaining("docs/team-server.md"),
-  );
-  await user.click(within(dialog).getByRole("button", { name: "Проверить" }));
-  expect(await within(dialog).findByText("Метеостанция")).toBeInTheDocument();
-  expect(within(dialog).getByText("участник")).toBeInTheDocument();
-  const label = within(dialog).getByLabelText("Имя здесь");
-  expect(label).toHaveValue("Метеостанция");
-  await user.clear(label);
-  await user.type(label, "Команда");
-  await user.click(within(dialog).getByRole("button", { name: "Подключить" }));
-  expect(await within(dialog).findByText(/Кристалл «Команда» подключён/)).toBeInTheDocument();
-  await waitFor(() => expect(within(dialog).getByRole("status")).toHaveTextContent("Получено записей"), {
+  expect(await within(dialog).findByText(/Метеостанция/)).toBeInTheDocument();
+  expect(within(dialog).getByText(/участник/)).toBeInTheDocument();
+  expect(within(dialog).queryByLabelText(ru.team.code)).toBeNull();
+  await user.click(within(dialog).getByRole("button", { name: ru.team.connect_do }));
+  await waitFor(() => expect(within(dialog).getByRole("status")).toHaveTextContent(/Получено|Получаю/), {
     timeout: 6000,
   });
   // the code is not kept anywhere outside the dialog
   expect(JSON.stringify(localStorage)).not.toContain("m3f9a1c0e5b7d2a4c");
+  expect(JSON.stringify(sessionStorage)).not.toContain("m3f9a1c0e5b7d2a4c");
   expect(location.href).not.toContain("m3f9a1c0e5b7d2a4c");
 });
 
-test.each([
-  ["http://team.example.org", "m3f9a1c0e5b7d2a4c", ru.team.error.not_https],
-  ["team", "m3f9a1c0e5b7d2a4c", ru.team.error.bad_address],
-  ["https://down.example.org", "m3f9a1c0e5b7d2a4c", ru.team.error.unreachable],
-  ["https://not-amemo.example.org", "m3f9a1c0e5b7d2a4c", ru.team.error.bad_answer],
-  ["https://team.example.org", "bad", ru.team.error.invitation_invalid],
-  ["https://team.example.org", "old-server-code", ru.team.error.server_old],
-])("connect errors in plain words: %s %s", async (url, code, text) => {
+test("a bare address asks for «Код»", async () => {
   const user = userEvent.setup();
-  if (code === "old-server-code")
-    server.use(
-      http.post("/api/v1/remotes/preview", () =>
-        HttpResponse.json(
-          { type: "about:blank", title: "x", status: 409, code: "server_old", detail: "x" },
-          { status: 409, headers: { "content-type": "application/problem+json" } },
-        ),
-      ),
-    );
   await renderWithApp(<CrystalsSection />);
   await user.click(await screen.findByRole("button", { name: "Подключить кристалл" }));
   const dialog = await screen.findByRole("dialog");
-  await user.type(within(dialog).getByLabelText("Адрес сервера"), url);
-  await user.type(within(dialog).getByLabelText("Код приглашения"), code);
-  await user.click(within(dialog).getByRole("button", { name: "Проверить" }));
+  await user.type(within(dialog).getByLabelText(ru.team.link), "https://team.example.org");
+  const code = within(dialog).getByLabelText(ru.team.code);
+  await user.click(code);
+  await user.paste("m3f9a1c0e5b7d2a4c");
+  expect(await within(dialog).findByText(/Метеостанция/)).toBeInTheDocument();
+});
+
+test.each([
+  ["http://team.example.org/join#m3f9a1c0e5b7d2a4c", ru.team.error.not_https],
+  ["https://down.example.org/join#m3f9a1c0e5b7d2a4c", ru.team.error.unreachable],
+  ["https://not-amemo.example.org/join#m3f9a1c0e5b7d2a4c", ru.team.error.bad_answer],
+  ["https://team.example.org/join#bad", ru.team.error.invitation_invalid],
+  ["https://team.example.org/join#old", ru.team.error.server_old],
+])("connect errors in plain words: %s", async (link, text) => {
+  const user = userEvent.setup();
+  await renderWithApp(<CrystalsSection />);
+  await user.click(await screen.findByRole("button", { name: "Подключить кристалл" }));
+  const dialog = await screen.findByRole("dialog");
+  await user.click(within(dialog).getByLabelText(ru.team.link));
+  await user.paste(link);
   expect(await within(dialog).findByRole("alert")).toHaveTextContent(text);
 });
 
-test("a device link of another person says what to press first", async () => {
+test("a device link of another person is refused in plain words", async () => {
   const user = userEvent.setup();
   server.use(
     http.post("/api/v1/remotes", () =>
@@ -267,10 +257,9 @@ test("a device link of another person says what to press first", async () => {
   await renderWithApp(<CrystalsSection />);
   await user.click(await screen.findByRole("button", { name: "Подключить кристалл" }));
   const dialog = await screen.findByRole("dialog");
-  await user.type(within(dialog).getByLabelText("Адрес сервера"), "https://team.example.org");
-  await user.type(within(dialog).getByLabelText("Код приглашения"), "m3f9a1c0e5b7d2a4c");
-  await user.click(within(dialog).getByRole("button", { name: "Проверить" }));
-  await user.click(await within(dialog).findByRole("button", { name: "Подключить" }));
+  await user.click(within(dialog).getByLabelText(ru.team.link));
+  await user.paste("https://team.example.org/join#m3f9a1c0e5b7d2a4c");
+  await user.click(await within(dialog).findByRole("button", { name: ru.team.connect_do }));
   const alert = await within(dialog).findByRole("alert");
   expect(alert).toHaveTextContent(ru.team.error.identity_mismatch);
   expect(alert).not.toHaveTextContent("different person");
@@ -283,11 +272,11 @@ test("a crystal connected already is said before joining", async () => {
   await renderWithApp(<CrystalsSection />);
   await user.click(await screen.findByRole("button", { name: "Подключить кристалл" }));
   const dialog = await screen.findByRole("dialog");
-  await user.type(within(dialog).getByLabelText("Адрес сервера"), "https://team.example.org");
-  await user.type(within(dialog).getByLabelText("Код приглашения"), "m3f9a1c0e5b7d2a4c");
-  await user.click(within(dialog).getByRole("button", { name: "Проверить" }));
-  expect(await within(dialog).findByRole("alert")).toHaveTextContent(ru.team.error.already_connected);
-  expect(within(dialog).getByRole("button", { name: "Подключить" })).toBeDisabled();
+  await user.click(within(dialog).getByLabelText(ru.team.link));
+  await user.paste("https://team.example.org/join#m3f9a1c0e5b7d2a4c");
+  expect(await within(dialog).findByText(ru.team.already)).toBeInTheDocument();
+  expect(within(dialog).getByRole("button", { name: ru.team.open })).toBeInTheDocument();
+  expect(within(dialog).queryByRole("button", { name: ru.team.connect_do })).toBeNull();
 });
 
 // --- turning synchronisation off and disconnecting ---
