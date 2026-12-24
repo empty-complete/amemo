@@ -1,8 +1,9 @@
 """Version 7: a tag renamed on many records on one side.
 
-Renamed at home, the cloud unchanged: «своя идёт дальше» for all, asked 0. The cloud also edited some of them: they
-merge after replaying the rename, no place to choose. A tag added in the cloud, mine untouched: one summary line
-«разные только теги» and one click. (The check: «asked 0 / 1 summary»; nothing lost.)
+Renamed at home, the cloud unchanged: «своя идёт дальше» for all, asked 0. The cloud also edited some of them: each is
+a strip of its own (texts changed on both sides are opened one by one) and merges with one click after replaying the
+rename, no place to choose. A tag added in the cloud, mine untouched: one summary line
+«разные только теги» and one click. (Asked: 1 summary and 5 strips; nothing lost.)
 """
 from live import check, step, unique
 from versions import bulk, clicked, edit_note, find, listed, merge, merge_preview, other, part, strip, summary, write_note
@@ -40,26 +41,29 @@ def scenario_7(world):
             a.exchange()
             t.exchange()
             w.look(t)
+            # texts changed on both sides are opened one by one, also when one side is only a rename (the
+            # coordinator's decision of 2026-12-25): each shows the rename replayed, no place, one click
             for r in refs[:5]:
                 preview = merge_preview(t, r)
                 check(preview["places"] == [], "a renamed tag made the text of a cloud edit a place to choose",
                       preview["places"])
-            merge(t, refs[0])
-            got = t.record(refs[0])["payload"]
-            check(new in (got.get("tags") or []) and "вторая строка от Агаты" in got["body"]["ru"]
-                  and f"#{new}" in got["body"]["ru"], "the merge lost the rename or the cloud edit", got)
+                merge(t, r)
+                got = t.record(r)["payload"]
+                check(new in (got.get("tags") or []) and "вторая строка от Агаты" in got["body"]["ru"]
+                      and f"#{new}" in got["body"]["ru"], "the merge lost the rename or the cloud edit", got)
         with step("7: Агата adds a tag to the 10 «Профиль» notes: one summary line «только теги», one click"):
             for x in sets:
                 edit_note(a, find(a, x), tags=["профиль", extra])
             a.exchange()
             t.exchange()
             w.look(t)
-            check(len(listed(t, "sets_only")) == 10, "the tag-only differences are not one summary row",
-                  summary(t))
+            c = summary(t)["counts"]
+            check(c["sets_only"] == 10 and c["newer"] == 0 and len(listed(t, "sets_only")) == 10,
+                  "the tag-only differences are not one summary row «Разные только теги»", c)
             bulk(t, "merge_sets")
             check(all(extra in (t.record(r)["payload"].get("tags") or []) for r in refs[30:]),
                   "«Объединить» did not take the tag", strip(t, refs[30]))
-    part(world, "7", "a tag renamed on many records on one side", {"v7t": {"asked": 1, "review": 0},
+    part(world, "7", "a tag renamed on many records on one side", {"v7t": {"summary": 1, "strip": 5, "asked": 6, "review": 0},
                                                                     "v7a": {"asked": 0, "review": 0}},
          run)
 
