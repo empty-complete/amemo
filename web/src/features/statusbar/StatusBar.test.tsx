@@ -227,6 +227,10 @@ test.each([
   [{ state: "partial", unsent: 2 }, "“Meteo”: received in part, 2 not sent", true],
   [{ state: "revoked" }, "“Meteo”: access revoked", true],
   [{ state: "history_changed" }, "“Meteo”: exchange stopped", true],
+  // one state with the crystal list (linkState): no check mark before the first exchange or with held records
+  [{ state: null }, "“Meteo”: waiting for the first exchange", false],
+  [{ state: "in_sync", parked: 2 }, "“Meteo”: received in part", true],
+  [{ state: "in_sync", busy: true }, "“Meteo”: exchanging", false],
 ])("a team crystal %o reads «%s»", async (r, words, attention) => {
   server.use(crystals(r));
   const user = userEvent.setup();

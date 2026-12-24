@@ -19,7 +19,7 @@
     "label": "Name here",
     "label_hint": "The crystal has this name in this amemo.",
     "connect_do": "Connect",
-    "server_help": "How to set up a team server",
+    "server_help": "How to set up a server",
     "server_help_note": "The app cannot create a server.",
     "receiving": "“{{name}}” connected. Receiving records: {{count}}.",
     "received": "“{{name}}” connected. Records received: {{count}}.",
@@ -153,7 +153,7 @@
       "joined_as_author_many": "joined as the author of {{count}} imported records",
       "joined_as_author_other": "joined as the author of {{count}} imported records",
       "action": {
-        "team_init": "team server made",
+        "team_init": "server made",
         "invite": "invitation made",
         "device_invite": "device invitation made",
         "device_invite_for_member": "administrator made a device invitation",

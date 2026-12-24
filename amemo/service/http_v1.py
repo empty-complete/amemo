@@ -687,7 +687,8 @@ async def withdraw_review_item(request: Request) -> JSONResponse:
 async def revert_changeset(request: Request) -> JSONResponse:
     body = await _body(request)
     return JSONResponse(await _call(request, lambda conn: api.revert_changeset(
-        conn, request.path_params["id"], agent=request.state.agent, reason=body.get("reason"))))
+        conn, request.path_params["id"], agent=request.state.agent, reason=body.get("reason"),
+        store=request.app.state.store)))
 
 
 # --- дубликаты и объединение (спецификация 2026-12-15-amemo-duplicates-design) ---
@@ -800,7 +801,8 @@ async def withdraw_distinct(request: Request) -> JSONResponse:
 async def enqueue_review(request: Request) -> JSONResponse:
     body = await _body(request)
     return JSONResponse(await _call(request, lambda conn: api.review_enqueue(
-        conn, agent=request.state.agent, ref=body.get("ref"), reason=body.get("reason"), note=body.get("note"))))
+        conn, agent=request.state.agent, ref=body.get("ref"), reason=body.get("reason"), note=body.get("note"),
+        store=request.app.state.store)))
 
 
 def get_review_stats(request: Request) -> JSONResponse:
@@ -1032,7 +1034,8 @@ async def move_record(request: Request) -> JSONResponse:
                                "body: the field folder is required — a folder path or null (no folder)")
     may_create = access.may_create_folders(getattr(request.state, "team", None))
     return JSONResponse(await _call(request, lambda conn: api.record_folder(
-        conn, request.path_params["ref"], body["folder"], agent=request.state.agent, may_create=may_create)))
+        conn, request.path_params["ref"], body["folder"], agent=request.state.agent, may_create=may_create,
+        store=request.app.state.store)))
 
 
 async def move_records(request: Request) -> JSONResponse:
@@ -1042,7 +1045,8 @@ async def move_records(request: Request) -> JSONResponse:
                                "body: refs (a list of references) and folder (a folder path or null) are required")
     may_create = access.may_create_folders(getattr(request.state, "team", None))
     return JSONResponse(await _call(request, lambda conn: api.records_folder(
-        conn, body["refs"], body["folder"], agent=request.state.agent, may_create=may_create)))
+        conn, body["refs"], body["folder"], agent=request.state.agent, may_create=may_create,
+        store=request.app.state.store)))
 
 
 # --- подборки ---

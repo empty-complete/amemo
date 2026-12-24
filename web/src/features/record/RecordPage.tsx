@@ -194,7 +194,11 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   // «Перенести в кристалл»: a person, and another crystal to go to
   const [toCrystal, setToCrystal] = useState(false);
   const { crystals } = useCrystal();
-  const canCrystal = person && crystals.length > 1 && !!view.crystal;
+  // a record the server has stays in its cloud crystal (a personal copy takes it out); nothing goes into a cloud
+  // crystal but by publishing, so only crystals without a server are targets
+  const cloudKnown = !!team.remote && team.rec?.state !== "unsent" && team.rec?.state !== "rejected";
+  const canCrystal =
+    person && !cloudKnown && !!view.crystal && crystals.some((c) => !c.remote && c.id !== view.crystal?.id);
   // «Объединить с…»: человек, действующая запись вида, который называет вещь (дубликаты)
   const [merging, setMerging] = useState(false);
   const kindEntry = (vocab.data as { code: string; naming?: string; family?: string }[] | undefined)?.find(
@@ -381,8 +385,12 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                   disabledKeys={blocked ? ["move", "crystal", "enqueue"] : []}
                   onAction={async (key) => {
                     if (key === "enqueue") {
-                      await api.POST("/review/enqueue", { body: { ref: view.ref, reason: "audit" } });
-                      setNote(t("edit.enqueued"));
+                      try {
+                        await api.POST("/review/enqueue", { body: { ref: view.ref, reason: "audit" } });
+                        setNote(t("edit.enqueued"));
+                      } catch (e) {
+                        setNote(errorText(e, t("region.offline")));
+                      }
                     }
                     if (key === "beside")
                       navigate({
@@ -614,6 +622,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
           current={view.folder ?? null}
           open={moving}
           onClose={() => setMoving(false)}
+          crystal={team.remote && team.remote.role !== "admin" ? view.crystal?.id : undefined}
         />
         {merging && (
           <Suspense fallback={null}>

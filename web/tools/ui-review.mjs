@@ -603,14 +603,19 @@ function remoteOf(s) {
     url: TEAM_URL,
     role: s.role ?? "member",
     sync: !(state === "off" || state === "detached"),
+    // «waiting»: connected, before the first exchange (state null with synchronisation on)
     busy: state === "exchanging",
     member: ME_UID,
     device: "0193b7c2-0000-7000-8000-00000000d001",
-    state: ["pending", "exchanging"].includes(state) ? "in_sync" : state === "off" ? null : state,
+    state: ["pending", "exchanging"].includes(state)
+      ? "in_sync"
+      : state === "off" || state === "waiting"
+        ? null
+        : state,
     error:
       s.error ?? (s.reasons ? `2 documents of the server are set aside (for example: ${s.reasons})` : null),
     unsent: s.unsent ?? 0,
-    rejected: 0,
+    rejected: s.rejected ?? 0,
     diverged: 0,
     parked: s.parked ?? 0,
     parked_reasons: s.reasons ? [{ reason: s.reasons, count: s.parked ?? 1 }] : [],
@@ -3027,6 +3032,49 @@ const scenes = {
     await page.locator("h1").first().waitFor();
     await page.waitForTimeout(400);
     await shot(page, "52-team-personal-copy-open");
+  },
+  // 53. audit «cloud»: «не принято: N» on the row, «Переименовать» in its menu with the inline field, the status bar
+  // before the first exchange, and a refused move that says why instead of vanishing
+  async "53-cloud-actions"(page) {
+    const ref = await find("Проверить крепление мачты");
+    await fakeTeam(page, { states: [{ state: "in_sync", rejected: 2 }, { state: "waiting" }] });
+    await open(page, "/ui/");
+    await openStorage(page);
+    await page.locator(".teamrow__rejected").first().waitFor();
+    await shot(page, "53-cloud-rejected", {
+      rejected: await page.locator(".teamrow__rejected").first().textContent(),
+    });
+    await page
+      .locator("[data-team-crystal]")
+      .first()
+      .getByRole("button", { name: /Действия с кристаллом/ })
+      .click();
+    const rename = page.getByRole("menuitem", { name: t("crystals.rename") });
+    await rename.waitFor();
+    await shot(page, "53-cloud-menu");
+    await rename.click();
+    await page.locator(".cryrow__field").waitFor();
+    await shot(page, "53-cloud-rename");
+    await page.keyboard.press("Escape");
+    await page.route(
+      (url) => url.pathname.endsWith("/folder"),
+      (route) =>
+        json(
+          route,
+          { type: "about:blank", title: "x", status: 409, code: "needs_connection", detail: "no connection" },
+          409,
+        ),
+    );
+    await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`);
+    await page.getByRole("button", { name: t("record.more") }).click();
+    await page.getByRole("menuitem", { name: t("folders.move_to") }).click();
+    await page.locator(".moveopt").first().click();
+    await page
+      .locator(".modal")
+      .getByRole("button", { name: t("folders.move_to") })
+      .click();
+    await page.locator(".undo-failed").waitFor();
+    await shot(page, "53-cloud-move-refused", { text: await page.locator(".undo-failed").textContent() });
   },
   async "45-team-divergence"(page) {
     const ref = await find("Проверить крепление мачты");

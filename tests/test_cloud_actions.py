@@ -1,0 +1,275 @@
+"""Every action the app offers on a record of a cloud crystal reaches the server or is done at home, never refused by
+the guard in silence (audit of 2026-12-25, part «cloud»). Through the person's own service (HTTP), with the guard's
+mode never set by hand: a record the server knows goes through sync.forward and the copy catches up, an unsent one
+is written at home under sync.local_writes, without a connection nothing changes at home."""
+import ast
+import re
+import uuid
+from pathlib import Path
+
+import pytest
+
+from amemo import api, sync
+from sync_support import doc
+from test_sync_service import PERSON, V1
+
+pytest_plugins = ["test_team_service", "sync_support", "test_sync_service"]   # the fixture local
+
+FOLDER = "Проекты"
+
+
+def rid(result) -> uuid.UUID:
+    return uuid.UUID(str(result["records"][0]["record_id"]))
+
+
+def folder_of(conn, record_id):
+    return conn.execute("SELECT folder FROM atom WHERE id = %s", (record_id,)).fetchone()[0]
+
+
+def known_record_in_a_folder(two) -> uuid.UUID:
+    """A record of the cloud crystal that the server filed into FOLDER, so the crystal has that folder here."""
+    a, server, admin = two["a"], two["server"], two["world"]["admin"]["agent"]
+    filed = rid(a.write(doc("Уже в папке")))
+    a.exchange()
+    api.record_folder(server, f"atm:{filed}", FOLDER, agent=admin)
+    a.exchange()
+    assert folder_of(a.conn, filed) == FOLDER
+    return filed
+
+
+# --- cloud-record-actions-local ---
+
+def test_a_known_cloud_record_is_filed_on_the_server(local, two):
+    a, server = two["a"], two["server"]
+    known_record_in_a_folder(two)
+    record = rid(a.write(doc("Знает сервер")))
+    a.exchange()
+    moved = local.patch(f"{V1}/records/atm:{record}/folder", json={"folder": FOLDER}, headers=PERSON)
+    assert moved.status_code == 200, moved.text
+    assert folder_of(server, record) == FOLDER and folder_of(a.conn, record) == FOLDER
+
+
+def test_an_unsent_cloud_record_is_filed_at_home(local, two):
+    a = two["a"]
+    known_record_in_a_folder(two)
+    a.transport.cut = True
+    record = rid(a.write(doc("Не отправлена")))
+    moved = local.post(f"{V1}/records/move", json={"refs": [f"atm:{record}"], "folder": FOLDER}, headers=PERSON)
+    assert moved.status_code == 200, moved.text
+    assert moved.json()["moved"][0]["done"] == "here" and folder_of(a.conn, record) == FOLDER
+
+
+def test_a_mixed_list_is_split_by_crystal_and_each_record_says_where(local, two):
+    a, server = two["a"], two["server"]
+    known_record_in_a_folder(two)
+    on_server = rid(a.write(doc("На сервере")))
+    a.exchange()
+    personal = rid(a.write(doc("Личная"), crystal=None))
+    moved = local.post(f"{V1}/records/move", json={"refs": [f"atm:{on_server}", f"atm:{personal}"],
+                                                   "folder": FOLDER}, headers=PERSON)
+    assert moved.status_code == 200, moved.text
+    done = {m["ref"]: m["done"] for m in moved.json()["moved"]}
+    assert done == {f"atm:{on_server}": "server", f"atm:{personal}": "here"}
+    assert folder_of(server, on_server) == FOLDER and folder_of(a.conn, personal) == FOLDER
+
+
+def test_without_a_connection_nothing_changes_at_home(local, two):
+    a = two["a"]
+    known_record_in_a_folder(two)
+    record = rid(a.write(doc("Без связи")))
+    a.exchange()
+    personal = rid(a.write(doc("Личная рядом"), crystal=None))
+    a.transport.cut = True
+    moved = local.post(f"{V1}/records/move", json={"refs": [f"atm:{record}", f"atm:{personal}"],
+                                                   "folder": FOLDER}, headers=PERSON)
+    assert moved.status_code == 409 and moved.json()["code"] == "needs_connection", moved.text
+    assert folder_of(a.conn, record) is None and folder_of(a.conn, personal) is None
+
+
+def test_a_member_files_only_into_folders_the_cloud_crystal_has(local, two):
+    a = two["a"]
+    record = rid(a.write(doc("Новая папка")))
+    a.exchange()
+    moved = local.patch(f"{V1}/records/atm:{record}/folder", json={"folder": "Новая папка участника"},
+                        headers=PERSON)
+    assert moved.status_code == 404 and moved.json()["code"] == "not_found", moved.text
+
+
+def test_a_known_cloud_record_goes_to_review_on_the_server(local, two):
+    a, server = two["a"], two["server"]
+    record = rid(a.write(doc("На проверку")))
+    a.exchange()
+    sent = local.post(f"{V1}/review/enqueue", json={"ref": f"atm:{record}", "reason": "audit"}, headers=PERSON)
+    assert sent.status_code == 200, sent.text
+    assert server.execute("SELECT 1 FROM review_item WHERE record_id = %s AND reason = 'audit'",
+                          (record,)).fetchone() is not None
+
+
+def test_an_unsent_cloud_record_goes_to_review_at_home(local, two):
+    a = two["a"]
+    a.transport.cut = True
+    record = rid(a.write(doc("На проверку без связи")))
+    sent = local.post(f"{V1}/review/enqueue", json={"ref": f"atm:{record}", "reason": "audit"}, headers=PERSON)
+    assert sent.status_code == 200, sent.text
+    assert a.conn.execute("SELECT 1 FROM review_item WHERE record_id = %s AND reason = 'audit'",
+                          (record,)).fetchone() is not None
+
+
+def test_a_batch_the_server_has_is_reverted_there(local, two):
+    a, server = two["a"], two["server"]
+    made = a.write(doc("Отменить пакет"))
+    record, cs = rid(made), made["changeset_id"]
+    a.exchange()
+    undone = local.post(f"{V1}/changesets/{cs}/revert", json={}, headers=PERSON)
+    assert undone.status_code == 200, undone.text
+    from amemo import records
+    assert server.execute("SELECT status FROM atom WHERE id = %s", (record,)).fetchone()[0] == records.REVERTED_STATUS
+    assert a.conn.execute("SELECT status FROM atom WHERE id = %s", (record,)).fetchone()[0] == \
+        server.execute("SELECT status FROM atom WHERE id = %s", (record,)).fetchone()[0]
+
+
+def test_an_unsent_batch_is_reverted_at_home(local, two):
+    a = two["a"]
+    a.transport.cut = True
+    made = a.write(doc("Отменить без связи"))
+    undone = local.post(f"{V1}/changesets/{made['changeset_id']}/revert", json={}, headers=PERSON)
+    assert undone.status_code == 200, undone.text
+
+
+def test_a_link_the_server_has_is_not_withdrawn_and_says_why(two):
+    a = two["a"]
+    first, second = rid(a.write(doc("Первая"))), rid(a.write(doc("Вторая")))
+    a.write(links=[{"rel": "see_also", "src": f"atm:{first}", "dst": f"atm:{second}"}])
+    a.exchange()
+    link = a.conn.execute("SELECT id FROM link WHERE src_atom = %s AND dst_atom = %s", (first, second)).fetchone()
+    if link is None:
+        pytest.skip("no semantic link between two cloud records here")
+    with pytest.raises(api.Conflict) as e:
+        api.link_withdraw(a.conn, link[0], agent=a.agent, can_write=True, owner=a.agent, reason="не нужна")
+    assert e.value.code == "cloud_link"
+
+
+def test_a_folder_with_cloud_records_is_renamed_on_the_server_only(local, two):
+    known_record_in_a_folder(two)
+    renamed = local.patch(f"{V1}/folders/{FOLDER}", json={"path": "Другие проекты"}, headers=PERSON)
+    assert renamed.status_code == 409 and renamed.json()["code"] == "cloud_folder", renamed.text
+
+
+# --- move-out-of-cloud-rejected ---
+
+def test_a_rejected_cloud_record_moves_to_the_personal_crystal(local, two, monkeypatch):
+    from amemo import numbering
+    a = two["a"]
+    monkeypatch.setattr(numbering, "NEW_N_MAX", 1)
+    a.transport.cut = True
+    record = rid(a.write(doc("Отказ сервера")))
+    a.write(records=[(record, 1, doc("Вторая правка до отправки"))])
+    a.transport.cut = False
+    a.exchange()
+    assert a.conn.execute("SELECT state FROM sync_outbox WHERE %s = ANY(records)", (record,)).fetchone()[0] == "rejected"
+    moved = local.post(f"{V1}/crystals/{a.personal}/atoms", json={"refs": [f"atm:{record}"]}, headers=PERSON)
+    assert moved.status_code == 200, moved.text
+    assert a.conn.execute("SELECT crystal::text FROM atom WHERE id = %s", (record,)).fetchone()[0] == a.personal
+
+
+def test_an_unsent_cloud_record_moves_out_after_access_was_revoked(local, two):
+    a = two["a"]
+    a.transport.cut = True
+    record = rid(a.write(doc("Доступ отозван")))
+    sync.set_state(a.conn, sync.get(a.conn, "team").id, "revoked", "test: the token was revoked")
+    moved = local.post(f"{V1}/crystals/{a.personal}/atoms", json={"refs": [f"atm:{record}"]}, headers=PERSON)
+    assert moved.status_code == 200, moved.text
+
+
+def test_a_record_the_server_has_is_not_moved_out_but_copied(local, two):
+    a = two["a"]
+    record = rid(a.write(doc("Уже на сервере")))
+    a.exchange()
+    moved = local.post(f"{V1}/crystals/{a.personal}/atoms", json={"refs": [f"atm:{record}"]}, headers=PERSON)
+    assert moved.status_code == 409 and moved.json()["code"] == "cloud_known", moved.text
+
+
+def test_a_record_goes_into_a_cloud_crystal_only_by_publishing(local, two):
+    a = two["a"]
+    personal = rid(a.write(doc("Личная"), crystal=None))
+    moved = local.post(f"{V1}/crystals/{a.crystal}/atoms", json={"refs": [f"atm:{personal}"]}, headers=PERSON)
+    assert moved.status_code == 409 and moved.json()["code"] == "publish_instead", moved.text
+
+
+# --- exchange-after-own-write ---
+
+def test_an_own_write_into_a_cloud_crystal_wakes_the_exchange(two):
+    a = two["a"]
+    sync.WAKE.clear()
+    a.transport.cut = True
+    a.write(doc("Будит обмен"))
+    assert sync.WAKE.is_set()
+
+
+def test_the_pause_ends_early_when_woken_but_not_before_the_gap(monkeypatch):
+    import anyio
+    from amemo.service import app as service_app
+    slept: list[float] = []
+
+    async def sleep(step):
+        slept.append(step)
+
+    monkeypatch.setattr(service_app.anyio, "sleep", sleep)
+    sync.WAKE.set()
+    anyio.run(service_app.sync_pause, 30.0)
+    assert sum(slept) == service_app.SYNC_WAKE_GAP
+    sync.WAKE.clear()
+    slept.clear()
+    anyio.run(service_app.sync_pause, 30.0)
+    assert sum(slept) == 30.0
+
+
+# --- the table: every function of amemo/api.py that writes records, and what it does for a cloud record ---
+
+# forwarded — a record the server knows: sync.forward, then the copy catches up; here — an unsent record, written at
+# home under sync.local_writes; refused — never for a cloud record, with its own code (or the guard's team_remote with
+# a text); personal — writes only personal rows (a personal crystal, own settings), a cloud row is not touched
+CLOUD = {
+    "submit": {"forwarded", "here"},
+    "record_folder": {"forwarded", "here"}, "records_folder": {"forwarded", "here"},
+    "review_enqueue": {"forwarded", "here"}, "revert_changeset": {"forwarded", "here"},
+    "review_resolve": {"forwarded"}, "review_withdraw": {"forwarded"}, "merge_records": {"forwarded"},
+    "merge_undo_record": {"forwarded"}, "mark_distinct": {"forwarded"}, "crystal_kinds_set": {"forwarded"},
+    "remote_team": {"forwarded"}, "crystal_read": {"forwarded"}, "crystal_news": {"forwarded"},
+    "link_withdraw": {"here", "refused"}, "crystal_move": {"here", "refused"},
+    "crystal_publish": {"here"}, "crystal_sync": {"here"},
+    "folder_rename": {"refused"}, "crystal_merge": {"refused"}, "merge_undo": {"refused"},
+    "duplicates_merge_clear": {"refused"}, "withdraw_distinct": {"refused"}, "link_restore": {"refused"},
+    "review_claim": {"refused"}, "review_release": {"refused"},
+    "link_propose": {"refused"}, "link_review_claim": {"refused"}, "link_review_resolve": {"refused"},
+    "link_review_release": {"refused"}, "enrich_propose": {"refused"}, "enrich_review": {"refused"},
+    "enrich_queue": {"refused"}, "duplicate_propose": {"refused"}, "duplicates_scan": {"refused"},
+    "tags_rename": {"personal"}, "personal_copy": {"personal"}, "keeper_note": {"personal"},
+    "folder_create": {"personal"}, "folder_delete": {"personal"}, "crystal_create": {"personal"},
+    "crystal_rename": {"personal"}, "base_rename": {"personal"}, "template_put": {"personal"},
+    "template_delete": {"personal"}, "object_mark": {"personal"}, "object_upload": {"personal"},
+    "object_upload_begin": {"personal"}, "bundle_import": {"personal"}, "upload_finish": {"personal"},
+    "ontology_upload": {"personal"}, "task_create": {"personal"}, "migration_start": {"personal"},
+    "migration_run": {"personal"}, "keeper_lesson": {"personal"},
+}
+
+WRITES = re.compile(
+    r"\b(_move_folder|records\.(commit|set_status|revert)|folders\.(move|move_many|rename|create|delete)|"
+    r"review\.(enqueue|resolve|withdraw|claim|release)|link_review\.(propose|withdraw|restore|resolve|claim|release)|"
+    r"merges\.(merge|undo)|duplicates\.(mark_distinct|merge_clear|withdraw_distinct|propose|scan)|"
+    r"crystals\.(move|merge|create|rename)|check\.submit|_submit|submit|sync\.(forward|publish|exchange|disable)|"
+    r"tags\.rename|bundle\.import_|objects\.(ingest|mark|upload|accept)|enrichment\.(propose|review|queue)|"
+    r"memory\.write|lessons\.add|tasks\.create|migrate\w*\.(start|run)|mine\.\w+|versions_actions\.\w+)\(")
+
+
+def test_every_function_of_the_api_that_writes_records_is_in_a_column():
+    source = Path(api.__file__).read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    writing = set()
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef) and not node.name.startswith("_"):
+            if WRITES.search(ast.get_source_segment(source, node) or ""):
+                writing.add(node.name)
+    names = {n.name for n in tree.body if isinstance(n, ast.FunctionDef)}
+    assert not (writing - set(CLOUD)), f"say what these do for a record of a cloud crystal: {sorted(writing - set(CLOUD))}"
+    assert not (set(CLOUD) - names), f"no such function in amemo/api.py: {sorted(set(CLOUD) - names)}"

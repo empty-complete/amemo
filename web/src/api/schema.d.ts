@@ -1473,7 +1473,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** folders.move списком: записи refs — в папку folder (null — без папки) одной транзакцией, все или ни одной; права — как у переноса одной записи; refs — не больше 2000 */
+        /** folders.move списком: записи refs — в папку folder (null — без папки), все или ни одной в каждом кристалле (записи облачного кристалла, которые знает сервер, переносит сервер — нужна связь); права — как у переноса одной записи; refs — не больше 2000 */
         post: operations["moveRecords"];
         delete?: never;
         options?: never;
@@ -7534,6 +7534,11 @@ export interface components {
                 from: string | null;
                 to: string | null;
                 moved: boolean;
+                /**
+                 * @description Где сделан перенос: записи облачного кристалла, которые знает сервер, переносит сервер; остальные — здесь
+                 * @enum {string}
+                 */
+                done?: "server" | "here";
             }[];
             /** @description Сколько записей переехало */
             count: number;

@@ -408,6 +408,9 @@ function Invitations({ api, place }: { api: TeamApi; place: TeamPlace }) {
   const { t, i18n } = useTranslation();
   const qc = useQueryClient();
   const list = useQuery({ queryKey: key(place, "invitations"), queryFn: api.invitations });
+  // a device invitation names the member by name (the list of members, when the role may read it), else a short id
+  const members = useQuery({ queryKey: key(place, "members"), queryFn: api.members, retry: false });
+  const names = new Map((members.data?.members ?? []).map((m) => [m.uid, m.name ?? m.agent]));
   const [role, setRole] = useState<TeamRole>("member");
   const [days, setDays] = useState("7");
   const [made, setMade] = useState<TeamInvitationMade | null>(null);
@@ -477,7 +480,7 @@ function Invitations({ api, place }: { api: TeamApi; place: TeamPlace }) {
                   <Icon name="link" />
                   <span className="teamrow__name">
                     {i.member
-                      ? t("team.section.for_device", { name: i.member.slice(0, 8) })
+                      ? t("team.section.for_device", { name: names.get(i.member) ?? i.member.slice(0, 8) })
                       : roleName(t, i.role)}
                   </span>
                 </span>

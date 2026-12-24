@@ -160,10 +160,26 @@ function CrystalList() {
       <p className="crystals-set__intro">{t("crystals.intro")}</p>
       <ul className="crylist" aria-label={t("crystals.list")}>
         {crystals.map((c) =>
-          c.remote ? (
-            <RemoteRow key={c.id} crystal={c} crystals={crystals} person={person} onStatus={setStatus} />
-          ) : edit?.id === c.id ? (
+          edit?.id === c.id ? (
             editRow(c.id)
+          ) : c.remote ? (
+            <RemoteRow
+              key={c.id}
+              crystal={c}
+              crystals={crystals}
+              person={person}
+              onStatus={setStatus}
+              // the same inline field as a local row: the name is this app's, the server keeps its own
+              onRename={
+                editable
+                  ? (el) => {
+                      buttons.current.set(c.id, el);
+                      setFailure("");
+                      setEdit({ id: c.id, name: c.name });
+                    }
+                  : undefined
+              }
+            />
           ) : (
             <li key={c.id} className="cryrow__item">
               <div className="cryrow">
@@ -201,8 +217,14 @@ function CrystalList() {
                       />
                       <IconButton
                         icon="merge"
-                        label={c.main ? t("crystals.merge_main") : t("crystals.merge")}
-                        isDisabled={c.main || busy}
+                        label={
+                          c.main
+                            ? t("crystals.merge_main")
+                            : c.purpose
+                              ? t("crystals.merge_purpose")
+                              : t("crystals.merge")
+                        }
+                        isDisabled={c.main || !!c.purpose || busy}
                         onPress={() => setMerging(c)}
                       />
                     </>

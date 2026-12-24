@@ -45,9 +45,11 @@ export async function problemFromResponse(res: Response): Promise<ApiError> {
         warnings: _w,
         ...extra
       } = p as Partial<Problem> & Record<string, unknown>;
+      // a refusal of a cloud server (extension server): the role there, not «only for a person»
+      const role = p.code === "forbidden" && typeof extra.server === "string";
       return new ApiError(
         p.status ?? res.status,
-        problemTitle(p.code, p.status ?? res.status, p.title),
+        role ? i18n.t("error.code.role_forbidden") : problemTitle(p.code, p.status ?? res.status, p.title),
         p.detail,
         p.code,
         // у check_rejected рядом с ошибками — предупреждения (private_removed и др.): человек видит всё сразу

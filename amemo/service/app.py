@@ -353,6 +353,8 @@ def _prune_refusals(pool) -> None:
 
 SYNC_EVERY = 30.0          # с: обмен подключённых командных кристаллов (спецификация синхронизации)
 SYNC_MAX = 900.0           # с: пауза после сбоев растёт вдвое до этого предела
+SYNC_WAKE_GAP = 5.0        # с: своя запись будит обмен (sync.WAKE), но не чаще, чем раз в столько
+SYNC_WAKE_STEP = 0.5       # с: как часто пауза смотрит, не разбудили ли её
 
 
 def sync_delay(failures: int) -> float:
@@ -365,13 +367,28 @@ async def _sync_loop(app: Starlette) -> None:
     отменяет паузу; начатый обмен (в потоке) доводится до конца своей транзакции."""
     failures = 0
     while True:
+        from .. import sync
+        sync.WAKE.clear()              # a write during this exchange wakes the next one
         try:
             ok = await anyio.to_thread.run_sync(_sync_once, app)
         except Exception as e:                            # noqa: BLE001 — обмен не роняет службу
             log.warning("team crystal exchange failed: %s: %s", type(e).__name__, e)
             ok = False
         failures = 0 if ok else failures + 1
-        await anyio.sleep(sync_delay(failures))
+        await sync_pause(sync_delay(failures))
+
+
+async def sync_pause(delay: float) -> None:
+    """The pause between exchanges: delay, or less when an own write woke it (sync.WAKE) — never before
+    SYNC_WAKE_GAP after the last exchange."""
+    from .. import sync
+    waited = 0.0
+    while waited < delay:
+        step = min(SYNC_WAKE_STEP, delay - waited)
+        await anyio.sleep(step)
+        waited += step
+        if waited >= SYNC_WAKE_GAP and sync.WAKE.is_set():
+            return
 
 
 def _sync_once(app: Starlette) -> bool:

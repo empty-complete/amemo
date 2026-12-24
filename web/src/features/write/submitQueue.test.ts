@@ -61,3 +61,38 @@ test("отказ проверки — замечания с путями", async
     expect.objectContaining({ path: "label.ru", message: "Нужен заголовок" }),
   );
 });
+
+test("an action without onIssues that fails leaves a line with the reason (audit moves-fail-silently)", async () => {
+  const { ApiError } = await import("../../api/errors");
+  const { renderHook } = await import("@testing-library/react");
+  const { useFailures } = await import("./submitQueue");
+  const failures = renderHook(() => useFailures());
+  enqueue({
+    ...meta,
+    what: "Перенос",
+    label: "Перенос",
+    body: { proposals: [], links: [] },
+    apply: () =>
+      Promise.reject(new ApiError(409, "Нет связи с сервером.", "no connection", "needs_connection")),
+    revert: () => Promise.resolve(),
+  });
+  await vi.waitFor(() => expect(failures.result.current).toHaveLength(1));
+  expect(failures.result.current[0]?.text).toBe("Не вышло: Нет связи с сервером");
+});
+
+test("a caller's onIssues still gets the refusal, and no line is added", async () => {
+  const { ApiError } = await import("../../api/errors");
+  const { renderHook } = await import("@testing-library/react");
+  const { useFailures } = await import("./submitQueue");
+  const failures = renderHook(() => useFailures());
+  const issues = vi.fn();
+  enqueue({
+    ...meta,
+    label: "Перенос",
+    body: { proposals: [], links: [] },
+    apply: () => Promise.reject(new ApiError(403, "Ваша роль не даёт это сделать.", undefined, "forbidden")),
+    onIssues: issues,
+  });
+  await vi.waitFor(() => expect(issues).toHaveBeenCalledWith([], "Ваша роль не даёт это сделать."));
+  expect(failures.result.current).toHaveLength(0);
+});

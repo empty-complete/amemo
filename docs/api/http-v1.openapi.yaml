@@ -1726,7 +1726,7 @@ paths:
     post:
       tags: [write]
       operationId: moveRecords
-      summary: "folders.move списком: записи refs — в папку folder (null — без папки) одной транзакцией, все или ни одной; права — как у переноса одной записи; refs — не больше 2000"
+      summary: "folders.move списком: записи refs — в папку folder (null — без папки), все или ни одной в каждом кристалле (записи облачного кристалла, которые знает сервер, переносит сервер — нужна связь); права — как у переноса одной записи; refs — не больше 2000"
       requestBody:
         required: true
         content:
@@ -8292,6 +8292,7 @@ components:
               from: { type: [string, "null"], description: Прежняя папка — для отмены }
               to: { type: [string, "null"] }
               moved: { type: boolean }
+              done: { type: string, enum: [server, here], description: "Где сделан перенос: записи облачного кристалла, которые знает сервер, переносит сервер; остальные — здесь" }
         count: { type: integer, description: Сколько записей переехало }
 
     Selection:

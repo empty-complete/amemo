@@ -25,6 +25,7 @@ import http.client
 import json
 import logging
 import re
+import threading
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -212,9 +213,15 @@ def local_writes(conn: psycopg.Connection, remote: "Remote | None" = None) -> It
         with conn.transaction():
             conn.execute("SELECT set_config('amemo.sync', 'local', true)")
             yield
+        WAKE.set()                 # an own write waits for the exchange: the loop of the service goes soon
     finally:
         if token is not None:
             objects.TEAM_OBJECTS.reset(token)
+
+
+# an own write into a connected crystal wakes the exchange loop of the service (amemo/service/app.py), so a new
+# record goes out within seconds, not at the next 30-second turn (audit exchange-after-own-write)
+WAKE = threading.Event()
 
 
 @contextlib.contextmanager
@@ -1791,6 +1798,8 @@ def forward(conn: psycopg.Connection, remote: Remote, method: str, path: str, bo
         problem = answer.json() if answer.body else {}
         problem = problem if isinstance(problem, dict) else {}
         extra = ids.inward({k: v for k, v in problem.items() if k not in ("type", "title", "status", "code", "detail")})
+        if answer.status == 403:
+            extra["server"] = remote.name       # the refusal is the server's (a role there), not of this app
         raise SyncError(str(problem.get("detail") or err), state=err.state,
                         code=problem.get("code") or err.code, status=answer.status, extra=extra)
     result = ids.inward(answer.json())
