@@ -275,8 +275,12 @@ class Walk:
             if state not in KNOWN:
                 raise Broken("state", f"{where}: the strip of {m.name} gives an unknown state {state!r}")
             if state in STRIP and not o.get("kept") and o.get("head") and \
-                    self.answered[m.key].get(mine) == o.get("head"):
+                    versions.question(mine, o) in self.heads(m):
                 raise Broken("asked", f"{where}: {m.name} is asked again about a cloud text they answered: {o}")
+
+    def heads(self, m) -> set[str]:
+        """The questions this person answered (versions.question of the strip they answered)."""
+        return {f"strip:{ref}:{head}" for ref, head in self.answered[m.key].items()}
 
     def settle(self, where: str) -> None:
         """Everyone back online; two exchanges each after the last edit, then two more ask nothing new."""
@@ -294,7 +298,7 @@ class Walk:
             new = sorted(again - first[m.key])
             if new:
                 raise Broken("asked", f"{where}: two more exchanges without an edit asked {m.name} again: {new[:4]}")
-            heads = {f"strip:{ref}:{head}" for ref, head in self.answered[m.key].items()}
+            heads = self.heads(m)
             if again & heads:
                 raise Broken("asked", f"{where}: {m.name} is asked again about answered texts: "
                                       f"{sorted(again & heads)[:4]}")

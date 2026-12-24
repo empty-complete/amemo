@@ -192,8 +192,16 @@ def asked_now(m: Member) -> set[str]:
         for ref in listed(m, "look", c["id"], cap=400):
             o = other(m, ref)
             if o and o["state"] in STRIP and not o.get("kept"):
-                found.add(f"strip:{ref}:{o['head']}")
+                found.add(question(ref, o))
     return found
+
+
+def question(ref: str, o: dict) -> str:
+    """One question of a strip: the cloud text it shows, or, while a proposal waits on the server (suggested_*,
+    a label over the real state), that proposal: answering the main text does not answer someone's proposal."""
+    if str(o.get("state", "")).startswith("suggested") and o.get("proposal"):
+        return f"strip:{ref}:proposal:{o['proposal']}"
+    return f"strip:{ref}:{o['head']}"
 
 
 # --- the actions a person clicks (each registers its record with the watch) ---
