@@ -21,7 +21,7 @@ import traceback
 from live import HTTPError, Failure, Member, check, check_own_rows_kept, log, rows_changed, step, unique, wait
 
 STRIP = {"newer", "apart_clean", "apart_same", "unknown", "suggested_other", "retired"}
-SUMMARY_ROWS = ("newer", "sets_only", "look", "equal")
+BULK_ROWS = ("newer", "sets_only", "equal")      # rows of the summary answered with one click
 
 
 # --- reading what the person sees ---
@@ -163,32 +163,14 @@ def _concerns(m: Member, record: str) -> bool:
         return True
 
 
-def dialog(m: Member, crystal: str) -> None:
-    """The last step of the connect dialog: the summary of the crystal as the first exchange left it. The app opens
-    it there only (CrystalSummary place="connect"; in Settings it is one closed line): it asks when records were
-    already here (or same ones written apart) and a row has something to answer; «Потом» closes it for good. The
-    records of its rows «новее» and «только теги» are answered there with one click: their strips are not asked."""
-    try:
-        s = summary(m, crystal)
-    except HTTPError:                                        # an older amemo: no summary at all
-        return
-    c = s["counts"]
-    asks = bool(s.get("shared") or c.get("equal")) and not s.get("later") and any(c.get(k) for k in SUMMARY_ROWS)
-    covered = set()
-    if asks:
-        for row in ("newer", "sets_only"):
-            for ref in listed(m, row, crystal, cap=6000):
-                o = other(m, ref)
-                if o:
-                    covered.add(f"strip:{ref}:{o['head']}")
-    m.dialogs = {**getattr(m, "dialogs", {}), crystal: {"asks": asks, "covered": covered}}
-
-
 def asked_now(m: Member) -> set[str]:
     """What asks this person for an answer right now, one id per question:
-    summary:<crystal> — the summary in the connect dialog asked (dialog());
-    strip:<ref>:<cloud head> — a strip on a record (one cloud text is one question), unless the summary of the
-      connect dialog answered that very text;
+    summary:<crystal> — the summary of a connected crystal has a row answered with one click («Новее в кристалле»,
+      «Разные только теги», «Точно такие же, но записаны отдельно»): in the connect dialog, later in the crystal's
+      row in Settings (the check, screens: «Summary for a whole crystal»); the records of those rows are answered
+      there and their strips are not counted;
+    strip:<ref>:<cloud head> — a record of the row «Нужно посмотреть» (texts changed on both sides are always opened
+      one by one): one cloud text is one question;
     review:<item> — an open review item (a proposal waiting for a decision, a divergence)."""
     found: set[str] = set()
     for state in ("queued", "claimed"):
@@ -201,18 +183,16 @@ def asked_now(m: Member) -> set[str]:
     for c in m.crystals()["crystals"]:
         if not c.get("remote"):
             continue
-        shown = getattr(m, "dialogs", {}).get(c["id"]) or {"asks": False, "covered": set()}
-        if shown["asks"]:
-            found.add(f"summary:{c['id']}")
         try:
-            summary(m, c["id"])
+            s = summary(m, c["id"])
         except HTTPError:
             continue
-        for row in ("newer", "look"):
-            for ref in listed(m, row, c["id"], cap=400):
-                o = other(m, ref)
-                if o and o["state"] in STRIP and not o.get("kept") and f"strip:{ref}:{o['head']}" not in shown["covered"]:
-                    found.add(f"strip:{ref}:{o['head']}")
+        if any(s["counts"].get(k) for k in BULK_ROWS):
+            found.add(f"summary:{c['id']}")
+        for ref in listed(m, "look", c["id"], cap=400):
+            o = other(m, ref)
+            if o and o["state"] in STRIP and not o.get("kept"):
+                found.add(f"strip:{ref}:{o['head']}")
     return found
 
 
@@ -400,16 +380,7 @@ class Watch:
 
     def adopt(self, m: Member) -> None:
         """Start watching a member (also one made by another scenario)."""
-        if not getattr(m, "dialog_watched", False):
-            plain = m.connect
-
-            def connect(link: str, label: str | None = None) -> dict:
-                out = plain(link, label)
-                dialog(m, m.team_id)
-                return out
-            m.connect, m.dialog_watched = connect, True
         if m not in self.people:
-            m.dialogs = {}                           # a connect dialog of an earlier scenario is not shown again
             self.people.append(m)
             CLICKS[m.key] = Clicks()
             self.before[m.key] = m.own_rows()
