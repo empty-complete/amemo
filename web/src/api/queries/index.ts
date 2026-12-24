@@ -92,10 +92,11 @@ export const q = {
       queryKey: ["updates"],
       queryFn: async () => data(await api.GET("/updates")),
     }),
-  base: () =>
+  /** crystal: the counts and the name of one crystal («О кристалле»); without it every crystal. */
+  base: (crystal?: string | null) =>
     queryOptions({
-      queryKey: ["base"],
-      queryFn: async () => data(await api.GET("/base")),
+      queryKey: ["base", crystal ?? null],
+      queryFn: async () => data(await api.GET("/base", { params: { query: crystal ? { crystal } : {} } })),
       refetchInterval: 60_000,
     }),
   /** The folder tree; view — one crystal's tree and the author filter of its counts (the library). */

@@ -2726,7 +2726,9 @@ paths:
     get:
       tags: [base]
       operationId: getBase
-      summary: "Сведения о базе: base_id, пакеты, счётчики"
+      summary: "Сведения о базе: base_id, пакеты, счётчики; с crystal — счётчики и имя одного кристалла"
+      parameters:
+        - { $ref: "#/components/parameters/Crystal" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Base" } } } }
         default: { $ref: "#/components/responses/Problem" }

@@ -2180,7 +2180,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Сведения о базе: base_id, пакеты, счётчики */
+        /** Сведения о базе: base_id, пакеты, счётчики; с crystal — счётчики и имя одного кристалла */
         get: operations["getBase"];
         put?: never;
         post?: never;
@@ -12854,7 +12854,10 @@ export interface operations {
     };
     getBase: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Only records of this crystal (GET /crystals); without it — every crystal. Applied before ranking, the limit and counting; on the graph an edge to an atom of another crystal is not shown. Not a UUID — 400, unknown id — 404 crystal_not_found */
+                crystal?: components["parameters"]["Crystal"];
+            };
             header?: never;
             path?: never;
             cookie?: never;

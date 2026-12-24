@@ -452,7 +452,7 @@ def delete_my_template(request: Request) -> Response:
 
 def get_base(request: Request) -> JSONResponse:
     with connection(request) as conn:
-        return JSONResponse(api.base(conn))
+        return JSONResponse(api.base(conn, crystal=_q(request, "crystal")))
 
 
 def get_backups(request: Request) -> JSONResponse:

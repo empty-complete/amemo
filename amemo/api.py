@@ -1510,21 +1510,38 @@ def template_delete(conn: psycopg.Connection, code, *, agent: str) -> None:
     mine.delete(conn, _str(code, "code"), agent=agent)
 
 
-def base(conn: psycopg.Connection) -> dict:
-    """Base: id и имя базы, загруженные пакеты (последняя версия каждого), счётчики и открытые пункты очереди."""
+def base(conn: psycopg.Connection, *, crystal=None) -> dict:
+    """Base: id и имя базы, загруженные пакеты (последняя версия каждого), счётчики и открытые пункты очереди.
+    crystal — счётчики и пункты очереди одного кристалла, и имя — его имя (страница «О кристалле»); без него —
+    все кристаллы под именем базы. Документ входит в кристалл, когда на него ссылается или прикрепляет его запись
+    кристалла; связь — когда оба её конца в кристалле."""
     from . import visibility
 
+    crystal = _crystal(conn, crystal)
     row = conn.execute("SELECT value FROM meta WHERE key = 'base_id'").fetchone()
+    mine = "(%(c)s::uuid IS NULL OR {}.crystal = %(c)s::uuid)"
+    of = "(%(c)s::uuid IS NULL OR EXISTS (SELECT 1 FROM atom x WHERE x.id = {} AND x.crystal = %(c)s::uuid))"
+    cited = ("(%(c)s::uuid IS NULL OR EXISTS (SELECT 1 FROM source s JOIN atom_current r ON r.id = s.atom_revision_id "
+             "JOIN atom x ON x.id = r.atom_id WHERE s.object_id = o.id AND x.crystal = %(c)s::uuid) "
+             "OR EXISTS (SELECT 1 FROM atom_current r JOIN atom x ON x.id = r.atom_id WHERE x.crystal = %(c)s::uuid "
+             "AND r.payload->'attachments' @> jsonb_build_array(jsonb_build_object('object', 'obj:' || o.id::text))))")
     with conn.cursor(row_factory=dict_row) as cur:
         packs = cur.execute("SELECT DISTINCT ON (name) name, version, digest FROM pack "
                             "ORDER BY name, loaded_at DESC, version DESC").fetchall()
         counts = cur.execute(
-            f"SELECT (SELECT count(*) FROM atom a WHERE {visibility.sql('a')}) AS atoms, "
-            f"(SELECT count(*) FROM object o WHERE {visibility.object_sql('o.id')}) AS objects, "
-            f"(SELECT count(*) FROM link l WHERE retired_at IS NULL AND {visibility.edge_sql('l.src_atom','l.dst_atom')}) AS links, "
-            f"(SELECT count(*) FROM review_item ri WHERE {visibility.record_sql('ri.record_id')} AND state = ANY(%s)) AS review_open", (list(REVIEW_OPEN),)).fetchone()
+            f"SELECT (SELECT count(*) FROM atom a WHERE {visibility.sql('a')} AND {mine.format('a')}) AS atoms, "
+            f"(SELECT count(*) FROM object o WHERE {visibility.object_sql('o.id')} AND {cited}) AS objects, "
+            "(SELECT count(*) FROM link l WHERE retired_at IS NULL "
+            f"AND {visibility.edge_sql('l.src_atom', 'l.dst_atom')} "
+            f"AND {of.format('l.src_atom')} AND {of.format('l.dst_atom')}) AS links, "
+            f"(SELECT count(*) FROM review_item ri WHERE {visibility.record_sql('ri.record_id')} "
+            f"AND {of.format('ri.record_id')} AND state = ANY(%(open)s)) AS review_open",
+            {"c": crystal, "open": list(REVIEW_OPEN)}).fetchone()
     review_open = counts.pop("review_open")
-    return {"base_id": row[0] if row else None, "name": db.base_name(conn), "amem_version": __version__,
+    name = db.base_name(conn)
+    if crystal is not None:
+        name = conn.execute("SELECT name FROM crystal WHERE id = %s", (crystal,)).fetchone()[0]
+    return {"base_id": row[0] if row else None, "name": name, "amem_version": __version__,
             "packs": packs, "counts": counts, "review_open": review_open}
 
 

@@ -495,8 +495,11 @@ async function storageShift(page) {
         sectionWidth: section?.getBoundingClientRect().width ?? null,
       };
     });
+  // «О кристалле» leads to the crystal's details, packs and backups (the page /base): without the line the step fails
+  const about = body.getByRole("link", { name: t("nav.base"), exact: true });
+  if (!(await about.count())) throw new Error("Настройки → Кристаллы: нет строки «О кристалле»");
   const summary = body.locator("details > summary, .uifold__trigger").first();
-  if (!(await summary.count())) return;
+  if (!(await summary.count())) throw new Error("Настройки → Кристаллы: нет раскрываемого раздела");
   const before = await measure();
   await summary.click();
   await idle(page);

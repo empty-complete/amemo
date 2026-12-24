@@ -4,6 +4,8 @@ import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import { RegionState } from "../../ui/RegionState";
+import { CrystalSelect } from "../crystals/CrystalSelect";
+import { useCrystal } from "../crystals/choice";
 import { VaultDetails } from "./VaultDetails";
 import "./base.css";
 import { Fold } from "../../ui/Fold";
@@ -16,23 +18,33 @@ export function BasePage() {
     <section className="basepage" aria-labelledby="base-title">
       <div className="page-head">
         <h1 id="base-title">{t("nav.base")}</h1>
+        <CrystalSelect />
       </div>
       <VaultOverview />
     </section>
   );
 }
 
-/** Состав хранилища и служебные сведения: страница /base («О кристалле»). */
+/** Состав кристалла, выбранного переключателем (как на других страницах), и служебные сведения: страница /base
+ * («О кристалле»). «Все кристаллы» — сумма по всем, и страница так и говорит. */
 export function VaultOverview() {
   const { t, i18n } = useTranslation();
-  const base = useQuery(q.base());
+  const { id, crystals } = useCrystal();
+  const base = useQuery(q.base(id));
+  const all = !id && crystals.length > 1;
   const counts: Record<string, unknown> | undefined = base.data?.counts;
   const [expanded, setExpanded] = useState(false);
   return (
     <div className="vault-overview">
       <p className="vault-scope">
-        <span>{t("basepage.scope")}</span>
-        {base.data?.name && <bdi>{base.data.name}</bdi>}
+        {all ? (
+          <span>{t("crystals.all")}</span>
+        ) : (
+          <>
+            <span>{t("basepage.scope")}</span>
+            {base.data?.name && <bdi>{base.data.name}</bdi>}
+          </>
+        )}
       </p>
       {base.isError && (
         <RegionState
