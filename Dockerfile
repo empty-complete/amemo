@@ -86,19 +86,29 @@ FROM runtime AS release
 # сервера, собранного из этих исходников). Версия образа — в /usr/share/amemo/version.
 # AMEMO_VERSION — другая выпущенная версия вместо версии копии (CI берёт последнюю на PyPI); с ней остановки нет.
 # Зависимости — ровно те версии и хэши, что выпуск записал в constraints/amemo-release.txt (tools/pinned.py), а не
-# самые новые на день сборки.
+# самые новые на день сборки. Файл принадлежит своей версии (pinned.py pick): у другой выпущенной версии — её файл
+# constraints/amemo-<версия>.txt, если его положили (CI берёт его из метки), а у версии без файла (0.1.0a18) — без
+# закрепления, с предупреждением.
 USER root
 ARG AMEMO_EXTRAS=""
 ARG AMEMO_VERSION=""
 COPY amemo /src/amemo/amemo
 COPY tools/image_version.py /usr/local/lib/amemo-image-version.py
 COPY tools/pinned.py /src/pinned.py
-COPY constraints/amemo-release.txt /src/amemo-release.txt
-RUN version=${AMEMO_VERSION:-$(python /usr/local/lib/amemo-image-version.py checkout /src/amemo/amemo)} \
- && python /src/pinned.py install /src/amemo-release.txt "amemo[web${AMEMO_EXTRAS:+,$AMEMO_EXTRAS}]==$version" \
+COPY constraints/ /src/constraints/
+RUN checkout=$(python /usr/local/lib/amemo-image-version.py checkout /src/amemo/amemo) \
+ && version=${AMEMO_VERSION:-$checkout} \
+ && wanted="amemo[web${AMEMO_EXTRAS:+,$AMEMO_EXTRAS}]==$version" \
+ && lock=$(python /src/pinned.py pick /src/constraints "$version" "$checkout") \
+ && if [ -n "$lock" ]; then \
+      python /src/pinned.py install "$lock" "$wanted" \
+      && install -D -m 644 "$lock" /usr/share/amemo/constraints.txt; \
+    else \
+      echo "warning: amemo $version has no constraints file: its dependencies are not pinned" >&2 \
+      && python -I -m pip install --no-cache-dir "$wanted"; \
+    fi \
  && python /usr/local/lib/amemo-image-version.py release /src/amemo/amemo ${AMEMO_VERSION:+--older-ok} \
- && install -D -m 644 /src/amemo-release.txt /usr/share/amemo/constraints.txt \
- && rm -rf /src/amemo /src/pinned.py /src/amemo-release.txt
+ && rm -rf /src/amemo /src/pinned.py /src/constraints
 # языковые данные OCR — в образе, не в томе: их задаёт сборка; amemo.toml не правится — настройки в окружении
 ARG OCR_LANGS=""
 ARG OCR_QUALITY=fast

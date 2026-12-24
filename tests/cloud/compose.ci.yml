@@ -5,7 +5,8 @@
 #
 # The size docs/team-server.md promises: the three containers run within 1 GB together (1024 MiB, no swap on top),
 # so a server that needs more fails here instead of on a small VPS. tests/cloud/live.py (Server.limits) checks that
-# the running containers have these limits and that they add up to 1 GB at most.
+# the running containers have these limits and that they add up to 1 GB at most; Server.check_memory fails the run
+# when a container was killed for memory or restarted by Docker (at the end and before each step that recreates them).
 services:
   amemo:
     build:

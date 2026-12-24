@@ -1,6 +1,11 @@
 """Установка amemo с версиями и хэшами зависимостей из одного файла (constraints/amemo-release.txt, loss-4c).
 
     python pinned.py install LOCK [--find-links DIR] [--pip-option OPT] REQ...
+    python pinned.py pick DIR VERSION CHECKOUT     the file of VERSION in DIR, or nothing
+
+Файл принадлежит своей версии: VERSION копии (CHECKOUT) — DIR/amemo-release.txt этой копии; другая выпущенная версия
+(CI ставит последнюю на PyPI) — DIR/amemo-<VERSION>.txt, если его положили (из метки v<VERSION>), иначе ничего:
+у 0.1.0a18 файла нет, её зависимости не закреплены.
 
 Файл LOCK делает выпуск (python tools/release.py constraints): все сторонние зависимости amemo[web,embed], amemo-web
 и amemo-gate под Python 3.12 Linux и Windows — `имя==версия ; маркер` и `--hash=sha256:…`. Им пользуются цель release
@@ -104,8 +109,14 @@ def select(entries: list[dict], report: dict) -> tuple[str, list[str]]:
     return "".join(sorted(lines)), own
 
 
+def _isolated() -> bool:
+    return bool(sys.flags.isolated)
+
+
 def _pip(*args: str) -> None:
-    subprocess.run([sys.executable, "-m", "pip", *args], check=True)
+    """pip этим же интерпретатором; запущен изолированно (-I, как tools/runtime.py) — и pip тоже: пакеты из
+    пользовательского site-packages и PYTHONPATH не считаются установленными."""
+    subprocess.run([sys.executable, *(["-I"] if _isolated() else []), "-m", "pip", *args], check=True)
 
 
 def install(lock: Path, requirements: list[str], *, find_links: list[str], options: list[str]) -> None:
@@ -120,10 +131,28 @@ def install(lock: Path, requirements: list[str], *, find_links: list[str], optio
         pins, own = select(entries, report)
         (work / "pinned.txt").write_text(pins, encoding="utf-8")
         if pins:
-            _pip("install", "--require-hashes", "--no-deps", "-r", str(work / "pinned.txt"), *options)
+            _pip("install", "--require-hashes", "--no-deps", "--ignore-installed", "-r", str(work / "pinned.txt"),
+                 *options)
         if own:
             _pip("install", "--no-deps", *links, *options, *own)
     _pip("check")
+
+
+def _header_version(path: Path) -> str | None:
+    first = path.read_text(encoding="utf-8").splitlines()[:1]
+    found = re.match(r"^# amemo (\S+):", first[0]) if first else None
+    return found.group(1) if found else None
+
+
+def pick(folder: Path, version: str, checkout: str) -> Path | None:
+    """Файл ограничений, который принадлежит версии version (см. начало модуля), или None."""
+    own = folder / "amemo-release.txt"
+    if version == checkout:
+        return own
+    other = folder / f"amemo-{version}.txt"
+    if other.is_file() and _header_version(other) == version:
+        return other
+    return None
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -134,7 +163,16 @@ def main(argv: list[str] | None = None) -> int:
     i.add_argument("--find-links", action="append", default=[])
     i.add_argument("--pip-option", action="append", default=[], help="passed to every pip install, e.g. --quiet")
     i.add_argument("requirements", nargs="+")
+    p = sub.add_parser("pick")
+    p.add_argument("folder", type=Path)
+    p.add_argument("version")
+    p.add_argument("checkout")
     args = ap.parse_args(argv)
+    if args.command == "pick":
+        found = pick(args.folder, args.version, args.checkout)
+        if found is not None:
+            print(found)
+        return 0
     try:
         install(args.lock, args.requirements, find_links=args.find_links, options=args.pip_option)
     except ValueError as e:

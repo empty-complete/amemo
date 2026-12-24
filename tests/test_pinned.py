@@ -5,6 +5,7 @@
 — отказ. И файл действительно используется: цель release Dockerfile, tools/runtime.py, проверка и вложение в
 release.yml."""
 import importlib.util
+import json
 import re
 from pathlib import Path
 
@@ -90,17 +91,64 @@ def test_the_committed_file_names_this_version_and_covers_every_dependency():
     assert not names & set(release.OWN)
 
 
+def test_pip_runs_isolated_and_the_hashed_install_ignores_what_is_installed(tmp_path, monkeypatch):
+    """build-4: pinned.py, запущенный с -I (tools/runtime.py), запускает pip тоже с -I, а установка по хэшам — с
+    --ignore-installed, как и выбор: копия пакета в пользовательском site-packages не остаётся вне комплекта."""
+    calls = []
+
+    def run(argv, check):
+        calls.append(argv)
+        if "--report" in argv:
+            report = argv[argv.index("--report") + 1]
+            Path(report).write_text(json.dumps({"install": [_item("anyio", "4.16.0")]}), encoding="utf-8")
+    lock = tmp_path / "lock.txt"
+    lock.write_text(LOCK, encoding="utf-8")
+    monkeypatch.setattr(pinned.subprocess, "run", run)
+    monkeypatch.setattr(pinned, "_isolated", lambda: True)
+    pinned.install(lock, ["amemo==0.1.0a18"], find_links=[], options=[])
+    assert all(argv[1:4] == ["-I", "-m", "pip"] for argv in calls), calls
+    hashed = next(argv for argv in calls if "--require-hashes" in argv)
+    assert "--ignore-installed" in hashed
+    monkeypatch.setattr(pinned, "_isolated", lambda: False)
+    calls.clear()
+    pinned.install(lock, ["amemo==0.1.0a18"], find_links=[], options=[])
+    assert all(argv[1:3] == ["-m", "pip"] for argv in calls), calls
+
+
 def _stage(dockerfile: str, name: str) -> str:
     found = re.search(rf"^FROM \S+ AS {name}\n(.*?)(?=^FROM |\Z)", dockerfile, re.M | re.S)
     assert found, name
     return found.group(1)
 
 
-def test_the_release_target_of_the_image_installs_through_the_lock():
+def test_the_release_target_of_the_image_installs_through_the_lock_of_its_version():
+    """build-1: цель release ставит версию через файл, который ей принадлежит (pinned.py pick); без файла (у
+    0.1.0a18 его нет) — одна установка без закрепления, с предупреждением."""
     stage = _stage((ROOT / "Dockerfile").read_text(encoding="utf-8"), "release")
-    assert "COPY constraints/amemo-release.txt " in stage and "COPY tools/pinned.py " in stage
+    assert "COPY constraints/ /src/constraints/" in stage and "COPY tools/pinned.py " in stage
+    assert 'pinned.py pick /src/constraints "$version" "$checkout"' in stage
     installs = [line for line in stage.splitlines() if "pip install" in line or "pinned.py install" in line]
-    assert installs and all("pinned.py install /src/amemo-release.txt" in line for line in installs), installs
+    pinned_installs = [line for line in installs if 'pinned.py install "$lock"' in line]
+    plain = [line for line in installs if "pip install" in line]
+    assert len(pinned_installs) == 1 and len(plain) == 1 and len(installs) == 2, installs
+    assert "python -I -m pip install" in plain[0]
+    assert "has no constraints file" in stage
+
+
+def test_a_lock_belongs_to_its_version(tmp_path):
+    (tmp_path / "amemo-release.txt").write_text("# amemo 0.1.0a19: versions\n", encoding="utf-8")
+    assert pinned.pick(tmp_path, "0.1.0a19", "0.1.0a19") == tmp_path / "amemo-release.txt"
+    assert pinned.pick(tmp_path, "0.1.0a18", "0.1.0a19") is None          # у 0.1.0a18 файла нет
+    (tmp_path / "amemo-0.1.0a20.txt").write_text("# amemo 0.1.0a20: versions\n", encoding="utf-8")
+    assert pinned.pick(tmp_path, "0.1.0a20", "0.1.0a19") == tmp_path / "amemo-0.1.0a20.txt"
+    (tmp_path / "amemo-0.1.0a21.txt").write_text("# amemo 0.1.0a20: versions\n", encoding="utf-8")
+    assert pinned.pick(tmp_path, "0.1.0a21", "0.1.0a19") is None          # шапка другой версии
+
+
+def test_the_cloud_release_job_takes_the_lock_of_the_version_from_pypi():
+    workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "cloud.yml").read_text(encoding="utf-8"))
+    steps = "\n".join(str(s.get("run", "")) for s in workflow["jobs"]["cloud-release"]["steps"])
+    assert 'git show "v$version:constraints/amemo-release.txt" > "constraints/amemo-$version.txt"' in steps
 
 
 def test_the_windows_runtime_installs_through_the_lock():

@@ -92,6 +92,9 @@ def sh(*args, input: str | None = None, check_: bool = True, cwd: Path | None = 
 
 # --- the server ---
 
+RECREATES = {"restart", "stop", "rm", "up", "down", "kill"}
+
+
 class Server:
     """The team server of docs/team-server.md in ROOT (or another checkout: the upgrade path). Every command is the
     documented one with one more compose file: tests/cloud/compose.ci.yml gives Caddy a certificate of its own
@@ -124,7 +127,32 @@ class Server:
         os.environ["CLOUD_CADDYFILE"] = str(WORK / "Caddyfile")
 
     def run(self, *args, input: str | None = None, check_: bool = True, quiet: bool = False):
+        if args and args[0] in RECREATES:            # Docker forgets a kill once it starts the container anew
+            self.check_memory(f"before docker compose {args[0]}")
         return sh(*self.compose, *args, input=input, check_=check_, cwd=self.repo, quiet=quiet)
+
+    def check_memory(self, when: str) -> None:
+        """No container of the server was killed for memory: State.OOMKilled false, RestartCount 0 (restart:
+        unless-stopped would hide a kill) and oom_kill 0 in the container's memory.events, which also counts a killed
+        PostgreSQL backend. Called at the end of the run and before every step that stops or recreates them."""
+        ids = sh(*self.compose, "ps", "-q", "-a", cwd=self.repo, quiet=True).stdout.split()
+        if not ids:
+            return
+        out = sh("docker", "inspect", "--format", "{{.Name}} {{.State.OOMKilled}} {{.RestartCount}} {{.State.Running}}",
+                 *ids, quiet=True).stdout
+        for line in out.splitlines():
+            name, oom, restarts, running = line.split()
+            name = name.lstrip("/")
+            check(oom == "false", f"{when}: the container {name} was killed for memory (OOMKilled)", line)
+            check(restarts == "0", f"{when}: Docker restarted the container {name} {restarts} times", line)
+            if running != "true":
+                continue
+            events = sh("docker", "exec", name, "cat", "/sys/fs/cgroup/memory.events", check_=False, quiet=True)
+            if events.returncode != 0:
+                continue
+            kills = dict(row.split() for row in events.stdout.splitlines() if len(row.split()) == 2).get("oom_kill")
+            check(kills in (None, "0"), f"{when}: a process in the container {name} was killed for memory "
+                                        f"(oom_kill {kills} in memory.events)", events.stdout)
 
     def amemo(self, *args, input: str | None = None, check_: bool = True) -> subprocess.CompletedProcess:
         """docker compose -f docker-compose.team.yml exec amemo amemo … (docs: Invitations, Backups)."""
@@ -195,7 +223,7 @@ class Server:
         log(self.run("logs", "--no-color", "--tail", "300", check_=False, quiet=True).stdout)
 
     def down(self) -> None:
-        self.run("down", "-v", check_=False)
+        sh(*self.compose, "down", "-v", check_=False, cwd=self.repo)
 
 
 def health() -> bool:
@@ -720,6 +748,13 @@ def main(scenarios: list[str], *, setup, teardown=None) -> int:
                     log(f"--- the service log of {m.name}\n{m.tail()}")
                 world.server.logs()
                 break
+        if failed is None and hasattr(world.server, "check_memory"):
+            try:
+                with step("no container of the server was killed for memory or restarted by Docker"):
+                    world.server.check_memory("at the end of the run")
+            except Exception as e:                                  # noqa: BLE001 — reported, the run fails
+                failed = "memory"
+                log(f"::error title=memory::{str(e).splitlines()[0] if str(e) else type(e).__name__}")
     finally:
         if teardown:
             teardown(world)
