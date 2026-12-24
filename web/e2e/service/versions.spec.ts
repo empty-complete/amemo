@@ -82,7 +82,8 @@ test("saving, comparing and restoring a thought keeps every version", async ({ p
   // the merge step asks; it is never the stale draft stamped with revision 4
   await conflict.getByRole("button", { name: "Продолжить", exact: true }).click();
   const step = page.locator(".vmerge");
-  await step.getByRole("radio", { name: /^Моё/ }).first().click();
+  // the label of a choice lies over its radio (react-aria): click the radio itself, as ui-review does
+  await step.getByRole("radio", { name: /^Моё/ }).first().click({ force: true });
   await step.getByRole("button", { name: "Продолжить", exact: true }).click();
   await expect(editor).toHaveText("Заказать зелёный чехол.");
   await save();

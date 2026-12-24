@@ -154,7 +154,9 @@
       },
       "unproven": "May take back others' changes.",
       "mentions_more_one": "And {{count}} more.",
-      "mentions_more_other": "And {{count}} more."
+      "mentions_more_other": "And {{count}} more.",
+      "mentions_more_few": "And {{count}} more.",
+      "mentions_more_many": "And {{count}} more."
     },
     "summary": {
       "title": "Versions in “{{crystal}}”",
@@ -189,7 +191,9 @@
       "skipped": "Skipped, changed: {{count}}.",
       "stale": "The summary changed.",
       "unsent_one": "Not sent: {{count}}.",
-      "unsent_other": "Not sent: {{count}}."
+      "unsent_other": "Not sent: {{count}}.",
+      "unsent_few": "Not sent: {{count}}.",
+      "unsent_many": "Not sent: {{count}}."
     },
     "error": {
       "version_moved": "A new change came. Look again.",
