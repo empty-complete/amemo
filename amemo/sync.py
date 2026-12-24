@@ -717,7 +717,7 @@ class _Apply:
         if local is not None:
             have = self.conn.execute("SELECT coalesce(origin_n, n), payload, content_hash, origin_hash, review_state "
                                      "FROM atom_revision WHERE id = %s", (local,)).fetchone()
-            if (have[0], self.ids.wire_hash(have[1], have[2], have[3])) != (d["n"], d["content_hash"]):
+            if have[0] != d["n"] or not self.ids.same_body(have[1], have[2], have[3], d["content_hash"]):
                 raise SyncError(f"the revision {wire} differs here: the batch is not applied")
             if have[4] == "pending" and d["review_state"] in ("accepted", "declined"):
                 self.conn.execute("UPDATE atom_revision SET review_state = %s, reviewed_by = %s, reviewed_at = %s "
@@ -1451,9 +1451,12 @@ def _unit_body(conn, remote: Remote, unit: dict) -> tuple[dict, list[tuple[uuid.
         if refused:
             return {}, [], (refused[0], f"atm:{atom_id}: {outgoing.message(refused[0])} — nothing was sent")
         on_wire = ids.body_out(body)
-        if origin_hash is None and on_wire != payload:
+        if on_wire != payload:
+            # the hash belongs to this sending (review exchange-r4-3): a record published to one cloud crystal,
+            # brought home and published to another leaves with another body here, and the revision that crystal
+            # returns has the hash of this body, not of the first one
             wire_hash = canon.content_hash(on_wire)
-            if wire_hash != content_hash:
+            if wire_hash not in (content_hash, origin_hash):
                 hashes[rev_id] = wire_hash
         out_records.append({"id": str(ids.record_wire(atom_id)), "revision": str(ids.revision_wire(rev_id)), "n": n,
                             "payload": on_wire})
@@ -1523,14 +1526,17 @@ def _unit_body(conn, remote: Remote, unit: dict) -> tuple[dict, list[tuple[uuid.
 
 def _keep_wire_hashes(conn, remote: Remote, hashes: dict) -> None:
     """The hash of a body that left differently from the own revision (outgoing.wire, translated ids) — in
-    origin_hash (0060, set once): the revision the server returns has this hash, and _Apply.revision then sees the
-    same revision, not another one."""
+    origin_hash (0060): the revision the server returns has this hash, and _Apply.revision then sees the same
+    revision, not another one. Each sending writes its own hash over the hash of an earlier sending to another cloud
+    crystal (review exchange-r4-3); a hash the server already returned for the revision is never replaced, because
+    the revision of the crystal it is in is not sent again."""
     if not hashes:
         return
     with applying(conn, remote.crystal):
         for rev_id, wire_hash in hashes.items():
-            conn.execute("UPDATE atom_revision SET origin_hash = %s WHERE id = %s AND origin_hash IS NULL",
-                         (wire_hash, rev_id))
+            conn.execute("UPDATE atom_revision SET origin_hash = %s WHERE id = %s AND origin_hash IS DISTINCT FROM %s "
+                         "AND NOT EXISTS (SELECT 1 FROM sync_known k WHERE k.ref = atom_revision.id AND k.confirmed "
+                         "AND k.remote = %s)", (wire_hash, rev_id, wire_hash, remote.id))
 
 
 def _reject_unit(conn, unit_id, report: dict) -> None:
