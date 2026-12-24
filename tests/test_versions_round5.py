@@ -119,6 +119,8 @@ def drop_row(kb, record_id):
 # --- actions-r5-1: merge reads the texts as its preview did ---
 
 def test_actions_r5_1_a_merge_after_a_text_met_again_passes_on_the_first_click(kb):
+    # a guard of the same path with record links; it passes on fad687c5 too. The test that fails there for the
+    # reason of the finding (a file named by its twin in the copy) is in test_versions_round5_send.py
     lab = cloud_crystal(kb)
     other = write(kb, note("Стекло", "Стекло 6 мм"), status="verified")
     other_cloud = twin(kb, other, lab)                       # my record N and its cloud row N'
@@ -158,8 +160,11 @@ def test_actions_r5_2_a_merge_after_a_first_send_takes_the_new_main_text(kb):
     mine = write(kb, note("Регламент", "A", "5"), status="verified")
     cloud = twin(kb, mine, lab)
     now = my_edit(kb, mine, {"label": {"ru": "Регламент мой"}})
-    store.answer(kb, facts_in(kb, mine, lab).pair, "send", agent=PERSON, mine_before=now, mine_after=now,
-                 proposal=uuid7())                         # the first answer: the proposal waits
+    f = facts_in(kb, mine, lab)
+    # the first answer, as a base made before this round holds it: «send» with a seen text (c1) and no taken one;
+    # an answer «send» without a seen text (written since loss-r4-4) is covered by the table
+    store.answer(kb, f.pair, "send", agent=PERSON, seen_key=f.base_key, seen_revision=f.base_revision,
+                 seen_body=f.base_body, mine_before=now, mine_after=now, proposal=uuid7())
     c2 = cloud_edit(kb, cloud, {"summary_plain": {"ru": "7"}})
     merge_all(kb, mine, c2)
     my_edit(kb, mine, {"summary_plain": {"ru": "5"}})      # I disagree with 7: 7 → 5 must be proposed
