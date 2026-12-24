@@ -157,6 +157,6 @@ test("ключ подключён, но бюджет 0: сказано подн�
   };
   // biome-ignore lint/suspicious/noExplicitAny: the history job is assembled by hand for this test
   await renderWithApp(<Result job={job as any} thread="t" refresh={() => {}} />);
-  expect(await screen.findByText(/Бюджет ключа API исчерпан/)).toBeInTheDocument();
+  expect(await screen.findByText(/На ключ API сегодня нет бюджета/)).toBeInTheDocument();
   expect(document.body.textContent).not.toMatch(/добавьте ключ API/);
 });

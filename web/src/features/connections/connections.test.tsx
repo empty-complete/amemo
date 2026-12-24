@@ -279,7 +279,7 @@ test("мастер: текст шага облачных чатов объявл
   const user = userEvent.setup();
   await renderWithApp(<ConnectionWizard onClose={() => {}} />);
   await skipPrograms(user);
-  const text = await screen.findByText(/^Адрес выдаёт сторонний Tailscale/);
+  const text = await screen.findByText(/^Открыть доступ облачным чатам через сторонний сервис Tailscale/);
   expect(text).toHaveAttribute("aria-live", "polite");
 });
 
@@ -445,7 +445,9 @@ test("мастер, открытый вручную, ждёт проверку �
   );
   await waitFor(() => expect(screen.getByRole("button", { name: "Пропустить" })).toBeEnabled());
   await userEvent.setup().click(screen.getByRole("button", { name: "Пропустить" }));
-  expect(await screen.findByText(/Открыть доступ облачным чатам\?/)).toBeInTheDocument();
+  expect(
+    await screen.findByText(/Открыть доступ облачным чатам через сторонний сервис Tailscale\?/),
+  ).toBeInTheDocument();
 });
 
 test("сбой проверки доступа из облака не отмечает мастер увиденным", async () => {

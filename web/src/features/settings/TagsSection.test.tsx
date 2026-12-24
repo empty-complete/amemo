@@ -274,7 +274,7 @@ test("a merge into a tag with a space asks to rename that tag first", async () =
   await user.clear(screen.getByRole("textbox"));
   await user.type(screen.getByRole("textbox"), "два слова{Enter}");
   expect(await screen.findByRole("alert")).toHaveTextContent(
-    "Сначала переименуйте «два слова»: в #теге нет пробелов и знаков.",
+    "Сначала переименуйте «два слова»: #тег пишут без пробелов и знаков.",
   );
   expect(screen.queryByRole("alertdialog")).toBeNull();
   expect(db.records[0]?.tags).toEqual(["yfxer"]);

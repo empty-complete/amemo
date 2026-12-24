@@ -99,7 +99,7 @@ test("готово, но с этого компьютера адрес не пр
   });
   await renderWithApp(<CloudSection />);
   expect(await screen.findByText("Адрес готов. Чаты могут подключаться.")).toBeInTheDocument();
-  expect(screen.getByText("Отсюда адрес не проверить. Чаты всё равно подключатся.")).toBeInTheDocument();
+  expect(screen.getByText("Отсюда адрес не проверить, но чаты могут подключиться.")).toBeInTheDocument();
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
@@ -114,7 +114,7 @@ test("без помощника: переключатель недоступен
   status({ one_button: false });
   await renderWithApp(<CloudSection />);
   expect(await screen.findByRole("switch", { name: "Открыть доступ" })).toBeDisabled();
-  expect(screen.getByText("Здесь нет адреса одной кнопкой. Есть «Свой адрес».")).toBeInTheDocument();
+  expect(screen.getByText("На этом компьютере нужен «Свой адрес».")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Свой адрес" })).toHaveAttribute("aria-expanded", "true");
   expect(screen.getByLabelText("Публичный адрес")).toHaveValue("");
 });

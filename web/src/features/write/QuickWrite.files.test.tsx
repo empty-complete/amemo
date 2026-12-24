@@ -226,7 +226,7 @@ test("switching vaults after file selection cannot send its bytes to the new vau
     ),
   );
   fireEvent.click(screen.getByRole("button", { name: "Запомнить" }));
-  await screen.findByText(/Черновик из другого кристалла/);
+  await screen.findByText(/Черновик из другого кристалла или входа/);
   expect(uploadObject).not.toHaveBeenCalled();
   expect(bytes.size).toBe(1);
 });

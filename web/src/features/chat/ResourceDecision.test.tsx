@@ -140,7 +140,7 @@ test("свои запуски Каталиста кончились: загол�
       refresh={() => {}}
     />,
   );
-  expect(await screen.findByText("Ждёт новых запусков, проверка в 14:30")).toBeInTheDocument();
+  expect(await screen.findByText("Запуски за сутки кончились, проверка в 14:30")).toBeInTheDocument();
   expect(document.body.textContent).not.toMatch(/подписк/);
 });
 
@@ -191,7 +191,7 @@ test("ждёт, потому что нет входа: текст говорит
       refresh={() => {}}
     />,
   );
-  expect(await screen.findByText("Нет входа в Claude Code или Codex. Попытка в 14:30")).toBeInTheDocument();
+  expect(await screen.findByText("Войдите в Claude Code или Codex, попытка в 14:30")).toBeInTheDocument();
   expect(document.body.textContent).not.toMatch(/Ждёт подписку/);
 });
 

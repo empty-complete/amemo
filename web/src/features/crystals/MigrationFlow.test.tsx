@@ -19,7 +19,7 @@ afterEach(() => {
 async function openFlow() {
   const user = userEvent.setup();
   await renderWithApp(<CrystalsSection />);
-  await user.click(await screen.findByRole("button", { name: "Переезд" }));
+  await user.click(await screen.findByRole("button", { name: "Перенести заметки" }));
   expect(await screen.findByRole("heading", { name: "Переезд из другого приложения" })).toBeInTheDocument();
   return user;
 }
@@ -376,8 +376,8 @@ test("notes of another vault at the same paths get their own box; a first move c
     other_list: ["README.md", "index.md"],
     foreign: true,
   });
-  const other = "2 заметки с теми же путями есть в другой папке: запишутся отдельно";
-  const foreign = "Заметки другого источника не тронутся.";
+  const other = "Уже есть 2 такие заметки из другой папки: добавятся вторые";
+  const foreign = "Заметки из других источников не изменятся.";
   expect(await screen.findByText(other)).toBeInTheDocument();
   expect(screen.getByText(foreign)).toBeInTheDocument();
   // «Новые» counts the notes written apart; one identical file does not make it a pull of changes
@@ -413,9 +413,7 @@ test("notes moved in the source count as changed; the box names the records of o
   expect(line("Изменённые")).toHaveTextContent("2");
   expect(screen.getByText("Архив/А.md")).toBeInTheDocument();
   expect(line("Уже есть в других кристаллах, без изменений")).toHaveTextContent("1");
-  expect(
-    screen.getByText("1 заметка из отключённого облачного кристалла: подключите его"),
-  ).toBeInTheDocument();
+  expect(screen.getByText("Пропущена 1 заметка: её облачный кристалл отключён")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Подтянуть 2 изменения" })).toBeEnabled();
   expect(screen.queryByText("Изменятся в других кристаллах")).toBeNull();
   await user.click(screen.getByRole("checkbox", { name: "Заменить и изменённые в amemo" }));

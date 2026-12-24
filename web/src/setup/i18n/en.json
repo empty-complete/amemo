@@ -50,7 +50,7 @@
     "title": "Features",
     "lead": "What amemo can do right after installation.",
     "search": "Semantic search",
-    "searchNote": "Search by meaning. Always installed, a ~250 MB model.",
+    "searchNote": "Always installed, a ~250 MB model.",
     "ocr": "Recognise scans",
     "ocrNote": "Quotes from PDFs without a text layer. Tick the languages.",
     "ocrLangs": "Scan languages",
@@ -145,7 +145,7 @@
     },
     "paused": {
       "title": "amemo is paused",
-      "lead": "amemo is paused: agents cannot see it."
+      "lead": "Agents cannot see it for now."
     },
     "retry": "Try again",
     "resume": "Resume",

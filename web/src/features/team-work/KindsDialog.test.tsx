@@ -141,7 +141,7 @@ test("выключить заметку: подтверждение называ
   const list = await screen.findByRole("list", { name: "Виды записей" });
   await user.click(within(list).getByRole("switch", { name: /Заметка: Разрешён/ }));
   const ask = await screen.findByRole("alertdialog");
-  expect(ask).toHaveTextContent("Без заметок «Было» — только выбором записи");
+  expect(ask).toHaveTextContent("Без вида «Заметка» нельзя вписать «Было» текстом");
   expect(teamWorkMock.state.puts).toHaveLength(0);
 });
 

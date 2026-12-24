@@ -1,7 +1,7 @@
 {
   "migrate": {
     "svc": {
-      "deep": "{{path}}: deeper than {{n}} levels, placed in {{folder}}",
+      "deep": "{{path}}: folder deeper than {{n}} levels, the note is in {{folder}}",
       "no_kind": "the kind «{{code}}» is not in the loaded packs",
       "no_link_type": "the link type «{{code}}» is not in the loaded packs",
       "no_code": "the code «{{code}}» is not in the loaded packs",
@@ -10,11 +10,11 @@
       "cloud": "the record is in a cloud crystal: change it there",
       "cloud_detached": "the record is in a disconnected cloud crystal: connect it",
       "away": "the record lies in the crystal «{{crystal}}»",
-      "same_id": "{{path}}: same amemo_id as {{other}}, written apart",
+      "same_id": "{{path}}: same amemo_id as {{other}}, added as a separate note",
       "stale": "the record changed during the move: run the move again",
       "unknown_code": "the note has a code that is not in the loaded packs",
       "rejected": "the check did not take the note",
-      "other": "the service refused the note: details in the copied list"
+      "other": "the service refused the note: the reason is in the copied list"
     },
     "title": "Moving from another app",
     "title_from": "Moving from {{app}}",
@@ -30,7 +30,7 @@
     "state_stopped": "Stopped",
     "state_failed": "Error",
     "intro": "Choose an Obsidian vault. Nothing in it changes.",
-    "intro_notion": "Upload a Markdown & CSV export from Notion. Nothing in Notion changes.",
+    "intro_notion": "Upload the archive from Notion (Markdown & CSV). Nothing in Notion changes.",
     "intro_evernote": "Upload .enex files from Evernote. Nothing in Evernote changes.",
     "how": "How?",
     "folder": "A folder on this computer",
@@ -46,7 +46,7 @@
     "zip_pick": "Choose file",
     "zip_upload": "Upload a .zip archive",
     "zip_notion": "Export .zip archive",
-    "zip_hint_notion": "The file from Notion. A multi-part export too, as one archive.",
+    "zip_hint_notion": "The archive from Notion, as it is.",
     "zip_evernote": ".enex files",
     "zip_hint_evernote": "One or more notebooks, or a .zip archive of them.",
     "files_upload": "Upload .enex files",
@@ -146,7 +146,7 @@
     "stop": "Stop",
     "stopped": "Moving into “{{crystal}}” stopped",
     "failed_in": "Moving into “{{crystal}}” failed",
-    "resume_hint": "What was written is in “{{crystal}}”. Run again to go on, without doubles.",
+    "resume_hint": "What was written is in “{{crystal}}”. The move goes on without doubles.",
     "resume": "Continue moving",
     "to_crystals": "Back to crystals",
     "created": "The crystal “{{crystal}}” is made",
@@ -170,7 +170,7 @@
     "in_source": "In the source",
     "into_choose": "Choose a crystal",
     "into_first_hint": "This crystal has no notes from this source yet.",
-    "into_foreign": "Notes of another source stay untouched.",
+    "into_foreign": "Notes from other sources will not change.",
     "into_changed_hint": "Text, kind and tags from the source; the old ones in history",
     "into_changed_list": "Changed notes",
     "into_links_one": "Add {{count}} link",
@@ -189,10 +189,10 @@
     "kept_few": "{{count}} records stayed as they are: edited in amemo",
     "kept_many": "{{count}} records stayed as they are: edited in amemo",
     "kept_other": "{{count}} records stayed as they are: edited in amemo",
-    "into_other_one": "{{count}} note with the same path is in another vault: written apart",
-    "into_other_few": "{{count}} notes with the same paths are in another vault: written apart",
-    "into_other_many": "{{count}} notes with the same paths are in another vault: written apart",
-    "into_other_other": "{{count}} notes with the same paths are in another vault: written apart",
+    "into_other_one": "{{count}} such note came from another vault: a copy will be added",
+    "into_other_few": "{{count}} such notes came from another vault: copies will be added",
+    "into_other_many": "{{count}} such notes came from another vault: copies will be added",
+    "into_other_other": "{{count}} such notes came from another vault: copies will be added",
     "into_cloud_one": "{{count}} note from a cloud crystal skipped: change it there",
     "into_cloud_few": "{{count}} notes from a cloud crystal skipped: change them there",
     "into_cloud_many": "{{count}} notes from a cloud crystal skipped: change them there",
@@ -210,9 +210,9 @@
     "skip_away": "lies in the crystal “{{crystal}}”",
     "skip_cloud": "a cloud crystal: change it there",
     "skip_cloud_detached": "the cloud crystal is disconnected: connect it to change it",
-    "into_cloud_detached_one": "{{count}} note from a disconnected cloud crystal: connect it",
-    "into_cloud_detached_few": "{{count}} notes from a disconnected cloud crystal: connect it",
-    "into_cloud_detached_many": "{{count}} notes from a disconnected cloud crystal: connect it",
-    "into_cloud_detached_other": "{{count}} notes from a disconnected cloud crystal: connect it"
+    "into_cloud_detached_one": "{{count}} note skipped: its cloud crystal is disconnected",
+    "into_cloud_detached_few": "{{count}} notes skipped: their cloud crystal is disconnected",
+    "into_cloud_detached_many": "{{count}} notes skipped: their cloud crystal is disconnected",
+    "into_cloud_detached_other": "{{count}} notes skipped: their cloud crystal is disconnected"
   }
 }

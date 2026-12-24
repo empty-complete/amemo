@@ -91,7 +91,7 @@ test("уже решено — строка «Уже решено: …»", async 
 test("пустая очередь — словами", async () => {
   for (const i of db.reviewItems) i.state = "done";
   await page();
-  expect(await screen.findByText(/^Вас ничего не ждёт/)).toBeInTheDocument();
+  expect(await screen.findByText(/^Проверять нечего/)).toBeInTheDocument();
 });
 
 test("вкладка «Разбирает модель»: смысловая проверка и последний проход проверяющего", async () => {
@@ -103,7 +103,7 @@ test("вкладка «Разбирает модель»: смысловая п�
     "aria-selected",
     "true",
   );
-  expect(await screen.findByText(/^Проверяющая модель: /)).toBeInTheDocument();
+  expect(await screen.findByText(/^Модель проверяла /)).toBeInTheDocument();
   const list = await screen.findByRole("listbox", { name: "Очередь проверки" });
   expect(within(list).getAllByRole("option")).toHaveLength(1);
   expect(within(list).getByText("Смысл для модели")).toBeInTheDocument();

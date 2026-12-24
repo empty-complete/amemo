@@ -2,7 +2,7 @@
 
 [Русский](import.ru.md)
 
-The window: Settings → Crystals → Move in. amemo first shows what it takes and
+The window: Settings → Crystals → Move notes. amemo first shows what it takes and
 what it cannot carry. Only then does it make a new crystal or pull the changes
 into the chosen one. Nothing changes in the source program itself.
 

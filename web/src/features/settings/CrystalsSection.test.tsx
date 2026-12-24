@@ -181,7 +181,7 @@ test("projects: an empty list says what binding gives; the form takes focus, Esc
   server.use(http.get("*/api/v1/session", () => HttpResponse.json({ ...session, local: true })));
   const user = userEvent.setup();
   await renderWithApp(<CrystalsSection />);
-  expect(await screen.findByText(/Привяжите папку проекта/)).toBeInTheDocument();
+  expect(await screen.findByText(/Агенты из папки проекта будут писать/)).toBeInTheDocument();
   const open = screen.getByRole("button", { name: "Привязать папку" });
   await user.click(open);
   const form = screen.getByRole("form", { name: "Привязать папку" });

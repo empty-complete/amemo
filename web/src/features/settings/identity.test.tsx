@@ -130,7 +130,7 @@ test("a cloud crystal that knows another id is named, with what to do", async ()
   await user.type(within(form).getByRole("textbox"), "0193c111-0000-7000-8000-0000000000c2{Enter}");
   await user.click(within(form).getByRole("button", { name: "Заменить id" }));
   expect(await within(form).findByRole("alert")).toHaveTextContent(
-    "Сначала отключите «Проект». Записи там останутся под прежним id.",
+    "Сначала отключите «Проект». Вернуться можно только по новому приглашению.",
   );
 });
 
