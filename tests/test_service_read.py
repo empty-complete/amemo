@@ -968,9 +968,16 @@ def test_backups(serve, tmp_path):
         (backups / f"{name}.dump").write_bytes(b"x" * size)
         (backups / f"{name}.json").write_text(json.dumps(
             {"kind": "amemo.pg_dump", "format": 1, "file": f"{name}.dump", "size": size}), encoding="utf-8")
+    snapshot = backups / "2026-11-05T09-00-00Z"                                  # снимок — папка с манифестом
+    snapshot.mkdir()
+    (snapshot / "manifest.json").write_text(json.dumps(
+        {"kind": "amemo.snapshot", "format": 1, "created_at": "2026-11-05T09:00:00+00:00"}), encoding="utf-8")
     body = contract.check(client.get(f"{V1}/backups"), "/backups")
-    assert body == [{"name": "2026-11-05T08-00-00Z", "created_at": "2026-11-05T08:00:00+00:00", "size": 7},
-                    {"name": "2026-11-06T08-00-00Z", "created_at": "2026-11-06T08:00:00+00:00", "size": 3}]
+    assert body == [{"name": "2026-11-05T08-00-00Z", "created_at": "2026-11-05T08:00:00+00:00", "size": 7,
+                     "kind": "dump"},
+                    {"name": "2026-11-05T09-00-00Z", "created_at": "2026-11-05T09:00:00+00:00", "kind": "snapshot"},
+                    {"name": "2026-11-06T08-00-00Z", "created_at": "2026-11-06T08:00:00+00:00", "size": 3,
+                     "kind": "dump"}]
     assert str(tmp_path) not in json.dumps(body)                                  # пути наружу не отдаются
 
 

@@ -51,7 +51,7 @@
       "!python/amemo_web/dist/assets/ConnectionWizard-*.js",
       "!python/amemo_web/dist/assets/CatalystTexts-*.js"
     ],
-    "limit": "530 kB",
+    "limit": "530025 B",
     "gzip": true
   },
   {

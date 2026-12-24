@@ -225,6 +225,7 @@ test.each([
   ["http://team.example.org", "m3f9a1c0e5b7d2a4c", ru.team.error.not_https],
   ["team", "m3f9a1c0e5b7d2a4c", ru.team.error.bad_address],
   ["https://down.example.org", "m3f9a1c0e5b7d2a4c", ru.team.error.unreachable],
+  ["https://not-amemo.example.org", "m3f9a1c0e5b7d2a4c", ru.team.error.bad_answer],
   ["https://team.example.org", "bad", ru.team.error.invitation_invalid],
   ["https://team.example.org", "old-server-code", ru.team.error.server_old],
 ])("connect errors in plain words: %s %s", async (url, code, text) => {
@@ -245,6 +246,35 @@ test.each([
   await user.type(within(dialog).getByLabelText("Код приглашения"), code);
   await user.click(within(dialog).getByRole("button", { name: "Проверить" }));
   expect(await within(dialog).findByRole("alert")).toHaveTextContent(text);
+});
+
+test("a device link of another person says what to press first", async () => {
+  const user = userEvent.setup();
+  server.use(
+    http.post("/api/v1/remotes", () =>
+      HttpResponse.json(
+        {
+          type: "about:blank",
+          title: "Conflict",
+          status: 409,
+          code: "identity_mismatch",
+          detail: "the server answered 409: this invitation is for another device of a different person",
+        },
+        { status: 409, headers: { "content-type": "application/problem+json" } },
+      ),
+    ),
+  );
+  await renderWithApp(<CrystalsSection />);
+  await user.click(await screen.findByRole("button", { name: "Подключить кристалл" }));
+  const dialog = await screen.findByRole("dialog");
+  await user.type(within(dialog).getByLabelText("Адрес сервера"), "https://team.example.org");
+  await user.type(within(dialog).getByLabelText("Код приглашения"), "m3f9a1c0e5b7d2a4c");
+  await user.click(within(dialog).getByRole("button", { name: "Проверить" }));
+  await user.click(await within(dialog).findByRole("button", { name: "Подключить" }));
+  const alert = await within(dialog).findByRole("alert");
+  expect(alert).toHaveTextContent(ru.team.error.identity_mismatch);
+  expect(alert).not.toHaveTextContent("different person");
+  expect(ru.team.error.identity_mismatch.length).toBeLessThanOrEqual(60);
 });
 
 test("a crystal connected already is said before joining", async () => {

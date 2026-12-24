@@ -2038,6 +2038,7 @@
     "invalid": "The invitation is not valid: typo, expired or used. Ask for a new one.",
     "too_many": "Too many attempts. Wait a few minutes.",
     "failed": "Could not join. Check the connection and try again.",
+    "not_yours": "This invitation is for another person.",
     "no_code": "The code is missing. Open the full link.",
     "done": "You joined {{crystal}}",
     "role": "Your role: {{role}}",

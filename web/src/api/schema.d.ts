@@ -5341,6 +5341,8 @@ export interface components {
             expires_at: string;
             /** @description https://<public_url>/join#<code>; null without AMEMO_PUBLIC_URL */
             link: string | null;
+            /** @description Only for a device invitation of a removed member: the role they come back with */
+            readmit?: components["schemas"]["TeamRole"];
         };
         TeamToken: {
             /** Format: uuid */
@@ -5466,6 +5468,8 @@ export interface components {
             expires_at: string;
             /** @description The exchange format of the server (amem.sync/1) */
             format: string;
+            /** @description The code was used by this uid from this device and the answer did not arrive: POST /join with the same code, uid and device gives a new token */
+            repeat?: boolean;
         };
         RemotePreview: {
             /** @description The address as it will be stored: https://host[:port] */
@@ -5484,6 +5488,8 @@ export interface components {
             expires_at: string | null;
             /** @description The connection name it would get (amemo remote list) */
             name: string;
+            /** @description The server saw this code used by this person from this device, and the answer did not arrive: connecting again gives a new token */
+            repeat?: boolean;
             /** @description This crystal is connected here already */
             connected: boolean;
             /** @description This crystal is here with its exchange stopped (disconnected, access revoked, the server restored): connecting again resumes it with the copy kept */
@@ -6679,7 +6685,9 @@ export interface components {
              * @description null — время не прочесть ни из манифеста, ни из имени
              */
             created_at: string | null;
+            /** @description Only for a dump: a snapshot is a folder */
             size?: number;
+            /** @description dump (amemo backup create) or snapshot (amemo backup create --snapshot) */
             kind?: string;
         };
         MaintenanceExecutor: {
@@ -14240,6 +14248,13 @@ export interface operations {
             content: {
                 "application/json": {
                     code: string;
+                    /**
+                     * Format: uuid
+                     * @description The person id that would join; with device it lets a code that this id used from this device within 15 minutes, while the token of that join was never used, show as a repeat
+                     */
+                    uid?: string;
+                    /** @description The device name that the join sends */
+                    device?: string;
                 };
             };
         };
