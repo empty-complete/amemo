@@ -210,7 +210,7 @@ def state(*, base: str = ZOTERO_URL) -> State:
 def pages(path: str = "items", params: dict | None = None, *, library: str = "users/0", limit: int = PAGE,
           base: str = ZOTERO_URL, server_id: str | None = None) -> Iterator[Page]:
     """Список страницами (limit, start). Страница короче limit — список кончен. Страница длиннее limit — не ошибка:
-    местный Zotero предела limit не держит (живая проверка: limit=1000 отдал все 314). Сверить число прочитанных с
+    местный Zotero предела limit не держит (живая проверка: limit=1000 отдал всё сразу). Сверить число прочитанных с
     Page.total и версию библиотеки между страницами — дело вызывающего."""
     if not 0 < limit:
         raise ValueError("limit must be positive")

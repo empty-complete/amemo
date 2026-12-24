@@ -81,13 +81,13 @@ def test_user_zero_and_own_number_work_other_number_is_400(zotero):
 
 
 def test_pages_complete_without_doubles_and_no_cap_at_100(tmp_path):
-    with fake_zotero.serve(tmp_path, fake_zotero.big_library(314)) as fake:
+    with fake_zotero.serve(tmp_path, fake_zotero.big_library(330)) as fake:
         keys = []
         for start in range(0, 400, 100):
             keys += [i["key"] for i in items(fake, limit=100, start=start)[1]]
-        assert len(keys) == len(set(keys)) == 314
+        assert len(keys) == len(set(keys)) == 330
         headers, everything = items(fake, limit=1000)
-        assert len(everything) == int(headers["Total-Results"]) == 314
+        assert len(everything) == int(headers["Total-Results"]) == 330
 
 
 def test_since_with_versions_and_keys(zotero):
