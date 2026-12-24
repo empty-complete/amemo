@@ -1091,7 +1091,25 @@ def apply_batch(conn: psycopg.Connection, remote: Remote, batch: dict, *, retry_
 
 def _apply_docs(conn, remote: Remote, work: "_Apply", everything, seq, seq_of, inside, objects_) -> int:
     """The documents of one page (apply_batch), each in its own savepoint; a document that cannot be applied is
-    parked. Return how many were applied."""
+    parked. Return how many were applied.
+
+    A page of new documents (nothing parked among them) is tried first in one savepoint: almost always every
+    document applies, and one savepoint is one wait instead of one per document. Any failure rolls the whole try back
+    and the page is applied again document by document, as before, so what is parked is the same."""
+    if len(everything) > 1 and all(pid is None for _, pid in everything):
+        try:
+            with conn.transaction():
+                for d, _ in everything:
+                    _check_doc(d, remote, inside, objects_)
+                    work.seq = seq
+                    getattr(work, d["type"])(d)
+            return len(everything)
+        except APPLY_ERRORS:
+            work.agents.clear()
+            work._agent_cache.clear()
+            work._fresh.clear()
+            work.ids.forget()
+            work.page.drop()
     applied = 0
     for d, pid in everything:
         try:
