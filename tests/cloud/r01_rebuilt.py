@@ -5,7 +5,7 @@ Bundle: one question when connecting, «это тот же кристалл, с�
 earlier answers hold (kept by version key). (The check: «Asked: 1».)
 """
 from live import check, log, sh, step, unique
-from versions import body_lines, edit_note, graph, keep, other, own, part, strip, write_note
+from versions import body_lines, edit_note, graph, keep, other, own, part, strip, wire_id, write_note
 
 
 def three(label: str) -> list[str]:
@@ -45,6 +45,17 @@ def scenario_4(world):
             check((other(b, ym) or {}).get("kept"), "the answer «Оставить мою» did not hold after the restore",
                   strip(b, ym))
             check(body_lines(b, xm) == three(x), "my own text changed after the restore")
+            check(b.remote().get("lost"), "the crystal does not count what only Божена has", b.remote())
+        with step("4: «Отправить снова» — one button for all: the server has the lost revision again"):
+            b.request("POST", f"/api/v1/crystals/{b.team_id}/sync", {"action": "resend_lost"})
+            b.exchange()
+            g = graph(b, xm)
+            check(not any(n.get("only_yours") for n in g["nodes"] if n["line"] != g["versions"][0]["id"]),
+                  "after sending again the cloud line is still «есть только у вас»", g["nodes"][:6])
+            check(not b.remote().get("lost"), "after sending again something is still only Божена's", b.remote())
+            kept = server.sql("SELECT r.payload->'body'->>'ru' FROM atom_revision r WHERE r.atom_id = "
+                              f"'{wire_id(b, xa).removeprefix('atm:')}' ORDER BY r.n DESC LIMIT 1")
+            check(f"{x}: после копии" in kept, "the server does not have the lost revision again", kept)
         with step("4: the server is created again from a bundle of its crystal: one question, the pairs move"):
             server.amemo("export", "/var/lib/amemo/backups/v4.zip")
             server.run("stop", "amemo", "caddy")
