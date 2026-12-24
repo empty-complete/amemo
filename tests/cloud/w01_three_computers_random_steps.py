@@ -32,7 +32,7 @@ import versions
 KNOWN = {"suggested_other", "suggested_mine", "apart_same", "apart_clean", "newer", "retired", "mine_newer", "unknown",
          "gone", "own_retired", "same", None}
 WEIGHTS = {"edit_own": 6, "edit_cloud": 5, "exchange": 6, "update": 2, "merge": 3, "keep": 2, "send": 2, "publish": 1,
-           "cut": 2, "offline": 1, "undo": 2, "restore": 0.4}
+           "cut": 2, "offline": 1, "undo": 2, "restore": 1}
 MAX_RESTORES = 2
 
 
