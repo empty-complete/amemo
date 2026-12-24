@@ -2,9 +2,11 @@
 (loss-r4-4, loss-r4-8), and a file the server holds by a revision it confirmed is not uploaded again with every
 version (actions-r5-4), but goes again after a lost answer; a merge whose base text names a file by its twin in
 the copy passes on the first click (actions-r5-1)."""
+import json
+
 import pytest
 
-from amemo import objects, records
+from amemo import objects, records, sync
 from amemo.versions import actions, store
 from amemo.versions.errors import VersionError
 from sync_support import doc, upload
@@ -91,3 +93,47 @@ def test_actions_r5_1_a_merge_whose_base_names_a_file_by_its_twin_passes_on_the_
     assert done["answer"] is not None
     body = head(b.conn, p)[2]
     assert body["label"]["ru"] == "Расчёт узла Б" and body["summary_plain"]["ru"] == "Кратко Бориса"
+
+
+# --- the merge of main 0106887b: an accepted unit marks as known what the answer names, by the ids on the wire ---
+
+def _edit_twin(b, p, label):
+    """An edit of the row of the copy whose local id differs from its wire id (a twin of my own record p)."""
+    local = cloud_row(b, p)
+    assert local != p
+    _, n, payload = head(b.conn, local)
+    b.write(records=[(local, n, {**payload, "label": {"ru": label}})])
+    return local, head(b.conn, local)[0]
+
+
+def _known(conn, ref) -> bool:
+    return conn.execute("SELECT 1 FROM sync_known WHERE ref = %s AND confirmed", (ref,)).fetchone() is not None
+
+
+def test_a_twin_record_sent_and_accepted_is_known_by_its_wire_ids(uploaded):  # noqa: F811
+    b, p = uploaded["b"], uploaded["ps"][0]
+    local, rev = _edit_twin(b, p, "Правка копии")
+    # only the push, so what is known comes from the answer and not from a pull that brings the text back
+    assert sync.push(b.conn, "team", b.transport, store=b.store)["accepted"] == 1
+    assert _known(b.conn, local) and _known(b.conn, rev)
+    assert sync.lost_revisions(b.conn, sync.get(b.conn, "team")) == []
+
+
+def test_a_revision_the_answer_does_not_name_stays_unconfirmed(uploaded):  # noqa: F811
+    b, p = uploaded["b"], uploaded["ps"][1]
+    local, rev = _edit_twin(b, p, "Правка без ревизии в ответе")
+
+    def unnamed(method, path, answer):
+        if method == "POST" and path.endswith("/sync/push") and answer.status == 200:
+            body = json.loads(answer.body)
+            for unit in body.get("units") or []:
+                for named in unit.get("records") or []:
+                    named.pop("revision", None)
+            return sync.Answer(200, json.dumps(body).encode(), answer.content_type)
+        return answer
+
+    b.transport.rewrite = unnamed
+    assert sync.push(b.conn, "team", b.transport, store=b.store)["accepted"] == 1
+    b.transport.rewrite = None
+    assert _known(b.conn, local)              # the record is named by its wire id
+    assert not _known(b.conn, rev)            # its revision is not named: it stays unconfirmed
