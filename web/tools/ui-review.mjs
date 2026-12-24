@@ -3370,7 +3370,7 @@ const scenes = {
       ["suggested_mine", { who: { name: null, others: false } }],
       ["retired", {}],
       ["unknown", {}],
-      ["newer", { connection: "offline" }],
+      ["mine_newer", { connection: "offline" }],
     ];
     for (const [state, over] of states) {
       st.record = stripVersions(state, over);

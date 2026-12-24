@@ -177,15 +177,16 @@ export function Properties({
           </Row>
         ))}
       <Row icon="user" name={t("record.p_by")}>
+        {/* one line of text that wraps as words on a phone, not as two boxes */}
         <span>
           <CreditAuthor credit={view.credit} />
+          {p.confidence != null && view.credit?.writer?.startsWith("model:") && (
+            <span className="muted">
+              {" · "}
+              {t("record.p_confidence")} {Math.round(p.confidence * 100)} %
+            </span>
+          )}
         </span>
-        {p.confidence != null && view.credit?.writer?.startsWith("model:") && (
-          <span className="muted">
-            {" · "}
-            {t("record.p_confidence")} {Math.round(p.confidence * 100)} %
-          </span>
-        )}
       </Row>
       {view.crystal && (
         <Row icon="crystal" name={t("crystals.switcher")}>
