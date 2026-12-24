@@ -47,7 +47,7 @@ jobs:
       - uses: actions/checkout@v4
         with: {path: v1, ref: cd2b931e266ebad513b7b8771809e47b9df229b1}
       - uses: actions/checkout@v4
-        with: {path: base, ref: 53287a4cfe83a2152445692f3fb3167ba7b9a873}
+        with: {path: base, ref: e7e2718d0a02e93a361e23dbe8248e77af76934d}
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -56,6 +56,6 @@ jobs:
           for side in base v1 v2; do
             cp v2/tests/test_probe_first_exchange.py $side/tests/
             (cd $side && echo "=== $side $(git log --oneline -1)" && pip install -q -e ".[dev]" && \
-             PROBE_PLAIN=1 pytest -q -s -p no:cacheprovider "tests/test_probe_first_exchange.py::test_probe_first_read[empty]" 2>&1 | grep "== plain" && \
-             PROBE_N=2000 pytest -q -s -p no:cacheprovider "tests/test_probe_first_exchange.py::test_probe_first_read[empty]" 2>&1 | grep -A25 "== first read") || true
+             PROBE_PLAIN=1 pytest -q -s -p no:cacheprovider tests/test_probe_first_exchange.py 2>&1 | grep "== plain" && \
+             PROBE_N=2000 pytest -q -s -p no:cacheprovider tests/test_probe_first_exchange.py 2>&1 | grep -A25 "== first read") || true
           done
