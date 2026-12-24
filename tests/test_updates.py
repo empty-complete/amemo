@@ -331,6 +331,17 @@ def test_wheel_hashes_skip_yanked_sdists_and_bad_digests():
     assert updates.wheel_hashes(github, "amemo", "9.9.9") == []
 
 
+def test_a_team_server_is_told_the_commands_of_its_guide(monkeypatch):
+    """docker-compose.team.yml (AMEMO_TEAM_SERVER): the advice names the release tag and the compose files of the
+    guide, never «git pull» (a tag checkout has no branch) or a bare «docker compose up» (another stack)."""
+    monkeypatch.setenv("AMEMO_TEAM_SERVER", "1")
+    advice = updates.Install("docker", reason="Docker image").advice(NEXT)
+    assert f"git checkout v{NEXT}" in advice and "-f docker-compose.team.yml --env-file .env.team" in advice
+    assert "git pull" not in advice and "backup create" in advice
+    monkeypatch.delenv("AMEMO_TEAM_SERVER")
+    assert "git pull" in updates.Install("docker", reason="Docker image").advice(NEXT)
+
+
 def test_detect_docker_and_sources_never_install(tmp_path):
     prefix = venv(tmp_path, "venv")
     for found in (detect(prefix, env={"AMEMO_IN_CONTAINER": "1"}),

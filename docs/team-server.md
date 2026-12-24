@@ -1,5 +1,9 @@
 # Team server
 
+This guide belongs to the release named in its commands. The `release` build target and the 1 GB size below come with
+0.1.0 alpha 19; the releases before it build the web interface with Node, which needs about 2 GB of memory or a swap file
+("Size of the server"): for them read the guide of their own tag.
+
 A team server holds one **team crystal** that several people use over the network: in the browser, through
 `/mcp` for their agents, and from their own amemo (`amemo remote`). One server is one team crystal; a second team
 gets a second instance with its own database and address.
@@ -21,8 +25,8 @@ amemo. Each refused route answers `403 off_in_team` with the reason.
 
 ## Requirements
 
-- A VPS with a public IPv4 or IPv6 address, 2 GB of RAM and 20 GB of disk to start with; with 2 GB, add a swap file
-  for the build ("Size of the server" below has the measured numbers).
+- A VPS with a public IPv4 or IPv6 address, 1 GB of RAM and 20 GB of disk to start with ("Size of the server" below
+  has the measured numbers).
 - Docker Engine with the Compose plugin and git, for example on Debian or Ubuntu:
   `curl -fsSL https://get.docker.com | sudo sh && sudo apt-get install -y git`.
 - A domain name whose A/AAAA record points at the server. Check it before the first start: `dig +short
@@ -45,14 +49,29 @@ amemo. Each refused route answers `403 off_in_team` with the reason.
 ## Start
 
 ```sh
-git clone https://github.com/empty-complete/amemo.git && cd amemo
+git clone --depth 1 --branch v0.1.0a18 https://github.com/empty-complete/amemo.git && cd amemo
 cp .env.team.example .env.team
 $EDITOR .env.team                       # AMEMO_DOMAIN and AMEMO_PG_PASSWORD (openssl rand -hex 24)
-docker compose -f docker-compose.team.yml --env-file .env.team build
+docker compose -f docker-compose.team.yml --env-file .env.team --progress plain build
+docker compose -f docker-compose.team.yml --env-file .env.team run --rm amemo cat /usr/share/amemo/version
 docker compose -f docker-compose.team.yml --env-file .env.team run --rm amemo sh -c "amemo init && amemo team init"
 docker compose -f docker-compose.team.yml --env-file .env.team up -d --wait
 curl -fsS https://team.example.org/health          # prints ok: Caddy has the certificate and the service answers
 ```
+
+`v0.1.0a18` is the release this document belongs to. The newest release is on
+<https://github.com/empty-complete/amemo/releases>; clone that tag and read its `docs/team-server.md`. A tag can
+appear in git a few minutes before its packages are on PyPI: if `build` stops with `No matching distribution found`,
+the release is still being published; wait until it is on the releases page and build again.
+`build` installs amemo of the release named by the checkout from PyPI (the `release` target of the `Dockerfile`, no
+Node) and prints one line `amemo 0.1.0a18 installed from PyPI (release v0.1.0a18)`; `--progress plain` keeps that
+line and any warning on the screen (without it the build folds them away), and `cat /usr/share/amemo/version` prints
+`0.1.0a18 pypi` afterwards. A checkout that is not a release tag (a branch) builds too, with a warning: the image
+still holds the released package, not those sources. If that checkout has database migrations the released package
+does not have, the build stops instead and names the tag to check out: an older package would refuse a database that
+these sources already migrated. The sources and their web interface build with the `web` target
+(`build: {context: ., target: web}` in `docker-compose.team.yml`), which needs Node and about 1.5 GB of memory: that is
+for development and CI.
 
 Every `docker compose` command for this server needs both `-f docker-compose.team.yml` and `--env-file .env.team`:
 without the second, compose stops with `required variable AMEMO_PG_PASSWORD is missing a value`, whatever the
@@ -105,7 +124,8 @@ amemo remote add https://team.example.org          # asks for the code without e
 Passing the code as an argument also works (`amemo remote add <address> <code>`), but then it lands in the shell
 history and, while the command runs, in the process list that other local users can read.
 
-In the amemo app the same is **Settings → Кристаллы → Подключить кристалл**: type the server address and the code (or
+In the amemo app the same is **Settings → Crystals → Connect a crystal** (Настройки → Кристаллы → Подключить
+кристалл): type the server address and the code (or
 paste the whole invitation link), check what the server says (the crystal and your role), choose the name the
 crystal has on your device, and connect. The first exchange starts at once and its progress is shown. The app shows
 the state of the exchange on the crystal's row and the records that did not reach the server.
@@ -115,8 +135,8 @@ From the browser you enter a name; the server issues a person id and shows it. R
 
 ## Invitations
 
-Administrators invite people in the app (Settings → Кристаллы → the team icon of the crystal, or Settings →
-Команда when the app is opened on the server itself), through the API (`POST /api/v1/team/invitations` with `{"role": "member"}`; the
+Administrators invite people in the app (Settings → Crystals → the team icon of the crystal, or Settings → Team when
+the app is opened on the server itself; Настройки → Кристаллы, Настройки → Команда), through the API (`POST /api/v1/team/invitations` with `{"role": "member"}`; the
 answer carries the code and the link once) or on the server:
 
 ```sh
@@ -135,14 +155,40 @@ docker compose -f docker-compose.team.yml --env-file .env.team exec amemo amemo 
 - An invitation works only while its creator may still issue it: removing a member, or demoting an administrator,
   expires the unused invitations they created (a demoted administrator keeps invitations of their own devices), and
   each join checks the creator again.
-- A person id that is already known in this crystal cannot join with an ordinary invitation. **A second device of a
-  member** joins with a *device invitation*: the member creates one for themselves with a signed-in device
+- A person id that is already known in this crystal cannot join with an ordinary invitation, with one exception: an
+  id the server knows only as the author of imported or exchanged records (never a member, no token, no invitation of
+  its own). The person who joins with it becomes a member under it and the records keep their author; the access log
+  and the member list say so, with the name the records came with («joined as the author of 12 records, before:
+  Olga», «вошёл как автор 12 записей, раньше: Ольга»; also in `amemo team members` and `amemo team log`). **A second
+  device of a member** joins with a *device invitation*: the member creates one for themselves with a signed-in device
   (`POST /api/v1/team/invitations` with `{"member": "<their uid>"}`), or an administrator creates one for a member
   who lost every device (`amemo team invite --member <uid>`). A device invitation keeps the member's role and expires
   in 24 hours by default. An administrator's device invitation for someone else is written to the access log and
   shows up in that member's own device list.
 - A removed member loses access at once: all their tokens are revoked. Their records stay, with their name. The last
   administrator cannot be removed or demoted.
+- **A removed member comes back** with a device invitation an administrator makes for them: `amemo team invite
+  --member <uid>` (their earlier role) or `--member <uid> --role reader` (another role), or Readmit (Вернуть) under
+  Removed (Исключённые) in the member list. When they join with it the removal is lifted, the role is set, the name
+  they send replaces the old one and the access log has a new `join_device` row that says so. Their old tokens stay
+  revoked.
+- If a connection breaks after the server accepted the code but before the answer arrived (a timeout), connecting
+  again with the same code from the same device within 15 minutes gives a new token, as long as the first one was
+  never used. Later, or from another device, the code is used up: ask the administrator for a device invitation.
+
+### When someone joined under another person's id
+
+The person id is not secret, so someone with an ordinary invitation can join under the id of an author of imported
+records before that author does. The member list shows it («joined as the author of N records, before: Olga»), and the
+author then gets `409 identity_taken`. To give the id back without losing anything:
+
+1. Revoke the taker's devices, not the membership: the cross next to each device under their row in the member list
+   (or `GET` and `DELETE /api/v1/team/tokens`).
+2. Make a device invitation for that id (`amemo team invite --member <uid>`) and send it to the real author. Joining
+   with it gives them a token under their id, and the name they send replaces the taker's.
+3. Invite the taker again with an ordinary invitation if they should stay; they get an id of their own.
+
+Removing the taker first also works now: the device invitation then readmits the id.
 
 Each device gets its own token (`amt_…`, 256 random bits, shown once; only its hash is stored). A member lists and
 revokes their own devices (`GET`/`DELETE /api/v1/team/tokens`); an administrator sees and revokes any. Revocation,
@@ -168,17 +214,23 @@ including by moving a record into a path that does not exist yet.
   but the member is not notified.
 - Members write to every record. Besides reverting their own batches, a member can edit another member's record or
   queue it for review and refute it; the history keeps every step.
-- The person id is not secret. A newcomer can claim the id of a person who is not yet in this crystal: there is no
-  proof of possession, and the first to join with an id holds it here.
+- The person id is not secret. A newcomer can claim the id of a person who is not yet in this crystal, and the id of
+  an author of imported records who has not joined yet: there is no proof of possession, and the first to join with an
+  id holds it here. The member list and `amemo team log` show such a join with the name the records came with; "When
+  someone joined under another person's id" says how to give the id back.
 
 ## Backups
 
 ```sh
 docker compose -f docker-compose.team.yml --env-file .env.team exec amemo amemo backup create
+docker compose -f docker-compose.team.yml --env-file .env.team exec amemo amemo backup create --snapshot
 docker compose -f docker-compose.team.yml --env-file .env.team exec amemo amemo backup list
 ```
 
-Backups go to the `amemo-team-backups` volume; copy them off the server (for example with `docker run --rm -v
+`backup create` copies the database; `backup create --snapshot` copies the database and the uploaded files (the
+`amemo-team-objects` volume) into one folder and prints its path and the restore command for it. `backup list` shows
+the database copies and, as `snapshot <path>`, the snapshots. Keep a snapshot whenever members upload files: a
+database copy alone restores records whose files are missing. Backups go to the `amemo-team-backups` volume; copy them off the server (for example with `docker run --rm -v
 amemo-team-backups:/b alpine tar c /b`). A backup contains the whole crystal and the access tables (members,
 invitations, device tokens as SHA-256 hashes only, the access log).
 
@@ -195,47 +247,61 @@ out again.
 
 ### Restoring a backup
 
-`amemo backup restore` writes only into an empty database. Stop the service and Caddy, make the database empty,
-restore, start again:
+`amemo backup restore` writes only into an empty database and, for a snapshot, an empty objects volume. Stop the
+service and Caddy, empty the database (and the objects volume), restore, start again. A snapshot (with files):
 
 ```sh
-docker compose -f docker-compose.team.yml --env-file .env.team exec amemo amemo backup list     # the name of the copy
 docker compose -f docker-compose.team.yml --env-file .env.team stop amemo caddy
+docker compose -f docker-compose.team.yml --env-file .env.team rm -f amemo
+docker volume rm amemo-team-objects            # the files of now; the snapshot brings back the files of then
 docker compose -f docker-compose.team.yml --env-file .env.team exec db dropdb -U amemo amemo
 docker compose -f docker-compose.team.yml --env-file .env.team exec db createdb -U amemo amemo
 docker compose -f docker-compose.team.yml --env-file .env.team run --rm amemo \
-  amemo backup restore /var/lib/amemo/backups/<name>.json
+  amemo backup restore <snapshot>
 docker compose -f docker-compose.team.yml --env-file .env.team up -d --wait
 ```
 
+`<snapshot>` is the whole path `backup create --snapshot` printed (`/var/lib/amemo/backups/2026-12-24T10-00-00Z`),
+or one of the `snapshot …` lines of `backup list`; write it down before the database is emptied. A database copy (`<name>.json` from `backup list`)
+restores the same way without the two middle lines about the volume: `amemo backup restore
+/var/lib/amemo/backups/<name>.json`; the files already in the volume stay.
+
+**After a restore every member's app shows "Access is revoked" («Доступ отозван») on purpose: the administrator makes a device invitation
+for each member on the server (`amemo team invite --member <uid>`), and each member connects the crystal again with
+it, keeping their copy and unsent records.**
+
 The restore prints the members with their roles as of the copy. Check them as said above, then make a device
 invitation for each member (`amemo team invite --member <uid>` in the `exec amemo` form) and send it: each member
-connects the crystal again in the app with that link (Settings → Кристаллы → Подключить кристалл); their copy and
+connects the crystal again in the app with that link (Settings → Crystals → Connect a crystal; Настройки → Кристаллы →
+Подключить кристалл); their copy and
 their unsent records stay on their device.
 
 ## Updating
 
 ```sh
-git pull
-docker compose -f docker-compose.team.yml --env-file .env.team build
+git fetch --depth 1 origin tag v0.1.0a18 && git checkout v0.1.0a18      # the new release tag
+docker compose -f docker-compose.team.yml --env-file .env.team --progress plain build
 docker compose -f docker-compose.team.yml --env-file .env.team exec amemo amemo backup create
 docker compose -f docker-compose.team.yml --env-file .env.team up -d --wait
 ```
 
-The service applies database migrations when it starts. The image does not update itself.
+The service applies database migrations when it starts. The image does not update itself. The new release tag is the
+newest on <https://github.com/empty-complete/amemo/releases>; the backup is made by the running old version before
+`up` starts the new one. Settings → Version and updates (Настройки → Версия и обновления) and `amemo update` on the
+server name these commands with the version they found.
 
 ## Size of the server
 
-Measured by the `cloud` job of CI (`.github/workflows/cloud.yml`, a 4-core runner) on every change of the server:
+Measured by CI (`.github/workflows/cloud.yml`, a 4-core runner) on every change of the server:
 
-- **Building the image** (`docker compose … build`, the web interface included) takes about 75 seconds there and
-  about 1.5 GB of memory above an idle machine at its peak: the web build (Node, `vite build`) alone reaches 1.3 GB,
-  `npm ci` 0.6 GB before it, the Python install 0.2 GB. On one or two cores expect a few minutes.
-- **The running server** with a small crystal: the service about 90 MB, PostgreSQL about 60 MB, Caddy about 15 MB.
+- **Building the image** (`docker compose … build`, the `release` target): about 60 seconds and about 0.3 GB of
+  memory above an idle machine at its peak, almost all of it `pip` installing amemo from PyPI (job `cloud-release`).
+- **The running server** with a small crystal: the service about 90 MB, PostgreSQL about 45–60 MB, Caddy about 15 MB.
 
-So 2 GB of RAM is enough to run the server, and enough to build on a clean machine, but an update builds while the
-server keeps running: on a 2 GB VPS add a swap file once before the first build, so that a peak of the web build does
-not stop the build or the server:
+So **1 GB of RAM is enough** to build and run the server, also when an update builds while the server keeps running;
+no swap is needed. Building the sources with the `web` target (development, CI) is different: the web interface is
+built with Node, which takes about 75 seconds and about 1.5 GB of memory at its peak (`vite build` alone 1.3 GB,
+`npm ci` 0.6 GB; job `cloud`). On a small machine add a swap file before such a build:
 
 ```sh
 sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile
@@ -280,8 +346,9 @@ doubles after failures, up to 15 minutes), right after an edit and on `amemo rem
   records refer to stay. `amemo crystal publish CRYSTAL REF... [--with-links]` moves personal records into the team
   crystal; they go to the server at the next exchange and cannot be taken back.
 
-After the server is restored from a backup or rebuilt, a member's amemo stops exchanging (`history_changed` or
-`other_server`) and keeps its copy untouched; connect the crystal again (`amemo remote add` with a device
+After the server is restored from a backup or rebuilt, a member's amemo stops exchanging (`revoked` after a restore,
+because a restore revokes every device token; `history_changed` or `other_server` after a rebuild) and keeps its copy
+untouched; connect the crystal again (`amemo remote add` with a device
 invitation).
 
 ## Working as a team
@@ -402,7 +469,8 @@ These are known and accepted for now. Plan around them.
   - every invitation sent since the copy: it no longer exists; send a new one only if it is still wanted.
   Only then create device invitations for the remaining members (`amemo team invite --member UID`).
 - **Probing person ids with one valid code.** Someone holding a valid invitation code can learn whether a person id
-  is already known in this crystal (`409 identity_taken`); the code is not spent. Each such answer counts toward the
+  is already known in this crystal (`409 identity_taken`); the code is not spent. An id known only as the author of
+  imported records is not refused but taken: the join succeeds and shows in the member list and the access log. Each such answer counts toward the
   per-address limit of refused joins, but these probes are not written to the access log.
 - **A service that was already running when `amemo team init` ran** keeps accepting the old tokens file for up to
   one second before it notices team mode and answers `503 team_restart`. Reading the mode on every request would add

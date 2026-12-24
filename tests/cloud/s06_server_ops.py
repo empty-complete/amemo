@@ -1,7 +1,7 @@
 """The server is restarted, updated and restored from its backup by the documented ways; the members go on."""
 import re
 
-from live import HTTPError, check, log, step, unique, wait
+from live import HTTPError, check, log, sh, step, unique, wait
 
 
 def round_trip(world, what: str) -> None:
@@ -29,23 +29,36 @@ def run(world):
         kept_ref = a.write(kept)
         a.exchange()
         b.exchange()
-        out = server.amemo("backup", "create").stdout
+        files = server.sql("SELECT count(*) FROM object_version WHERE digest IS NOT NULL").strip()
+        check(files not in ("", "0"), "the server holds no file before the copy (s01 uploads one)", files)
+        printed = server.amemo("backup", "create", "--snapshot").stdout   # the text the operator reads
+        found = re.search(r"amemo backup restore (\S+)", printed)
+        check(found, "amemo backup create --snapshot does not print the path the restore takes", printed)
+        path = found.group(1)
+        check(path.startswith("/var/lib/amemo/backups/"), "the snapshot is not in the backups volume", printed)
         listed = server.amemo("backup", "list").stdout
-        name = listed.strip().splitlines()[-1].split()[0]
-        log(f"backup: {out.strip()} / {name}")
+        check(f"snapshot {path}" in listed, "amemo backup list does not show the snapshot", listed)
+        log(f"snapshot: {path}, files: {files}")
     later = unique("После копии")
     with step("a record written after the copy"):
         later_ref = a.write(later)
         a.exchange()
         b.exchange()
-    with step("restore as in «Restoring a backup»"):
+    with step("restore with files as in «Restoring a backup»: the objects volume is a mount point"):
         server.run("stop", "amemo", "caddy")
+        server.run("rm", "-f", "amemo")
+        sh("docker", "volume", "rm", "amemo-team-objects")
         server.run("exec", "-T", "db", "dropdb", "-U", "amemo", "amemo")
         server.run("exec", "-T", "db", "createdb", "-U", "amemo", "amemo")
-        done = server.run("run", "--rm", "amemo", "amemo", "backup", "restore", f"/var/lib/amemo/backups/{name}.json")
+        done = server.run("run", "--rm", "amemo", "amemo", "backup", "restore", path)
         printed = done.stdout + done.stderr
         check(a.uid in printed, "amemo backup restore did not list the members of the copy", printed)
         server.up()
+        after = server.sql("SELECT count(*) FROM object_version WHERE digest IS NOT NULL").strip()
+        check(after == files, "the files of the copy did not come back", {"before": files, "after": after})
+        listed = server.run("exec", "-T", "amemo", "sh", "-c", "ls -A /var/lib/amemo/objects").stdout.split()
+        check(not [n for n in listed if n.endswith(".tmp")], "the restore left a temporary folder", listed)
+        world.report.append(f"- restore of a snapshot with {after} file versions into the objects volume: ok")
     with step("the members are told plainly what to do"):
         for m in (a, b):
             m.exchange(ok=(200, 401, 403, 409))
