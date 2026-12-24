@@ -1,27 +1,15 @@
 name: probe-versions-view
-# a scratch run: the new tests on 14c3c613 (before), with the fixes (after), and the scale test on PR 253 alone
-# (the full map before any fold of versions); deleted afterwards
+# a scratch run: the fixed branch, and the scale test on PR 253 and on the branch one after the other on ONE
+# runner (the full map before and after); deleted afterwards
 on:
   push:
     branches: [probe/versions-view]
 
 jobs:
-  probe:
+  after:
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - {name: before, ref: af6110b6b6a0ff1eceed552ef5bb63e322c1cc0f, files: "tests/test_versions_round4_view.py tests/test_versions_view.py tests/test_versions_scale.py"}
-          - {name: lostbefore, ref: 32945734353ab5806d9d8837c05c3be2b794251d, files: "tests/test_versions_round5_lost.py"}
-          - {name: tagbefore, ref: a9c6669409f8f4944b483081d537a281376702d8, files: "tests/test_versions_round4_view.py -k tag_added"}
-          - {name: after, ref: 5f7c591d1d97a7f8dbad96b7fda7938d92108a98, files: "tests/test_versions_round5_lost.py tests/test_versions_round4_view.py tests/test_versions_round4_view_send.py tests/test_versions_view.py tests/test_versions_scale.py"}
-          - {name: pr253, ref: 9dc552ac08bbc57e165f0da37069aaf0e75ed562, files: "tests/test_versions_scale.py"}
     env:
       AMEMO_TEST_DSNS: postgresql://test:test@localhost:5433/test
-    defaults:
-      run:
-        shell: bash
     services:
       db-test:
         image: pgvector/pgvector:0.8.1-pg18
@@ -33,13 +21,42 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ matrix.ref }}
-          fetch-depth: 0
-      - if: matrix.name == 'pr253'
-        run: git fetch origin probe/versions-view && git checkout af6110b6b6a0ff1eceed552ef5bb63e322c1cc0f -- tests/test_versions_scale.py
+          ref: c00e9b7e29a353cd17d74d036e02e1de5b1eefb0
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - run: pip install -e ".[dev]"
-      - name: tests
-        run: pytest -q -p no:cacheprovider -rA -s ${{ matrix.files }} 2>&1 | tee pytest.log
+      - run: pytest -q -p no:cacheprovider -rA tests/test_versions_round5_lost.py tests/test_versions_round4_view.py tests/test_versions_round4_view_send.py tests/test_versions_view.py tests/test_versions_round3.py tests/test_versions_life.py tests/test_versions_rebuild.py
+  scale:
+    runs-on: ubuntu-latest
+    env:
+      AMEMO_TEST_DSNS: postgresql://test:test@localhost:5433/test
+    services:
+      db-test:
+        image: pgvector/pgvector:0.8.1-pg18
+        env: {POSTGRES_DB: test, POSTGRES_USER: test, POSTGRES_PASSWORD: test}
+        ports: ["5433:5432"]
+        options: >-
+          --health-cmd "pg_isready -U test -d test"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: c00e9b7e29a353cd17d74d036e02e1de5b1eefb0
+          path: after
+      - uses: actions/checkout@v4
+        with:
+          ref: 9dc552ac08bbc57e165f0da37069aaf0e75ed562
+          path: base
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: base (PR 253) with the new scale test
+        run: |
+          cp after/tests/test_versions_scale.py base/tests/
+          pip install -e "base[dev]"
+          cd base && pytest -q -p no:cacheprovider -s tests/test_versions_scale.py -k twenty 2>&1 | grep -E "^  |passed|failed|Error" || true
+      - name: after
+        run: |
+          pip install -e "after[dev]"
+          cd after && pytest -q -p no:cacheprovider -s tests/test_versions_scale.py 2>&1 | grep -E "^  |passed|failed|Error|first read"
