@@ -134,14 +134,20 @@ def _pairs_by_id(conn, crystal: uuid.UUID | None) -> int:
     """The pairs found by id, written where they are found: the cloud row's wire id (its origin) is the own record's
     id. Two set statements whatever the number (a first connection of 20 000 records): a pair that waits for its
     cloud row gets it back, then the new pairs, ids made by the database. Nothing goes through Python per pair."""
-    params = {"crystal": crystal}
-    found = ("FROM atom b JOIN crystal cb ON cb.id = b.crystal JOIN atom a ON a.id = b.origin AND a.id <> b.id "
-             "JOIN crystal cr ON cr.id = a.crystal "
-             f"WHERE (%(crystal)s::uuid IS NULL OR b.crystal = %(crystal)s) AND {CLOUD_OF_B} AND {PERSONAL_CRYSTAL} "
+    # the few cloud and personal crystals first: the statements below then test a crystal id, not the rules of
+    # a crystal once per row
+    clouds = [c for (c,) in conn.execute(f"SELECT cb.id FROM crystal cb WHERE {CLOUD_OF_B} "
+                                         "AND (%(crystal)s::uuid IS NULL OR cb.id = %(crystal)s)", {"crystal": crystal})]
+    personal = [c for (c,) in conn.execute(f"SELECT cr.id FROM crystal cr WHERE {PERSONAL_CRYSTAL}")]
+    if not clouds or not personal:
+        return 0
+    params = {"clouds": clouds, "personal": personal}
+    found = ("FROM atom b JOIN atom a ON a.id = b.origin AND a.id <> b.id "
+             "WHERE b.crystal = ANY(%(clouds)s::uuid[]) AND a.crystal = ANY(%(personal)s::uuid[]) "
              "AND NOT EXISTS (SELECT 1 FROM version_pair vp WHERE vp.cloud = b.id)")
     made = 0
-    if conn.execute("SELECT EXISTS (SELECT 1 FROM version_pair WHERE cloud IS NULL AND "
-                    "(%(crystal)s::uuid IS NULL OR crystal = %(crystal)s))", params).fetchone()[0]:
+    if conn.execute("SELECT EXISTS (SELECT 1 FROM version_pair WHERE cloud IS NULL "
+                    "AND crystal = ANY(%(clouds)s::uuid[]))", params).fetchone()[0]:
         made += conn.execute(
             f"UPDATE version_pair v SET cloud = q.cloud FROM (SELECT a.id AS mine, b.crystal, b.id AS cloud {found}) q "
             "WHERE v.mine = q.mine AND v.crystal = q.crystal AND v.cloud IS NULL", params).rowcount
