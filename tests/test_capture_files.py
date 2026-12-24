@@ -98,9 +98,13 @@ def test_attachment_only_objects_travel_with_bundle(pg, pg2, store, store2, docs
     assert view["sources"] == []
     assert [a["object"] for a in view["attachments"]] == [f"obj:{local.object_id}", f"obj:{files[1].object_id}"]
     assert [a["label"] for a in view["attachments"]] == [selected_name, "new.bin"]
+    # local.bin lies in the documents folder of the second base without a copy; new.bin came with the bundle and is
+    # copied (lit-1)
+    here = ObjectStore(store2.root, docs)
     for attachment, expected in zip(view["attachments"], (b"local.bin", b"new.bin"), strict=True):
-        content = store2.content(attachment["object"][4:], attachment["object_version"])
+        content = objects.locate(pg2, here, attachment["object"][4:], attachment["object_version"])
         assert content.read_bytes() == expected
+    assert store2.head(files[1].object_id) == 1
     assert bundle.import_(pg2, store2, folder, agent=OWNER).counts["unchanged"] == 1
 
 
