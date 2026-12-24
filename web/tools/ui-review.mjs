@@ -1595,7 +1595,7 @@ async function fakeVersions(page, ref, st) {
     digest: "sha256:mock",
     base: st.noBase ? null : { id: VREV(1) },
     heads: { mine: VREV(3), other: VREV(13) },
-    joined: 4,
+    joined: st.noBase ? 0 : 4,
     places: [
       {
         id: "p1",
