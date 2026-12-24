@@ -11,7 +11,7 @@ from amemo import api, db, folders, lookup, merges, recipes, review, visibility
 from amemo.versions import actions, store, view
 from check_support import CHECK_PACK
 from merge_support import link
-from versions_support import SERVER, cloud_crystal, cloud_edit, head, many, twin, write
+from versions_support import SERVER, cloud_crystal, cloud_edit, head, many, my_edit, twin, write
 
 PERSON = "person:ann"
 
@@ -406,3 +406,34 @@ def test_view_r5_rank_by_own_degree_a_record_linked_only_through_its_cloud_versi
         link(kb, "see_also", a, b)
     shown = api.graph(kb, limit=4)
     assert shown["nodes"][0]["ref"] == ref(e) and shown["nodes"][0]["degree"] == 6
+
+
+# --- the stand, scenarios 7 and 1: a tag changed only in the cloud ---
+
+def test_a_tag_added_only_in_the_cloud_is_one_line_of_sets_and_one_click(kb):
+    lab = cloud_crystal(kb)
+    mine = [write(kb, note(f"Регламент {i}", tags=["старый"]), status="verified") for i in range(10)]
+    clouds = [twin(kb, m, lab) for m in mine]
+    for c in clouds:
+        cloud_edit(kb, c, {"tags": ["старый", "новый"]})
+    shown = store.summary(kb, lab)
+    assert shown["counts"]["sets_only"] == 10 and shown["counts"]["newer"] == 0
+    assert len(view.row_keys(kb, lab, "sets_only")) == 10 and view.row_keys(kb, lab, "newer") == []
+    # «Обновить» no longer counts them; one «merge_sets» takes all ten
+    assert actions.crystal_apply(kb, lab, {"action": "update", "stamp": shown["stamp"]}, agent=PERSON)["done"] == 0
+    run = actions.crystal_apply(kb, lab, {"action": "merge_sets", "stamp": store.summary(kb, lab)["stamp"]},
+                                agent=PERSON)
+    assert run["done"] == 10
+    assert all(sorted(head(kb, m)[2]["tags"]) == ["новый", "старый"] for m in mine)
+    assert store.summary(kb, lab)["counts"]["sets_only"] == 0
+    actions.undo(kb, {"changeset": run["changeset_id"]}, agent=PERSON)
+    assert all(head(kb, m)[2]["tags"] == ["старый"] for m in mine)
+
+
+def test_a_tag_added_only_here_stays_mine_newer(kb):
+    lab = cloud_crystal(kb)
+    mine = write(kb, note("Регламент", tags=["старый"]), status="verified")
+    twin(kb, mine, lab)
+    my_edit(kb, mine, {"tags": ["старый", "мой"]}, agent=PERSON)
+    assert store.summary(kb, lab)["counts"]["mine_newer"] == 1
+    assert store.summary(kb, lab)["counts"]["sets_only"] == 0
