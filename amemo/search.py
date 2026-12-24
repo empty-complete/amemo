@@ -245,6 +245,20 @@ def rebuild_search(conn: psycopg.Connection) -> int:
 
 
 _CHANNEL_LIMIT = 50
+# rows a channel reads when the records of all crystals may hold two versions of one record (amemo/versions): the
+# versions are folded after the channel (recipes._response) and the channel is cut to _CHANNEL_LIMIT records then, so
+# an uploaded base is searched as deep as one copy (view-r4-channel-limit-halves)
+_CHANNEL_READ_VERSIONS = 2 * _CHANNEL_LIMIT
+
+
+def _channel_limit(conn: psycopg.Connection, crystal) -> int:
+    """Rows a channel reads: _CHANNEL_LIMIT, or _CHANNEL_READ_VERSIONS in all crystals when a record has a version
+    in a cloud crystal."""
+    if crystal is not None:
+        return _CHANNEL_LIMIT
+    paired = conn.execute("SELECT EXISTS (SELECT 1 FROM version_pair WHERE different IS NULL "
+                          "AND cloud IS NOT NULL)").fetchone()[0]
+    return _CHANNEL_READ_VERSIONS if paired else _CHANNEL_LIMIT
 _REF_PREFIX = {"atom": "atm"}
 _TARGETS = ("atom", "entity")                       # entity — устаревшее имя атома вида семьи object (до 0.3.0)
 # виды семьи object — бывшие классы сущностей: ими отвечает устаревший target=entity
@@ -403,7 +417,7 @@ def _lexical_channel(conn: psycopg.Connection, query: str, channel: str, *, targ
                        f"WHERE {' AND '.join(conditions)}")
     order = "source_rank DESC, target, record_id" if channel == "fts" else "target, record_id"
     rows = conn.execute(f"SELECT * FROM ({' UNION ALL '.join(selects)}) found "
-                        f"ORDER BY {order} LIMIT {_CHANNEL_LIMIT}", params).fetchall()
+                        f"ORDER BY {order} LIMIT {_channel_limit(conn, crystal)}", params).fetchall()
     return [{"target": row[0], "record_id": str(row[1]), "revision_id": str(row[2]),
              "ref": f"{_REF_PREFIX[row[0]]}:{row[1]}", "rank": rank, "source_rank": row[3]}
             for rank, row in enumerate(rows, 1)]
@@ -574,7 +588,7 @@ def _vector(conn: psycopg.Connection, vector, model_id, *, target=None, kind=Non
         conn.execute("SET LOCAL hnsw.iterative_scan = 'strict_order'")
         rows = conn.execute(
             f"SELECT * FROM ({' UNION ALL '.join(selects)}) found "
-            f"ORDER BY source_rank ASC, target, record_id LIMIT {_CHANNEL_LIMIT}", params).fetchall()
+            f"ORDER BY source_rank ASC, target, record_id LIMIT {_channel_limit(conn, crystal)}", params).fetchall()
     return [{"target": row[0], "record_id": str(row[1]), "revision_id": str(row[2]),
              "ref": f"{_REF_PREFIX[row[0]]}:{row[1]}", "rank": rank, "source_rank": float(row[3])}
             for rank, row in enumerate(rows, 1)]

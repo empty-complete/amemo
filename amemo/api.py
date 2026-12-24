@@ -382,6 +382,17 @@ def thought_suggestions(conn: psycopg.Connection, text, crystal=None) -> list[di
     from . import visibility
     memory = authorship.memory_sql("a.id", owner=None, active=False, params=params)
     match += f" AND NOT ({memory}) AND {visibility.sql('a')}"
+    if crystal_id is None:
+        # all crystals: a record and its cloud version are one thought — the cloud row steps back when its own one
+        # passes the same conditions (view-r4-suggestions-twice)
+        from .versions import view as versions_view
+        own = ["vpo.status IN ('draft', 'needs_review', 'auto_verified', 'verified')",
+               "NOT (" + authorship.memory_sql("vpo.id", owner=None, active=False, params=params) + ")",
+               "EXISTS (SELECT 1 FROM atom_current vpr WHERE vpr.atom_id = vpo.id "
+               "AND coalesce(vpr.payload->'scope'->>'visibility', '') <> 'private'" +
+               (" AND EXISTS (SELECT 1 FROM search_document vpd WHERE vpd.target = 'atom' AND vpd.revision_id = vpr.id "
+                "AND vpd.search_vector @@ q.terms)" if join else "") + ")"]
+        match += " AND " + versions_view.folded_sql("a", " AND ".join(own))
     rows = conn.execute(
         f"SELECT a.id, {title}, r.recorded_at, c.id, c.name FROM atom a JOIN atom_current r ON r.atom_id = a.id "
         f"JOIN crystal c ON c.id = a.crystal{join} "
@@ -1073,7 +1084,8 @@ def graph(conn: psycopg.Connection, ref=None, *, depth=None, limit=None, project
     map_edges = found["edges"]
     if start is not None:
         # Окрестность задаёт узлы и расстояния. Карте также нужны параллельные и поперечные связи.
-        map_edges = recipes._graph_edges(conn, kept, frozenset(rels) if rels else None, inner=True)
+        # The links of the nodes' versions too, drawn from the nodes (amemo/versions).
+        map_edges = recipes._version_edges(conn, kept, frozenset(rels) if rels else None)
     shown_before = len(nodes)
     nodes, map_edges, kept = _fold_versions(conn, nodes, map_edges, start)
     folded = shown_before - len(nodes)          # a record and its cloud version are one node and count once
@@ -1472,13 +1484,22 @@ def suggest(conn: psycopg.Connection, *, q=None, target=None, kind=None, limit=N
     limit = _int(limit, "limit", low=1, high=50, default=SUGGEST_LIMIT)
     text = unicodedata.normalize("NFC", (q or "").strip().lstrip("@#["))
     esc = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    # a record and its cloud version are one suggestion: the cloud row steps back when its own one would be offered
+    # too (view-r4-suggestions-twice)
+    from .versions import view as versions_view
+    own_label = "coalesce(vpc.payload->'label'->>%(lang)s, vpc.payload->'label'->>'ru', vpc.payload->'label'->>'en')"
+    folded = versions_view.folded_sql("r", (
+        "vpo.status NOT IN ('rejected', 'deprecated', 'superseded') "
+        "AND (%(kinds)s::text[] IS NULL OR vpo.kind = ANY(%(kinds)s::text[])) "
+        "AND EXISTS (SELECT 1 FROM atom_current vpc WHERE vpc.atom_id = vpo.id "
+        f"AND {lang.unicode_lower(own_label)} LIKE {lang.unicode_lower('%(any)s')})"))
     rows = conn.execute(
         "SELECT ref, target, kind_or_class, label FROM ("
         "SELECT 'atm:' || r.id AS ref, 'atom' AS target, r.kind AS kind_or_class, "
         "coalesce(c.payload->'label'->>%(lang)s, c.payload->'label'->>'ru', c.payload->'label'->>'en') AS label, "
         "c.recorded_at AS at FROM atom r JOIN atom_current c ON c.atom_id = r.id "
         "WHERE r.status NOT IN ('rejected', 'deprecated', 'superseded') "
-        "AND (%(kinds)s::text[] IS NULL OR r.kind = ANY(%(kinds)s::text[]))) x "
+        f"AND (%(kinds)s::text[] IS NULL OR r.kind = ANY(%(kinds)s::text[])) AND {folded}) x "
         f"WHERE {lang.unicode_lower('label')} LIKE {lang.unicode_lower('%(any)s')} "
         f"ORDER BY {lang.unicode_lower('label')} LIKE {lang.unicode_lower('%(start)s')} DESC, at DESC, ref LIMIT %(limit)s",
         {"lang": lang.current() or "ru", "any": f"%{esc}%", "start": f"{esc}%", "limit": limit,
