@@ -410,6 +410,9 @@ function Invitations({ api, place }: { api: TeamApi; place: TeamPlace }) {
   const list = useQuery({ queryKey: key(place, "invitations"), queryFn: api.invitations });
   const [role, setRole] = useState<TeamRole>("member");
   const [days, setDays] = useState("7");
+  // «Кто»: shown only when the server names authors who are not members (GET /team/authors)
+  const authors = useQuery({ queryKey: key(place, "authors"), queryFn: api.authors });
+  const [who, setWho] = useState("");
   const [made, setMade] = useState<TeamInvitationMade | null>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
@@ -418,7 +421,8 @@ function Invitations({ api, place }: { api: TeamApi; place: TeamPlace }) {
     setBusy(true);
     setFailure("");
     try {
-      setMade(await api.invite({ role, days: Number(days) }));
+      setMade(await api.invite({ role, days: Number(days), ...(who ? { author: who } : {}) }));
+      setWho("");
       void qc.invalidateQueries({ queryKey: ["team"] });
     } catch (e) {
       setFailure(teamError(e, t) || errorText(e, t("region.offline")));
@@ -443,6 +447,16 @@ function Invitations({ api, place }: { api: TeamApi; place: TeamPlace }) {
             </option>
           ))}
         </PillSelect>
+        {!!authors.data?.length && (
+          <PillSelect label={t("team.section.who")} value={who} onChange={setWho}>
+            <option value="">{t("team.section.new_person")}</option>
+            {authors.data.map((a) => (
+              <option key={a.uid} value={a.uid}>
+                {t("team.section.author", { name: a.name ?? a.uid.slice(0, 8), count: a.records })}
+              </option>
+            ))}
+          </PillSelect>
+        )}
         <PillSelect label={t("team.section.invite_days")} value={days} onChange={setDays}>
           {DAYS.map((d) => (
             <option key={d} value={String(d)}>

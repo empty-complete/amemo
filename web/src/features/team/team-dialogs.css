@@ -66,23 +66,6 @@
   overflow-wrap: anywhere;
   color: var(--foreground);
 }
-.teamdlg__help {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s-2xs) var(--s-xs);
-  font-size: var(--t-meta) !important;
-  line-height: 18px;
-}
-.teamdlg__help a {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s-2xs);
-  color: var(--accent);
-}
-.teamdlg__help span {
-  color: var(--muted);
-}
 .teamdlg__progress {
   display: flex;
   align-items: center;
@@ -423,4 +406,12 @@
 .teamdlg .crymove__opt[data-disabled] {
   color: var(--muted);
   cursor: default;
+}
+/* the «i» beside a refusal: the longer reason in its title («Сервер уже знает ваш id.») */
+.teamdlg__info {
+  display: inline-flex;
+  margin-inline-start: var(--s-2xs);
+  vertical-align: middle;
+  color: var(--muted);
+  cursor: help;
 }

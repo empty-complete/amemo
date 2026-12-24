@@ -24,8 +24,23 @@ export const remoteApi = {
   /** What the invitation gives; the code is not spent. */
   preview: async (url: string, code: string) =>
     data(await api.POST("/remotes/preview", { body: { url, code } })),
-  connect: async (url: string, code: string, label: string, rebuilt: boolean | null = null) =>
-    data(await api.POST("/remotes", { body: { url, code, label, rebuilt } })),
+  /** name — the field «Имя»; everywhere — the line «Имя изменится везде.» was on the screen. */
+  connect: async (
+    url: string,
+    code: string,
+    opts: { rebuilt?: boolean | null; name?: string | null; everywhere?: boolean } = {},
+  ) =>
+    data(
+      await api.POST("/remotes", {
+        body: {
+          url,
+          code,
+          rebuilt: opts.rebuilt ?? null,
+          name: opts.name ?? null,
+          everywhere: !!opts.everywhere,
+        },
+      }),
+    ),
   /** Finish a connection whose crystal is not set up here yet (GET /crystals, unfinished). */
   finish: async (name: string) => data(await api.POST("/remotes/finish", { body: { name } })),
   disconnect: async (crystal: string) => data(await api.DELETE("/crystals/{id}/remote", path(crystal))),

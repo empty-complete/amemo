@@ -72,6 +72,10 @@ function DisplayName() {
   const [text, setText] = useState<string | null>(null);
   const [error, setError] = useState("");
   const shown = text ?? profile.value;
+  // a cloud crystal is connected: a changed name goes there too, and the line says so before it is saved
+  const crystals = useQuery({ ...q.crystals(), enabled: profile.editable && !profile.server });
+  const cloud = !!crystals.data?.crystals.some((c) => c.remote);
+  const everywhere = cloud && text !== null && !!text.trim() && text.trim() !== profile.saved;
   const save = async (explicit: boolean) => {
     const draft = text ?? (explicit && profile.pending ? profile.pending : null);
     if (draft === null) return;
@@ -82,14 +86,17 @@ function DisplayName() {
       return;
     }
     try {
-      await profile.setName(next);
+      await profile.setName(next, everywhere);
       setText(null);
       setError("");
     } catch (e) {
       setError(errorText(e, t("region.offline")));
     }
   };
-  const note = error || (profile.pending && text === null ? t("settings.name_pending") : "");
+  const note =
+    error ||
+    (everywhere ? t("settings.name_everywhere") : "") ||
+    (profile.pending && text === null ? t("settings.name_pending") : "");
   return (
     <span className="settings__name">
       <input
