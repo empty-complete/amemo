@@ -137,6 +137,9 @@ def test_a_snapshot_is_listed_with_the_path_the_restore_takes(pgdb, tmp_path, do
     assert backup.snapshots(tmp_path / "bk") == [{"name": Path(snap["path"]).name, "path": snap["path"],
                                                   "created_at": snap["created_at"]}]
     assert backup.backups(tmp_path / "bk") == []                # копии и снимки — разные списки
+    from amemo import api                                       # backup list --json и GET /backups — оба
+    assert api.backup_list(tmp_path / "bk") == [{"name": Path(snap["path"]).name, "created_at": snap["created_at"],
+                                                 "kind": "snapshot"}]
 
 
 def test_restore_refuses_unsafe_targets_before_writing(pgdb, tmp_path, docs, monkeypatch):

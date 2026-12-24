@@ -351,6 +351,22 @@ def test_tokens_and_device_invitations_are_scoped(server_, world):
         "role"] == "member"
 
 
+def test_a_readmit_invitation_and_a_repeat_preview_match_the_contract(server_, world, kb):
+    """POST /team/invitations для исключённого участника отвечает с readmit, предпросмотр повтора — с repeat: оба
+    поля описаны в контракте (строгая проверка не пропускает лишних полей)."""
+    client = server_()
+    team.remove(kb, world["reader"]["uid"], actor=uuid.UUID(world["admin"]["uid"]))
+    made = contract.check(client.post(f"{V1}/team/invitations", json={"member": world["reader"]["uid"]},
+                                      headers=auth(world, "admin")), "/team/invitations", "post")
+    assert made["readmit"] == "reader" and made["member"] == world["reader"]["uid"]
+    body = {"code": made["code"], "uid": world["reader"]["uid"], "device": "phone"}
+    contract.check_request(body, "/join/preview", "post")
+    joined = client.post(f"{V1}/join", json={**body, "name": "Vera"}, headers=ORIGIN)
+    assert joined.status_code == 201
+    seen = contract.check(client.post(f"{V1}/join/preview", json=body, headers=ORIGIN), "/join/preview", "post")
+    assert seen["repeat"] is True and seen["role"] == "reader" and seen["device"] is True
+
+
 def test_join_answers_are_the_same_for_every_wrong_code(server_, world, kb):
     client = server_()
     used = team.invite(kb, role="reader")

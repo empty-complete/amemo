@@ -3941,6 +3941,8 @@ paths:
               required: [code]
               properties:
                 code: { type: string }
+                uid: { type: string, format: uuid, description: "The person id that would join; with device it lets a code that this id used from this device within 15 minutes, while the token of that join was never used, show as a repeat" }
+                device: { type: string, description: "The device name that the join sends" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/TeamInvitationPreview" } } } }
         "403": { $ref: "#/components/responses/Problem" }
@@ -6569,6 +6571,7 @@ components:
         created_at: { type: string, format: date-time }
         expires_at: { type: string, format: date-time }
         link: { type: [string, "null"], description: "https://<public_url>/join#<code>; null without AMEMO_PUBLIC_URL" }
+        readmit: { $ref: "#/components/schemas/TeamRole", description: "Only for a device invitation of a removed member: the role they come back with" }
 
     TeamToken:
       type: object
@@ -6680,6 +6683,7 @@ components:
         expires_at: { type: string, format: date-time }
         format: { type: string, description: "The exchange format of the server (amem.sync/1)" }
         records: { type: array, items: { type: string, format: uuid }, maxItems: 200, description: "Up to 200 record ids of the crystal, no text: the device sees whether the crystal was rebuilt from a bundle of a crystal it keeps a copy of" }
+        repeat: { type: boolean, description: "The code was used by this uid from this device and the answer did not arrive: POST /join with the same code, uid and device gives a new token" }
 
     RemotePreview:
       type: object
@@ -6697,6 +6701,7 @@ components:
         device: { type: boolean }
         expires_at: { type: [string, "null"], format: date-time }
         name: { type: string, description: "The connection name it would get (amemo remote list)" }
+        repeat: { type: boolean, description: "The server saw this code used by this person from this device, and the answer did not arrive: connecting again gives a new token" }
         connected: { type: boolean, description: "This crystal is connected here already" }
         detached: { type: boolean, description: "This crystal is here with its exchange stopped (disconnected, access revoked, the server restored): connecting again resumes it with the copy kept" }
         rebuilt:
@@ -7873,8 +7878,8 @@ components:
       properties:
         name: { type: string }
         created_at: { type: [string, "null"], format: date-time, description: "null — время не прочесть ни из манифеста, ни из имени" }
-        size: { type: integer }
-        kind: { type: string }
+        size: { type: integer, description: "Only for a dump: a snapshot is a folder" }
+        kind: { type: string, description: "dump (amemo backup create) or snapshot (amemo backup create --snapshot)" }
 
     MaintenanceExecutor:
       type: object

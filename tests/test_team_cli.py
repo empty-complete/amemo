@@ -126,6 +126,47 @@ def test_amemo_remote_add_list_remove(run, kb, server, wire, monkeypatch):
     assert kb.execute("SELECT count(*) FROM remote").fetchone()[0] == 0
 
 
+def test_the_person_of_the_base_joins_the_server_under_the_same_id(run, kb, server, wire, monkeypatch):
+    """loss-3c: личная база стала сервером, её человек пишет записи и не участник. amemo team invite --member <его
+    uid> на сервере делает приглашение только для этого uid; его amemo входит под тем же uid администратором."""
+    _, srv, _ = server
+    me = {"uid": str(identity.ensure(kb, "person:ann"))}
+    srv.execute("INSERT INTO agent (id) VALUES ('person:owner')")
+    srv.execute("INSERT INTO person (uid, name, agent) VALUES (%s, 'Хозяин', 'person:owner')", (me["uid"],))
+    made = team.invite(srv, member=me["uid"])
+    code, out, err = run("remote", "add", SERVER, made["code"], "--device", "laptop", "--json")
+    assert code == 0, err
+    added = js(out)
+    assert added["member"] == me["uid"] and added["role"] == "admin"
+    member = team.member(srv, me["uid"])
+    assert member["agent"] == "person:owner" and member["tokens"] == 1
+
+
+def test_amemo_team_invite_for_the_person_of_this_base(run, kb):
+    """Человек базы (person:ann писал записи) входит, только когда служба работает от другого AMEMO_AGENT: пока она
+    работает от него самого, команда отказывает (иначе следующий запуск службы не пройдёт) и называет AMEMO_AGENT."""
+    me = {"uid": str(identity.ensure(kb, "person:ann"))}
+    assert run("team", "init")[0] == 0
+    before = kb.execute("SELECT count(*) FROM invitation").fetchone()[0]           # приглашение init
+    code, out, err = run("team", "invite", "--member", me["uid"])
+    assert code != 0 and "AMEMO_AGENT" in err and "restart" in err, (code, out, err)
+    assert kb.execute("SELECT count(*) FROM invitation").fetchone()[0] == before   # нового нет
+    code, out, err = run("team", "invite", "--member", me["uid"],
+                         extra={"AMEMO_PUBLIC_URL": "https://team.example.org", "AMEMO_AGENT": "person:amemo-server"})
+    assert code == 0, err
+    assert f"only for the person {me['uid']}" in out and "role admin" in out
+    assert "/join#" not in out and "amemo remote add" in out          # ссылки для браузера нет
+
+
+def test_a_device_invitation_of_another_id_says_what_to_do_and_keeps_the_code(run, kb, server, wire):
+    _, srv, admin = server
+    made = team.invite(srv, member=admin["member"]["uid"])
+    code, _, err = run("remote", "add", SERVER, made["code"])
+    assert code != 0 and "identity adopt" in err and "This is me on another machine" in err
+    assert srv.execute("SELECT used_at FROM invitation WHERE id = %s", (made["id"],)).fetchone()[0] is None
+    assert kb.execute("SELECT count(*) FROM remote").fetchone()[0] == 0
+
+
 def test_amemo_remote_needs_https_and_a_person(run, kb):
     code, _, err = run("remote", "add", "http://team.example.org", "code")
     assert code == 2 and "only over https" in err

@@ -10,7 +10,7 @@ on:
   pull_request:
     paths: ["amemo/**", "docker-compose.team.yml", "deploy/team/**", "Dockerfile", ".env.team.example",
             "docs/team-server.md", "pyproject.toml", "web/python/**", "tests/cloud/**", ".github/workflows/cloud.yml",
-            "tools/image_version.py"]
+            "tools/image_version.py", "tools/pinned.py", "constraints/**"]
   push:
     branches: [main]
   workflow_dispatch:
@@ -120,6 +120,15 @@ jobs:
           )
           echo "amemo $version is the last version on PyPI" >> "$GITHUB_STEP_SUMMARY"
           echo "CLOUD_AMEMO_VERSION=$version" >> "$GITHUB_ENV"
+          # its own constraints file (tools/pinned.py pick): from the tag v<version>; a version without one
+          # (0.1.0a18) is installed without pinning
+          if git fetch --no-tags --depth=1 origin "refs/tags/v$version:refs/tags/v$version" 2>/dev/null \
+             && git show "v$version:constraints/amemo-release.txt" > "constraints/amemo-$version.txt" 2>/dev/null; then
+            echo "constraints of amemo $version: from the tag v$version" >> "$GITHUB_STEP_SUMMARY"
+          else
+            rm -f "constraints/amemo-$version.txt"
+            echo "amemo $version has no constraints file" >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: .env.team and the test Caddyfile
         run: python3 tests/cloud/run.py prepare
       - name: docker compose build of the release target — time and memory

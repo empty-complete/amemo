@@ -20,11 +20,35 @@ export function takeCode(): string {
   }
 }
 
+const KEPT = "amemo.join";
+
+/** Код и идентификатор этого входа на время сессии вкладки. Идентификатор делается один раз и уходит с каждой
+ * попыткой: если ответ сервера не дошёл, повтор тем же кодом получает новый токен (правило повтора сервера), а не
+ * отказ. Перезагрузка страницы, где фрагмента уже нет, берёт код отсюда. */
+export function takeJoin(): { code: string; uid: string } {
+  const fresh = takeCode();
+  let kept: { code?: unknown; uid?: unknown } | null = null;
+  try {
+    kept = JSON.parse(sessionStorage.getItem(KEPT) ?? "null");
+  } catch {
+    kept = null;
+  }
+  const code = fresh || (typeof kept?.code === "string" ? kept.code : "");
+  const uid = kept?.code === code && typeof kept?.uid === "string" ? kept.uid : crypto.randomUUID();
+  if (code)
+    try {
+      sessionStorage.setItem(KEPT, JSON.stringify({ code, uid }));
+    } catch {
+      // хранилище закрыто: повтор после потерянного ответа не сработает, вход — как раньше
+    }
+  return { code, uid };
+}
+
 /** Принять приглашение сервера команды из браузера: имя → POST /api/v1/join → токен этого браузера. Идентификатор
- * человека выдаёт сервер; страница показывает его для amemo identity adopt. */
+ * человека делает страница (takeJoin); она показывает его для amemo identity adopt. */
 export function JoinPage() {
   const { t } = useTranslation();
-  const [code] = useState(takeCode);
+  const [{ code, uid }] = useState(takeJoin);
   const [name, setName] = useState("");
   const [remember, setRemember] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -41,25 +65,52 @@ export function JoinPage() {
     }
   };
 
+  const refusal = (status: number, body: { code?: string; detail?: string } | null) => {
+    if (body?.code === "invitation_invalid") return t("join.invalid");
+    if (body?.code === "identity_mismatch") return t("join.not_yours");
+    if (status === 429) return t("join.too_many");
+    return body?.detail ?? t("join.failed");
+  };
+
+  const post = async (path: string, payload: Record<string, unknown>) => {
+    const res = await fetch(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      credentials: "same-origin",
+      body: JSON.stringify(payload),
+    });
+    return { status: res.status, body: await res.json().catch(() => ({})) };
+  };
+
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!name.trim() || busy) return;
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch("/api/v1/join", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Accept: "application/json" },
-        credentials: "same-origin",
-        body: JSON.stringify({ code, name: name.trim(), device: "browser" }),
+      // сначала — что это за приглашение: у приглашения устройства (второе устройство, возвращение исключённого)
+      // идентификатор — участника, и сделанный здесь не посылается; у обычного он нужен для повтора входа
+      const seen = await post("/api/v1/join/preview", { code, uid, device: "browser" });
+      if (seen.status !== 200) {
+        setError(refusal(seen.status, seen.body));
+        return;
+      }
+      const forMember = seen.body?.device === true;
+      const { status, body } = await post("/api/v1/join", {
+        code,
+        name: name.trim(),
+        device: "browser",
+        ...(forMember ? {} : { uid }),
       });
-      const body = await res.json().catch(() => ({}));
-      if (res.status === 201) {
+      if (status === 201) {
         auth.set((body as Joined).token, remember);
+        try {
+          sessionStorage.removeItem(KEPT); // код потрачен
+        } catch {
+          // хранилище закрыто: нечего убирать
+        }
         setJoined(body as Joined);
-      } else if (body?.code === "invitation_invalid") setError(t("join.invalid"));
-      else if (res.status === 429) setError(t("join.too_many"));
-      else setError(body?.detail ?? t("join.failed"));
+      } else setError(refusal(status, body));
     } catch {
       setError(t("join.failed"));
     } finally {
