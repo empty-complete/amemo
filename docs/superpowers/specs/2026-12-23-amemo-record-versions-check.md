@@ -475,6 +475,8 @@ Why: A rename also changes #tag inside the text and mechanical titles. A set rul
 
 Proposal: Renamed at home, cloud unchanged: OWN GOES ON for 5000, asked 0. Cloud also edited 20 of them: merged after replaying the rename, asked 1 summary. Tag changed in the cloud, own untouched: one summary line «только теги: 5000» and one click. Store kept branches so that they do not count as waiting edits. Lost: nothing.
 
+Decided on 2026-12-25: records whose text changed in the cloud while the tag was renamed at home are opened one by one, as every text changed on both sides (see «Разные только теги» below). The rename is replayed, so there is no place to choose in them.
+
 ### [should] Scenario 8: two own computers and one server, one person
 Why: Pairs and answers are local, so each computer asks once. The danger is elsewhere. Both computers send «my branch», and the second can hide the first. If the second computer uploads its own bundle, the server makes one review item per differing record, up to 5000.
 
