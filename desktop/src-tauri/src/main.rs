@@ -184,7 +184,11 @@ fn open_link(window: tauri::WebviewWindow, url: String) -> Result<(), String> {
     {
         return Err("unavailable".into());
     }
-    let link = web_link(&url).ok_or("not a web page")?;
+    browse(&web_link(&url).ok_or("not a web page")?)
+}
+
+/// A checked http(s) page in the person's default browser.
+fn browse(link: &tauri::Url) -> Result<(), String> {
     #[cfg(windows)]
     {
         // ShellExecute receives a checked http(s) URL, with no command string or parameters.
@@ -201,6 +205,21 @@ fn open_link(window: tauri::WebviewWindow, url: String) -> Result<(), String> {
         let _ = link;
         Err("browser unavailable".into())
     }
+}
+
+/// Every new window the page asks for (a link with target=_blank, window.open): a web page goes to the person's
+/// browser, anything else is refused. The app never opens a second webview.
+fn new_window(url: tauri::Url) -> tauri::webview::NewWindowResponse<tauri::Wry> {
+    match web_link(url.as_str()) {
+        Some(link) => {
+            log!("ссылка в браузер: {}", link.host_str().unwrap_or(""));
+            if let Err(e) = browse(&link) {
+                log!("браузер не открылся: {e}");
+            }
+        }
+        None => log!("новое окно отклонено: {}", url.scheme()),
+    }
+    tauri::webview::NewWindowResponse::Deny
 }
 
 /// The page of the local service in the main window: the only remote page some app commands answer.
@@ -565,6 +584,11 @@ fn main() {
                 std::process::exit(0); // другого экземпляра нет — останавливать нечего
             }
             log!("запуск {version}{}", if background { " в фоне" } else { "" });
+            // the main window is made here, not from the config alone: its new windows go through new_window
+            let config = app.config().app.windows.iter().find(|w| w.label == MAIN).ok_or("нет окна main")?.clone();
+            tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?
+                .on_new_window(|url, _features| new_window(url))
+                .build()?;
             let handle = app.handle().clone();
             tray(&handle)?;
             follow_status(handle.clone());

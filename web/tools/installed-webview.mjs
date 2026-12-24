@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { expect as baseExpect, chromium } from "@playwright/test";
 
 const expect = baseExpect.configure({ timeout: 20_000 });
@@ -123,12 +123,39 @@ async function get(page, path) {
   return response.json();
 }
 
+/** The shell's new-window hook: window.open and a link with target=_blank open no second webview; the shell logs
+ * that the page went to the person's browser. */
+async function externalLinks(page) {
+  const pages = page.context().pages().length;
+  await page.evaluate(() => {
+    window.open("https://example.invalid/amemo-window-open", "_blank", "noopener,noreferrer");
+    const a = Object.assign(document.createElement("a"), {
+      href: "https://example.invalid/amemo-target-blank",
+      target: "_blank",
+      rel: "noreferrer",
+    });
+    document.body.append(a);
+    a.click();
+    a.remove();
+  });
+  const logged = async () => {
+    let text = "";
+    // the shell writes its log beside its exe (paths.rs: the folder of the program)
+    text += await readFile(join(dirname(exe), "logs", "app.log"), "utf8").catch(() => "");
+    return (text.match(/ссылка в браузер: example\.invalid/g) ?? []).length;
+  };
+  await expect.poll(logged, { timeout: 20_000 }).toBeGreaterThanOrEqual(2);
+  assert.equal(page.context().pages().length, pages, "a new window opened inside the app");
+  await expect(page).toHaveURL(/^http:\/\/127\.0\.0\.1:8767\/ui\//);
+}
+
 async function deviceFiles() {
   return (await readdir(join(state, "drafts"))).filter((name) => /^[a-f0-9]{32}\.json$/.test(name));
 }
 
 const keyboard = await installed(19171, {}, async (page, child) => {
   await ready(page);
+  await externalLinks(page);
   const before = await get(page, "/base");
   await page.keyboard.press("Control+k");
   await expect(page.getByRole("search").getByRole("combobox")).toBeFocused();

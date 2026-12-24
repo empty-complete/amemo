@@ -1,5 +1,6 @@
 // The Windows desktop app (Tauri) around the web UI: its commands are reached through window.__TAURI__. A link with
-// target=_blank does not leave the app's webview, so external pages open through the app (open_link).
+// target=_blank and window.open reach the shell's new-window hook, which opens a web page in the person's browser;
+// open_link does the same and also says when the browser did not open.
 type Bridge = { core: { invoke: (op: string, args: Record<string, string>) => Promise<unknown> } };
 
 /** The desktop app's bridge, or undefined in a browser. */
