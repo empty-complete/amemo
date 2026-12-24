@@ -91,7 +91,8 @@ def run_invite(ctx, args) -> int:
     if not args.role and not args.member:
         raise CliError("give --role (a new person) or --member (another device of a member)", exit=USAGE,
                        code="bad_request")
-    made = team.invite(ctx.connect(), role=args.role, member=args.member, days=args.days, hours=args.hours)
+    made = team.invite(ctx.connect(), role=args.role, member=args.member, days=args.days, hours=args.hours,
+                       reserved=frozenset({ctx.settings.agent}))
     made["link"] = None if made.get("person") else _link(ctx, made["code"])   # браузер не присылает этот uid
     ctx.emit(made, lambda m: _shown(ctx, m))
     return 0

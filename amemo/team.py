@@ -57,7 +57,8 @@ class TeamError(ValueError):
     """Неверное действие с командой; code и status — для служб (problem+json), сообщение — для человека."""
 
     STATUS = {"not_initialised": 409, "invitation_invalid": 403, "identity_taken": 409, "identity_mismatch": 409,
-              "last_admin": 409, "not_found": 404, "bad_request": 400, "forbidden": 403, "used": 409}
+              "last_admin": 409, "not_found": 404, "bad_request": 400, "forbidden": 403, "used": 409,
+              "service_person": 409}
 
     def __init__(self, message: str, *, code: str):
         super().__init__(message)
@@ -224,8 +225,19 @@ def _invite(conn, *, role, member, expires: timedelta | None, actor) -> dict:
             "created_at": row[0].isoformat(), "expires_at": row[1].isoformat()}
 
 
+def _service_person(person, agent: str, *, joining: bool) -> TeamError:
+    """Человек, от имени которого работает служба (Settings.agent), не может стать участником: при следующем запуске
+    служба откажется стартовать (service/app.py, owner_clash). Сначала другой AMEMO_AGENT и перезапуск."""
+    then = ("the code is kept: an administrator of the server sets AMEMO_AGENT to another person:<name> and "
+            "restarts the service, then join again") if joining else (
+        "set AMEMO_AGENT of the service to another person:<name> and restart it first, then make the invitation "
+        "(docs/team-server.md, First administrator)")
+    return TeamError(f"the id {person} is the person this server runs as ({agent}); as a member it would stop the "
+                     f"server from starting: {then}", code="service_person")
+
+
 def invite(conn: psycopg.Connection, *, role=None, member=None, days=None, hours=None, actor: uuid.UUID | None = None,
-           address: str | None = None) -> dict:
+           address: str | None = None, reserved: frozenset[str] = frozenset()) -> dict:
     """Новое приглашение: обычное (role) или устройства (member — uid участника). Код — в ответе один раз. Кто
     вправе — решает вызывающий (access.may_invite, CLI сервера — оператор).
 
@@ -235,7 +247,8 @@ def invite(conn: psycopg.Connection, *, role=None, member=None, days=None, hours
 
     member — человек этой базы, который не участник (личная база, ставшая сервером, — её владелец), и actor None
     (только CLI сервера): обычное приглашение с ролью role (по умолчанию admin), по которому войдёт только этот uid
-    (detail.person строки invite); в ответе — person."""
+    (detail.person строки invite); в ответе — person. reserved — агенты службы (Settings.agent): их человека так не
+    пригласить (service_person)."""
     db.require_autocommit(conn)
     if member is None and role is None:
         raise TeamError("exactly one of role (a new person) and member (another device of a member) is required",
@@ -253,6 +266,9 @@ def invite(conn: psycopg.Connection, *, role=None, member=None, days=None, hours
             if held is None and actor is None and _own_person(conn, member):
                 # человек этой базы (личная база стала сервером): строки member у него нет, приглашение устройства
                 # (invitation.member ссылается на member) невозможно — обычное приглашение, привязанное к его uid
+                agent = conn.execute("SELECT agent FROM person WHERE uid = %s", (member,)).fetchone()[0]
+                if agent in reserved:
+                    raise _service_person(member, agent, joining=False)
                 own, member, role = member, None, role or "admin"
             elif held is None:
                 raise TeamError(f"no member {member}", code="not_found")
@@ -436,12 +452,15 @@ def preview(conn: psycopg.Connection, code, *, uid=None, device=None) -> dict:
     Исключение — повтор входа (как у join, _join_again): код использован в пределах REJOIN_WINDOW тем же uid с того же
     устройства, а выданный тогда токен ни разу не использован. Тогда ответ — роль участника и repeat: true, и клиент
     (amemo remote add, «Подключить кристалл») может послать тот же код ещё раз."""
+    # имя устройства — до кода, как у join: неверное — 400 для любого кода, и по нему не отличить недавно
+    # использованный код от неверного
+    device = _device(device) if device not in (None, "") else None
     wanted = digest(code)
     row = conn.execute("SELECT hash, role, member, created_by, expires_at, (used_at IS NULL AND expires_at > now()), "
                        "id, used_by, used_at > now() - %s FROM invitation WHERE hash = %s",
                        (REJOIN_WINDOW, wanted)).fetchone() if initialised(conn) else None
     if row is not None and hmac.compare_digest(row[0], wanted) and not row[5] and row[8]:
-        held = _repeatable(conn, row[6], row[7], uid, _device(device) if device not in (None, "") else None)
+        held = _repeatable(conn, row[6], row[7], uid, device)
         if held is not None:
             return {"crystal": crystal(conn), "role": held[1][0], "device": row[2] is not None,
                     "expires_at": row[4].isoformat(), "format": "amem.sync/1", "repeat": True}
@@ -560,6 +579,8 @@ def _join_new(conn, role: str, name, uid, device: str, invited_by, reserved: fro
         held = conn.execute("SELECT agent FROM person WHERE uid = %s FOR UPDATE", (own,)).fetchone()
         if held is None or held[0] is None or not _own_person(conn, own):
             raise TeamError(INVALID, code="invitation_invalid")
+        if held[0] in reserved:                       # код не тратится: транзакция откатывается
+            raise _service_person(own, held[0], joining=True)
         conn.execute("UPDATE person SET name = %s WHERE uid = %s", (name, own))
         conn.execute("INSERT INTO member (person, role, invited_by) VALUES (%s, %s, NULL)", (own, role))
         token, tid = _issue(conn, own, device)

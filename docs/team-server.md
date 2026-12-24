@@ -138,6 +138,12 @@ records and is not a member yet. Only the server command line lets this person i
 invite --member <uid>` (the uid from `amemo identity`; `--role`, default admin) makes an invitation that only this id
 can accept, from the amemo that holds it (`amemo remote add`); the web never offers it.
 
+The service itself runs as the person in `AMEMO_AGENT` (on a personal base by default `person:<your user name>`, the
+one that wrote the records), and that person cannot also be a member: the server would refuse to start. So take the
+uid from `amemo identity` first, then set `AMEMO_AGENT` of the service to another person (for example
+`person:amemo-server`), restart the service, and only then run `amemo team invite --member <uid>`. Both the command
+and the join refuse the person the service runs as (`409 service_person`), and the code is not used.
+
 ## Invitations
 
 Administrators invite people in the app (Settings → Crystals → the team icon of the crystal, or Settings → Team when
@@ -304,7 +310,9 @@ docker compose -f docker-compose.team.yml --env-file .env.team up -d --wait
 The service applies database migrations when it starts. The image does not update itself. The new release tag is the
 newest on <https://github.com/empty-complete/amemo/releases>; the backup is made by the running old version before
 `up` starts the new one. Settings → Version and updates (Настройки → Версия и обновления) and `amemo update` on the
-server name these commands with the version they found.
+server name these commands with the version they found. The versions of the dependencies are fixed for each release
+(`/usr/share/amemo/constraints.txt` in the image), so a rebuild of the same tag installs the same ones, and their
+fixes come with the next release.
 
 ## Size of the server
 

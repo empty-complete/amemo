@@ -12,13 +12,12 @@ import urllib.error
 import urllib.request
 import uuid
 
-from live import URL, HTTPError, check, step
+from live import URL, HTTPError, check, health, step, wait
 
 
-def _browser_join(code: str, uid: str | None, name: str = "Браузер") -> tuple[int, dict]:
-    """POST /api/v1/join as the page /join sends it (web/src/features/team/JoinPage.tsx)."""
-    body = {"code": code, "name": name, "device": "browser", **({"uid": uid} if uid else {})}
-    req = urllib.request.Request(f"{URL}/api/v1/join", data=json.dumps(body).encode(), method="POST",
+def _browser_post(path: str, body: dict) -> tuple[int, dict]:
+    """POST as the page /join sends it (web/src/features/team/JoinPage.tsx)."""
+    req = urllib.request.Request(f"{URL}{path}", data=json.dumps(body).encode(), method="POST",
                                  headers={"Content-Type": "application/json", "Accept": "application/json",
                                           "Origin": URL, "Sec-Fetch-Site": "same-origin"})
     try:
@@ -26,6 +25,20 @@ def _browser_join(code: str, uid: str | None, name: str = "Браузер") -> t
             return r.status, json.loads(r.read() or b"{}")
     except urllib.error.HTTPError as e:
         return e.code, json.loads(e.read() or b"{}")
+
+
+def _browser_join(code: str, uid: str | None, name: str = "Браузер") -> tuple[int, dict]:
+    return _browser_post("/api/v1/join", {"code": code, "name": name, "device": "browser",
+                                          **({"uid": uid} if uid else {})})
+
+
+def _page_join(code: str, page: str, name: str) -> tuple[int, dict]:
+    """What the page does: the preview first (with the id it keeps), then the join; for a device invitation (a second
+    device, a readmission) the page id is left out, because the invitation names the member."""
+    status, seen = _browser_post("/api/v1/join/preview", {"code": code, "uid": page, "device": "browser"})
+    if status != 200:
+        return status, seen
+    return _browser_join(code, None if seen.get("device") else page, name)
 
 
 def _session(token: str) -> int:
@@ -56,6 +69,14 @@ def run(world):
             check(False, "an ordinary invitation let a second device take the id of the server's own person")
         except HTTPError as e:
             check(e.code == "identity_taken", "the refusal is not identity_taken", e.body)
+    with step("the person the service runs as is never invited: the command names AMEMO_AGENT"):
+        service = json.loads(server.amemo("identity", "--json").stdout)["uid"]
+        before = server.sql("SELECT count(*) FROM invitation").strip()
+        done = server.amemo("team", "invite", "--member", service, check_=False)
+        check(done.returncode != 0 and "AMEMO_AGENT" in done.stderr,
+              "amemo team invite --member made an invitation for the person the service runs as",
+              (done.returncode, done.stdout, done.stderr))
+        check(server.sql("SELECT count(*) FROM invitation").strip() == before, "an invitation was made anyway")
     with step("amemo team invite --member <uid>: only this id accepts it, the browser is refused"):
         made = json.loads(server.amemo("team", "invite", "--member", olya.uid, "--json").stdout)
         check(made.get("person") == olya.uid and made.get("role") == "admin" and not made.get("link"),
@@ -70,6 +91,10 @@ def run(world):
         check(row == "admin person:olya", "Olya is not an administrator under the id that wrote the records", row)
         world.report.append("- the person of the server's base joined under the own id with amemo team invite "
                             "--member")
+    with step("the service starts again after the person of the base has joined"):
+        server.run("restart", "amemo")
+        wait("the server answers again after the restart", lambda: health(), timeout=120)
+        olya.exchange()
     with step("a browser join whose answer was lost: the same code and id again give a new token"):
         code = _code(server.invite(role="member"))
         page = str(uuid.uuid4())                    # the id the page keeps beside the code for the session
@@ -82,6 +107,18 @@ def run(world):
               "the first, never used token still works or the new one does not")
         status, third = _browser_join(code, str(uuid.uuid4()), "Мэллори")
         check(status == 403 and third.get("code") == "invitation_invalid", "another page took the used code", third)
+    with step("a removed member comes back through the browser page with the readmission link"):
+        vera = second["member"]["uid"]
+        server.amemo("team", "remove", vera)
+        link = server.invite(member=vera)
+        status, back = _page_join(_code(link), str(uuid.uuid4()), "Вера снова")
+        check(status == 201 and back["member"]["uid"] == vera and back["member"]["name"] == "Вера снова",
+              "the browser page could not take the readmission link", (status, back))
+        check(_session(back["token"]) == 200, "the token of the readmitted member does not work")
+        status, again = _page_join(_code(server.invite(member=vera)), str(uuid.uuid4()), "Вера")
+        check(status == 201 and again["member"]["uid"] == vera,
+              "the browser page could not take a device invitation of a member", (status, again))
+        world.report.append("- a removed member came back through the browser page; a device link works there too")
     with step("a device link pasted into the amemo of another id: refused, the code is kept, adopt, then it works"):
         petr = world.member("petr", "Петя")
         link = server.invite(member=olya.uid)

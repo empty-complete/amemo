@@ -143,9 +143,15 @@ def test_the_person_of_the_base_joins_the_server_under_the_same_id(run, kb, serv
 
 
 def test_amemo_team_invite_for_the_person_of_this_base(run, kb):
+    """Человек базы (person:ann писал записи) входит, только когда служба работает от другого AMEMO_AGENT: пока она
+    работает от него самого, команда отказывает (иначе следующий запуск службы не пройдёт) и называет AMEMO_AGENT."""
     me = {"uid": str(identity.ensure(kb, "person:ann"))}
     assert run("team", "init")[0] == 0
-    code, out, err = run("team", "invite", "--member", me["uid"], extra={"AMEMO_PUBLIC_URL": "https://team.example.org"})
+    code, out, err = run("team", "invite", "--member", me["uid"])
+    assert code != 0 and "AMEMO_AGENT" in err and "restart" in err, (code, out, err)
+    assert kb.execute("SELECT count(*) FROM invitation").fetchone()[0] == 0     # приглашения нет
+    code, out, err = run("team", "invite", "--member", me["uid"],
+                         extra={"AMEMO_PUBLIC_URL": "https://team.example.org", "AMEMO_AGENT": "person:amemo-server"})
     assert code == 0, err
     assert f"only for the person {me['uid']}" in out and "role admin" in out
     assert "/join#" not in out and "amemo remote add" in out          # ссылки для браузера нет

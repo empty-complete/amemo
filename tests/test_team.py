@@ -393,6 +393,42 @@ def test_the_person_of_the_base_joins_under_their_id_only_with_a_server_cli_invi
     assert e.value.code == "not_found"
 
 
+def test_the_person_the_service_runs_as_is_never_admitted(kb):
+    """join-2: человек службы (Settings.agent, reserved) как участник не дал бы службе запуститься (owner_clash). CLI
+    отказывает до приглашения, вход — не тратя код; после смены AMEMO_AGENT службы тот же код подходит."""
+    initialised(kb)
+    owner = ids.uuid7()
+    kb.execute("INSERT INTO agent (id) VALUES ('person:owner')")
+    kb.execute("INSERT INTO person (uid, name, agent) VALUES (%s, 'Хозяин', 'person:owner')", (owner,))
+    before = kb.execute("SELECT count(*) FROM invitation").fetchone()[0]
+    with pytest.raises(team.TeamError) as e:
+        team.invite(kb, member=str(owner), reserved=frozenset({"person:owner"}))
+    assert e.value.code == "service_person" and e.value.status == 409 and "AMEMO_AGENT" in str(e.value)
+    assert kb.execute("SELECT count(*) FROM invitation").fetchone()[0] == before        # приглашения нет
+    made = team.invite(kb, member=str(owner))          # сделано, пока служба работала от другого агента
+    with pytest.raises(team.TeamError) as e:
+        team.join(kb, made["code"], name="Хозяин", uid=str(owner), device="laptop",
+                  reserved=frozenset({"person:owner"}))
+    assert e.value.code == "service_person" and "restart" in str(e.value)
+    assert kb.execute("SELECT used_at FROM invitation WHERE id = %s", (made["id"],)).fetchone()[0] is None
+    assert kb.execute("SELECT count(*) FROM member WHERE person = %s", (owner,)).fetchone()[0] == 0
+    came = team.join(kb, made["code"], name="Хозяин", uid=str(owner), device="laptop",
+                     reserved=frozenset({"person:amemo-server"}))
+    assert came["member"]["agent"] == "person:owner"
+
+
+def test_a_bad_device_name_in_the_preview_is_refused_the_same_for_every_code(kb):
+    """join-3: неверное имя устройства — 400 и для неизвестного, и для только что использованного кода: предпросмотр
+    не отличает недавно принятый код от неверного."""
+    initialised(kb)
+    used = team.invite(kb, role="member")
+    team.join(kb, used["code"], name="Вера", uid=str(ids.uuid7()), device="laptop")
+    for code in (used["code"], "0" * 64, team.invite(kb, role="reader")["code"]):
+        with pytest.raises(team.TeamError) as e:
+            team.preview(kb, code, device="x" * 201)
+        assert e.value.code == "bad_request", code
+
+
 def test_wrong_codes_are_indistinguishable(kb):
     world = initialised(kb)
     expired = team.invite(kb, role="member", hours=1)
