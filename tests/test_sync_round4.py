@@ -162,3 +162,31 @@ def test_an_imported_record_is_paired_with_every_cloud_crystal_that_holds_it(two
     b.conn.execute("DELETE FROM version_pair WHERE mine = %s", (n,))
     store.discover(b.conn)
     assert pairs() == both
+
+
+# --- exchange-r4-7: the reading progress is shown only while the crystal reads ---
+
+def _reading_at(member, done: int, of: int):
+    member.conn.execute("UPDATE remote SET cursor = %s, journal_end = %s WHERE name = 'team'", (done, of))
+
+
+def test_a_crystal_switched_off_shows_no_reading_and_keeps_no_end(two):
+    a = two["a"]
+    a.write(doc("Запись"))
+    a.exchange()
+    _reading_at(a, 1, 10)
+    assert sync.summary(a.conn, a.crystal)["reading"] == {"done": 1, "of": 10}
+    a.conn.execute("UPDATE remote SET sync = false WHERE name = 'team'")
+    assert sync.summary(a.conn, a.crystal)["reading"] is None
+    a.conn.execute("UPDATE remote SET sync = true WHERE name = 'team'")
+    sync.disable(a.conn, "team", confirm=True, agent=a.agent)
+    assert a.conn.execute("SELECT journal_end FROM remote WHERE name = 'team'").fetchone()[0] is None
+
+
+def test_the_empty_retry_of_parked_documents_keeps_the_end_of_the_read(two):
+    a = two["a"]
+    a.exchange()
+    cursor = a.conn.execute("SELECT cursor FROM remote WHERE name = 'team'").fetchone()[0]
+    _reading_at(a, cursor, cursor + 10)
+    sync.retry_parked(a.conn, sync.get(a.conn, "team"))
+    assert a.conn.execute("SELECT journal_end FROM remote WHERE name = 'team'").fetchone()[0] == cursor + 10

@@ -1026,8 +1026,11 @@ def apply_batch(conn: psycopg.Connection, remote: Remote, batch: dict, *, retry_
         # пустая порция на той же отметке (повтор отложенного) не стирает отпечаток отметки
         end = batch.get("last")
         end = end if isinstance(end, int) and not isinstance(end, bool) and end >= batch["next"] else None
+        # the empty retry of what is parked names no end: the end of the read stays as the last page named it
+        # (exchange-r4-7)
         conn.execute("UPDATE remote SET cursor = %s, cursor_mark = coalesce(%s, cursor_mark), synced_at = now(), "
-                     "journal_end = %s WHERE id = %s", (batch["next"], batch.get("mark"), end, remote.id))
+                     "journal_end = coalesce(%s::bigint, CASE WHEN %s THEN journal_end END) WHERE id = %s",
+                     (batch["next"], batch.get("mark"), end, bool(retry_parked), remote.id))
         settle(conn, remote)
     remote.cursor = batch["next"]
     remote.cursor_mark = batch.get("mark") or remote.cursor_mark
@@ -2188,7 +2191,8 @@ def summary(conn: psycopg.Connection, crystal) -> dict | None:
                        "WHERE id = %s", (remote.id,)).fetchone()
     # a read that stopped before the end of the server's journal its last page named (the first exchange, a long
     # one broken off): how far it is; it goes on from that page
-    reading = {"done": row[4], "of": row[5]} if row[5] and row[4] < row[5] else None
+    # only while the crystal is synchronised: one switched off reads nothing (exchange-r4-7)
+    reading = {"done": row[4], "of": row[5]} if remote.sync and row[5] and row[4] < row[5] else None
     return {"name": remote.name, "url": remote.url, "role": remote.role, "sync": remote.sync,
             "busy": remote.name in BUSY, "member": str(row[2]) if row[2] else None,
             "device": str(row[3]) if row[3] else None,
@@ -2551,7 +2555,8 @@ def purge(conn: psycopg.Connection, remote: Remote, *, expect_unsent: set | None
         conn.execute("DELETE FROM sync_parked WHERE remote = %s", (remote.id,))
         conn.execute("DELETE FROM sync_fetch WHERE remote = %s", (remote.id,))
         conn.execute("UPDATE remote SET sync = false, cursor = 0, cursor_mark = NULL, sync_state = NULL, "
-                     "sync_error = NULL, retry = false, complete = false WHERE id = %s", (remote.id,))
+                     "sync_error = NULL, retry = false, complete = false, journal_end = NULL WHERE id = %s",
+                     (remote.id,))
         for table in PURGE_TABLES:
             conn.execute(f"ALTER TABLE {table} ENABLE TRIGGER USER")
     return kept
