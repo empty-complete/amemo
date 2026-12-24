@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { TOKENS } from "./tokens";
 
@@ -91,4 +92,40 @@ test("the read-only vault summary matches the base response and loads diagnostic
   await expect(region.getByRole("table", { name: "Бэкапы" })).toBeVisible();
   expect(apiRequests).not.toContain("GET /api/v1/graph");
   expect(apiRequests.every((r) => r.startsWith("GET "))).toBe(true);
+});
+
+test("without access the sign-in screen offers the drafts left in this browser; nothing is removed", async ({
+  page,
+}) => {
+  const drafts = {
+    "amemo.draft:new:none": JSON.stringify({
+      kind: "note",
+      label: "Замер у мачты",
+      summary: "",
+      body: "Ветер 18 м/с.",
+    }),
+    "amemo.draft:edit:atm:0193b7c2-5e1a-7d40-9f2e-00000000001e": JSON.stringify({
+      kind: "note",
+      label: "",
+      body: "",
+    }),
+  };
+  await page.addInitScript((d) => {
+    for (const [k, v] of Object.entries(d)) if (!localStorage.getItem(k)) localStorage.setItem(k, v);
+  }, drafts);
+  await page.goto("./");
+  const dlg = page.getByRole("dialog", { name: "Вход в общую службу" });
+  const list = dlg.getByRole("region", { name: "Черновики в этом браузере" });
+  // a draft with no text is not listed
+  await expect(list.getByRole("listitem")).toHaveCount(1);
+  await expect(list.getByRole("listitem")).toContainText("Замер у мачты");
+  const file = page.waitForEvent("download");
+  await list.getByRole("button", { name: "Скачать" }).click();
+  const got = await file;
+  expect(got.suggestedFilename()).toBe("Замер у мачты.md");
+  const path = await got.path();
+  expect(readFileSync(path, "utf8")).toBe("# Замер у мачты\n\nВетер 18 м/с.");
+  expect(
+    await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("amemo.draft:")).length),
+  ).toBe(2);
 });

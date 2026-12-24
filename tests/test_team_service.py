@@ -60,7 +60,7 @@ def test_every_mcp_tool_has_a_rule(tmp_path):
 def test_rule_totals(tmp_path):
     """Итоги таблицы — те, что записаны в плане; новая строка меняет их осознанно."""
     roles = [access.NAMES[access.HTTP[op].role] for op in _ops(_app(tmp_path))]
-    assert {r: roles.count(r) for r in set(roles)} == {"none": 7, "reader": 55, "member": 20, "admin": 33, "off": 174}
+    assert {r: roles.count(r) for r in set(roles)} == {"none": 7, "reader": 55, "member": 21, "admin": 33, "off": 174}
     tools = [access.NAMES[rule.role] for rule in access.TOOLS.values()]
     assert {r: tools.count(r) for r in set(tools)} == {"reader": 14, "member": 11, "off": 15}
 
@@ -349,6 +349,22 @@ def test_tokens_and_device_invitations_are_scoped(server_, world):
     contract.component("TeamJoined", phone.json())
     assert client.get(f"{V1}/session", headers={"Authorization": f"Bearer {phone.json()['token']}"}).json()[
         "role"] == "member"
+
+
+def test_a_readmit_invitation_and_a_repeat_preview_match_the_contract(server_, world, kb):
+    """POST /team/invitations для исключённого участника отвечает с readmit, предпросмотр повтора — с repeat: оба
+    поля описаны в контракте (строгая проверка не пропускает лишних полей)."""
+    client = server_()
+    team.remove(kb, world["reader"]["uid"], actor=uuid.UUID(world["admin"]["uid"]))
+    made = contract.check(client.post(f"{V1}/team/invitations", json={"member": world["reader"]["uid"]},
+                                      headers=auth(world, "admin")), "/team/invitations", "post")
+    assert made["readmit"] == "reader" and made["member"] == world["reader"]["uid"]
+    body = {"code": made["code"], "uid": world["reader"]["uid"], "device": "phone"}
+    contract.check_request(body, "/join/preview", "post")
+    joined = client.post(f"{V1}/join", json={**body, "name": "Vera"}, headers=ORIGIN)
+    assert joined.status_code == 201
+    seen = contract.check(client.post(f"{V1}/join/preview", json=body, headers=ORIGIN), "/join/preview", "post")
+    assert seen["repeat"] is True and seen["role"] == "reader" and seen["device"] is True
 
 
 def test_join_answers_are_the_same_for_every_wrong_code(server_, world, kb):

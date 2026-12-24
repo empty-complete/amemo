@@ -15,6 +15,10 @@ pytest_plugins = ["test_team_service", "sync_support"]       # the server and tw
 
 N = 20_000
 LIMIT = 1.0
+# the first summary after 20 000 new pairs happens once, after an import or a first connection: its own limit
+# (coordinator's decision of 2026-12-24; measured in CI 1.23, 1.47 and 1.69 s). Every other measurement keeps 1 s
+FIRST_LIMIT = 2.5
+FIRST = "summary, first (finds the pairs)"
 PERSON = "person:ann"
 
 
@@ -70,12 +74,12 @@ def test_twenty_thousand_records_answer_within_a_second(scale_kb, monkeypatch):
             finally:
                 parts[name] = parts.get(name, 0.0) + time.perf_counter() - t0
         monkeypatch.setattr(store, name, call)
-    for name in ("_found_in_crystal", "_make_pairs", "_analyze_pairs", "settle_sent", "crystal_pairs_split", "facts",
-                 "move_silently", "stamp", "equal_candidates"):
+    for name in ("_pairs_by_id", "_found_in_crystal", "_make_pairs", "_analyze_pairs", "settle_sent",
+                 "crystal_pairs_split", "facts", "move_silently", "stamp", "equal_candidates"):
         timed_part(name)
     start = time.perf_counter()
     first = store.summary(kb, lab)            # finds the 20 000 pairs by id in one statement and moves no base
-    times["summary, first (finds the pairs)"] = time.perf_counter() - start
+    times[FIRST] = time.perf_counter() - start
     times.update({f"  of it: {k}": v for k, v in parts.items()})
     parts.clear()
     summary = timed("summary", lambda: store.summary(kb, lab), times)
@@ -94,7 +98,7 @@ def test_twenty_thousand_records_answer_within_a_second(scale_kb, monkeypatch):
     print("\nversions at 20 000 + 20 000 records (seconds):")
     for name, took in times.items():
         print(f"  {name}: {took:.3f}")
-    slow = {k: v for k, v in times.items() if v > LIMIT and not k.startswith(" ")}
+    slow = {k: v for k, v in times.items() if v > (FIRST_LIMIT if k == FIRST else LIMIT) and not k.startswith(" ")}
     assert not slow, slow
 
 

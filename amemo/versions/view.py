@@ -9,6 +9,7 @@ the map, similar records, the duplicate check of level 4, link proposals, amemo_
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
@@ -51,16 +52,40 @@ def steps_back_sql(cloud: str, passes: str = "TRUE") -> str:
     return f"EXISTS (SELECT 1 {_steps_back_from(cloud)} AND ({passes}))"
 
 
+# the order of the cloud versions of one own record when the own one does not stand for them: in use first, then
+# the smaller id (Python compares uuid.UUID as PostgreSQL compares uuid)
+def _sibling_key(live: bool, atom: uuid.UUID) -> tuple:
+    return (not live, atom)
+
+
+def _sibling_first_sql(alias: str, passes: str) -> str:
+    """SQL: another cloud version vps of the same own record comes first (_sibling_key), is visible and passes the
+    same filters (passes, written on vpo, read on vps): one own record may have a version in each of several cloud
+    crystals, and when its own row does not stand for them only the first of them is shown."""
+    sibling = re.sub(r"\bvpo\b", "vps", passes)
+    return (f"EXISTS (SELECT 1 FROM version_pair vpf JOIN version_pair vpg ON vpg.mine = vpf.mine "
+            f"AND vpg.cloud <> vpf.cloud AND vpg.different IS NULL JOIN atom vps ON vps.id = vpg.cloud "
+            f"JOIN atom vpx ON vpx.id = vpf.cloud WHERE vpf.cloud = {alias}.id AND vpf.different IS NULL "
+            f"AND {visibility.sql('vps')} AND (vps.status <> ALL({_RETIRED}), vpx.id) > "
+            f"(vpx.status <> ALL({_RETIRED}), vps.id) AND ({sibling}))")
+
+
 def folded_sql(alias: str, passes: str = "TRUE") -> str:
-    """SQL: the row alias is shown in «Все кристаллы» — it is not a cloud row that steps back (steps_back_sql).
-    Lists, their totals and the folder counters show and count such a pair once."""
-    return f"NOT {steps_back_sql(f'{alias}.id', passes)}"
+    """SQL: the row alias is shown in «Все кристаллы» — it is not a cloud row that steps back (steps_back_sql), nor
+    a second cloud version of a record whose first one is shown (_sibling_first_sql). Lists, their totals and the
+    folder counters show and count the record once."""
+    return f"NOT {steps_back_sql(f'{alias}.id', passes)} AND NOT {_sibling_first_sql(alias, passes)}"
 
 
 def shown_as_sql(alias: str) -> str:
-    """SQL: the id the row alias counts as in «Все кристаллы»: its own version when it steps back, else itself. Tag
-    counts count distinct such ids, so a tag on both versions, or only on one, counts the record once."""
-    return f"coalesce((SELECT vpf.mine {_steps_back_from(f'{alias}.id')} LIMIT 1), {alias}.id)"
+    """SQL: the id the row alias counts as in «Все кристаллы»: its own version when it steps back, else the first of
+    the cloud versions of the same own record that this call may read (_sibling_key), else itself. Tag counts count
+    distinct such ids, so a tag on both versions, or only on one, counts the record once."""
+    return (f"coalesce((SELECT vpf.mine {_steps_back_from(f'{alias}.id')} LIMIT 1), "
+            f"(SELECT vps.id FROM version_pair vpf JOIN version_pair vpg ON vpg.mine = vpf.mine "
+            f"AND vpg.different IS NULL JOIN atom vps ON vps.id = vpg.cloud WHERE vpf.cloud = {alias}.id "
+            f"AND vpf.different IS NULL AND {visibility.sql('vps')} "
+            f"ORDER BY vps.status <> ALL({_RETIRED}) DESC, vps.id LIMIT 1), {alias}.id)")
 
 
 def paired_sql(a: str, b: str) -> str:
@@ -407,25 +432,44 @@ def row_keys(conn: psycopg.Connection, crystal: uuid.UUID, row: str) -> list[tup
     return keyed
 
 
-def stepping_back(conn: psycopg.Connection, ids: Iterable[uuid.UUID]) -> dict[uuid.UUID, uuid.UUID]:
-    """Of the given records (already filtered and visible to the call), the cloud rows that step back for their own
-    version, which is among them too and in use (the rule of steps_back_sql): cloud → own."""
-    ids = list(dict.fromkeys(i for i in ids if i is not None))
+def _groups(conn, ids: Sequence[uuid.UUID]) -> list[list[uuid.UUID]]:
+    """The versions of one record among the given records (already filtered and visible to the call), the one that
+    stands for the others first: the own version when it is among them and in use (the rule of steps_back_sql),
+    else the first cloud version (_sibling_key) — one own record may have a version in each of several cloud
+    crystals. Only groups of two or more."""
     if len(ids) < 2:
-        return {}
-    return {r[0]: r[1] for r in conn.execute(
-        f"SELECT vpf.cloud, vpf.mine {_steps_back_from('vpf.cloud')} AND vpf.cloud = ANY(%(i)s::uuid[]) "
-        "AND vpf.mine = ANY(%(i)s::uuid[])", {"i": ids})}
+        return []
+    by_mine: dict[uuid.UUID, tuple[bool, list[tuple[bool, uuid.UUID]]]] = {}
+    for mine, cloud, own, live in conn.execute(
+            f"SELECT vpf.mine, vpf.cloud, vpf.mine = ANY(%(i)s::uuid[]) AND vpo.status <> ALL({_RETIRED}) "
+            f"AND {visibility.sql('vpo')}, vpc.status <> ALL({_RETIRED}) FROM version_pair vpf "
+            "JOIN atom vpo ON vpo.id = vpf.mine JOIN atom vpc ON vpc.id = vpf.cloud "
+            "WHERE vpf.cloud = ANY(%(i)s::uuid[]) AND vpf.different IS NULL", {"i": list(ids)}):
+        by_mine.setdefault(mine, (own, []))[1].append((live, cloud))
+    out = []
+    for mine, (own, clouds) in by_mine.items():
+        group = ([mine] if own else []) + [c for _, c in sorted(clouds, key=lambda x: _sibling_key(*x))]
+        if len(group) > 1:
+            out.append(group)
+    return out
+
+
+def stepping_back(conn: psycopg.Connection, ids: Iterable[uuid.UUID]) -> dict[uuid.UUID, uuid.UUID]:
+    """Of the given records (already filtered and visible to the call), the cloud rows that step back for another
+    version among them (_groups): for their own version when it is in use, else for the first cloud version of the
+    same own record. cloud → the version it steps back for."""
+    ids = list(dict.fromkeys(i for i in ids if i is not None))
+    return {other: group[0] for group in _groups(conn, ids) for other in group[1:]}
 
 
 def fold_ids(conn: psycopg.Connection, ids: Iterable[uuid.UUID]) -> set[uuid.UUID]:
-    """Of the given records, the cloud rows whose own version is also among them: the map and lists show one
-    record, the own one, and leave these out."""
+    """Of the given records, the cloud rows that step back for another version among them (stepping_back): the map
+    and lists show one record and leave these out."""
     return set(stepping_back(conn, ids))
 
 
 def fold_refs(conn: psycopg.Connection, refs: Sequence[str]) -> list[str]:
-    """refs (atm:…) without the cloud rows that step back for an own version among them; order kept."""
+    """refs (atm:…) without the cloud rows that step back for another version among them; order kept."""
     ids = {}
     for ref in refs:
         if isinstance(ref, str) and ref.startswith("atm:"):
@@ -453,20 +497,18 @@ def fold_channels(conn: psycopg.Connection, channels: Mapping[str, list[dict] | 
                 ids.setdefault(uuid.UUID(str(row["record_id"])), row["ref"])
             except (KeyError, ValueError):
                 pass
-    pairs = stepping_back(conn, ids)
-    if not pairs:
+    groups = _groups(conn, list(ids))
+    if not groups:
         return dict(channels)
     lexical: dict[str, set[str]] = {}
     for name in LEXICAL:
         for row in channels.get(name) or []:
             lexical.setdefault(row["ref"], set()).add(name)
     into: dict[str, str] = {}
-    for cloud, mine in pairs.items():
-        c, m = ids[cloud], ids[mine]
-        if c in lexical and m not in lexical:
-            into[m] = c
-        else:
-            into[c] = m
+    for group in groups:                # the first stands for all, unless only another one matched by its words
+        refs = [ids[i] for i in group]
+        kept = refs[0] if refs[0] in lexical else next((r for r in refs if r in lexical), refs[0])
+        into |= {r: kept for r in refs if r != kept}
     rows_of: dict[str, dict] = {}
     for rows in channels.values():
         for row in rows or []:
@@ -706,7 +748,7 @@ def graph(conn: psycopg.Connection, ref, *, at=None, cursor=None, limit=50, agen
     bases = {f.base_revision for f in own_rows if f.base_revision}
     answers = [a for f in own_rows for a in f.answers if a.undone_at is None]
     kept = {a.seen_revision for a in answers if a.answer == "keep"}
-    sent_cloud = {a.seen_revision for a in answers if a.answer == "send"}
+    sent_cloud = {a.proposal for a in answers if a.answer == "send" and a.proposal}   # the sent revision, not the seen text
     sent_own = {a.mine_after for a in answers if a.answer == "send"}
     own_keys = store.Keys(conn)
     own_keys.prepare([r["payload"] for r in rows])

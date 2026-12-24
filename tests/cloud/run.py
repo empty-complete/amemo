@@ -28,7 +28,11 @@ def started(server: live.Server, venvs: dict) -> live.World:
         link = server.init()
     with live.step("up -d --wait — Caddy answers over HTTPS"):
         server.up()
+    with live.step("the three containers run within 1 GB together"):
+        limits = server.limits()
     world = live.World(server, venvs)
+    world.report.append("- memory limits: " + ", ".join(f"{k} {v >> 20} MiB" for k, v in sorted(limits.items()))
+                        + f" (together {sum(limits.values()) >> 20} MiB)")
     world.notes["admin_link"] = link
     return world
 

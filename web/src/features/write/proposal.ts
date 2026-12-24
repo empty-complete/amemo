@@ -60,6 +60,10 @@ export interface Draft {
   /** Правка: ревизия записи, от которой начат черновик. Черновик хранится и после ухода со страницы — служба
    * сверит этот номер с текущей ревизией и откажет (revision_stale), если запись за это время изменили. */
   revision?: number;
+  /** [[Link]] picks: the label (trimmed, lower case) → the record chosen for it. Stored with the draft, so a
+   * restored draft links to the record that was picked, not to the first record with the same name. Absent in
+   * drafts saved before 0.1.0a19. */
+  wiki?: Record<string, string>;
 }
 export interface Proposal {
   target: "atom" | "entity";
@@ -103,6 +107,8 @@ function putText(payload: Record<string, unknown>, key: string, value: string, l
 /** Имя новой записи внутри пакета (`@[a-z0-9_]+`). */
 export const NEW_REF = "@n0";
 const WIKI = /\[\[([^\]\n]+)\]\]/g;
+/** The key of a [[label]] in Draft.wiki. */
+export const wikiKey = (label: string) => label.trim().toLowerCase();
 const propIn = (path: string) => path.match(/\[property=([^\]]+)\]/)?.[1] ?? null;
 
 /** Значение формы — в тело записи по пути FormField.path. */
