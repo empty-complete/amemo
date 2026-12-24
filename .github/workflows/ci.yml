@@ -70,11 +70,23 @@ jobs:
           export AMEMO_TEST_CODEX_BIN="$RUNNER_TEMP/amemo-clients/node_modules/.bin/codex"
           export AMEMO_TEST_OPENCODE_BIN="$RUNNER_TEMP/amemo-clients/node_modules/.bin/opencode"
           pytest -q tests/test_keeper_clients.py::test_real_codex_uses_provider_and_reports_success tests/test_maintain_acceptance.py::test_real_opencode_uses_scoped_mcp_tools
+      # a process for each processor of the runner, a file stays whole in one process (--dist loadfile), each process
+      # with its own database (tests/conftest.py); the tests marked serial (they measure time) run after them, alone
       - name: pytest, this part of the test files
+        env:
+          AMEMO_TEST_RAN: ${{ github.workspace }}/ran.txt
         run: |
           python tools/test_shard.py "$PART" 4 > part.txt
           wc -l part.txt
-          xargs -a part.txt pytest -q -p no:cacheprovider -rA --durations=20 | tee pytest.log
+          mapfile -t files < part.txt
+          pytest -q -p no:cacheprovider -rA --durations=20 -n auto --dist loadfile -m "not serial" "${files[@]}" | tee pytest.log
+          set +e
+          pytest -q -p no:cacheprovider -rA --durations=20 -m serial "${files[@]}" | tee -a pytest.log
+          code=${PIPESTATUS[0]}
+          set -e
+          [ "$code" = 0 ] || [ "$code" = 5 ]      # 5: none of these files has a serial test
+      - name: Every collected test of this part ran once
+        run: python tools/check_ran.py part.txt ran.txt
       - name: Restore tests ran on PostgreSQL 18
         run: |
           grep -qx tests/test_backup_restore.py part.txt || { echo "these tests are in another part"; exit 0; }

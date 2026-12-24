@@ -487,6 +487,7 @@ def test_desktop_uninstall_removes_a_seeded_copy_that_amemo_later_edited(home, e
     assert not msix.exists() and read_json(plain) == {"mcpServers": {"fs": {"command": "fs"}}}
 
 
+@pytest.mark.serial(reason="measures time")
 def test_the_start_up_install_waits_for_a_running_connect(home, env, tmp_path, monkeypatch):
     import threading
     import time

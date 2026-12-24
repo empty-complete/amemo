@@ -235,6 +235,7 @@ def test_pre_compact_gives_plain_instructions_for_the_summary(kb, env):
 
 # --- бюджет и сбои ---
 
+@pytest.mark.serial(reason="measures time")
 def test_hung_database_gives_an_empty_answer_within_the_budget(kb, env, monkeypatch):
     records.commit(kb, [atom("a1", codes=["ВН-45"])], agent=AGENT)
 
@@ -249,6 +250,7 @@ def test_hung_database_gives_an_empty_answer_within_the_budget(kb, env, monkeypa
     assert "UserPromptSubmit" in hooks_log(env)
 
 
+@pytest.mark.serial(reason="measures time")
 def test_stuck_hook_is_cut_by_the_budget(kb, env, tmp_path, monkeypatch):
     monkeypatch.setattr(hooks, "find_project", lambda conn, name: time.sleep(5))
     payload = event("SessionStart", cwd=str(git_folder(tmp_path, "alpha")))
@@ -341,6 +343,7 @@ def test_cli_immediate_connection_failure(tmp_path, name):
     assert "OperationalError" in hooks_log(env) and "budget" not in hooks_log(env)
 
 
+@pytest.mark.serial(reason="measures time")
 @pytest.mark.parametrize("name", ["SessionStart", "UserPromptSubmit"])
 def test_cli_slow_connection_exits_silently_within_the_budget(tmp_path, name):
     # TCP connects, but this listener never replies to the PostgreSQL handshake.

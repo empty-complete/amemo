@@ -331,6 +331,7 @@ def _trickles(piece: bytes):
     return receive
 
 
+@pytest.mark.serial(reason="measures time")
 def test_slow_json_body_408(serve, pg, monkeypatch):
     db.prepare(pg)
     client = serve()
@@ -368,6 +369,7 @@ def test_slow_upload_408_and_part_removed(serve, pg, monkeypatch, tmp_path):
     assert status == 413 and body["code"] == "too_large", body
 
 
+@pytest.mark.serial(reason="measures time")
 @pytest.mark.parametrize("params", [{}, {"limit": "all"}])
 def test_graph_statement_timeout_503(serve, pg, monkeypatch, params):
     db.prepare(pg)

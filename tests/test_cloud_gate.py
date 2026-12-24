@@ -272,6 +272,7 @@ def test_a_late_check_of_an_old_address_is_not_written_to_the_new_one(svc, monke
         assert oauth.state(conn).check_ok is True
 
 
+@pytest.mark.serial(reason="measures time")
 def test_closing_access_does_not_wait_for_the_outside_check(svc, monkeypatch):
     # recheck M1: the check of an own address takes up to 10 s; closing must take effect at once
     import threading

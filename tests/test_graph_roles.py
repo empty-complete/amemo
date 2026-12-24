@@ -667,6 +667,7 @@ def triangle_chain(count):
     return names, pairs
 
 
+@pytest.mark.serial(reason="measures time")
 def test_triangle_chain_of_5001_atoms_is_a_compact_summary(shallow_stack):
     import json
     import time

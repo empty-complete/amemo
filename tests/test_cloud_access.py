@@ -1143,6 +1143,7 @@ def test_good_token_calls_are_not_counted(svc):
     assert wrong[:60] == [400] * 60 and wrong[60] == 429
 
 
+@pytest.mark.serial(reason="measures time")
 def test_the_fetch_deadline_covers_slow_headers():
     """N8: a server that trickles its status line and headers cannot hold the fetch past the deadline."""
     import socket
