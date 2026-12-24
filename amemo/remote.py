@@ -12,6 +12,7 @@ add — принять приглашение сервера (POST /api/v1/join)
 """
 from __future__ import annotations
 
+import hashlib
 import http.client
 import ipaddress
 import json
@@ -584,6 +585,33 @@ def _refuse_taken(conn, url: str, crystal_id, moved: bool = False) -> None:
                           "was sent", code="crystal_taken", status=409)
 
 
+RETRY_WAITS = (2.0, 5.0)    # с: вход тем же кодом после обрыва ответа — через 2 с и ещё через 5 (fix-1)
+PREVIEW_KEPT = 15 * 60      # с: ответ предпросмотра по хэшу кода — повтор после обрыва его второй раз не спрашивает
+_sleep = time.sleep         # пауза между повторами входа; тест подменяет
+_previews: dict[tuple[str, str], tuple[float, dict]] = {}
+_previews_lock = threading.Lock()
+
+
+def _preview_key(url: str, code: str) -> tuple[str, str]:
+    return url, hashlib.sha256((code or "").strip().encode()).hexdigest()
+
+
+def _keep_preview(url: str, code: str, seen: dict) -> None:
+    now = time.monotonic()
+    with _previews_lock:
+        for key in [k for k, (at, _) in _previews.items() if now - at > PREVIEW_KEPT]:
+            del _previews[key]
+        _previews[_preview_key(url, code)] = (now, seen)
+
+
+def kept_preview(url: str, code: str) -> dict | None:
+    """Ответ предпросмотра этого кода за последние 15 минут: после обрыва входа сервер предпросмотр уже не даст
+    (код использован), а «Повторить» идёт без него («Доступ», «Повтор входа»)."""
+    with _previews_lock:
+        held = _previews.get(_preview_key(url, code))
+    return held[1] if held and time.monotonic() - held[0] <= PREVIEW_KEPT else None
+
+
 def _device(device: str | None) -> str:
     """Название этого устройства для сервера: то же в предпросмотре и во входе (по нему сервер узнаёт повтор)."""
     return device or platform.node() or "amemo"
@@ -604,7 +632,14 @@ def preview(conn: psycopg.Connection, address: str, code: str, *, agent: str | N
         asked = {"code": (code or "").strip(), "device": _device(device)}
         if me:
             asked["uid"] = me["uid"]
-        seen = _request("POST", f"{url}/api/v1/join/preview", body=asked, opener=opener)
+        try:
+            seen = _request("POST", f"{url}/api/v1/join/preview", body=asked, opener=opener)
+        except RemoteError as e:
+            # «Повторить» после обрыва входа: код мог быть уже принят, и предпросмотр его отвергает. Ответ первого
+            # раза помнится 15 минут — по нему вход тем же кодом идёт ещё раз (fix-1); сервер решит, повтор ли это
+            seen = kept_preview(url, code) if e.code == "invitation_invalid" else None
+            if seen is None:
+                raise
     except RemoteError as e:
         if e.status in (404, 405) and e.code in ("not_found", "http_404", "http_405"):
             raise RemoteError("the server runs an older amemo without this check: ask its administrator to update "
@@ -632,6 +667,7 @@ def preview(conn: psycopg.Connection, address: str, code: str, *, agent: str | N
     else:
         label = free_label(conn, crystal.get("name") or final)
     again = rebuilt(conn, url, crystal.get("id"), seen.get("records"))
+    _keep_preview(url, code, seen)
     return {"url": url, "crystal": {"id": crystal.get("id"), "name": crystal.get("name")}, "role": seen.get("role"),
             **({"rebuilt": again} if again else {}),
             "label": label,
@@ -687,10 +723,9 @@ def add(conn: psycopg.Connection, address: str, code: str, *, agent: str, name: 
                           f"«{question['name']}» kept here ({question['by']}): answer whether it is the same crystal "
                           "made again (rebuilt true or false) — the code is not spent", code="rebuilt_question",
                           status=409)
+    asked = {"code": (code or "").strip(), "name": me["name"], "uid": me["uid"], "device": _device(device)}
     try:
-        made = _request("POST", f"{url}/api/v1/join", opener=opener,
-                        body={"code": (code or "").strip(), "name": me["name"], "uid": me["uid"],
-                              "device": _device(device)})
+        made = _join(url, asked, opener)
     except RemoteError as e:
         if e.code == "identity_mismatch":
             # приглашение устройства другого человека: этот amemo — тот же человек под другим id. Отказ — до того,
@@ -732,6 +767,30 @@ def add(conn: psycopg.Connection, address: str, code: str, *, agent: str, name: 
         raise RemoteError(f"the server accepted the invitation, but this device could not record the connection "
                           f"({type(e).__name__}): nothing is kept here and the new device token is revoked; the "
                           "invitation code is used — ask for a new one", code="connect_failed", status=500) from e
+
+
+def _broken(e: RemoteError) -> bool:
+    """Ответ на вход не дошёл целым: обрыв, оборванное или чужое тело, 5xx (фронт без службы за ним)."""
+    return e.code in ("unreachable", "bad_answer") or e.status >= 500
+
+
+def _join(url: str, asked: dict, opener) -> dict:
+    """POST /join; ответ не дошёл — тот же запрос через 2 с и ещё через 5 (fix-1). Сервер узнаёт повтор по коду,
+    uid и устройству: первый вход записан — новый токен, не записан — обычный вход. Отказ — сразу наружу."""
+    waits = list(RETRY_WAITS)
+    while True:
+        try:
+            made = _request("POST", f"{url}/api/v1/join", opener=opener, body=asked)
+            if isinstance(made.get("token"), str) and made["token"]:
+                return made
+            failed = RemoteError("the answer of the server has no token", code="unreachable", status=503)
+        except RemoteError as e:
+            if not _broken(e):
+                raise
+            failed = e
+        if not waits:
+            raise failed
+        _sleep(waits.pop(0))
 
 
 def _lost(e: Exception) -> RemoteError:

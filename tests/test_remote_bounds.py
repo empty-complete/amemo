@@ -320,15 +320,94 @@ def _join_answer(status: int, length: int, body: bytes):
     (201, 2, b"{}"),                                   # без токена
     (502, 0, b""),                                     # фронт без службы за ним
 ], ids=["cut-0", "cut-20", "empty", "no-token", "502"])
-def test_an_answer_to_the_join_that_did_not_arrive_whole_says_connect_again(serve, pg, status, length, body):
+def test_an_answer_to_the_join_that_did_not_arrive_whole_says_connect_again(serve, pg, status, length, body,
+                                                                             monkeypatch):
     from amemo import db
 
+    monkeypatch.setattr(remote, "RETRY_WAITS", (0.0, 0.0))
     db.prepare(pg)
     url = serve(_join_answer(status, length, body))
     with pytest.raises(remote.RemoteError) as e:
         remote.add(pg, url, "c" * 64, agent="person:gleb")
     assert e.value.code == "unreachable" and "same code" in str(e.value), str(e.value)
     assert pg.execute("SELECT count(*) FROM remote").fetchone()[0] == 0
+
+
+JOINED = (b'{"token": "amt_' + b"a" * 43 + b'", "token_id": "01938a4c-0000-7000-8000-000000000009", '
+          b'"member": {"uid": "01938a4c-0000-7000-8000-00000000000a", "name": "Gleb", "agent": "person:gleb", '
+          b'"role": "member"}, "crystal": {"id": "01938a4c-0000-7000-8000-000000000003", "name": "T"}}')
+
+
+def _flaky_join(answers: list, seen: list):
+    """Предпросмотр — первый раз ответ, дальше 403 (код использован); вход — по очереди из answers: None — обрыв
+    до тела, иначе (статус, тело)."""
+    previews = []
+
+    class Handler(_Quiet):
+        def do_POST(self):
+            body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            seen.append((self.path, json.loads(body)))
+            if self.path.endswith("/join/preview"):
+                previews.append(1)
+                status, out = (200, PREVIEW) if len(previews) == 1 else \
+                    (403, b'{"code": "invitation_invalid", "detail": "the invitation code is not valid"}')
+            else:
+                answer = answers.pop(0)
+                status, out = answer if answer else (201, b"")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(400 if answer_cut(self.path, out) else len(out)))
+            self.end_headers()
+            self.wfile.write(out)
+            self.wfile.flush()
+            self.close_connection = True
+    return Handler
+
+
+def answer_cut(path: str, out: bytes) -> bool:
+    return not path.endswith("/join/preview") and out == b""
+
+
+def test_a_lost_join_answer_is_asked_again_after_2_and_5_seconds(serve, pg, monkeypatch):
+    """fix-1: ответ на вход не дошёл — тот же запрос (код, uid, устройство) уходит ещё раз через 2 с, потом через
+    5 с; дошёл — подключение записано, второго кода не нужно."""
+    from amemo import db
+
+    db.prepare(pg)
+    waited = []
+    monkeypatch.setattr(remote, "_sleep", waited.append)
+    seen = []
+    url = serve(_flaky_join([None, (201, JOINED)], seen))
+    made = remote.add(pg, url, "c" * 64, agent="person:gleb", device="laptop")
+    assert made["name"] and waited == [2.0]
+    joins = [body for path, body in seen if path.endswith("/api/v1/join")]
+    assert len(joins) == 2 and joins[0] == joins[1] and joins[0]["device"] == "laptop"
+    seen.clear()
+    url = serve(_flaky_join([None, None, None], seen))
+    waited.clear()
+    with pytest.raises(remote.RemoteError) as e:
+        remote.add(pg, url, "d" * 64, agent="person:gleb", device="laptop")
+    assert e.value.code == "unreachable" and waited == [2.0, 5.0]
+    assert len([p for p, _ in seen if p.endswith("/api/v1/join")]) == 3
+
+
+def test_retry_after_a_lost_join_goes_without_a_second_preview(serve, pg, monkeypatch):
+    """«Повторить»: код уже использован, предпросмотр его отвергает — своя служба 15 минут помнит ответ первого
+    раза и входит тем же кодом; сервер видит повтор и даёт новый токен. Чужой код без памяти — обычный отказ."""
+    from amemo import db
+
+    db.prepare(pg)
+    monkeypatch.setattr(remote, "RETRY_WAITS", (0.0, 0.0))
+    seen = []
+    url = serve(_flaky_join([None, None, None, (201, JOINED)], seen))
+    with pytest.raises(remote.RemoteError):
+        remote.add(pg, url, "e" * 64, agent="person:gleb", device="laptop")
+    made = remote.add(pg, url, "e" * 64, agent="person:gleb", device="laptop")
+    assert made["name"] and pg.execute("SELECT count(*) FROM remote").fetchone()[0] == 1
+    assert [p for p, _ in seen].count("/api/v1/join/preview") == 2
+    with pytest.raises(remote.RemoteError) as e:               # другой код: ответа первого раза нет
+        remote.add(pg, url, "f" * 64, agent="person:gleb", device="laptop")
+    assert e.value.code == "invitation_invalid"
 
 
 # --- net-1: remote.outside() — сервер без подключения («Доступ», «Адреса»; общая страница, раздел 10) ---
