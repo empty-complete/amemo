@@ -98,6 +98,16 @@ async def proposal_answer(request: Request) -> JSONResponse:
         conn, ref, item, body, agent=agent, principal=principal, objects=store)))
 
 
+async def draft_preview(request: Request) -> JSONResponse:
+    """The merge of an unsaved draft: locally the person, on a team server a member who may edit (access.HTTP)."""
+    if not request.app.state.team:
+        session.person_only(request, PERSON)
+    from ..versions import actions
+    body = await _body(request)
+    ref, agent = request.path_params["ref"], request.state.agent
+    return JSONResponse(await _call(request, lambda conn: actions.draft_preview(conn, ref, body, agent=agent)))
+
+
 async def undo(request: Request) -> JSONResponse:
     session.person_only(request, PERSON)
     from ..versions import actions
@@ -127,6 +137,7 @@ ROUTES = [
     Route(R, get_versions, methods=["GET"]),
     Route(f"{R}/compare", compare, methods=["GET"]),
     Route(f"{R}/merge/preview", _action("merge_preview"), methods=["POST"]),
+    Route(f"{R}/draft/preview", draft_preview, methods=["POST"]),
     Route(f"{R}/merge", _action("merge"), methods=["POST"]),
     Route(f"{R}/take", _action("take"), methods=["POST"]),
     Route(f"{R}/keep", _action("keep"), methods=["POST"]),

@@ -82,6 +82,11 @@ export function RemoteRow({
             </span>
           )}
           <span className="cryrow__count">{t("crystals.atoms", { count: crystal.atoms })}</span>
+          {remote.reading && (
+            <span className="cryrow__count">
+              {t("team.reading", { percent: Math.floor((100 * remote.reading.done) / remote.reading.of) })}
+            </span>
+          )}
           <StateIcon state={state} />
           {desktop() ? (
             // the desktop app's webview keeps target=_blank links: the app opens the page in the browser

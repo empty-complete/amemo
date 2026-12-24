@@ -89,6 +89,9 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("GET", f"{V}/records/{{ref}}/versions"): R, ("GET", f"{V}/records/{{ref}}/versions/compare"): R,
     ("POST", f"{V}/records/{{ref}}/versions/proposals/{{id}}/preview"): _r(MEMBER, person=True),
     ("POST", f"{V}/records/{{ref}}/versions/proposals/{{id}}"): _r(MEMBER, person=True),
+    # a draft merged with the text saved since («Продолжить», simple-9): writes nothing; on a team server for a
+    # member who may edit, as in the browser there
+    ("POST", f"{V}/records/{{ref}}/versions/draft/preview"): _r(MEMBER, person=True),
     ("GET", f"{V}/entities/{{ref}}/card"): R, ("GET", f"{V}/graph"): R, ("GET", f"{V}/graph/roles"): R,
     ("GET", f"{V}/graph/roles/bridge"): R, ("GET", f"{V}/changes"): R, ("GET", f"{V}/objects"): R,
     ("GET", f"{V}/objects/{{id}}"): R, ("GET", f"{V}/objects/{{id}}/versions/{{n}}/content"): R,

@@ -1146,7 +1146,7 @@ paths:
         - { name: cursor, in: query, schema: { type: string } }
         - { $ref: "#/components/parameters/AuthorScope" }
         - { $ref: "#/components/parameters/Crystal" }
-        - { name: versions, in: query, schema: { type: string, enum: [newer, mine_newer, sets_only, look, kept, equal] }, description: "Only my records whose version in a cloud crystal (crystal, when given, names the cloud crystal) is in this summary row of GET /crystals/{id}/versions" }
+        - { name: versions, in: query, schema: { type: string, enum: [newer, mine_newer, sets_only, look, kept, equal] }, description: "Only my records whose version in a cloud crystal (crystal names the cloud crystal) is in this summary row of GET /crystals/{id}/versions. crystal is required with versions (400 without it); next_cursor is the last record shown, so records that leave the row while paging shift nothing" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/RecordList" } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -4614,7 +4614,7 @@ paths:
     post:
       tags: [versions]
       operationId: sendVersion
-      summary: "Send my version as a proposal: it always waits for a member's decision, whatever its base, and the main version does not change. Only with a connection: nothing is queued (409 needs_connection). The click carries the digest of the preview; another body is refused (409 digest_mismatch) and nothing leaves. 403 reader_cannot_send; 409 old_server — the server does not take proposals yet; 409 send_refused — a private record, a <private> mark or a record about a person. Only a person"
+      summary: "Send my version as a proposal: it always waits for a member's decision, whatever its base, and the main version does not change. Only with a connection: nothing is queued (409 needs_connection). The parent is the newest cloud revision whose content is in my text (the newest cloud text when nothing proves one). The click carries the digest of the preview (body, parent and files); another one is refused (409 digest_mismatch) and nothing leaves. 409 send_refused with reason nothing_new — accepting would change nothing; 409 send_unknown — the answer of the server was lost after the request may have arrived: the next exchange shows the proposal. 403 reader_cannot_send; 409 old_server — the server does not take proposals yet; 409 send_refused — a private record, a <private> mark or a record about a person. Only a person"
       parameters: [{ $ref: "#/components/parameters/Ref" }]
       requestBody:
         required: true
@@ -6234,6 +6234,7 @@ components:
         next: { type: integer }
         mark: { type: [string, "null"], format: uuid }
         more: { type: boolean }
+        last: { type: integer, description: "Where the server's journal ends in this snapshot (an optional field of amem.sync/1: an older client ignores it, an older server has none); a client shows how far its read is" }
         documents: { type: array, items: { $ref: "#/components/schemas/SyncDocument" } }
     SyncPush:
       type: object
@@ -6654,6 +6655,7 @@ components:
         parked_reasons: { type: array, items: { type: object, required: [reason, count], properties: { reason: { type: string }, count: { type: integer } } }, description: "The most frequent reasons documents were set aside" }
         needs_update: { type: boolean, description: "Documents were set aside because the server writes kinds or values this version of amemo does not know (for example a new link kind): update amemo, then they apply" }
         incomplete: { type: array, items: { type: string }, description: "Records of the copy that lack a document from the server (atm:<id>), up to 50" }
+        reading: { type: ["object", "null"], required: [done, of], properties: { done: { type: integer }, of: { type: integer } }, description: "A read of the server that has not reached the end of its journal yet (the first exchange): position done of of; it goes on from the last page applied. null — nothing left to read" }
         lost: { type: integer, description: "Records whose revision the server had before a reconnection and does not have now (restored from a backup); kept here, sent again only on request (amemo remote sync NAME --resend-lost)" }
         synced_at: { type: [string, "null"], format: date-time }
 
@@ -6716,6 +6718,8 @@ components:
         copy_kept: { type: boolean, description: "disconnect: the copy stays here, readable" }
         blocked: { type: [string, "null"], enum: [in_flight, unsent_links, null], description: "in_flight — sent records wait for the answer; unsent_links — links of records on the server are not sent: exchange first" }
         home: { type: integer, description: "disable: records published from a personal crystal that go back there with their history (to the crystal it was merged into, else the main one); they need no move_to" }
+        twins: { type: integer, description: "disable: records going home whose home crystal holds an imported copy of them; both texts stay there as two records" }
+        only_here: { type: integer, description: "disable: records known to a server with a text no server confirmed now (a server made again from a bundle lacks it); turning off keeps them here" }
 
     SyncRecordState:
       type: object
@@ -8971,14 +8975,17 @@ components:
         crystal: { $ref: "#/components/schemas/CrystalRef" }
         digest: { type: string, description: "Digest of body: the send click carries it" }
         body: { type: object, additionalProperties: true, description: "Exactly the body that leaves (amemo/outgoing.py)" }
-        changes: { type: array, items: { $ref: "#/components/schemas/VersionChange" }, description: "What changes for others against the cloud text" }
+        changes: { type: array, items: { $ref: "#/components/schemas/VersionChange" }, description: "What accepting the version would change in the main text now: merge3(taken revision, main head, my text) against the main head, so another member's change my text never had is not listed as taken back" }
         new_tags: { type: array, items: { type: string } }
-        files: { type: array, items: { type: string }, description: "File names that leave" }
+        files: { type: array, items: { type: string }, description: "File names that leave; the files the version cites go with it (their bytes first) and are under the digest" }
         mentions: { type: array, items: { $ref: "#/components/schemas/VersionValue" }, description: "Personal records the text mentions" }
         blocked:
           type: [string, "null"]
-          enum: [reader, offline, old_server, private, person, null]
+          enum: [reader, offline, old_server, private, person, nothing_new, file, null]
+          description: "Why sending is off: as RecordVersions.send_off; nothing_new — accepting would change nothing in the main text; file — the cloud crystal holds a cited file with other content"
         only_yours: { type: integer, minimum: 0, description: "My revisions that stay here" }
+        parent_proven: { type: boolean, description: "true — the version names as its parent the newest cloud revision whose content is in my text; false — nothing proves one, it names the newest cloud text, and accepting it may take back changes made there since" }
+        places: { type: integer, minimum: 0, description: "Places the member who accepts it will choose in (both changed the same place)" }
 
     VersionActionResult:
       type: object

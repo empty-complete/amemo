@@ -153,7 +153,7 @@ def by_key(conn: psycopg.Connection, target: Target, key: str, crystal=None) -> 
 LIST_LIMIT = 200            # записей на страницу списка, не больше; дальше — по курсору
 
 
-def _shown(t: Target) -> str:
+def _shown(t: Target, r: str = "r") -> str:
     """Условие «ревизия r — та, по которой запись показывается в списке и в подписях»: у её записи нет ревизии
     лучше. Лучше — не отклонённая, затем не ждущая проверки, затем с большим n: это текущая ревизия ({t}_current —
     последняя none или accepted, иначе последняя pending), а у записи без текущей (её единственная ревизия
@@ -161,9 +161,10 @@ def _shown(t: Target) -> str:
 
     Условие на одну ревизию, а не подзапрос на запись: страница идёт по индексу {t}_revision_recorded
     (миграция 0009) и проверяет только ревизии, дошедшие до неё; для подсчёта соединение выбирает PostgreSQL."""
-    return (f"{visibility.revision_sql('r')} AND NOT EXISTS (SELECT 1 FROM {t}_revision y WHERE y.{t}_id = r.{t}_id AND "
-            "(y.review_state <> 'declined', y.review_state <> 'pending', y.n) > "
-            "(r.review_state <> 'declined', r.review_state <> 'pending', r.n))")
+    y = f"{r}_y"
+    return (f"{visibility.revision_sql(r)} AND NOT EXISTS (SELECT 1 FROM {t}_revision {y} WHERE {y}.{t}_id = {r}.{t}_id "
+            f"AND ({y}.review_state <> 'declined', {y}.review_state <> 'pending', {y}.n) > "
+            f"({r}.review_state <> 'declined', {r}.review_state <> 'pending', {r}.n))")
 
 
 def _codes(values, name: str) -> list[str] | None:
@@ -210,42 +211,68 @@ def _after(cursor) -> tuple[datetime, uuid.UUID] | None:
 
 
 def _record_filters(t: Target, path: str | None, kinds, statuses, nested: bool = True,
-                    objects_only: bool = False, crystal: bool = False) -> list[str]:
+                    objects_only: bool = False, crystal: bool = False, own: str = "TRUE") -> list[str]:
     """Условия фильтра на строку записи rec (папка, вид, статус, кристалл) — им не нужна ревизия; objects_only —
-    только виды семьи object (устаревший target entity)."""
+    только виды семьи object (устаревший target entity). Без кристалла облачная строка уступает своей версии
+    (versions.view.folded_sql), только если своя проходит те же фильтры: own — они же на свою строку vpo."""
     where = [visibility.sql("rec")] if visibility.current() is not None else []
     if crystal:
         where.append("rec.crystal = %(crystal)s")
     else:                                   # all crystals: a record and its cloud version count once (versions)
         from .versions import view as versions_view
-        where.append(versions_view.folded_sql("rec"))
-    if path == folders.NO_FOLDER:
-        where.append("rec.folder IS NULL")
-    elif path and nested:
-        where.append("(rec.folder = %(folder)s OR starts_with(rec.folder, %(folder)s || '/'))")
-    elif path:
-        where.append("rec.folder = %(folder)s")
-    if kinds:
-        where.append("rec.kind = ANY(%(kinds)s::text[])")
-    if objects_only:
-        where.append(f"rec.kind IN {OBJECT_CODES_FOR_RECORD}")
-    if statuses:
-        where.append("rec.status = ANY(%(statuses)s::text[])")
+        where.append(versions_view.folded_sql("rec", own))
+    where += _row_filters("rec", path, kinds, statuses, nested, objects_only)
     return where
 
 
-def _revision_filters(t: Target, tag, about_id, source_id) -> list[str]:
+def _row_filters(rec: str, path: str | None, kinds, statuses, nested: bool, objects_only: bool) -> list[str]:
+    """Папка, вид и статус на строку записи rec."""
+    where = []
+    if path == folders.NO_FOLDER:
+        where.append(f"{rec}.folder IS NULL")
+    elif path and nested:
+        where.append(f"({rec}.folder = %(folder)s OR starts_with({rec}.folder, %(folder)s || '/'))")
+    elif path:
+        where.append(f"{rec}.folder = %(folder)s")
+    if kinds:
+        where.append(f"{rec}.kind = ANY(%(kinds)s::text[])")
+    if objects_only:
+        where.append(f"{rec}.kind IN {OBJECT_CODES_FOR_RECORD}")
+    if statuses:
+        where.append(f"{rec}.status = ANY(%(statuses)s::text[])")
+    return where
+
+
+def _own_passes(conn, t: Target, path, kinds, statuses, nested: bool, objects_only: bool, tag, about_id,
+                source_id, author, owner, params: dict) -> str:
+    """The filters of a list on the own row vpo of a cloud row (versions.view.steps_back_sql): the cloud row steps
+    back only when its own version would be listed under the same filters, else it is the record's only row."""
+    where = _row_filters("vpo", path, kinds, statuses, nested, objects_only)
+    authorship.scope_condition(conn, t, "vpo.id", author, owner, where, params)
+    revision = _revision_filters(t, tag, about_id, source_id, r="vpr")
+    if revision:
+        where.append(f"EXISTS (SELECT 1 FROM {t}_revision vpr WHERE vpr.{t}_id = vpo.id AND {_shown(t, 'vpr')} "
+                     f"AND {' AND '.join(revision)})")
+    return " AND ".join(where) or "TRUE"
+
+
+def _revision_filters(t: Target, tag, about_id, source_id, r: str = "r", crystal: bool = False) -> list[str]:
     """Условия фильтра на показанную ревизию r: тег, about и источник на объект-файл."""
     where = []
     if tag:
-        where.append("r.payload->'tags' @> %(tag)s")
+        where.append(f"{r}.payload->'tags' @> %(tag)s")
     if about_id:
-        # о записи — и о записях, объединённых с ней (merged_into, amemo/merges.py): тела ревизий не переписываются
-        where.append("EXISTS (SELECT 1 FROM atom_about ab WHERE ab.revision_id = r.id AND (ab.about_id = %(about)s "
+        # о записи — и о записях, объединённых с ней (merged_into, amemo/merges.py): тела ревизий не переписываются;
+        # во всех кристаллах — и о её версиях в облачном кристалле (versions.view.same_record_sql)
+        versions = ""
+        if not crystal:
+            from .versions import view as versions_view
+            versions = f" OR ab.about_id IN {versions_view.same_record_sql('%(about)s::uuid')}"
+        where.append(f"EXISTS (SELECT 1 FROM atom_about ab WHERE ab.revision_id = {r}.id AND (ab.about_id = %(about)s "
                      "OR ab.about_id IN (SELECT m.src_atom FROM link m WHERE m.rel = 'merged_into' "
-                     "AND m.dst_atom = %(about)s AND m.retired_at IS NULL)))")
+                     f"AND m.dst_atom = %(about)s AND m.retired_at IS NULL){versions}))")
     if source_id:
-        where.append(f"EXISTS (SELECT 1 FROM source so WHERE so.{t}_revision_id = r.id AND so.object_id = %(object)s)")
+        where.append(f"EXISTS (SELECT 1 FROM source so WHERE so.{t}_revision_id = {r}.id AND so.object_id = %(object)s)")
     return where
 
 
@@ -271,12 +298,13 @@ def _list_page(t: Target, where: list[str], after, lang: str | None = None) -> s
 
 
 def _list_total(targets: list[Target], path, kinds, statuses, revision_where: dict[str, list[str]],
-                nested: bool = True, objects_only: bool = False, crystal: bool = False) -> str:
+                nested: bool = True, objects_only: bool = False, crystal: bool = False,
+                own: dict[str, str] | None = None) -> str:
     """Сколько записей под фильтром. Без фильтров по ревизии — по строкам записей (у каждой записи ровно одна
     показанная ревизия, и искать её не нужно), иначе — по показанным ревизиям."""
     counts = []
     for t in targets:
-        where = _record_filters(t, path, kinds, statuses, nested, objects_only, crystal)
+        where = _record_filters(t, path, kinds, statuses, nested, objects_only, crystal, (own or {}).get(t, "TRUE"))
         if revision_where[t]:
             join = f"JOIN {t} rec ON rec.id = r.{t}_id " if where else ""      # без фильтров записи — не нужна
             counts.append(f"(SELECT count(*) FROM {t}_revision r {join}"
@@ -378,11 +406,14 @@ def list_records(conn: psycopg.Connection, *, folder: str | None = None, kinds: 
                 except RecordNotFound:
                     return dict(_EMPTY)
         params |= {"about": about_id, "object": source_id}
-        revision_where = {"atom": _revision_filters("atom", tag, about_id, source_id)}
+        revision_where = {"atom": _revision_filters("atom", tag, about_id, source_id, crystal=crystal is not None)}
         for t, where in revision_where.items():
             authorship.scope_condition(conn, t, f"r.{t}_id", author, owner, where, params)
         targets = ["atom"]
-        pages = [_list_page(t, [*_record_filters(t, path, kinds, statuses, nested, objects_only, crystal is not None),
+        own = {t: _own_passes(conn, t, path, kinds, statuses, nested, objects_only, tag, about_id, source_id, author,
+                              owner, params) for t in targets} if crystal is None else {}
+        pages = [_list_page(t, [*_record_filters(t, path, kinds, statuses, nested, objects_only, crystal is not None,
+                                                 own.get(t, "TRUE")),
                                 *revision_where[t]], after, lang) for t in targets]
         # prepare=False: план — под значения фильтров. Подготовленный запрос PostgreSQL со временем исполняет общим
         # планом, а редкому тегу или маленькой папке нужен другой путь (индекс фильтра), чем частому (обход по времени)
@@ -391,7 +422,7 @@ def list_records(conn: psycopg.Connection, *, folder: str | None = None, kinds: 
                                "ORDER BY p.recorded_at DESC, p.id DESC LIMIT %(take)s", params,
                                prepare=False).fetchall()
         total = conn.execute(_list_total(targets, path, kinds, statuses, revision_where, nested, objects_only,
-                                         crystal is not None), params, prepare=False).fetchone()[0]
+                                         crystal is not None, own), params, prepare=False).fetchone()[0]
         page = rows[:limit]
         items = [_summary(r) for r in page]
         if with_credit:
@@ -493,12 +524,29 @@ def links(conn: psycopg.Connection, node: uuid.UUID | str, *, at: datetime | Non
     at = _moment(at)
     when = ("l.created_at <= %(at)s AND (l.retired_at IS NULL OR l.retired_at > %(at)s)" if at
             else "l.retired_at IS NULL")
+    # the links of its versions in cloud crystals are its links too (amemo/versions): drawn from this record, as on
+    # the map; a link that both versions have is listed once
+    from .versions import view as versions_view
+    record_id = as_uuid(node)
+    family = {record_id} | {r[0] for r in conn.execute(versions_view.same_record_sql("%(id)s::uuid")[1:-1],
+                                                     {"id": record_id})}
     sql = ("SELECT l.id, l.rel, l.src_atom AS src, l.dst_atom AS dst, l.note, l.qualifiers, l.confidence, "
            "l.changeset_id, l.agent, l.created_at "
-           f"FROM link l WHERE (l.src_atom = %(id)s OR l.dst_atom = %(id)s) AND {when} "
-           f"AND {visibility.edge_sql('l.src_atom', 'l.dst_atom')} ORDER BY l.id")
+           f"FROM link l WHERE (l.src_atom = ANY(%(ids)s::uuid[]) OR l.dst_atom = ANY(%(ids)s::uuid[])) AND {when} "
+           f"AND {visibility.edge_sql('l.src_atom', 'l.dst_atom')} ORDER BY (l.src_atom = ANY(%(own)s::uuid[]) "
+           "OR l.dst_atom = ANY(%(own)s::uuid[])) DESC, l.id")
     with conn.cursor(row_factory=dict_row) as cur:
-        rows = cur.execute(sql, {"id": _uuid(node), "at": at}).fetchall()
+        rows = cur.execute(sql, {"ids": list(family), "own": [record_id], "at": at}).fetchall()
+    seen: set = set()
+    kept = []
+    for r in rows:
+        src = record_id if r["src"] in family else r["src"]
+        dst = record_id if r["dst"] in family else r["dst"]
+        if src == dst or (src, dst, r["rel"]) in seen:
+            continue
+        seen.add((src, dst, r["rel"]))
+        kept.append({**r, "src": src, "dst": dst})
+    rows = sorted(kept, key=lambda r: r["id"])
     return [{"id": str(r["id"]), "rel": r["rel"], "src": f"atm:{r['src']}",
              "dst": f"atm:{r['dst']}", **({"note": r["note"]} if r["note"] else {}),
              **({"qualifiers": r["qualifiers"]} if r["qualifiers"] else {}),

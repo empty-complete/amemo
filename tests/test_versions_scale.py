@@ -5,10 +5,13 @@ import time
 
 import pytest
 
-from amemo import api, db, review
+from amemo import api, db, records, review
 from amemo.versions import store, view
 from check_support import CHECK_PACK
+from sync_support import doc
 from versions_support import cloud_crystal, edit_many, many, twins
+
+pytest_plugins = ["test_team_service", "sync_support"]       # the server and two members (two)
 
 N = 20_000
 LIMIT = 1.0
@@ -16,7 +19,7 @@ PERSON = "person:ann"
 
 
 @pytest.fixture
-def kb(pg, monkeypatch):
+def scale_kb(pg, monkeypatch):
     monkeypatch.setenv("AMEMO_PACKS", str(CHECK_PACK))
     monkeypatch.setenv("AMEMO_BACKEND", "none")
     monkeypatch.setattr(review, "AUDIT_RATE", 0.0)
@@ -41,10 +44,13 @@ def timed(name: str, call, times: dict):
     return out
 
 
-def test_twenty_thousand_records_answer_within_a_second(kb):
+def test_twenty_thousand_records_answer_within_a_second(scale_kb, monkeypatch):
+    kb = scale_kb
     lab = cloud_crystal(kb)
     mine = many(kb, [note(i) for i in range(N)])
     clouds = twins(kb, mine, lab)
+    # other members' records: cloud rows that have no pair and never will (actions-11)
+    many(kb, [{**note(N + i), "label": {"ru": f"Чужая {i}"}} for i in range(N)], crystal=lab, agent="model:server")
     # a member changed 1000 of them on the server, and I changed 500 others here
     payloads = dict(kb.execute("SELECT atom_id, payload FROM atom_current WHERE atom_id = ANY(%s)",
                                (clouds[:1000] + mine[1000:1500],)).fetchall())
@@ -52,13 +58,32 @@ def test_twenty_thousand_records_answer_within_a_second(kb):
     edit_many(kb, {m: {**payloads[m], "summary_plain": {"ru": "изменено здесь"}} for m in mine[1000:1500]},
               agent=PERSON)
     times: dict[str, float] = {}
+    parts: dict[str, float] = {}
+
+    def timed_part(name):                      # the parts of the first summary, printed below
+        inner = getattr(store, name)
+
+        def call(*args, **kw):
+            t0 = time.perf_counter()
+            try:
+                return inner(*args, **kw)
+            finally:
+                parts[name] = parts.get(name, 0.0) + time.perf_counter() - t0
+        monkeypatch.setattr(store, name, call)
+    for name in ("_found_in_crystal", "_make_pairs", "_analyze_pairs", "settle_sent", "crystal_pairs_split", "facts",
+                 "move_silently", "stamp", "equal_candidates"):
+        timed_part(name)
     start = time.perf_counter()
-    first = store.summary(kb, lab)            # finds the 20 000 pairs by id and moves no base
+    first = store.summary(kb, lab)            # finds the 20 000 pairs by id in one statement and moves no base
     times["summary, first (finds the pairs)"] = time.perf_counter() - start
+    times.update({f"  of it: {k}": v for k, v in parts.items()})
+    parts.clear()
     summary = timed("summary", lambda: store.summary(kb, lab), times)
+    times.update({f"  of three summaries: {k}": v for k, v in parts.items()})
     assert summary["counts"]["newer"] == 1000 and summary["counts"]["mine_newer"] == 500
     assert summary["counts"]["same"] == N - 1500 and first["counts"] == summary["counts"]
     one = timed("state of one record", lambda: view.record_versions(kb, mine[5], agent=PERSON), times)
+    timed("settle of one record (before an action)", lambda: store.settle(kb, record=mine[6]), times)
     assert one["other"]["state"] == "newer"
     found = timed("search", lambda: api.search(kb, "порядок обхода участка", agent=PERSON, limit=20), times)
     refs = [h["ref"] for h in found["items"]]
@@ -69,5 +94,36 @@ def test_twenty_thousand_records_answer_within_a_second(kb):
     print("\nversions at 20 000 + 20 000 records (seconds):")
     for name, took in times.items():
         print(f"  {name}: {took:.3f}")
-    slow = {k: v for k, v in times.items() if v > LIMIT and not k.startswith("summary, first")}
+    slow = {k: v for k, v in times.items() if v > LIMIT and not k.startswith(" ")}
     assert not slow, slow
+
+
+FIRST_READ = 2_000
+PER_RECORD = 0.030                            # s; main 4b915f6d reads 20 000 records at 6.8 ms each on a runner
+
+
+@pytest.mark.parametrize("own", [False, True], ids=["into an empty base", "beside the same own records"])
+def test_the_first_read_of_a_cloud_crystal_takes_a_bounded_time_per_record(two, own):
+    """The first exchange of 2 000 server records, into an empty base and into a base that holds the same records
+    as own ones (each becomes a pair): the time per record is printed and bounded, so a step that grows with the
+    crystal shows here (the probe of 20 000 records is in the pull request of point c)."""
+    server, b = two["server"], two["b"]
+    admin = two["world"]["admin"]["agent"]
+    bodies = [doc(f"Запись {i}", summary_plain={"ru": f"Текст {i}"}, tags=[f"t{i % 50}"]) for i in range(FIRST_READ)]
+    ids = [None] * FIRST_READ
+    for at in range(0, FIRST_READ, 500):
+        if own:
+            done = records.commit(b.conn, [records.Item("atom", x) for x in bodies[at:at + 500]], agent=b.agent)
+            ids[at:at + 500] = [r.record_id for r in done.revisions]
+        records.commit(server, [records.Item("atom", x, i) for x, i in zip(bodies[at:at + 500], ids[at:at + 500])],
+                       agent=admin, keep_ids=own)
+    start = time.perf_counter()
+    b.exchange()
+    took = time.perf_counter() - start
+    print(f"\nfirst read of {FIRST_READ} records ({'own copies here' if own else 'empty base'}): {took:.1f} s, "
+          f"{1000 * took / FIRST_READ:.2f} ms a record")
+    assert b.conn.execute("SELECT count(*) FROM atom WHERE crystal = %s", (b.crystal,)).fetchone()[0] >= FIRST_READ
+    if own:
+        assert b.conn.execute("SELECT count(*) FROM version_pair WHERE crystal = %s AND mine = ANY(%s)",
+                              (b.crystal, ids)).fetchone()[0] == FIRST_READ
+    assert took / FIRST_READ < PER_RECORD, took

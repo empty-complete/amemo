@@ -18,6 +18,7 @@ import uuid
 from . import canon
 from .ids import uuid7
 
+_UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 _REF = re.compile(r"\b(atm|ent|obj):([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\b")
 
 
@@ -38,17 +39,20 @@ def held(conn, crystal, records, *, outside: bool = False) -> dict[uuid.UUID, uu
     For each local record id: the wire id under which the crystal holds it — the row's own wire id when the row is in
     the crystal, else the wire id of the row of the crystal with the same wire id (coalesce(origin, id)): the
     record's version is already there, so the record counts as published and a reference to it leaves with that wire
-    id. Records the crystal does not hold are left out. outside — only records of other crystals (twins). The
+    id; an own record paired with a cloud row of another id (version_pair) is held under that row's wire id. Records the crystal does not hold are left out. outside — only records of other crystals (twins). The
     preview (outgoing.links_of, outgoing.refusals), publish, publish_preview, _unit_body and queue_units all ask
     here."""
     ids = sorted({i for i in (_id(r) for r in records) if i is not None})
     if not ids:
         return {}
+    # a pair of an own record with a cloud row of another id («Вести свою версию», a copy, an import, equal texts,
+    # «Считать одной записью»; version_pair, not marked different) holds the record too (fixes-server-5)
     return dict(conn.execute(
-        "SELECT a.id, coalesce(t.origin, t.id) FROM atom a JOIN atom t ON t.crystal = %s "
-        "AND coalesce(t.origin, t.id) = coalesce(a.origin, a.id) WHERE a.id = ANY(%s)"
-        + (" AND a.crystal <> %s" if outside else ""),
-        (crystal, ids, crystal) if outside else (crystal, ids)).fetchall())
+        "SELECT p.mine, coalesce(c.origin, c.id) FROM version_pair p JOIN atom c ON c.id = p.cloud "
+        "AND c.crystal = %(c)s WHERE p.crystal = %(c)s AND p.different IS NULL AND p.mine = ANY(%(ids)s) "
+        "UNION ALL SELECT a.id, coalesce(t.origin, t.id) FROM atom a JOIN atom t ON t.crystal = %(c)s "
+        "AND coalesce(t.origin, t.id) = coalesce(a.origin, a.id) WHERE a.id = ANY(%(ids)s)"
+        + (" AND a.crystal <> %(c)s" if outside else ""), {"c": crystal, "ids": ids}).fetchall())
 
 
 class Ids:
@@ -209,37 +213,56 @@ class Ids:
     # --- forwarded actions ---
 
     def _map_ids(self, value, mapping: dict):
+        """value with every id of mapping replaced, in strings and keys: ids are found by one UUID pattern and looked
+        up, so the cost follows the size of the message, not of the crystal (fixes-storage-9)."""
         if not mapping:
             return value
         if isinstance(value, str):
-            for a, b in mapping.items():
-                if a in value:
-                    value = value.replace(a, b)
-            return value
+            return _UUID.sub(lambda m: mapping.get(m.group(0), m.group(0)), value)
         if isinstance(value, list):
             return [self._map_ids(v, mapping) for v in value]
         if isinstance(value, dict):
             return {self._map_ids(k, mapping): self._map_ids(v, mapping) for k, v in value.items()}
         return value
 
-    def _pairs(self) -> list[tuple[str, str]]:
-        """(local, wire) of every row of this crystal whose id differs from its wire id."""
+    @staticmethod
+    def _found(value, out: set[str]) -> set[str]:
+        if isinstance(value, str):
+            out.update(_UUID.findall(value))
+        elif isinstance(value, list):
+            for v in value:
+                Ids._found(v, out)
+        elif isinstance(value, dict):
+            for k, v in value.items():
+                Ids._found(k, out)
+                Ids._found(v, out)
+        return out
+
+    def _pairs(self, ids: set[str], inward: bool) -> list[tuple[str, str]]:
+        """(local, wire) of the rows of this crystal whose id differs from their wire id, only for the ids named in
+        the message: by local id (outward) or by wire id (inward). One statement."""
+        if not ids:
+            return []
+        col = "origin" if inward else "id"
+        obj = "wire" if inward else "object_id"
         rows = self.conn.execute(
-            "SELECT a.id, a.origin FROM atom a WHERE a.crystal = %(c)s AND a.origin IS NOT NULL "
-            "UNION ALL SELECT r.id, r.origin FROM atom_revision r JOIN atom a ON a.id = r.atom_id "
-            "WHERE a.crystal = %(c)s AND r.origin IS NOT NULL "
-            "UNION ALL SELECT l.id, l.origin FROM link l JOIN atom a ON a.id = l.src_atom "
-            "WHERE a.crystal = %(c)s AND l.origin IS NOT NULL "
-            "UNION ALL SELECT i.id, i.origin FROM review_item i JOIN atom a ON a.id = i.record_id "
-            "WHERE a.crystal = %(c)s AND i.origin IS NOT NULL "
-            "UNION ALL SELECT object_id, wire FROM sync_object WHERE remote = %(r)s AND wire IS NOT NULL",
-            {"c": self.crystal, "r": self.remote_id}).fetchall()
+            f"SELECT a.id, a.origin FROM atom a WHERE a.crystal = %(c)s AND a.origin IS NOT NULL "
+            f"AND a.{col} = ANY(%(ids)s::uuid[]) "
+            f"UNION ALL SELECT r.id, r.origin FROM atom_revision r JOIN atom a ON a.id = r.atom_id "
+            f"WHERE a.crystal = %(c)s AND r.origin IS NOT NULL AND r.{col} = ANY(%(ids)s::uuid[]) "
+            f"UNION ALL SELECT l.id, l.origin FROM link l JOIN atom a ON a.id = l.src_atom "
+            f"WHERE a.crystal = %(c)s AND l.origin IS NOT NULL AND l.{col} = ANY(%(ids)s::uuid[]) "
+            f"UNION ALL SELECT i.id, i.origin FROM review_item i JOIN atom a ON a.id = i.record_id "
+            f"WHERE a.crystal = %(c)s AND i.origin IS NOT NULL AND i.{col} = ANY(%(ids)s::uuid[]) "
+            f"UNION ALL SELECT object_id, wire FROM sync_object WHERE remote = %(r)s AND wire IS NOT NULL "
+            f"AND {obj} = ANY(%(ids)s::uuid[])",
+            {"c": self.crystal, "r": self.remote_id, "ids": sorted(ids)}).fetchall()
         return [(str(a), str(b)) for a, b in rows]
 
     def outward(self, value):
         """Path, parameters or body of a forwarded action: local ids of this crystal → wire ids."""
-        return self._map_ids(value, dict(self._pairs()))
+        return self._map_ids(value, dict(self._pairs(self._found(value, set()), inward=False)))
 
     def inward(self, value):
         """The server's answer to a forwarded action: wire ids of this crystal → local ids."""
-        return self._map_ids(value, {w: local for local, w in self._pairs()})
+        return self._map_ids(value, {w: local for local, w in self._pairs(self._found(value, set()), inward=True)})

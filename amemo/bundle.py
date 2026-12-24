@@ -328,7 +328,8 @@ def _links(conn, nodes: set[uuid.UUID]) -> list[dict]:
     """Связи с обоими концами в подборке, включая выведенные из оборота."""
     with conn.cursor(row_factory=dict_row) as cur:
         rows = cur.execute(
-            "SELECT id, rel, src_atom, dst_atom, note, qualifiers, confidence, created_at, "
+            # a link of a cloud copy leaves under the server's id (wire id), as its records do (fixes-storage-2)
+            "SELECT coalesce(origin, id) AS id, rel, src_atom, dst_atom, note, qualifiers, confidence, created_at, "
             "agent, retired_at FROM link WHERE src_atom = ANY(%(n)s) "
             "AND dst_atom = ANY(%(n)s) ORDER BY id", {"n": list(nodes)}).fetchall()
     return [{"id": str(r["id"]), "rel": r["rel"], "src": f"atm:{r['src_atom']}", "dst": f"atm:{r['dst_atom']}",
@@ -1385,7 +1386,7 @@ def _local_links(conn, rows: list[dict], ids: dict[str, str]) -> list[dict]:
 
 def _plan_record(conn, rec: _Rec, vmap: dict[SourceKey, SourceKey], *, origin_base: str, own_base: str,
                  trust: str, person: bool, warnings: list[str], collisions: list[str],
-                 ids: dict[str, str] | None = None) -> None:
+                 ids: dict[str, str] | None = None, crystal=None) -> None:
     """Действие для записи (разд. 4.3, шаг 6): created / unchanged / pending / skipped — тело, статус и пункты.
 
     Совпадением считается любая локальная ревизия записи (текущая, ждущая, отклонённая, старая), чей content_hash
@@ -1403,11 +1404,16 @@ def _plan_record(conn, rec: _Rec, vmap: dict[SourceKey, SourceKey], *, origin_ba
     except canon.CanonError as e:
         raise BundleError(f"{rec.ref}: the body of the revision does not reduce to the canonical form: {e}") from e
     key = rec.row.get("key")
-    local = conn.execute(f"SELECT status, key FROM {t} WHERE id = %s", (rec.record_id,)).fetchone()
+    local = conn.execute(f"SELECT status, key, crystal FROM {t} WHERE id = %s", (rec.record_id,)).fetchone()
     if local is not None and local[1] and key and local[1] != key:
         collisions.append(f"{rec.ref}: the local key is {local[1]}, in the bundle {key}")
     if key:
-        owner = lookup.by_key(conn, t, key)
+        # a key is unique inside one crystal: only a record of the crystal this row is written to owns it (a cloud
+        # copy's record with the key is another version, never the owner for a personal import; fixes-storage-2)
+        owner = conn.execute(f"SELECT id FROM {t} WHERE key = %s AND crystal = coalesce(%s, %s, "
+                             "amemo_main_crystal()) ORDER BY id LIMIT 1",
+                             (key, local[2] if local is not None else None, crystal)).fetchone()
+        owner = f"{PREFIX[t]}:{owner[0]}" if owner else None
         if owner is not None and owner != rec.ref:
             collisions.append(f"{t} {key}: locally {owner}, in the bundle {rec.ref}")
     # exact strings come back only where their NFC is the body value: the hash checked above still holds
@@ -1951,7 +1957,7 @@ def import_(conn: psycopg.Connection, store, folder: Path, *, agent: str, trust:
         person = agent.startswith("person:")
         for rec in recs:
             _plan_record(conn, rec, vmap, origin_base=origin_base, own_base=own_base, trust=trust, person=person,
-                         warnings=warnings, collisions=collisions, ids=local_ids)
+                         warnings=warnings, collisions=collisions, ids=local_ids, crystal=crystal)
         link_rows = _local_links(conn, link_rows, local_ids)
         new_links, retire = _plan_links(conn, link_rows, warnings, collisions)
         machine = _machine_links(link_rows)

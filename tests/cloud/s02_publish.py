@@ -23,15 +23,16 @@ def run(world):
         a.write(secret, crystal=a.personal)
     with step("publishing without the chain is refused with a plain reason, with the chain it goes"):
         from live import HTTPError
+        preview = a.post(f"/api/v1/crystals/{a.team_id}/publish/preview", {"refs": [head]})
         try:
-            a.post(f"/api/v1/crystals/{a.team_id}/publish", {"refs": [head]})
+            # the digest of the preview without the chain: what the person saw; the chain is still refused first
+            a.post(f"/api/v1/crystals/{a.team_id}/publish", {"refs": [head], "digest": preview["digest"]})
             refused = None
         except HTTPError as e:
             refused = e
         check(refused is not None and refused.status == 409 and refused.code == "chain_required",
               "publishing a record whose chain stays personal was not refused with chain_required",
               refused and refused.body)
-        preview = a.post(f"/api/v1/crystals/{a.team_id}/publish/preview", {"refs": [head]})
         check(tail in json.dumps(preview), "the publish preview does not name the record the published one "
               "refers to", preview)
         done = a.post(f"/api/v1/crystals/{a.team_id}/publish", {"refs": [head], "with_links": True,

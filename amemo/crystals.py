@@ -258,9 +258,11 @@ def _refuse_versions(conn: psycopg.Connection, atoms: list, crystal_id) -> None:
     """A crystal holds one version of a record (0059: unique crystal and coalesce(origin, id)): a record whose version
     is already there is not moved in — a normal refusal instead of a broken unique index."""
     clash = conn.execute(
-        "SELECT a.id FROM atom a WHERE a.id = ANY(%s::uuid[]) AND EXISTS (SELECT 1 FROM atom b WHERE b.crystal = %s "
-        "AND b.id <> a.id AND coalesce(b.origin, b.id) = coalesce(a.origin, a.id)) ORDER BY a.id LIMIT 5",
-        (list(atoms), crystal_id)).fetchall()
+        "SELECT a.id FROM atom a WHERE a.id = ANY(%s::uuid[]) AND (EXISTS (SELECT 1 FROM atom b WHERE b.crystal = %s "
+        "AND b.id <> a.id AND coalesce(b.origin, b.id) = coalesce(a.origin, a.id)) OR EXISTS (SELECT 1 FROM "
+        "version_pair p JOIN atom c ON c.id = p.cloud AND c.crystal = %s WHERE p.mine = a.id AND p.crystal = %s "
+        "AND p.different IS NULL)) ORDER BY a.id LIMIT 5",
+        (list(atoms), crystal_id, crystal_id, crystal_id)).fetchall()
     if clash:
         raise CrystalError("the crystal already has a version of " + ", ".join(f"atm:{r[0]}" for r in clash)
                            + ": compare the versions instead of moving", code="version_there")

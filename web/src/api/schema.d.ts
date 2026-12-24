@@ -4082,7 +4082,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Send my version as a proposal: it always waits for a member's decision, whatever its base, and the main version does not change. Only with a connection: nothing is queued (409 needs_connection). The click carries the digest of the preview; another body is refused (409 digest_mismatch) and nothing leaves. 403 reader_cannot_send; 409 old_server — the server does not take proposals yet; 409 send_refused — a private record, a <private> mark or a record about a person. Only a person */
+        /** Send my version as a proposal: it always waits for a member's decision, whatever its base, and the main version does not change. Only with a connection: nothing is queued (409 needs_connection). The parent is the newest cloud revision whose content is in my text (the newest cloud text when nothing proves one). The click carries the digest of the preview (body, parent and files); another one is refused (409 digest_mismatch) and nothing leaves. 409 send_refused with reason nothing_new — accepting would change nothing; 409 send_unknown — the answer of the server was lost after the request may have arrived: the next exchange shows the proposal. 403 reader_cannot_send; 409 old_server — the server does not take proposals yet; 409 send_refused — a private record, a <private> mark or a record about a person. Only a person */
         post: operations["sendVersion"];
         delete?: never;
         options?: never;
@@ -5254,6 +5254,8 @@ export interface components {
             /** Format: uuid */
             mark: string | null;
             more: boolean;
+            /** @description Where the server's journal ends in this snapshot (an optional field of amem.sync/1: an older client ignores it, an older server has none); a client shows how far its read is */
+            last?: number;
             documents: components["schemas"]["SyncDocument"][];
         };
         SyncPush: {
@@ -5749,6 +5751,11 @@ export interface components {
             needs_update?: boolean;
             /** @description Records of the copy that lack a document from the server (atm:<id>), up to 50 */
             incomplete: string[];
+            /** @description A read of the server that has not reached the end of its journal yet (the first exchange): position done of of; it goes on from the last page applied. null — nothing left to read */
+            reading?: {
+                done: number;
+                of: number;
+            } | null;
             /** @description Records whose revision the server had before a reconnection and does not have now (restored from a backup); kept here, sent again only on request (amemo remote sync NAME --resend-lost) */
             lost: number;
             /** Format: date-time */
@@ -5828,6 +5835,10 @@ export interface components {
             blocked: "in_flight" | "unsent_links" | null;
             /** @description disable: records published from a personal crystal that go back there with their history (to the crystal it was merged into, else the main one); they need no move_to */
             home?: number;
+            /** @description disable: records going home whose home crystal holds an imported copy of them; both texts stay there as two records */
+            twins?: number;
+            /** @description disable: records known to a server with a text no server confirmed now (a server made again from a bundle lacks it); turning off keeps them here */
+            only_here?: number;
         };
         SyncRecordState: {
             ref: string;
@@ -8296,17 +8307,24 @@ export interface components {
             body: {
                 [key: string]: unknown;
             };
-            /** @description What changes for others against the cloud text */
+            /** @description What accepting the version would change in the main text now: merge3(taken revision, main head, my text) against the main head, so another member's change my text never had is not listed as taken back */
             changes: components["schemas"]["VersionChange"][];
             new_tags: string[];
-            /** @description File names that leave */
+            /** @description File names that leave; the files the version cites go with it (their bytes first) and are under the digest */
             files: string[];
             /** @description Personal records the text mentions */
             mentions: components["schemas"]["VersionValue"][];
-            /** @enum {string|null} */
-            blocked: "reader" | "offline" | "old_server" | "private" | "person" | null;
+            /**
+             * @description Why sending is off: as RecordVersions.send_off; nothing_new — accepting would change nothing in the main text; file — the cloud crystal holds a cited file with other content
+             * @enum {string|null}
+             */
+            blocked: "reader" | "offline" | "old_server" | "private" | "person" | "nothing_new" | "file" | null;
             /** @description My revisions that stay here */
             only_yours?: number;
+            /** @description true — the version names as its parent the newest cloud revision whose content is in my text; false — nothing proves one, it names the newest cloud text, and accepting it may take back changes made there since */
+            parent_proven?: boolean;
+            /** @description Places the member who accepts it will choose in (both changed the same place) */
+            places?: number;
         };
         VersionActionResult: {
             /** @description atm: reference of the record the action wrote or answered about */
@@ -10318,7 +10336,7 @@ export interface operations {
                 author?: components["parameters"]["AuthorScope"];
                 /** @description Only records of this crystal (GET /crystals); without it — every crystal. Applied before ranking, the limit and counting; on the graph an edge to an atom of another crystal is not shown. Not a UUID — 400, unknown id — 404 crystal_not_found */
                 crystal?: components["parameters"]["Crystal"];
-                /** @description Only my records whose version in a cloud crystal (crystal, when given, names the cloud crystal) is in this summary row of GET /crystals/{id}/versions */
+                /** @description Only my records whose version in a cloud crystal (crystal names the cloud crystal) is in this summary row of GET /crystals/{id}/versions. crystal is required with versions (400 without it); next_cursor is the last record shown, so records that leave the row while paging shift nothing */
                 versions?: "newer" | "mine_newer" | "sets_only" | "look" | "kept" | "equal";
             };
             header?: never;

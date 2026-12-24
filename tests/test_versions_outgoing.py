@@ -724,3 +724,25 @@ def test_what_leaves_is_exactly_what_the_preview_listed(two, tmp_path, seed):
                for i in items for x in i["links"])
     assert {o["id"] for u in units for o in u["objects"]} == \
         {f["object"].removeprefix("obj:") for i in items for f in i["files"]}
+
+
+def test_a_changed_file_asks_about_the_own_record_and_leaves_the_published_one(two):
+    """A local new version of a file puts the question «файл изменился» on own records only: a published record
+    cites the version its server holds, the question is the server's, and the ingest is not rolled back."""
+    from amemo import objects
+
+    b = two["b"]
+    (b.docs / "Опора.md").write_text("# Опора\n\nШаг 3 м.\n", encoding="utf-8")
+    obj = objects.ingest(b.conn, b.store, b.docs, "Опора.md", agent=b.agent)
+    cites = {"sources": [{"object": f"obj:{obj.object_id}", "object_version": obj.n, "digest": obj.digest,
+                          "quote": "Шаг 3 м."}]}
+    mine = personal(b, doc("Своя", **cites))
+    shared = personal(b, doc("Опубликованная", **cites))
+    publish(b, [shared])
+    b.exchange()
+    assert crystal_of(b.conn, shared) == b.crystal
+    (b.docs / "Опора.md").write_text("# Опора\n\nШаг 4 м.\n", encoding="utf-8")
+    newer = objects.ingest(b.conn, b.store, b.docs, "Опора.md", agent=b.agent)
+    assert newer.n > obj.n
+    asked = {r[0] for r in b.conn.execute("SELECT record_id FROM review_item WHERE reason = 'source_changed'")}
+    assert mine in asked and shared not in asked

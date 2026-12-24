@@ -42,7 +42,7 @@ class Kind(IntEnum):
 
 # answers kept in version_answer, by the names of migration 0059 (its CHECK); every one of them remembers the
 # cloud text it saw. different marks the pair (state 0) and is not a base
-ANSWERS = ("keep", "update", "merge", "own", "send", "same", "different")
+ANSWERS = ("keep", "update", "merge", "own", "send", "same", "different", "base")
 KEPT = "keep"
 # the statuses of the schema (model_v1.Status) that take a record out of use
 RETIRED = ("rejected", "deprecated", "superseded")

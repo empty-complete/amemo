@@ -431,6 +431,7 @@ def _prepare_body(conn, plan: _Planned, refs: dict) -> None:
     target = plan.item.target
     try:
         resolved = _resolve_payload(conn, target, plan.item.payload, refs, plan.crystal)
+        resolved = _to_versions_there(conn, resolved, plan.crystal)
         resolved = attachments.pin(conn, resolved)
         body = canon.canonical(resolved, target)
         plan.content_hash = canon.content_hash(body)
@@ -449,6 +450,57 @@ def _prepare_body(conn, plan: _Planned, refs: dict) -> None:
 
 
 TEAM_PAYLOAD_MAX = 1 << 20      # байт тела записи командного кристалла: больше участник не примет (sync.PAYLOAD_MAX)
+
+
+_REF_ID = re.compile(r"(atm|ent):([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})")
+
+
+def _to_versions_there(conn, payload, crystal: uuid.UUID | None):
+    """A body written into a copy of a cloud crystal that names an own record whose version is in that crystal (a
+    row there with the same wire id, coalesce(origin, id)) names that row instead: the reference stays inside the
+    crystal, as _check_closed requires, and leaves with the record's wire id. Only whole reference values are
+    replaced, never words of a text."""
+    if _closed(conn, crystal) is None or _closed(conn, crystal)[0] != "client":
+        return payload
+    from . import crystals
+    home = crystal or crystals.main_id(conn)
+    found: set[uuid.UUID] = set()
+
+    def collect(value):
+        if isinstance(value, str):
+            m = _REF_ID.fullmatch(value)
+            if m:
+                found.add(uuid.UUID(m.group(2)))
+        elif isinstance(value, list):
+            for v in value:
+                collect(v)
+        elif isinstance(value, dict):
+            for v in value.values():
+                collect(v)
+    collect(payload)
+    if not found:
+        return payload
+    # the rule of sync_ids.held: the same wire id, or a pair with a cloud row of another id (version_pair, not marked
+    # different)
+    there = {str(a): str(t) for a, t in conn.execute(
+        "SELECT p.mine, c.id FROM version_pair p JOIN atom c ON c.id = p.cloud AND c.crystal = %(h)s "
+        "WHERE p.crystal = %(h)s AND p.different IS NULL AND p.mine = ANY(%(ids)s) "
+        "UNION ALL SELECT a.id, t.id FROM atom a JOIN atom t ON t.crystal = %(h)s AND coalesce(t.origin, t.id) = "
+        "coalesce(a.origin, a.id) WHERE a.id = ANY(%(ids)s) AND a.crystal <> %(h)s",
+        {"h": home, "ids": list(found)}).fetchall()}
+    if not there:
+        return payload
+
+    def swap(value):
+        if isinstance(value, str):
+            m = _REF_ID.fullmatch(value)
+            return f"{m.group(1)}:{there[m.group(2)]}" if m and m.group(2) in there else value
+        if isinstance(value, list):
+            return [swap(v) for v in value]
+        if isinstance(value, dict):
+            return {k: swap(v) for k, v in value.items()}
+        return value
+    return swap(payload)
 
 
 def _closed(conn, crystal: uuid.UUID | None) -> tuple[str, uuid.UUID | None] | None:

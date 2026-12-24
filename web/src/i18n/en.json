@@ -2258,6 +2258,7 @@
       "adopt_ontology": "Take the server's schema",
       "adopted": "The server's schema is taken."
     },
+    "reading": "Read from the server: {{percent}}%",
     "unsent_one": "{{count}} record not sent",
     "unsent_few": "{{count}} records not sent",
     "unsent_many": "{{count}} records not sent",

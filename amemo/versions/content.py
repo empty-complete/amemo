@@ -166,38 +166,49 @@ def common_revision(own: Sequence[Revision], cloud: Sequence[Revision]) -> Commo
     """The proven common revision of two histories, each oldest first; None when nothing is proven.
 
     The base is the last common text, never a later own edit: an edit keeps provenance.origin_revision_hash, and a
-    deliberate return to an earlier text is an own change. The proofs are tried in order, and the first that finds a
-    pair decides:
+    deliberate return to an earlier text is an own change. Each proof finds its pair:
     1. revision: the same revision id with the same key; the newest such pair;
     2. origin: an own revision carries the hash of a cloud revision (the record came home from a bundle of the server):
        the oldest own revision that carries it, the import itself; or a cloud revision carries the hash of an own
        revision (it went to the server in a bundle): that own revision and the oldest cloud revision that carries it;
     3. key: the newest cloud revision whose key one of the own revisions has, and the oldest own revision with it.
-    A revision id alone proves nothing: it must come with the same key."""
+    The pair with the newest cloud revision wins, and of equal ones the proof named first: when both sides later
+    reached the same text again, that text is the base, not the older one with the same id (review round 3,
+    actions-9: only changes after it count). A revision id alone proves nothing: it must come with the same key."""
+    found: list[tuple[int, int, Common]] = []          # (cloud index, proof order, pair)
+    at = {id(r): i for i, r in enumerate(cloud)}
     by_id = {r.id: r for r in own}
     for theirs in reversed(cloud):
         mine = by_id.get(theirs.id)
         if mine is not None and mine.key == theirs.key:
-            return Common(own=mine, cloud=theirs, how="revision")
-    best: Common | None = None
+            found.append((at[id(theirs)], 0, Common(own=mine, cloud=theirs, how="revision")))
+            break
+    origin: Common | None = None
     for mine in own:                                    # oldest first: the import, not a later edit
         if mine.origin_hash:
             for theirs in reversed(cloud):
                 if theirs.content_hash == mine.origin_hash:
-                    best = Common(own=mine, cloud=theirs, how="origin")
+                    origin = Common(own=mine, cloud=theirs, how="origin")
                     break
-            if best is not None:
-                return best
-    for theirs in cloud:                                # oldest first: the cloud copy of the bundle, not a later edit
-        if theirs.origin_hash:
-            for mine in own:
-                if mine.content_hash == theirs.origin_hash:
-                    return Common(own=mine, cloud=theirs, how="origin")
+            if origin is not None:
+                break
+    if origin is None:
+        for theirs in cloud:                            # oldest first: the cloud copy of the bundle, not a later edit
+            if theirs.origin_hash:
+                mine = next((m for m in own if m.content_hash == theirs.origin_hash), None)
+                if mine is not None:
+                    origin = Common(own=mine, cloud=theirs, how="origin")
+                    break
+    if origin is not None:
+        found.append((at[id(origin.cloud)], 1, origin))
     first_with_key: dict[str, Revision] = {}
     for mine in own:
         first_with_key.setdefault(mine.key, mine)
     for theirs in reversed(cloud):
         mine = first_with_key.get(theirs.key)
         if mine is not None:
-            return Common(own=mine, cloud=theirs, how="key")
-    return None
+            found.append((at[id(theirs)], 2, Common(own=mine, cloud=theirs, how="key")))
+            break
+    if not found:
+        return None
+    return max(found, key=lambda x: (x[0], -x[1]))[2]
