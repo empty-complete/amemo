@@ -25,7 +25,7 @@ from dataclasses import dataclass
 
 from live import HTTPError, Failure, log, unique
 from versions import (STRIP, Watch, asked_now, body_lines, cloud_ref_on, edit_note, keep, merge, own, part,
-                      send, strip, take, undo, wire_id, write_note)
+                      strip, take, undo, wire_id, write_note)
 import versions
 
 # every name the strip may give (amemo/versions/view.py IMPORTANCE) and «no other version»
@@ -139,7 +139,7 @@ class Walk:
             if e.status >= 500 and e.status != 503:
                 raise Broken("error", f"step {self.n} «{s}» of {m.name}: the service answered {e.status}: "
                                       f"{str(e.body)[:400]}") from None
-            log(f"walk {self.tag}: «{s}» of {m.name} refused: {e.status} {str(e.body)[:160]}")
+            log(f"walk {self.tag}: «{s}» of {m.name} refused: {e.status} {str(e.body)[:500]}")
         except Failure as e:
             if isinstance(e, Broken):
                 raise
@@ -205,17 +205,22 @@ class Walk:
         mine = fam["own"][m.key]
         if not (strip(m, mine).get("can") or {}).get("send"):
             return
-        shown = body_lines(m, mine)
-        send(m, mine)
-        self.released[m.key] |= set(shown)                   # what «Отправить» showed has left, by a click
+        preview = versions.send_preview(m, mine)
+        if preview.get("blocked"):
+            return                                           # nothing to click: nothing leaves
+        # from the click on, what «Отправить» showed has left, even when the server then refuses it
+        self.released[m.key] |= set(body_lines(m, mine))
+        m.post(f"/api/v1/records/{mine}/versions/send",
+               {"crystal": m.team_id, "digest": preview["digest"], "head": m.record(mine)["revision_id"]})
+        versions.clicked(m, mine)
 
     def do_publish(self, m, fam, rng) -> None:
         ref = self.drafts[m.key]
         shown = body_lines(m, ref)
         preview = m.post(f"/api/v1/crystals/{m.team_id}/publish/preview", {"refs": [ref]})
-        m.post(f"/api/v1/crystals/{m.team_id}/publish", {"refs": [ref], "digest": preview["digest"]})
+        self.released[m.key] |= set(shown)                   # from the click on, even when it is refused
         versions.clicked(m, ref)
-        self.released[m.key] |= set(shown)
+        m.post(f"/api/v1/crystals/{m.team_id}/publish", {"refs": [ref], "digest": preview["digest"]})
         self.private[m.key].pop(ref, None)
         self.new_draft(m)
 
