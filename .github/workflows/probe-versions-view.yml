@@ -14,7 +14,8 @@ jobs:
         include:
           - {name: before, ref: af6110b6b6a0ff1eceed552ef5bb63e322c1cc0f, files: "tests/test_versions_round4_view.py tests/test_versions_view.py tests/test_versions_scale.py"}
           - {name: lostbefore, ref: 32945734353ab5806d9d8837c05c3be2b794251d, files: "tests/test_versions_round5_lost.py"}
-          - {name: after, ref: 7f6b2ac657e1bd759dd0c496532ef359bbdc54b5, files: "tests/test_versions_round5_lost.py tests/test_versions_round4_view.py tests/test_versions_round4_view_send.py tests/test_versions_view.py tests/test_versions_scale.py"}
+          - {name: tagbefore, ref: a9c6669409f8f4944b483081d537a281376702d8, files: "tests/test_versions_round4_view.py -k tag_added"}
+          - {name: after, ref: 5f7c591d1d97a7f8dbad96b7fda7938d92108a98, files: "tests/test_versions_round5_lost.py tests/test_versions_round4_view.py tests/test_versions_round4_view_send.py tests/test_versions_view.py tests/test_versions_scale.py"}
           - {name: pr253, ref: 9dc552ac08bbc57e165f0da37069aaf0e75ed562, files: "tests/test_versions_scale.py"}
     env:
       AMEMO_TEST_DSNS: postgresql://test:test@localhost:5433/test
