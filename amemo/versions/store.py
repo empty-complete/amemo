@@ -1352,7 +1352,9 @@ def row_of(f: PairFacts) -> str | None:
     if s.kind == state.Kind.SAME:
         return "same"
     if s.kind == state.Kind.CLOUD_NEWER:
-        return "newer"
+        # the cloud side alone changed, and only in sets (a tag added there): one line «Разные только теги» and one
+        # click for it, not «Обновить»
+        return "sets_only" if f.sets_only and f.base_key is not None else "newer"
     if s.kind == state.Kind.OWN_GOES_ON:
         return "mine_newer"
     if s.kind == state.Kind.BOTH_CHANGED and f.sets_only and f.base_key is not None:
