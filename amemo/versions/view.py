@@ -748,7 +748,7 @@ def graph(conn: psycopg.Connection, ref, *, at=None, cursor=None, limit=50, agen
     bases = {f.base_revision for f in own_rows if f.base_revision}
     answers = [a for f in own_rows for a in f.answers if a.undone_at is None]
     kept = {a.seen_revision for a in answers if a.answer == "keep"}
-    sent_cloud = {a.seen_revision for a in answers if a.answer == "send"}
+    sent_cloud = {a.proposal for a in answers if a.answer == "send" and a.proposal}   # the sent revision, not the seen text
     sent_own = {a.mine_after for a in answers if a.answer == "send"}
     own_keys = store.Keys(conn)
     own_keys.prepare([r["payload"] for r in rows])
