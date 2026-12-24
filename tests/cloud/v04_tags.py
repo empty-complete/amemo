@@ -34,6 +34,7 @@ def scenario_7(world):
             states = {(other(t, r) or {}).get("state") for r in refs[:30]}
             check(states == {"mine_newer"}, "after renaming a tag at home the notes are not «своя идёт дальше»", states)
         with step("7: Агата edits 5 of them in the cloud: they merge after replaying the rename, no place"):
+            a.exchange()
             for x in labels[:5]:
                 edit_note(a, find(a, x), lines=[f"{x}: про #{old}", "вторая строка от Агаты"])
             a.exchange()
@@ -58,8 +59,8 @@ def scenario_7(world):
             bulk(t, "merge_sets")
             check(all(extra in (t.record(r)["payload"].get("tags") or []) for r in refs[30:]),
                   "«Объединить» did not take the tag", strip(t, refs[30]))
-    part(world, "7", "a tag renamed on many records on one side", {"v7t": {"summary": 1, "strip": 5, "review": 0},
-                                                                    "v7a": {"summary": 0, "strip": 0, "review": 0}},
+    part(world, "7", "a tag renamed on many records on one side", {"v7t": {"asked": 1, "review": 0},
+                                                                    "v7a": {"asked": 0, "review": 0}},
          run)
 
 

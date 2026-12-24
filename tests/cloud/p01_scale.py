@@ -60,7 +60,7 @@ def scenario_scale(world):
             f"\n### {n} records\n\n| step | seconds |\n|---|---|\n"
             + "\n".join(f"| {k} | {v:.1f} |" for k, v in timings.items()))
     part(world, "scale", f"{n} own records imported, then connected",
-         {"p1d": {"summary": 1, "strip": 0, "review": 0}, "p1a": {"summary": 0, "strip": 0, "review": 0}}, run)
+         {"p1d": {"asked": 1, "review": 0}, "p1a": {"asked": 0, "review": 0}}, run)
 
 
 def run(world):

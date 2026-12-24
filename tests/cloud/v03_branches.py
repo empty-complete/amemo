@@ -58,7 +58,7 @@ def scenario_5(world):
             check(got[0].endswith("раз от Арины") and got[2].endswith("три у Романа"), "the reader's merge lost a "
                   "side", got)
     part(world, "5", "a reader keeps an own version",
-         {"v5r": {"summary": 0, "strip": 1, "review": 0}, "v5a": {"summary": 0, "strip": 0, "review": 0}}, run)
+         {"v5r": {"asked": 1, "review": 0}, "v5a": {"asked": 0, "review": 0}}, run)
 
 
 def scenario_6(world):
@@ -98,7 +98,7 @@ def scenario_6(world):
                 m.exchange()
                 w.look(m)
     part(world, "6", "three people keep three branches",
-         {"*": {"summary": 0, "strip": 1, "review": 3}, "v6a": {"summary": 0, "strip": 0, "review": 3}}, run)
+         {"*": {"asked": 1, "review": 3}, "v6a": {"asked": 0, "review": 3}}, run)
 
 
 def scenario_3(world):
@@ -136,7 +136,7 @@ def scenario_3(world):
                 "branch", lines)
             check(body_lines(b, mine)[-1].endswith("добавила Белла"), "Белла's own text changed while away")
     part(world, "3", "a month apart, a third person continued my branch",
-         {"v3b": {"summary": 1, "strip": 1, "review": 1}, "*": {"summary": 0, "strip": 1, "review": 2}}, run)
+         {"v3b": {"summary": 1, "asked": 2, "review": 2}, "*": {"asked": 1, "review": 2}}, run)
 
 
 def scenario_8(world):
@@ -180,7 +180,7 @@ def scenario_8(world):
             check(after - before < len(labels), "a repeated bundle upload made a review item per record",
                   {"before": before, "after": after})
     part(world, "8", "two own computers and one server, one person",
-         {"*": {"summary": 1, "strip": 1, "review": 2}}, run)
+         {"*": {"summary": 1, "asked": 1, "review": 2}}, run)
 
 
 def run(world):

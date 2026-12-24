@@ -43,7 +43,7 @@ def scenario_older_client(world):
                   and (v.get("can", {}).get("merge") or v.get("can", {}).get("update")), "Нина does not see the "
                   "older client's edit as a newer cloud text", v)
     part(world, "mixed 1", "an older client with the new server",
-         {"*": {"summary": 1, "strip": 1, "review": 1}}, run)
+         {"*": {"asked": 2, "review": 1}}, run)
 
 
 def run(world):
