@@ -18,7 +18,6 @@ crystal are read with one statement (facts), also for 20 000 records; version ke
 from __future__ import annotations
 
 import hashlib
-import json
 import uuid
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -1470,30 +1469,40 @@ def equal_candidates(conn: psycopg.Connection, crystal: uuid.UUID) -> list[tuple
     # each side once, only the rows whose kind and label the other side has: no join of n own and m cloud rows of
     # one label (view-r4-equal-square)
     rows = conn.execute(
-        "WITH cloud AS MATERIALIZED (SELECT b.id, b.kind, coalesce(b.origin, b.id) AS wire, c.payload FROM atom b "
+        "WITH cloud AS MATERIALIZED (SELECT b.id, b.kind, coalesce(b.origin, b.id) AS wire, c.id AS rev, "
+        "  c.payload->'label' AS label FROM atom b "
         "  JOIN atom_current c ON c.atom_id = b.id WHERE b.crystal = %(crystal)s AND b.status = ANY(%(live)s) "
         "  AND NOT EXISTS (SELECT 1 FROM version_pair p WHERE p.cloud = b.id)), "
-        "own AS MATERIALIZED (SELECT a.id, a.kind, c.payload FROM atom a JOIN crystal cr ON cr.id = a.crystal "
-        "  JOIN atom_current c ON c.atom_id = a.id "
+        "own AS MATERIALIZED (SELECT a.id, a.kind, c.id AS rev, c.payload->'label' AS label FROM atom a "
+        "  JOIN crystal cr ON cr.id = a.crystal JOIN atom_current c ON c.atom_id = a.id "
         f"  WHERE {PERSONAL_CRYSTAL} AND a.status = ANY(%(live)s) "
         "  AND NOT EXISTS (SELECT 1 FROM version_pair p WHERE p.mine = a.id AND p.crystal = %(crystal)s)) "
-        "SELECT false, own.id, own.kind, own.payload, NULL::uuid FROM own WHERE EXISTS (SELECT 1 FROM cloud "
-        "  WHERE cloud.kind = own.kind AND cloud.payload->'label' = own.payload->'label') "
-        "UNION ALL SELECT true, cloud.id, cloud.kind, cloud.payload, cloud.wire FROM cloud WHERE EXISTS (SELECT 1 "
-        "  FROM own WHERE own.kind = cloud.kind AND own.payload->'label' = cloud.payload->'label')",
+        "SELECT false, own.id, own.kind, own.label::text, own.rev, NULL::uuid FROM own WHERE EXISTS (SELECT 1 "
+        "  FROM cloud WHERE cloud.kind = own.kind AND cloud.label = own.label) "
+        "UNION ALL SELECT true, cloud.id, cloud.kind, cloud.label::text, cloud.rev, cloud.wire FROM cloud "
+        "  WHERE EXISTS (SELECT 1 FROM own WHERE own.kind = cloud.kind AND own.label = cloud.label)",
         {"crystal": crystal, "live": list(LIVE)}).fetchall()
     if not rows:
         return []
-    sides = [[(i, (kind, json.dumps(body.get("label"), sort_keys=True)), body) for cloud, i, kind, body, _ in rows
-              if cloud is side] for side in (False, True)]
     keys = Keys(conn, crystal=crystal)
-    keys.prepare([r[3] for r in rows])
-    named = ref_ids(*[r[3] for r in rows])
-    wire_of = {i: w for cloud, i, _, _, w in rows if cloud}
+    # a body that names no record has the same key in every round and every summary: remembered by its revision
+    # (_KEY_CACHE), so a repeated summary reads and canonicalises only bodies it has not seen
+    fixed: dict = {}
+    for *_, rev, _ in rows:
+        hit = _KEY_CACHE.get((rev, crystal))
+        if hit is not None and not hit[1]:
+            fixed[rev] = hit[0]
+    bodies = dict(conn.execute("SELECT id, payload FROM atom_revision WHERE id = ANY(%s::uuid[])",
+                               ([r[4] for r in rows if r[4] not in fixed],)).fetchall()) if len(fixed) < len(rows) else {}
+    keys.prepare(bodies.values())
+    for rev, body in bodies.items():
+        if not ref_ids(body):
+            fixed[rev] = keys.key_of(rev, body)
+    named = ref_ids(*bodies.values())
+    sides = [[(i, (kind, label), rev) for cloud, i, kind, label, rev, _ in rows if cloud is side]
+             for side in (False, True)]
+    wire_of = {i: w for cloud, i, _, _, _, w in rows if cloud}
     base_ids = dict(keys.ids)
-
-    # a body that names no record has the same key in every round: computed once
-    fixed = {i: keys.key(body) for side in sides for i, _, body in side if not ref_ids(body)}
 
     def equal(extra: Mapping[str, str]) -> list[tuple]:
         # one key per body and round, matched by (kind, label, key): one to one when the key is one own row's and
@@ -1501,8 +1510,8 @@ def equal_candidates(conn: psycopg.Connection, crystal: uuid.UUID) -> list[tuple
         keys.ids = {**base_ids, **extra}
         found: dict[tuple, tuple[list, list]] = {}
         for n, side in enumerate(sides):
-            for i, name, body in side:
-                key = fixed[i] if i in fixed else keys.key(body)
+            for i, name, rev in side:
+                key = fixed[rev] if rev in fixed else keys.key(bodies[rev])
                 found.setdefault((*name, key), ([], []))[n].append(i)
         return sorted((a[0], b[0]) for a, b in found.values() if len(a) == 1 and len(b) == 1)
 
