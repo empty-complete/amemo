@@ -1002,6 +1002,7 @@ def _met_again(conn, items: Sequence[PairFacts], keys: Keys) -> None:
         return
     history = _histories(conn, [x for f in answered for x in (f.own.atom, f.cloud.atom)])
     keys.prepare([body for rows in history.values() for _, _, body, _, _ in rows])
+    parents = _parents(conn, [f.cloud.atom for f in answered])
     for f in answered:
         own_rows, cloud_rows = history.get(f.own.atom, []), history.get(f.cloud.atom, [])
         seen_at = next((i for i, row in enumerate(cloud_rows) if row[0] == f.base_revision), None)
@@ -1013,6 +1014,15 @@ def _met_again(conn, items: Sequence[PairFacts], keys: Keys) -> None:
         mine = {keys.of(rid, b): b for _, _, b, rid, _ in _not_undone(f, own_rows[start:])}
         for wire, _, body, rid, at in reversed(cloud_rows[seen_at + 1:]):
             k = keys.of(rid, body)
+            rule = _merged_otherwise(parents.get(f.cloud.atom, {}), cloud_rows, keys, wire, k, seen_at) \
+                if k in mine else False
+            if rule is None:
+                continue                   # its merge revision is not here yet: the seen text does not move to it
+            if rule:
+                # my accepted proposal, merged with another text after I had answered a newer main text: that
+                # answer stays the seen text, only the proposal is taken (loss-r4-9)
+                f.taken_revision, f.taken_body = wire, None
+                break
             if k in mine:
                 # the text of my own revision with that key, as a stored answer gives it (_body_with_key): the read
                 # facts and the stored ones give one base text and one merge digest (actions-r5-1)
@@ -1020,6 +1030,38 @@ def _met_again(conn, items: Sequence[PairFacts], keys: Keys) -> None:
                 f.base_at_cloud = at
                 f.taken_revision, f.taken_body = wire, None
                 break
+
+
+def _parents(conn, atoms: Sequence[uuid.UUID]) -> dict[uuid.UUID, dict[str, tuple]]:
+    """atom → wire id of a revision → its parents (wire ids), for the revisions that name parents. One statement."""
+    out: dict[uuid.UUID, dict[str, tuple]] = {}
+    if atoms:
+        for atom, wire, ps in conn.execute(
+                "SELECT atom_id, coalesce(origin, id), parents FROM atom_revision WHERE atom_id = ANY(%s::uuid[]) "
+                "AND parents IS NOT NULL", (list(atoms),)):
+            out.setdefault(atom, {})[str(wire)] = tuple(str(p) for p in ps)
+    return out
+
+
+def _merged_otherwise(parents: Mapping[str, tuple], cloud_rows: Sequence[tuple], keys: "Keys", proposal, key: str,
+                      seen_at: int) -> bool | None:
+    """loss-r4-9: proposal is an accepted proposal of the cloud row (one parent) whose parent is older than the seen
+    text at seen_at (a main text answered after the version was made), and the merge revision that accepted it
+    (parents [main, proposal]) has another text than the proposal: the other text was chosen in a place, so the
+    seen text must not move to the proposal. True — merged with another text; None — the merge revision is not here
+    yet (wait for it); False — the rule does not apply (the seen text may move to the proposal as before)."""
+    own = parents.get(str(proposal))
+    if not own or len(own) != 1:
+        return False
+    order = {str(w): i for i, (w, *_) in enumerate(cloud_rows)}
+    if order.get(own[0], -1) >= seen_at:
+        return False
+    merged = [(i, row) for i, row in enumerate(cloud_rows)
+              if len(parents.get(str(row[0]), ())) == 2 and parents[str(row[0])][1] == str(proposal)]
+    if not merged:
+        return None
+    _, (_, _, body, rid, _) = max(merged, key=lambda x: x[0])
+    return keys.of(rid, body) != key
 
 
 def _origin_hash(body: Mapping) -> str | None:
@@ -1230,12 +1272,51 @@ def settle_sent(conn: psycopg.Connection, pairs: Sequence[Pair] = (), *, crystal
         return 0
     by_id = {p.id: p for p in pairs} if pairs else \
         {p.id: p for p in (pair_by_id(conn, r[0]) for r in settled) if p is not None}
+    written = 0
     for pair, rev, body, mine in settled:
         keys = Keys(conn, crystal=by_id[pair].crystal)
         keys.prepare([body])
-        answer(conn, by_id[pair], "same", agent=SILENT, seen_key=keys.key(body), seen_revision=rev,
-               mine_before=mine, mine_after=mine, taken_revision=rev)
-    return len(settled)
+        seen = _seen_kept(conn, by_id[pair], rev, keys, keys.key(body))
+        if seen is _WAIT:
+            continue                       # the merge revision has not come yet: decide when it is here
+        if seen is not None:
+            # merged with another text after a newer main text was answered (loss-r4-9): that answer stays the seen
+            # text, only the sent text is taken
+            answer(conn, by_id[pair], "same", agent=SILENT, seen_key=seen[0], seen_revision=seen[1],
+                   seen_body=seen[2], mine_before=mine, mine_after=mine, taken_revision=rev)
+        else:
+            answer(conn, by_id[pair], "same", agent=SILENT, seen_key=keys.key(body), seen_revision=rev,
+                   mine_before=mine, mine_after=mine, taken_revision=rev)
+        written += 1
+    return written
+
+
+_WAIT = object()
+
+
+def _seen_kept(conn, pair: Pair, proposal, keys: Keys, key: str):
+    """The seen text that stays when my accepted proposal moves only the taken text (loss-r4-9, the rule of
+    _merged_otherwise): (seen_key, seen_revision, seen_body) of the answer before «send», _WAIT when the merge
+    revision is not here yet, None when the seen text moves to the proposal."""
+    before = next((a for a in reversed(answers(conn, [pair.id]).get(pair.id, []))
+                   if a.undone_at is None and a.seen_key is not None), None)
+    if before is None or before.seen_revision is None or pair.cloud is None:
+        return None
+    cloud_rows = _histories(conn, [pair.cloud]).get(pair.cloud, [])
+    seen_at = next((i for i, row in enumerate(cloud_rows) if str(row[0]) == str(before.seen_revision)), None)
+    if seen_at is None:
+        return None
+    keys.prepare([b for _, _, b, _, _ in cloud_rows])
+    rule = _merged_otherwise(_parents(conn, [pair.cloud]).get(pair.cloud, {}), cloud_rows, keys, proposal, key,
+                             seen_at)
+    if rule is None:
+        return _WAIT
+    if not rule:
+        return None
+    body = before.seen_body
+    if body is not None:
+        body = map_refs(body, wire_to_local(conn, pair.crystal, ref_ids(body)))
+    return before.seen_key, before.seen_revision, body
 
 
 # --- one record, one crystal ---
