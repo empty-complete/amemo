@@ -714,6 +714,8 @@ def send_preview(conn: psycopg.Connection, ref, body, *, agent: str, objects=Non
                       for f in item["files"]],
             "mentions": [{"label": m["label"] or m["ref"], "ref": m["ref"]} for m in item["mentions"] + item.get(
                 "references", [])],
+            # mentions are cut at outgoing.MENTIONS_MAX: the confirmation says how many more there are (exposure-r4-5)
+            "mentions_total": item["mentions_total"] + len(item.get("references", [])),
             "blocked": out.blocked, "only_yours": only, "parent_proven": out.proven,
             "places": len(out.merged.places) if out.merged is not None else 0}
 

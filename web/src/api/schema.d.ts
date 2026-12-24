@@ -8327,6 +8327,8 @@ export interface components {
             }[];
             /** @description Personal records the text mentions */
             mentions: components["schemas"]["VersionValue"][];
+            /** @description Every personal record the text mentions; mentions lists at most 50 of them, so the confirmation says how many more there are */
+            mentions_total: number;
             /**
              * @description Why sending is off: as RecordVersions.send_off; nothing_new — accepting would change nothing in the main text; file — the cloud crystal holds a cited file with other content
              * @enum {string|null}

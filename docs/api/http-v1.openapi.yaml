@@ -8976,7 +8976,7 @@ components:
 
     VersionSendPreview:
       type: object
-      required: [crystal, digest, body, changes, new_tags, files, mentions, blocked]
+      required: [crystal, digest, body, changes, new_tags, files, mentions, mentions_total, blocked]
       properties:
         crystal: { $ref: "#/components/schemas/CrystalRef" }
         digest: { type: string, description: "Digest of body: the send click carries it" }
@@ -8985,6 +8985,7 @@ components:
         new_tags: { type: array, items: { type: string } }
         files: { type: array, items: { type: object, required: [object, name, kind, media_type, url, retrieved_at], properties: { object: { type: string }, name: { type: [string, "null"] }, kind: { type: string }, media_type: { type: [string, "null"] }, url: { type: [string, "null"], description: "The address of a cited page: it leaves as it is" }, retrieved_at: { type: [string, "null"], format: date-time } } }, description: "The files that leave, as in the publish preview: the files the version cites go with it (their bytes first) and are under the digest" }
         mentions: { type: array, items: { $ref: "#/components/schemas/VersionValue" }, description: "Personal records the text mentions" }
+        mentions_total: { type: integer, minimum: 0, description: "Every personal record the text mentions; mentions lists at most 50 of them, so the confirmation says how many more there are" }
         blocked:
           type: [string, "null"]
           enum: [reader, offline, old_server, private, person, nothing_new, file, null]
