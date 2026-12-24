@@ -341,7 +341,8 @@ def test_review_error_not_found_and_invalid(kb):
     item, _ = queue(kb)
     assert error_of(review.release, kb, item, agent=HUMAN).code == "invalid"           # пункт никто не держит
     assert set(review.ReviewError.CODES) == {"closed", "forbidden", "bad_outcome", "stale", "claimed",
-                                             "not_found", "invalid"}
+                                             "not_found", "invalid", "merge_places", "version_moved", "private_mark",
+                                             "merge_invalid"}
 
 
 # --- семья вида ---

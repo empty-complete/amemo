@@ -1416,6 +1416,9 @@
       "retired_record": "The record is retired: restore its status first",
       "revision_stale": "The record changed. Open it again and repeat the edit",
       "base_revision_required": "Open the record again and repeat the edit",
+      "base_unknown": "The server lacks the start of this version. Receive the record again",
+      "person_only": "Only a person proposes a version",
+      "too_many_versions": "20 of your versions already wait. Withdraw one",
       "kind_not_allowed": "This kind is not allowed in this crystal. Choose another",
       "personal_kind": "A model writes records of this kind only to a personal crystal",
       "record_error": "The batch is not written",
@@ -2258,6 +2261,7 @@
       "adopt_ontology": "Take the server's schema",
       "adopted": "The server's schema is taken."
     },
+    "reading": "Read from the server: {{percent}}%",
     "unsent_one": "{{count}} record not sent",
     "unsent_few": "{{count}} records not sent",
     "unsent_many": "{{count}} records not sent",

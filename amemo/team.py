@@ -477,8 +477,17 @@ def preview(conn: psycopg.Connection, code, *, uid=None, device=None) -> dict:
             raise TeamError(INVALID, code="invitation_invalid")
         role = held[0] if held else readmit[0]
     # версии amemo сервера здесь нет: держателю кода она не нужна, а знающему её легче целиться в известную ошибку
-    return {"crystal": crystal(conn), "role": role, "device": member is not None,
-            "expires_at": expires_at.isoformat(), "format": "amem.sync/1"}
+    seen = crystal(conn)
+    # a sample of record ids (no text): the device sees whether this crystal was rebuilt from a bundle of a crystal
+    # it keeps a copy of (amemo.remote.rebuilt) and asks the person before anything is decided
+    sample = [str(r[0]) for r in conn.execute(
+        "SELECT id FROM atom WHERE crystal = %s ORDER BY md5(id::text) LIMIT %s",
+        (seen["id"], PREVIEW_RECORDS)).fetchall()] if seen["id"] else []
+    return {"crystal": seen, "role": role, "device": member is not None,
+            "expires_at": expires_at.isoformat(), "format": "amem.sync/1", "records": sample}
+
+
+PREVIEW_RECORDS = 200          # record ids in the invitation preview (team.preview → amemo.remote.rebuilt)
 
 
 def _issuer_may(conn, created_by, role, member) -> bool:

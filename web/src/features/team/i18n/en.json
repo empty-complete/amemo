@@ -11,6 +11,11 @@
     "device": "Adds this device to your account on the server.",
     "expires": "The invitation is valid until {{date}}.",
     "detached": "Connected before; the copy is here. The exchange continues.",
+    "rebuilt_question": "Is this the crystal «{{name}}» made again?",
+    "rebuilt_by_address": "The server at this address now names another crystal.",
+    "rebuilt_by_records": "Most of its records are in your copy «{{name}}».",
+    "rebuilt_yes": "Yes. The old copy turns read-only; comparisons move to the new one.",
+    "rebuilt_no": "No, it is another crystal.",
     "label": "Name here",
     "label_hint": "The crystal has this name in this amemo.",
     "connect_do": "Connect",
@@ -26,6 +31,10 @@
     "off_text_many": "The copy here is removed: {{count}} records. They stay on the server.",
     "off_text_other": "The copy here is removed: {{count}} records. They stay on the server.",
     "off_anchors": "Records that your personal ones refer to stay here.",
+    "off_home_one": "{{count}} record goes back to the crystal you published it from, with its history.",
+    "off_home_few": "{{count}} records go back to the crystals you published them from, with their history.",
+    "off_home_many": "{{count}} records go back to the crystals you published them from, with their history.",
+    "off_home_other": "{{count}} records go back to the crystals you published them from, with their history.",
     "off_unsent": "These records are not on the server ({{count}}). They move to a personal crystal:",
     "off_more": "and {{count}} more",
     "move_to": "Personal crystal",
@@ -180,7 +189,8 @@
       "bad_answer": "There is no amemo server at this address.",
       "identity_mismatch": "First press “This is me on another machine” in Settings.",
       "connect_unfinished": "Invitation accepted, but the crystal is not set up here. Finish it in the list.",
-      "connect_failed": "Invitation accepted, but the connection was not saved here. Ask for a new code."
+      "connect_failed": "Invitation accepted, but the connection was not saved here. Ask for a new code.",
+      "rebuilt_question": "Answer whether this is the same crystal. The invitation code is not spent."
     }
   }
 }
