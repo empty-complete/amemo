@@ -115,8 +115,12 @@ def _same_device(a: Path, b: Path) -> bool:
 
 
 class ObjectStore:
-    def __init__(self, root: Path):
+    def __init__(self, root: Path, docs: Path | None = None):
+        """root — корень OCFL; docs — папка документов, если её знает тот, кто создаёт хранилище (служба, MCP,
+        командная строка): objects.locate ищет там файл версии без копии. Без docs (тесты, проверка бэкапа)
+        locate смотрит только копии."""
         self.root = Path(root)
+        self.docs = Path(docs) if docs is not None else None
         self.lockfile = self.root.with_name(self.root.name + ".lock")
 
     @property

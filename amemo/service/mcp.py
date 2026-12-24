@@ -1332,7 +1332,7 @@ class StdioRuntime(Runtime):
         from ..ocfl_store import ObjectStore
 
         self.settings, self.agent, self.pool, self.base_id = settings, agent, pool, base_id
-        self.store = ObjectStore(settings.data)
+        self.store = ObjectStore(settings.data, settings.docs)
         self.label = f"mcp:stdio:{uuid7()}"
         self._provider, self._chosen = provider, provider_chosen or provider is not None
         self._provider_lock = threading.Lock()

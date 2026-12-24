@@ -743,6 +743,7 @@ async def document_settings(request: Request) -> JSONResponse:
             doc_settings.fetch(state.settings, body)
             with doc_settings.LOCK:
                 state.settings = doc_settings.change(state.settings, body)
+                state.store.docs = state.settings.docs      # objects.locate ищет файлы без копии уже в новой папке
         try:
             await run_in_threadpool(run)
         except doc_settings.DocSettingsError as e:
