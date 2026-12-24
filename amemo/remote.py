@@ -242,7 +242,13 @@ def _refuse_taken(conn, url: str, crystal_id) -> None:
                           "was sent", code="crystal_taken", status=409)
 
 
-def preview(conn: psycopg.Connection, address: str, code: str, *, opener=None) -> dict:
+def _device(device: str | None) -> str:
+    """Название этого устройства для сервера: то же в предпросмотре и во входе (по нему сервер узнаёт повтор)."""
+    return device or platform.node() or "amemo"
+
+
+def preview(conn: psycopg.Connection, address: str, code: str, *, agent: str | None = None,
+            device: str | None = None, opener=None) -> dict:
     """Что даст приглашение сервера address, не тратя код (POST /api/v1/join/preview): кристалл, роль, приглашение
     ли это устройства, срок; и что из этого следует здесь — имя, которое кристалл получит (свободное), подключён ли он
     уже. Сервер без предпросмотра (старее этой версии) — server_old; формат обмена новее своего — update_required."""
@@ -250,7 +256,13 @@ def preview(conn: psycopg.Connection, address: str, code: str, *, opener=None) -
 
     url = base_url(address)
     try:
-        seen = _request("POST", f"{url}/api/v1/join/preview", body={"code": (code or "").strip()}, opener=opener)
+        # uid и устройство: использованный тем же человеком с этого устройства код, ответ на который не дошёл,
+        # сервер показывает как повтор (repeat), и вход тем же кодом даёт новый токен
+        me = identity.find(conn, agent) if agent else None
+        asked = {"code": (code or "").strip(), "device": _device(device)}
+        if me:
+            asked["uid"] = me["uid"]
+        seen = _request("POST", f"{url}/api/v1/join/preview", body=asked, opener=opener)
     except RemoteError as e:
         if e.status in (404, 405) and e.code in ("not_found", "http_404", "http_405"):
             raise RemoteError("the server runs an older amemo without this check: ask its administrator to update "
@@ -279,6 +291,7 @@ def preview(conn: psycopg.Connection, address: str, code: str, *, opener=None) -
             "name": held[0] if held else final,
             # подключён и обменивается — второй раз не подключают; остановленный обмен (отключён, доступ отозван, сервер
             # восстановлен из копии) подключают снова тем же кристаллом: копия здесь и продолжает обмен
+            "repeat": bool(seen.get("repeat")),
             "connected": held is not None and held[1] not in sync.STOPPED,
             "detached": held is not None and held[1] in sync.STOPPED}
 
@@ -309,14 +322,14 @@ def add(conn: psycopg.Connection, address: str, code: str, *, agent: str, name: 
     # (старее) проверяется после входа и ещё раз при первом обмене (sync.attach)
     try:
         if not previewed:                     # api.remote_connect уже спросил предпросмотр тем же кодом
-            preview(conn, url, code, opener=opener)
+            preview(conn, url, code, agent=agent, device=device, opener=opener)
     except RemoteError as e:
         if e.code != "server_old":
             raise
     try:
         made = _request("POST", f"{url}/api/v1/join", opener=opener,
                         body={"code": (code or "").strip(), "name": me["name"], "uid": me["uid"],
-                              "device": device or platform.node() or "amemo"})
+                              "device": _device(device)})
     except RemoteError as e:
         if e.code == "identity_mismatch":
             # приглашение устройства другого человека: этот amemo — тот же человек под другим id. Отказ — до того,

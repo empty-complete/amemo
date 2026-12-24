@@ -427,18 +427,28 @@ def join(conn: psycopg.Connection, code, *, name=None, uid=None, device=None, ad
     return {**result, "crystal": crystal(conn)}
 
 
-def preview(conn: psycopg.Connection, code) -> dict:
+def preview(conn: psycopg.Connection, code, *, uid=None, device=None) -> dict:
     """Что даст приглашение, не тратя его: кристалл, роль (у приглашения устройства — роль участника), приглашение ли
     это устройства, до какого времени оно действует, формат обмена и версия amemo сервера. Так человек видит, куда он
     подключается, до того как сервер выдаст токен. Неверный, неизвестный, истёкший, использованный код и код, который
-    создатель больше не вправе выдать, — тот же invitation_invalid, что у join."""
+    создатель больше не вправе выдать, — тот же invitation_invalid, что у join.
+
+    Исключение — повтор входа (как у join, _join_again): код использован в пределах REJOIN_WINDOW тем же uid с того же
+    устройства, а выданный тогда токен ни разу не использован. Тогда ответ — роль участника и repeat: true, и клиент
+    (amemo remote add, «Подключить кристалл») может послать тот же код ещё раз."""
     wanted = digest(code)
-    row = conn.execute("SELECT hash, role, member, created_by, expires_at, (used_at IS NULL AND expires_at > now()) "
-                       "FROM invitation WHERE hash = %s", (wanted,)).fetchone() if initialised(conn) else None
+    row = conn.execute("SELECT hash, role, member, created_by, expires_at, (used_at IS NULL AND expires_at > now()), "
+                       "id, used_by, used_at > now() - %s FROM invitation WHERE hash = %s",
+                       (REJOIN_WINDOW, wanted)).fetchone() if initialised(conn) else None
+    if row is not None and hmac.compare_digest(row[0], wanted) and not row[5] and row[8]:
+        held = _repeatable(conn, row[6], row[7], uid, _device(device) if device not in (None, "") else None)
+        if held is not None:
+            return {"crystal": crystal(conn), "role": held[1][0], "device": row[2] is not None,
+                    "expires_at": row[4].isoformat(), "format": "amem.sync/1", "repeat": True}
     if row is None or not hmac.compare_digest(row[0], wanted) or not row[5] or not _issuer_may(conn, row[3], row[1],
                                                                                                     row[2]):
         raise TeamError(INVALID, code="invitation_invalid")
-    _, role, member, _, expires_at, _ = row
+    _, role, member, _, expires_at = row[:5]
     if member is not None:
         held = conn.execute("SELECT role FROM member WHERE person = %s AND removed_at IS NULL", (member,)).fetchone()
         readmit = None if held else conn.execute(
@@ -499,7 +509,25 @@ def _join_again(conn, invitation, used_by, uid, device: str) -> dict | None:
     """Повтор входа тем же кодом в пределах REJOIN_WINDOW тем же uid и устройством, когда выданный тогда токен ни
     разу не использован: клиент не дождался ответа (тайм-аут), а вход уже записан. Прежний токен отзывается,
     выдаётся новый. Иначе None — обычный отказ invitation_invalid."""
-    if uid in (None, "") or used_by is None:
+    found = _repeatable(conn, invitation, used_by, uid, device)
+    if found is None:
+        return None
+    first, held = found
+    person = used_by
+    unused = conn.execute("UPDATE access_token SET revoked_at = now(), revoked_by = %s WHERE id = %s "
+                          "AND last_used_at IS NULL AND revoked_at IS NULL", (person, first)).rowcount
+    if not unused:
+        return None
+    token, tid = _issue(conn, person, device)
+    return {"token": token, "token_id": str(tid),
+            "member": {"uid": str(person), "name": held[1], "agent": held[2], "role": held[0]}}
+
+
+def _repeatable(conn, invitation, used_by, uid, device: str | None):
+    """Можно ли повторить вход по использованному коду (ничего не меняет): uid тот же, что вошёл, с того же
+    устройства, выданный тогда токен не отозван и ни разу не использован, участник не исключён. Да — (id того
+    токена, (роль, имя, агент)), иначе None."""
+    if uid in (None, "") or used_by is None or device is None:
         return None
     try:
         person = _uid(uid)
@@ -512,15 +540,12 @@ def _join_again(conn, invitation, used_by, uid, device: str) -> dict | None:
                          (str(invitation), device)).fetchone()
     if first is None or first[0] is None:
         return None
-    unused = conn.execute("UPDATE access_token SET revoked_at = now(), revoked_by = %s WHERE id = %s "
-                          "AND last_used_at IS NULL AND revoked_at IS NULL", (person, first[0])).rowcount
+    if conn.execute("SELECT 1 FROM access_token WHERE id = %s AND last_used_at IS NULL AND revoked_at IS NULL",
+                    (first[0],)).fetchone() is None:
+        return None
     held = conn.execute("SELECT m.role, p.name, p.agent FROM member m JOIN person p ON p.uid = m.person "
                         "WHERE m.person = %s AND m.removed_at IS NULL", (person,)).fetchone()
-    if not unused or held is None:
-        return None
-    token, tid = _issue(conn, person, device)
-    return {"token": token, "token_id": str(tid),
-            "member": {"uid": str(person), "name": held[1], "agent": held[2], "role": held[0]}}
+    return (first[0], held) if held is not None else None
 
 
 def _join_new(conn, role: str, name, uid, device: str, invited_by, reserved: frozenset[str], *,
