@@ -54,6 +54,8 @@ ORDER = ("person", "changeset", "object", "folder", "record", "revision", "link"
 STATUSES = ("draft", "needs_review", "auto_verified", "verified", "rejected", "deprecated", "superseded")
 REVIEW_STATES = ("none", "pending", "accepted", "declined")
 ITEM_STATES = ("queued", "claimed", "done", "obsolete")
+# where a violation of a check report names the i-th record of a push unit (@s<i>, items[<i>]: loss-26)
+_AT_RECORD = re.compile(r"^(?:@s(\d+)|items\[(\d+)\])(?::|$)")
 
 
 class SyncError(ValueError):
@@ -115,7 +117,9 @@ class UrlTransport(Transport):
     def __init__(self, url: str, token: str, timeout: float = 60.0, first_timeout: float = 10.0):
         self.url, self.token, self.timeout = url, token, timeout
         # a server that takes the connection and never answers is given up on after first_timeout, not timeout
-        # (simple-23): only until it has answered once
+        # (simple-23): only for a first GET /sync/state (the exchange, the send preview), which a working server
+        # answers at once; any other first request (a forwarded action, a publish preview, the join of a large
+        # bundle) may honestly take longer and keeps the full timeout
         self.first_timeout, self.answered = first_timeout, False
 
     def request(self, method, path, *, params=None, json_body=None, data=None, headers=None) -> Answer:
@@ -133,7 +137,8 @@ class UrlTransport(Transport):
             head["Content-Type"] = "application/octet-stream"
         request = urllib.request.Request(url, data=data, method=method, headers=head)
         request.add_unredirected_header("Authorization", f"Bearer {self.token}")
-        timeout = self.timeout if self.answered else min(self.timeout, self.first_timeout)
+        short = not self.answered and method == "GET" and path.split("?", 1)[0].endswith("/sync/state")
+        timeout = min(self.timeout, self.first_timeout) if short else self.timeout
         try:
             with remote._open(request, timeout) as response:
                 self.answered = True
@@ -1693,9 +1698,6 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
     return {"sent": sent, "accepted": accepted, "rejected": rejected}
 
 
-_AT_RECORD = __import__("re").compile(r"^(?:@s(\d+)|items\[(\d+)\])(?::|$)")
-
-
 def _split_refused(conn, remote: Remote, unit_id, body: dict, recs, revs, links, report) -> set:
     """A refused unit whose report puts every violation on records of it (@s<i>, items[<i>]: the i-th record the unit
     sent) keeps only those records, their revisions and the links that touch them; the other records, revisions and
@@ -2751,20 +2753,28 @@ def _sending_differs(conn, remote: Remote, items: list[dict], body: dict) -> str
 _BACKOFF: dict[str, tuple[int, float]] = {}      # имя подключения → (сбоев подряд, не раньше этого time.monotonic)
 
 
-PARALLEL = 4                    # crystals exchanged at once by the background exchange (each on its own connection)
+PARALLEL = 3                    # crystals exchanged at once by the background exchange (each on its own connection):
+#                                 of the 8 connections of the service's pool, 5 stay for the person
 
 
-def exchange_all(conn: psycopg.Connection, *, store=None, now=None, connect=None) -> bool:
+def exchange_all(conn: psycopg.Connection | None, *, store=None, now=None, connect=None) -> bool:
     """Фоновый обмен службы: каждый подключённый кристалл с синхронизацией, кроме ждущих человека (revoked,
     other_server, history_changed, format_newer). У каждого — своя пауза после сбоев (30 с, вдвое, до 15 минут): сбой
     одного не замедляет другие. Любая ошибка обмена одного кристалла (не только SyncError) — его состояние conflict с
     текстом ошибки; остальные обмениваются. connect — фабрика соединений (пул службы, контекстный менеджер): тогда
     каждый кристалл обменивается в своём потоке со своим соединением, не больше PARALLEL сразу, и сервер, который
-    не отвечает, не задерживает другие (simple-23); без неё — по очереди на conn. Вернуть True."""
+    не отвечает, не задерживает другие (simple-23); без неё — по очереди на conn. With connect and conn None the
+    names are read on a connection of their own that goes back to the pool before any exchange starts: no connection
+    is held while the servers are waited for. Вернуть True."""
     import time
     now = time.monotonic() if now is None else now
-    names = [r[0] for r in conn.execute("SELECT name FROM remote WHERE sync AND (sync_state IS NULL OR "
-                                        "sync_state <> ALL(%s)) ORDER BY name", (list(STOPPED),)).fetchall()]
+    query = ("SELECT name FROM remote WHERE sync AND (sync_state IS NULL OR sync_state <> ALL(%s)) ORDER BY name",
+             (list(STOPPED),))
+    if conn is None:
+        with connect() as reader:
+            names = [r[0] for r in reader.execute(*query).fetchall()]
+    else:
+        names = [r[0] for r in conn.execute(*query).fetchall()]
     names = [n for n in names if now >= _BACKOFF.get(n, (0, 0.0))[1] and n not in BUSY]
     if connect is None or len(names) < 2:
         for name in names:
