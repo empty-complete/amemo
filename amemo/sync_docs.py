@@ -642,10 +642,9 @@ def _ensure_objects(conn, store, state_dir, objects_: list[dict], wanted: set[tu
 
     given = {o["id"]: o for o in objects_}
     objects_mod._lock(conn)
-    # корень хранилища — как у objects.ingest: создаётся, только пока в базе нет файлов (иначе пустая папка — это
-    # неподключённый том)
-    has_files = conn.execute("SELECT EXISTS (SELECT 1 FROM object_version WHERE digest IS NOT NULL)").fetchone()[0]
-    store.init(create=not has_files)
+    # корень хранилища — как у objects.ingest: создаётся, только пока у базы не было копий (had_copies; иначе пустая
+    # папка — это неподключённый том)
+    objects_mod.init_store(conn, store)
     used = []
     created: set = set()
     for object_id, n in sorted(wanted):
