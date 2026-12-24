@@ -1,0 +1,146 @@
+name: probe-faster-pytest
+# probe of ci/faster-checks: only the job tests, and the collected ids of main and of this branch
+on:
+  push:
+    branches: ["probe/faster-pytest"]
+concurrency:
+  group: probe-faster-pytest
+  cancel-in-progress: true
+
+jobs:
+  # the suite in parts that run at the same time, each with its own database (tools/test_shard.py); the checks that are
+  # not pytest run once, in part 1. The required check is the job test below: it passes only when every part passed
+  tests:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    env:
+      PART: ${{ matrix.part }}
+      AMEMO_TEST_DSNS: postgresql://test:test@localhost:5433/test
+    defaults:
+      run:
+        shell: bash          # явный bash — это bash -eo pipefail: упавший pytest | tee валит шаг
+    services:
+      # тестовая база, как в docker-compose.yml: PostgreSQL 18 на 5433
+      db-test:
+        image: pgvector/pgvector:0.8.1-pg18
+        env: {POSTGRES_DB: test, POSTGRES_USER: test, POSTGRES_PASSWORD: test}
+        ports: ["5433:5432"]
+        options: >-
+          --health-cmd "pg_isready -U test -d test"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: PostgreSQL 18 with pgvector (client for backup tests, server programs for amemo setup); tesseract language data (rus, eng) for OCR tests
+        run: |
+          # пакет сервера не создаёт свой кластер main: тестам amemo setup нужны только программы
+          sudo install -d /etc/postgresql-common
+          echo "create_main_cluster = false" | sudo tee -a /etc/postgresql-common/createcluster.conf
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+          for attempt in 1 2 3; do
+            sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold postgresql-client-18 postgresql-18 postgresql-18-pgvector tesseract-ocr tesseract-ocr-rus && break
+            echo "apt: попытка $attempt не удалась"; sleep 15
+            [ "$attempt" = 3 ] && exit 1
+          done
+          echo "AMEMO_PG_BIN=/usr/lib/postgresql/18/bin" >> "$GITHUB_ENV"
+          echo "AMEMO_TEST_PG_SERVER_BIN=/usr/lib/postgresql/18/bin" >> "$GITHUB_ENV"
+      - run: pip install -e ".[dev]"
+      - if: matrix.part == 1
+        run: ruff check amemo tests tools
+      - name: Verify pinned keeper CLIs against offline providers and the local MCP server
+        if: matrix.part == 1
+        run: |
+          npm install --prefix "$RUNNER_TEMP/amemo-clients" --no-audit --no-fund @openai/codex@0.174.0 @opencode/cli@2.4.5
+          # npm 11 holds install scripts for approval; OpenCode's postinstall puts the native binary in place
+          (cd "$RUNNER_TEMP/amemo-clients/node_modules/@opencode/cli" && node postinstall.mjs)
+          "$RUNNER_TEMP/amemo-clients/node_modules/.bin/opencode" --version
+          export AMEMO_TEST_CODEX_BIN="$RUNNER_TEMP/amemo-clients/node_modules/.bin/codex"
+          export AMEMO_TEST_OPENCODE_BIN="$RUNNER_TEMP/amemo-clients/node_modules/.bin/opencode"
+          pytest -q tests/test_keeper_clients.py::test_real_codex_uses_provider_and_reports_success tests/test_maintain_acceptance.py::test_real_opencode_uses_scoped_mcp_tools
+      # a process for each processor of the runner, a file stays whole in one process (--dist loadfile), each process
+      # with its own database (tests/conftest.py); the tests marked serial (they measure time) run after them, alone
+      - name: pytest, this part of the test files
+        env:
+          AMEMO_TEST_RAN: ${{ github.workspace }}/ran.txt
+        run: |
+          python tools/test_shard.py "$PART" 4 > part.txt
+          wc -l part.txt
+          mapfile -t files < part.txt
+          pytest -q -p no:cacheprovider -rA --durations=20 -n auto --dist loadfile -m "not serial" "${files[@]}" | tee pytest.log
+          set +e
+          pytest -q -p no:cacheprovider -rA --durations=20 -m serial "${files[@]}" | tee -a pytest.log
+          code=${PIPESTATUS[0]}
+          set -e
+          [ "$code" = 0 ] || [ "$code" = 5 ]      # 5: none of these files has a serial test
+      - name: Every collected test of this part ran once
+        run: python tools/check_ran.py part.txt ran.txt
+      - name: Restore tests ran on PostgreSQL 18
+        run: |
+          grep -qx tests/test_backup_restore.py part.txt || { echo "these tests are in another part"; exit 0; }
+          for test in test_dump_restores_records_marks_and_search test_snapshot_restore_opens_the_old_file_version test_verify_restores_into_a_temporary_database_and_searches; do
+            for db in $(echo "$AMEMO_TEST_DSNS" | tr ',' '\n' | sed -E 's#.*:([0-9]+)/.*#pg\1#'); do
+              n=$(grep -c "^PASSED tests/test_backup_restore.py::${test}\[${db}\]" pytest.log || true)
+              [ "$n" = 1 ] || { echo "${test}[${db}]: passed $n times"; exit 1; }
+            done
+          done
+      - if: matrix.part == 1
+        run: python tools/gen_schema.py --check
+      - name: One command — amemo init, amemo install claude-code --project, amemo doctor
+        if: matrix.part == 1
+        run: |
+          PGPASSWORD=test "$AMEMO_PG_BIN/psql" -h localhost -p 5433 -U test -d test -qc "CREATE DATABASE onecmd"
+          export HOME="$(mktemp -d)" AMEMO_BACKEND=none
+          project="$(mktemp -d)"
+          amemo init --dsn postgresql://test:test@localhost:5433/onecmd
+          amemo install claude-code --project "$project"
+          cd "$project"
+          amemo doctor --project "$project"
+          amemo doctor --project "$project" --json > "$RUNNER_TEMP/doctor.json"
+          python - "$project" "$RUNNER_TEMP/doctor.json" <<'PY'
+          import json, sys
+          project, path = sys.argv[1:]
+          checks = {c["name"]: c["status"] for c in json.load(open(path, encoding="utf-8"))["checks"]}
+          for name in ("база", "миграции", "id базы", "хранилище", f"агент claude-code (проект {project})"):
+              assert checks.get(name) == "ok", (name, checks)
+          PY
+
+  ids:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q -e ".[dev]"
+      - name: Collected ids of each part, main and this branch
+        run: |
+          set -euo pipefail
+          for part in 1 2 3 4; do
+            python tools/test_shard.py $part 4 > part-$part.txt
+            xargs -a part-$part.txt pytest --collect-only -q -p no:cacheprovider | grep "::" | sort > after-$part.txt
+          done
+          git worktree add ../main origin/main
+          (cd ../main && for part in 1 2 3 4; do
+             python tools/test_shard.py $part 4 > part-$part.txt
+             xargs -a part-$part.txt pytest --collect-only -q -p no:cacheprovider | grep "::" | sort > ../amemo/before-$part.txt
+           done)
+          for part in 1 2 3 4; do
+            echo "part $part: before $(wc -l < before-$part.txt), after $(wc -l < after-$part.txt)"
+            diff before-$part.txt after-$part.txt
+          done
+          cat before-*.txt | sort > before.txt; cat after-*.txt | sort > after.txt
+          echo "all: before $(wc -l < before.txt) ($(sort -u before.txt | wc -l) distinct), after $(wc -l < after.txt)"
+          cmp before.txt after.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ids
+          path: "*.txt"
