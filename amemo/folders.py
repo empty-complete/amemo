@@ -305,6 +305,16 @@ def tree(conn: psycopg.Connection, *, crystal: uuid.UUID | None = None, author: 
         params["crystal"] = crystal
     counted = list(where)
     authorship.scope_condition(conn, "atom", "a.id", scope, owner, counted, params)
+    whole = list(counted)                   # the total: every record once, wherever its versions lie
+    if crystal is None:
+        # all crystals: a cloud row steps back when its own version is counted under the same filter — the author
+        # and, for a folder, the same folder (versions.view.steps_back_sql); else it is the record's only row
+        from .versions import view as versions_view
+        own: list[str] = []
+        authorship.scope_condition(conn, "atom", "vpo.id", scope, owner, own, params)
+        own_all = " AND ".join(own) or "TRUE"
+        counted.append(versions_view.folded_sql("a", " AND ".join([*own, "vpo.folder IS NOT DISTINCT FROM a.folder"])))
+        whole.append(versions_view.folded_sql("a", own_all))
     keeper = authorship.memory_sql("a.id", owner=owner, active=True, params=params)
     visible = visibility.sql("a")
     paths = "SELECT path, 0::bigint, false, false FROM folder UNION ALL " if visibility.current() is None else ""
@@ -312,19 +322,42 @@ def tree(conn: psycopg.Connection, *, crystal: uuid.UUID | None = None, author: 
     # одним запросом — один снимок: реестр и счётчики не расходятся. Строка: путь, число записей под фильтром
     # автора, есть ли там записи этого кристалла вообще, есть ли записи любого кристалла
     rows = conn.execute(
-        f"{paths}"
-        f"SELECT a.folder, count(*) FILTER (WHERE {' AND '.join(counted) or 'true'}), bool_or({on}), true "
+        f"{paths.replace('false, false', 'false, false, 0::bigint')}"
+        f"SELECT a.folder, count(*) FILTER (WHERE {' AND '.join(counted) or 'true'}), bool_or({on}), true, "
+        f"count(*) FILTER (WHERE {' AND '.join(whole) or 'true'}) "
         f"FROM atom a WHERE {visible} GROUP BY a.folder",
         params,
     ).fetchall()
+    # all crystals: versions of one record counted in two subfolders of a folder are one record there
+    # (view-r4-folder-parent-twice): the counted rows of paired records, by the id they are shown as
+    twice: dict[str, int] = {}
+    if crystal is None:
+        from .versions import view as versions_view
+        spread: dict = {}
+        for shown_id, path in conn.execute(
+                f"SELECT {versions_view.shown_as_sql('a')}, a.folder FROM atom a WHERE {visible} "
+                f"AND {' AND '.join(counted)} AND a.folder IS NOT NULL AND (EXISTS (SELECT 1 FROM version_pair p "
+                "WHERE p.cloud = a.id AND p.different IS NULL) OR EXISTS (SELECT 1 FROM version_pair p "
+                "WHERE p.mine = a.id AND p.different IS NULL AND p.cloud IS NOT NULL))", params):
+            spread.setdefault(shown_id, []).append(path)
+        for paths in spread.values():
+            if len(set(paths)) < 2:
+                continue
+            under: dict[str, int] = {}
+            for path in paths:
+                for p in _ancestors(path):
+                    under[p] = under.get(p, 0) + 1
+            for p, n in under.items():
+                if n > 1:
+                    twice[p] = twice.get(p, 0) + n - 1
     keepers = conn.execute(f"SELECT count(*) FROM atom a WHERE {visible} AND {on} AND {keeper}", params).fetchone()[0]
     main = crystal is None or conn.execute("SELECT %s = amemo_main_crystal()", (crystal,)).fetchone()[0]
     counts: dict[str, int] = {}
     here: set[str] = set()          # папки с записями этого кристалла (и их родители)
     anywhere: set[str] = set()      # папки с записями любого кристалла
     unfiled = total = 0
-    for path, n, mine, used in rows:
-        total += n
+    for path, n, mine, used, once in rows:
+        total += once
         if path is None:
             unfiled += n
             continue
@@ -334,6 +367,8 @@ def tree(conn: psycopg.Connection, *, crystal: uuid.UUID | None = None, author: 
                 here.add(p)
             if used:
                 anywhere.add(p)
+    for p, n in twice.items():
+        counts[p] = counts.get(p, 0) - n
     shown = [p for p in counts if crystal is None or p in here or (main and not any(
         a in anywhere for a in _below(p, counts)))]
     nodes = {p: {"path": p, "name": _name(p), "count": counts[p], "children": []} for p in sorted(shown, key=_order)}

@@ -231,6 +231,12 @@ enums:
         annotations: {label_ru: "запись изменилась", label_en: "revision stale", definition_ru: "Правка начата от ревизии, которая уже не текущая: запись за это время изменили."}
       base_revision_required:
         annotations: {label_ru: "нужна ревизия правки", label_en: "base revision required", definition_ru: "На сервере команды правка называет ревизию, от которой начата."}
+      base_unknown:
+        annotations: {label_ru: "неизвестная база версии", label_en: "base unknown", definition_ru: "Предложенная версия называет ревизию сервера, которой у этой записи нет."}
+      person_only:
+        annotations: {label_ru: "только человек", label_en: "person only", definition_ru: "Версию предлагает только человек; агент пишет черновик для человека."}
+      too_many_versions:
+        annotations: {label_ru: "слишком много версий", label_en: "too many versions", definition_ru: "У записи уже ждут решения 20 версий этого участника: сначала отзовите одну."}
       kind_not_allowed:
         annotations: {label_ru: "вид не разрешён", label_en: "kind not allowed", definition_ru: "Вид записи не входит в список разрешённых видов кристалла (задаёт администратор)."}
       personal_kind:

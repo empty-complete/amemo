@@ -56,10 +56,20 @@ export function PublishDialog({
   const missing = mode === "hand" ? (hand.size ? (check.data?.missing ?? []) : (p?.missing ?? [])) : [];
   const count =
     effective === "only" ? refs.length : effective === "chain" ? refs.length + chain.length : chosen.length;
+  // the click carries the digest of the preview that was shown: a text changed since then is refused
+  const digest =
+    effective === "hand"
+      ? hand.size
+        ? check.data?.digest
+        : p?.digest
+      : effective === "chain"
+        ? p?.digest_with_links
+        : p?.digest;
   const ready =
     !!crystal &&
     !!p &&
     !!effective &&
+    !!digest &&
     !(effective === "chain" && person) &&
     !(
       effective === "hand" &&
@@ -69,7 +79,7 @@ export function PublishDialog({
     );
 
   const publish = async () => {
-    if (!crystal || !effective) return;
+    if (!crystal || !effective || !digest) return;
     setBusy(true);
     setFailure("");
     try {
@@ -77,6 +87,7 @@ export function PublishDialog({
         crystal.id,
         effective === "hand" ? chosen : refs,
         effective === "chain",
+        digest,
       );
       refreshTeam(qc);
       onDone?.(t("team.publish.done", { count: done.published.length }));

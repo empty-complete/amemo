@@ -245,6 +245,20 @@ def rebuild_search(conn: psycopg.Connection) -> int:
 
 
 _CHANNEL_LIMIT = 50
+# rows a channel reads when the records of all crystals may hold two versions of one record (amemo/versions): the
+# versions are folded after the channel (recipes._response) and the channel is cut to _CHANNEL_LIMIT records then, so
+# an uploaded base is searched as deep as one copy (view-r4-channel-limit-halves)
+_CHANNEL_READ_VERSIONS = 2 * _CHANNEL_LIMIT
+
+
+def _channel_limit(conn: psycopg.Connection, crystal) -> int:
+    """Rows a channel reads: _CHANNEL_LIMIT, or _CHANNEL_READ_VERSIONS in all crystals when a record has a version
+    in a cloud crystal."""
+    if crystal is not None:
+        return _CHANNEL_LIMIT
+    paired = conn.execute("SELECT EXISTS (SELECT 1 FROM version_pair WHERE different IS NULL "
+                          "AND cloud IS NOT NULL)").fetchone()[0]
+    return _CHANNEL_READ_VERSIONS if paired else _CHANNEL_LIMIT
 _REF_PREFIX = {"atom": "atm"}
 _TARGETS = ("atom", "entity")                       # entity — устаревшее имя атома вида семьи object (до 0.3.0)
 # виды семьи object — бывшие классы сущностей: ими отвечает устаревший target=entity
@@ -296,8 +310,13 @@ def object_scope(conn: psycopg.Connection, entity_id) -> list:
     """Запись и её части (связи part_of к ней, вниз до SCOPE_DEPTH уровней): «в пределах объекта» — это записи
     о нём самом и о том, из чего он состоит; объект — любой атом. Приём omnigraph — обход графа внутри поиска.
     Записи, объединённые с ним (merged_into), — тоже он: тела ревизий о них не переписываются."""
+    from .versions import view as versions_view
+    # its versions in cloud crystals are the same record (amemo/versions): a colleague's record about the cloud row
+    # is about it too
     rows = conn.execute(
         f"WITH RECURSIVE scope(id, depth) AS (SELECT %(root)s::uuid, 0 WHERE {visibility.record_sql('%(root)s::uuid')} UNION "
+        f"SELECT v.id, 0 FROM {versions_view.same_record_sql('%(root)s::uuid')} v(id) "
+        f"WHERE {visibility.record_sql('%(root)s::uuid')} UNION "
         "SELECT m.src_atom, 0 FROM link m WHERE m.rel = 'merged_into' AND m.dst_atom = %(root)s "
         f"AND m.retired_at IS NULL AND {visibility.edge_sql('m.src_atom', 'm.dst_atom')} UNION "
         "SELECT l.src_atom, s.depth + 1 FROM link l JOIN scope s ON l.dst_atom = s.id "
@@ -362,7 +381,9 @@ def _lexical_channel(conn: psycopg.Connection, query: str, channel: str, *, targ
     if exclude is not None:
         if exclude[0] not in _TARGETS:
             raise ValueError(f"unknown record target {exclude[0]!r}")
-        params["exclude_record_id"] = exclude[1]
+        # one record, or several: similar leaves out the record and its versions in cloud crystals (amemo/versions)
+        params["exclude_record_ids"] = [str(i) for i in exclude[1]] if isinstance(exclude[1], (list, tuple, set)) \
+            else [str(exclude[1])]
 
     selects = []
     for current_target in targets:
@@ -370,7 +391,7 @@ def _lexical_channel(conn: psycopg.Connection, query: str, channel: str, *, targ
         conditions = [f"d.target = %(target_{table})s", "rec.status = ANY(%(statuses)s)"]
         params[f"target_{table}"] = table
         if exclude is not None:
-            conditions.append("d.record_id <> %(exclude_record_id)s")
+            conditions.append("d.record_id <> ALL(%(exclude_record_ids)s::uuid[])")
         _kind_conditions(table, kinds, classes, conditions, params, target)
         _scope_conditions(table, scope, conditions, params)
         authorship.scope_condition(conn, table, "d.record_id", author, owner, conditions, params)
@@ -396,7 +417,7 @@ def _lexical_channel(conn: psycopg.Connection, query: str, channel: str, *, targ
                        f"WHERE {' AND '.join(conditions)}")
     order = "source_rank DESC, target, record_id" if channel == "fts" else "target, record_id"
     rows = conn.execute(f"SELECT * FROM ({' UNION ALL '.join(selects)}) found "
-                        f"ORDER BY {order} LIMIT {_CHANNEL_LIMIT}", params).fetchall()
+                        f"ORDER BY {order} LIMIT {_channel_limit(conn, crystal)}", params).fetchall()
     return [{"target": row[0], "record_id": str(row[1]), "revision_id": str(row[2]),
              "ref": f"{_REF_PREFIX[row[0]]}:{row[1]}", "rank": rank, "source_rank": row[3]}
             for rank, row in enumerate(rows, 1)]
@@ -536,7 +557,9 @@ def _vector(conn: psycopg.Connection, vector, model_id, *, target=None, kind=Non
     if exclude is not None:
         if exclude[0] not in _TARGETS:
             raise ValueError(f"unknown record target {exclude[0]!r}")
-        params["exclude_record_id"] = exclude[1]
+        # one record, or several: similar leaves out the record and its versions in cloud crystals (amemo/versions)
+        params["exclude_record_ids"] = [str(i) for i in exclude[1]] if isinstance(exclude[1], (list, tuple, set)) \
+            else [str(exclude[1])]
 
     selects = []
     for current_target in targets:
@@ -547,7 +570,7 @@ def _vector(conn: psycopg.Connection, vector, model_id, *, target=None, kind=Non
         ]
         params[f"target_{table}"] = table
         if exclude is not None:
-            conditions.append("d.record_id <> %(exclude_record_id)s")
+            conditions.append("d.record_id <> ALL(%(exclude_record_ids)s::uuid[])")
         _kind_conditions(table, kinds, classes, conditions, params, target)
         _scope_conditions(table, scope, conditions, params)
         authorship.scope_condition(conn, table, "d.record_id", author, owner, conditions, params)
@@ -565,7 +588,7 @@ def _vector(conn: psycopg.Connection, vector, model_id, *, target=None, kind=Non
         conn.execute("SET LOCAL hnsw.iterative_scan = 'strict_order'")
         rows = conn.execute(
             f"SELECT * FROM ({' UNION ALL '.join(selects)}) found "
-            f"ORDER BY source_rank ASC, target, record_id LIMIT {_CHANNEL_LIMIT}", params).fetchall()
+            f"ORDER BY source_rank ASC, target, record_id LIMIT {_channel_limit(conn, crystal)}", params).fetchall()
     return [{"target": row[0], "record_id": str(row[1]), "revision_id": str(row[2]),
              "ref": f"{_REF_PREFIX[row[0]]}:{row[1]}", "rank": rank, "source_rank": float(row[3])}
             for rank, row in enumerate(rows, 1)]
