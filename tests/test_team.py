@@ -527,6 +527,10 @@ def test_an_author_only_uid_joins_with_an_invitation_for_that_uid(kb, store, doc
     assert "2" not in str(e.value) and "Ольга" not in str(e.value)       # ни числа записей, ни прежнего имени
     made = team.invite(kb, role="member", author=str(olga), actor=world["admin"])
     assert made["author"] == str(olga)
+    for stranger in (None, str(ids.uuid7())):                   # браузер без uid и чужой uid — не она, код цел
+        with pytest.raises(team.TeamError) as e:
+            team.join(kb, made["code"], name="Mallory", uid=stranger, device="Браузер · m4ll0r")
+        assert e.value.code == "identity_mismatch"
     came = team.join(kb, made["code"], name="Ольга", uid=str(olga), device="laptop")
     assert came["member"]["uid"] == str(olga) and came["member"]["role"] == "member" and "as_author" not in came
     assert team.authenticate(kb, came["token"]).person == olga

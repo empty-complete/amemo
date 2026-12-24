@@ -597,6 +597,14 @@ def _join_new(conn, invitation, role: str, name, uid, device: str, invited_by, r
     человек сервера становятся участником под своим uid (агент — свободный, не агент службы), исключённый
     возвращается той же строкой member с ролью приглашения; иначе и участнику — 409 identity_taken, код цел."""
     name = _name(name)
+    # приглашение для uid (author, или detail.person до 0062) берёт только этот uid: браузер без uid и чужой uid —
+    # identity_mismatch, код цел; иначе его держатель вошёл бы под новым uid и сжёг приглашение автора
+    bound = conn.execute("SELECT author FROM invitation WHERE id = %s", (invitation,)).fetchone()[0]
+    if bound is None and invited_by is None:
+        bound = _bound_person(conn, invitation)
+    if bound is not None and (uid in (None, "") or _uid(uid) != bound):
+        raise TeamError("this invitation is for another person: join from the amemo that has their id",
+                        code="identity_mismatch")
     if uid in (None, ""):
         person, known = uuid7(), "unknown"          # человек пришёл без идентификатора (браузер): выдаёт сервер
     else:
