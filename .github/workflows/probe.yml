@@ -176,7 +176,6 @@ jobs:
            done)
           for part in 1 2 3 4; do
             echo "part $part: before $(wc -l < before-$part.txt), after $(wc -l < after-$part.txt)"
-            diff before-$part.txt after-$part.txt
           done
           cat before-*.txt | sort > before.txt; cat after-*.txt | sort > after.txt
           echo "all: before $(wc -l < before.txt) ($(sort -u before.txt | wc -l) distinct), after $(wc -l < after.txt)"
