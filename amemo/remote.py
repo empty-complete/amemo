@@ -87,7 +87,8 @@ def _shut(sock) -> None:
 
     if sock is not None:
         try:
-            sock.shutdown(socket.SHUT_RDWR)
+            # мимо SSLSocket.shutdown: тот сбрасывает состояние TLS, которое читает другой поток; здесь только файл
+            socket.socket.shutdown(sock, socket.SHUT_RDWR)
         except OSError:
             pass
 
@@ -355,16 +356,25 @@ class _Pinned(http.client.HTTPSConnection):
             left = self._end - time.monotonic()
             if left <= 0:
                 break
+            # сокет на сам адрес: create_connection разрешил бы его ещё раз через getaddrinfo
+            family = socket.AF_INET6 if ipaddress.ip_address(address.split("%")[0]).version == 6 else socket.AF_INET
+            sock = socket.socket(family, socket.SOCK_STREAM)
             try:
-                sock = socket.create_connection((address, self.port), min(TIMEOUT, left))
+                sock.settimeout(min(TIMEOUT, left))
+                sock.connect((address, self.port))
             except OSError as e:
+                sock.close()
                 failed = e
                 continue
             try:
                 self._guard(sock)
                 self.sock = self._tls.wrap_socket(sock, server_hostname=self.host)
+                # TLS забирает файл у сырого сокета (detach): сторож должен знать и новый, иначе срок его не закроет
+                self._guard(self.sock)
             except BaseException:
                 sock.close()
+                if self.sock is not None:
+                    self.sock.close()
                 raise
             return
         raise failed or TimeoutError("the deadline of the request has passed")
@@ -438,7 +448,7 @@ def outside(method: str, url: str, body: dict | None = None, *, private: tuple[s
         reason = slow if e.what == "too_slow" or expired else str(e)
         raise RemoteError(f"no connection to {host}: {reason}", code="unreachable", status=503) from None
     except ssl.SSLError as e:
-        reason = slow if expired else f"the certificate is not valid ({e.reason or e})"
+        reason = slow if expired else f"the certificate is not valid ({getattr(e, 'reason', None) or e})"
         raise RemoteError(f"no connection to {host}: {reason}", code="unreachable", status=503) from None
     except (OSError, http.client.HTTPException) as e:
         reason = slow if expired else f"{type(e).__name__}: {e}"
