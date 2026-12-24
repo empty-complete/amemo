@@ -1,0 +1,43 @@
+name: probe-versions-view
+# a scratch run: the new tests on 14c3c613 (before), with the fixes (after), and the scale test on PR 253 alone
+# (the full map before any fold of versions); deleted afterwards
+on:
+  push:
+    branches: [probe/versions-view]
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: before, ref: af6110b6b6a0ff1eceed552ef5bb63e322c1cc0f, files: "tests/test_versions_round4_view.py tests/test_versions_view.py tests/test_versions_scale.py"}
+          - {name: after, ref: 2fa94a43df6bde6659eef061694148d1e8a3e233, files: "tests/test_versions_round4_view.py tests/test_versions_round4_view_send.py tests/test_versions_view.py tests/test_versions_scale.py"}
+          - {name: pr253, ref: 9dc552ac08bbc57e165f0da37069aaf0e75ed562, files: "tests/test_versions_scale.py"}
+    env:
+      AMEMO_TEST_DSNS: postgresql://test:test@localhost:5433/test
+    defaults:
+      run:
+        shell: bash
+    services:
+      db-test:
+        image: pgvector/pgvector:0.8.1-pg18
+        env: {POSTGRES_DB: test, POSTGRES_USER: test, POSTGRES_PASSWORD: test}
+        ports: ["5433:5432"]
+        options: >-
+          --health-cmd "pg_isready -U test -d test"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+          fetch-depth: 0
+      - if: matrix.name == 'pr253'
+        run: git fetch origin probe/versions-view && git checkout af6110b6b6a0ff1eceed552ef5bb63e322c1cc0f -- tests/test_versions_scale.py
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - name: tests
+        run: pytest -q -p no:cacheprovider -rA -s ${{ matrix.files }} 2>&1 | tee pytest.log
