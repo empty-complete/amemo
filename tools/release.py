@@ -5,6 +5,9 @@
     python tools/release.py readme REF                README.md для страницы PyPI: относительные ссылки и картинки
                                                       ведут на GitHub в состоянии REF (метка или коммит); строка
                                                       копирайта — без «© …»: имя автора остаётся только на GitHub
+    python tools/release.py team-docs [VERSION]       docs/team-server.md: метка релиза в командах (git clone --branch,
+                                                      git checkout) и строка сборки — VERSION (по умолчанию версия
+                                                      amemo); versions проверяет, что документ называет версию amemo
     python tools/release.py semver [VERSION]          версия amemo (PEP 440) в semver для приложения Tauri:
                                                       0.1.0a1 → 0.1.0-alpha.1, 1.2.0rc2 → 1.2.0-rc.2
     python tools/release.py latest --setup EXE --url URL [--version V] [--notes TEXT] [--out FILE]
@@ -58,11 +61,32 @@ def versions(tag: str | None) -> str:
     pins = [entry.split(";")[0].strip() for entry in extra]
     if pins != [f"amemo-web=={core}", f"amemo-gate=={core}"]:
         problems.append(f"amemo[web] = {pins}, нужно [\"amemo-web=={core}\", \"amemo-gate=={core}\"]")
+    named = team_docs_version(TEAM_DOCS.read_text(encoding="utf-8"))
+    if named != core:
+        problems.append(f"docs/team-server.md называет v{named}, а версия {core}: python tools/release.py team-docs")
     if tag is not None and tag != f"v{core}":
         problems.append(f"метка {tag}, а версия {core}: нужна метка v{core}")
     if problems:
         sys.exit("\n".join(problems))
     return core
+
+
+TEAM_DOCS = ROOT / "docs" / "team-server.md"
+_TEAM_TAG = re.compile(r"--branch v(\d+\.\d+\.\d+(?:(?:a|b|rc)\d+)?)\b")
+
+
+def team_docs_version(text: str) -> str | None:
+    """Версия, которую называет docs/team-server.md (git clone --depth 1 --branch vX)."""
+    found = _TEAM_TAG.search(text)
+    return found.group(1) if found else None
+
+
+def team_docs(text: str, version: str) -> str:
+    """docs/team-server.md с версией version во всех местах, где стоит прежняя (команды и строка сборки)."""
+    old = team_docs_version(text)
+    if old is None:
+        sys.exit(f"{TEAM_DOCS.relative_to(ROOT)}: нет команды git clone --depth 1 --branch vX.Y.Z")
+    return re.sub(rf"(?<![\d.]){re.escape(old)}(?!\d)", version, text)
 
 
 def _absolute(target: str, ref: str, *, image: bool) -> str:
@@ -121,6 +145,8 @@ def main(argv: list[str] | None = None) -> int:
     v.add_argument("--tag")
     r = sub.add_parser("readme")
     r.add_argument("ref")
+    d = sub.add_parser("team-docs")
+    d.add_argument("version", nargs="?")
     s = sub.add_parser("semver")
     s.add_argument("version", nargs="?")
     j = sub.add_parser("latest")
@@ -132,6 +158,10 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     if args.command == "versions":
         print(versions(args.tag))
+    elif args.command == "team-docs":
+        version = args.version or _version_of(ROOT / "amemo" / "__init__.py")
+        TEAM_DOCS.write_text(team_docs(TEAM_DOCS.read_text(encoding="utf-8"), version), encoding="utf-8")
+        print(f"{TEAM_DOCS.relative_to(ROOT)}: v{version}")
     elif args.command == "semver":
         print(semver(args.version or _version_of(ROOT / "amemo" / "__init__.py")))
     elif args.command == "latest":

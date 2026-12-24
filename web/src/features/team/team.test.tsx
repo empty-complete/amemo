@@ -87,7 +87,7 @@ const CASES: [LinkState, Record<string, unknown>, RegExp | null][] = [
     /2 документа сервера отложено: a reference outside the crystal.*1 ревизии нет на сервере/,
   ],
   ["offline", { state: "offline", unsent: 1 }, /Записи уйдут, когда связь будет/],
-  ["revoked", { state: "revoked" }, /Перенесите записи в личный кристалл/],
+  ["revoked", { state: "revoked" }, /приглашение устройства и подключите кристалл снова/],
   ["other_server", { state: "other_server" }, /Подключитесь по новому приглашению/],
   ["history_changed", { state: "history_changed" }, /Подключитесь по новому приглашению/],
   ["format_newer", { state: "format_newer" }, /Обновите amemo/],
