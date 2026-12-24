@@ -150,7 +150,9 @@ def _pairs_by_id(conn, crystal: uuid.UUID | None) -> int:
     if not clouds or not personal:
         return 0
     params = {"clouds": clouds, "personal": personal}
-    found = ("FROM atom b JOIN atom a ON a.id = b.origin AND a.id <> b.id "
+    # the same wire id on both sides (exchange-r4-4): an own record with origin W (an import beside a cloud row) is
+    # the version of a cloud row whose id is W, and of one whose origin is W
+    found = ("FROM atom b JOIN atom a ON coalesce(a.origin, a.id) = coalesce(b.origin, b.id) AND a.id <> b.id "
              "WHERE b.crystal = ANY(%(clouds)s::uuid[]) AND a.crystal = ANY(%(personal)s::uuid[]) "
              "AND NOT EXISTS (SELECT 1 FROM version_pair vp WHERE vp.cloud = b.id)")
     made = 0
@@ -158,7 +160,7 @@ def _pairs_by_id(conn, crystal: uuid.UUID | None) -> int:
                     "AND crystal = ANY(%(clouds)s::uuid[]))", params).fetchone()[0]:
         made += conn.execute(
             f"UPDATE version_pair v SET cloud = q.cloud FROM (SELECT a.id AS mine, b.crystal, b.id AS cloud, "
-            f"b.origin AS wire {found}) q "
+            f"coalesce(b.origin, b.id) AS wire {found}) q "
             # a pair that waits for another wire id keeps waiting for it (exchange-r4-5)
             "WHERE v.mine = q.mine AND v.crystal = q.crystal AND v.cloud IS NULL AND v.wire = q.wire",
             params).rowcount
@@ -166,7 +168,7 @@ def _pairs_by_id(conn, crystal: uuid.UUID | None) -> int:
     # statement; ON CONFLICT only for an exchange writing the same pair at the same time
     made += conn.execute(
         "INSERT INTO version_pair (id, mine, crystal, wire, cloud, found) "
-        f"SELECT uuidv7(), a.id, b.crystal, b.origin, b.id, 'id' {found} "
+        f"SELECT uuidv7(), a.id, b.crystal, coalesce(b.origin, b.id), b.id, 'id' {found} "
         "AND NOT EXISTS (SELECT 1 FROM version_pair v WHERE v.mine = a.id AND v.crystal = b.crystal) "
         "ON CONFLICT DO NOTHING", params).rowcount
     return made
@@ -244,8 +246,8 @@ def _found_for_record(conn, record: uuid.UUID) -> list[tuple]:
     unpaired = "NOT EXISTS (SELECT 1 FROM version_pair vp WHERE vp.cloud = b.id)"
     if cloud_side:
         found += [(a, home, wire, record, "id") for (a,) in conn.execute(
-            f"SELECT a.id FROM atom a JOIN crystal cr ON cr.id = a.crystal WHERE a.id = %s AND a.id <> %s "
-            f"AND {PERSONAL_CRYSTAL}", (wire, record))]
+            f"SELECT a.id FROM atom a JOIN crystal cr ON cr.id = a.crystal WHERE (a.id = %(w)s OR a.origin = %(w)s) "
+            f"AND a.id <> %(r)s AND {PERSONAL_CRYSTAL}", {"w": wire, "r": record})]
         found += [(a, home, wire, record, "copy") for (a,) in conn.execute(
             "SELECT a.id FROM changeset cs JOIN atom_revision r ON r.changeset_id = cs.id AND r.n = 1 "
             f"JOIN atom a ON a.id = r.atom_id JOIN crystal cr ON cr.id = a.crystal WHERE cs.reason = %s "
@@ -253,8 +255,8 @@ def _found_for_record(conn, record: uuid.UUID) -> list[tuple]:
     else:
         found += [(record, c, w, b, "id") for b, c, w in conn.execute(
             "SELECT b.id, b.crystal, coalesce(b.origin, b.id) FROM atom b JOIN crystal cb ON cb.id = b.crystal "
-            f"WHERE (b.origin = %(r)s OR b.id = %(r)s) AND b.id <> %(r)s AND {CLOUD_OF_B} AND {unpaired}",
-            {"r": record})]
+            f"WHERE (b.origin = %(w)s OR b.id = %(w)s) AND b.id <> %(r)s AND {CLOUD_OF_B} AND {unpaired}",
+            {"r": record, "w": wire})]
         first = conn.execute("SELECT cs.reason FROM atom_revision r JOIN changeset cs ON cs.id = r.changeset_id "
                              "WHERE r.atom_id = %s AND r.n = 1", (record,)).fetchone()
         if first and (first[0] or "").startswith("personal copy of atm:"):

@@ -126,3 +126,39 @@ def test_a_waiting_pair_is_not_filled_while_its_own_record_is_in_another_cloud_c
     a.conn.execute("UPDATE atom SET crystal = %s WHERE id = %s", (two["a"].personal, m))   # M comes home
     store.discover(a.conn, crystal=team)
     assert _pair_of(a, m) == (m, row)
+
+
+# --- exchange-r4-4: an imported own record is paired with every cloud crystal that holds it ---
+
+def test_an_imported_record_is_paired_with_every_cloud_crystal_that_holds_it(two, tmp_path):
+    from amemo import bundle, crystals
+    from amemo.ids import uuid7
+    b = two["b"]
+    p = rid(b.write(doc("В двух облаках"), crystal=None))
+    folder = tmp_path / "own"
+    bundle.export(b.conn, store=b.store, folder=folder, selection=bundle.Selection(refs=(f"atm:{p}",)),
+                  agent=b.agent)
+    publish(b, [p])
+    b.exchange()                                                 # C1 holds the record under its own id
+    second = uuid.UUID(crystals.create(b.conn, "второй", agent=b.agent)["id"])
+    b.conn.execute("INSERT INTO remote (id, name, url, token, crystal, role) VALUES (%s, 'second', "
+                   "'https://second.example', 't', %s, 'member')", (uuid7(), second))
+    with sync.applying(b.conn, second):                          # C2 holds it under a local id, origin P
+        row2 = records.commit(b.conn, [records.Item("atom", doc("В двух облаках"))], agent="person:bob",
+                              crystal=second).revisions[0].record_id
+        b.conn.execute("UPDATE atom SET origin = %s WHERE id = %s", (p, row2))
+    assert bundle.import_(b.conn, b.store, folder, agent=b.agent).counts["created"] == 1
+    n = b.conn.execute("SELECT id FROM atom WHERE origin = %s AND crystal::text = %s", (p, b.personal)).fetchone()[0]
+
+    def pairs():
+        return {(str(c), w) for c, w in b.conn.execute("SELECT crystal, cloud FROM version_pair WHERE mine = %s",
+                                                       (n,)).fetchall()}
+    both = {(str(b.crystal), p), (str(second), row2)}
+    assert pairs() == both
+    # and the same pairs are found again from the data, whatever wrote them first
+    b.conn.execute("DELETE FROM version_pair WHERE mine = %s", (n,))
+    store.discover(b.conn, record=n)
+    assert pairs() == both
+    b.conn.execute("DELETE FROM version_pair WHERE mine = %s", (n,))
+    store.discover(b.conn)
+    assert pairs() == both
