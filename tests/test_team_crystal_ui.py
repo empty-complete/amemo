@@ -465,6 +465,58 @@ def test_connect_previews_then_joins_and_says_what_failed(server_, world, kb, pg
     assert http.post(f"{V1}/join/preview", json={"code": again["code"]}).status_code == 200
 
 
+def _lost_once(http):
+    """remote._request к службе, у которого ответ на первый POST /join «не доходит»: сервер вход записал, клиент
+    получил unreachable (как при обрыве после отправки)."""
+    through, lost = _through(http), []
+
+    def request(method, url, **kw):
+        answer = through(method, url, **kw)
+        if method == "POST" and url.endswith("/api/v1/join") and not lost:
+            lost.append(answer)
+            raise remote.RemoteError("the server did not answer in time", code="unreachable", status=503)
+        return answer
+    return request, lost
+
+
+@pytest.mark.parametrize("client", ["cli", "settings"])
+def test_the_same_code_again_after_a_lost_answer_connects_from_amemo_itself(client, server_, world, kb, pg2,
+                                                                             monkeypatch):
+    """Ответ на вход не дошёл, а сервер код уже принял: тот же код с этого устройства подключает — и из amemo remote
+    add, и из «Подключить кристалл» (оба сначала спрашивают предпросмотр, и сервер узнаёт повтор по uid и
+    устройству). Первый токен отозван, подключение одно; чужой предпросмотр того же кода — по-прежнему отказ."""
+    from amemo import db
+    http = server_()
+    db.prepare(pg2)
+    request, lost = _lost_once(http)
+    monkeypatch.setattr(remote, "_request", request)
+    monkeypatch.setattr(sync, "transport_for", lambda conn, name: None)
+    monkeypatch.setattr(sync, "attach", lambda conn, name, transport=None: None)
+    agent, url = "person:gleb", "https://team.example.org"
+    made = team.invite(kb, role="member")
+
+    def connect():
+        if client == "cli":
+            return remote.add(pg2, url, made["code"], agent=agent)
+        return api.remote_connect(pg2, agent=agent, url=url, code=made["code"])
+
+    with pytest.raises(remote.RemoteError) as first:
+        connect()
+    assert first.value.code == "unreachable" and "same code" in str(first.value)
+    assert len(lost) == 1 and pg2.execute("SELECT count(*) FROM remote").fetchone()[0] == 0
+    done = connect()
+    assert done["role"] == "member"
+    assert pg2.execute("SELECT count(*) FROM remote").fetchone()[0] == 1
+    assert team.authenticate(kb, lost[0]["token"]) is None
+    token = pg2.execute("SELECT token FROM remote").fetchone()[0]
+    assert str(team.authenticate(kb, token).person) == lost[0]["member"]["uid"]
+    # без uid и устройства того входа код — использованный, как для любого другого
+    assert http.post(f"{V1}/join/preview", json={"code": made["code"]}).status_code == 403
+    seen = http.post(f"{V1}/join/preview", json={"code": made["code"], "uid": lost[0]["member"]["uid"],
+                                                 "device": "другое"})
+    assert seen.status_code == 403
+
+
 # --- M1: «Подключить» — всё или видимо незавершённое ---
 
 def _gleb(server_, kb, pg2, monkeypatch, **kw):

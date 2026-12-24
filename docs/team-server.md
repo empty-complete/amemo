@@ -130,8 +130,19 @@ paste the whole invitation link), check what the server says (the crystal and yo
 crystal has on your device, and connect. The first exchange starts at once and its progress is shown. The app shows
 the state of the exchange on the crystal's row and the records that did not reach the server.
 
-From the browser you enter a name; the server issues a person id and shows it. Run
+From the browser you enter a name; the page makes a person id and shows it. Run
 `amemo identity adopt <id>` in your own amemo later to use the same id there.
+
+**A personal base that became the server** (`amemo team init` on a base with records): its own person wrote those
+records and is not a member yet. Only the server command line lets this person in under the same id: `amemo team
+invite --member <uid>` (the uid from `amemo identity`; `--role`, default admin) makes an invitation that only this id
+can accept, from the amemo that holds it (`amemo remote add`); the web never offers it.
+
+The service itself runs as the person in `AMEMO_AGENT` (on a personal base by default `person:<your user name>`, the
+one that wrote the records), and that person cannot also be a member: the server would refuse to start. So take the
+uid from `amemo identity` first, then set `AMEMO_AGENT` of the service to another person (for example
+`person:amemo-server`), restart the service, and only then run `amemo team invite --member <uid>`. Both the command
+and the join refuse the person the service runs as (`409 service_person`), and the code is not used.
 
 ## Invitations
 
@@ -158,8 +169,8 @@ docker compose -f docker-compose.team.yml --env-file .env.team exec amemo amemo 
 - A person id that is already known in this crystal cannot join with an ordinary invitation, with one exception: an
   id the server knows only as the author of imported or exchanged records (never a member, no token, no invitation of
   its own). The person who joins with it becomes a member under it and the records keep their author; the access log
-  and the member list say so, with the name the records came with («joined as the author of 12 records, before:
-  Olga», «вошёл как автор 12 записей, раньше: Ольга»; also in `amemo team members` and `amemo team log`). **A second
+  and the member list say so, with the name the records came with («joined as the author of 12 imported records,
+  before: Olga», «вход как автор 12 перенесённых записей, раньше: Ольга»; also in `amemo team members` and `amemo team log`). **A second
   device of a member** joins with a *device invitation*: the member creates one for themselves with a signed-in device
   (`POST /api/v1/team/invitations` with `{"member": "<their uid>"}`), or an administrator creates one for a member
   who lost every device (`amemo team invite --member <uid>`). A device invitation keeps the member's role and expires
@@ -173,26 +184,37 @@ docker compose -f docker-compose.team.yml --env-file .env.team exec amemo amemo 
   they send replaces the old one and the access log has a new `join_device` row that says so. Their old tokens stay
   revoked.
 - If a connection breaks after the server accepted the code but before the answer arrived (a timeout), connecting
-  again with the same code from the same device within 15 minutes gives a new token, as long as the first one was
-  never used. Later, or from another device, the code is used up: ask the administrator for a device invitation.
+  again with the same code from the same device within 15 minutes (`amemo remote add`, Connect a crystal in Settings
+  or the browser page) gives a new token, as long as the first one was
+  never used. The browser page keeps its person id with the code for the session, so pressing Join again there does
+  the same. Later, or from another device, the code is used up: ask the administrator for a device invitation.
+- A device invitation pasted into the amemo of another computer that still has its own id is refused before the code
+  is used: press «Это я на другой машине» (This is me on another machine) in Settings there with the member's id
+  first, then connect again with the same code.
 
 ### When someone joined under another person's id
 
 The person id is not secret, so someone with an ordinary invitation can join under the id of an author of imported
-records before that author does. The member list shows it («joined as the author of N records, before: Olga»), and the
+records before that author does. The member list shows it («joined as the author of N imported records, before: Olga»), and the
 author then gets `409 identity_taken`. To give the id back without losing anything:
 
-1. Revoke the taker's devices, not the membership: the cross next to each device under their row in the member list
-   (or `GET` and `DELETE /api/v1/team/tokens`).
-2. Make a device invitation for that id (`amemo team invite --member <uid>`) and send it to the real author. Joining
-   with it gives them a token under their id, and the name they send replaces the taker's.
+1. Remove the member (`amemo team remove <uid>`, or Remove in the member list). This revokes every token of the id
+   and deletes the device invitations made for it, including one the taker may have kept for themselves.
+2. Readmit the real author: make a device invitation for that id (`amemo team invite --member <uid>`, or Readmit
+   (Вернуть) under Removed (Исключённые)) and send it to them. Joining with it lifts the removal and gives them a token
+   under their id, and the name they send replaces the taker's.
 3. Invite the taker again with an ordinary invitation if they should stay; they get an id of their own.
 
-Removing the taker first also works now: the device invitation then readmits the id.
+Revoking the taker's devices without removing the member is not enough: the taker keeps the name, and a device
+invitation they made for that id still lets them back in.
 
 Each device gets its own token (`amt_…`, 256 random bits, shown once; only its hash is stored). A member lists and
 revokes their own devices (`GET`/`DELETE /api/v1/team/tokens`); an administrator sees and revokes any. Revocation,
 removal and role changes apply to the next request: tokens are checked against the database on every request.
+
+A member's computer keeps its server token unprotected in its own database, so whoever copies that disk has the
+member's access until the device is revoked (Компьютер участника хранит токен сервера в своей базе открытым текстом:
+кто скопирует диск, получит доступ участника, пока устройство не отозвано).
 
 A member's agents use the same token with the header `X-Amemo-Agent: model:<name>` (`/mcp` always runs as a model;
 without the header it is `model:member.<member's name>`, a name no other member's model gets). Their batches record
@@ -288,7 +310,9 @@ docker compose -f docker-compose.team.yml --env-file .env.team up -d --wait
 The service applies database migrations when it starts. The image does not update itself. The new release tag is the
 newest on <https://github.com/empty-complete/amemo/releases>; the backup is made by the running old version before
 `up` starts the new one. Settings → Version and updates (Настройки → Версия и обновления) and `amemo update` on the
-server name these commands with the version they found.
+server name these commands with the version they found. The versions of the dependencies are fixed for each release
+(`/usr/share/amemo/constraints.txt` in the image), so a rebuild of the same tag installs the same ones, and their
+fixes come with the next release.
 
 ## Size of the server
 
@@ -297,6 +321,8 @@ Measured by CI (`.github/workflows/cloud.yml`, a 4-core runner) on every change 
 - **Building the image** (`docker compose … build`, the `release` target): about 60 seconds and about 0.3 GB of
   memory above an idle machine at its peak, almost all of it `pip` installing amemo from PyPI (job `cloud-release`).
 - **The running server** with a small crystal: the service about 90 MB, PostgreSQL about 45–60 MB, Caddy about 15 MB.
+- **Enforced, not only measured**: the job `cloud` runs every scenario with the three containers limited to 1 GB
+  together (the service 640 MB, PostgreSQL 288 MB, Caddy 96 MB, no swap on top; `tests/cloud/compose.ci.yml`).
 
 So **1 GB of RAM is enough** to build and run the server, also when an update builds while the server keeps running;
 no swap is needed. Building the sources with the `web` target (development, CI) is different: the web interface is

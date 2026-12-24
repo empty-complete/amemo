@@ -57,7 +57,8 @@ class TeamError(ValueError):
     """Неверное действие с командой; code и status — для служб (problem+json), сообщение — для человека."""
 
     STATUS = {"not_initialised": 409, "invitation_invalid": 403, "identity_taken": 409, "identity_mismatch": 409,
-              "last_admin": 409, "not_found": 404, "bad_request": 400, "forbidden": 403, "used": 409}
+              "last_admin": 409, "not_found": 404, "bad_request": 400, "forbidden": 403, "used": 409,
+              "service_person": 409}
 
     def __init__(self, message: str, *, code: str):
         super().__init__(message)
@@ -224,14 +225,30 @@ def _invite(conn, *, role, member, expires: timedelta | None, actor) -> dict:
             "created_at": row[0].isoformat(), "expires_at": row[1].isoformat()}
 
 
+def _service_person(person, agent: str, *, joining: bool) -> TeamError:
+    """Человек, от имени которого работает служба (Settings.agent), не может стать участником: при следующем запуске
+    служба откажется стартовать (service/app.py, owner_clash). Сначала другой AMEMO_AGENT и перезапуск."""
+    then = ("the code is kept: an administrator of the server sets AMEMO_AGENT to another person:<name> and "
+            "restarts the service, then join again") if joining else (
+        "set AMEMO_AGENT of the service to another person:<name> and restart it first, then make the invitation "
+        "(docs/team-server.md, First administrator)")
+    return TeamError(f"the id {person} is the person this server runs as ({agent}); as a member it would stop the "
+                     f"server from starting: {then}", code="service_person")
+
+
 def invite(conn: psycopg.Connection, *, role=None, member=None, days=None, hours=None, actor: uuid.UUID | None = None,
-           address: str | None = None) -> dict:
+           address: str | None = None, reserved: frozenset[str] = frozenset()) -> dict:
     """Новое приглашение: обычное (role) или устройства (member — uid участника). Код — в ответе один раз. Кто
     вправе — решает вызывающий (access.may_invite, CLI сервера — оператор).
 
     Приглашение устройства для исключённого участника возвращает его (readmit): при входе removed_at снимается,
     роль — role (по умолчанию та, что была), имя обновляется, в журнале — join_device с detail.readmitted. Его
-    делает только администратор или CLI сервера; роль хранится в строке журнала приглашения (detail.readmit)."""
+    делает только администратор или CLI сервера; роль хранится в строке журнала приглашения (detail.readmit).
+
+    member — человек этой базы, который не участник (личная база, ставшая сервером, — её владелец), и actor None
+    (только CLI сервера): обычное приглашение с ролью role (по умолчанию admin), по которому войдёт только этот uid
+    (detail.person строки invite); в ответе — person. reserved — агенты службы (Settings.agent): их человека так не
+    пригласить (service_person)."""
     db.require_autocommit(conn)
     if member is None and role is None:
         raise TeamError("exactly one of role (a new person) and member (another device of a member) is required",
@@ -242,13 +259,20 @@ def invite(conn: psycopg.Connection, *, role=None, member=None, days=None, hours
     with conn.transaction():
         _require(conn)
         _lock(conn)
-        readmit = None
+        readmit = own = None
         if member is not None:
             held = conn.execute("SELECT role, removed_at IS NOT NULL FROM member WHERE person = %s",
                                 (member,)).fetchone()
-            if held is None:
+            if held is None and actor is None and _own_person(conn, member):
+                # человек этой базы (личная база стала сервером): строки member у него нет, приглашение устройства
+                # (invitation.member ссылается на member) невозможно — обычное приглашение, привязанное к его uid
+                agent = conn.execute("SELECT agent FROM person WHERE uid = %s", (member,)).fetchone()[0]
+                if agent in reserved:
+                    raise _service_person(member, agent, joining=False)
+                own, member, role = member, None, role or "admin"
+            elif held is None:
                 raise TeamError(f"no member {member}", code="not_found")
-            if held[1]:                               # исключён: приглашение его вернёт
+            elif held[1]:                             # исключён: приглашение его вернёт
                 if actor is not None and _member_role(conn, actor) != "admin":
                     raise TeamError("only an administrator readmits a removed member", code="forbidden")
                 readmit = role or held[0]
@@ -257,7 +281,10 @@ def invite(conn: psycopg.Connection, *, role=None, member=None, days=None, hours
                                 code="bad_request")
         made = _invite(conn, role=None if member is not None else role, member=member, expires=span, actor=actor)
         if member is None:
-            _log(conn, "invite", actor=actor, address=address, detail={"invitation": made["id"], "role": role})
+            detail = {"invitation": made["id"], "role": role}
+            if own is not None:                       # только CLI сервера: человек этой базы входит под своим uid
+                detail["person"] = made["person"] = str(own)
+            _log(conn, "invite", actor=actor, person=own, address=address, detail=detail)
         else:
             action = "device_invite" if actor == member else "device_invite_for_member"
             detail = {"invitation": made["id"]}
@@ -266,6 +293,21 @@ def invite(conn: psycopg.Connection, *, role=None, member=None, days=None, hours
                 made["readmit"] = readmit
             _log(conn, action, actor=actor, person=member, address=address, detail=detail)
     return made
+
+
+def _own_person(conn, person: uuid.UUID) -> bool:
+    """person — человек этой базы, который не участник: у него есть агент (личная база, ставшая сервером, — её
+    владелец; identity.ensure), строки member нет. Его впускает только CLI сервера (invite с actor None): обычное
+    приглашение, привязанное к его uid (detail.person строки invite в журнале). Веб этого не предлагает."""
+    return conn.execute("SELECT 1 FROM person p WHERE p.uid = %s AND p.agent IS NOT NULL AND NOT EXISTS "
+                        "(SELECT 1 FROM member m WHERE m.person = p.uid)", (person,)).fetchone() is not None
+
+
+def _bound_person(conn, invitation) -> uuid.UUID | None:
+    """uid, к которому CLI сервера привязал обычное приглашение (detail.person строки invite), или None."""
+    row = conn.execute("SELECT detail->>'person' FROM access_log WHERE action = 'invite' "
+                       "AND detail->>'invitation' = %s ORDER BY id DESC LIMIT 1", (str(invitation),)).fetchone()
+    return uuid.UUID(row[0]) if row and row[0] else None
 
 
 def _member_role(conn, person) -> str | None:
@@ -376,11 +418,13 @@ def join(conn: psycopg.Connection, code, *, name=None, uid=None, device=None, ad
             if member is not None:
                 result = _join_device(conn, member, uid, device, name=name, readmit=_readmit_role(conn, iid))
             else:
-                result = _join_new(conn, role, name, uid, device, created_by, reserved)
+                result = _join_new(conn, role, name, uid, device, created_by, reserved,
+                                   own=_bound_person(conn, iid) if created_by is None else None)
             person = uuid.UUID(result["member"]["uid"])
             authored = result.pop("as_author", None)
             before = result.pop("as_author_name", None)
             readmitted = result.pop("readmitted", None)
+            own = result.pop("own", None)
             conn.execute("UPDATE invitation SET used_at = now(), used_by = %s WHERE id = %s", (person, iid))
             detail = {"invitation": str(iid), "token": result["token_id"], "device": device}
             if authored is not None:                  # «вошёл как автор N перенесённых записей, раньше: Ольга»
@@ -388,6 +432,8 @@ def join(conn: psycopg.Connection, code, *, name=None, uid=None, device=None, ad
                 detail["as_author_name"] = before
             if readmitted is not None:                # исключённый участник вернулся
                 detail["readmitted"] = readmitted
+            if own:                                   # человек этой базы вошёл под своим uid (CLI сервера)
+                detail["own_person"] = True
             _log(conn, "join_device" if member is not None else "join", actor=person, person=person,
                  address=address, detail=detail)
     except TeamError as e:
@@ -397,18 +443,31 @@ def join(conn: psycopg.Connection, code, *, name=None, uid=None, device=None, ad
     return {**result, "crystal": crystal(conn)}
 
 
-def preview(conn: psycopg.Connection, code) -> dict:
+def preview(conn: psycopg.Connection, code, *, uid=None, device=None) -> dict:
     """Что даст приглашение, не тратя его: кристалл, роль (у приглашения устройства — роль участника), приглашение ли
     это устройства, до какого времени оно действует, формат обмена и версия amemo сервера. Так человек видит, куда он
     подключается, до того как сервер выдаст токен. Неверный, неизвестный, истёкший, использованный код и код, который
-    создатель больше не вправе выдать, — тот же invitation_invalid, что у join."""
+    создатель больше не вправе выдать, — тот же invitation_invalid, что у join.
+
+    Исключение — повтор входа (как у join, _join_again): код использован в пределах REJOIN_WINDOW тем же uid с того же
+    устройства, а выданный тогда токен ни разу не использован. Тогда ответ — роль участника и repeat: true, и клиент
+    (amemo remote add, «Подключить кристалл») может послать тот же код ещё раз."""
+    # имя устройства — до кода, как у join: неверное — 400 для любого кода, и по нему не отличить недавно
+    # использованный код от неверного
+    device = _device(device) if device not in (None, "") else None
     wanted = digest(code)
-    row = conn.execute("SELECT hash, role, member, created_by, expires_at, (used_at IS NULL AND expires_at > now()) "
-                       "FROM invitation WHERE hash = %s", (wanted,)).fetchone() if initialised(conn) else None
+    row = conn.execute("SELECT hash, role, member, created_by, expires_at, (used_at IS NULL AND expires_at > now()), "
+                       "id, used_by, used_at > now() - %s FROM invitation WHERE hash = %s",
+                       (REJOIN_WINDOW, wanted)).fetchone() if initialised(conn) else None
+    if row is not None and hmac.compare_digest(row[0], wanted) and not row[5] and row[8]:
+        held = _repeatable(conn, row[6], row[7], uid, device)
+        if held is not None:
+            return {"crystal": crystal(conn), "role": held[1][0], "device": row[2] is not None,
+                    "expires_at": row[4].isoformat(), "format": "amem.sync/1", "repeat": True}
     if row is None or not hmac.compare_digest(row[0], wanted) or not row[5] or not _issuer_may(conn, row[3], row[1],
                                                                                                     row[2]):
         raise TeamError(INVALID, code="invitation_invalid")
-    _, role, member, _, expires_at, _ = row
+    _, role, member, _, expires_at = row[:5]
     if member is not None:
         held = conn.execute("SELECT role FROM member WHERE person = %s AND removed_at IS NULL", (member,)).fetchone()
         readmit = None if held else conn.execute(
@@ -478,7 +537,25 @@ def _join_again(conn, invitation, used_by, uid, device: str) -> dict | None:
     """Повтор входа тем же кодом в пределах REJOIN_WINDOW тем же uid и устройством, когда выданный тогда токен ни
     разу не использован: клиент не дождался ответа (тайм-аут), а вход уже записан. Прежний токен отзывается,
     выдаётся новый. Иначе None — обычный отказ invitation_invalid."""
-    if uid in (None, "") or used_by is None:
+    found = _repeatable(conn, invitation, used_by, uid, device)
+    if found is None:
+        return None
+    first, held = found
+    person = used_by
+    unused = conn.execute("UPDATE access_token SET revoked_at = now(), revoked_by = %s WHERE id = %s "
+                          "AND last_used_at IS NULL AND revoked_at IS NULL", (person, first)).rowcount
+    if not unused:
+        return None
+    token, tid = _issue(conn, person, device)
+    return {"token": token, "token_id": str(tid),
+            "member": {"uid": str(person), "name": held[1], "agent": held[2], "role": held[0]}}
+
+
+def _repeatable(conn, invitation, used_by, uid, device: str | None):
+    """Можно ли повторить вход по использованному коду (ничего не меняет): uid тот же, что вошёл, с того же
+    устройства, выданный тогда токен не отозван и ни разу не использован, участник не исключён. Да — (id того
+    токена, (роль, имя, агент)), иначе None."""
+    if uid in (None, "") or used_by is None or device is None:
         return None
     try:
         person = _uid(uid)
@@ -491,20 +568,33 @@ def _join_again(conn, invitation, used_by, uid, device: str) -> dict | None:
                          (str(invitation), device)).fetchone()
     if first is None or first[0] is None:
         return None
-    unused = conn.execute("UPDATE access_token SET revoked_at = now(), revoked_by = %s WHERE id = %s "
-                          "AND last_used_at IS NULL AND revoked_at IS NULL", (person, first[0])).rowcount
+    if conn.execute("SELECT 1 FROM access_token WHERE id = %s AND last_used_at IS NULL AND revoked_at IS NULL",
+                    (first[0],)).fetchone() is None:
+        return None
     held = conn.execute("SELECT m.role, p.name, p.agent FROM member m JOIN person p ON p.uid = m.person "
                         "WHERE m.person = %s AND m.removed_at IS NULL", (person,)).fetchone()
-    if not unused or held is None:
-        return None
-    token, tid = _issue(conn, person, device)
-    return {"token": token, "token_id": str(tid),
-            "member": {"uid": str(person), "name": held[1], "agent": held[2], "role": held[0]}}
+    return (first[0], held) if held is not None else None
 
 
-def _join_new(conn, role: str, name, uid, device: str, invited_by, reserved: frozenset[str]) -> dict:
+def _join_new(conn, role: str, name, uid, device: str, invited_by, reserved: frozenset[str], *,
+              own: uuid.UUID | None = None) -> dict:
     name = _name(name)
     authored = None                                   # человек известен только как автор: сколько его записей
+    if own is not None:
+        # приглашение CLI сервера для человека этой базы: входит только он, под своим uid и со своим агентом —
+        # записи, которые он писал до сервера, остаются его
+        if uid in (None, "") or _uid(uid) != own:
+            raise TeamError("this invitation is for another person", code="identity_mismatch")
+        held = conn.execute("SELECT agent FROM person WHERE uid = %s FOR UPDATE", (own,)).fetchone()
+        if held is None or held[0] is None or not _own_person(conn, own):
+            raise TeamError(INVALID, code="invitation_invalid")
+        if held[0] in reserved:                       # код не тратится: транзакция откатывается
+            raise _service_person(own, held[0], joining=True)
+        conn.execute("UPDATE person SET name = %s WHERE uid = %s", (name, own))
+        conn.execute("INSERT INTO member (person, role, invited_by) VALUES (%s, %s, NULL)", (own, role))
+        token, tid = _issue(conn, own, device)
+        return {"token": token, "token_id": str(tid), "own": True,
+                "member": {"uid": str(own), "name": name, "agent": held[0], "role": role}}
     if uid not in (None, ""):
         person = _uid(uid)
         known = conn.execute("SELECT agent FROM person WHERE uid = %s FOR UPDATE", (person,)).fetchone()
@@ -514,7 +604,7 @@ def _join_new(conn, role: str, name, uid, device: str, invited_by, reserved: fro
                 raise TeamError(f"the id {person} is already taken in this crystal (a member, a removed member or "
                                 "the person of this server): another device of a member joins with a device "
                                 "invitation, and an administrator readmits a removed member with a device "
-                                "invitation for this id (docs/team-server.md, Members)", code="identity_taken")
+                                "invitation for this id (docs/team-server.md, Invitations)", code="identity_taken")
     else:
         person = uuid7()                              # человек пришёл без идентификатора (браузер): выдаёт сервер
     before = conn.execute("SELECT name FROM person WHERE uid = %s", (person,)).fetchone() if authored is not None \
