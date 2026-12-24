@@ -1367,8 +1367,8 @@ def object_upload(conn: psycopg.Connection, store: ObjectStore, docs: Path | Non
 def object_mark(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, path, status, *, agent: str,
                 note=None) -> dict:
     """Отметить, что из документа атомизировано (objects.mark: parsed, partial, skipped). Документа ещё нет в базе —
-    он принимается из папки документов (objects.ingest: копия в хранилище), как источник при submit. Ответ —
-    object_status после отметки."""
+    он принимается из папки документов (objects.ingest: файл отмечен на месте, без копии), как источник при submit.
+    Ответ — object_status после отметки."""
     from . import visibility
     statuses = tuple(sorted(objects.STATUSES))
     status = _enum(status, "status", statuses)
