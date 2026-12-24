@@ -199,6 +199,23 @@ class Server:
         check(found, f"amemo {' '.join(args)} printed no invitation link", out)
         return found.group(0)
 
+    def snapshot(self) -> str:
+        """docs, Backups: amemo backup create --snapshot — the path of the copy, as the restore command it prints."""
+        printed = self.amemo("backup", "create", "--snapshot").stdout
+        found = re.search(r"amemo backup restore (\S+)", printed)
+        check(found, "amemo backup create --snapshot printed no restore command", printed)
+        return found.group(1)
+
+    def restore(self, path: str) -> None:
+        """docs, Backups: the server restored from a copy on an empty database and file store, then started."""
+        self.run("stop", "amemo", "caddy")
+        self.run("rm", "-f", "amemo")
+        sh("docker", "volume", "rm", "amemo-team-objects")
+        self.run("exec", "-T", "db", "dropdb", "-U", "amemo", "amemo")
+        self.run("exec", "-T", "db", "createdb", "-U", "amemo", "amemo")
+        self.run("run", "--rm", "amemo", "amemo", "backup", "restore", path)
+        self.up()
+
     def limits(self) -> dict[str, int]:
         """The memory limit of each running container of the server (compose.ci.yml): 1 GB for all together."""
         ids = self.run("ps", "-q", quiet=True).stdout.split()

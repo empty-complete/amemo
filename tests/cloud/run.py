@@ -2,8 +2,9 @@
 
 prepare — .env.team and the test Caddyfile in the checkout (before the documented build); main — amemo init && amemo
 team init, up, then the scenarios s*.py in order and the version scenarios v*.py (each part runs even when one
-before it failed); versions — w*.py (random walk), p*.py (5000 records), m*.py (an older client), r*.py (the server
-rebuilt, last); older-server — o*.py, this client with a server built from CLOUD_OLD_REPO; upgrade — the same from a checkout of 0.1.0a18, then u*.py;
+before it failed); versions — p*.py (5000 records), m*.py (an older client), r*.py (the server rebuilt, last);
+walk — w*.py, the random walk of three computers for the seeds of CLOUD_WALK_SEEDS; older-server — o*.py, this
+client with a server built from CLOUD_OLD_REPO; upgrade — the same from a checkout of 0.1.0a18, then u*.py;
 release — the release target (built before with CLOUD_TARGET=release) only up to a healthy service.
 """
 import json
@@ -61,10 +62,13 @@ def main(argv: list[str]) -> int:
         venvs = {"branch": Path(os.environ["CLOUD_VENV"])}
         return live.main(scenarios("s") + scenarios("v"), setup=lambda: started(live.Server(), venvs),
                          teardown=finished)
-    if what == "versions":                                   # the random walk, 5000 records, an older client, rebuilt
+    if what == "versions":                                   # 5000 records, an older client, the server rebuilt
         venvs = {"branch": Path(os.environ["CLOUD_VENV"]), "old": Path(os.environ["CLOUD_VENV_OLD"])}
-        return live.main(scenarios("w") + scenarios("p") + scenarios("m") + scenarios("r"),
+        return live.main(scenarios("p") + scenarios("m") + scenarios("r"),
                          setup=lambda: started(live.Server(), venvs), teardown=finished)
+    if what == "walk":                                       # the random walk, one seed per job (CLOUD_WALK_SEEDS)
+        venvs = {"branch": Path(os.environ["CLOUD_VENV"])}
+        return live.main(scenarios("w"), setup=lambda: started(live.Server(), venvs), teardown=finished)
     if what == "older-server":                               # this client with a server of the older main
         repo = Path(os.environ["CLOUD_OLD_REPO"])
         venvs = {"branch": Path(os.environ["CLOUD_VENV"])}

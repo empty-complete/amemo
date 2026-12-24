@@ -4,8 +4,6 @@ Backup: the connection goes on; what the server lost is a line «есть тол
 Bundle: one question when connecting, «это тот же кристалл, созданный заново?»; yes — the pairs move by record id,
 earlier answers hold (kept by version key). (The check: «Asked: 1».)
 """
-import re
-
 from live import check, log, sh, step, unique
 from versions import body_lines, edit_note, graph, keep, other, own, part, strip, write_note
 
@@ -29,18 +27,11 @@ def scenario_4(world):
             b.exchange()
             keep(b, ym)
         with step("4: a snapshot; then Антон edits x, Божена receives it; the server is restored from the copy"):
-            printed = server.amemo("backup", "create", "--snapshot").stdout
-            path = re.search(r"amemo backup restore (\S+)", printed).group(1)
+            path = server.snapshot()
             edit_note(a, xa, lines=[f"{x}: после копии"] + three(x)[1:])
             a.exchange()
             b.exchange()
-            server.run("stop", "amemo", "caddy")
-            server.run("rm", "-f", "amemo")
-            sh("docker", "volume", "rm", "amemo-team-objects")
-            server.run("exec", "-T", "db", "dropdb", "-U", "amemo", "amemo")
-            server.run("exec", "-T", "db", "createdb", "-U", "amemo", "amemo")
-            server.run("run", "--rm", "amemo", "amemo", "backup", "restore", path)
-            server.up()
+            server.restore(path)
         with step("4: the connection goes on: «есть только у вас» for what the server lost; pairs and answer hold"):
             b.exchange(ok=(200, 401, 403, 409, 503))
             log(f"after the restore: {b.remote().get('state')}: {b.remote().get('error')}")
