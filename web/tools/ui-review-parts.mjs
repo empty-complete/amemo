@@ -39,10 +39,120 @@ const TOGETHER = [
   ["45-review-duplicate", "50-duplicate-scan"],
   // deviations and the team work records (teamWorkRecords makes them once)
   ["63-deviation-empty", "68-decision-page"],
+  // the profile name (changed and put back), a bundle import, a second migration, projects, adopting a profile
+  ["70-profile-name", "71-profile-adopt"],
 ];
+/** Scenes whose changes to the base the later scenes show: the wizard's first start, the crystals of the sample
+ * (ensureCrystals moves records into them; 45-crystal and others only read them). A part, or the scenes run alone,
+ * that begin after one of these first run it on their base into a folder that is thrown away. */
+const PRELUDE = ["00-connection-wizard-quiet", "30-crystal-search"];
 /** Seconds of a scene on CI (light, desktop); a scene not listed counts as DEFAULT. Only the sizes of the parts
  * depend on them. */
-const SECONDS = {};
+const SECONDS = {
+  "00-connection-wizard-quiet": 5,
+  "39-connections": 6,
+  "39-connection-wizard": 9,
+  "40-connections-cloud": 5,
+  "50-cloud-one-button": 50,
+  "01-capture-empty": 3,
+  "02-capture-typing": 10,
+  "02-capture-info": 3,
+  "03-quick-suggestions": 12,
+  "04-map": 6,
+  "05-map-stats": 6,
+  "06-map-filters": 5,
+  "06b-map-filters-tags": 6,
+  "07-map-fullscreen": 7,
+  "08-search-dropdown": 4,
+  "09-record-note": 4,
+  "10-nav-tree": 7,
+  "11-nav-rail": 4,
+  "12-settings": 20,
+  "13-base": 5,
+  "14-keeper-chat": 5,
+  "14b-catalyst": 23,
+  "16-author-scope": 14,
+  "17-keeper-accounts": 9,
+  "17-keeper-marks": 9,
+  "17-keeper-effort": 6,
+  "18-join": 4,
+  "18-signin-drafts": 2,
+  "30-crystal-search": 6,
+  "31-crystal-records-home": 11,
+  "32-crystal-map": 8,
+  "33-crystal-record": 4,
+  "34-crystal-settings": 9,
+  "35-crystal-move": 10,
+  "36-crystal-migration-sources": 8,
+  "36-crystal-migration": 11,
+  "37-capture-button": 4,
+  "38-author-mark": 4,
+  "41-review-queue": 10,
+  "41-catalyst-settings": 6,
+  "45-crystal": 24,
+  "70-crystal-states": 22,
+  "40-team-connect": 12,
+  "41-team-states": 10,
+  "42-team-leave": 6,
+  "43-team-records": 17,
+  "44-team-publish": 5,
+  "52-team-personal-copy": 4,
+  "45-team-divergence": 4,
+  "46-team-section": 7,
+  "47-team-member": 6,
+  "48-team-server": 6,
+  "40-status-bar": 14,
+  "41-projects": 6,
+  "39-drafts": 11,
+  "40-library-crystals": 7,
+  "45-review-duplicate": 4,
+  "46-record-merge": 5,
+  "47-merged-bar": 4,
+  "49-clear-pairs": 3,
+  "50-tag-settings": 15,
+  "48-capture-same-name": 4,
+  "50-duplicate-scan": 4,
+  "51-catalyst-duplicates": 5,
+  "53-documents-settings": 9,
+  "48-editor-mention": 3,
+  "41-fx-dictation-all": 9,
+  "42-fx-save-all": 4,
+  "43-fx-catalyst-all": 6,
+  "41-fx-dictation-calm": 9,
+  "41-fx-dictation-off": 9,
+  "42-fx-save-off": 4,
+  "43-fx-catalyst-off": 6,
+  "70-catalyst-commands": 5,
+  "71-catalyst-research": 5,
+  "73-catalyst-team": 6,
+  "74-catalyst-revision": 4,
+  "75-catalyst-resources": 8,
+  "76-catalyst-memory": 6,
+  "78-ontology-wizard": 5,
+  "79-catalyst-question": 64,
+  "60-news-events": 3,
+  "61-news-empty": 3,
+  "62-news-offline": 3,
+  "63-deviation-empty": 3,
+  "64-deviation-error": 3,
+  "65-deviation-filled": 3,
+  "66-deviation-page": 5,
+  "67-superseded-chain": 5,
+  "68-question-closed": 5,
+  "68-decision-page": 5,
+  "69-kinds-admin": 6,
+  "69-kinds-member": 5,
+  "69-kinds-personal": 5,
+  "70-profile-name": 9,
+  "75-bundle-import-crystal": 6,
+  "74-migration-again": 8,
+  "73-projects-bind": 8,
+  "72-migration-folder-dialog": 7,
+  "71-profile-adopt": 6,
+  "41-fx-dictation-voice-silent": 5,
+  "41-fx-dictation-voice-quiet": 4,
+  "41-fx-dictation-voice-loud": 7,
+};
 const DEFAULT = 8;
 
 function run(args, env, label) {
@@ -114,17 +224,25 @@ for (const [i, p] of parts.entries())
   console.log(`part ${i + 1}: ${p.length} scenes, ${p[0]} … ${p.at(-1)}, ${bases[i]}`);
 console.log(`alone after the parts: ${alone.length} scenes, ${bases[0]}`);
 
+/** Run `scenes` on `base` into `folder`, after the PRELUDE scenes that come before them and the base has not seen. */
+async function runPart(base, scenes, folder, label, seen = []) {
+  const first = names.indexOf(scenes[0]);
+  const prelude = PRELUDE.filter((p) => names.indexOf(p) < first && !scenes.includes(p) && !seen.includes(p));
+  let code = 0;
+  if (prelude.length) {
+    console.log(`${label}: first ${prelude.join(", ")} (not kept)`);
+    const env = { REVIEW_SCENES: prelude.join(",") };
+    code = await run([base, theme, viewportName, join(work, `prelude-${label}`)], env, `${label}, prelude`);
+  }
+  const env = { REVIEW_SCENES: scenes.join(",") };
+  return Math.max(code, await run([base, theme, viewportName, folder], env, label));
+}
+
 const folders = parts.map((_, i) => join(work, `part-${i + 1}`));
-const codes = await Promise.all(
-  parts.map((p, i) =>
-    run([bases[i], theme, viewportName, folders[i]], { REVIEW_SCENES: p.join(",") }, `part ${i + 1}`),
-  ),
-);
+const codes = await Promise.all(parts.map((p, i) => runPart(bases[i], p, folders[i], `part ${i + 1}`)));
 if (alone.length) {
   folders.push(join(work, "alone"));
-  codes.push(
-    await run([bases[0], theme, viewportName, folders.at(-1)], { REVIEW_SCENES: alone.join(",") }, "alone"),
-  );
+  codes.push(await runPart(bases[0], alone, folders.at(-1), "alone", parts[0]));
 }
 
 // join the parts, in their order, into the folder of the job
