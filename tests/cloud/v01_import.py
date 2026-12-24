@@ -124,7 +124,8 @@ def scenario_10(world):
     def run(w):
         e = w.member("v10e", "Ева", role=None)
         tag = unique("папка")
-        notes = {f"Заметка {i} {tag}": f"# Заметка {i}\n\nТекст заметки {i} из папки {tag}.\n" for i in range(6)}
+        # the title of a note is its first heading (notes_md.parse): the same as the file name, so it is found by it
+        notes = {f"Заметка {i} {tag}": f"# Заметка {i} {tag}\n\nТекст заметки {i} из папки {tag}.\n" for i in range(6)}
         with step("10: one Obsidian folder moved at home and on the server"):
             folder = WORK / "vault-v10" / "Хранилище"
             vault(folder, notes)

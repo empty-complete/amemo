@@ -163,11 +163,32 @@ def _concerns(m: Member, record: str) -> bool:
         return True
 
 
+def dialog(m: Member, crystal: str) -> None:
+    """The last step of the connect dialog: the summary of the crystal as the first exchange left it. The app opens
+    it there only (CrystalSummary place="connect"; in Settings it is one closed line): it asks when records were
+    already here (or same ones written apart) and a row has something to answer; «Потом» closes it for good. The
+    records of its rows «новее» and «только теги» are answered there with one click: their strips are not asked."""
+    try:
+        s = summary(m, crystal)
+    except HTTPError:                                        # an older amemo: no summary at all
+        return
+    c = s["counts"]
+    asks = bool(s.get("shared") or c.get("equal")) and not s.get("later") and any(c.get(k) for k in SUMMARY_ROWS)
+    covered = set()
+    if asks:
+        for row in ("newer", "sets_only"):
+            for ref in listed(m, row, crystal, cap=6000):
+                o = other(m, ref)
+                if o:
+                    covered.add(f"strip:{ref}:{o['head']}")
+    m.dialogs = {**getattr(m, "dialogs", {}), crystal: {"asks": asks, "covered": covered}}
+
+
 def asked_now(m: Member) -> set[str]:
     """What asks this person for an answer right now, one id per question:
-    summary:<crystal> — the summary of a connected crystal opens by itself (not «Потом», a row to answer);
-    strip:<ref>:<cloud head> — a strip on a record (one cloud text is one question); while the summary is open, the
-      records of its rows «новее» and «только теги» are answered there and are not counted again;
+    summary:<crystal> — the summary in the connect dialog asked (dialog());
+    strip:<ref>:<cloud head> — a strip on a record (one cloud text is one question), unless the summary of the
+      connect dialog answered that very text;
     review:<item> — an open review item (a proposal waiting for a decision, a divergence)."""
     found: set[str] = set()
     for state in ("queued", "claimed"):
@@ -180,18 +201,17 @@ def asked_now(m: Member) -> set[str]:
     for c in m.crystals()["crystals"]:
         if not c.get("remote"):
             continue
+        shown = getattr(m, "dialogs", {}).get(c["id"]) or {"asks": False, "covered": set()}
+        if shown["asks"]:
+            found.add(f"summary:{c['id']}")
         try:
-            s = summary(m, c["id"])
+            summary(m, c["id"])
         except HTTPError:
             continue
-        open_ = not s.get("later") and any(s["counts"].get(k) for k in SUMMARY_ROWS)
-        if open_:
-            found.add(f"summary:{c['id']}")
-        rows = ("look",) if open_ else ("newer", "look")
-        for row in rows:
+        for row in ("newer", "look"):
             for ref in listed(m, row, c["id"], cap=400):
                 o = other(m, ref)
-                if o and o["state"] in STRIP and not o.get("kept"):
+                if o and o["state"] in STRIP and not o.get("kept") and f"strip:{ref}:{o['head']}" not in shown["covered"]:
                     found.add(f"strip:{ref}:{o['head']}")
     return found
 
@@ -301,7 +321,10 @@ def bulk(m: Member, action: str, *, crystal: str | None = None) -> dict:
     run = m.request("POST", f"/api/v1/crystals/{crystal}/versions", body, ok=(200, 202))
     wait(f"the bulk {action} of {m.name} finishes", lambda: summary(m, crystal).get("running") is None,
          timeout=600, every=2)
-    return {**run, "summary": summary(m, crystal)}
+    now = summary(m, crystal)
+    # the run answers at once (it goes on in the background): its changesets are in the summary's «last» when done
+    last = now.get("last") or {} if run.get("state") == "running" else {}
+    return {**run, **last, "summary": now}
 
 
 def write_note(m: Member, label: str, lines: list[str], *, crystal: str | None = None, tags=(), private=False,
@@ -369,14 +392,24 @@ class Watch:
         plain = unique(f"НЕОТПРАВЛЕННОЕ-{key}")
         write_note(m, f"Своё {plain}", [f"Никуда не публиковалось: {plain}"], crystal=m.personal)
         self.secrets[m.key] = [secret, plain]
+        self.adopt(m)
         if role or link:
             m.connect(link or self.world.server.invite(role=role))
-        self.adopt(m)
+            self.before[m.key] = m.own_rows()
         return m
 
     def adopt(self, m: Member) -> None:
         """Start watching a member (also one made by another scenario)."""
+        if not getattr(m, "dialog_watched", False):
+            plain = m.connect
+
+            def connect(link: str, label: str | None = None) -> dict:
+                out = plain(link, label)
+                dialog(m, m.team_id)
+                return out
+            m.connect, m.dialog_watched = connect, True
         if m not in self.people:
+            m.dialogs = {}                           # a connect dialog of an earlier scenario is not shown again
             self.people.append(m)
             CLICKS[m.key] = Clicks()
             self.before[m.key] = m.own_rows()

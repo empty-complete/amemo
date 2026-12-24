@@ -14,6 +14,7 @@ import re
 from live import HTTPError, check, log, step, unique
 from versions import (body_lines, bulk, clicked, edit_note, graph, keep, merge, other, own, part, strip, summary, take,
                       write_note)
+import versions
 
 
 def three(label: str) -> list[str]:
@@ -29,6 +30,18 @@ def pair(w, a, b, label: str) -> tuple[str, str]:
     mine = own(b, cloud_b)
     check(mine != cloud_b, "«Вести свою версию» did not make an own record", mine)
     return cloud_a, mine
+
+
+def split_text(payload: dict) -> str:
+    """The text a split indexes (link_review.revision_text): every language slot of label, summary_plain, body and
+    description in that order, a repeated piece read once, joined by blank lines."""
+    pieces: list[str] = []
+    for name in ("label", "summary_plain", "body", "description"):
+        value = payload.get(name)
+        for text in (value.values() if isinstance(value, dict) else [value] if isinstance(value, str) else []):
+            if text and text not in pieces:
+                pieces.append(text)
+    return "\n\n".join(pieces)
 
 
 def merged_record(m, survivor: str, retired: str) -> dict:
@@ -78,12 +91,20 @@ def scenario_2(world):
             o = other(b, ym)
             check(o and o["state"] == "apart_same" and o["places"] == 1, "one line changed by both is not one place",
                   strip(b, ym))
-            try:
-                b.post(f"/api/v1/records/{ym}/versions/merge", {"with": o["head"], "heads": {
-                    "mine": b.record(ym)["revision_id"], "other": o["head"]}, "choices": []})
-                check(False, "a merge without a choice for the open place was written")
-            except HTTPError as e:
-                check(e.status == 400, "a merge without a choice is not refused as choice_missing", e.body)
+            # the merge names the preview it was chosen in (its digest, PR 253): without it — version_moved;
+            # with it and no choice for the open place — choice_missing; nothing is written either way
+            shown = versions.merge_preview(b, ym)
+            asked = {"with": o["head"], "heads": shown["heads"], "choices": []}
+            for body, status, code in ((asked, 409, "version_moved"),
+                                       (asked | {"digest": shown["digest"]}, 400, "choice_missing")):
+                try:
+                    b.post(f"/api/v1/records/{ym}/versions/merge", body)
+                    check(False, "a merge without a choice for the open place was written", body)
+                except HTTPError as e:
+                    check(e.status == status and e.code == code, f"a merge without a choice is not refused as {code}",
+                          e.body)
+            check(body_lines(b, ym) == [three(y)[0], f"{y}: два от Бориса", three(y)[2]],
+                  "a refused merge changed my text", body_lines(b, ym))
             preview, _ = merge(b, ym, choose=lambda place: "both")
             got = body_lines(b, ym)
             check(f"{y}: два от Анны" in got and f"{y}: два от Бориса" in got, "«оба» did not keep both lines", got)
@@ -137,9 +158,14 @@ def scenario_9_11(world):
                   "record", run_)
         with step("11: my E is split into parts: the pair stays with the parent, the parts do not follow"):
             view = b.record(em)
-            preview = b.post(f"/api/v1/records/{em}/split/preview", {"revision": view["revision"]})
+            # the person marks two lines of the text as parts (the split dialog sends their spans in the full text
+            # of the revision: label, summary, body and description, a repeated piece once, blank lines between)
+            full = split_text(view["payload"])
+            spans = [(full.index(line), full.index(line) + len(line)) for line in three(names[4])[:2]]
+            preview = b.post(f"/api/v1/records/{em}/split/preview", {
+                "revision": view["revision"], "parts": [{"start": s0, "end": s1} for s0, s1 in spans]})
             log(f"split preview: {str(preview)[:300]}")
-            parts = preview.get("parts") or []
+            parts = [{"start": p["start"], "end": p["end"]} for p in preview["parts"]]
             done = b.post(f"/api/v1/records/{em}/split", {"parts": parts, "revision": view["revision"]})
             clicked(b, em, *re.findall(r"atm:[0-9a-f-]{36}", json.dumps(done)))
             edit_note(a, ea, lines=[f"{names[4]}: облако правит раз"] + three(names[4])[1:])
