@@ -38,37 +38,82 @@ export interface LeftDraft {
 }
 
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+const num = (v: unknown) => (typeof v === "number" ? String(v) : "");
 
-/** The text of a draft: the title as a heading, the summary and the body. A value that is not a draft is kept as is. */
+/** A value of a form field as one line: a list, a text, a quantity with its unit or a period. */
+function valueText(v: unknown): string {
+  if (Array.isArray(v)) return v.map(str).filter(Boolean).join(", ");
+  if (!v || typeof v !== "object") return str(v) || num(v);
+  const o = v as Record<string, unknown>;
+  if ("from" in o || "to" in o) return [str(o.from), str(o.to)].filter(Boolean).join(" – ");
+  const range = [num(o.lower_bound), num(o.upper_bound)].filter(Boolean).join("…");
+  const amount = num(o.amount) || range || str(o.value_text);
+  return amount ? [amount, str(o.unit)].filter(Boolean).join(" ") : "";
+}
+
+/** The text of a draft: the title as a heading, the summary, the body, then the fields that are not empty
+ * («название: значение») and each source (its quote and its file). A value that is not a draft is kept as is. */
 export function draftText(raw: string): { name: string; text: string } {
-  let d: Partial<Record<"label" | "summary" | "body", unknown>> | null = null;
+  let d: Record<string, unknown> | null = null;
   try {
     const v: unknown = JSON.parse(raw);
-    if (v && typeof v === "object") d = v as Partial<Record<"label" | "summary" | "body", unknown>>;
+    if (v && typeof v === "object" && !Array.isArray(v)) d = v as Record<string, unknown>;
   } catch {
     // not JSON: the stored text itself
   }
   if (!d) return { name: "", text: raw.trim() };
   const name = str(d.label);
-  const text = [name && `# ${name}`, str(d.summary), str(d.body)].filter(Boolean).join("\n\n");
+  const values = Object.entries((d.values ?? {}) as Record<string, unknown>).map(([k, v]) => {
+    const t = valueText(v);
+    return t && `${k}: ${t}`;
+  });
+  const extra = ((Array.isArray(d.extra) ? d.extra : []) as Record<string, unknown>[]).map((x) => {
+    const t = str(x?.value);
+    return t && `${str(x?.label) || str(x?.property)}: ${t}`;
+  });
+  const sources = ((Array.isArray(d.sources) ? d.sources : []) as Record<string, unknown>[]).map((x) =>
+    [str(x?.quote) && `«${str(x?.quote)}»`, str(x?.object_name) || str(x?.identifier)]
+      .filter(Boolean)
+      .join(" — "),
+  );
+  const fields = [...values, ...extra, ...sources].filter(Boolean).join("\n");
+  const text = [name && `# ${name}`, str(d.summary), str(d.body), fields].filter(Boolean).join("\n\n");
   return { name, text };
 }
 
-/** Every draft with text in this browser (keys amemo.draft:*); nothing is changed or removed. */
+/** Quick capture drafts (features/write/quickDrafts.ts) lie under their own prefix. */
+const CAPTURE = "amemo.capture:";
+
+/** Every draft with text in this browser: unsent captures (amemo.capture:*, newest first, the name is the first
+ * line) and record drafts (amemo.draft:*). A capture already published is not left behind. Nothing is changed. */
 export function leftDrafts(): LeftDraft[] {
-  const out: LeftDraft[] = [];
+  const captures: (LeftDraft & { updated: string })[] = [];
+  const records: LeftDraft[] = [];
   try {
     const store = window.localStorage;
     for (let i = 0; i < store.length; i++) {
       const key = store.key(i);
-      if (!key?.startsWith(PREFIX)) continue;
-      const { name, text } = draftText(store.getItem(key) ?? "");
-      if (text) out.push({ key, name, text });
+      if (key?.startsWith(CAPTURE)) {
+        let c: { text?: unknown; delivery?: unknown; updated?: unknown } = {};
+        try {
+          c = JSON.parse(store.getItem(key) ?? "{}") ?? {};
+        } catch {
+          // an unreadable copy has no text to offer
+        }
+        const text = str(c.text);
+        if (!text || c.delivery === "published") continue;
+        captures.push({ key, name: text.split("\n")[0]?.trim() ?? "", text, updated: str(c.updated) });
+      } else if (key?.startsWith(PREFIX)) {
+        const { name, text } = draftText(store.getItem(key) ?? "");
+        if (text) records.push({ key, name, text });
+      }
     }
   } catch {
     // хранилище недоступно — черновиков нет
   }
-  return out.sort((a, b) => a.key.localeCompare(b.key));
+  captures.sort((a, b) => b.updated.localeCompare(a.updated));
+  records.sort((a, b) => a.key.localeCompare(b.key));
+  return [...captures.map(({ updated: _u, ...c }) => c), ...records];
 }
 
 /** A file name for a downloaded draft: its name without the signs file systems refuse. */

@@ -56,6 +56,8 @@ export interface RecordEditorProps {
   /** Новая запись сменила вид: true — вид открыт своей формой (отклонение), черновик не меняется. */
   onKind?: (code: string, draft: Draft) => boolean;
   labels?: Record<string, string>;
+  /** The known labels once their queries have answered (a record's links): saving waits for them. */
+  waitLabels?: () => Promise<Record<string, string>>;
   recordId?: string | null;
   base?: Record<string, unknown>;
   draftKey: string;
@@ -385,7 +387,11 @@ export function RecordEditor(p: RecordEditorProps) {
     setBusy(true);
     // #tags newly written in the body join the tags, each in the spelling the pool has, as in the capture field; text typed
     // while the pool answers is not lost: the lookups run again on the newer draft (answers are cached by then)
-    let known: Record<string, string> = labels;
+    // the labels as known now, not only when the editor opened: a late answer of the links counts
+    let given: Record<string, string> = p.labels ?? {};
+    if (p.waitLabels) given = { ...given, ...(await p.waitLabels().catch(() => ({}))) };
+    const start = { ...labels, ...given };
+    let known: Record<string, string> = start;
     let tags: string[] | undefined;
     try {
       for (let round = 0; round < 5; round++) {
@@ -398,7 +404,7 @@ export function RecordEditor(p: RecordEditorProps) {
         );
         const typedTags = [...field, ...added];
         [known, tags] = await Promise.all([
-          resolveWiki(now.body, labels, now.wiki),
+          resolveWiki(now.body, start, now.wiki),
           typedTags.length ? poolSpelling(qc, typedTags) : undefined,
         ]);
         draft = now;

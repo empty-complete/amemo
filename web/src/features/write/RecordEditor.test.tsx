@@ -533,3 +533,49 @@ test("picking a [[link]] stores the chosen record in the draft", async () => {
     localStorage.clear();
   }
 });
+
+test("a restored draft of a record links to its linked record even when the links answer after the editor opened", async () => {
+  const sent = twins();
+  const view = db.views[N1];
+  if (!view) throw new Error("нет образца");
+  let answered = false;
+  server.use(
+    http.get("/api/v1/records/:ref/links", async ({ params }) => {
+      await new Promise((r) => setTimeout(r, 3000));
+      answered = true;
+      return HttpResponse.json(
+        params.ref === N1
+          ? [
+              {
+                id: "ln-twin",
+                rel: "see_also",
+                direction: "out",
+                other: { ref: TWIN_B, label: "Мачта", kind: "note" },
+                note: null,
+                confidence: null,
+              },
+            ]
+          : [],
+      );
+    }),
+  );
+  // a draft of the released version: no `wiki`, the body links [[Мачта]]
+  localStorage.setItem(
+    `amemo.draft:edit:${N1}`,
+    JSON.stringify({ ...emptyDraft("note"), label: "Обход", body: "См. [[Мачта]]", revision: view.revision }),
+  );
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  try {
+    await renderWithApp(<RecordPage recordRef={N1} view="human" />, `/atom/${N1}`);
+    await user.click(await screen.findByRole("button", { name: /^Править, (⌘|Ctrl\+)E$/ }));
+    await screen.findByRole("textbox", { name: "Текст записи" });
+    await user.click(screen.getByRole("button", { name: "Записать" }));
+    expect(answered).toBe(false);
+    await act(() => vi.advanceTimersByTimeAsync(UNDO_MS + 3500));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.links?.filter((l) => l.rel === "see_also").map((l) => l.dst)).toEqual([TWIN_B]);
+  } finally {
+    localStorage.clear();
+  }
+});

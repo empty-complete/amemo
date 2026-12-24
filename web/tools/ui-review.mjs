@@ -5432,6 +5432,12 @@ const FX = (level) => ({ "amemo.effects": level, "amemo.effects.still": "1" });
 const STORAGE = {
   "03-quick-suggestions": { "amemo.capture.mention-kind": "sensor" },
   "18-signin-drafts": {
+    "amemo.capture:0000000000000000000000000000r001": JSON.stringify({
+      id: "0000000000000000000000000000r001",
+      text: "Проверить крепление датчика на мачте\nпосле ветра",
+      about: null,
+      updated: "2026-12-20T10:00:00Z",
+    }),
     "amemo.draft:new:none": JSON.stringify({
       kind: "note",
       label: "Замер у мачты после бури",
