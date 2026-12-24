@@ -382,23 +382,20 @@ def thought_suggestions(conn: psycopg.Connection, text, crystal=None) -> list[di
     from . import visibility
     memory = authorship.memory_sql("a.id", owner=None, active=False, params=params)
     match += f" AND NOT ({memory}) AND {visibility.sql('a')}"
-    if crystal_id is None:
-        # all crystals: a record and its cloud version are one thought — the cloud row steps back when its own one
-        # passes the same conditions (view-r4-suggestions-twice)
-        from .versions import view as versions_view
-        own = ["vpo.status IN ('draft', 'needs_review', 'auto_verified', 'verified')",
-               "NOT (" + authorship.memory_sql("vpo.id", owner=None, active=False, params=params) + ")",
-               "EXISTS (SELECT 1 FROM atom_current vpr WHERE vpr.atom_id = vpo.id "
-               "AND coalesce(vpr.payload->'scope'->>'visibility', '') <> 'private'" +
-               (" AND EXISTS (SELECT 1 FROM search_document vpd WHERE vpd.target = 'atom' AND vpd.revision_id = vpr.id "
-                "AND vpd.search_vector @@ q.terms)" if join else "") + ")"]
-        match += " AND " + versions_view.folded_sql("a", " AND ".join(own))
     rows = conn.execute(
         f"SELECT a.id, {title}, r.recorded_at, c.id, c.name FROM atom a JOIN atom_current r ON r.atom_id = a.id "
         f"JOIN crystal c ON c.id = a.crystal{join} "
         "WHERE a.status IN ('draft', 'needs_review', 'auto_verified', 'verified') "
         "AND coalesce(r.payload->'scope'->>'visibility', '') <> 'private'"
-        f"{match} ORDER BY {rank}r.recorded_at DESC, a.id DESC LIMIT 3", params).fetchall()
+        f"{match} ORDER BY {rank}r.recorded_at DESC, a.id DESC LIMIT %(take)s",
+        {**params, "take": 3 if crystal_id is not None else 3 * FOLD_WIDER}).fetchall()
+    if crystal_id is None:
+        # all crystals: a record and its cloud version are one thought — the cloud row steps back for its own one
+        # among the found (view-r4-suggestions-twice); folded in Python on a wider page, then cut, so the query
+        # costs what it cost
+        from .versions import view as versions_view
+        kept = set(versions_view.fold_refs(conn, [f"atm:{r[0]}" for r in rows]))
+        rows = [r for r in rows if f"atm:{r[0]}" in kept][:3]
     return [{"ref": f"atm:{record_id}", "title": (private.strip(label).strip().splitlines() or [""])[0][:220],
              "recorded_at": _iso(at), "crystal": {"id": str(place), "name": place_name}}
             for record_id, label, at, place, place_name in rows]
@@ -956,6 +953,8 @@ def timeline(conn: psycopg.Connection, ref, *, limit=None) -> dict:
             "events": events[-limit:], "total_events": len(events), "links": links(conn, own)}
 
 
+# rows read for a short list in all crystals: a record with versions is one entry, folded after the query and cut
+FOLD_WIDER = 3
 PICK_CANDIDATES = 10                # кандидатов в ответе неоднозначного pick
 
 
@@ -1447,6 +1446,7 @@ def tag_counts(conn: psycopg.Connection, *, q=None, limit=None, order=None, crys
     like = prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
     # all crystals: a record and its cloud version count once — the cloud row counts as its own version when that
     # one steps it back (versions.view.shown_as_sql), so a tag on both versions or only on one counts the record once
+    from . import visibility
     from .versions import view as versions_view
     count = "count(DISTINCT c.atom_id)" if crystal is not None else f"count(DISTINCT {versions_view.shown_as_sql('r')})"
     rank = "t" if whole else "max(c.recorded_at) DESC, t" if order == "recent" else f"{count} DESC, t"
@@ -1454,7 +1454,9 @@ def tag_counts(conn: psycopg.Connection, *, q=None, limit=None, order=None, crys
         f"SELECT t, {count} FROM atom r JOIN atom_current c ON c.atom_id = r.id, "
         "jsonb_array_elements_text(coalesce(c.payload->'tags', '[]')) t "
         "WHERE r.status NOT IN ('rejected', 'deprecated', 'superseded') "
-        "AND (%s::uuid IS NULL OR r.crystal = %s::uuid) "
+        # a call limited to some crystals counts only the records it may read (exposure-r4-4: a hidden own record
+        # neither counts nor folds)
+        f"AND (%s::uuid IS NULL OR r.crystal = %s::uuid) AND {visibility.sql('r')} "
         f"AND {lang.unicode_lower('t')} LIKE {lang.unicode_lower('%s')} "
         f"GROUP BY t ORDER BY {rank} LIMIT %s", (crystal, crystal, like, limit)).fetchall()
     return [{"tag": t, "count": n} for t, n in rows]
@@ -1484,26 +1486,22 @@ def suggest(conn: psycopg.Connection, *, q=None, target=None, kind=None, limit=N
     limit = _int(limit, "limit", low=1, high=50, default=SUGGEST_LIMIT)
     text = unicodedata.normalize("NFC", (q or "").strip().lstrip("@#["))
     esc = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-    # a record and its cloud version are one suggestion: the cloud row steps back when its own one would be offered
-    # too (view-r4-suggestions-twice)
-    from .versions import view as versions_view
-    own_label = "coalesce(vpc.payload->'label'->>%(lang)s, vpc.payload->'label'->>'ru', vpc.payload->'label'->>'en')"
-    folded = versions_view.folded_sql("r", (
-        "vpo.status NOT IN ('rejected', 'deprecated', 'superseded') "
-        "AND (%(kinds)s::text[] IS NULL OR vpo.kind = ANY(%(kinds)s::text[])) "
-        "AND EXISTS (SELECT 1 FROM atom_current vpc WHERE vpc.atom_id = vpo.id "
-        f"AND {lang.unicode_lower(own_label)} LIKE {lang.unicode_lower('%(any)s')})"))
     rows = conn.execute(
         "SELECT ref, target, kind_or_class, label FROM ("
         "SELECT 'atm:' || r.id AS ref, 'atom' AS target, r.kind AS kind_or_class, "
         "coalesce(c.payload->'label'->>%(lang)s, c.payload->'label'->>'ru', c.payload->'label'->>'en') AS label, "
         "c.recorded_at AS at FROM atom r JOIN atom_current c ON c.atom_id = r.id "
         "WHERE r.status NOT IN ('rejected', 'deprecated', 'superseded') "
-        f"AND (%(kinds)s::text[] IS NULL OR r.kind = ANY(%(kinds)s::text[])) AND {folded}) x "
+        "AND (%(kinds)s::text[] IS NULL OR r.kind = ANY(%(kinds)s::text[]))) x "
         f"WHERE {lang.unicode_lower('label')} LIKE {lang.unicode_lower('%(any)s')} "
         f"ORDER BY {lang.unicode_lower('label')} LIKE {lang.unicode_lower('%(start)s')} DESC, at DESC, ref LIMIT %(limit)s",
-        {"lang": lang.current() or "ru", "any": f"%{esc}%", "start": f"{esc}%", "limit": limit,
+        {"lang": lang.current() or "ru", "any": f"%{esc}%", "start": f"{esc}%", "limit": limit * FOLD_WIDER,
          "kinds": kinds}).fetchall()
+    # a record and its cloud version are one suggestion: the cloud row steps back for its own one among the found
+    # (view-r4-suggestions-twice); folded in Python on a wider page, then cut, so the query costs what it cost
+    from .versions import view as versions_view
+    kept = set(versions_view.fold_refs(conn, [r[0] for r in rows]))
+    rows = [r for r in rows if r[0] in kept][:limit]
     return [{"ref": r, "target": t, "kind_or_class": k, "label": label or r} for r, t, k, label in rows]
 
 

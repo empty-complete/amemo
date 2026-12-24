@@ -1472,6 +1472,9 @@ def equal_candidates(conn: psycopg.Connection, crystal: uuid.UUID) -> list[tuple
     wire_of = {i: w for cloud, i, _, _, w in rows if cloud}
     base_ids = dict(keys.ids)
 
+    # a body that names no record has the same key in every round: computed once
+    fixed = {i: keys.key(body) for side in sides for i, _, body in side if not ref_ids(body)}
+
     def equal(extra: Mapping[str, str]) -> list[tuple]:
         # one key per body and round, matched by (kind, label, key): one to one when the key is one own row's and
         # one cloud row's (an ambiguous name is not offered)
@@ -1479,7 +1482,8 @@ def equal_candidates(conn: psycopg.Connection, crystal: uuid.UUID) -> list[tuple
         found: dict[tuple, tuple[list, list]] = {}
         for n, side in enumerate(sides):
             for i, name, body in side:
-                found.setdefault((*name, keys.key(body)), ([], []))[n].append(i)
+                key = fixed[i] if i in fixed else keys.key(body)
+                found.setdefault((*name, key), ([], []))[n].append(i)
         return sorted((a[0], b[0]) for a, b in found.values() if len(a) == 1 and len(b) == 1)
 
     chosen = equal({i: _ANY_REF for i in named})

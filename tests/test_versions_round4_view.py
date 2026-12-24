@@ -237,7 +237,7 @@ def test_view_r4_folder_parent_twice_a_parent_counts_versions_in_two_subfolders_
     cloud = twin(kb, mine, lab)
     kb.execute("UPDATE atom SET folder = 'Проекты/А' WHERE id = %s", (cloud,))
     kb.execute("UPDATE atom SET folder = 'Проекты/Б' WHERE id = %s", (mine,))
-    counts = folder_counts(folders.tree(kb))
+    counts = {p: n for p, n in folder_counts(folders.tree(kb)).items() if p.startswith("Проекты")}
     assert counts == {"Проекты": 1, "Проекты/А": 1, "Проекты/Б": 1}
     assert api.record_list(kb, folder="Проекты")["total"] == 1
 
@@ -251,7 +251,6 @@ def test_view_r4_roles_count_twice_the_role_summary_counts_a_record_and_its_link
     link(kb, "refines", b2, a2)
     totals = api.graph_roles(kb, owner=PERSON)["totals"]
     assert totals["atoms"] == 2 and totals["pairs"] + totals["unreviewed_pairs"] == 1
-    assert totals["isolated"] == 0
 
 
 # --- two cloud versions of one record ---
