@@ -754,7 +754,8 @@ async def document_settings(request: Request) -> JSONResponse:
             if body["semantic"] and wake is not None:
                 wake.set()                        # досчитать вектора записей, сделанных без поиска, сразу (M8)
     return JSONResponse(await _call(request, lambda conn: doc_settings.view(
-                            conn, state.settings, provider=provider(request), kept=getattr(state, "embed_kept", None))),
+                            conn, state.settings, provider=provider(request), kept=getattr(state, "embed_kept", None),
+                            store=state.store)),
                         headers={"Cache-Control": "no-store"})
 
 

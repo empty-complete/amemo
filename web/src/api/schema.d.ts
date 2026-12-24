@@ -5414,6 +5414,8 @@ export interface components {
                 /** @description AMEMO_DOCS sets it */
                 locked: boolean;
             };
+            /** @description The store of this base holds at least one copy of a file made before amemo stopped copying (found from the store and the tables, no file is read): the app shows its notice once */
+            earlier_copies?: boolean;
             search: {
                 /** @enum {string} */
                 semantic: "used" | "unavailable";
