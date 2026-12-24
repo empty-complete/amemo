@@ -104,7 +104,15 @@ async function newPage(storage = {}) {
 const pending = new WeakMap();
 /** Every GET address of the service the pages asked for: tools/time_requests.py times them after the scenes. */
 const gets = new Set();
+let current = null;
+const writes = {};
 function track(page) {
+  page.on("response", (r) => {
+    const req = r.request();
+    const path = new URL(r.url()).pathname;
+    if (req.method() !== "GET" && "date" in r.headers() && path.startsWith("/api/"))
+      (writes[current] ??= []).push(`${req.method()} ${path} ${r.status()}`);
+  });
   const requests = new Map();
   pending.set(page, requests);
   page.on("request", (r) => {
@@ -5500,6 +5508,8 @@ for (const [name, scene] of Object.entries(scenes)) {
     report.skipped.push({ scene: name, reason: `only ${ONLY[name]}` });
     continue;
   }
+  current = name;
+  const started = Date.now();
   const page = await newPage(STORAGE[name]);
   try {
     await scene(page);
@@ -5509,8 +5519,10 @@ for (const [name, scene] of Object.entries(scenes)) {
     report.failed.push({ scene: name, error: String(e.message).split("\n")[0] });
   }
   await page.context().close();
+  (writes.__times ??= {})[name] = Date.now() - started;
 }
 await browser.close();
+writeFileSync(join(out, "writes.json"), JSON.stringify(writes, null, 2));
 
 const write = (file, data) => writeFileSync(join(out, file), `${JSON.stringify(data, null, 2)}\n`);
 report.shots = counter;
