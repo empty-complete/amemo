@@ -102,7 +102,7 @@ def connect(server_kb, http, conn, tmp_path, who: str, *, role: str = "member") 
     transport = AppTransport(http, joined["token"])
     docs = tmp_path / f"docs-{who}"
     docs.mkdir(parents=True, exist_ok=True)
-    member = Member(conn, ObjectStore(tmp_path / f"objects-{who}"), transport, agent, me["uid"], docs=docs,
+    member = Member(conn, ObjectStore(tmp_path / f"objects-{who}", docs), transport, agent, me["uid"], docs=docs,
                     extra={"token_id": joined["token_id"]})
     sync.enable(conn, "team", transport, store=member.store)
     member.crystal = sync.get(conn, "team").crystal
