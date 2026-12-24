@@ -18,6 +18,7 @@ crystal are read with one statement (facts), also for 20 000 records; version ke
 from __future__ import annotations
 
 import hashlib
+import json
 import uuid
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -1446,47 +1447,50 @@ def equal_candidates(conn: psycopg.Connection, crystal: uuid.UUID) -> list[tuple
                         "AND NOT EXISTS (SELECT 1 FROM version_pair p WHERE p.cloud = b.id))",
                         (crystal, list(LIVE))).fetchone()[0]:
         return []                       # every cloud row has its pair: nothing to compare (no pass over the base)
+    # each side once, only the rows whose kind and label the other side has: no join of n own and m cloud rows of
+    # one label (view-r4-equal-square)
     rows = conn.execute(
-        "WITH cloud AS (SELECT b.id, b.kind, coalesce(b.origin, b.id) AS wire, c.payload FROM atom b "
+        "WITH cloud AS MATERIALIZED (SELECT b.id, b.kind, coalesce(b.origin, b.id) AS wire, c.payload FROM atom b "
         "  JOIN atom_current c ON c.atom_id = b.id WHERE b.crystal = %(crystal)s AND b.status = ANY(%(live)s) "
         "  AND NOT EXISTS (SELECT 1 FROM version_pair p WHERE p.cloud = b.id)), "
-        "own AS (SELECT a.id, a.kind, c.payload FROM atom a JOIN crystal cr ON cr.id = a.crystal "
+        "own AS MATERIALIZED (SELECT a.id, a.kind, c.payload FROM atom a JOIN crystal cr ON cr.id = a.crystal "
         "  JOIN atom_current c ON c.atom_id = a.id "
         f"  WHERE {PERSONAL_CRYSTAL} AND a.status = ANY(%(live)s) "
         "  AND NOT EXISTS (SELECT 1 FROM version_pair p WHERE p.mine = a.id AND p.crystal = %(crystal)s)) "
-        "SELECT own.id, own.payload, cloud.id, cloud.payload, cloud.wire FROM own JOIN cloud "
-        "ON own.kind = cloud.kind AND own.payload->'label' = cloud.payload->'label'",
+        "SELECT false, own.id, own.kind, own.payload, NULL::uuid FROM own WHERE EXISTS (SELECT 1 FROM cloud "
+        "  WHERE cloud.kind = own.kind AND cloud.payload->'label' = own.payload->'label') "
+        "UNION ALL SELECT true, cloud.id, cloud.kind, cloud.payload, cloud.wire FROM cloud WHERE EXISTS (SELECT 1 "
+        "  FROM own WHERE own.kind = cloud.kind AND own.payload->'label' = cloud.payload->'label')",
         {"crystal": crystal, "live": list(LIVE)}).fetchall()
     if not rows:
         return []
+    sides = [[(i, (kind, json.dumps(body.get("label"), sort_keys=True)), body) for cloud, i, kind, body, _ in rows
+              if cloud is side] for side in (False, True)]
     keys = Keys(conn, crystal=crystal)
-    keys.prepare([r[1] for r in rows] + [r[3] for r in rows])
-    named = ref_ids(*[r[1] for r in rows], *[r[3] for r in rows])
-    wire_of = {b: w for _, _, b, _, w in rows}
+    keys.prepare([r[3] for r in rows])
+    named = ref_ids(*[r[3] for r in rows])
+    wire_of = {i: w for cloud, i, _, _, w in rows if cloud}
     base_ids = dict(keys.ids)
 
     def equal(extra: Mapping[str, str]) -> list[tuple]:
+        # one key per body and round, matched by (kind, label, key): one to one when the key is one own row's and
+        # one cloud row's (an ambiguous name is not offered)
         keys.ids = {**base_ids, **extra}
-        return _one_to_one([(a, b) for a, pa, b, pb, _ in rows if keys.key(pa) == keys.key(pb)])
+        found: dict[tuple, tuple[list, list]] = {}
+        for n, side in enumerate(sides):
+            for i, name, body in side:
+                found.setdefault((*name, keys.key(body)), ([], []))[n].append(i)
+        return sorted((a[0], b[0]) for a, b in found.values() if len(a) == 1 and len(b) == 1)
 
     chosen = equal({i: _ANY_REF for i in named})
     while True:
         same = {}
         for a, b in chosen:
             same[str(a)] = same[str(b)] = str(wire_of[b])
-        now_ = equal(same)
-        now_ = [p for p in now_ if p in set(chosen)]
+        known = set(chosen)
+        now_ = [p for p in equal(same) if p in known]
         if now_ == chosen:
             break
         chosen = now_
     keys.ids = base_ids
     return chosen
-
-
-def _one_to_one(equal: Sequence[tuple]) -> list[tuple]:
-    count_a: dict = {}
-    count_b: dict = {}
-    for a, b in equal:
-        count_a[a] = count_a.get(a, 0) + 1
-        count_b[b] = count_b.get(b, 0) + 1
-    return sorted((a, b) for a, b in equal if count_a[a] == 1 and count_b[b] == 1)
