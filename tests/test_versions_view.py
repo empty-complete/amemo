@@ -288,7 +288,7 @@ def test_a_narrow_chat_reads_no_revision_in_the_reason_of_a_lowered_status(kb):
     assert any(r.startswith("versions: take") for r in reasons())         # the person's own history keeps it
     with visibility.using([main_crystal(kb, mine)]):
         narrow = reasons()
-    assert "versions" in narrow and not any(str(r).startswith("versions:") for r in narrow)
+    assert "update" in narrow and not any(str(r).startswith("versions") for r in narrow)
 
 
 # --- view-13: the list of one summary row ---

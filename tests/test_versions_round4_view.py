@@ -293,8 +293,9 @@ def test_exposure_r4_3_a_narrow_chat_reads_no_run_or_undo_in_the_reason_of_a_sta
     assert any(r.startswith("undo of versions:") for r in full)
     with visibility.using([main_crystal(kb, mine)]):
         narrow = reasons()
-    assert narrow.count("versions") == sum(1 for r in full if told.match(r))
-    assert not any(told.match(r) and r != "versions" for r in narrow)
+    # the neutral word: «versions» itself would tell that another version exists (only these actions write it)
+    assert narrow.count("update") == sum(1 for r in full if told.match(r))
+    assert not any(told.match(r) for r in narrow)
 
 
 def test_exposure_r4_4_two_cloud_versions_are_not_one_record_through_a_hidden_own_one(kb):
@@ -315,3 +316,93 @@ def test_exposure_r4_4_two_cloud_versions_are_not_one_record_through_a_hidden_ow
     # with my crystal granted too, they are one record again
     page = api.record_list(kb)
     assert listed(page) == [ref(mine)] and page["total"] == 1
+
+
+# --- the check of PR 263 at 14c3c613 (review-263) ---
+
+def test_r4v_any_word_tie_shows_cloud_an_equal_text_keeps_the_own_row(kb):
+    """A cloud record came first and the person made an own copy of it: the cloud id is smaller, the text the same.
+    A question that no record holds as a whole falls back to any of its words; the tie keeps the own row."""
+    lab = cloud_crystal(kb)
+    body = note("Демпфер насоса", summary_plain={"ru": "Демпфер насоса гасит удары"})
+    cloud = write(kb, body, crystal=lab, agent=SERVER, status="verified")
+    mine = write(kb, body, status="verified")
+    store.make_pair(kb, mine, lab, cloud, cloud, "copy")
+    assert cloud < mine
+    found = api.search(kb, "какой демпфер стоит у насоса", agent=PERSON)
+    assert [h["ref"] for h in found["items"]] == [ref(mine)]
+
+
+def test_r4v_suggest_only_cloud_rows_an_uploaded_base_suggests_the_own_records(kb):
+    """30 paired records whose cloud rows are all newer (a base uploaded as a bundle): the suggestions and the
+    thoughts of the capture field name the own records, not the cloud rows."""
+    lab = cloud_crystal(kb)
+    mine = [write(kb, note(f"Насос {i:02d}"), status="verified") for i in range(30)]
+    clouds = {ref(twin(kb, m, lab)) for m in mine}
+    own = {ref(m) for m in mine}
+    for q in ("насос", ""):
+        shown = [s["ref"] for s in api.suggest(kb, q=q)]
+        assert len(shown) == api.SUGGEST_LIMIT and set(shown) <= own and not set(shown) & clouds, q
+    for text in ("насос", ""):
+        thoughts = [t["ref"] for t in api.thought_suggestions(kb, text)]
+        assert len(thoughts) == 3 and set(thoughts) <= own, text
+
+
+def test_view_r5_one_crystal_foreign_lines_the_map_of_one_crystal_draws_only_its_own_links(kb):
+    lab = cloud_crystal(kb)
+    e = write(kb, note("Теплообменник"), status="verified")
+    m = write(kb, note("Насос"), status="verified")
+    e2, m2 = twin(kb, e, lab), twin(kb, m, lab)
+    link(kb, "see_also", e2, m2)
+    link(kb, "refines", e, m)                     # never sent: not a link of the cloud crystal
+    around = api.graph(kb, ref=ref(e2), crystal=str(lab))
+    assert sorted((x["src"], x["dst"], x["rel"]) for x in around["edges"]) == [(ref(e2), ref(m2), "see_also")]
+    around = api.graph(kb, ref=ref(e), crystal=str(main_crystal(kb, e)))
+    assert sorted((x["src"], x["dst"], x["rel"]) for x in around["edges"]) == [(ref(e), ref(m), "refines")]
+
+
+def test_view_r5_around_filter_drops_cloud_a_neighbour_whose_own_version_fails_the_filter_stays(kb):
+    lab = cloud_crystal(kb)
+    m = write(kb, note("Насос"), status="verified")            # last edited by the person
+    m2 = twin(kb, m, lab)                                       # written by a model on the server
+    n = write(kb, note("Замечание коллеги"), crystal=lab, agent=SERVER, status="verified")
+    link(kb, "see_also", n, m2)
+    around = api.graph(kb, ref=ref(n), author="agents", owner=PERSON)
+    assert {x["ref"] for x in around["nodes"]} == {ref(n), ref(m2)} and around["total"] == 2
+    kb.execute("UPDATE atom SET status = 'needs_review' WHERE id = %s", (m,))
+    around = api.graph(kb, ref=ref(n), status=["verified"])
+    assert {x["ref"] for x in around["nodes"]} == {ref(n), ref(m2)}
+    # with no filter the own version stands for it
+    kb.execute("UPDATE atom SET status = 'verified' WHERE id = %s", (m,))
+    assert {x["ref"] for x in api.graph(kb, ref=ref(n))["nodes"]} == {ref(n), ref(m)}
+
+
+def test_view_r5_degree_does_not_fit_lines_the_number_on_a_node_is_the_lines_drawn(kb):
+    lab = cloud_crystal(kb)
+    e, m, o, e2, m2, n = colleague_about(kb, lab)
+    around = api.graph(kb, ref=ref(e))
+    assert len(around["edges"]) == 3
+    assert {x["ref"]: x["degree"] for x in around["nodes"]}[ref(e)] == 3
+    # own A -> B «see_also», and on the server a colleague added A' -> B' «refines»: two lines, two links
+    a = write(kb, note("Задвижка"), status="verified")
+    b = write(kb, note("Привод"), status="verified")
+    link(kb, "see_also", a, b)
+    a2, b2 = twin(kb, a, lab), twin(kb, b, lab)
+    link(kb, "refines", a2, b2)
+    full = api.graph(kb)
+    drawn = [x for x in full["edges"] if ref(a) in (x["src"], x["dst"])]
+    assert len(drawn) == 2 and {x["ref"]: x["degree"] for x in full["nodes"]}[ref(a)] == 2
+
+
+def test_view_r5_rank_by_own_degree_a_record_linked_only_through_its_cloud_version_is_picked(kb):
+    lab = cloud_crystal(kb)
+    e = write(kb, note("Центральная запись"), status="verified")    # no own links
+    e2 = twin(kb, e, lab)
+    for i in range(6):                                                # colleagues link its cloud version
+        c = write(kb, note(f"Запись коллеги {i}"), crystal=lab, agent=SERVER, status="verified")
+        link(kb, "see_also", c, e2)
+    for i in range(0, 10, 2):                                         # other own records, one link each
+        a, b = write(kb, note(f"Своя {i}"), status="verified"), write(kb, note(f"Своя {i + 1}"), status="verified")
+        link(kb, "see_also", a, b)
+    shown = api.graph(kb, limit=4)
+    assert shown["nodes"][0]["ref"] == ref(e) and shown["nodes"][0]["degree"] == 6
