@@ -2452,7 +2452,11 @@ const scenes = {
               format: "amem.sync/1",
             }),
           })
-        : route.fulfill({ status: 403, contentType: "application/problem+json", body: JSON.stringify(invalid) }),
+        : route.fulfill({
+            status: 403,
+            contentType: "application/problem+json",
+            body: JSON.stringify(invalid),
+          }),
     );
     await page.route("**/api/v1/join", (route) =>
       answer === "joined"
