@@ -5,6 +5,7 @@
 // server's role table: a member who is not an administrator sees only their own devices.
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import type { TFunction } from "i18next";
 import { type ReactNode, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
@@ -128,6 +129,10 @@ function Members({
                   </span>
                   <span className="teamrow__meta">
                     {t("team.section.joined", { date: formatDate(m.joined_at, i18n.language) })}
+                    {m.as_author != null && <> · {t("team.section.as_author", { count: m.as_author })}</>}
+                    {m.as_author != null && m.as_author_name && (
+                      <>, {t("team.section.before", { name: m.as_author_name })}</>
+                    )}
                   </span>
                 </span>
                 <span className="cryrow__acts">
@@ -167,6 +172,7 @@ function Members({
           {failure}
         </p>
       )}
+      <Removed api={api} gone={members.data.members.filter((m) => m.removed_at)} onMade={refresh} />
       {removing && (
         <Confirm
           title={t("team.section.remove_title", { name: removing.name ?? removing.agent })}
@@ -180,6 +186,56 @@ function Members({
         />
       )}
     </section>
+  );
+}
+
+/** Removed members: an administrator readmits one with a device invitation (the earlier role, a new token). */
+function Removed({ api, gone, onMade }: { api: TeamApi; gone: TeamMember[]; onMade: () => void }) {
+  const { t, i18n } = useTranslation();
+  const [made, setMade] = useState<{ uid: string; made: TeamInvitationMade } | null>(null);
+  const [failure, setFailure] = useState("");
+  if (gone.length === 0) return null;
+  const readmit = async (m: TeamMember) => {
+    setFailure("");
+    try {
+      setMade({ uid: m.uid, made: await api.invite({ member: m.uid, hours: 24 }) });
+      onMade();
+    } catch (e) {
+      setFailure(teamError(e, t) || errorText(e, t("region.offline")));
+    }
+  };
+  return (
+    <>
+      <h4 className="teamsec__head">{t("team.section.removed_members")}</h4>
+      <ul className="teamsec__list">
+        {gone.map((m) => (
+          <li key={m.uid} className="teamsec__item">
+            <div className="teamrow">
+              <span className="teamrow__main">
+                <span className="teamrow__who">
+                  <Icon name="user" />
+                  <span className="teamrow__name">{m.name ?? m.agent}</span>
+                </span>
+                <span className="teamrow__meta">
+                  {t("team.section.removed", { date: formatDate(m.removed_at ?? "", i18n.language) })}
+                </span>
+              </span>
+              <span className="cryrow__acts">
+                <Button size="sm" variant="ghost" onPress={() => void readmit(m)}>
+                  {t("team.section.readmit")}
+                </Button>
+              </span>
+            </div>
+            {made?.uid === m.uid && <Made made={made.made} note={t("team.section.readmit_note")} />}
+          </li>
+        ))}
+      </ul>
+      {failure && (
+        <p className="crymerge__error" role="alert">
+          {failure}
+        </p>
+      )}
+    </>
   );
 }
 
@@ -479,7 +535,7 @@ function Log({ api, place }: { api: TeamApi; place: TeamPlace }) {
                 {formatDate(e.at, i18n.language, true)}
               </time>
               <span className="teamlog__what">
-                {t(`team.section.action.${e.action}`, { defaultValue: e.action })}
+                {logWhat(e, t)}
                 {e.person && <> · {who(e.person)}</>}
                 {e.actor && e.actor !== e.person && <> · {who(e.actor)}</>}
               </span>
@@ -490,4 +546,30 @@ function Log({ api, place }: { api: TeamApi; place: TeamPlace }) {
       )}
     </section>
   );
+}
+
+/** The words of one log row: a join as the author of imported records (and the name they came with), a member
+ *  readmitted, the same code again after a lost answer, otherwise the action. */
+function logWhat(e: { action: string; detail?: unknown }, t: TFunction): string {
+  const d = (e.detail ?? {}) as {
+    as_author_name?: unknown;
+    readmitted?: { role?: unknown };
+    repeated?: unknown;
+  };
+  const n = authored(e.detail);
+  if (n != null) {
+    const before = typeof d.as_author_name === "string" && d.as_author_name ? d.as_author_name : null;
+    const text = t("team.section.joined_as_author", { count: n });
+    return before ? `${text}, ${t("team.section.before", { name: before })}` : text;
+  }
+  if (d.readmitted && typeof d.readmitted.role === "string")
+    return t("team.section.readmitted", { role: roleName(t, d.readmitted.role) });
+  if (d.repeated === true) return t("team.section.repeated");
+  return t(`team.section.action.${e.action}`, { defaultValue: e.action });
+}
+
+/** Сколько перенесённых записей было у человека, вошедшего под uid автора (detail.as_author строки join). */
+function authored(detail: unknown): number | null {
+  const n = (detail as { as_author?: unknown } | null)?.as_author;
+  return typeof n === "number" ? n : null;
 }

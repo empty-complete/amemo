@@ -2244,7 +2244,7 @@
       "lost_other": "{{count}} revisions are not on the server. They are kept here.",
       "resend_lost": "Send again",
       "resent": "The revisions are sent again.",
-      "revoked": "To keep the records, move them to a personal crystal. To get access back, ask for a new invitation and connect the crystal again.",
+      "revoked": "Ask the administrator for a device invitation and connect the crystal again: every device comes back this way, also after the server is restored from a copy, and the copy and the unsent records stay.",
       "reconnect": "Connect the crystal again with a new invitation. The copy is kept.",
       "format_newer": "Update amemo: Settings → Profile → Updates.",
       "conflict": "Reason: {{error}}. The exchange tries again. If the error stays, tell the administrator of the server.",

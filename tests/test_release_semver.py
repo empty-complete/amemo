@@ -45,3 +45,17 @@ def test_latest_json(tmp_path, capsys):
         release.latest(tmp_path / "unsigned.exe", url, "0.1.0a2")
     with pytest.raises(SystemExit):
         release.latest(setup, "file:///x.exe", "0.1.0a2")
+
+
+def test_team_docs_name_the_version_of_this_amemo_and_take_a_new_one():
+    """docs/team-server.md: git clone --branch, git checkout и строка сборки называют версию amemo; team-docs
+    ставит новую во все эти места и не задевает другие числа."""
+    text = release.TEAM_DOCS.read_text(encoding="utf-8")
+    version = release._version_of(release.ROOT / "amemo" / "__init__.py")
+    assert release.team_docs_version(text) == version
+    newer = release.team_docs(text, "9.8.7rc6")
+    assert release.team_docs_version(newer) == "9.8.7rc6" and version not in newer
+    assert "--branch v9.8.7rc6" in newer and "git checkout v9.8.7rc6" in newer
+    assert "amemo 9.8.7rc6 installed from PyPI (release v9.8.7rc6)" in newer
+    assert len(newer.splitlines()) == len(text.splitlines())
+    assert release.team_docs("x 0.1.0a18 0.1.0a180 --branch v0.1.0a18", "0.2.0") == "x 0.2.0 0.1.0a180 --branch v0.2.0"
