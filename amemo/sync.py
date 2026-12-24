@@ -1828,6 +1828,7 @@ def _exchange(conn: psycopg.Connection, name: str, transport: Transport | None =
     except SyncError as e:
         set_state(conn, remote.id, e.state, str(e))
         raise
+    _send_name(conn, remote, transport, state)
     failed = None
     if remote.cursor == 0 or conn.execute("SELECT 1 FROM sync_known WHERE remote = %s AND NOT confirmed LIMIT 1",
                                           (remote.id,)).fetchone():
@@ -1849,6 +1850,73 @@ def _exchange(conn: psycopg.Connection, name: str, transport: Transport | None =
         set_state(conn, remote.id, failed.state, str(failed))
         raise failed
     return {"name": name, **pushed, **pulled, "state": get(conn, name).state}
+
+
+def _send_name(conn: psycopg.Connection, remote: Remote, transport: Transport, state: dict) -> None:
+    """Имя на сервере («Доступ», «Имя»), только у сервера с отметкой name. Ждёт отправки (смена с everywhere, имя из
+    окна при входе) — PUT /api/v1/team/me; сервер сменил его сам (второй компьютер того же человека), а здесь имя с
+    прошлого раза не меняли — новое имя берётся в Профиль и дальше не шлётся. Сбой обмен не останавливает: имя уйдёт
+    следующим."""
+    from . import identity
+
+    if "name" not in (state.get("features") or []):
+        return
+    row = conn.execute("SELECT p.uid, p.name FROM remote r JOIN person p ON p.uid = r.member WHERE r.id = %s",
+                       (remote.id,)).fetchone()
+    theirs = state.get("name")
+    if row is None or not isinstance(theirs, str):
+        return
+    uid, mine = row
+    held = identity.name_sent(conn)
+    rid = str(remote.id)
+    last = held["servers"].get(rid)
+    if rid in held["pending"] and mine and mine != theirs:
+        try:
+            answer = transport.request("PUT", "/api/v1/team/me", json_body={"name": mine})
+        except TransportError:
+            return
+        if answer.status != 200:
+            log.info("sync %s: the name was not taken (%s)", remote.name, answer.status)
+            if answer.status != 429:              # отказ по существу: больше не пытаться
+                identity.server_name(conn, remote.id, last)
+                _done_name(conn, rid)
+            return
+        identity.server_name(conn, remote.id, mine)
+        _done_name(conn, rid)
+    elif rid in held["pending"]:
+        identity.server_name(conn, remote.id, theirs)
+        _done_name(conn, rid)
+    elif last is not None and theirs != last and mine == last:
+        with conn.transaction():              # имя сменили на другом компьютере: берём, не рассылая дальше
+            conn.execute("UPDATE person SET name = %s WHERE uid = %s", (theirs, uid))
+            identity.server_name(conn, remote.id, theirs)
+    elif last is None:
+        identity.server_name(conn, remote.id, theirs)
+
+
+def send_name_now(conn: psycopg.Connection) -> None:
+    """Кристаллам без обмена (sync выключен) новое имя уходит сразу после сохранения в Профиле: обмена, который
+    его отнёс бы, у них нет. Нет связи — имя ждёт в pending."""
+    from . import identity
+
+    pending = set(identity.name_sent(conn)["pending"])
+    for name, rid in conn.execute("SELECT name, id FROM remote WHERE NOT sync AND token <> ''").fetchall():
+        if str(rid) not in pending:
+            continue
+        try:
+            transport = transport_for(conn, name)
+            _send_name(conn, get(conn, name), transport, server_state(transport))
+        except (SyncError, TransportError) as e:
+            log.info("sync %s: the name waits: %s", name, e)
+
+
+def _done_name(conn: psycopg.Connection, rid: str) -> None:
+    from . import identity
+
+    with conn.transaction():
+        held = identity.name_sent(conn)
+        held["pending"] = [r for r in held["pending"] if r != rid]
+        identity._keep_name_sent(conn, held)
 
 
 def adopt_ontology(conn: psycopg.Connection, name: str, transport: Transport | None = None, *, store=None) -> dict:

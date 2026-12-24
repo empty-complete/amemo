@@ -10004,6 +10004,11 @@ export interface operations {
             content: {
                 "application/json": {
                     name: string;
+                    /**
+                     * @description The line «Имя изменится везде.» was on the screen: the new name goes to every connected server with the feature name (with the next exchange; a crystal without exchange at once). Without it the name changes only here
+                     * @default false
+                     */
+                    everywhere?: boolean;
                 };
             };
         };
@@ -15276,6 +15281,13 @@ export interface operations {
                     moved?: boolean;
                     /** @description The answer to RemotePreview.rebuilt. true: the copy kept here stays readable as it is, and the pairs of own records and their answers move to the new crystal by record id; false: a new cloud crystal. Required when the preview names rebuilt — otherwise 409 rebuilt_question, before the code is spent */
                     rebuilt?: boolean | null;
+                    /** @description The field «Имя»: the join sends it and it becomes the name of the Profile; when the server answers with another name (a device invitation keeps it), it goes with the first exchange */
+                    name?: string | null;
+                    /**
+                     * @description The line «Имя изменится везде.» was under the field: the new name goes to the other servers too
+                     * @default false
+                     */
+                    everywhere?: boolean;
                 };
             };
         };

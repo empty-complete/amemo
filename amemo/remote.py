@@ -698,7 +698,7 @@ def free_label(conn: psycopg.Connection, wanted: str) -> str:
 
 def add(conn: psycopg.Connection, address: str, code: str, *, agent: str, name: str | None = None,
         device: str | None = None, opener=None, previewed: bool | dict = False, moved: bool = False,
-        rebuilt: bool | None = None) -> dict:
+        rebuilt: bool | None = None, person_name: str | None = None) -> dict:
     """Принять приглашение сервера address кодом code от человека agent этой базы и запомнить кристалл.
 
     rebuilt — ответ на «это тот же кристалл, созданный заново?» (preview → rebuilt): нужен, когда предпросмотр его
@@ -723,7 +723,9 @@ def add(conn: psycopg.Connection, address: str, code: str, *, agent: str, name: 
                           f"«{question['name']}» kept here ({question['by']}): answer whether it is the same crystal "
                           "made again (rebuilt true or false) — the code is not spent", code="rebuilt_question",
                           status=409)
-    asked = {"code": (code or "").strip(), "name": me["name"], "uid": me["uid"], "device": _device(device)}
+    # person_name — имя из поля окна «Имя» (api.remote_connect): уходит при входе, Профиль меняет вызывающий
+    asked = {"code": (code or "").strip(), "name": person_name or me["name"], "uid": me["uid"],
+             "device": _device(device)}
     try:
         made = _join(url, asked, opener)
     except RemoteError as e:
@@ -745,6 +747,7 @@ def add(conn: psycopg.Connection, address: str, code: str, *, agent: str, name: 
         stored = _store(conn, url, made, name, moved, agent=agent)
         if question and rebuilt and before is None and named == (seen.get("crystal") or {}).get("id"):
             stored["rebuilt"] = rebuild(conn, question["crystal"], stored["name"])
+        stored["member_name"] = (made.get("member") or {}).get("name")    # имя этого человека на сервере
         return stored
     except Exception as e:
         # код уже потрачен, а подключение здесь не записано: токен этого входа отзывается на сервере, здесь не

@@ -914,6 +914,7 @@ paths:
               required: [name]
               properties:
                 name: { type: string, minLength: 1, maxLength: 200 }
+                everywhere: { type: boolean, default: false, description: "The line «Имя изменится везде.» was on the screen: the new name goes to every connected server with the feature name (with the next exchange; a crystal without exchange at once). Without it the name changes only here" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Identity" } } } }
         "400": { $ref: "#/components/responses/Problem" }
@@ -4044,6 +4045,8 @@ paths:
                 label: { type: [string, "null"], description: "The name of the crystal here (1–80 characters); without it — the one /remotes/preview proposes" }
                 moved: { type: boolean, default: false, description: "The same server at a new address: connect the stopped copy of this crystal kept for another address (pulls before anything is sent)" }
                 rebuilt: { type: [boolean, "null"], description: "The answer to RemotePreview.rebuilt. true: the copy kept here stays readable as it is, and the pairs of own records and their answers move to the new crystal by record id; false: a new cloud crystal. Required when the preview names rebuilt — otherwise 409 rebuilt_question, before the code is spent" }
+                name: { type: [string, "null"], description: "The field «Имя»: the join sends it and it becomes the name of the Profile; when the server answers with another name (a device invitation keeps it), it goes with the first exchange" }
+                everywhere: { type: boolean, default: false, description: "The line «Имя изменится везде.» was under the field: the new name goes to the other servers too" }
       responses:
         "201":
           description: Connected

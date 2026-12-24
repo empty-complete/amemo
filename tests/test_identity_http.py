@@ -6,7 +6,7 @@ import contract
 from amemo import identity, ids
 from test_service_write import PERSON, V1, problem
 
-pytest_plugins = ["test_service_write"]
+pytest_plugins = ["test_service_write", "test_team_service", "sync_support"]
 
 
 def test_the_person_in_the_app_renames_themselves_and_their_records_are_signed_with_it(start, kb):
@@ -62,3 +62,75 @@ def test_adopt_names_the_cloud_crystals_that_know_another_id(start, kb):
     body = problem(person.post(f"{V1}/identity/adopt", json={"uid": str(ids.uuid7())}), 409, "identity_remote",
                    "/identity/adopt", "post")
     assert body["crystals"] == ["Проект"]
+
+
+# --- «Доступ», «Имя»: PUT /team/me и имя на серверах ---
+
+def test_a_member_changes_their_name_on_the_server_at_most_five_times_a_day(server_, world, kb):
+    from amemo import team
+    from test_team_service import ORIGIN, auth
+
+    client = server_()
+    for i in range(team.NAME_CHANGES):
+        done = client.put(f"{V1}/team/me", json={"name": f"Борис {i}"}, headers={**auth(world, "member"), **ORIGIN})
+        assert contract.check(done, "/team/me", "put")["name"] == f"Борис {i}"
+    sixth = client.put(f"{V1}/team/me", json={"name": "Борис 6"}, headers={**auth(world, "member"), **ORIGIN})
+    assert sixth.status_code == 429 and sixth.json()["code"] == "too_many"
+    model = client.put(f"{V1}/team/me", json={"name": "Модель"},
+                       headers={**auth(world, "member", **{"X-Amemo-Agent": "model:helper"}), **ORIGIN})
+    assert model.status_code == 403
+    assert team.member(kb, world["member"]["uid"])["name"] == f"Борис {team.NAME_CHANGES - 1}"
+    listed = client.get(f"{V1}/team/authors", headers=auth(world, "admin"))
+    assert contract.check(listed, "/team/authors") == {"authors": []}
+
+
+def test_a_name_changed_everywhere_goes_with_the_next_exchange_and_only_then(two):
+    """Без everywhere имя меняется только здесь; с ним уходит следующим обменом (PUT /team/me), один раз."""
+    from amemo import sync, team
+
+    a, server = two["a"], two["server"]
+    a.exchange()
+    identity.rename(a.conn, a.agent, "Алекс")                 # строки на экране не было
+    a.exchange()
+    assert team.member(server, a.uid)["name"] == "alex"
+    assert not [s for s in a.transport.sent if s["path"] == "/api/v1/team/me"]
+    identity.rename(a.conn, a.agent, "Алексей", everywhere=True)
+    assert identity.name_sent(a.conn)["pending"]
+    a.exchange()
+    assert team.member(server, a.uid)["name"] == "Алексей"
+    assert identity.name_sent(a.conn)["pending"] == []
+    a.exchange()
+    assert len([s for s in a.transport.sent if s["path"] == "/api/v1/team/me"]) == 1
+    assert sync.server_state(a.transport)["name"] == "Алексей"
+
+
+def test_a_name_changed_on_another_computer_is_taken_and_not_sent_on(two):
+    """Второй компьютер того же человека: сервер назвал новое имя, а здесь своё с прошлого раза не меняли — оно
+    берётся в Профиль и никуда не шлётся; менял — остаётся своё."""
+    from amemo import team
+
+    a, server = two["a"], two["server"]
+    a.exchange()
+    team.set_name(server, uuid.UUID(a.uid), "Алекс с ноутбука")
+    a.exchange()
+    assert identity.find(a.conn, a.agent)["name"] == "Алекс с ноутбука"
+    assert not [s for s in a.transport.sent if s["path"] == "/api/v1/team/me"]
+    identity.rename(a.conn, a.agent, "Своё имя")               # здесь сменили (без everywhere)
+    team.set_name(server, uuid.UUID(a.uid), "Ещё одно")
+    a.exchange()
+    assert identity.find(a.conn, a.agent)["name"] == "Своё имя"
+
+
+def test_a_crystal_without_exchange_gets_the_name_at_once(two):
+    """Кристаллу без обмена новое имя уходит сразу после сохранения; нет связи — ждёт."""
+    from amemo import sync, team
+
+    a, server = two["a"], two["server"]
+    a.conn.execute("UPDATE remote SET sync = false WHERE name = 'team'")
+    a.transport.cut = True
+    identity.rename(a.conn, a.agent, "Алекс", everywhere=True)
+    sync.send_name_now(a.conn)
+    assert team.member(server, a.uid)["name"] == "alex" and identity.name_sent(a.conn)["pending"]
+    a.transport.cut = False
+    sync.send_name_now(a.conn)
+    assert team.member(server, a.uid)["name"] == "Алекс" and identity.name_sent(a.conn)["pending"] == []

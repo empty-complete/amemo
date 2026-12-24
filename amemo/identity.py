@@ -136,16 +136,57 @@ def show(conn: psycopg.Connection, agent: str) -> dict:
     return {"uid": str(uid), "name": name, "agent": agent}
 
 
-def rename(conn: psycopg.Connection, agent: str, name) -> dict:
+def rename(conn: psycopg.Connection, agent: str, name, *, everywhere: bool = False) -> dict:
     """Имя для показа человека agent: непустое, без управляющих знаков, не длиннее NAME_MAX; пробелы по краям
-    отбрасываются."""
+    отбрасываются. everywhere — строка «Имя изменится везде.» была на экране: новое имя уходит на каждый
+    подключённый сервер с отметкой name (meta name_sent, «Доступ», «Имя»); без него — только здесь."""
     text = name.strip() if isinstance(name, str) else ""
     if not text or len(text) > NAME_MAX or not text.isprintable():
         raise IdentityError(f"the name {name!r}: 1 to {NAME_MAX} printable characters are required")
+    if not isinstance(everywhere, bool):
+        raise IdentityError("everywhere: true or false")
     with conn.transaction():
         uid = ensure(conn, agent)
+        before = conn.execute("SELECT name FROM person WHERE uid = %s FOR UPDATE", (uid,)).fetchone()[0]
         conn.execute("UPDATE person SET name = %s WHERE uid = %s", (text, uid))
+        if before != text:
+            held = name_sent(conn)
+            held["everywhere"] = everywhere
+            if everywhere:                    # каждому серверу — со следующим обменом
+                held["pending"] = sorted(str(r) for (r,) in conn.execute("SELECT id FROM remote"))
+            _keep_name_sent(conn, held)
     return show(conn, agent)
+
+
+NAME_SENT = "name_sent"
+
+
+def name_sent(conn: psycopg.Connection) -> dict:
+    """meta name_sent: everywhere — было ли оно у последней смены имени; pending — id подключений, которым новое
+    имя ещё не ушло; servers — какое имя у каждого сервера было последним (отправлено или взято из его состояния)."""
+    row = conn.execute("SELECT value FROM meta WHERE key = %s", (NAME_SENT,)).fetchone()
+    held = row[0] if row and isinstance(row[0], dict) else {}
+    return {"everywhere": bool(held.get("everywhere")), "pending": list(held.get("pending") or []),
+            "servers": dict(held.get("servers") or {})}
+
+
+def _keep_name_sent(conn: psycopg.Connection, held: dict) -> None:
+    from psycopg.types.json import Jsonb
+
+    conn.execute("INSERT INTO meta (key, value) VALUES (%s, %s) ON CONFLICT (key) DO UPDATE SET value = "
+                 "EXCLUDED.value", (NAME_SENT, Jsonb(held)))
+
+
+def server_name(conn: psycopg.Connection, remote_id, name: str | None, *, send: bool = False) -> None:
+    """Запомнить имя этого человека на сервере remote_id (после входа или отправки); send — оно другое, чем имя
+    Профиля, и должно уйти первым обменом (имя из поля окна, а сервер ответил своим)."""
+    with conn.transaction():
+        held = name_sent(conn)
+        if name is not None:
+            held["servers"][str(remote_id)] = name
+        if send and str(remote_id) not in held["pending"]:
+            held["pending"].append(str(remote_id))
+        _keep_name_sent(conn, held)
 
 
 def _references(conn) -> list[tuple[str, str]]:

@@ -213,8 +213,15 @@ async def rename_identity(request: Request) -> JSONResponse:
     session.person_only(request, "renaming the person of the crystal")
     body = await _body(request)
     owner = request.app.state.settings.agent
-    return JSONResponse(await run_in_threadpool(
-        _identity, request, lambda conn, identity: identity.rename(conn, owner, body.get("name"))))
+    everywhere = body.get("everywhere", False)
+
+    def rename(conn, identity):
+        made = identity.rename(conn, owner, body.get("name"), everywhere=everywhere)
+        if everywhere is True:                # кристаллам без обмена — сразу («Доступ», «Имя»)
+            from .. import sync
+            sync.send_name_now(conn)
+        return made
+    return JSONResponse(await run_in_threadpool(_identity, request, rename))
 
 
 async def adopt_identity(request: Request) -> JSONResponse:
