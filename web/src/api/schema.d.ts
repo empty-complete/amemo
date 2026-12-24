@@ -8314,8 +8314,17 @@ export interface components {
             /** @description What accepting the version would change in the main text now: merge3(taken revision, main head, my text) against the main head, so another member's change my text never had is not listed as taken back */
             changes: components["schemas"]["VersionChange"][];
             new_tags: string[];
-            /** @description File names that leave; the files the version cites go with it (their bytes first) and are under the digest */
-            files: string[];
+            /** @description The files that leave, as in the publish preview: the files the version cites go with it (their bytes first) and are under the digest */
+            files: {
+                object: string;
+                name: string | null;
+                kind: string;
+                media_type: string | null;
+                /** @description The address of a cited page: it leaves as it is */
+                url: string | null;
+                /** Format: date-time */
+                retrieved_at: string | null;
+            }[];
             /** @description Personal records the text mentions */
             mentions: components["schemas"]["VersionValue"][];
             /**
@@ -16046,8 +16055,8 @@ export interface operations {
                     with: string;
                     heads: components["schemas"]["VersionHeads"];
                     choices: components["schemas"]["VersionChoice"][];
-                    /** @description VersionMergePreview.digest; required with choices */
-                    digest?: string;
+                    /** @description VersionMergePreview.digest, also without choices: another one (a base moved by an answer since the preview) answers 409 version_moved and writes nothing */
+                    digest: string;
                 };
             };
         };

@@ -149,7 +149,8 @@ def test_merge_joins_both_sides_and_asks_where_both_changed(kb):
     assert preview["places"] == []
     body = preview["result"]["payload"]
     assert body["label"] == {"ru": "Порядок обхода цеха"} and body["summary_plain"] == {"ru": "Обход дважды в смену"}
-    done = actions.merge(kb, ref(mine), {"with": str(rev), "heads": preview["heads"], "choices": []}, agent=PERSON)
+    done = actions.merge(kb, ref(mine), {"with": str(rev), "heads": preview["heads"], "digest": preview["digest"],
+                                         "choices": []}, agent=PERSON)
     assert head(kb, mine)[2]["label"] == {"ru": "Порядок обхода цеха"}
     assert len(kb.execute("SELECT parents FROM atom_revision WHERE id = %s",
                           (done["revision_id"],)).fetchone()[0]) == 2
@@ -160,7 +161,8 @@ def test_merge_joins_both_sides_and_asks_where_both_changed(kb):
     assert [p["field"] for p in preview["places"]] == ["summary_plain"]
     before = snapshot(kb, mine)
     with pytest.raises(VersionError) as e:
-        actions.merge(kb, ref(mine), {"with": str(rev2), "heads": preview["heads"], "choices": []}, agent=PERSON)
+        actions.merge(kb, ref(mine), {"with": str(rev2), "heads": preview["heads"], "digest": preview["digest"],
+                                      "choices": []}, agent=PERSON)
     assert e.value.code == "choice_missing" and snapshot(kb, mine) == before
     place = preview["places"][0]["id"]
     with pytest.raises(VersionError) as e:            # choices without the digest of what was shown

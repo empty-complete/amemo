@@ -4516,12 +4516,12 @@ paths:
           application/json:
             schema:
               type: object
-              required: [with, heads, choices]
+              required: [with, heads, choices, digest]
               properties:
                 with: { type: string, format: uuid }
                 heads: { $ref: "#/components/schemas/VersionHeads" }
                 choices: { type: array, items: { $ref: "#/components/schemas/VersionChoice" } }
-                digest: { type: string, description: "VersionMergePreview.digest; required with choices" }
+                digest: { type: string, description: "VersionMergePreview.digest, also without choices: another one (a base moved by an answer since the preview) answers 409 version_moved and writes nothing" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/VersionActionResult" } } } }
         "400": { $ref: "#/components/responses/Problem" }
@@ -8983,7 +8983,7 @@ components:
         body: { type: object, additionalProperties: true, description: "Exactly the body that leaves (amemo/outgoing.py)" }
         changes: { type: array, items: { $ref: "#/components/schemas/VersionChange" }, description: "What accepting the version would change in the main text now: merge3(taken revision, main head, my text) against the main head, so another member's change my text never had is not listed as taken back" }
         new_tags: { type: array, items: { type: string } }
-        files: { type: array, items: { type: string }, description: "File names that leave; the files the version cites go with it (their bytes first) and are under the digest" }
+        files: { type: array, items: { type: object, required: [object, name, kind, media_type, url, retrieved_at], properties: { object: { type: string }, name: { type: [string, "null"] }, kind: { type: string }, media_type: { type: [string, "null"] }, url: { type: [string, "null"], description: "The address of a cited page: it leaves as it is" }, retrieved_at: { type: [string, "null"], format: date-time } } }, description: "The files that leave, as in the publish preview: the files the version cites go with it (their bytes first) and are under the digest" }
         mentions: { type: array, items: { $ref: "#/components/schemas/VersionValue" }, description: "Personal records the text mentions" }
         blocked:
           type: [string, "null"]
