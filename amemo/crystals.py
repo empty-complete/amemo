@@ -249,10 +249,6 @@ def move(conn: psycopg.Connection, crystal_id, refs: list[str], *, agent: str) -
         if moving:
             conn.execute("UPDATE atom SET crystal = %s WHERE id = ANY(%s::uuid[])",
                          (crystal_id, [record_id for record_id, _ in moving]))
-            # a record that is now a row of the crystal is no own version of it: its pair waiting there for a cloud
-            # row ends (exchange-r4-1)
-            conn.execute("DELETE FROM version_pair WHERE mine = ANY(%s::uuid[]) AND crystal = %s AND cloud IS NULL",
-                         ([record_id for record_id, _ in moving], crystal_id))
             _log_moves(conn, moving, agent=agent, person=person, crystal=crystal_id, at=at)
     return [{"ref": f"atm:{record_id}", "from": str(before[record_id]), "to": str(crystal_id),
              "moved": before[record_id] != crystal_id} for _, record_id in dict.fromkeys(resolved)]
@@ -294,8 +290,6 @@ def merge(conn: psycopg.Connection, crystal_id, into, *, agent: str) -> dict:
         _refuse_versions(conn, atoms, target)
         if atoms:
             conn.execute("UPDATE atom SET crystal = %s WHERE id = ANY(%s::uuid[])", (target, atoms))
-            conn.execute("DELETE FROM version_pair WHERE mine = ANY(%s::uuid[]) AND crystal = %s AND cloud IS NULL",
-                         (atoms, target))
             _log_moves(conn, [(record_id, source) for record_id in atoms], agent=agent, person=person,
                        crystal=target, at=at)
         conn.execute("UPDATE crystal SET retired_at = %s, merged_into = %s WHERE id = %s", (at, target, source))

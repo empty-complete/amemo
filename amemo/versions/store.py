@@ -124,8 +124,12 @@ def discover(conn: psycopg.Connection, *, crystal: uuid.UUID | None = None,
     if record is not None:
         return _make_pairs(conn, _found_for_record(conn, record))
     # a base that already holds a pair waiting in the crystal its own record moved into heals here (exchange-r4-1)
+    # only when the server is shown to hold it as its own row: a publishing the exchange takes back brings the record
+    # home to its pair and its answers (r5-waiting-pair-answers-lost)
     conn.execute("DELETE FROM version_pair p USING atom a WHERE p.cloud IS NULL AND a.id = p.mine "
-                 "AND a.crystal = p.crystal AND (%(c)s::uuid IS NULL OR p.crystal = %(c)s)", {"c": crystal})
+                 "AND a.crystal = p.crystal AND (%(c)s::uuid IS NULL OR p.crystal = %(c)s) "
+                 "AND EXISTS (SELECT 1 FROM sync_known k JOIN remote rt ON rt.id = k.remote "
+                 "WHERE k.ref = p.mine AND k.confirmed AND rt.crystal = p.crystal)", {"c": crystal})
     made = _pairs_by_id(conn, crystal)
     made += _make_pairs(conn, _found_in_crystal(conn, crystal), analyze=False)
     if made >= 500:
@@ -920,20 +924,29 @@ def _seen_elsewhere(conn, items: Sequence[PairFacts]) -> list[PairFacts]:
 
 def _went_back(f: PairFacts, keys: Keys, history: Mapping[uuid.UUID, list[tuple]], seen) -> bool:
     """The seen text is not in the line of the present cloud row (loss-r4-2). Its text among the row's revisions
-    proves it after all. When the cloud head is the text of one of my earlier revisions, the cloud went back: that
-    text is the base, so my text is the newer one. Otherwise the answer stays the base, unproven: it is shown, and
-    left out of the bulk lines. True when the base was set here."""
+    proves it after all. Otherwise the newest common revision of the two histories is the base and the taken text
+    (a cloud that went back to an earlier text of mine is one case of it: «ваша новее»). Without one the pair is
+    unproven: no base, so every difference is a place and the record shows «Сравнить» (r5-rebuilt-common-ignored).
+    True when the base was set here."""
     cloud_rows = history.get(f.cloud.atom, [])
     if seen.seen_key in {keys.of(rid, b) for _, _, b, rid, _ in cloud_rows}:
         return False
     own_rows = _not_undone(f, history.get(f.own.atom, []))
-    if any(keys.of(rid, b) == f.cloud.key for _, _, b, rid, _ in own_rows):
-        f.base_key, f.base_revision, f.base_how = f.cloud.key, f.cloud.wire_revision, "key"
-        f.base_body = f.cloud.payload
-        f.taken_revision, f.taken_body = f.cloud.wire_revision, None
+    found = content.common_revision(
+        [content.Revision(str(w), keys.of(rid, b), h, _origin_hash(b)) for w, h, b, rid, _ in own_rows],
+        [content.Revision(str(w), keys.of(rid, b), h, _origin_hash(b)) for w, h, b, rid, _ in cloud_rows])
+    f.base_key = f.base_revision = f.base_body = f.base_how = None
+    if found is None:
+        f.unproven = True
+        f.taken_revision, f.taken_body = None, None
         return True
-    f.unproven = True
-    return False
+    f.base_key, f.base_how = found.own.key, found.how
+    f.base_revision = uuid.UUID(found.cloud.id)
+    f.base_body = next(b for w, _, b, _, _ in own_rows if str(w) == found.own.id)
+    f.base_at_own = next(at for w, _, _, _, at in own_rows if str(w) == found.own.id)
+    f.base_at_cloud = next(at for w, _, _, _, at in cloud_rows if str(w) == found.cloud.id)
+    f.taken_revision, f.taken_body = f.base_revision, None
+    return True
 
 
 def _base(conn, f: PairFacts, keys: Keys, history: Mapping[uuid.UUID, list[tuple]], local: Mapping[str, str], *,
@@ -993,11 +1006,13 @@ def _met_again(conn, items: Sequence[PairFacts], keys: Keys) -> None:
         answer = f.newest(seen=True)
         start = next((i for i, row in enumerate(own_rows) if row[3] == answer.mine_after), 0) \
             if answer is not None and answer.mine_after is not None else 0
-        mine = {keys.of(rid, b) for _, _, b, rid, _ in _not_undone(f, own_rows[start:])}
+        mine = {keys.of(rid, b): b for _, _, b, rid, _ in _not_undone(f, own_rows[start:])}
         for wire, _, body, rid, at in reversed(cloud_rows[seen_at + 1:]):
             k = keys.of(rid, body)
             if k in mine:
-                f.base_key, f.base_revision, f.base_body, f.base_how = k, wire, body, "equal"
+                # the text of my own revision with that key, as a stored answer gives it (_body_with_key): the read
+                # facts and the stored ones give one base text and one merge digest (actions-r5-1)
+                f.base_key, f.base_revision, f.base_body, f.base_how = k, wire, mine[k], "equal"
                 f.base_at_cloud = at
                 f.taken_revision, f.taken_body = wire, None
                 break
@@ -1102,8 +1117,10 @@ def dots(conn: psycopg.Connection, atom: uuid.UUID) -> list[Dot]:
     known = {r[0] for r in rows}
     out = []
     for w, n, rs, p, b, at in rows:
-        here = tuple(x for x in (p or ()) if x in known)
-        out.append(Dot(w, n, rs, here or None, b, at))
+        # only the bundle case is no parent: exactly one parent, unknown here; two parents stay as stored, so a main
+        # revision with one parent from another crystal stays main (r5-two-parent-main)
+        bundle = p is not None and len(p) == 1 and p[0] not in known
+        out.append(Dot(w, n, rs, None if bundle or not p else tuple(p), b, at))
     return out
 
 
@@ -1118,8 +1135,9 @@ def _ancestors(history: Sequence[Dot], wire) -> dict:
         if d is None or w in out:
             continue
         out[w] = d
-        if d.parents:
-            todo += [str(p) for p in d.parents]
+        here = [str(p) for p in (d.parents or ()) if str(p) in by]
+        if here:
+            todo += here
         else:
             before = [x for x in history if x.main and x.n < d.n]
             if before:
