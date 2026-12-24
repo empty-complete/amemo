@@ -13,9 +13,12 @@ add — принять приглашение сервера (POST /api/v1/join)
 from __future__ import annotations
 
 import http.client
+import ipaddress
 import json
 import platform
 import re
+import socket
+import ssl
 import threading
 import time
 import urllib.error
@@ -24,7 +27,7 @@ from urllib.parse import urlsplit
 
 import psycopg
 
-from . import identity, settings, team
+from . import identity, limits, settings, team
 from .ids import uuid7
 
 TIMEOUT = 15.0               # на одно действие сокета
@@ -287,6 +290,150 @@ def _request(method: str, url: str, *, body: dict | None = None, token: str | No
         raise RemoteError(f"{where} is not an amemo server: its answer is not JSON", code="bad_answer", status=502)
     return answer
 
+
+
+# --- сервер без подключения: заявка, её ответ, страница чужого кристалла («Доступ», «Адреса») ---
+
+def public_address(address: str) -> bool:
+    """Адрес в общей сети: is_global после того, как IPv4 внутри IPv6 (::ffff:a.b.c.d, 6to4, Teredo) развёрнут;
+    многоадресный, зарезервированный, loopback и link-local — нет."""
+    ip = ipaddress.ip_address(address.split("%")[0])
+    if ip.version == 6:
+        inner = ip.ipv4_mapped or ip.sixtofour or (ip.teredo[1] if ip.teredo else None)
+        if inner is not None:
+            ip = inner
+    return ip.is_global and not (ip.is_multicast or ip.is_reserved or ip.is_loopback or ip.is_link_local)
+
+
+def _resolve(host: str, port: int, timeout: float) -> list[str]:
+    """Все адреса имени, один раз (getaddrinfo), не дольше timeout: getaddrinfo своего срока не знает и идёт в
+    отдельном потоке; адрес в URL — он сам."""
+    try:
+        return [str(ipaddress.ip_address(host))]
+    except ValueError:
+        pass
+    result: list = []
+
+    def look():
+        try:
+            result.append(socket.getaddrinfo(host, port, type=socket.SOCK_STREAM))
+        except (OSError, UnicodeError) as e:
+            result.append(e)
+    worker = threading.Thread(target=look, daemon=True)
+    worker.start()
+    worker.join(timeout)
+    if not result:
+        raise RemoteError(f"no connection to {host}: the name resolves too slowly", code="unreachable", status=503)
+    if isinstance(result[0], Exception):
+        raise RemoteError(f"no connection to {host}: the name does not resolve ({result[0]})", code="unreachable",
+                          status=503)
+    return list(dict.fromkeys(row[4][0] for row in result[0]))
+
+
+class _Pinned(http.client.HTTPSConnection):
+    """HTTPS ровно на проверенный адрес: имя второй раз не разрешается, сертификат сверяется с именем из URL
+    (server_hostname). Сырой сокет отдаётся сторожу сразу после соединения — до TLS."""
+
+    def __init__(self, host: str, port: int, address: str, context, timeout: float, guard):
+        super().__init__(host, port, timeout=timeout, context=context)
+        self._address, self._tls, self._guard = address, context, guard
+
+    def connect(self):
+        sock = socket.create_connection((self._address, self.port), self.timeout)
+        self._guard(sock)
+        self.sock = self._tls.wrap_socket(sock, server_hostname=self.host)
+
+
+def outside(method: str, url: str, body: dict | None = None, *, private: tuple[str, ...] | None = None,
+            context=None) -> dict:
+    """Запрос JSON к серверу, к которому этот amemo не подключён: только https; имя разрешается один раз, и
+    соединение идёт ровно на проверенный адрес; хоть один адрес имени не общий (limits: частная сеть, loopback,
+    IPv4 внутри IPv6) — отказ address_private без запроса, если имени нет в private (по умолчанию
+    AMEMO_OUTSIDE_PRIVATE, пусто). Ответ и тело отказа не больше limits.OUTSIDE_MAX байт, весь запрос не дольше
+    limits.OUTSIDE_DEADLINE секунд; без переадресаций (3xx — отказ http_3xx) и без токена: заголовка Authorization
+    нет никогда. context — SSLContext (тесты: свой корень), по умолчанию системные корни."""
+    parts = urlsplit((url or "").strip())
+    try:
+        port = parts.port or 443
+    except ValueError:
+        port = None
+    host = (parts.hostname or "").lower()
+    if parts.scheme != "https":
+        raise RemoteError(f"the address {url!r}: only https is allowed here", code="not_https")
+    if not host or port is None or parts.username is not None or parts.password is not None or parts.fragment:
+        raise RemoteError(f"the address {url!r}: https://host[:port]/path is required", code="bad_address")
+    if private is None:
+        private = settings.load().outside_private
+    end = time.monotonic() + limits.OUTSIDE_DEADLINE
+    addresses = _resolve(host, port, limits.OUTSIDE_DEADLINE)
+    if not addresses:
+        raise RemoteError(f"no connection to {host}: the name has no address", code="unreachable", status=503)
+    if host not in private and not all(public_address(a) for a in addresses):
+        raise RemoteError(f"the address {url!r} leads into a private network: it is not asked",
+                          code="address_private", status=400)
+    path = (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
+    data = json.dumps(body).encode() if body is not None else None
+    headers = {"Accept": "application/json"}
+    if data is not None:
+        headers["Content-Type"] = "application/json"
+    lock, sockets, expired = threading.Lock(), [], []
+
+    def guard(sock):
+        with lock:
+            sockets.append(sock)
+            if expired:
+                _shut(sock)
+                raise TimeoutError("the deadline of the request has passed")
+
+    def kill():
+        with lock:
+            expired.append(True)
+            for sock in sockets:
+                _shut(sock)
+
+    left = end - time.monotonic()
+    if left <= 0:
+        raise RemoteError(f"no connection to {host}: the server answers too slowly", code="unreachable", status=503)
+    connection = _Pinned(host, port, addresses[0], context or ssl.create_default_context(), min(TIMEOUT, left),
+                         guard)
+    timer = threading.Timer(left, kill)
+    timer.daemon = True
+    timer.start()
+    slow = f"the server answers too slowly (over {limits.OUTSIDE_DEADLINE:g} s)"
+    try:
+        connection.request(method, path, body=data, headers=headers)
+        response = connection.getresponse()
+        raw = read_bounded(response, limits.OUTSIDE_MAX, deadline=end)
+        status = response.status
+    except Unbounded as e:
+        if e.what == "too_large":
+            raise RemoteError(f"{host} answered too much: {e}", code="bad_answer", status=502) from None
+        reason = slow if e.what == "too_slow" or expired else str(e)
+        raise RemoteError(f"no connection to {host}: {reason}", code="unreachable", status=503) from None
+    except ssl.SSLError as e:
+        reason = slow if expired else f"the certificate is not valid ({e.reason or e})"
+        raise RemoteError(f"no connection to {host}: {reason}", code="unreachable", status=503) from None
+    except (OSError, http.client.HTTPException) as e:
+        reason = slow if expired else f"{type(e).__name__}: {e}"
+        raise RemoteError(f"no connection to {host}: {reason}", code="unreachable", status=503) from None
+    finally:
+        timer.cancel()
+        connection.close()
+    if expired:
+        raise RemoteError(f"no connection to {host}: {slow}", code="unreachable", status=503)
+    try:
+        answer = parse_json(raw) if raw else {}
+    except ValueError:
+        answer = None
+    if not 200 <= status < 300:
+        problem = answer if isinstance(answer, dict) else {}
+        detail = problem.get("detail") or problem.get("title") or response.reason
+        code = problem.get("code") if isinstance(problem.get("code"), str) else None
+        raise RemoteError(f"the server answered {status}: {str(detail)[:500]}", code=code or f"http_{status}",
+                          status=status)
+    if not isinstance(answer, dict):
+        raise RemoteError(f"{host} is not an amemo server: its answer is not JSON", code="bad_answer", status=502)
+    return answer
 
 def _name(value: str | None, fallback: str) -> str:
     name = settings.agent_name(value or fallback).strip(".-_")[:63] or "team"
