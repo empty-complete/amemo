@@ -125,7 +125,8 @@ class UrlTransport(Transport):
         from . import remote
 
         url = self.url + path + (("?" + urlencode(params)) if params else "")
-        head = {"Accept": "application/json", **(headers or {})}
+        # gzip: Caddy сжимает JSON от 512 байт («Доступ», «Сжатые ответы»); zstd не просим — в Python 3.11 его нет
+        head = {"Accept": "application/json", "Accept-Encoding": "gzip", **(headers or {})}
         if json_body is not None:
             data = json.dumps(json_body, ensure_ascii=False).encode()
             head["Content-Type"] = "application/json"
@@ -143,7 +144,7 @@ class UrlTransport(Transport):
             # отказ, тело которого оборвалось или не пришло вовремя, — обрыв связи, а не отказ: единица остаётся
             # отправленной и уходит снова с тем же id (иначе push пометил бы её отклонённой без причины)
             try:
-                body = remote.error_body(e, broken=True)
+                body = remote.error_body(_inflated(e), broken=True)
             except remote.Unbounded as u:
                 raise TransportError(f"the refusal of the server broke off: {u}", sent=True) from None
             return Answer(e.code, body, e.headers.get("Content-Type", "") if e.headers else "")
@@ -187,9 +188,64 @@ def _maybe_sent(e: BaseException) -> bool:
     return not isinstance(reason, (ConnectionRefusedError, socket.gaierror))
 
 
+class _Inflating:
+    """Сжатое тело ответа как поток распакованного: read1 отдаёт не больше n байт распакованного за шаг, читая
+    сжатое по частям; предел read_bounded поэтому считается по распакованному («Доступ», «Сжатые ответы»), и
+    маленький ответ, который разворачивается в гигабайты, обрывается на BODY_MAX, а не заполняет память."""
+
+    def __init__(self, response):
+        import zlib
+
+        self.response = response
+        self.inflate = zlib.decompressobj(16 + zlib.MAX_WBITS)     # gzip-обёртка
+        self.read = getattr(response, "read1", None) or response.read
+        self.done = False
+
+    @property
+    def length(self):                                  # недочитанное сжатое тело — обрыв (read_bounded)
+        return getattr(self.response, "length", None)
+
+    def read1(self, n: int) -> bytes:
+        import zlib
+
+        while not self.done:
+            try:
+                if self.inflate.unconsumed_tail:
+                    out = self.inflate.decompress(self.inflate.unconsumed_tail, n)
+                else:
+                    chunk = self.read(1 << 16)
+                    if not chunk:
+                        self.done = True
+                        if not self.inflate.eof:
+                            raise http.client.IncompleteRead(b"")    # сжатое тело кончилось раньше потока gzip
+                        return b""
+                    out = self.inflate.decompress(chunk, n)
+            except zlib.error:
+                raise http.client.IncompleteRead(b"") from None     # битое сжатие — как оборванный ответ
+            if out:
+                return out
+        return b""
+
+
+def _encoding(response) -> str:
+    headers = getattr(response, "headers", None)
+    return (headers.get("Content-Encoding", "") if headers is not None else "").strip().lower()
+
+
+def _inflated(response):
+    """Отказ сервера тоже приходит сжатым: тело читается распакованным (без сжатия — как есть)."""
+    return _Inflating(response) if _encoding(response) == "gzip" else response
+
+
 def _read(response) -> bytes:
     from . import remote
 
+    encoding = _encoding(response)
+    if encoding == "gzip":
+        response = _Inflating(response)
+    elif encoding not in ("", "identity"):
+        raise SyncError(f"the server answered with the encoding {encoding!r}, which was not asked for",
+                        code="bad_answer")
     try:
         return remote.read_bounded(response, BODY_MAX)
     except remote.Unbounded as e:
