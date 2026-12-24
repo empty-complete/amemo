@@ -48,9 +48,9 @@ def two_clouds(kb, body: dict):
     return mine, twin(kb, mine, lab), twin(kb, mine, team)
 
 
-def channel_row(record_id, rank, revision=None) -> dict:
+def channel_row(record_id, rank, revision=None, source_rank=None) -> dict:
     return {"target": "atom", "record_id": str(record_id), "revision_id": revision or str(record_id),
-            "ref": ref(record_id), "rank": rank, "source_rank": None}
+            "ref": ref(record_id), "rank": rank, "source_rank": source_rank}
 
 
 def folder_counts(tree) -> dict[str, int]:
@@ -218,8 +218,9 @@ def test_view_r4_any_word_is_enough_the_exact_code_or_word_of_the_cloud_version_
                                   "fts": [], "vector": None})
     assert [r["ref"] for r in out["code_exact"]] == [ref(cloud)]
     assert [r["ref"] for r in out["code_prefix"]] == [ref(cloud)]
-    # both by any one word: the one with more of the words (the better rank there) stands
-    out = view.fold_channels(kb, {"fts_any": [channel_row(cloud, 1), channel_row(mine, 2)], "vector": None})
+    # both by any one word: the one with more of the words (the higher match value there) stands
+    out = view.fold_channels(kb, {"fts_any": [channel_row(cloud, 1, source_rank=0.4),
+                                              channel_row(mine, 2, source_rank=0.1)], "vector": None})
     assert [r["ref"] for r in out["fts_any"]] == [ref(cloud)]
     # every word in the own one, any word in the cloud one: the own one stays
     out = view.fold_channels(kb, {"fts": [channel_row(mine, 3)], "fts_any": [channel_row(cloud, 1)]})
