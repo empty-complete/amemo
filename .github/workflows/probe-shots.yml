@@ -1,0 +1,168 @@
+name: probe-faster-shots-parts
+# Снимки настоящего приложения (служба + собранный интерфейс) на русском образце tools/seed_sample.py для визуальной
+# проверки перед выпуском: web/tools/ui-review.mjs, темы light/dark × окна desktop 1440×900 / phone 390×844.
+# Визуальные различия прогон не роняют: он лишь выкладывает артефакт ui-review (снимки и замеры JSON по папкам
+# ui-review-<тема>-<окно>). Падает, если служба не поднялась, сцена не нашла свой элемент (failed-<сцена>.png) или
+# ширина содержимого изменилась, когда страница стала прокручиваться (failures в layout-shift.json), запрос страницы
+# остался без ответа дольше 4 с (slow в scenes.json) или медиана GET-запроса страниц выше 2 с (request-times.json).
+on:
+  push:
+    branches: ["probe/faster-shots-parts"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: probe-shots-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45       # a hang stops here; the job takes about 16 minutes with the scenes one after another
+    strategy:
+      fail-fast: false
+      matrix:
+        theme: [light, dark]
+        viewport: [desktop, phone]
+    services:
+      db:
+        image: pgvector/pgvector:0.8.1-pg18
+        env: {POSTGRES_DB: test, POSTGRES_USER: test, POSTGRES_PASSWORD: test}
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U test -d test"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    env:
+      AMEMO_DSN: postgresql://test:test@127.0.0.1:5432/test
+      AMEMO_DATA: /tmp/sample/objects
+      AMEMO_DOCS: /tmp/sample/docs
+      AMEMO_STATE: /tmp/sample/state
+      AMEMO_AGENT: person:sample
+      AMEMO_PORT: "8770"
+      AMEMO_BACKEND: none
+      AMEMO_PACKS: ${{ github.workspace }}/tools/sample-pack/meteo
+      REVIEW_THEME: ${{ matrix.theme }}
+      REVIEW_VIEWPORT: ${{ matrix.viewport }}
+      REVIEW_OUT: ${{ github.workspace }}/ui-review-out
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+        working-directory: web
+      - run: npm run build
+        working-directory: web
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: amemo and amemo-web wheels in a clean venv
+        run: |
+          pip install -q build
+          python -m build -q --wheel -o wheels .
+          python -m build -q --wheel -o wheels web/python
+          python -m venv /tmp/amemo
+          /tmp/amemo/bin/pip install -q wheels/amemo-*.whl wheels/amemo_web-*.whl
+      # the large queue first: the sample's records stay the newest, as the other scenes expect
+      - name: A large review queue with Catalyst's advice
+        run: /tmp/amemo/bin/python tools/seed_review_queue.py
+      - name: Seed the sample
+        run: |
+          mkdir -p "$AMEMO_DOCS" "$AMEMO_DATA" "$AMEMO_STATE"
+          /tmp/amemo/bin/python tools/seed_sample.py --force
+      - name: Extra folders for a long navigation tree
+        run: |
+          /tmp/amemo/bin/python - <<'PY'
+          from amemo import api, db, settings
+          s = settings.load()
+          with db.connect(s.dsn) as conn:
+              for year in ("2024", "2025", "2026"):
+                  for month in range(1, 9):
+                      api.folder_create(conn, f"Архив/{year}/Обход {month:02d}", agent=s.agent)
+              for name in ("Входящие", "Черновики", "Встречи", "Закупки", "Отчёты", "Фото с площадки"):
+                  api.folder_create(conn, f"Области/{name}", agent=s.agent)
+          PY
+      - name: Duplicates — two records of one person in the queue, one pair merged (scenes 45–49)
+        run: |
+          /tmp/amemo/bin/python - <<'PY'
+          from amemo import db, duplicates, merges, records, settings
+          s = settings.load()
+          with db.connect(s.dsn) as conn:
+              def put(label, text, about=None):
+                  body = {"kind": "person", "label": {"ru": label}, "summary_plain": {"ru": text},
+                          **({"about": [about]} if about else {})}
+                  item = records.Item("atom", body, status="auto_verified")
+                  return records.commit(conn, [item], agent="model:cowork").revisions[0].record_id
+              station = records.commit(conn, [records.Item("atom", {"kind": "project", "label": {"ru": "Метеостанция «Ветер»"}},
+                                                           status="auto_verified")], agent="model:cowork").revisions[0].record_id
+              put("Пальчиковский В.В.", "Главный инженер проекта метеостанции.", f"atm:{station}")
+              put("Пальчиковский В.В.", "Подписал акт приёмки площадки.", f"atm:{station}")
+              a = put("Ветров А.С.", "Наладчик датчиков ветра.")
+              b = put("Ветров А.С.", "Проверял мачту после шторма.")
+              merges.merge(conn, a, b, agent=s.agent)
+              print(duplicates.scan(conn, auto=False))
+              # ещё одна пара после обхода: её находит кнопка «Найти дубликаты» (сцена 50)
+              put("Лебедев К.Н.", "Отвечает за метеомачту.")
+              put("Лебедев К.Н.", "Принимал датчики влажности.")
+          PY
+      # the scenes run in four parts at the same time (tools/ui-review-parts.mjs), each on its own copy of the seeded
+      # base: part 1 on the base itself (8770, which the steps after the screens ask), parts 2–4 on copies made
+      # before any service opens the base (a template database must have no connections)
+      - name: Copies of the base and its folders for parts 2 to 4
+        run: |
+          for k in 2 3 4; do
+            psql postgresql://test:test@127.0.0.1:5432/postgres -v ON_ERROR_STOP=1 -qc "CREATE DATABASE review_$k TEMPLATE test"
+            cp -a /tmp/sample "/tmp/sample-$k"
+          done
+      - name: Start the services
+        run: |
+          for k in 1 2 3 4; do
+            if [ "$k" = 1 ]; then dsn="$AMEMO_DSN" dir=/tmp/sample log=/tmp/service.log
+            else dsn="postgresql://test:test@127.0.0.1:5432/review_$k" dir="/tmp/sample-$k" log="/tmp/service-$k.log"; fi
+            AMEMO_DSN="$dsn" AMEMO_DATA="$dir/objects" AMEMO_DOCS="$dir/docs" AMEMO_STATE="$dir/state" AMEMO_PORT=$((8769 + k)) \
+              nohup /tmp/amemo/bin/python -m amemo.service > "$log" 2>&1 &
+          done
+          for port in 8770 8771 8772 8773; do
+            for i in $(seq 1 60); do curl -sf "http://127.0.0.1:$port/api/v1/base" >/dev/null && continue 2; sleep 1; done
+            cat /tmp/service*.log; exit 1
+          done
+      - run: npx playwright install --with-deps chromium
+        working-directory: web
+      - name: Screens
+        working-directory: web
+        run: >-
+          node tools/ui-review-parts.mjs "$REVIEW_THEME" "$REVIEW_VIEWPORT" "$REVIEW_OUT"
+          http://127.0.0.1:8770 http://127.0.0.1:8771 http://127.0.0.1:8772 http://127.0.0.1:8773
+      # every GET the pages asked for (requests.json) and the main pages' list, three times each: request-times.json
+      - name: Request times
+        if: ${{ !cancelled() }}
+        run: /tmp/amemo/bin/python tools/time_requests.py http://127.0.0.1:8770 "$REVIEW_OUT" --limit 2000
+      # страница-образец аморфной оболочки: снимки 60-shell-* и shell-perf.json в тот же артефакт
+      - name: Shell sample
+        if: ${{ !cancelled() }}
+        working-directory: web
+        run: node tools/ui-review-shell.mjs http://127.0.0.1:8770 "$REVIEW_THEME" "$REVIEW_VIEWPORT" "$REVIEW_OUT"
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-review-${{ matrix.theme }}-${{ matrix.viewport }}
+          path: ui-review-out
+          if-no-files-found: warn
+          retention-days: 14
+      - if: failure()
+        run: tail -n +1 /tmp/service*.log || true
+
+  artifact:
+    needs: shots
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/upload-artifact/merge@v4
+        with:
+          name: ui-review
+          pattern: ui-review-*
+          separate-directories: true
+          retention-days: 14
