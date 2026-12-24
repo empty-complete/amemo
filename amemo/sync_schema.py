@@ -57,7 +57,7 @@ TABLES: dict[str, tuple[str, str | None]] = {
     # доступ из облачных чатов (0044): вход OAuth своей службы — только это устройство
     "cloud_access": (LOCAL, None), "oauth_client": (LOCAL, None), "oauth_grant": (LOCAL, None),
     "oauth_request": (LOCAL, None), "oauth_token": (LOCAL, None),
-    "meta": (LOCAL, None), "schema_migrations": (LOCAL, None), "remote": (LOCAL, None),
+    "meta": (LOCAL, None), "schema_migrations": (LOCAL, None), "remote": (LOCAL, None), "asked": (LOCAL, None),
     "sync_known": (LOCAL, None), "sync_outbox": (LOCAL, None), "sync_object": (LOCAL, None),
     "sync_parked": (LOCAL, None), "sync_fetch": (LOCAL, None),
     # versions of one record (0059): pairs of an own record and its cloud version, and the person's answers — this
@@ -78,7 +78,7 @@ TABLES: dict[str, tuple[str, str | None]] = {
     # подтверждение привязки репозитория человеком — только это устройство
     "project_trust": (LOCAL, None),
     # только сервер команды
-    "member": (SERVER, None), "access_token": (SERVER, None), "invitation": (SERVER, None),
+    "member": (SERVER, None), "access_token": (SERVER, None), "invitation": (SERVER, None), "access_ask": (SERVER, None),
     "access_log": (SERVER, None), "member_model": (SERVER, None), "sync_log": (SERVER, None),
 }
 
