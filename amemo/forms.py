@@ -198,6 +198,16 @@ def _counts(conn: psycopg.Connection) -> dict[tuple[str, str], int]:
     return {("atom", code): n for code, n in rows}
 
 
+def _links(ctx: _Vocab, code: str, rels: dict) -> list[dict]:
+    """Links the kind requires or recommends (template links.required), one picker each in the record form; a
+    link made by a body field (via_field, such as «О чём») is that field already."""
+    rules = templates.rules_for(ctx.active, "atom", code, families=ctx.families)
+    via = set(ctx.via.values())
+    return [{"rel": req["rel"], "label": (rels.get(req["rel"]) or {}).get("label") or {"en": req["rel"]},
+             "to_kinds": list(req.get("to_kinds") or []), "required": req.get("severity") != "warning"}
+            for req in rules.required_links if req["rel"] not in via]
+
+
 def views(conn: psycopg.Connection, *, target: str | None = None, code: str | None = None, crystal=None, library=False) -> list[dict]:
     """TemplateView[] видов (code — один вид), по коду. target — atom; устаревший entity (до 0.3.0) — только виды
     семьи object."""
@@ -215,6 +225,9 @@ def views(conn: psycopg.Connection, *, target: str | None = None, code: str | No
                 if (code is None or c == code) and (not only_objects or d.get("family") == "object")]
         own = {body["applies_to"]: body for body in ctx.active.values()
                if body["target"] == t and body.get("applies_to")}
+        rels = {code: data for code, data, _ in (
+            conn.execute("SELECT code,data,origin FROM concept WHERE scheme='rel' AND origin<>'@snapshot'").fetchall()
+            if library else vocab.rows(conn, "rel", crystal))}
         for c, data, origin in rows:
             fields, body, widgets = _form(ctx, t, c)
             template = own.get(c) or {}
@@ -222,7 +235,7 @@ def views(conn: psycopg.Connection, *, target: str | None = None, code: str | No
                 "code": c, "pack": origin, "label": data["label"], "target": t, "applies_to": c,
                 "description": template.get("description") or data.get("definition"),
                 "family": data.get("family") or vocab.DEFAULT_FAMILY,
-                "form": fields, "body": body, "widgets": widgets,
+                "form": fields, "body": body, "widgets": widgets, "links": _links(ctx, c, rels),
                 "editable": library and origin == "mine", "records": counts.get((t, c), 0),
             })
     return out

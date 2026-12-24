@@ -15,6 +15,7 @@ import { slug } from "./slug";
 import "./kinds.css";
 import { Check } from "../../ui/Check";
 import { Select } from "../../ui/Select";
+import { useKindVocab } from "../crystals/kindVocab";
 
 type Draft = components["schemas"]["TemplateDraft"];
 const TYPES: FormField["type"][] = [
@@ -84,7 +85,7 @@ function FieldRow({
   onRemove: () => void;
 }) {
   const { t, i18n } = useTranslation();
-  const kinds = useQuery(q.vocab("kind"));
+  const kinds = useKindVocab();
   const props = useQuery(q.vocab("property"));
   const lab = (l: LangString) => pickText(l, i18n.language);
   const toggle = (list: string[] | undefined, v: string) =>

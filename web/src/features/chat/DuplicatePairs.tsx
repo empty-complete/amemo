@@ -1,12 +1,11 @@
 // Ответ Каталиста на «найди дубликаты» (G19; спецификация 2026-12-15-amemo-duplicates-design, «Интерфейс»): пары
 // карточками с теми же действиями, что в очереди проверки, — «Объединить» (то же окно) и «Это разные».
 import { Button } from "@heroui/react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
-import { q } from "../../api/queries";
 import { createdAt, markDistinct, refreshAfterMerge } from "../../api/queries/duplicates";
 import type { components } from "../../api/schema";
 import { formatDate } from "../../ui/format";
@@ -15,13 +14,14 @@ import { MergeDialog } from "../record/MergeDialog";
 import { kindLabel } from "../records/RecordList";
 import "../review/duplicate.css";
 import "./i18n/load";
+import { useKindVocab } from "../crystals/kindVocab";
 
 type Pair = NonNullable<components["schemas"]["ChatTurn"]["duplicates"]>[number];
 
 function PairCard({ pair }: { pair: Pair }) {
   const { t, i18n } = useTranslation();
   const qc = useQueryClient();
-  const vocab = useQuery(q.vocab("kind"));
+  const vocab = useKindVocab();
   const [merging, setMerging] = useState(false);
   // исход приходит с сервера (pair.state) и переживает перезагрузку; done — только пока история не перечитана:
   // новый pair.state его сбрасывает, так отмена объединения на странице записи возвращает кнопки (M22)

@@ -7,6 +7,7 @@ import { formatDate } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { KindChip } from "../../ui/KindChip";
 import { type LangString, pickText } from "../../ui/lang";
+import { useKindVocab } from "../crystals/kindVocab";
 import { kindLabel, recordPath } from "../records/RecordList";
 import type { MapModel, MapNode } from "./model";
 import { RoleBlock } from "./RoleBlock";
@@ -34,7 +35,7 @@ export function MapCard({
   const panelId = useId();
   // временный атом (@new-…) ещё не записана — читать нечего
   const rec = useQuery({ ...q.record(node.id), retry: false, enabled: !node.id.startsWith("@") });
-  const vocab = useQuery(q.vocab("kind"));
+  const vocab = useKindVocab(rec.data?.crystal?.id);
   const p = rec.data?.payload as
     | { summary_plain?: LangString; description?: LangString; body?: LangString }
     | undefined;

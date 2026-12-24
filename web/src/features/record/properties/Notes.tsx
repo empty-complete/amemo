@@ -3,6 +3,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { q } from "../../../api/queries";
+import { useKindVocab } from "../../crystals/kindVocab";
 import { RecordRow } from "../../records/RecordList";
 import { draftKey, loadDraft, saveDraft } from "../../write/drafts";
 import { infer } from "../../write/infer";
@@ -16,7 +17,7 @@ const KINDS = new Set(["note", "decision", "question", "lesson"]);
 export function Notes({ recordRef }: { recordRef: string }) {
   const { t } = useTranslation();
   const list = useQuery(q.about(recordRef));
-  const vocab = useQuery(q.vocab("kind"));
+  const vocab = useKindVocab();
   const pending = usePending().filter((p) => p.about.includes(recordRef) && KINDS.has(p.kind));
   const navigate = useNavigate();
   const [text, setText] = useState("");

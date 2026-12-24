@@ -429,7 +429,8 @@ async def rename_tag(request: Request) -> JSONResponse:
 def get_suggest(request: Request) -> JSONResponse:
     with connection(request) as conn:
         return JSONResponse(api.suggest(conn, q=_q(request, "q"), target=_q(request, "target"),
-                                        kind=_q(request, "kind"), limit=_q(request, "limit")))
+                                        kind=_q(request, "kind"), limit=_q(request, "limit"),
+                                        crystal=_q(request, "crystal")))
 
 
 def get_templates(request: Request) -> JSONResponse:

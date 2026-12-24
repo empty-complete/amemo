@@ -59,6 +59,7 @@ export function NewRecord({
   issue,
   folder,
   was,
+  answers,
 }: {
   about?: string;
   kind?: string;
@@ -68,6 +69,8 @@ export function NewRecord({
   folder?: string;
   /** Отклонение: что было (страница записи, «Записать отклонение»). */
   was?: string;
+  /** Вопрос, на который отвечает новое решение. */
+  answers?: string;
 }) {
   if (kind === "deviation")
     return (
@@ -77,7 +80,16 @@ export function NewRecord({
         </Suspense>
       </article>
     );
-  return <GenericNew about={subject} kind={kind} related={linkTarget} issue={issue} folder={folder} />;
+  return (
+    <GenericNew
+      about={subject}
+      kind={kind}
+      related={linkTarget}
+      issue={issue}
+      folder={folder}
+      answers={answers}
+    />
+  );
 }
 
 function GenericNew({
@@ -86,12 +98,14 @@ function GenericNew({
   related: linkTarget,
   issue,
   folder,
+  answers,
 }: {
   about?: string;
   kind?: string;
   related?: string;
   issue?: string;
   folder?: string;
+  answers?: string;
 }) {
   const { t } = useTranslation();
   const { text } = useText();
@@ -102,17 +116,20 @@ function GenericNew({
   // «о чём» — любая запись: объект — атом предустановленного вида (objects-as-atoms)
   const about = subject;
   const related = linkTarget;
-  const key = draftKey("new", related ?? about ?? null);
+  const key = draftKey("new", answers ?? related ?? about ?? null);
   const [issuesNow] = useState(() => peekIssues(key));
   // забираем после монтирования: StrictMode зовёт инициализатор дважды
   useEffect(() => {
     if (rejected?.key === key) rejected = null;
   }, [key]);
   const aboutRec = useQuery({ ...q.record(about ?? ""), enabled: !!about });
+  const question = useQuery({ ...q.record(answers ?? ""), enabled: !!answers });
   const { writeId, inbox } = useCrystal();
-  const crystal = writeId ?? inbox?.id;
+  // a decision for a question is written into the question's crystal (a link stays inside one crystal)
+  const crystal = (answers && question.data?.crystal?.id) || writeId || inbox?.id;
   const templates = useQuery(q.templates("atom", crystal));
-  if ((about && aboutRec.isPending) || templates.isPending) return <RegionState state="loading" />;
+  if ((about && aboutRec.isPending) || (answers && question.isPending) || templates.isPending)
+    return <RegionState state="loading" />;
   const saved = loadDraft(key);
   const initial = saved ?? emptyDraft(kind ?? "note");
   if (kind) initial.kind = kind;
@@ -123,10 +140,14 @@ function GenericNew({
     initial.values[aboutKey] = subjects.filter((ref) => ref !== related);
   }
   if (about && aboutKey && !initial.values[aboutKey]) initial.values[aboutKey] = [about];
+  if (answers && !initial.links?.answers?.includes(answers))
+    initial.links = { ...initial.links, answers: [...(initial.links?.answers ?? []), answers] };
   const aboutLabel = text((aboutRec.data?.payload as { label?: LangString } | undefined)?.label) || undefined;
+  const questionLabel =
+    text((question.data?.payload as { label?: LangString } | undefined)?.label) || undefined;
   const back = () => {
     if (fromMap && canGoBack) return router.history.back();
-    const ref = about ?? related;
+    const ref = answers ?? about ?? related;
     return ref ? navigate(recordPath(ref)) : navigate({ to: "/" });
   };
   return (
@@ -136,8 +157,12 @@ function GenericNew({
         crystal={crystal}
         key={key}
         initial={initial}
-        labels={about && aboutLabel ? { [about]: aboutLabel } : {}}
+        labels={{
+          ...(about && aboutLabel ? { [about]: aboutLabel } : {}),
+          ...(answers && questionLabel ? { [answers]: questionLabel } : {}),
+        }}
         draftKey={key}
+        writeTo={answers ? question.data?.crystal?.id : undefined}
         extraLinks={related ? [{ src: NEW_REF, dst: related, rel: "see_also" }] : []}
         folder={folder === undefined ? undefined : folder === "-" ? "" : folder}
         issues={issuesNow ?? (issue ? { fields: {}, sources: {}, other: [issue] } : null)}
@@ -153,7 +178,7 @@ function GenericNew({
         onRejected={(d, issues) => {
           saveDraft(key, d);
           rejected = { key, issues };
-          navigate({ to: "/new", search: { about, related, kind: d.kind, folder } });
+          navigate({ to: "/new", search: { about, related, kind: d.kind, folder, answers } });
         }}
       />
     </article>

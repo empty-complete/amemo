@@ -9,7 +9,6 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { issueText } from "../../api/issues";
 import { q } from "../../api/queries";
-import { IconButton } from "../../ui/IconButton";
 import { type LangString, pickText, typedString } from "../../ui/lang";
 import { useCrystal } from "../crystals/choice";
 import { recordPath } from "../records/RecordList";
@@ -19,10 +18,9 @@ import { useAutoGrow } from "../write/useAutoGrow";
 import { useSubmit } from "../write/useSubmit";
 import { useAllowedKinds } from "./allowed";
 import { takeOver } from "./handoff";
+import { type Picked, RecordPick } from "./RecordPick";
 import "./parts.css";
 import "./team-work.css";
-
-type Picked = { ref: string; label: string } | null;
 
 const SELF = "@x";
 const WAS = "@was";
@@ -100,105 +98,6 @@ export function deviationBatch(
     links: [{ rel: "supersedes", src: SELF, dst: wasRef }],
     ...(v.was && crystal ? { crystal } : {}),
   };
-}
-
-/** Выбор записи: поле поиска с выпадающим списком (combobox: стрелки, Enter, Esc). Выбранная запись — output с тем
- * же id: подпись поля остаётся на ней. */
-function RecordPick({
-  id,
-  value,
-  onChange,
-  search,
-  invalid,
-  describedBy,
-}: {
-  id: string;
-  value: Picked;
-  onChange: (p: Picked) => void;
-  search: string;
-  invalid?: boolean;
-  describedBy?: string;
-}) {
-  const { t } = useTranslation();
-  const [text, setText] = useState("");
-  const [active, setActive] = useState(0);
-  const found = useQuery({ ...q.pick("atom", text.trim()), enabled: text.trim().length > 1 });
-  if (value)
-    return (
-      <div className="tw-form__picked">
-        <output className="tw-form__chip" id={id} aria-describedby={describedBy}>
-          {value.label || value.ref}
-          <IconButton icon="cross" label={t("teamwork.deviation.clear")} onPress={() => onChange(null)} />
-        </output>
-      </div>
-    );
-  const items = found.data?.items ?? [];
-  const open = text.trim().length > 1 && found.isSuccess;
-  const list = `${id}-list`;
-  const pick = (x: { ref: string; label: string }) => {
-    onChange({ ref: x.ref, label: x.label });
-    setText("");
-  };
-  return (
-    <div className="tw-form__field">
-      <input
-        id={id}
-        className="fld"
-        role="combobox"
-        aria-autocomplete="list"
-        aria-expanded={open && items.length > 0}
-        aria-controls={list}
-        aria-activedescendant={open && items[active] ? `${list}-${active}` : undefined}
-        aria-describedby={describedBy}
-        placeholder={search}
-        aria-invalid={invalid || undefined}
-        value={text}
-        onChange={(e) => {
-          setText(e.target.value);
-          setActive(0);
-        }}
-        onKeyDown={(e) => {
-          if (!open || !items.length) return;
-          if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-            e.preventDefault();
-            const step = e.key === "ArrowDown" ? 1 : -1;
-            setActive((n) => (n + step + items.length) % items.length);
-          } else if (e.key === "Enter" && items[active]) {
-            e.preventDefault();
-            pick(items[active]);
-          } else if (e.key === "Escape") {
-            e.stopPropagation();
-            setText("");
-          }
-        }}
-      />
-      {open && (
-        <div className="tw-form__options" id={list} role="listbox" aria-label={search}>
-          {items.length ? (
-            items.map((x, n) => (
-              <div
-                key={x.ref}
-                id={`${list}-${n}`}
-                role="option"
-                tabIndex={-1}
-                aria-selected={n === active}
-                data-active={n === active || undefined}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => pick(x)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") pick(x);
-                }}
-              >
-                {x.label}
-              </div>
-            ))
-          ) : (
-            <p className="tw-form__help">{t("teamwork.deviation.nothing_found")}</p>
-          )}
-        </div>
-      )}
-    </div>
-  );
 }
 
 function Area({

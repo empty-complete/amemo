@@ -1,0 +1,127 @@
+import { expect, type Page, test } from "@playwright/test";
+import { chooseValue, selectButton } from "../select";
+
+// Schemas and kinds through the app: a question is answered with a decision (new or picked), and a crystal with
+// the built-in «Исследование» lists its own kinds and asks for its link with a picker in the record form.
+
+const submitted = (page: Page) =>
+  page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/api/v1/submit"));
+
+async function write(page: Page, payload: Record<string, unknown>, crystal?: string) {
+  const res = await page.request.post("/api/v1/submit", {
+    headers: { Origin: new URL(page.url()).origin },
+    data: {
+      proposals: [{ target: "atom", payload: { ref: "@n", basis: "author", ...payload } }],
+      links: [],
+      ...(crystal ? { crystal } : {}),
+    },
+  });
+  expect(res.ok(), await res.text()).toBe(true);
+  return (await res.json()).records[0].ref as string;
+}
+
+const words = (label: string) => ({ label: { ru: label }, summary_plain: { ru: label } });
+
+test("an open question is answered by a new decision and by a picked one", async ({ page }, testInfo) => {
+  test.setTimeout(90_000);
+  await page.goto("./");
+  const first = await write(page, { kind: "question", ...words("Какой клей для фасада?") });
+  const second = await write(page, { kind: "question", ...words("Нужен ли второй слой?") });
+  const existing = await write(page, { kind: "decision", ...words("Второй слой не нужен") });
+
+  // «Ответить» → «Новое решение»: the form of a decision with the link already set
+  await page.goto(`./atom/${first}`);
+  await expect(page.locator(".tw-state[data-state=open]")).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("ru-question-open.png") });
+  await page.getByRole("button", { name: "Ответить" }).click();
+  await page.getByRole("menuitem", { name: "Новое решение" }).click();
+  await expect(page).toHaveURL(/\/new\?.*answers=/);
+  const link = page.locator(".prop").filter({ hasText: "отвечает на" });
+  await expect(link.locator(".pill")).toContainText("Какой клей для фасада?");
+  await page.getByRole("textbox", { name: "Заголовок" }).fill("Клей на полиуретане");
+  const sent = submitted(page);
+  await page.getByRole("main").getByRole("button", { name: "Записать" }).click();
+  const reply = await sent;
+  expect(reply.status()).toBe(200);
+  const body = reply.request().postDataJSON();
+  expect(body.links).toContainEqual(expect.objectContaining({ rel: "answers", dst: first }));
+  await page.goto(`./atom/${first}`);
+  await expect(page.locator(".tw-state[data-state=closed]")).toContainText("Клей на полиуретане");
+  await expect(page.getByRole("button", { name: "Ответить" })).toHaveCount(0);
+
+  // «Ответить» → «Выбрать решение»: the record picker writes the link alone
+  await page.goto(`./atom/${second}`);
+  await page.getByRole("button", { name: "Ответить" }).click();
+  await page.getByRole("menuitem", { name: "Выбрать решение" }).click();
+  const dialog = page.getByRole("dialog", { name: "Выбрать решение" });
+  await dialog.getByRole("combobox").fill("Второй слой");
+  await dialog.getByRole("option", { name: "Второй слой не нужен" }).click();
+  await page.screenshot({ path: testInfo.outputPath("ru-question-pick.png") });
+  const linked = submitted(page);
+  await dialog.getByRole("button", { name: "Ответить" }).click();
+  expect((await linked).status()).toBe(200);
+  await expect(page.locator(".tw-state[data-state=closed]")).toContainText("Второй слой не нужен");
+  const links = await (await page.request.get(`/api/v1/records/${second}/links`)).json();
+  expect(links).toContainEqual(expect.objectContaining({ rel: "answers", direction: "in" }));
+  expect(existing).toBeTruthy();
+});
+
+test("a crystal with «Исследование» shows its own kinds and asks for its link", async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(90_000);
+  await page.goto("./");
+  const made = await page.request.post("/api/v1/crystals", {
+    headers: { Origin: new URL(page.url()).origin },
+    data: { name: "Лаборатория" },
+  });
+  expect(made.ok(), await made.text()).toBe(true);
+  const lab = (await made.json()).id as string;
+
+  // the wizard of the crystal: «Исследование» joins its kinds
+  await page
+    .getByRole("navigation", { name: "Разделы" })
+    .getByRole("button", { name: /Профиль$/ })
+    .click();
+  const settings = page.getByRole("dialog", { name: "Настройки" });
+  await settings.getByRole("button", { name: "Кристаллы", exact: true }).click();
+  const row = settings.locator(".cryrow__item").filter({ hasText: "Лаборатория" });
+  await row.getByRole("button", { name: "Онтология кристалла" }).click();
+  const wizard = settings.getByRole("region", { name: "Онтология кристалла" });
+  await chooseValue(page, selectButton(wizard, "Источник онтологии"), "research");
+  await wizard.getByRole("button", { name: "Посмотреть изменения" }).click();
+  await wizard.getByRole("button", { name: "Подтвердить и применить" }).click();
+  await expect(wizard).toHaveCount(0);
+  await expect(settings.getByRole("alert")).toHaveCount(0);
+
+  // «Виды записей» of this crystal lists its own kinds, in Russian
+  await row.getByRole("button", { name: "Виды записей" }).click();
+  const kinds = page.getByRole("dialog", { name: /Виды записей/ });
+  await expect(kinds.getByText("Гипотеза", { exact: true })).toBeVisible();
+  await expect(kinds.getByText("Опыт", { exact: true })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("ru-lab-kinds.png") });
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+
+  const hypothesis = await write(page, { kind: "hypothesis", ...words("Клей держит на морозе") }, lab);
+  await page.goto(`./new?kind=experiment&crystal=${lab}`);
+  const picker = page.locator(".prop").filter({ hasText: "проверяет" });
+  await expect(picker).toBeVisible();
+  await picker.getByRole("combobox").fill("Клей держит");
+  await page.getByRole("option", { name: "Клей держит на морозе" }).click();
+  await page.getByRole("textbox", { name: "Заголовок" }).fill("Опыт при −20 °C");
+  await page.screenshot({ path: testInfo.outputPath("ru-experiment-link.png") });
+  const sent = submitted(page);
+  await page.getByRole("main").getByRole("button", { name: "Записать" }).click();
+  const reply = await sent;
+  expect(reply.status(), await reply.text()).toBe(200);
+  expect(reply.request().postDataJSON().links).toContainEqual(
+    expect.objectContaining({ rel: "tests_hypothesis", dst: hypothesis }),
+  );
+  const experiment = (await reply.json()).records[0].ref as string;
+  // the kind's own name on the record page and in the list over every crystal
+  await page.goto(`./atom/${experiment}`);
+  await expect(page.getByRole("main")).toContainText("Опыт");
+  await page.goto("./records?target=atom&kind=experiment");
+  await expect(page.locator("main .recfilters .uifilter__chip")).toHaveText(/Опыт/);
+});

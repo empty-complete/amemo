@@ -23,6 +23,7 @@ import type { MapView } from "../map/view";
 import { ScopeSelect } from "../search/ScopeSelect";
 import { placeStore } from "../write/place";
 import "./home.css";
+import { useKindVocab } from "../crystals/kindVocab";
 import { useAnchoredPanel } from "./anchor";
 import { useMoleculeHighlight } from "./moleculeHighlight";
 
@@ -100,7 +101,7 @@ export function HomeMap({
   const filtersPlace = useAnchoredPanel(filtersOpen, filtersButton, stage, 288);
   const fams = useMemo(() => new Set((families?.split(",") ?? []) as Family[]), [families]);
   const filter: Filter = useMemo(() => ({ families: fams, pendingOnly: pending }), [fams, pending]);
-  const kinds = useQuery(q.vocab("kind"));
+  const kinds = useKindVocab();
   const tree = useQuery(q.folders());
   // без фильтров в адресе — последний выбор на этом устройстве
   const scoped = hasScope(scope);

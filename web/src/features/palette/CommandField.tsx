@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+
 import { useNavigate } from "@tanstack/react-router";
 import { forwardRef, type KeyboardEvent, useContext, useEffect, useMemo, useState } from "react";
 import {
@@ -14,7 +14,6 @@ import {
   Popover,
 } from "react-aria-components";
 import { useTranslation } from "react-i18next";
-import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import type { Command } from "../../app/plugin";
 import { registry } from "../../app/registry-instance";
@@ -24,6 +23,7 @@ import { MOD_KEY } from "../../ui/platform";
 import { kindLabel, recordPath } from "../records/RecordList";
 import { readScope } from "../search/scope";
 import "./palette.css";
+import { useKindVocab } from "../crystals/kindVocab";
 
 type Hit = components["schemas"]["SearchHit"];
 type Item = { id: string; kind: "record"; hit: Hit } | { id: string; kind: "command"; cmd: Command };
@@ -55,7 +55,7 @@ export const CommandField = forwardRef<HTMLInputElement>(function CommandField(_
   const navigate = useNavigate();
   const lang = i18n.language.startsWith("en") ? "en" : "ru";
   const [text, setText] = useState("");
-  const kinds = useQuery({ ...q.vocab("kind"), staleTime: Number.POSITIVE_INFINITY, retry: false });
+  const kinds = useKindVocab();
   // a leading ! switches the field to Mine; the mark stays visible until removed or Backspace on an empty field
   const [mine, setMine] = useState(false);
   const [hits, setHits] = useState<Hit[]>([]);

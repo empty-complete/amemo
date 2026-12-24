@@ -1,9 +1,10 @@
-import { useQuery } from "@tanstack/react-query";
+
 import { createFileRoute } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { z } from "zod";
-import { q, type RecordFilter } from "../api/queries";
+import { type RecordFilter } from "../api/queries";
 import { crystalParam } from "../features/crystals/choice";
+import { useKindVocab } from "../features/crystals/kindVocab";
 import { kindLabel, RecordList } from "../features/records/RecordList";
 import { list } from "../features/search/params";
 
@@ -37,7 +38,7 @@ function Records() {
           ? t("library.catalyst")
           : t("folders.all");
   const target = s.kind?.length ? s.target : undefined;
-  const vocab = useQuery({ ...q.vocab("kind"), enabled: !!target });
+  const vocab = useKindVocab(s.crystal ?? null, !!target);
   const kind = target && s.kind?.length === 1 ? s.kind[0] : undefined;
   const filter = {
     target,

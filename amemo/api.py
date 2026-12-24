@@ -1462,12 +1462,14 @@ def tags_rename(conn: psycopg.Connection, source, to, *, agent: str, merge=None)
 SUGGEST_LIMIT = 8
 
 
-def suggest(conn: psycopg.Connection, *, q=None, target=None, kind=None, limit=None) -> list[dict]:
+def suggest(conn: psycopg.Connection, *, q=None, target=None, kind=None, limit=None, crystal=None) -> list[dict]:
     """Подсказки при наборе (@объект, [[запись, поле «О чём»): записи, в названии которых есть q — часть слова,
     без учёта регистра; сначала названия, которые с q начинаются, затем недавние. Пустой q — последние изменённые.
     target — устаревший фильтр (до 0.3.0): entity — только виды семьи object. kind — только записи этого вида (@
-    ищет людей среди людей, а не среди всех записей). Отклонённые и выведенные из оборота не предлагаются."""
+    ищет людей среди людей, а не среди всех записей). crystal — только записи этого кристалла (связь остаётся в
+    одном кристалле). Отклонённые и выведенные из оборота не предлагаются."""
     q = _str(q, "q")
+    crystal = _crystal(conn, crystal)
     kinds = _record_kinds(conn, target if target not in (None, "") else None, kind if kind not in (None, "") else None)
     limit = _int(limit, "limit", low=1, high=50, default=SUGGEST_LIMIT)
     text = unicodedata.normalize("NFC", (q or "").strip().lstrip("@#["))
@@ -1478,11 +1480,12 @@ def suggest(conn: psycopg.Connection, *, q=None, target=None, kind=None, limit=N
         "coalesce(c.payload->'label'->>%(lang)s, c.payload->'label'->>'ru', c.payload->'label'->>'en') AS label, "
         "c.recorded_at AS at FROM atom r JOIN atom_current c ON c.atom_id = r.id "
         "WHERE r.status NOT IN ('rejected', 'deprecated', 'superseded') "
-        "AND (%(kinds)s::text[] IS NULL OR r.kind = ANY(%(kinds)s::text[]))) x "
+        "AND (%(kinds)s::text[] IS NULL OR r.kind = ANY(%(kinds)s::text[])) "
+        "AND (%(crystal)s::uuid IS NULL OR r.crystal = %(crystal)s::uuid)) x "
         f"WHERE {lang.unicode_lower('label')} LIKE {lang.unicode_lower('%(any)s')} "
         f"ORDER BY {lang.unicode_lower('label')} LIKE {lang.unicode_lower('%(start)s')} DESC, at DESC, ref LIMIT %(limit)s",
         {"lang": lang.current() or "ru", "any": f"%{esc}%", "start": f"{esc}%", "limit": limit,
-         "kinds": kinds}).fetchall()
+         "kinds": kinds, "crystal": crystal}).fetchall()
     return [{"ref": r, "target": t, "kind_or_class": k, "label": label or r} for r, t, k, label in rows]
 
 
@@ -3110,6 +3113,9 @@ def _sync_route(conn: psycopg.Connection, crystal, proposals, links):
             if home != remote.crystal:
                 raise BadRequest(f"links[{i}].{end}: a record of a team crystal cannot link to a record of another "
                                  "crystal — publish that record into the team crystal first")
+            # links alone between records the server knows: the server writes them, like an edit of such a record
+            if not proposals and conn.execute("SELECT 1 FROM sync_known WHERE ref = %s", (target,)).fetchone():
+                forward = True
     return remote, forward
 
 
@@ -3224,11 +3230,12 @@ def _submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, 
     на секрет (private.secret_like), записывается как есть, с предупреждением secret_like без значения. Отказ
     проверки — CheckRejected (422) с issues; ошибка провайдера эмбеддингов только ослабляет уровень 4 (degraded
     отчёта)."""
-    if not isinstance(proposals, list) or not proposals:
-        raise BadRequest("proposals: a non-empty list of proposals [{target, payload, record_id?}] is required")
     links = [] if links is None else links
     if not isinstance(links, list):
         raise BadRequest("links: a list of link bodies is required")
+    # a batch of links alone links existing records (a decision answers a question)
+    if not isinstance(proposals, list) or not (proposals or links):
+        raise BadRequest("proposals: a non-empty list of proposals [{target, payload, record_id?}] is required")
     warnings: list[dict] = []
     names: set[str] = set()
     items = []

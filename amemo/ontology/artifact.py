@@ -23,26 +23,57 @@ def core():
     return packs.load_pack(packs.CORE_PACK)
 
 
+BUILTIN_KINDS = {
+    "research": ("hypothesis", "experiment", "tests_hypothesis"),
+    "project": ("milestone", "deliverable", "contributes_to"),
+}
+BUILTIN_WORDS = {
+    "hypothesis": {
+        "label": {"ru": "Гипотеза", "en": "Hypothesis"},
+        "definition": {"ru": "Предположение, которое проверяют опытом.", "en": "A claim to be tested."},
+    },
+    "experiment": {
+        "label": {"ru": "Опыт", "en": "Experiment"},
+        "definition": {"ru": "Проверка гипотезы и её итог.", "en": "A test of a hypothesis and its result."},
+    },
+    "tests_hypothesis": {
+        "label": {"ru": "проверяет", "en": "tests"},
+        "inverse_label": {"ru": "проверена в", "en": "tested by"},
+        "definition": {"ru": "Опыт проверяет гипотезу.", "en": "An experiment tests a hypothesis."},
+    },
+    "milestone": {
+        "label": {"ru": "Веха", "en": "Milestone"},
+        "definition": {"ru": "Точка проекта с датой и целью.", "en": "A dated goal of a project."},
+    },
+    "deliverable": {
+        "label": {"ru": "Результат", "en": "Deliverable"},
+        "definition": {"ru": "То, что проект выдаёт.", "en": "Something a project delivers."},
+    },
+    "contributes_to": {
+        "label": {"ru": "ведёт к", "en": "contributes to"},
+        "inverse_label": {"ru": "получает от", "en": "fed by"},
+        "definition": {"ru": "Результат ведёт к вехе.", "en": "A deliverable leads to a milestone."},
+    },
+}
+
+
 def builtin(name):
     if name not in ("core", "research", "project"):
         raise ValueError("unknown builtin ontology")
     concepts, templates = [], []
     if name != "core":
-        examples = {
-            "research": ("hypothesis", "experiment", "tests_hypothesis"),
-            "project": ("milestone", "deliverable", "contributes_to"),
-        }
-        target, source, rel = examples[name]
+        target, source, rel = BUILTIN_KINDS[name]
         for kind in (source, target):
-            concepts.append({"scheme": "kind", "code": kind, "family": "work", "label": {"en": kind}})
-        concepts.append({"scheme": "rel", "code": rel, "pairs": ["atom>atom"], "label": {"en": rel.replace("_", " ")}})
+            concepts.append({"scheme": "kind", "code": kind, "family": "work", **BUILTIN_WORDS[kind]})
+        concepts.append({"scheme": "rel", "code": rel, "pairs": ["atom>atom"], **BUILTIN_WORDS[rel]})
+        # The link is recommended, not the only one: the record keeps «О чём», [[links]] and see_also
         templates.append(
             {
                 "code": source,
                 "target": "atom",
                 "version": "1.0.0",
                 "applies_to": source,
-                "links": {"allowed": [rel], "required": [{"rel": rel, "to_kinds": [target], "severity": "warning"}]},
+                "links": {"required": [{"rel": rel, "to_kinds": [target], "severity": "warning"}]},
             }
         )
     doc = {

@@ -36,6 +36,7 @@ import { induced } from "./selection";
 import type { Shape } from "./shapes";
 import type { MapView } from "./view";
 import "./map.css";
+import { useKindVocab } from "../crystals/kindVocab";
 
 const MapCanvas = lazy(() => import("./MapCanvas"));
 const Map3D = lazy(() => import("./Map3D"));
@@ -338,7 +339,7 @@ export function MemoryMap(props: MemoryMapProps) {
     placeStore.setMapNode(node ? { ref: node.id, label: node.label } : null);
   }, [node]);
   useEffect(() => () => placeStore.setMapNode(null), []);
-  const vocab = useQuery(q.vocab("kind"));
+  const vocab = useKindVocab();
 
   useEffect(() => {
     if (!props.onSummary) return;

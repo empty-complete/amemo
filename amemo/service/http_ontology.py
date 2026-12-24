@@ -2,7 +2,6 @@
 
 import io
 import logging
-import subprocess
 import zipfile
 
 from starlette.responses import JSONResponse, Response
@@ -73,7 +72,7 @@ async def ontology(request):
                 ]
             try:
                 history.materialize(conn, request.app.state.settings.state, home)
-            except (OSError, subprocess.SubprocessError):
+            except OSError:
                 logging.getLogger(__name__).exception("could not materialize ontology")
                 result["materialized"] = False
             else:

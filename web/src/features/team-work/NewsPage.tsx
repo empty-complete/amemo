@@ -2,12 +2,11 @@
 // после отметки «прочитано», по дням, новые сверху. «Отметить всё прочитанным» и долистывание до конца двигают
 // отметку сервера; открытая строка приглушается в этом окне.
 import { Button, ToggleButton, ToggleButtonGroup } from "@heroui/react";
-import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
-import { q } from "../../api/queries";
 import { markRead, NEWS_MAX, NEWS_PAGE, tw } from "../../api/queries/teamWork";
 import { CrystalLabel } from "../../ui/CrystalLabel";
 import { agentName, formatDate, formatTime } from "../../ui/format";
@@ -32,12 +31,13 @@ import {
 } from "./news";
 import "./parts.css";
 import "./team-work.css";
+import { useKindVocab } from "../crystals/kindVocab";
 
 function Row({ row, labels, crystalName }: { row: NewsRow; labels: boolean; crystalName?: string }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
   const navigate = useNavigate();
-  const vocab = useQuery(q.vocab("kind"));
+  const vocab = useKindVocab(row.crystal);
   const [opened, setOpened] = useState(() => openedRows().has(row.key));
   const { word, icon } = eventKind(row);
   const what = word === "record" ? kindLabel(vocab.data, row.kind, lang) : t(`teamwork.news.event.${word}`);

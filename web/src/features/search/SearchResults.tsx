@@ -22,6 +22,7 @@ import type { SearchParams } from "./params";
 import { ScopeSelect } from "./ScopeSelect";
 import type { Scope } from "./scope";
 import "./search.css";
+import { useKindVocab } from "../crystals/kindVocab";
 
 type Hit = components["schemas"]["SearchHit"];
 
@@ -110,7 +111,7 @@ export function SearchResults({ params }: { params: SearchParams }) {
   const navigate = useNavigate();
   const { id: crystal, labels } = useCrystal();
   const res = useQuery(q.search({ ...params, crystal }));
-  const vocab = useQuery(q.vocab("kind"));
+  const vocab = useKindVocab(crystal);
   // A new query can reuse this component. Wait until its route and rows belong to the same entry.
   const entry = useRouterState({ select: (s) => (s.status === "idle" ? s.location.state : undefined) });
   const key = entry?.__TSR_key;

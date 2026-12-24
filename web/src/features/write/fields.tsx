@@ -428,23 +428,58 @@ function ChoiceField({ f, value, onChange }: { f: FormField; value: string; onCh
 }
 
 /** Свойства в правке (разд. 5.4): строки «значок типа · имя · значение» по форме шаблона; «+ Свойство» — своё. */
+/** One picker for each link the kind requires or recommends, and for a preset link (`answers` from «Ответить»):
+ * named with the word of the link. */
+export function linkFields(
+  template: Template | undefined,
+  draft: Draft,
+  rels: { code: string; label: { ru?: string; en?: string } }[] | undefined,
+): FormField[] {
+  const named = new Map((template?.links ?? []).map((l) => [l.rel, l]));
+  const preset = Object.entries(draft.links ?? {})
+    .filter(([rel, refs]) => refs.length && !named.has(rel))
+    .map(([rel]) => rel);
+  return [
+    ...[...named.values()].map((l) => ({
+      key: `link:${l.rel}`,
+      path: l.rel,
+      type: "record" as const,
+      label: l.label,
+      required: l.required,
+      accepts: { kinds: l.to_kinds, rel: l.rel },
+    })),
+    ...preset.map((rel) => ({
+      key: `link:${rel}`,
+      path: rel,
+      type: "record" as const,
+      label: rels?.find((r) => r.code === rel)?.label ?? { en: rel },
+      accepts: { rel },
+    })),
+  ];
+}
+
 export function PropertyEditor({
   template,
   draft,
   labels,
   issues,
   onChange,
+  crystal,
 }: {
   template: Template | undefined;
   draft: Draft;
   labels: Record<string, string>;
   issues: Record<string, string>;
   onChange: (d: Draft, labels?: Record<string, string>) => void;
+  /** The crystal of the record: the words of its links. */
+  crystal?: string | null;
 }) {
   const { t, i18n } = useTranslation();
   const lang = langOf(i18n.language);
   const set = (key: string, v: FieldValue, l?: Record<string, string>) =>
     onChange({ ...draft, values: { ...draft.values, [key]: v } }, l);
+  const rels = useQuery({ ...q.vocab("rel", crystal), enabled: Object.keys(draft.links ?? {}).length > 0 });
+  const links = linkFields(template, draft, rels.data);
   const [adding, setAdding] = useState(false);
   const [newName, setNewName] = useState("");
   return (
@@ -534,6 +569,27 @@ export function PropertyEditor({
                   {err}
                 </span>
               )}
+            </span>
+          </div>
+        );
+      })}
+      {links.map((f) => {
+        const rel = f.path;
+        const v = draft.links?.[rel] ?? [];
+        return (
+          <div key={f.key} className="prop">
+            <span className="k">
+              <Icon name="link" size={14} />
+              <span>{pickText(f.label, lang)}</span>
+            </span>
+            <span className="v">
+              <RefField
+                f={f}
+                value={v}
+                labels={labels}
+                onChange={(x, l) => onChange({ ...draft, links: { ...draft.links, [rel]: x } }, l)}
+              />
+              {f.required && !v.length && <span className="need">{t("card.need")}</span>}
             </span>
           </div>
         );

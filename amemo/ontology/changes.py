@@ -14,6 +14,7 @@ from . import artifact, registry
 from .lock import ARTIFACT_LIMIT, check_path, decode, digest, encode, make_lock, parse_lock
 
 ABSENT = object()
+JOINING = ("research", "project")  # built-in packs that join; "core" alone resets to the plain core
 
 
 def combine(base, current, incoming):
@@ -264,9 +265,14 @@ def preview(conn, crystal, request, *, owner, network=True):
         old = registry.document(conn, current["digest"])
         doc = artifact.verify(encode(pin), raw)
         conflicts = []
+        base = None
         if "ancestor" in request:
             base_pin, base_raw = _past(conn, crystal, request["ancestor"])
             base = artifact.verify(encode(base_pin), base_raw)
+        elif request.get("builtin") in JOINING:
+            # a built-in pack of kinds joins the crystal's own definitions; the plain core is the ancestor
+            base = {"concepts": [], "templates": []}
+        if base is not None:
             merged, conflicts = merge(base, old, doc)
             if not conflicts and index(merged) != index(doc):
                 doc, raw = merged, encode(merged)

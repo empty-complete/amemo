@@ -1,6 +1,6 @@
 import pytest
 
-from amemo import db
+from amemo import db, gitobjects
 from amemo.catalyst import dispatch
 from amemo.catalyst.team import changes, history, packages, portable, registry
 from amemo.catalyst.team.portable import export_settings
@@ -80,11 +80,9 @@ def test_two_profiles_import_reset_restore_and_public_export(pg, tmp_path):
     assert reset["style"] == "companion" and next(r for r in reset["roles"] if r["id"] == "observer")["archived"]
     restored = change("restore", {"commit": selected["head"]})
     assert restored["style"] == "scholar" and len(restored["history"]) == 4
-    assert history.git(repo, "rev-parse", restored["head"] + "^") == reset["head"]
-    assert history.git(repo, "ls-tree", "--name-only", original["head"]).splitlines() == [
-        "catalyst.json",
-        "catalyst.lock",
-    ]
+    assert gitobjects.commit_fields(repo, restored["head"])["parent"] == reset["head"]
+    tree = gitobjects.commit_fields(repo, original["head"])["tree"]
+    assert sorted(gitobjects.files(repo, tree)) == ["catalyst.json", "catalyst.lock"]
     doc = history.read(repo, restored["head"])
     remote = Remote(doc)
     owner = "new/person:ann"
@@ -94,10 +92,10 @@ def test_two_profiles_import_reset_restore_and_public_export(pg, tmp_path):
     assert not imported["available"] and imported["connection_id"] is None and imported["alias"] is None
     remote = Remote()
     # Unrelated objects and old files in the local repository never enter a public snapshot.
-    secret = history.git(repo, "hash-object", "-w", "--stdin", data=b"previous personal material")
-    bad_tree = history.git(repo, "mktree", data=f"100644 blob {secret}\tprivate.txt\n".encode())
-    bad_commit = history.git(repo, "commit-tree", bad_tree, "-m", "Old private history")
-    history.git(repo, "update-ref", "refs/heads/old", bad_commit)
+    secret = gitobjects.blob(repo, b"previous personal material")
+    bad_tree = gitobjects.tree(repo, [(gitobjects.FILE, "private.txt", secret)])
+    bad_commit = gitobjects.commit(repo, bad_tree, [], "Old private history", name="a", email="a@b", when=0)
+    gitobjects.update_ref(repo, "refs/heads/old", bad_commit)
     args = {"url": "https://github.com/sample/team", "visibility": "public"}
     preview, approval = run(pg, reg, owner, repo, "publish", args, remote)
     assert set(preview["files"]) == {"catalyst.json", "catalyst.lock"} and remote.writes == []

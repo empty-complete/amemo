@@ -35,6 +35,7 @@ import { poolSpelling, typedFirst } from "./tagPool";
 import { bodyTags } from "./tokens";
 import { useSubmit } from "./useSubmit";
 import "./write.css";
+import { useKindVocab } from "../crystals/kindVocab";
 
 const BodyEditor = lazy(() => import("./BodyEditor"));
 
@@ -70,6 +71,8 @@ export interface RecordEditorProps {
   onRejected?: (d: Draft, issues: FieldIssues) => void;
   /** Связи, которые добавить к новой записи (например, «Записать своё рядом» → see_also). */
   extraLinks?: { src: string; dst: string; rel: string }[];
+  /** Write into this crystal, not the chosen one: a decision goes where its question is. */
+  writeTo?: string | null;
   /** Папка новой записи («» — корень); без неё — из настроек. */
   folder?: string;
 }
@@ -219,7 +222,7 @@ export function RecordEditor(p: RecordEditorProps) {
   const templates = useQuery(q.templates("atom", p.crystal));
   // what @ marks in the text: the kind chosen in Settings (person by default), named in the placeholder
   const [markKind] = useMentionKind();
-  const kindNames = useQuery(q.vocab("kind"));
+  const kindNames = useKindVocab(p.crystal);
   const markLabel = pickText(kindNames.data?.find((v) => v.code === markKind)?.label, lang) || markKind;
   const markName = markLabel.charAt(0).toLocaleLowerCase(lang) + markLabel.slice(1);
   const [d, setD] = useState<Draft>(p.initial);
@@ -432,7 +435,7 @@ export function RecordEditor(p: RecordEditorProps) {
       (l) => !(l.rel === "see_also" && named.has(l.dst)),
     );
     submit(
-      { proposals: [proposal], links: sent },
+      { proposals: [proposal], links: sent, ...(p.writeTo ? { crystal: p.writeTo } : {}) },
       {
         label: draft.label,
         what: (pickText(tpl?.label, lang) || draft.kind).toLowerCase(),
@@ -566,6 +569,7 @@ export function RecordEditor(p: RecordEditorProps) {
             labels={labels}
             issues={issues?.fields ?? {}}
             onChange={change}
+            crystal={p.crystal}
           />
           {tpl?.body === "none" ? (
             <p className="muted">{t("edit.no_body")}</p>
