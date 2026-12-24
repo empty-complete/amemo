@@ -6685,7 +6685,9 @@ export interface components {
              * @description null — время не прочесть ни из манифеста, ни из имени
              */
             created_at: string | null;
+            /** @description Only for a dump: a snapshot is a folder */
             size?: number;
+            /** @description dump (amemo backup create) or snapshot (amemo backup create --snapshot) */
             kind?: string;
         };
         MaintenanceExecutor: {
