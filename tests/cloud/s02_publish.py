@@ -41,7 +41,12 @@ def run(world):
         check(set(done["published"]) >= {head, tail}, "publishing with the chain did not take both records", done)
         own, asked = a.own_rows(), a.questions()
         a.exchange()
+        b_mark = b.wire.mark()
         b.exchange()
+        # the answers come gzip-compressed (Caddy, Accept-Encoding: gzip); the recorder unpacks them before looking
+        check(b.wire.packed(since=b_mark) > 0, "no answer of the server to B came gzip-compressed")
+        check(b.wire.contains(chain_head, since=b_mark, direction="received"),
+              "the published record is not among what B received from the server")
         check_own_rows_kept(own, a.own_rows(), "an exchange after publishing", may_add=False)
         sent = a.wire.requests(mark)
         check(any(m == "POST" and "/sync/" in p for m, p in sent), "the recorder saw no push of A to the server",

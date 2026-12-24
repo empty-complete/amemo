@@ -6,7 +6,7 @@ from live import check, step, unique
 
 def run(world):
     a = world.member("alex", "Алекс", wire=True)          # its traffic with the server is recorded (s02)
-    b = world.member("bella", "Белла")
+    b = world.member("bella", "Белла", wire=True)          # what comes back to her is read in s02
     with step("the first administrator connects with the link amemo team init printed"):
         made = a.connect(world.notes["admin_link"], label="Команда")
         check(made["preview"]["role"] == "admin", "the connect dialog did not show the role admin for the first "

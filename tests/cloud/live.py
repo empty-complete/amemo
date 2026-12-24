@@ -22,6 +22,7 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+import zlib
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -191,9 +192,11 @@ class Server:
         self.ca.write_text(wait("Caddy made its local authority", root, timeout=60))
         os.environ["SSL_CERT_FILE"] = str(self.ca)
 
-    def invite(self, role: str | None = None, member: str | None = None) -> str:
-        """docs, Invitations: amemo team invite --role ROLE (or --member UID) — the link it prints."""
-        args = ["team", "invite"] + (["--role", role] if role else ["--member", member])
+    def invite(self, role: str | None = None, member: str | None = None, author: str | None = None) -> str:
+        """docs, Invitations: amemo team invite --role ROLE (or --member UID; --author UID with a role) — the link it
+        prints."""
+        args = ["team", "invite"] + (["--role", role] if role else ["--member", member]) + \
+            (["--author", author] if author else [])
         out = self.amemo(*args).stdout
         found = LINK.search(out)
         check(found, f"amemo {' '.join(args)} printed no invitation link", out)
@@ -271,7 +274,9 @@ class Member:
         return {"HOME": str(h / "home"), "AMEMO_DSN": self.dsn, "AMEMO_STATE": str(h / "state"),
                 "AMEMO_DATA": str(h / "objects"), "AMEMO_DOCS": str(h / "docs"), "AMEMO_BACKUPS": str(h / "backups"),
                 "AMEMO_PORT": str(self.port), "AMEMO_HOST": "127.0.0.1", "AMEMO_AGENT": f"person:{self.key}",
-                "AMEMO_BACKEND": "none", "AMEMO_AUTO_UPDATE": "false", "SSL_CERT_FILE": os.environ.get(
+                "AMEMO_BACKEND": "none", "AMEMO_AUTO_UPDATE": "false",
+                # the test domain points at 127.0.0.1: remote.outside() may ask it only by name
+                "AMEMO_OUTSIDE_PRIVATE": DOMAIN, "SSL_CERT_FILE": os.environ.get(
                     "SSL_CERT_FILE", ""), "PATH": f"{self.venv / 'bin'}:{os.environ['PATH']}",
                 **(self.wire.env() if self.wire else {})}
 
@@ -386,7 +391,10 @@ class Member:
         check(found, f"the invitation link {link!r} is not https://<domain>/join#<code>")
         url, code = found.group(1), found.group(2)
         seen = self.post("/api/v1/remotes/preview", {"url": url, "code": code})
-        made = self.request("POST", "/api/v1/remotes", {"url": url, "code": code, "label": label or seen.get("label")})
+        # «Имя» stands in the dialog: the name there for a device invitation, otherwise the own one
+        name = (seen.get("member") or {}).get("name") or self.name
+        made = self.request("POST", "/api/v1/remotes", {"url": url, "code": code, "label": label or seen.get("label"),
+                                                        "name": name})
         self.team_id = made["crystal"]["id"]
         self.idle()
         return {"preview": seen, "made": made}
@@ -534,8 +542,11 @@ class Wire:
         self.dir.mkdir(parents=True, exist_ok=True)
         self.server_ca = Path(server_ca)
         self.port = free_port()
-        self.streams: list[dict] = []            # {"at", "sent": bytearray, "received": bytearray}
+        # {"at", "sent": bytearray, "received": bytearray, "messages": {"sent": [...], "received": [...]}}
+        self.streams: list[dict] = []
         self._lock = threading.Lock()
+        self._drops: list[str] = []              # paths whose next answer is lost on the way back (drop())
+        self.dropped: list[str] = []
         self._certificates()
         self._listener = socket.create_server(("127.0.0.1", self.port))
         threading.Thread(target=self._accept, daemon=True).start()
@@ -589,7 +600,8 @@ class Wire:
             upstream_ctx = ssl.create_default_context(cafile=str(self.server_ca))
             upstream = upstream_ctx.wrap_socket(socket.create_connection((host, int(port or 443)), timeout=300),
                                                 server_hostname=host)
-            stream = {"at": time.time(), "sent": bytearray(), "received": bytearray()}
+            stream = {"at": time.time(), "sent": bytearray(), "received": bytearray(),
+                      "messages": {"sent": [], "received": []}}
             with self._lock:
                 self.streams.append(stream)
             while True:
@@ -597,9 +609,19 @@ class Wire:
                 if not request:
                     break
                 stream["sent"].extend(request)
+                stream["messages"]["sent"].append(request)
                 upstream.sendall(request)
                 answer = _read_message(upstream, response=True)
                 stream["received"].extend(answer)
+                stream["messages"]["received"].append(answer)
+                path = request.split(b" ", 2)[1].decode(errors="replace") if b" " in request else ""
+                with self._lock:
+                    lost = next((p for p in self._drops if path.startswith(p)), None)
+                    if lost is not None:
+                        self._drops.remove(lost)
+                        self.dropped.append(path)
+                if lost is not None:
+                    break                            # the server answered; the member never hears it
                 inner.sendall(answer)
                 if not answer or b"\r\nconnection: close" in answer.split(b"\r\n\r\n", 1)[0].lower() + b"\r\n" \
                         or b"\r\nconnection: close" in request.split(b"\r\n\r\n", 1)[0].lower():
@@ -613,6 +635,12 @@ class Wire:
                         sock.close()
                 except OSError:
                     pass
+
+    def drop(self, path: str) -> None:
+        """The next answer to a request whose path starts with path reaches the server's side only: the proxy reads
+        it and closes the tunnel, as a connection that broke after the server accepted."""
+        with self._lock:
+            self._drops.append(path)
 
     def mark(self) -> int:
         """A position in the recording: pass it to requests() or contains() for what happened after it."""
@@ -631,12 +659,20 @@ class Wire:
 
     def contains(self, text: str, *, since: int = 0, direction: str = "sent") -> bool:
         """Did this text cross the wire (sent: from the member to the server; received; both)? Looked up as UTF-8 and
-        as a JSON string with \\u escapes, the two forms the exchange writes."""
+        as a JSON string with \\u escapes, the two forms the exchange writes, in each message with its body unpacked:
+        the answers come gzip-compressed, and a packed body would make «it was not on the wire» true always."""
         forms = {text.encode(), json.dumps(text)[1:-1].encode(), json.dumps(text, ensure_ascii=False)[1:-1].encode()}
         with self._lock:
-            parts = [bytes(s[d]) for s in self.streams[since:]
-                     for d in (("sent", "received") if direction == "both" else (direction,))]
-        return any(f in p for p in parts for f in forms)
+            parts = [bytes(m) for s in self.streams[since:]
+                     for d in (("sent", "received") if direction == "both" else (direction,))
+                     for m in s["messages"][d]]
+        return any(f in plain_message(p) for p in parts for f in forms)
+
+    def packed(self, *, since: int = 0) -> int:
+        """How many answers came with Content-Encoding: gzip."""
+        with self._lock:
+            answers = [bytes(m) for s in self.streams[since:] for m in s["messages"]["received"]]
+        return sum(1 for a in answers if _fields(a.split(b"\r\n\r\n", 1)[0]).get(b"content-encoding") == b"gzip")
 
     def close(self) -> None:
         try:
@@ -654,6 +690,42 @@ def _read_head(sock) -> bytes | None:
             return None if not data else data
         data += chunk
     return data
+
+
+def _fields(head: bytes) -> dict[bytes, bytes]:
+    fields = {}
+    for line in head.split(b"\r\n")[1:]:
+        name, _, value = line.partition(b":")
+        fields[name.strip().lower()] = value.strip().lower() if name.strip().lower() in (
+            b"content-encoding", b"transfer-encoding") else value.strip()
+    return fields
+
+
+def _unchunk(body: bytes) -> bytes:
+    out, rest = bytearray(), body
+    while rest:
+        size, _, rest = rest.partition(b"\r\n")
+        n = int(size.split(b";")[0] or b"0", 16)
+        if n == 0:
+            break
+        out += rest[:n]
+        rest = rest[n + 2:]
+    return bytes(out)
+
+
+def plain_message(message: bytes) -> bytes:
+    """One recorded HTTP message with its body as the program reads it: chunks joined, gzip unpacked. A body that
+    does not unpack stays as it came."""
+    head, sep, body = message.partition(b"\r\n\r\n")
+    fields = _fields(head)
+    if fields.get(b"transfer-encoding") == b"chunked":
+        body = _unchunk(body)
+    if fields.get(b"content-encoding") == b"gzip":
+        try:
+            body = zlib.decompress(body, 16 + zlib.MAX_WBITS)
+        except zlib.error:
+            pass
+    return head + sep + body
 
 
 def _read_message(sock, *, response: bool) -> bytes:

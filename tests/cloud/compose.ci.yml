@@ -15,6 +15,9 @@ services:
         AMEMO_VERSION: ${CLOUD_AMEMO_VERSION:-}
     mem_limit: 640m
     memswap_limit: 640m
+    environment:
+      # the test domain is 127.0.0.1 here: a server without connection may be asked only under this name
+      AMEMO_OUTSIDE_PRIVATE: ${CLOUD_DOMAIN:-team.amemo.test}
   db:
     mem_limit: 288m
     memswap_limit: 288m
