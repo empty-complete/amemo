@@ -95,6 +95,53 @@ def test_snapshot_restore_opens_the_old_file_version(pgdb, tmp_path, docs):
         assert store.content(source["object"].split(":", 1)[1], 2).read_bytes() == old + "\n% ред. 2".encode()
 
 
+def test_snapshot_restores_into_a_root_that_is_a_mount_point(pgdb, tmp_path, docs, monkeypatch):
+    """Папка объектов — точка монтирования (том Docker или bind mount с того же диска, st_dev тот же): соседняя
+    временная папка — на другой стороне границы (EXDEV), сам корень не удалить (EBUSY). Существующий корень всегда
+    получает копию внутри себя и её содержимое на место; корень остаётся тем же каталогом, временной папки нет."""
+    src, dst = pgdb(), pgdb()
+    fill(src, tmp_path / "objects", docs)
+    snap = backup.snapshot(src, tmp_path / "objects", tmp_path / "snap", now=NOW)
+    root = tmp_path / "volume" / "objects"
+    root.mkdir(parents=True)
+    inode = root.stat().st_ino
+    real_replace = backup.os.replace
+
+    def no_cross(a, b):                                   # как у тома: в корень и из него — только внутри корня
+        a, b = Path(a), Path(b)
+        if (root in a.parents or a == root) != (root in b.parents):
+            raise OSError(18, "Invalid cross-device link")
+        return real_replace(a, b)
+    real_rmdir = Path.rmdir
+
+    def busy(path):                                       # точку монтирования не удалить
+        if Path(path) == root:
+            raise OSError(16, "Device or resource busy")
+        return real_rmdir(path)
+    monkeypatch.setattr(Path, "rmdir", busy)
+    monkeypatch.setattr(backup.os, "replace", no_cross)
+
+    report = backup.restore(snap["path"], dst, objects_root=root)
+
+    assert report["objects"]["file_versions"] >= 1 and root.stat().st_ino == inode
+    assert not [p.name for p in root.iterdir() if p.name.startswith(".restore-")]
+    ok, log = validate(root)
+    assert ok, log
+
+
+def test_a_snapshot_is_listed_with_the_path_the_restore_takes(pgdb, tmp_path, docs):
+    """amemo backup create --snapshot печатает путь, который принимает restore, и backup list показывает снимок."""
+    src = pgdb()
+    fill(src, tmp_path / "objects", docs)
+    snap = backup.snapshot(src, tmp_path / "objects", tmp_path / "bk", now=NOW)
+    assert backup.snapshots(tmp_path / "bk") == [{"name": Path(snap["path"]).name, "path": snap["path"],
+                                                  "created_at": snap["created_at"]}]
+    assert backup.backups(tmp_path / "bk") == []                # копии и снимки — разные списки
+    from amemo import api                                       # backup list --json и GET /backups — оба
+    assert api.backup_list(tmp_path / "bk") == [{"name": Path(snap["path"]).name, "created_at": snap["created_at"],
+                                                 "kind": "snapshot"}]
+
+
 def test_restore_refuses_unsafe_targets_before_writing(pgdb, tmp_path, docs, monkeypatch):
     src, busy, empty = pgdb(), pgdb(), pgdb()
     fill(src, tmp_path / "objects", docs)

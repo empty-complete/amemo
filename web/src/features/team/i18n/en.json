@@ -95,6 +95,10 @@
     "section": {
       "members": "Members",
       "joined": "since {{date}}",
+      "as_author_one": "author of {{count}} imported record",
+      "as_author_few": "author of {{count}} imported records",
+      "as_author_many": "author of {{count}} imported records",
+      "as_author_other": "author of {{count}} imported records",
       "removed": "removed {{date}}",
       "you": "you",
       "role_of": "Role: {{name}}",
@@ -132,9 +136,13 @@
       "revoke_text": "This device loses access to the server at once. The records stay.",
       "revoke_this": "This is the device you work on now: the exchange with the server stops.",
       "add_device": "Add a device",
-      "add_device_note": "Open the link on the second device or type the code in its amemo. It is valid for 24 hours.",
+      "add_device_note": "On the other device: “This is me on another machine”, then the code.",
       "log": "Access log",
       "log_empty": "No entries.",
+      "joined_as_author_one": "joined as the author of {{count}} imported record",
+      "joined_as_author_few": "joined as the author of {{count}} imported records",
+      "joined_as_author_many": "joined as the author of {{count}} imported records",
+      "joined_as_author_other": "joined as the author of {{count}} imported records",
       "action": {
         "team_init": "team server made",
         "invite": "invitation made",
@@ -150,7 +158,13 @@
         "join_refused": "invitation refused"
       },
       "confirm": "Confirm",
-      "failed": "That did not work. {{error}}"
+      "failed": "That did not work. {{error}}",
+      "before": "before: {{name}}",
+      "removed_members": "Removed",
+      "readmit": "Readmit",
+      "readmit_note": "The invitation readmits the member with their earlier role: open the link on their device or enter the code in their amemo. Valid for 24 hours.",
+      "readmitted": "member readmitted, role: {{role}}",
+      "repeated": "the same code again: the answer did not arrive, a new token"
     },
     "error": {
       "bad_address": "The address is not correct. Type an address like https://team.example.org.",
@@ -163,6 +177,8 @@
       "server_old": "The server runs an old amemo. Ask the administrator to update the server.",
       "crystal_exists": "A crystal with this name exists. Type another name.",
       "identity_taken": "The server knows you already. For a second device, ask for a device invitation.",
+      "bad_answer": "There is no amemo server at this address.",
+      "identity_mismatch": "First press “This is me on another machine” in Settings.",
       "connect_unfinished": "The server accepted the invitation, but the crystal is not set up here. The connection stays in the list: finish it.",
       "connect_failed": "The server accepted the invitation, but this device did not record the connection. Nothing is kept here. The invitation code is used: ask for a new one."
     }

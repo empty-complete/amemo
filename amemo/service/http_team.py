@@ -107,7 +107,8 @@ async def join_preview(request: Request) -> Response:
     _team_only(request)
     body = await _body(request)
     try:
-        seen = await _call(request, lambda conn: team.preview(conn, body.get("code")))
+        seen = await _call(request, lambda conn: team.preview(conn, body.get("code"), uid=body.get("uid"),
+                                                              device=body.get("device")))
     except team.TeamError as e:
         return await _refused(request, e, started)
     return JSONResponse(seen, headers={"Cache-Control": "no-store"})
