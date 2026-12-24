@@ -353,3 +353,10 @@
   font-size: 0;
   line-height: 0;
 }
+
+/* narrow windows show «Изменения» in the list of sections (show-s) */
+@media (max-width: 60rem) {
+  .sidebar__changes {
+    display: none;
+  }
+}
