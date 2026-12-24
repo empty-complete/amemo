@@ -2432,6 +2432,28 @@ const scenes = {
       crystal: { id: "01938a4c-0000-7000-8000-000000000003", name: "Метеостанция" },
     };
     let answer = "joined";
+    const invalid = {
+      type: "about:blank",
+      title: "The invitation is not valid",
+      status: 403,
+      code: "invitation_invalid",
+    };
+    // страница сначала спрашивает предпросмотр: обычное приглашение (не устройства)
+    await page.route("**/api/v1/join/preview", (route) =>
+      answer === "joined"
+        ? route.fulfill({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({
+              crystal: joined.crystal,
+              role: "member",
+              device: false,
+              expires_at: "2099-12-31T00:00:00Z",
+              format: "amem.sync/1",
+            }),
+          })
+        : route.fulfill({ status: 403, contentType: "application/problem+json", body: JSON.stringify(invalid) }),
+    );
     await page.route("**/api/v1/join", (route) =>
       answer === "joined"
         ? route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify(joined) })

@@ -147,9 +147,10 @@ def test_amemo_team_invite_for_the_person_of_this_base(run, kb):
     работает от него самого, команда отказывает (иначе следующий запуск службы не пройдёт) и называет AMEMO_AGENT."""
     me = {"uid": str(identity.ensure(kb, "person:ann"))}
     assert run("team", "init")[0] == 0
+    before = kb.execute("SELECT count(*) FROM invitation").fetchone()[0]           # приглашение init
     code, out, err = run("team", "invite", "--member", me["uid"])
     assert code != 0 and "AMEMO_AGENT" in err and "restart" in err, (code, out, err)
-    assert kb.execute("SELECT count(*) FROM invitation").fetchone()[0] == 0     # приглашения нет
+    assert kb.execute("SELECT count(*) FROM invitation").fetchone()[0] == before   # нового нет
     code, out, err = run("team", "invite", "--member", me["uid"],
                          extra={"AMEMO_PUBLIC_URL": "https://team.example.org", "AMEMO_AGENT": "person:amemo-server"})
     assert code == 0, err

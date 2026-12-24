@@ -241,8 +241,9 @@ def _request(method: str, url: str, *, body: dict | None = None, token: str | No
             with (opener or _open)(request, timeout=min(TIMEOUT, deadline)) as response:
                 raw = read_bounded(response, ANSWER_MAX, deadline=end)
         except urllib.error.HTTPError as e:
+            body = error_body(e, end, broken=True)          # оборванное тело — Unbounded наружу, это не отказ
             try:
-                problem = parse_json(error_body(e, end, broken=True) or b"{}")
+                problem = parse_json(body or b"{}")
             except ValueError:
                 problem = {}
             if not isinstance(problem, dict):
