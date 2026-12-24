@@ -426,7 +426,7 @@ test("publish: the chain, by hand with what is still missing, then a confirmatio
   expect(within(dialog).getByText(ru.team.publish.only_off)).toBeInTheDocument();
   await user.click(within(dialog).getByRole("radio", { name: "Выбрать вручную" }));
   await user.click(within(dialog).getByRole("checkbox", { name: "Метеостанция МС-1" }));
-  expect(await within(dialog).findByText(/ссылаются ещё на 1 личную запись/)).toBeInTheDocument();
+  expect(await within(dialog).findByText(/Ещё 1 личная запись в ссылках/)).toBeInTheDocument();
   await user.click(within(dialog).getByRole("checkbox", { name: "Площадка" }));
   await waitFor(() => expect(within(dialog).getByRole("button", { name: "Опубликовать…" })).toBeEnabled());
   await user.click(within(dialog).getByRole("button", { name: "Опубликовать…" }));

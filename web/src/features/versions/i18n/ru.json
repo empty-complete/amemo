@@ -90,7 +90,7 @@
     "exposes_ok": "Взять",
     "cancel": "Отмена",
     "strip": {
-      "newer": "Новее: {{who}}, {{when}}.",
+      "newer": "Новее: {{who}}, {{when}}",
       "mine_newer": "Ваша новее, чем в «{{crystal}}».",
       "apart_clean": "Вы и {{who}} правили разное.",
       "apart_same_one": "Вы и {{who}}: {{count}} спорное место.",

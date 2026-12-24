@@ -2106,7 +2106,7 @@
   "merge": {
     "menu": "Merge with…",
     "title": "Merge records",
-    "intro": "“{{label}}” and another record of the same kind become one. The other is not deleted: it becomes superseded and leads to this one.",
+    "intro": "“{{label}}” and another record become one.",
     "find": "Find a record of the same kind",
     "none": "No records of the same kind found.",
     "keep": "Keep",
