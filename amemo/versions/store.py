@@ -121,8 +121,38 @@ def discover(conn: psycopg.Connection, *, crystal: uuid.UUID | None = None,
     and hash). Idempotent; a copy that came again gets its cloud row back. crystal — only this cloud crystal;
     record — only pairs of this record (either side), read without a pass over the base (actions-11). How many
     pairs were written or completed. A writing call: settle() runs it, never a reading route."""
-    found = _found_for_record(conn, record) if record is not None else _found_in_crystal(conn, crystal)
-    return _make_pairs(conn, found)
+    if record is not None:
+        return _make_pairs(conn, _found_for_record(conn, record))
+    made = _pairs_by_id(conn, crystal)
+    made += _make_pairs(conn, _found_in_crystal(conn, crystal), analyze=False)
+    if made >= 500:
+        _analyze_pairs(conn, made)
+    return made
+
+
+def _pairs_by_id(conn, crystal: uuid.UUID | None) -> int:
+    """The pairs found by id, written where they are found: the cloud row's wire id (its origin) is the own record's
+    id. Two set statements whatever the number (a first connection of 20 000 records): a pair that waits for its
+    cloud row gets it back, then the new pairs, ids made by the database. Nothing goes through Python per pair."""
+    params = {"crystal": crystal}
+    found = ("FROM atom b JOIN crystal cb ON cb.id = b.crystal JOIN atom a ON a.id = b.origin AND a.id <> b.id "
+             "JOIN crystal cr ON cr.id = a.crystal "
+             f"WHERE (%(crystal)s::uuid IS NULL OR b.crystal = %(crystal)s) AND {CLOUD_OF_B} AND {PERSONAL_CRYSTAL} "
+             "AND NOT EXISTS (SELECT 1 FROM version_pair vp WHERE vp.cloud = b.id)")
+    made = 0
+    if conn.execute("SELECT EXISTS (SELECT 1 FROM version_pair WHERE cloud IS NULL AND "
+                    "(%(crystal)s::uuid IS NULL OR crystal = %(crystal)s))", params).fetchone()[0]:
+        made += conn.execute(
+            f"UPDATE version_pair v SET cloud = q.cloud FROM (SELECT a.id AS mine, b.crystal, b.id AS cloud {found}) q "
+            "WHERE v.mine = q.mine AND v.crystal = q.crystal AND v.cloud IS NULL", params).rowcount
+    # one cloud row per own record and crystal (the unique index atom_crystal_origin): no conflict inside the
+    # statement; ON CONFLICT only for an exchange writing the same pair at the same time
+    made += conn.execute(
+        "INSERT INTO version_pair (id, mine, crystal, wire, cloud, found) "
+        f"SELECT uuidv7(), a.id, b.crystal, b.origin, b.id, 'id' {found} "
+        "AND NOT EXISTS (SELECT 1 FROM version_pair v WHERE v.mine = a.id AND v.crystal = b.crystal) "
+        "ON CONFLICT DO NOTHING", params).rowcount
+    return made
 
 
 def _found_in_crystal(conn, crystal: uuid.UUID | None) -> list[tuple]:
@@ -135,11 +165,7 @@ def _found_in_crystal(conn, crystal: uuid.UUID | None) -> list[tuple]:
                         f"WHERE {CLOUD_OF_B} AND {cond})", params).fetchone()[0]:
         return []
     found = []
-    # by id: the cloud row's wire id is the own record's id
-    found += [(a, c, w, b, "id") for a, c, w, b in conn.execute(
-        "SELECT a.id, b.crystal, coalesce(b.origin, b.id), b.id FROM atom b JOIN crystal cb ON cb.id = b.crystal "
-        "JOIN atom a ON a.id = coalesce(b.origin, b.id) AND a.id <> b.id JOIN crystal cr ON cr.id = a.crystal "
-        f"WHERE {CLOUD_OF_B} AND {PERSONAL_CRYSTAL} AND {cond}", params)]
+    # (by id: written before, _pairs_by_id; the rows it paired are not looked at here)
     # by an earlier personal copy: the first revision of the own record was written «personal copy of atm:<cloud>»
     found += [(a, c, w, b, "copy") for a, c, w, b in conn.execute(
         "SELECT a.id, b.crystal, coalesce(b.origin, b.id), b.id FROM atom a JOIN crystal cr ON cr.id = a.crystal "
@@ -263,7 +289,7 @@ def _import_match(conn, record: uuid.UUID, cloud_side: bool) -> list[tuple]:
     return out
 
 
-def _make_pairs(conn, found: Sequence[tuple]) -> int:
+def _make_pairs(conn, found: Sequence[tuple], *, analyze: bool = True) -> int:
     """Write found pairs in one statement (a first connection of 20 000 records). One pair per cloud row and per own
     record and crystal; a cloud row paired with another own record stays as it is."""
     rows, clouds, owns = [], set(), set()
@@ -289,15 +315,18 @@ def _make_pairs(conn, found: Sequence[tuple]) -> int:
         "WHERE NOT EXISTS (SELECT 1 FROM version_pair v WHERE v.cloud = q.cloud) "
         "AND NOT EXISTS (SELECT 1 FROM version_pair v WHERE v.mine = q.mine AND v.crystal = q.crystal) "
         "ON CONFLICT DO NOTHING", cols).rowcount
-    if made >= 500:
-        _analyze_pairs(conn)
+    if analyze and made >= 500:
+        _analyze_pairs(conn, made)
     return made
 
 
-def _analyze_pairs(conn) -> None:
+def _analyze_pairs(conn, made: int) -> None:
     """Many pairs at once (a first connection): the planner would still count the table as empty and choose nested
-    loops over thousands of rows for the summary that follows."""
-    conn.execute("ANALYZE version_pair")
+    loops over thousands of rows for the summary that follows. Only when it pays: the new pairs are at least as many
+    as the planner knew before (the table at least doubled); a few hundred more in a large table change no plan."""
+    known = conn.execute("SELECT reltuples FROM pg_class WHERE oid = 'version_pair'::regclass").fetchone()[0]
+    if known is None or known < 0 or made >= known:
+        conn.execute("ANALYZE version_pair")
 
 
 # --- bodies between the two sides ---
