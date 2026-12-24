@@ -702,6 +702,24 @@ def _rows(conn, atoms: Sequence[uuid.UUID]) -> list[dict]:
                 (list(atoms),))]
 
 
+def _lost(conn, atoms: Sequence[uuid.UUID]) -> set[uuid.UUID]:
+    """Revisions of these cloud rows that the server lost, by the rule of sync.lost_revisions, but every one of them,
+    not only the newest: an accepted revision the server knew before the reconnection (its sync_known row is not
+    confirmed again) and newer than every revision it confirmed, of a record the server still has. Nothing counts
+    until the complete read after the reconnection has reached the end (remote.complete); an edit made here that
+    was never sent has no sync_known row — it waits to be sent and is not lost. One statement for the page."""
+    if not atoms:
+        return set()
+    return {r[0] for r in conn.execute(
+        "SELECT r.id FROM atom_revision r JOIN atom a ON a.id = r.atom_id "
+        "JOIN remote rm ON rm.crystal = a.crystal AND rm.complete AND rm.cursor > 0 "
+        "JOIN sync_known ka ON ka.ref = a.id AND ka.confirmed AND ka.remote = rm.id "
+        "WHERE r.atom_id = ANY(%s::uuid[]) AND r.review_state IN ('none', 'accepted') "
+        "AND EXISTS (SELECT 1 FROM sync_known kr WHERE kr.ref = r.id AND kr.remote = rm.id AND NOT kr.confirmed) "
+        "AND r.n > coalesce((SELECT max(r2.n) FROM atom_revision r2 JOIN sync_known k2 ON k2.ref = r2.id "
+        "AND k2.confirmed WHERE r2.atom_id = a.id AND r2.origin_n IS NULL), 0)", (list(atoms),)).fetchall()}
+
+
 def point(conn, revision: uuid.UUID | None) -> dict | None:
     """VersionPoint of a revision (local or wire id)."""
     if revision is None:
@@ -816,9 +834,12 @@ def graph(conn: psycopg.Connection, ref, *, at=None, cursor=None, limit=50, agen
     atoms = list(line_of)
     rows = _rows(conn, atoms)
     signed = _credits(conn, [r["id"] for r in rows])
+    # revisions of a cloud row the server lost (restored from an older copy): they stand above the cloud head with
+    # the mark «есть только у вас»; the head is the newest one the server confirmed (versions-lost-on-server)
+    lost = _lost(conn, [a for a in atoms if line_of[a] != "mine"])
     heads = {}
     for r in rows:
-        if r["review_state"] in ("none", "accepted"):
+        if r["review_state"] in ("none", "accepted") and r["id"] not in lost:
             heads[r["atom"]] = r["id"]
     for line in lines:
         atom = next((a for a, k in line_of.items() if k == line["id"]), None)
@@ -888,7 +909,8 @@ def graph(conn: psycopg.Connection, ref, *, at=None, cursor=None, limit=50, agen
                       "shared": r["wire"] in bases or (is_own and r["id"] in bases),
                       "merge": len(r["parents"] or []) > 1,
                       "sent": (is_own and r["id"] in sent_own) or (not is_own and r["wire"] in sent_cloud),
-                      "only_yours": is_own and bool(own_rows) and own_keys.key(r["payload"]) not in cloud_keys,
+                      "only_yours": r["id"] in lost or
+                      (is_own and bool(own_rows) and own_keys.key(r["payload"]) not in cloud_keys),
                       "kept": r["wire"] in kept, "has_text": True, "folded": 0,
                       "proposal": str(found["item"]) if waiting else None, "can": can})
     nodes.sort(key=lambda n: (n["at"], n["id"]), reverse=True)
