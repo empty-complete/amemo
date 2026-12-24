@@ -200,8 +200,8 @@ NAME = re.compile(r"[a-z0-9][a-z0-9_.-]{0,62}")
 class RemoteError(team.TeamError):
     """Неверный адрес или имя, ответ сервера с отказом (его code и статус), нет связи; для CLI — как TeamError."""
 
-    def __init__(self, message: str, *, code: str = "bad_request", status: int = 400):
-        super().__init__(message, code=code)
+    def __init__(self, message: str, *, code: str = "bad_request", status: int = 400, extra: dict | None = None):
+        super().__init__(message, code=code, extra=extra)
         self.status = status
 
 
@@ -255,8 +255,13 @@ def _request(method: str, url: str, *, body: dict | None = None, token: str | No
                 problem = {}
             detail = problem.get("detail") or problem.get("title") or e.reason
             code = problem.get("code") if isinstance(problem.get("code"), str) else None
+            # окну нужны reason отказа identity_taken и срок Retry-After («Попробуйте завтра.»); другого не несём
+            extra = {k: problem[k] for k in ("reason",) if isinstance(problem.get(k), str)}
+            wait = e.headers.get("Retry-After") if e.headers else None
+            if wait and wait.isdigit():
+                extra["retry_after"] = int(wait)
             raise RemoteError(f"the server answered {e.code}: {str(detail)[:500]}", code=code or f"http_{e.code}",
-                              status=e.code) from None
+                              status=e.code, extra=extra) from None
     except Unbounded as e:
         if e.what == "too_large":
             raise RemoteError(f"{where} is not an amemo server: {e}", code="bad_answer", status=502) from None

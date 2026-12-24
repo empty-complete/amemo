@@ -201,8 +201,8 @@ def to_problem(exc: BaseException) -> Problem:
     if isinstance(exc, psycopg.errors.RaiseException) and message.startswith("amemo_sync:"):
         # сторож копии командного кристалла (0036): запись, которую знает сервер, меняют через сервер
         return Problem(409, "team_remote", message.removeprefix("amemo_sync:").strip().split("\n")[0])
-    if isinstance(exc, team.TeamError):        # и remote.RemoteError — его наследник
-        return Problem(exc.status, exc.code, message)
+    if isinstance(exc, team.TeamError):        # и remote.RemoteError — его наследник; extra — identity_taken reason
+        return Problem(exc.status, exc.code, message, **exc.extra)
     if isinstance(exc, updates.UpdateError):
         return Problem(400 if exc.code == "bad_request" else 409, exc.code, message)
     if isinstance(exc, bundle.BundleError):

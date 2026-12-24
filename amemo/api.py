@@ -1935,7 +1935,7 @@ def crystal_publish_preview(conn: psycopg.Connection, crystal_id, *, refs) -> di
 
 TEAM_PATHS = {("GET", "members"), ("PATCH", "members/"), ("DELETE", "members/"), ("GET", "invitations"),
               ("POST", "invitations"), ("DELETE", "invitations/"), ("GET", "tokens"), ("DELETE", "tokens/"),
-              ("GET", "log")}
+              ("GET", "log"), ("GET", "authors"), ("PUT", "me")}
 
 
 def remote_team(conn: psycopg.Connection, crystal_id, *, agent: str, method: str, path: str, body=None,
