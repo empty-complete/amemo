@@ -3717,7 +3717,7 @@ paths:
       tags: [team]
       operationId: joinTeam
       security: [{}]
-      summary: "team.join: accept an invitation without signing in (rate-limited per client address, 429 with Retry-After). An invalid, unknown, expired or used code — the same 403 invitation_invalid; a uid already known in this crystal — 409 identity_taken (only with a valid code; the code is not spent); a device invitation for another person — 409 identity_mismatch. The token is in the answer once"
+      summary: "team.join: accept an invitation without signing in (rate-limited per client address, 429 with Retry-After). An invalid, unknown, expired or used code — the same 403 invitation_invalid; a uid already known in this crystal — 409 identity_taken (only with a valid code; the code is not spent), except a uid known only as the author of imported or exchanged records (never a member, no token, no invitation): the person becomes a member under it, the records keep their author and the access log entry carries detail.as_author; a device invitation for another person — 409 identity_mismatch. The same code again from the same uid and device within 15 minutes, while the token of the first join was never used (the answer did not arrive), revokes that token and answers with a new one. The token is in the answer once"
       requestBody:
         required: true
         content:
@@ -3786,7 +3786,7 @@ paths:
     post:
       tags: [team]
       operationId: createTeamInvitation
-      summary: "team.invite: a new person (role; administrator) or another device of a member (member; the member for themselves, an administrator for anyone). The code is in the answer once"
+      summary: "team.invite: a new person (role; administrator) or another device of a member (member; the member for themselves, an administrator for anyone). A device invitation for a removed member readmits them (administrator only): on joining removed_at is cleared, the role is role or their earlier one, the name is updated and the log has join_device with detail.readmitted. The code is in the answer once"
       requestBody:
         required: true
         content:
@@ -3941,6 +3941,8 @@ paths:
               required: [code]
               properties:
                 code: { type: string }
+                uid: { type: string, format: uuid, description: "The person id that would join; with device it lets a code that this id used from this device within 15 minutes, while the token of that join was never used, show as a repeat" }
+                device: { type: string, description: "The device name that the join sends" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/TeamInvitationPreview" } } } }
         "403": { $ref: "#/components/responses/Problem" }
@@ -4516,12 +4518,12 @@ paths:
           application/json:
             schema:
               type: object
-              required: [with, heads, choices]
+              required: [with, heads, choices, digest]
               properties:
                 with: { type: string, format: uuid }
                 heads: { $ref: "#/components/schemas/VersionHeads" }
                 choices: { type: array, items: { $ref: "#/components/schemas/VersionChoice" } }
-                digest: { type: string, description: "VersionMergePreview.digest; required with choices" }
+                digest: { type: string, description: "VersionMergePreview.digest, also without choices: another one (a base moved by an answer since the preview) answers 409 version_moved and writes nothing" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/VersionActionResult" } } } }
         "400": { $ref: "#/components/responses/Problem" }
@@ -6505,6 +6507,12 @@ components:
         removed_at: { type: [string, "null"], format: date-time }
         removed_by: { type: [string, "null"], format: uuid }
         tokens: { type: integer, description: "Live device tokens" }
+        as_author:
+          type: [integer, "null"]
+          description: "The member joined under an id this server knew only as the author of imported or exchanged records: how many records were theirs then (null otherwise; absent from older servers)"
+        as_author_name:
+          type: [string, "null"]
+          description: "With as_author: the name the records came with before this member's name replaced it («раньше: Ольга»)"
 
     TeamMemberList:
       type: object
@@ -6563,6 +6571,7 @@ components:
         created_at: { type: string, format: date-time }
         expires_at: { type: string, format: date-time }
         link: { type: [string, "null"], description: "https://<public_url>/join#<code>; null without AMEMO_PUBLIC_URL" }
+        readmit: { $ref: "#/components/schemas/TeamRole", description: "Only for a device invitation of a removed member: the role they come back with" }
 
     TeamToken:
       type: object
@@ -6674,6 +6683,7 @@ components:
         expires_at: { type: string, format: date-time }
         format: { type: string, description: "The exchange format of the server (amem.sync/1)" }
         records: { type: array, items: { type: string, format: uuid }, maxItems: 200, description: "Up to 200 record ids of the crystal, no text: the device sees whether the crystal was rebuilt from a bundle of a crystal it keeps a copy of" }
+        repeat: { type: boolean, description: "The code was used by this uid from this device and the answer did not arrive: POST /join with the same code, uid and device gives a new token" }
 
     RemotePreview:
       type: object
@@ -6691,6 +6701,7 @@ components:
         device: { type: boolean }
         expires_at: { type: [string, "null"], format: date-time }
         name: { type: string, description: "The connection name it would get (amemo remote list)" }
+        repeat: { type: boolean, description: "The server saw this code used by this person from this device, and the answer did not arrive: connecting again gives a new token" }
         connected: { type: boolean, description: "This crystal is connected here already" }
         detached: { type: boolean, description: "This crystal is here with its exchange stopped (disconnected, access revoked, the server restored): connecting again resumes it with the copy kept" }
         rebuilt:
@@ -7867,8 +7878,8 @@ components:
       properties:
         name: { type: string }
         created_at: { type: [string, "null"], format: date-time, description: "null — время не прочесть ни из манифеста, ни из имени" }
-        size: { type: integer }
-        kind: { type: string }
+        size: { type: integer, description: "Only for a dump: a snapshot is a folder" }
+        kind: { type: string, description: "dump (amemo backup create) or snapshot (amemo backup create --snapshot)" }
 
     MaintenanceExecutor:
       type: object
@@ -8977,7 +8988,7 @@ components:
         body: { type: object, additionalProperties: true, description: "Exactly the body that leaves (amemo/outgoing.py)" }
         changes: { type: array, items: { $ref: "#/components/schemas/VersionChange" }, description: "What accepting the version would change in the main text now: merge3(taken revision, main head, my text) against the main head, so another member's change my text never had is not listed as taken back" }
         new_tags: { type: array, items: { type: string } }
-        files: { type: array, items: { type: string }, description: "File names that leave; the files the version cites go with it (their bytes first) and are under the digest" }
+        files: { type: array, items: { type: object, required: [object, name, kind, media_type, url, retrieved_at], properties: { object: { type: string }, name: { type: [string, "null"] }, kind: { type: string }, media_type: { type: [string, "null"] }, url: { type: [string, "null"], description: "The address of a cited page: it leaves as it is" }, retrieved_at: { type: [string, "null"], format: date-time } } }, description: "The files that leave, as in the publish preview: the files the version cites go with it (their bytes first) and are under the digest" }
         mentions: { type: array, items: { $ref: "#/components/schemas/VersionValue" }, description: "Personal records the text mentions" }
         blocked:
           type: [string, "null"]

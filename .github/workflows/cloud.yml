@@ -2,12 +2,15 @@ name: cloud
 # The team server started for real, as docs/team-server.md tells an operator: .env.team, build, amemo init && amemo
 # team init, up --wait, HTTPS through Caddy (a certificate of Caddy's own authority for a test domain: the clients
 # check it through SSL_CERT_FILE), and members as separate installations of the built wheel, driven through the
-# routes of the app (tests/cloud). cloud — the scenarios s*.py; cloud-upgrade — a server and members made by
-# 0.1.0a18 updated to this build (u*.py). release.yml calls this workflow before anything is published.
+# routes of the app (tests/cloud). cloud — the scenarios s*.py on the sources of this checkout (target web);
+# cloud-release — the release target the operator builds (amemo[web] from PyPI) up to a healthy service;
+# cloud-upgrade — a server and members made by 0.1.0a18 updated to this build (u*.py). release.yml calls this
+# workflow before anything is published.
 on:
   pull_request:
     paths: ["amemo/**", "docker-compose.team.yml", "deploy/team/**", "Dockerfile", ".env.team.example",
-            "docs/team-server.md", "pyproject.toml", "web/python/**", "tests/cloud/**", ".github/workflows/cloud.yml"]
+            "docs/team-server.md", "pyproject.toml", "web/python/**", "tests/cloud/**", ".github/workflows/cloud.yml",
+            "tools/image_version.py", "tools/pinned.py", "constraints/**"]
   push:
     branches: [main]
   workflow_dispatch:
@@ -55,7 +58,8 @@ jobs:
           # docs/team-server.md, Requirements: nothing else may listen on 80 and 443 (a runner image, like a VPS image,
           # sometimes has a web server running)
           for unit in nginx apache2 caddy; do sudo systemctl stop "$unit" 2>/dev/null || true; done
-          if sudo ss -Hltnp '( sport = :80 or sport = :443 )' | grep .; then echo "::error::80 or 443 is taken"; exit 1; fi
+          if sudo ss -Hltnp '( sport = :80 or sport = :443 )' | grep -vE ' 127\.0\.0\.([2-9]|[1-9][0-9]+):' | grep .; then
+            echo "::error::80 or 443 is taken"; exit 1; fi
           echo "CLOUD_WORK=$RUNNER_TEMP/cloud" >> "$GITHUB_ENV"
           echo "CLOUD_CADDYFILE=$RUNNER_TEMP/cloud/Caddyfile" >> "$GITHUB_ENV"
       - name: The wheel of this build, installed for the members
@@ -77,6 +81,66 @@ jobs:
             -f "$CLOUD_WORK/compose.ci.yml" --env-file .env.team build
       - name: Scenarios (tests/cloud/s*.py)
         run: python3 tests/cloud/run.py main
+      - if: failure()
+        run: docker compose -f docker-compose.team.yml -f "$CLOUD_WORK/compose.ci.yml" --env-file .env.team logs --no-color
+      - if: always()
+        run: docker compose -f docker-compose.team.yml -f "$CLOUD_WORK/compose.ci.yml" --env-file .env.team down -v
+
+  # The release target that docker-compose.team.yml builds by default: amemo[web] from PyPI, no Node. Built with the
+  # last version on PyPI (the checkout may name one not yet published), measured, started only up to a healthy
+  # service over HTTPS.
+  cloud-release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      CLOUD_TARGET: release
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: The test domain points at this machine; 80 and 443 are free
+        run: |
+          echo "127.0.0.1 $CLOUD_DOMAIN" | sudo tee -a /etc/hosts
+          for unit in nginx apache2 caddy; do sudo systemctl stop "$unit" 2>/dev/null || true; done
+          if sudo ss -Hltnp '( sport = :80 or sport = :443 )' | grep -vE ' 127\.0\.0\.([2-9]|[1-9][0-9]+):' | grep .; then
+            echo "::error::80 or 443 is taken"; exit 1; fi
+          echo "CLOUD_WORK=$RUNNER_TEMP/cloud" >> "$GITHUB_ENV"
+          echo "CLOUD_CADDYFILE=$RUNNER_TEMP/cloud/Caddyfile" >> "$GITHUB_ENV"
+      - name: The last amemo on PyPI
+        run: |
+          python -m pip install -q packaging
+          version=$(python - <<'PY'
+          import json, urllib.request
+          from packaging.version import Version
+          data = json.load(urllib.request.urlopen("https://pypi.org/pypi/amemo/json", timeout=30))
+          print(max((v for v, files in data["releases"].items() if files and not all(f.get("yanked") for f in files)),
+                    key=Version))
+          PY
+          )
+          echo "amemo $version is the last version on PyPI" >> "$GITHUB_STEP_SUMMARY"
+          echo "CLOUD_AMEMO_VERSION=$version" >> "$GITHUB_ENV"
+          # its own constraints file (tools/pinned.py pick): from the tag v<version>; a version without one
+          # (0.1.0a18) is installed without pinning
+          if git fetch --no-tags --depth=1 origin "refs/tags/v$version:refs/tags/v$version" 2>/dev/null \
+             && git show "v$version:constraints/amemo-release.txt" > "constraints/amemo-$version.txt" 2>/dev/null; then
+            echo "constraints of amemo $version: from the tag v$version" >> "$GITHUB_STEP_SUMMARY"
+          else
+            rm -f "constraints/amemo-$version.txt"
+            echo "amemo $version has no constraints file" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: .env.team and the test Caddyfile
+        run: python3 tests/cloud/run.py prepare
+      - name: docker compose build of the release target — time and memory
+        run: |
+          echo "### Build of the release target on a runner" >> "$GITHUB_STEP_SUMMARY"
+          sudo env "PATH=$PATH" "CLOUD_WORK=$CLOUD_WORK" "CLOUD_CADDYFILE=$CLOUD_CADDYFILE" \
+            "CLOUD_TARGET=$CLOUD_TARGET" "CLOUD_AMEMO_VERSION=$CLOUD_AMEMO_VERSION" \
+            "GITHUB_STEP_SUMMARY=$GITHUB_STEP_SUMMARY" \
+            python3 tests/cloud/measure.py release-build -- docker compose --progress plain -f docker-compose.team.yml \
+            -f "$CLOUD_WORK/compose.ci.yml" --env-file .env.team build
+      - name: Up to a healthy service over HTTPS
+        run: python3 tests/cloud/run.py release
       - if: failure()
         run: docker compose -f docker-compose.team.yml -f "$CLOUD_WORK/compose.ci.yml" --env-file .env.team logs --no-color
       - if: always()
@@ -108,7 +172,8 @@ jobs:
           # docs/team-server.md, Requirements: nothing else may listen on 80 and 443 (a runner image, like a VPS image,
           # sometimes has a web server running)
           for unit in nginx apache2 caddy; do sudo systemctl stop "$unit" 2>/dev/null || true; done
-          if sudo ss -Hltnp '( sport = :80 or sport = :443 )' | grep .; then echo "::error::80 or 443 is taken"; exit 1; fi
+          if sudo ss -Hltnp '( sport = :80 or sport = :443 )' | grep -vE ' 127\.0\.0\.([2-9]|[1-9][0-9]+):' | grep .; then
+            echo "::error::80 or 443 is taken"; exit 1; fi
           echo "CLOUD_WORK=$RUNNER_TEMP/cloud" >> "$GITHUB_ENV"
           echo "CLOUD_CADDYFILE=$RUNNER_TEMP/cloud/Caddyfile" >> "$GITHUB_ENV"
           echo "CLOUD_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"

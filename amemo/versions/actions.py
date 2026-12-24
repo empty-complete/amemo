@@ -248,6 +248,63 @@ def _seen_taken(conn, f: PairFacts, dot: dict, history=None) -> dict:
             "taken_body": dot["payload"]}
 
 
+def _base_text(f: PairFacts, base_wire) -> dict | None:
+    """The stored text of the base of a merge with the main head (SEEN), for a base id the present row lacks."""
+    return f.base_body if base_wire is not None and str(base_wire) == str(f.base_revision) else None
+
+
+def _taken_kept(conn, f: PairFacts, base_wire, base_body: Mapping | None = None, history=None) -> dict | None:
+    """After a merge TAKEN moves to the merged dot (None), with one exception: the base of the merge is a text I
+    answered without taking it («Оставить мою»), so its change is not in my text and the old TAKEN stays (the taken
+    fields of the answer are returned; loss-r4-3). It moves when the merge has no base, when nothing was taken or
+    proven before, and when the base is a taken revision (by id or by text) or an ancestor of any revision taken
+    since the last whole text (update, own, same). An id the present row lacks (a server made again) is first
+    mapped to the revision of the row with the same text, as store.taken_of does (actions-r5-2, actions-r5-3)."""
+    if base_wire is None or f.cloud is None:
+        return None
+    history = store.dots(conn, f.cloud.atom) if history is None else history
+    keys = store.Keys(conn, crystal=f.pair.crystal)
+    keys.prepare([d.payload for d in history])
+
+    def mapped(wire, body) -> str | None:
+        if any(str(d.wire) == str(wire) for d in history):
+            return str(wire)
+        if body is None:
+            return None
+        keys.prepare([body])
+        want = keys.key(body)
+        same = [d for d in history if d.review_state in ("none", "accepted") and keys.key(d.payload) == want]
+        return str(same[-1].wire) if same else None
+
+    taken = []
+    for a in reversed(f.answers):
+        if a.undone_at is not None:
+            continue
+        if a.taken_revision is not None:
+            taken.append((a.taken_revision, a.taken_body))
+        if a.answer in ("update", "own", "same"):
+            break
+    if not taken:
+        proven = store.taken_of(conn, f, history)
+        if proven is None:
+            return None
+        taken = [proven]
+    base = mapped(base_wire, base_body)
+    for wire, body in taken:
+        if str(wire) == str(base_wire):
+            return None
+        here = mapped(wire, body)
+        if here is None and str(wire) == str(f.taken_revision):
+            proven = store.taken_of(conn, f, history)
+            here = str(proven[0]) if proven is not None else None
+        if here is not None and base is not None and (here == base or base in store._ancestors(history, here)):
+            return None
+    prev = f.newest(taken=True)
+    if prev is not None:
+        return {"taken_revision": prev.taken_revision, "taken_body": prev.taken_body}
+    return {"taken_revision": None, "taken_body": None}
+
+
 def _merge_inputs(conn, t: Target, with_rev: uuid.UUID) -> tuple[dict | None, dict, dict, dict, uuid.UUID | None]:
     """(base, own, other, dot, base revision) for merging my version with the dot with_rev. The base is the seen
     text for the main head, and the newest common ancestor of the taken revision and the dot for any other dot: a
@@ -388,20 +445,20 @@ def merge(conn: psycopg.Connection, ref, body, *, agent: str, objects=None) -> d
             raise VersionError("choices: {id, take: mine | other | both | text, text}", code="bad_request", status=400)
         picked[c["id"]] = {"write": c.get("text", "")} if c["take"] == "text" else MODEL_TO_PLACE[c["take"]]
     with conn.transaction():
-        t = _target(conn, ref, revision=with_rev)
+        # the texts exactly as the preview read them (settle=False): a silent answer written here first would give
+        # another base text and another digest on every click (actions-r5-1)
+        t = _target(conn, ref, revision=with_rev, settle=False)
         _lock(conn, t.mine)
-        t = _target(conn, ref, revision=with_rev)
+        t = _target(conn, ref, revision=with_rev, settle=False)
         _check_head(t, heads.get("mine"))
-        base, own, other, dot, _ = _merge_inputs(conn, t, with_rev)
+        base, own, other, dot, base_wire = _merge_inputs(conn, t, with_rev)
         if str(heads.get("other")) != str(dot["id"]):
             raise VersionError("a new change came while you were looking: look again", code="version_moved")
         try:
-            if picked:              # the choices were made on the texts the digest names (merge.merge_chosen)
-                result = merge3_.merge_chosen(base, own, other, choices=picked, digest=body.get("digest"),
-                                              renames_own=t.facts.renames_own, renames_cloud=t.facts.renames_cloud)
-            else:
-                result = merge3_.merge3(base, own, other, renames_own=t.facts.renames_own,
-                                        renames_cloud=t.facts.renames_cloud)
+            # the digest of the preview names the three texts, with choices or without: a base moved by an answer
+            # since the preview (keep, undo) leaves both heads as they were but gives another result (loss-r4-6)
+            result = merge3_.merge_chosen(base, own, other, choices=picked, digest=body.get("digest"),
+                                          renames_own=t.facts.renames_own, renames_cloud=t.facts.renames_cloud)
         except merge3_.MergeError as e:
             raise _merge_error(e) from None
         if not result.done:
@@ -415,7 +472,8 @@ def merge(conn: psycopg.Connection, ref, body, *, agent: str, objects=None) -> d
         rev = _write(conn, t, result.body, agent=agent, reason=f"versions: merge {dot['wire']} into atm:{t.mine}",
                      parents=[t.own_head, dot["wire"]], status=status)
         answer_id = store.answer(conn, t.facts.pair, "merge", agent=agent, mine_before=t.own_head,
-                                 mine_after=rev.revision_id, **_seen_taken(conn, t.facts, dot))
+                                 mine_after=rev.revision_id, **{**_seen_taken(conn, t.facts, dot), **(_taken_kept(
+                                     conn, t.facts, base_wire, _base_text(t.facts, base_wire)) or {})})
         cs = _changeset_of(conn, rev.revision_id) if rev.created else None
     return _result(t, rev, answer_id, status=status, cs=cs)
 
@@ -574,8 +632,9 @@ def _send_files(conn, remote, body: Mapping) -> tuple[list, list, str | None]:
     objects_, uploads = [], []
     for object_id in sorted({o for o, _ in cited}, key=str):
         wanted = sorted(n for o, n in cited if o == object_id)
-        owned = conn.execute("SELECT 1 FROM sync_object WHERE remote = %s AND object_id = %s",
-                             (remote.id, object_id)).fetchone() is not None
+        row = conn.execute("SELECT origin FROM sync_object WHERE remote = %s AND object_id = %s",
+                           (remote.id, object_id)).fetchone()
+        owned = row is not None
         twin = None if owned else ids.object(object_id)
         if twin is not None and twin != object_id:
             for n in wanted:
@@ -595,7 +654,23 @@ def _send_files(conn, remote, body: Mapping) -> tuple[list, list, str | None]:
                          "versions": [{"n": n, "digest": dg, "size": sz} for n, dg, sz in versions]})
         if not owned and (twin is None or twin == object_id):
             uploads += [(object_id, n, dg) for n, dg, _ in versions if dg]
+        elif row is not None and row[0] == "local":
+            # a file sent from here goes with its bytes again unless a revision the server confirmed cites that
+            # version: only then is it proven that the server kept them (a lost answer of an earlier proposal,
+            # exposure-r4-2; a large published file is not uploaded with every version, actions-r5-4)
+            uploads += [(object_id, n, dg) for n, dg, _ in versions if dg and not _server_holds(conn, remote, object_id, n)]
     return objects_, uploads, None
+
+
+def _server_holds(conn, remote, object_id: uuid.UUID, n: int) -> bool:
+    """A revision the server confirmed cites this version of the file, as a source or an attachment."""
+    return conn.execute(
+        "SELECT EXISTS (SELECT 1 FROM source s JOIN sync_known k ON k.ref = s.atom_revision_id "
+        "WHERE k.remote = %(r)s AND k.confirmed AND s.object_id = %(o)s AND s.object_version = %(n)s) "
+        "OR EXISTS (SELECT 1 FROM atom_revision ar JOIN sync_known k ON k.ref = ar.id "
+        "WHERE k.remote = %(r)s AND k.confirmed AND ar.payload -> 'attachments' @> %(a)s::jsonb)",
+        {"r": remote.id, "o": object_id, "n": n,
+         "a": json.dumps([{"object": f"obj:{object_id}", "object_version": n}])}).fetchone()[0]
 
 
 def _outgoing(conn, ref, crystal, *, settle: bool = False) -> Outgoing:
@@ -692,7 +767,9 @@ def send_preview(conn: psycopg.Connection, ref, body, *, agent: str, objects=Non
     result = out.merged.body if out.merged is not None else item["body"]
     return {"crystal": view._crystal(conn, out.crystal), "digest": out.digest, "body": item["body"],
             "changes": view.changes(conn, head, result), "new_tags": item["new_tags"],
-            "files": [f["name"] or f["object"] for f in item["files"]],
+            # as in the publish preview: the address of a cited page leaves as it is, so it is shown (exposure-r4-1)
+            "files": [{k: f.get(k) for k in ("object", "name", "kind", "media_type", "url", "retrieved_at")}
+                      for f in item["files"]],
             "mentions": [{"label": m["label"] or m["ref"], "ref": m["ref"]} for m in item["mentions"] + item.get(
                 "references", [])],
             "blocked": out.blocked, "only_yours": only, "parent_proven": out.proven,
@@ -752,6 +829,14 @@ def send(conn: psycopg.Connection, ref, body, *, agent: str, objects=None) -> di
             except Exception:                      # noqa: BLE001 — no bytes here: the server answers object_missing
                 continue
             sync._call(transport, "PUT", f"/api/v1/sync/objects/{digest}", data=data)
+    except sync.SyncError as e:
+        # the bytes did not arrive, and no proposal was posted: nothing is sent, no answer and no mark on a file
+        # (exposure-r4-2)
+        if e.state == "offline":
+            raise VersionError("sending a version needs a connection: nothing was sent", code="needs_connection",
+                               status=409) from None
+        raise VersionError(str(e), code="send_refused", status=409, reason=e.code) from None
+    try:
         answer = sync._call(transport, "POST", "/api/v1/sync/push", json_body={
             "format": sync.FORMAT, "base": str(remote.base), "crystal": str(remote.crystal), "units": [unit],
             **({"installation": inst} if (inst := sync.installation(conn, remote)) else {}),
@@ -765,6 +850,7 @@ def send(conn: psycopg.Connection, ref, body, *, agent: str, objects=None) -> di
             # when it arrives with the next exchange it is mine, and its outcome moves my base
             with conn.transaction():
                 _sent(conn, out, proposal, agent=agent)
+            _files_sent(conn, out)
             raise VersionError("the answer of the server was lost: the version may already wait there — the next "
                                "exchange shows it", code="send_unknown", status=409) from None
         raise VersionError(str(e), code="send_refused", status=409, reason=e.code) from None
@@ -774,6 +860,7 @@ def send(conn: psycopg.Connection, ref, body, *, agent: str, objects=None) -> di
         raise VersionError("the server did not take the version: " + "; ".join(
             str(i.get("message")) for i in issues[:3]), code="send_refused", status=409,
             reason=(issues[0].get("code") if issues else "rejected"))
+    _files_sent(conn, out)
     try:                                       # the proposal comes into the copy at once; a failure waits
         sync.pull(conn, remote.name, transport, store=objects)
     except sync.SyncError:
@@ -787,13 +874,25 @@ def send(conn: psycopg.Connection, ref, body, *, agent: str, objects=None) -> di
             "answer": str(answer_id), "status": out.t.own_status, "proposal": str(item[0]) if item else None}
 
 
+def _files_sent(conn, out: Outgoing) -> None:
+    """The files the sent version cites are files of the cloud crystal sent from here, as when publishing: the
+    proposal that comes back names them by these ids, else the copy sets it aside (fixes-server-4)."""
+    from .. import outgoing
+    cited = [uuid.UUID(o) for o in outgoing.objects_of(out.item["body"])]
+    if cited:
+        with conn.transaction():
+            conn.execute("INSERT INTO sync_object (object_id, remote, origin) SELECT o.id, %s, 'local' FROM object o "
+                         "WHERE o.id = ANY(%s) ON CONFLICT DO NOTHING", (out.remote.id, cited))
+
+
 def _sent(conn, out: Outgoing, proposal: uuid.UUID, *, agent: str) -> uuid.UUID:
     """The answer «send»: the seen text stays the one it was (a waiting proposal does not hide another member's
     change, actions-1); proposal — the sent revision, so its outcome moves the base without a question
     (store.settle_sent)."""
     f = out.facts
-    return store.answer(conn, f.pair, "send", agent=agent, seen_key=f.base_key, seen_revision=f.base_revision,
-                        seen_body=f.base_body, mine_before=out.t.own_head, mine_after=out.t.own_head,
+    # no seen text of its own (loss-r4-4, loss-r4-8): the answer before it or the common revision decides, so an
+    # undone action under it or an answer written meanwhile is never hidden behind a copy of an older seen text
+    return store.answer(conn, f.pair, "send", agent=agent, mine_before=out.t.own_head, mine_after=out.t.own_head,
                         proposal=proposal)
 
 
@@ -935,6 +1034,11 @@ def revert_changeset(conn: psycopg.Connection, cs: uuid.UUID, *, agent: str, rea
         ids = [r[0] for r in conn.execute(
             "SELECT id FROM version_answer WHERE mine_after = ANY(%s::uuid[]) AND undone_at IS NULL "
             "AND answer IN ('update', 'merge', 'own') AND mine_before IS DISTINCT FROM mine_after", (back,))]
+        # and the silent answers written on those texts (move_silently, settle_sent): they said my text equals
+        # the cloud one, which held only while the reverted text did (loss-r4-4)
+        ids += [r[0] for r in conn.execute(
+            "SELECT id FROM version_answer WHERE mine_after = ANY(%s::uuid[]) AND undone_at IS NULL AND agent = %s",
+            (back, store.SILENT))]
         store.undo_answers(conn, ids)
     return out
 
@@ -1122,9 +1226,12 @@ def _bulk_one(conn, run: Run, f: PairFacts, at: store.Shown, *, agent: str, reas
                                            check_report=None, at=max(records._now(), last or records._now())))
     rev = _write(conn, t, body, agent=agent, reason=reason, parents=[t.own_head, f.cloud.wire_revision],
                  status=status, cs=made[0], at=max(records._now(), last or records._now()))
+    taken = {"taken_revision": f.cloud.wire_revision}
+    if run.action != "update":
+        taken = _taken_kept(conn, f, f.base_revision, f.base_body) or taken   # the base of a bulk merge is SEEN
     store.answer(conn, f.pair, "update" if run.action == "update" else "merge", agent=agent, seen_key=f.cloud.key,
                  seen_revision=f.cloud.wire_revision, seen_body=f.cloud.payload, mine_before=t.own_head,
-                 mine_after=rev.revision_id, taken_revision=f.cloud.wire_revision)
+                 mine_after=rev.revision_id, **taken)
     if run.action == "update":
         _copy_vectors(conn, f.cloud.revision, rev.revision_id)
     run.done += 1

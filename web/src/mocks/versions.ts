@@ -478,7 +478,16 @@ export const handlersVersions = [
         body: { kind: "note", text: { ru: "Толщина стекла 6 мм." }, tags: ["стекло"] },
         changes: CHANGES,
         new_tags: ["закалка"],
-        files: ["паспорт-стекла.pdf"],
+        files: [
+          {
+            object: "obj:0193b7c2-0000-7000-8000-0000000f0a01",
+            name: "паспорт-стекла.pdf",
+            kind: "file",
+            media_type: "application/pdf",
+            url: null,
+            retrieved_at: null,
+          },
+        ],
         mentions: [{ label: "Мой черновик", ref: "atm:0193b7c2-5e1a-7d40-9f2e-000000000016" }],
         blocked,
         only_yours: 2,

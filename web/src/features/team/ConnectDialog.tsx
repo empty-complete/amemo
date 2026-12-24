@@ -19,6 +19,14 @@ import { CrystalSummary } from "../versions/lazy";
 /** Where to read how to set up a team server: the app cannot create one. */
 export const SERVER_HELP = "https://github.com/empty-complete/amemo/blob/main/docs/team-server.md";
 
+/** The guide of the server for the amemo that runs here: the page of its own release tag, so its commands and sizes
+ *  fit this version; main when the version is not known yet. */
+export function serverHelp(version: string | null | undefined): string {
+  return version && /^\d+\.\d+\.\d+((a|b|rc)\d+)?$/.test(version)
+    ? SERVER_HELP.replace("/blob/main/", `/blob/v${version}/`)
+    : SERVER_HELP;
+}
+
 const LINK = /^\s*(https?:\/\/[^/\s#?]+)\/join\/?#(\S+)\s*$/i;
 
 /** An invitation link https://host/join#code → the address and the code; anything else — null. */
@@ -31,6 +39,7 @@ const CODES = [
   "bad_address",
   "not_https",
   "unreachable",
+  "bad_answer",
   "invitation_invalid",
   "too_many_requests",
   "already_connected",
@@ -38,6 +47,7 @@ const CODES = [
   "server_old",
   "crystal_exists",
   "identity_taken",
+  "identity_mismatch",
   "crystal_taken",
   "connect_unfinished",
   "connect_failed",
@@ -69,6 +79,7 @@ export function ConnectDialog({ onClose }: { onClose: (status?: string) => void 
   const [failure, setFailure] = useState("");
   // the first exchange: the crystal's record count grows while the service receives records
   const list = useQuery({ ...q.crystals(), refetchInterval: step.kind === "done" ? 1500 : false });
+  const session = useQuery(q.session());
   const made = step.kind === "done" ? list.data?.crystals.find((c) => c.id === step.id) : undefined;
   const running = step.kind === "done" && (made?.remote?.busy ?? true);
 
@@ -292,7 +303,7 @@ export function ConnectDialog({ onClose }: { onClose: (status?: string) => void 
                   </p>
                 )}
                 <p className="teamdlg__help">
-                  <a href={SERVER_HELP} target="_blank" rel="noreferrer">
+                  <a href={serverHelp(session.data?.amem_version)} target="_blank" rel="noreferrer">
                     {t("team.server_help")}
                     <Icon name="external" size={12} />
                   </a>

@@ -48,16 +48,23 @@ def run_create(ctx, args) -> int:
         made = backup.create(ctx.dsn(), target, **({"keep": args.keep} if args.keep is not None else {}))
     else:
         made = backup.create(ctx.dsn(), target, keep=None)     # модель копию добавляет, но старые не удаляет
-    ctx.emit(made, lambda m: f"Backup created: {m.get('name') or m.get('dump') or target}")
+    ctx.emit(made, lambda m: f"Backup created: {m.get('path') or m.get('dump') or target}"
+             + ("\nRestore it with: amemo backup restore " + m["path"] if m.get("path") else ""))
     return 0
 
 
 def run_list(ctx, args) -> int:
     from ... import api
 
+    from ... import backup
+
     items = api.backup_list(ctx.settings.backups)
-    ctx.emit(items, lambda found: "\n".join(f"{b['name']}  {b['created_at']}  {b['size']} bytes" for b in found)
-             or f"No backups in {ctx.settings.backups}.")
+
+    def text(found: list[dict]) -> str:
+        lines = [f"{b['name']}  {b['created_at']}  {b['size']} bytes" for b in found if b.get("kind") != "snapshot"]
+        lines += [f"snapshot {s['path']}  {s['created_at']}" for s in backup.snapshots(Path(ctx.settings.backups))]
+        return "\n".join(lines) or f"No backups in {ctx.settings.backups}."
+    ctx.emit(items, text)
     return 0
 
 

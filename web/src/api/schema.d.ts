@@ -3205,7 +3205,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** team.join: accept an invitation without signing in (rate-limited per client address, 429 with Retry-After). An invalid, unknown, expired or used code — the same 403 invitation_invalid; a uid already known in this crystal — 409 identity_taken (only with a valid code; the code is not spent); a device invitation for another person — 409 identity_mismatch. The token is in the answer once */
+        /** team.join: accept an invitation without signing in (rate-limited per client address, 429 with Retry-After). An invalid, unknown, expired or used code — the same 403 invitation_invalid; a uid already known in this crystal — 409 identity_taken (only with a valid code; the code is not spent), except a uid known only as the author of imported or exchanged records (never a member, no token, no invitation): the person becomes a member under it, the records keep their author and the access log entry carries detail.as_author; a device invitation for another person — 409 identity_mismatch. The same code again from the same uid and device within 15 minutes, while the token of the first join was never used (the answer did not arrive), revokes that token and answers with a new one. The token is in the answer once */
         post: operations["joinTeam"];
         delete?: never;
         options?: never;
@@ -3260,7 +3260,7 @@ export interface paths {
         /** All invitations, newest first, without codes. Administrator */
         get: operations["listTeamInvitations"];
         put?: never;
-        /** team.invite: a new person (role; administrator) or another device of a member (member; the member for themselves, an administrator for anyone). The code is in the answer once */
+        /** team.invite: a new person (role; administrator) or another device of a member (member; the member for themselves, an administrator for anyone). A device invitation for a removed member readmits them (administrator only): on joining removed_at is cleared, the role is role or their earlier one, the name is updated and the log has join_device with detail.readmitted. The code is in the answer once */
         post: operations["createTeamInvitation"];
         delete?: never;
         options?: never;
@@ -5588,6 +5588,10 @@ export interface components {
             removed_by: string | null;
             /** @description Live device tokens */
             tokens: number;
+            /** @description The member joined under an id this server knew only as the author of imported or exchanged records: how many records were theirs then (null otherwise; absent from older servers) */
+            as_author?: number | null;
+            /** @description With as_author: the name the records came with before this member's name replaced it («раньше: Ольга») */
+            as_author_name?: string | null;
         };
         TeamMemberList: {
             members: components["schemas"]["TeamMember"][];
@@ -5644,6 +5648,8 @@ export interface components {
             expires_at: string;
             /** @description https://<public_url>/join#<code>; null without AMEMO_PUBLIC_URL */
             link: string | null;
+            /** @description Only for a device invitation of a removed member: the role they come back with */
+            readmit?: components["schemas"]["TeamRole"];
         };
         TeamToken: {
             /** Format: uuid */
@@ -5776,6 +5782,8 @@ export interface components {
             format: string;
             /** @description Up to 200 record ids of the crystal, no text: the device sees whether the crystal was rebuilt from a bundle of a crystal it keeps a copy of */
             records?: string[];
+            /** @description The code was used by this uid from this device and the answer did not arrive: POST /join with the same code, uid and device gives a new token */
+            repeat?: boolean;
         };
         RemotePreview: {
             /** @description The address as it will be stored: https://host[:port] */
@@ -5794,6 +5802,8 @@ export interface components {
             expires_at: string | null;
             /** @description The connection name it would get (amemo remote list) */
             name: string;
+            /** @description The server saw this code used by this person from this device, and the answer did not arrive: connecting again gives a new token */
+            repeat?: boolean;
             /** @description This crystal is connected here already */
             connected: boolean;
             /** @description This crystal is here with its exchange stopped (disconnected, access revoked, the server restored): connecting again resumes it with the copy kept */
@@ -7069,7 +7079,9 @@ export interface components {
              * @description null — время не прочесть ни из манифеста, ни из имени
              */
             created_at: string | null;
+            /** @description Only for a dump: a snapshot is a folder */
             size?: number;
+            /** @description dump (amemo backup create) or snapshot (amemo backup create --snapshot) */
             kind?: string;
         };
         MaintenanceExecutor: {
@@ -8310,8 +8322,17 @@ export interface components {
             /** @description What accepting the version would change in the main text now: merge3(taken revision, main head, my text) against the main head, so another member's change my text never had is not listed as taken back */
             changes: components["schemas"]["VersionChange"][];
             new_tags: string[];
-            /** @description File names that leave; the files the version cites go with it (their bytes first) and are under the digest */
-            files: string[];
+            /** @description The files that leave, as in the publish preview: the files the version cites go with it (their bytes first) and are under the digest */
+            files: {
+                object: string;
+                name: string | null;
+                kind: string;
+                media_type: string | null;
+                /** @description The address of a cited page: it leaves as it is */
+                url: string | null;
+                /** Format: date-time */
+                retrieved_at: string | null;
+            }[];
             /** @description Personal records the text mentions */
             mentions: components["schemas"]["VersionValue"][];
             /**
@@ -15057,6 +15078,13 @@ export interface operations {
             content: {
                 "application/json": {
                     code: string;
+                    /**
+                     * Format: uuid
+                     * @description The person id that would join; with device it lets a code that this id used from this device within 15 minutes, while the token of that join was never used, show as a repeat
+                     */
+                    uid?: string;
+                    /** @description The device name that the join sends */
+                    device?: string;
                 };
             };
         };
@@ -16042,8 +16070,8 @@ export interface operations {
                     with: string;
                     heads: components["schemas"]["VersionHeads"];
                     choices: components["schemas"]["VersionChoice"][];
-                    /** @description VersionMergePreview.digest; required with choices */
-                    digest?: string;
+                    /** @description VersionMergePreview.digest, also without choices: another one (a base moved by an answer since the preview) answers 409 version_moved and writes nothing */
+                    digest: string;
                 };
             };
         };

@@ -24,3 +24,15 @@ check it against that root (`SSL_CERT_FILE`).
 `s08_bundle_import.py` writes down today's behaviour of importing a bundle into the server and connecting, and
 checks only that nothing is lost: it is the state that the record versions design
 (`docs/superpowers/specs/2026-12-23-amemo-record-versions-design.md`) will change.
+
+## Helpers for the scenarios of record versions
+
+- `world.member(key, name, wire=True)` records the member's own traffic with the server (`Member.wire`, a recording
+  proxy with its own authority, used by that member only): `wire.mark()`, `wire.requests(since)` — (method, path) of
+  what the member's amemo sent, `wire.contains(text, since=, direction="sent"|"received"|"both")`.
+- `Member.calls` — every request of the app's page to the member's amemo, with its answer.
+- `Member.questions()` — what waits for the person's answer: open review items by reason, divergences, refused and
+  lost records per connected crystal, and whatever `live.QUESTION_PROBES` adds (the versions of a record).
+- `Member.own_rows()` and `rows_changed(before, after)` / `check_own_rows_kept(before, after, what)` — every row of
+  the person's own crystals (records, revisions, links, sources, file versions) before and after a step: nothing
+  lost, nothing changed.

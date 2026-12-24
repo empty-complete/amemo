@@ -54,6 +54,8 @@ MODEL = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
 MODEL_ZIP = "amemo-model-paraphrase-multilingual-MiniLM-L12-v2.zip"
 MAX_RUNTIME = 250 << 20                 # байт архива комплекта (спецификация, D2)
 HOMEPAGE = "https://github.com/empty-complete/amemo"
+ROOT = Path(__file__).resolve().parent.parent
+CONSTRAINTS = ROOT / "constraints" / "amemo-release.txt"   # версии и хэши зависимостей выпуска (tools/release.py)
 
 # из pgsql/ — лишнее для amemo: клиенты-приложения, документация, всё для сборки расширений
 PG_DROP_DIRS = ("pgAdmin 4", "StackBuilder", "doc", "include", "symbols", "installer", "lib/pgxs", "lib/pkgconfig")
@@ -220,9 +222,12 @@ def cmd_assemble(work: Path, wheels: Path, out: Path, vcredist: Path | None = No
     version = amemo.name.split("-")[1]
     exe = python / "python.exe"
     log(f"{amemo.name}[web,embed] и {web.name} в {python}")
-    # колёса — файлами, а не по имени и версии: у ветки та же версия, что на PyPI, и pip взял бы колесо оттуда
-    subprocess.run([str(exe), "-I", "-m", "pip", "install", "--quiet", "--disable-pip-version-check",
-                    "--no-warn-script-location", "--no-compile", "--find-links", str(wheels),  # amemo-gate win_amd64
+    # колёса — файлами, а не по имени и версии: у ветки та же версия, что на PyPI, и pip взял бы колесо оттуда.
+    # Сторонние зависимости — версии и хэши выпуска (constraints/amemo-release.txt, tools/pinned.py)
+    subprocess.run([str(exe), "-I", str(ROOT / "tools" / "pinned.py"), "install", str(CONSTRAINTS),
+                    "--find-links", str(wheels),                                             # amemo-gate win_amd64
+                    *(f"--pip-option={o}" for o in ("--quiet", "--disable-pip-version-check",
+                                                    "--no-warn-script-location", "--no-compile")),
                     f"{amemo}[web,embed]", str(web)], check=True)
     installed = subprocess.run([str(exe), "-I", "-c",
                                 "import amemo.cli.commands.local, amemo; from faster_whisper import WhisperModel; "

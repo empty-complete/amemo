@@ -121,8 +121,51 @@ def discover(conn: psycopg.Connection, *, crystal: uuid.UUID | None = None,
     and hash). Idempotent; a copy that came again gets its cloud row back. crystal — only this cloud crystal;
     record — only pairs of this record (either side), read without a pass over the base (actions-11). How many
     pairs were written or completed. A writing call: settle() runs it, never a reading route."""
-    found = _found_for_record(conn, record) if record is not None else _found_in_crystal(conn, crystal)
-    return _make_pairs(conn, found)
+    if record is not None:
+        return _make_pairs(conn, _found_for_record(conn, record))
+    # a base that already holds a pair waiting in the crystal its own record moved into heals here (exchange-r4-1)
+    # only when the server is shown to hold it as its own row: a publishing the exchange takes back brings the record
+    # home to its pair and its answers (r5-waiting-pair-answers-lost)
+    conn.execute("DELETE FROM version_pair p USING atom a WHERE p.cloud IS NULL AND a.id = p.mine "
+                 "AND a.crystal = p.crystal AND (%(c)s::uuid IS NULL OR p.crystal = %(c)s) "
+                 "AND EXISTS (SELECT 1 FROM sync_known k JOIN remote rt ON rt.id = k.remote "
+                 "WHERE k.ref = p.mine AND k.confirmed AND rt.crystal = p.crystal)", {"c": crystal})
+    made = _pairs_by_id(conn, crystal)
+    made += _make_pairs(conn, _found_in_crystal(conn, crystal), analyze=False)
+    if made >= 500:
+        _analyze_pairs(conn, made)
+    return made
+
+
+def _pairs_by_id(conn, crystal: uuid.UUID | None) -> int:
+    """The pairs found by id, written where they are found: the cloud row's wire id (its origin) is the own record's
+    id. Two set statements whatever the number (a first connection of 20 000 records): a pair that waits for its
+    cloud row gets it back, then the new pairs, ids made by the database. Nothing goes through Python per pair."""
+    # the few cloud and personal crystals first: the statements below then test a crystal id, not the rules of
+    # a crystal once per row
+    clouds = [c for (c,) in conn.execute(f"SELECT cb.id FROM crystal cb WHERE {CLOUD_OF_B} "
+                                         "AND (%(crystal)s::uuid IS NULL OR cb.id = %(crystal)s)", {"crystal": crystal})]
+    personal = [c for (c,) in conn.execute(f"SELECT cr.id FROM crystal cr WHERE {PERSONAL_CRYSTAL}")]
+    if not clouds or not personal:
+        return 0
+    params = {"clouds": clouds, "personal": personal}
+    found = ("FROM atom b JOIN atom a ON a.id = b.origin AND a.id <> b.id "
+             "WHERE b.crystal = ANY(%(clouds)s::uuid[]) AND a.crystal = ANY(%(personal)s::uuid[]) "
+             "AND NOT EXISTS (SELECT 1 FROM version_pair vp WHERE vp.cloud = b.id)")
+    made = 0
+    if conn.execute("SELECT EXISTS (SELECT 1 FROM version_pair WHERE cloud IS NULL "
+                    "AND crystal = ANY(%(clouds)s::uuid[]))", params).fetchone()[0]:
+        made += conn.execute(
+            f"UPDATE version_pair v SET cloud = q.cloud FROM (SELECT a.id AS mine, b.crystal, b.id AS cloud {found}) q "
+            "WHERE v.mine = q.mine AND v.crystal = q.crystal AND v.cloud IS NULL", params).rowcount
+    # one cloud row per own record and crystal (the unique index atom_crystal_origin): no conflict inside the
+    # statement; ON CONFLICT only for an exchange writing the same pair at the same time
+    made += conn.execute(
+        "INSERT INTO version_pair (id, mine, crystal, wire, cloud, found) "
+        f"SELECT uuidv7(), a.id, b.crystal, b.origin, b.id, 'id' {found} "
+        "AND NOT EXISTS (SELECT 1 FROM version_pair v WHERE v.mine = a.id AND v.crystal = b.crystal) "
+        "ON CONFLICT DO NOTHING", params).rowcount
+    return made
 
 
 def _found_in_crystal(conn, crystal: uuid.UUID | None) -> list[tuple]:
@@ -135,11 +178,7 @@ def _found_in_crystal(conn, crystal: uuid.UUID | None) -> list[tuple]:
                         f"WHERE {CLOUD_OF_B} AND {cond})", params).fetchone()[0]:
         return []
     found = []
-    # by id: the cloud row's wire id is the own record's id
-    found += [(a, c, w, b, "id") for a, c, w, b in conn.execute(
-        "SELECT a.id, b.crystal, coalesce(b.origin, b.id), b.id FROM atom b JOIN crystal cb ON cb.id = b.crystal "
-        "JOIN atom a ON a.id = coalesce(b.origin, b.id) AND a.id <> b.id JOIN crystal cr ON cr.id = a.crystal "
-        f"WHERE {CLOUD_OF_B} AND {PERSONAL_CRYSTAL} AND {cond}", params)]
+    # (by id: written before, _pairs_by_id; the rows it paired are not looked at here)
     # by an earlier personal copy: the first revision of the own record was written «personal copy of atm:<cloud>»
     found += [(a, c, w, b, "copy") for a, c, w, b in conn.execute(
         "SELECT a.id, b.crystal, coalesce(b.origin, b.id), b.id FROM atom a JOIN crystal cr ON cr.id = a.crystal "
@@ -172,10 +211,12 @@ def _found_in_crystal(conn, crystal: uuid.UUID | None) -> list[tuple]:
         params)]
     # a pair that waits for its cloud row (it was removed: disconnected, purged) and a row with its wire id came
     # again: whatever found it first (an own version «Вести свою версию» has a new id and no rule above finds it)
+    # never the record itself, and only while my record is at home (exchange-r4-1)
     found += [(a, c, w, b, how) for a, c, w, b, how in conn.execute(
         "SELECT p.mine, p.crystal, p.wire, b.id, p.found FROM version_pair p JOIN atom b ON b.crystal = p.crystal "
         "AND coalesce(b.origin, b.id) = p.wire JOIN crystal cb ON cb.id = b.crystal JOIN atom a ON a.id = p.mine "
-        f"WHERE p.cloud IS NULL AND {CLOUD_OF_B} AND {cond}", params)]
+        f"JOIN crystal cr ON cr.id = a.crystal WHERE p.cloud IS NULL AND b.id <> p.mine AND {CLOUD_OF_B} "
+        f"AND {PERSONAL_CRYSTAL} AND {cond}", params)]
     return found
 
 
@@ -263,7 +304,7 @@ def _import_match(conn, record: uuid.UUID, cloud_side: bool) -> list[tuple]:
     return out
 
 
-def _make_pairs(conn, found: Sequence[tuple]) -> int:
+def _make_pairs(conn, found: Sequence[tuple], *, analyze: bool = True) -> int:
     """Write found pairs in one statement (a first connection of 20 000 records). One pair per cloud row and per own
     record and crystal; a cloud row paired with another own record stays as it is."""
     rows, clouds, owns = [], set(), set()
@@ -289,15 +330,18 @@ def _make_pairs(conn, found: Sequence[tuple]) -> int:
         "WHERE NOT EXISTS (SELECT 1 FROM version_pair v WHERE v.cloud = q.cloud) "
         "AND NOT EXISTS (SELECT 1 FROM version_pair v WHERE v.mine = q.mine AND v.crystal = q.crystal) "
         "ON CONFLICT DO NOTHING", cols).rowcount
-    if made >= 500:
-        _analyze_pairs(conn)
+    if analyze and made >= 500:
+        _analyze_pairs(conn, made)
     return made
 
 
-def _analyze_pairs(conn) -> None:
+def _analyze_pairs(conn, made: int) -> None:
     """Many pairs at once (a first connection): the planner would still count the table as empty and choose nested
-    loops over thousands of rows for the summary that follows."""
-    conn.execute("ANALYZE version_pair")
+    loops over thousands of rows for the summary that follows. Only when it pays: the new pairs are at least as many
+    as the planner knew before (the table at least doubled); a few hundred more in a large table change no plan."""
+    known = conn.execute("SELECT reltuples FROM pg_class WHERE oid = 'version_pair'::regclass").fetchone()[0]
+    if known is None or known < 0 or made >= known:
+        conn.execute("ANALYZE version_pair")
 
 
 # --- bodies between the two sides ---
@@ -648,6 +692,11 @@ class PairFacts:
     base_at_cloud: datetime | None = None
     renames_own: list = field(default_factory=list)      # tag renames (from, to) since the base, in order
     renames_cloud: list = field(default_factory=list)
+    # the seen text is not in the line of the present cloud row (a server made again from an older bundle): the
+    # state is shown, but the pair stays out of the bulk lines (loss-r4-2, decision 4)
+    unproven: bool = False
+    # my revisions written by undone actions of any pair of my record (loss-r4-7); None — read from this pair only
+    gone: frozenset | None = None
 
     @property
     def last(self) -> AnswerRow | None:
@@ -739,6 +788,7 @@ def _facts_of_crystal(conn, crystal: uuid.UUID, pairs: Sequence[Pair], *, histor
         if s.payload is not None:
             s.key = keys.key_of(s.revision, s.payload)
     differ = [f for f in out if _differs(f)]
+    _gone(conn, differ)
     if light:
         _load(conn, [x for f in differ for x in (f.own, f.cloud)])
     # the stored texts of the answers name records by wire id: back to the local ids of this crystal (one statement)
@@ -746,11 +796,15 @@ def _facts_of_crystal(conn, crystal: uuid.UUID, pairs: Sequence[Pair], *, histor
     local = wire_to_local(conn, crystal, ref_ids(*stored)) if stored else {}
     keys.prepare([x.payload for f in differ for x in (f.own, f.cloud) if x.payload] + stored)
     need_history = [f for f in differ if f.newest(seen=True) is None] if histories else []
-    history = _histories(conn, [x for f in need_history for x in (f.own.atom, f.cloud.atom)]) if need_history else {}
+    # an answered text that is no revision of the present cloud row by id: its texts decide (loss-r4-2)
+    doubtful = _seen_elsewhere(conn, [f for f in differ if f.newest(seen=True) is not None])
+    loaded = need_history + doubtful
+    history = _histories(conn, [x for f in loaded for x in (f.own.atom, f.cloud.atom)]) if loaded else {}
     if history:
         keys.prepare([body for rows in history.values() for _, _, body, _, _ in rows])
+    doubt = {f.pair.id for f in doubtful}
     for f in out:
-        _base(conn, f, keys, history, local, light=light)
+        _base(conn, f, keys, history, local, light=light, doubt=f.pair.id in doubt)
     if histories:
         _met_again(conn, [f for f in out if _apart(f)], keys)
     _renames(conn, out)
@@ -828,22 +882,83 @@ def _histories(conn, atoms: Sequence[uuid.UUID]) -> dict[uuid.UUID, list[tuple]]
     return out
 
 
+def _gone(conn, items: Sequence[PairFacts]) -> None:
+    """f.gone for these pairs: my revisions written by undone update, merge and own answers of every pair of my
+    record, also those with other cloud crystals (loss-r4-7). One statement."""
+    if not items:
+        return
+    by_mine: dict[uuid.UUID, set] = {}
+    for mine, rev in conn.execute(
+            "SELECT p.mine, va.mine_after FROM version_answer va JOIN version_pair p ON p.id = va.pair "
+            "WHERE p.mine = ANY(%s::uuid[]) AND va.undone_at IS NOT NULL AND va.mine_after IS NOT NULL "
+            "AND va.mine_after IS DISTINCT FROM va.mine_before AND va.answer IN ('update', 'merge', 'own')",
+            (list({f.own.atom for f in items}),)):
+        by_mine.setdefault(mine, set()).add(rev)
+    for f in items:
+        f.gone = frozenset(by_mine.get(f.own.atom, ()))
+
+
 def _not_undone(f: PairFacts, own_rows: Sequence[tuple]) -> list[tuple]:
     """My revisions without those an undone action wrote: an undone update is no proof that my text held the cloud
     text, else the undo would leave the cloud text answered (actions-14)."""
-    gone = {a.mine_after for a in f.answers if a.undone_at is not None and a.mine_after != a.mine_before
-            and a.answer in ("update", "merge", "own")}
+    gone = f.gone if f.gone is not None else {
+        a.mine_after for a in f.answers if a.undone_at is not None and a.mine_after != a.mine_before
+        and a.answer in ("update", "merge", "own")}
     return [row for row in own_rows if row[3] not in gone] if gone else list(own_rows)
 
 
+def _seen_elsewhere(conn, items: Sequence[PairFacts]) -> list[PairFacts]:
+    """Pairs whose newest seen revision is not a revision of their present cloud row (by wire id), or that saw a
+    text without a revision (the answer «base» of remote.rebuild): one statement for all of them."""
+    items = [f for f in items if f.cloud is not None]
+    if not items:
+        return []
+    asked = [(f.cloud.atom, f.newest(seen=True).seen_revision) for f in items]
+    pairs = [(a, r) for a, r in asked if r is not None]
+    there = {(a, w) for a, w in conn.execute(
+        "SELECT r.atom_id, coalesce(r.origin, r.id) FROM atom_revision r JOIN unnest(%s::uuid[], %s::uuid[]) "
+        "q(a, w) ON r.atom_id = q.a AND coalesce(r.origin, r.id) = q.w",
+        ([a for a, _ in pairs], [r for _, r in pairs]))} if pairs else set()
+    return [f for f, (a, r) in zip(items, asked) if r is None or (a, r) not in there]
+
+
+def _went_back(f: PairFacts, keys: Keys, history: Mapping[uuid.UUID, list[tuple]], seen) -> bool:
+    """The seen text is not in the line of the present cloud row (loss-r4-2). Its text among the row's revisions
+    proves it after all. Otherwise the newest common revision of the two histories is the base and the taken text
+    (a cloud that went back to an earlier text of mine is one case of it: «ваша новее»). Without one the pair is
+    unproven: no base, so every difference is a place and the record shows «Сравнить» (r5-rebuilt-common-ignored).
+    True when the base was set here."""
+    cloud_rows = history.get(f.cloud.atom, [])
+    if seen.seen_key in {keys.of(rid, b) for _, _, b, rid, _ in cloud_rows}:
+        return False
+    own_rows = _not_undone(f, history.get(f.own.atom, []))
+    found = content.common_revision(
+        [content.Revision(str(w), keys.of(rid, b), h, _origin_hash(b)) for w, h, b, rid, _ in own_rows],
+        [content.Revision(str(w), keys.of(rid, b), h, _origin_hash(b)) for w, h, b, rid, _ in cloud_rows])
+    f.base_key = f.base_revision = f.base_body = f.base_how = None
+    if found is None:
+        f.unproven = True
+        f.taken_revision, f.taken_body = None, None
+        return True
+    f.base_key, f.base_how = found.own.key, found.how
+    f.base_revision = uuid.UUID(found.cloud.id)
+    f.base_body = next(b for w, _, b, _, _ in own_rows if str(w) == found.own.id)
+    f.base_at_own = next(at for w, _, _, _, at in own_rows if str(w) == found.own.id)
+    f.base_at_cloud = next(at for w, _, _, _, at in cloud_rows if str(w) == found.cloud.id)
+    f.taken_revision, f.taken_body = f.base_revision, None
+    return True
+
+
 def _base(conn, f: PairFacts, keys: Keys, history: Mapping[uuid.UUID, list[tuple]], local: Mapping[str, str], *,
-          light: bool = False) -> None:
+          light: bool = False, doubt: bool = False) -> None:
     seen = f.newest(seen=True)
     taken = f.newest(taken=True)
     if taken is not None:
         f.taken_revision = taken.taken_revision
         if taken.taken_body is not None:
             f.taken_body = map_refs(taken.taken_body, local)
+    if seen is not None and doubt and _went_back(f, keys, history, seen):
+        return
     if seen is not None:
         f.base_key, f.base_revision, f.base_how = seen.seen_key, seen.seen_revision, "answer"
         f.base_body = map_refs(seen.seen_body, local) if seen.seen_body is not None else None
@@ -891,11 +1006,13 @@ def _met_again(conn, items: Sequence[PairFacts], keys: Keys) -> None:
         answer = f.newest(seen=True)
         start = next((i for i, row in enumerate(own_rows) if row[3] == answer.mine_after), 0) \
             if answer is not None and answer.mine_after is not None else 0
-        mine = {keys.of(rid, b) for _, _, b, rid, _ in _not_undone(f, own_rows[start:])}
+        mine = {keys.of(rid, b): b for _, _, b, rid, _ in _not_undone(f, own_rows[start:])}
         for wire, _, body, rid, at in reversed(cloud_rows[seen_at + 1:]):
             k = keys.of(rid, body)
             if k in mine:
-                f.base_key, f.base_revision, f.base_body, f.base_how = k, wire, body, "equal"
+                # the text of my own revision with that key, as a stored answer gives it (_body_with_key): the read
+                # facts and the stored ones give one base text and one merge digest (actions-r5-1)
+                f.base_key, f.base_revision, f.base_body, f.base_how = k, wire, mine[k], "equal"
                 f.base_at_cloud = at
                 f.taken_revision, f.taken_body = wire, None
                 break
@@ -992,10 +1109,19 @@ class Dot:
 
 
 def dots(conn: psycopg.Connection, atom: uuid.UUID) -> list[Dot]:
-    """Every revision of a cloud row, oldest first."""
-    return [Dot(w, n, rs, tuple(p) if p else None, b, at) for w, n, rs, p, b, at in conn.execute(
-        "SELECT coalesce(origin, id), n, review_state, parents, payload, recorded_at FROM atom_revision "
-        "WHERE atom_id = %s ORDER BY n", (atom,))]
+    """Every revision of a cloud row, oldest first. A parent that is no revision of this row (the id of the
+    revision in the source base of a bundle, bundle._parents) counts as no parent (loss-r4-1): the revision is
+    then main by its state, and its ancestors go on through the main revision before it."""
+    rows = conn.execute("SELECT coalesce(origin, id), n, review_state, parents, payload, recorded_at "
+                        "FROM atom_revision WHERE atom_id = %s ORDER BY n", (atom,)).fetchall()
+    known = {r[0] for r in rows}
+    out = []
+    for w, n, rs, p, b, at in rows:
+        # only the bundle case is no parent: exactly one parent, unknown here; two parents stay as stored, so a main
+        # revision with one parent from another crystal stays main (r5-two-parent-main)
+        bundle = p is not None and len(p) == 1 and p[0] not in known
+        out.append(Dot(w, n, rs, None if bundle or not p else tuple(p), b, at))
+    return out
 
 
 def _ancestors(history: Sequence[Dot], wire) -> dict:
@@ -1009,8 +1135,9 @@ def _ancestors(history: Sequence[Dot], wire) -> dict:
         if d is None or w in out:
             continue
         out[w] = d
-        if d.parents:
-            todo += [str(p) for p in d.parents]
+        here = [str(p) for p in (d.parents or ()) if str(p) in by]
+        if here:
+            todo += here
         else:
             before = [x for x in history if x.main and x.n < d.n]
             if before:
@@ -1064,11 +1191,18 @@ def taken_of(conn: psycopg.Connection, f: PairFacts, history: Sequence[Dot] | No
     dot = next((d for d in history if str(d.wire) == str(wire)), None)
     if dot is not None:
         return wire, dot.payload
-    if f.taken_body is not None:
-        return wire, f.taken_body
-    if str(wire) == str(f.base_revision) and f.base_body is not None:
-        return wire, f.base_body
-    return None
+    body = f.taken_body if f.taken_body is not None else \
+        f.base_body if str(wire) == str(f.base_revision) else None
+    if body is None:
+        return None
+    # the taken revision is not one of the present cloud row (a server made again from a bundle gives its
+    # revisions new ids): the server knows only its own, so the parent is the newest revision here with the same
+    # text, or nothing is proven (loss-r4-5)
+    keys = Keys(conn, crystal=f.pair.crystal)
+    keys.prepare([body, *[d.payload for d in history]])
+    want = keys.key(body)
+    same = [d for d in history if d.review_state in ("none", "accepted") and keys.key(d.payload) == want]
+    return (same[-1].wire, same[-1].payload) if same else None
 
 
 def settle_sent(conn: psycopg.Connection, pairs: Sequence[Pair] = (), *, crystal: uuid.UUID | None = None) -> int:
@@ -1210,6 +1344,8 @@ def row_of(f: PairFacts) -> str | None:
     s = f.state
     if s is None or s.kind in (state.Kind.DIFFERENT, state.Kind.OWN_RETIRED, state.Kind.OWN_ALONE):
         return None
+    if f.unproven and not s.quiet and s.kind != state.Kind.SAME:
+        return "look"                  # an unproven base is asked about, never taken in bulk (loss-r4-2)
     if s.quiet:
         return "kept"
     if s.kind == state.Kind.SAME:

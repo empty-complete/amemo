@@ -14,7 +14,9 @@ x-net: &net 172.30.0.0/24          # адреса ниже — из этой с�
 
 services:
   amemo:
-    build: {context: ., target: web}
+    # release — amemo[web] из PyPI той версии, что в этой копии (метка релиза, docs/team-server.md): сборка без Node,
+    # около 0,3 ГБ памяти; target: web собирает исходники копии вместе с веб-частью (Node, около 1,5 ГБ) — для разработки
+    build: {context: ., target: release}
     image: amemo-web:local
     restart: unless-stopped
     depends_on:
@@ -27,6 +29,7 @@ services:
       AMEMO_ALLOWED_HOSTS: amemo
       AMEMO_DOCS: /var/lib/amemo/docs
       AMEMO_AUTO_UPDATE: "false"              # образ обновляет оператор (docs/team-server.md, «Updating»)
+      AMEMO_TEAM_SERVER: "1"                  # совет об обновлении — команды руководства этого сервера
     # без --no-auth: до amemo team init служба на 0.0.0.0 не запускается вовсе (вход только по токенам участников)
     command: ["sh", "-c", "amemo init && exec amemo serve"]
     volumes:
