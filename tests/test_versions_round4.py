@@ -148,19 +148,30 @@ def _waiting_pair(kb):
     return mine, lab2
 
 
-def test_exchange_r4_1_publishing_into_the_crystal_of_a_waiting_pair_ends_the_pair(kb):
+def test_exchange_r4_1_publishing_into_the_crystal_of_a_waiting_pair_breaks_nothing(kb):
     mine, lab2 = _waiting_pair(kb)
     crystals.move(kb, lab2, [ref(mine)], agent=PERSON)
-    assert kb.execute("SELECT count(*) FROM version_pair WHERE mine = %s AND crystal = %s",
-                      (mine, lab2)).fetchone()[0] == 0
     store.summary(kb, lab2)                             # no CHECK (cloud IS DISTINCT FROM mine) failure
+    # the pair waits until the server holds the record as its own row (round 5: r5-waiting-pair-answers-lost)
+    assert kb.execute("SELECT count(*) FROM version_pair WHERE mine = %s AND cloud IS NULL",
+                      (mine,)).fetchone()[0] == 1
 
 
 def test_exchange_r4_1_a_base_that_holds_such_a_pair_heals_by_itself(kb):
     mine, lab2 = _waiting_pair(kb)
     kb.execute("UPDATE atom SET crystal = %s WHERE id = %s", (lab2, mine))   # as an older version left it
     store.summary(kb, lab2)
+    held_by_server(kb, mine, lab2)
+    store.discover(kb, crystal=lab2)
     assert kb.execute("SELECT count(*) FROM version_pair WHERE mine = %s", (mine,)).fetchone()[0] == 0
+
+
+def held_by_server(kb, record_id, crystal):
+    """The server confirmed the record as a row of its crystal (sync_known)."""
+    remote = uuid7()
+    kb.execute("INSERT INTO remote (id, name, url, token, crystal) VALUES (%s, %s, 'https://team.example', 't', %s)",
+               (remote, f"r{str(remote)[-6:]}", crystal))
+    kb.execute("INSERT INTO sync_known (ref, remote, kind) VALUES (%s, %s, 'atom')", (record_id, remote))
 
 
 # --- loss-r4-3: a merge after «Оставить мою» does not take what it left out ---
