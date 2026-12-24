@@ -296,8 +296,13 @@ def object_scope(conn: psycopg.Connection, entity_id) -> list:
     """Запись и её части (связи part_of к ней, вниз до SCOPE_DEPTH уровней): «в пределах объекта» — это записи
     о нём самом и о том, из чего он состоит; объект — любой атом. Приём omnigraph — обход графа внутри поиска.
     Записи, объединённые с ним (merged_into), — тоже он: тела ревизий о них не переписываются."""
+    from .versions import view as versions_view
+    # its versions in cloud crystals are the same record (amemo/versions): a colleague's record about the cloud row
+    # is about it too
     rows = conn.execute(
         f"WITH RECURSIVE scope(id, depth) AS (SELECT %(root)s::uuid, 0 WHERE {visibility.record_sql('%(root)s::uuid')} UNION "
+        f"SELECT v.id, 0 FROM {versions_view.same_record_sql('%(root)s::uuid')} v(id) "
+        f"WHERE {visibility.record_sql('%(root)s::uuid')} UNION "
         "SELECT m.src_atom, 0 FROM link m WHERE m.rel = 'merged_into' AND m.dst_atom = %(root)s "
         f"AND m.retired_at IS NULL AND {visibility.edge_sql('m.src_atom', 'm.dst_atom')} UNION "
         "SELECT l.src_atom, s.depth + 1 FROM link l JOIN scope s ON l.dst_atom = s.id "
@@ -362,7 +367,9 @@ def _lexical_channel(conn: psycopg.Connection, query: str, channel: str, *, targ
     if exclude is not None:
         if exclude[0] not in _TARGETS:
             raise ValueError(f"unknown record target {exclude[0]!r}")
-        params["exclude_record_id"] = exclude[1]
+        # one record, or several: similar leaves out the record and its versions in cloud crystals (amemo/versions)
+        params["exclude_record_ids"] = [str(i) for i in exclude[1]] if isinstance(exclude[1], (list, tuple, set)) \
+            else [str(exclude[1])]
 
     selects = []
     for current_target in targets:
@@ -370,7 +377,7 @@ def _lexical_channel(conn: psycopg.Connection, query: str, channel: str, *, targ
         conditions = [f"d.target = %(target_{table})s", "rec.status = ANY(%(statuses)s)"]
         params[f"target_{table}"] = table
         if exclude is not None:
-            conditions.append("d.record_id <> %(exclude_record_id)s")
+            conditions.append("d.record_id <> ALL(%(exclude_record_ids)s::uuid[])")
         _kind_conditions(table, kinds, classes, conditions, params, target)
         _scope_conditions(table, scope, conditions, params)
         authorship.scope_condition(conn, table, "d.record_id", author, owner, conditions, params)
@@ -536,7 +543,9 @@ def _vector(conn: psycopg.Connection, vector, model_id, *, target=None, kind=Non
     if exclude is not None:
         if exclude[0] not in _TARGETS:
             raise ValueError(f"unknown record target {exclude[0]!r}")
-        params["exclude_record_id"] = exclude[1]
+        # one record, or several: similar leaves out the record and its versions in cloud crystals (amemo/versions)
+        params["exclude_record_ids"] = [str(i) for i in exclude[1]] if isinstance(exclude[1], (list, tuple, set)) \
+            else [str(exclude[1])]
 
     selects = []
     for current_target in targets:
@@ -547,7 +556,7 @@ def _vector(conn: psycopg.Connection, vector, model_id, *, target=None, kind=Non
         ]
         params[f"target_{table}"] = table
         if exclude is not None:
-            conditions.append("d.record_id <> %(exclude_record_id)s")
+            conditions.append("d.record_id <> ALL(%(exclude_record_ids)s::uuid[])")
         _kind_conditions(table, kinds, classes, conditions, params, target)
         _scope_conditions(table, scope, conditions, params)
         authorship.scope_condition(conn, table, "d.record_id", author, owner, conditions, params)

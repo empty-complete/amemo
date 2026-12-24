@@ -357,23 +357,29 @@ class _Unit(str):
         return unit
 
 
-def _once(out: list[str], base: list[str], own: list[str], cloud: list[str]) -> list[str]:
+def _once(out: list[str], stretch: list[int], base: list[str], own: list[str], cloud: list[str]) -> list[str]:
     """A unit that is not in the base and stands exactly once in own and exactly once in cloud stands once in the
-    result, at the cloud's place: both wrote it (an accepted proposal), each side in another region. Units that one
-    side wrote several times stay as they are."""
+    result, at the cloud's place: both wrote it (an accepted proposal), each side in another region. That holds only
+    when the two copies stand in one stretch of changes (stretch[i] of out[i]): at one base point or in touching
+    changed regions. With a base unit neither side changed between them, both copies stay: the same line under two
+    different headings is two lines. Units that one side wrote several times stay as they are."""
     in_base = {_ident(u) for u in base}
     own_n, cloud_n = Counter(_ident(u) for u in own), Counter(_ident(u) for u in cloud)
     out_n = Counter(_ident(u) for u in out)
     twice = {k for k, n in out_n.items() if n > 1 and k and k not in in_base and own_n[k] == 1 and cloud_n[k] == 1}
     if not twice:
         return out
-    keep: dict[str, int] = {}
+    where: dict[str, list[int]] = {}
     for i, u in enumerate(out):
-        k = _ident(u)
-        if k in twice and (k not in keep or (getattr(u, "side", None) == "cloud"
-                                             and getattr(out[keep[k]], "side", None) != "cloud")):
-            keep[k] = i
-    return [u for i, u in enumerate(out) if _ident(u) not in twice or keep[_ident(u)] == i]
+        if _ident(u) in twice:
+            where.setdefault(_ident(u), []).append(i)
+    drop: set[int] = set()
+    for at in where.values():
+        if len({stretch[i] for i in at}) != 1:
+            continue
+        keep = next((i for i in at if getattr(out[i], "side", None) == "cloud"), at[0])
+        drop.update(i for i in at if i != keep)
+    return [u for i, u in enumerate(out) if i not in drop]
 
 
 def _merge_lines(run: _Run, path: str, base: str, own: str, cloud: str) -> str:
@@ -524,6 +530,8 @@ def _merge_lines(run: _Run, path: str, base: str, own: str, cloud: str) -> str:
             run.out.both_added.append(f"{path}@{lo}")
 
     out: list[str] = []
+    stretch: list[int] = []                                     # for every unit of out: its stretch of changes
+    s = 0
     k = 0
     i = 0
     while i <= len(B):
@@ -535,11 +543,16 @@ def _merge_lines(run: _Run, path: str, base: str, own: str, cloud: str) -> str:
             settle(out, lo, hi, present, hi_insert)
             k += 1
             i = hi
+            stretch.extend([s] * (len(out) - len(stretch)))
             continue
+        stretch.extend([s] * (len(out) - len(stretch)))
         if i < len(B):
-            out.append(kept(i))
+            out.append(kept(i))                                 # a base unit neither side changed ends a stretch
+            s += 1
+            stretch.append(s)
+            s += 1
         i += 1
-    return "\n".join(_once(out, B, O, C))
+    return "\n".join(_once(out, stretch, B, O, C))
 
 
 def _whole_text(run: _Run, path: str, base: Any, own: Any, cloud: Any) -> Any:

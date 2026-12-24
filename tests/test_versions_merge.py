@@ -431,6 +431,26 @@ def test_a_line_both_wrote_in_other_regions_stands_once(base, own, cloud, lines)
     assert all(n == 1 for n in collections.Counter(result).values()), result
 
 
+@pytest.mark.parametrize("line", ["- позвонить клиенту", "---", "TODO", "| a | b |", "## Итог"])
+def test_the_same_line_added_under_two_headings_stays_twice(line):
+    """fixes-server-2: the same line added under two different headings, with unchanged base lines between them, is
+    two lines: neither copy leaves the merge."""
+    base = "# Анна\nx\n# Борис\ny"
+    own = f"# Анна\n{line}\nx\n# Борис\ny"
+    cloud = f"# Анна\nx\n# Борис\ny\n{line}"
+    out = merge.merge3(body(base), body(own), body(cloud))
+    assert out.done and not out.places
+    assert out.body["body"]["ru"] == f"# Анна\n{line}\nx\n# Борис\ny\n{line}"
+    swapped = merge.merge3(body(base), body(cloud), body(own))
+    assert swapped.body["body"]["ru"] == f"# Анна\n{line}\nx\n# Борис\ny\n{line}"
+
+
+def test_a_line_added_at_one_point_by_both_stands_once():
+    """fixes-server-2: the same line at the same base point is one line."""
+    out = merge.merge3(body("a\nb"), body("a\nnew\nb"), body("a\nnew\nb"))
+    assert out.done and out.body["body"]["ru"] == "a\nnew\nb"
+
+
 def test_a_line_one_side_wrote_twice_stays_twice():
     out = merge.merge3(body("A"), body("A\nX\nX"), body("A\nB"))
     assert out.done and out.body["body"]["ru"].split("\n").count("X") == 2

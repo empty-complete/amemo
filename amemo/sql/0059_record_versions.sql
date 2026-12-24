@@ -25,6 +25,10 @@ CREATE INDEX atom_revision_origin_any ON atom_revision (origin) WHERE origin IS 
 -- the exchange finds a revision, link or review item by its wire id (sync.py, sync_ids.py): one index lookup per
 -- document instead of a scan of the table (review exchange-5)
 CREATE INDEX atom_revision_wire ON atom_revision ((coalesce(origin, id)));
+-- versions of one record find one note imported at home and on a server by its import hash (amemo.versions.store
+-- discover): only revisions that carry one are read, not the text of every record (review actions-11)
+CREATE INDEX atom_revision_import_hash ON atom_revision ((payload->'provenance'->>'import_hash'))
+    WHERE payload->'provenance' ? 'import_hash';
 
 ALTER TABLE link ADD COLUMN origin uuid CHECK (origin <> id);
 CREATE INDEX link_origin ON link (origin) WHERE origin IS NOT NULL;
@@ -47,6 +51,9 @@ ALTER TABLE remote ADD COLUMN retry boolean NOT NULL DEFAULT false;
 -- false from a restart of reading (reconnect, restored server, restore, purge) until a page with more = false is
 -- applied: before that, what is unconfirmed is not «lost» yet (review privacy-8)
 ALTER TABLE remote ADD COLUMN complete boolean NOT NULL DEFAULT true;
+-- the end of the server's journal named by the last page read (its optional field last): with cursor it says how far
+-- an unfinished read is; NULL — the server does not send it
+ALTER TABLE remote ADD COLUMN journal_end bigint;
 UPDATE remote SET retry = true WHERE EXISTS (SELECT 1 FROM sync_parked p WHERE p.remote = remote.id);
 
 -- 4. The crystal row itself says which cloud crystal it copies: address, base and name. It travels in a backup (the
@@ -58,16 +65,13 @@ FROM remote r WHERE r.crystal = c.id;
 -- 5. An own record and its version in a cloud crystal (filled by amemo/versions/store.py, part 3). One pair per own
 --    record and cloud crystal. crystal has no foreign key and cloud is set to NULL when the copy is removed: the
 --    pair, its base texts and the answers outlive disconnecting and purge. found: how the pair was found.
---    different: when the person said «these are different records» (state 0), NULL otherwise. earlier: the cloud row
---    of the copy this cloud crystal replaced (a server rebuilt from a bundle, amemo.remote.rebuild): its revisions
---    count when the base of the pair is searched.
+--    different: when the person said «these are different records» (state 0), NULL otherwise.
 CREATE TABLE version_pair (
     id         uuid PRIMARY KEY CHECK (id::text ~ '^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab]'),
     mine       uuid NOT NULL REFERENCES atom (id) ON DELETE CASCADE,
     crystal    uuid NOT NULL,
     wire       uuid NOT NULL,
     cloud      uuid REFERENCES atom (id) ON DELETE SET NULL,
-    earlier    uuid REFERENCES atom (id) ON DELETE SET NULL,
     found      text NOT NULL CHECK (found IN ('id', 'publish', 'own', 'copy', 'import', 'equal', 'person')),
     different  timestamptz,
     created_at timestamptz NOT NULL DEFAULT now(),
@@ -77,17 +81,27 @@ CREATE TABLE version_pair (
 CREATE INDEX version_pair_cloud ON version_pair (cloud) WHERE cloud IS NOT NULL;
 CREATE INDEX version_pair_wire ON version_pair (crystal, wire);
 
--- 6. Answers about a pair, append-only. The newest row that is not undone is the base of the next comparison.
---    seen_key: version key of the cloud text that was shown; seen_revision: its wire revision id; seen_body: the text
---    itself when it is not one of the own revisions (so purge cannot take the base away). mine_before / mine_after:
---    own revisions around the answer (local ids). Only undone_at may be set, once.
+-- 6. Answers about a pair, append-only. Two things are kept apart (decision 1 of the fix round 3):
+--    seen — the main cloud text my version was last compared with: seen_key, its version key; seen_revision, its
+--    wire revision id; seen_body, the text itself (references by wire id) when it is not one of the own revisions,
+--    so purge cannot take the base away. The newest seen is the base of the state and of a merge with the main head.
+--    taken — the newest cloud revision whose content really is in my text (update, merge, own, same, base; NULL for
+--    keep, send and different, which take nothing): taken_revision, its wire id; taken_body, its text by wire id
+--    when no own revision has it. A sent version names it as its parent. proposal — send: the wire id of the
+--    proposed revision. mine_before / mine_after: own revisions around the answer (local ids). base: no person
+--    answered; the common text proven with the cloud row of a copy this cloud crystal replaced (a server made again
+--    from a bundle, amemo.remote.rebuild). Only undone_at may be set, once.
 CREATE TABLE version_answer (
     id            uuid PRIMARY KEY CHECK (id::text ~ '^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab]'),
     pair          uuid NOT NULL REFERENCES version_pair (id) ON DELETE CASCADE,
-    answer        text NOT NULL CHECK (answer IN ('keep', 'update', 'merge', 'own', 'send', 'same', 'different')),
+    answer        text NOT NULL CHECK (answer IN ('keep', 'update', 'merge', 'own', 'send', 'same', 'different',
+                                                    'base')),
     seen_key      text,
     seen_revision uuid,
     seen_body     jsonb CHECK (seen_body IS NULL OR jsonb_typeof(seen_body) = 'object'),
+    taken_revision uuid,
+    taken_body    jsonb CHECK (taken_body IS NULL OR jsonb_typeof(taken_body) = 'object'),
+    proposal      uuid,
     mine_before   uuid,
     mine_after    uuid,
     agent         text NOT NULL REFERENCES agent (id),
@@ -166,7 +180,8 @@ BEGIN
         RETURN NEW;
     END IF;
     IF TG_TABLE_NAME = 'link' THEN
-        IF EXISTS (SELECT 1 FROM remote WHERE crystal = home) AND dst_home IS DISTINCT FROM home THEN
+        -- retiring such a link only ends it: the checks below still refuse it when the server knows it
+        IF EXISTS (SELECT 1 FROM remote WHERE crystal = home) AND dst_home IS DISTINCT FROM home AND NOT retiring THEN
             RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'amemo_sync: a team record cannot link to a record '
                 'of another crystal: publish that record into the team crystal first';
         END IF;

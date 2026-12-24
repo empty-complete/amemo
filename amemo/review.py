@@ -141,6 +141,9 @@ def on_new_version(conn, object_id: uuid.UUID, n: int, *, agent: str, at: dateti
         "LEFT JOIN atom_current c ON c.atom_id = r.id "
         "WHERE s.object_id = %(obj)s AND s.object_version < %(n)s AND NOT r.status = ANY(%(closing)s) "
         "AND (v.id = c.id OR (v.review_state = 'pending' AND v.n > coalesce(c.n, 0))) "
+        # a record of a crystal synchronised with a server cites the server's file: a new version of the file here
+        # is not that file, and the review of the server's records is the server's (the guard refuses it here)
+        "AND NOT EXISTS (SELECT 1 FROM remote rm WHERE rm.crystal = r.crystal AND rm.sync) "
         "GROUP BY v.atom_id, v.id ORDER BY v.id",
         {"obj": object_id, "n": n, "closing": list(CLOSING_STATUSES)}).fetchall()
     for record_id, revision_id, old in rows:
@@ -535,7 +538,8 @@ def _by_wire(conn, t: str, record_id: uuid.UUID, wire) -> tuple | None:
 def _base_body(conn, t: str, record_id: uuid.UUID, details: dict) -> dict | None:
     """Точка отсчёта принятия — ревизия основной линии, от которой сделан первый шаг ветки (решение server-1):
     от базы предложения (base_revision_id, у прежнего расхождения — номер base_revision) вверх по базам предложений,
-    пока ревизия сама — предложение. Иначе продолженная ветка потеряла бы прежние шаги: основная версия их не
+    пока ревизия сама — предложение (принятое предложение, которое ни одно объединение не называет вторым родителем, было
+    основной версией само — на нём остановка). Иначе продолженная ветка потеряла бы прежние шаги: основная версия их не
     держала, и merge3 счёл бы их убранными. Нет ревизии — None: общего прошлого не доказано."""
     row, seen = None, set()
     while True:
@@ -547,6 +551,12 @@ def _base_body(conn, t: str, record_id: uuid.UUID, details: dict) -> dict | None
         else:
             row = None
         if row is None or row[2] == "none" or row[0] in seen:
+            break
+        if row[2] == "accepted" and not conn.execute(
+                f"SELECT 1 FROM {t}_revision m, {t}_revision r WHERE r.id = %s AND m.{t}_id = r.{t}_id "
+                "AND m.parents[2] = coalesce(r.origin, r.id)", (row[0],)).fetchone():
+            # an accepted proposal that no merge names as its second parent became the main version itself (accepted
+            # before merges were written separately): the main line went through it, so it is the base (fixes-server-3)
             break
         seen.add(row[0])
         up = conn.execute(

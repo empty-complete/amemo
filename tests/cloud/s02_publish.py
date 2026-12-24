@@ -24,7 +24,8 @@ def run(world):
     with step("publishing without the chain is refused with a plain reason, with the chain it goes"):
         from live import HTTPError
         preview = a.post(f"/api/v1/crystals/{a.team_id}/publish/preview", {"refs": [head]})
-        try:                                     # the digest of the record alone, its chain left personal
+        try:
+            # the digest of the preview without the chain: what the person saw; the chain is still refused first
             a.post(f"/api/v1/crystals/{a.team_id}/publish", {"refs": [head], "digest": preview["digest"]})
             refused = None
         except HTTPError as e:
