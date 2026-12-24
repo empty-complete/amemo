@@ -825,7 +825,8 @@ def send(conn: psycopg.Connection, ref, body, *, agent: str, objects=None) -> di
             if objects is None:
                 continue
             try:
-                data = objects.content(object_id, version).read_bytes()
+                from .. import objects as objects_mod
+                data = objects_mod.locate(conn, objects, object_id, version).read_bytes()   # a copy or the file in place
             except Exception:                      # noqa: BLE001 — no bytes here: the server answers object_missing
                 continue
             sync._call(transport, "PUT", f"/api/v1/sync/objects/{digest}", data=data)

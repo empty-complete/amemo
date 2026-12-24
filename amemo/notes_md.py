@@ -24,6 +24,7 @@ import psycopg
 
 from . import __version__, bundle, lookup
 from .ids import uuid7
+from .objects import ObjectError, locate
 from .ocfl_store import StoreError
 
 FORMAT = "amemo.notes-md/1"
@@ -157,8 +158,8 @@ def export(conn: psycopg.Connection, *, store, out: Path, selection: bundle.Sele
                     target = work / rel
                     target.parent.mkdir(parents=True, exist_ok=True)
                     try:
-                        shutil.copyfile(store.content(o["id"], v["n"]), target)
-                    except (StoreError, OSError) as e:
+                        shutil.copyfile(locate(conn, store, o["id"], v["n"]), target)      # копия или файл на месте
+                    except (StoreError, ObjectError, OSError) as e:
                         raise bundle.BundleError(f"obj:{oid} version {v['n']}: the file is not copied from the store: "
                                                  f"{bundle._reason(e)}") from e
         counts = {"notes": 0, "files": len(file_of) if with_files else 0}
