@@ -20,6 +20,7 @@ id записи другого кристалла — отказ порции (�
 from __future__ import annotations
 
 import contextlib
+import http.client
 import json
 import logging
 import re
@@ -75,7 +76,7 @@ class Answer:
     def json(self):
         try:
             return json.loads(self.body or b"null")
-        except ValueError:
+        except (ValueError, RecursionError):           # и вложенность [[[… глубже предела
             raise SyncError("the server answered with something that is not JSON") from None
 
 
@@ -131,9 +132,17 @@ class UrlTransport(Transport):
             with remote._open(request, self.timeout) as response:
                 return Answer(response.status, _read(response), response.headers.get("Content-Type", ""))
         except urllib.error.HTTPError as e:
-            return Answer(e.code, remote.error_body(e), e.headers.get("Content-Type", "") if e.headers else "")
+            # отказ, тело которого оборвалось или не пришло вовремя, — обрыв связи, а не отказ: единица остаётся
+            # отправленной и уходит снова с тем же id (иначе push пометил бы её отклонённой без причины)
+            try:
+                body = remote.error_body(e, broken=True)
+            except remote.Unbounded as u:
+                raise TransportError(f"the refusal of the server broke off: {u}", sent=True) from None
+            return Answer(e.code, body, e.headers.get("Content-Type", "") if e.headers else "")
         except (urllib.error.URLError, OSError) as e:
             raise TransportError(str(getattr(e, "reason", e)), sent=_maybe_sent(e)) from None
+        except http.client.HTTPException as e:
+            raise TransportError(f"the answer of the server broke off ({type(e).__name__})", sent=True) from None
 
     def download(self, path: str, dest, limit: int) -> None:
         import urllib.error
@@ -152,9 +161,15 @@ class UrlTransport(Transport):
                         raise SyncError(f"the file is larger than {limit} bytes", code="too_large")
                     out.write(chunk)
         except urllib.error.HTTPError as e:
-            raise _classify(Answer(e.code, remote.error_body(e))) from None
+            try:
+                body = remote.error_body(e, broken=True)
+            except remote.Unbounded as u:
+                raise TransportError(f"the refusal of the server broke off: {u}", sent=True) from None
+            raise _classify(Answer(e.code, body)) from None
         except (urllib.error.URLError, OSError) as e:
             raise TransportError(str(getattr(e, "reason", e)), sent=True) from None
+        except http.client.HTTPException as e:
+            raise TransportError(f"the file broke off ({type(e).__name__})", sent=True) from None
 
 
 def _maybe_sent(e: BaseException) -> bool:
@@ -169,7 +184,9 @@ def _read(response) -> bytes:
 
     try:
         return remote.read_bounded(response, BODY_MAX)
-    except remote.Unbounded:
+    except remote.Unbounded as e:
+        if e.what == "broken":                        # обрыв посреди ответа: связи нет, запрос мог дойти
+            raise TransportError(str(e), sent=True) from None
         raise SyncError(f"the answer of the server is larger than {BODY_MAX} bytes", code="page_too_large") from None
 
 

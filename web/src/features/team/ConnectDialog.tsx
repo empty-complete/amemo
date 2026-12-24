@@ -38,6 +38,7 @@ const CODES = [
   "bad_address",
   "not_https",
   "unreachable",
+  "bad_answer",
   "invitation_invalid",
   "too_many_requests",
   "already_connected",

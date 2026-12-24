@@ -243,6 +243,7 @@ export const handlersTeam = [
     if (/^http:\/\//i.test(url)) return problem(400, "not_https");
     if (!/^https:\/\/[^/\s]+$/i.test(url.replace(/\/$/, ""))) return problem(400, "bad_address");
     if (url.includes("down")) return problem(503, "unreachable");
+    if (url.includes("not-amemo")) return problem(502, "bad_answer");
     if (code === "old") return problem(409, "server_old");
     if (code === "newer") return problem(409, "update_required");
     if (code.length < 8) return problem(403, "invitation_invalid");

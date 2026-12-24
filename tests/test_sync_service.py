@@ -107,3 +107,51 @@ def test_cli_remote_status_and_sync(two, tmp_path, capsys, monkeypatch):
     assert out[0]["accepted"] == 1 and out[0]["state"] == "in_sync"
     assert cli.main(["remote", "sync", "team", "--off"], env=env) != 0
     assert sync.get(a.conn, "team").sync is True
+
+
+def test_a_refusal_whose_body_broke_off_keeps_the_unit_sent_and_sends_it_again(two):
+    """net-5: сервер ответил на push отказом 409, а тело оборвалось. Это обрыв связи, а не отказ: единица остаётся
+    отправленной (не отклонённой без причины) и следующий обмен отправляет её с тем же id."""
+    import http.server
+    import threading
+
+    class Broken(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_POST(self):
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            self.send_response(409)
+            self.send_header("Content-Type", "application/problem+json")
+            self.send_header("Content-Length", "200")
+            self.end_headers()
+            self.wfile.write(b'{"code": "ontology_ch')
+            self.wfile.flush()
+            self.close_connection = True
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Broken)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    a = two["a"]
+    real = a.transport
+    broken = sync.UrlTransport(f"http://127.0.0.1:{server.server_port}", "amt_token", timeout=5)
+
+    class PushBreaks(sync.Transport):
+        def request(self, method, path, **kw):
+            if path.endswith("/sync/push"):
+                return broken.request(method, path, **kw)
+            return real.request(method, path, **kw)
+    try:
+        before = {r[0] for r in a.conn.execute("SELECT id FROM sync_outbox").fetchall()}
+        a.transport.cut = True
+        a.write(doc("Правка, которую нельзя потерять"))
+        a.transport.cut = False
+        with pytest.raises(sync.SyncError) as e:
+            sync.exchange(a.conn, "team", PushBreaks(), store=a.store)
+        assert e.value.state == "offline"
+        new = [r for r in a.conn.execute("SELECT id, state FROM sync_outbox").fetchall() if r[0] not in before]
+        assert [state for _, state in new] == ["sent"]
+        a.exchange()
+        assert a.conn.execute("SELECT state FROM sync_outbox WHERE id = %s", (new[0][0],)).fetchone()[0] == \
+            "accepted"
+    finally:
+        server.shutdown()

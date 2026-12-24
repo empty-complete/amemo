@@ -12,6 +12,7 @@ add — принять приглашение сервера (POST /api/v1/join)
 """
 from __future__ import annotations
 
+import http.client
 import json
 import platform
 import re
@@ -41,13 +42,20 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 class _Watch:
-    """Срок всего запроса: соединения запроса записываются (обработчики ниже), по истечении срока их сокеты
-    закрываются, и медленный сервер (заголовки или тело по байту) не держит запрос дольше DEADLINE."""
+    """Срок всего запроса: соединения запроса записываются (обработчики ниже), и сокет каждого — сразу после
+    соединения (urllib потом забывает его, connection.sock = None, а тело и куски chunked читаются из него же). По
+    истечении срока сокеты закрываются, и медленный сервер (заголовки, тело отказа или строка куска по байту) не
+    держит запрос дольше срока; соединение, закончившееся после срока, не используется."""
 
-    def __init__(self):
+    def __init__(self, end: float | None = None):
         self.expired = False
+        self.end = end
         self.connections: list = []
+        self.sockets: list = []
         self._lock = threading.Lock()
+
+    def left(self) -> float | None:
+        return None if self.end is None else self.end - time.monotonic()
 
     def add(self, connection) -> None:
         with self._lock:
@@ -55,18 +63,30 @@ class _Watch:
                 raise TimeoutError("the deadline of the request has passed")
             self.connections.append(connection)
 
-    def kill(self) -> None:
-        import socket
+    def connected(self, connection) -> None:
+        sock = getattr(connection, "sock", None)
+        with self._lock:
+            if sock is not None:
+                self.sockets.append(sock)
+            if self.expired:
+                _shut(sock)
+                raise TimeoutError("the deadline of the request has passed")
 
+    def kill(self) -> None:
         with self._lock:
             self.expired = True
-            for connection in self.connections:
-                sock = getattr(connection, "sock", None)
-                if sock is not None:
-                    try:
-                        sock.shutdown(socket.SHUT_RDWR)
-                    except OSError:
-                        pass
+            for sock in [getattr(c, "sock", None) for c in self.connections] + self.sockets:
+                _shut(sock)
+
+
+def _shut(sock) -> None:
+    import socket
+
+    if sock is not None:
+        try:
+            sock.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
 
 
 def _watched(http_class, req):
@@ -75,6 +95,18 @@ def _watched(http_class, req):
         watch = getattr(req, "amemo_watch", None)
         if watch is not None:
             watch.add(connection)
+            connect = connection.connect
+
+            def watched_connect():
+                left = watch.left()
+                if left is not None:              # соединение (и TLS) — не дольше оставшегося срока
+                    if left <= 0:
+                        raise TimeoutError("the deadline of the request has passed")
+                    if isinstance(connection.timeout, (int, float)):
+                        connection.timeout = min(connection.timeout, left)
+                connect()
+                watch.connected(connection)
+            connection.connect = watched_connect
         return connection
     return make
 
@@ -93,7 +125,8 @@ _OPENER = urllib.request.build_opener(_NoRedirect, _WatchedHTTPS, _WatchedHTTP)
 
 
 class Unbounded(ValueError):
-    """Ответ больше предела (too_large) или дольше срока (too_slow): read_bounded."""
+    """Ответ больше предела (too_large), дольше срока (too_slow) или оборван (broken: соединение закрылось раньше
+    Content-Length, кусок chunked оборван): read_bounded."""
 
     def __init__(self, what: str, message: str):
         super().__init__(message)
@@ -102,14 +135,23 @@ class Unbounded(ValueError):
 
 def read_bounded(response, limit: int, *, deadline: float | None = None) -> bytes:
     """Тело ответа (или HTTPError) не больше limit байт и, с deadline (time.monotonic), не дольше срока; иначе
-    Unbounded. Читает read1 — не больше одного чтения сокета за шаг, так срок проверяется и у медленного тела."""
+    Unbounded. Читает read1 — не больше одного чтения сокета за шаг, так срок проверяется и у медленного тела.
+    Тело короче Content-Length (read1 тогда молча отдаёт b"") и оборванный кусок — Unbounded broken."""
+    import http.client
+
     read = getattr(response, "read1", None) or response.read
     chunks, size = [], 0
     while True:
         if deadline is not None and time.monotonic() > deadline:
             raise Unbounded("too_slow", "the answer of the server is too slow")
-        chunk = read(1 << 16)
+        try:
+            chunk = read(1 << 16)
+        except http.client.HTTPException as e:
+            raise Unbounded("broken", f"the answer of the server broke off ({type(e).__name__})") from None
         if not chunk:
+            left = getattr(response, "length", None)
+            if isinstance(left, int) and not isinstance(left, bool) and left > 0:
+                raise Unbounded("broken", f"the answer of the server broke off ({left} bytes missing)")
             return b"".join(chunks)
         size += len(chunk)
         if size > limit:
@@ -117,12 +159,32 @@ def read_bounded(response, limit: int, *, deadline: float | None = None) -> byte
         chunks.append(chunk)
 
 
-def error_body(e) -> bytes:
-    """Тело ответа с отказом, не больше ERROR_MAX байт; больше или нечитаемое — пустое."""
+def error_body(e, deadline: float | None = None, *, broken: bool = False) -> bytes:
+    """Тело ответа с отказом, не больше ERROR_MAX байт и, с deadline, не дольше срока. Больше предела — пустое
+    (статус остаётся). Оборванное, медленное или нечитаемое — тоже пустое, а с broken=True — Unbounded broken
+    (вызывающий считает это обрывом связи, а не отказом)."""
+    import http.client
+
     try:
-        return read_bounded(e, ERROR_MAX)
-    except (Unbounded, OSError, ValueError, AttributeError):
+        return read_bounded(e, ERROR_MAX, deadline=deadline)
+    except Unbounded as u:
+        if u.what != "too_large" and broken:
+            raise
         return b""
+    except (http.client.HTTPException, OSError) as x:
+        if broken:
+            raise Unbounded("broken", f"the answer of the server broke off ({type(x).__name__})") from None
+        return b""
+    except (ValueError, AttributeError):
+        return b""
+
+
+def parse_json(raw: bytes):
+    """json.loads, где и слишком глубокая вложенность ([[[…) — ValueError, а не RecursionError."""
+    try:
+        return json.loads(raw)
+    except RecursionError:
+        raise ValueError("the JSON is nested too deeply") from None
 
 
 def _open(request, timeout):
@@ -168,35 +230,47 @@ def _request(method: str, url: str, *, body: dict | None = None, token: str | No
     if token:                                   # и без переадресаций: заголовок не переносится на новый адрес
         request.add_unredirected_header("Authorization", f"Bearer {token}")
     where = urlsplit(url).netloc
-    watch = request.amemo_watch = _Watch()
+    end = time.monotonic() + deadline
+    watch = request.amemo_watch = _Watch(end)
     timer = threading.Timer(deadline, watch.kill)
     timer.daemon = True
     timer.start()
-    end = time.monotonic() + deadline
+    slow = f"the server answers too slowly (over {deadline:g} s)"
     try:
-        with (opener or _open)(request, timeout=min(TIMEOUT, deadline)) as response:
-            raw = read_bounded(response, ANSWER_MAX, deadline=end)
-    except urllib.error.HTTPError as e:
         try:
-            problem = json.loads(error_body(e) or b"{}")
-        except ValueError:
-            problem = {}
-        if not isinstance(problem, dict):
-            problem = {}
-        detail = problem.get("detail") or problem.get("title") or e.reason
-        code = problem.get("code") if isinstance(problem.get("code"), str) else None
-        raise RemoteError(f"the server answered {e.code}: {str(detail)[:500]}", code=code or f"http_{e.code}",
-                          status=e.code) from None
+            with (opener or _open)(request, timeout=min(TIMEOUT, deadline)) as response:
+                raw = read_bounded(response, ANSWER_MAX, deadline=end)
+        except urllib.error.HTTPError as e:
+            try:
+                problem = parse_json(error_body(e, end, broken=True) or b"{}")
+            except ValueError:
+                problem = {}
+            if not isinstance(problem, dict):
+                problem = {}
+            detail = problem.get("detail") or problem.get("title") or e.reason
+            code = problem.get("code") if isinstance(problem.get("code"), str) else None
+            raise RemoteError(f"the server answered {e.code}: {str(detail)[:500]}", code=code or f"http_{e.code}",
+                              status=e.code) from None
     except Unbounded as e:
-        if e.what == "too_slow":
-            raise RemoteError(f"no connection to {where}: the server answers too slowly (over {deadline:g} s)",
-                              code="unreachable", status=503) from None
-        raise RemoteError(f"{where} is not an amemo server: {e}", code="bad_answer", status=502) from None
+        if e.what == "too_large":
+            raise RemoteError(f"{where} is not an amemo server: {e}", code="bad_answer", status=502) from None
+        reason = slow if e.what == "too_slow" or watch.expired else str(e)
+        raise RemoteError(f"no connection to {where}: {reason}", code="unreachable", status=503) from None
     except (urllib.error.URLError, OSError) as e:
         reason = getattr(e, "reason", e)
         if watch.expired:
-            reason = f"the server answers too slowly (over {deadline:g} s)"
+            reason = slow
         raise RemoteError(f"no connection to {where}: {reason}", code="unreachable", status=503) from None
+    except http.client.HTTPException as e:
+        # строка статуса не HTTP (другой сервис по этому адресу) — не сервер amemo; оборванная сторожем или сетью —
+        # нет связи
+        if watch.expired:
+            raise RemoteError(f"no connection to {where}: {slow}", code="unreachable", status=503) from None
+        if isinstance(e, (http.client.BadStatusLine, http.client.LineTooLong)):
+            raise RemoteError(f"{where} is not an amemo server: it does not answer HTTP", code="bad_answer",
+                              status=502) from None
+        raise RemoteError(f"no connection to {where}: the answer broke off ({type(e).__name__})",
+                          code="unreachable", status=503) from None
     finally:
         timer.cancel()
     if watch.expired:                           # сокет закрыт сторожем посреди тела: ответ оборван
@@ -205,7 +279,7 @@ def _request(method: str, url: str, *, body: dict | None = None, token: str | No
     if not raw:
         return {}
     try:
-        answer = json.loads(raw)
+        answer = parse_json(raw)
     except ValueError:
         answer = None
     if not isinstance(answer, dict):
@@ -337,12 +411,12 @@ def add(conn: psycopg.Connection, address: str, code: str, *, agent: str, name: 
             raise RemoteError("this invitation is for another device of a person with another id: run amemo "
                               "identity adopt <their id> here first (Settings: This is me on another machine), then "
                               "connect again with the same code", code="identity_mismatch", status=409) from None
-        if e.code != "unreachable":
+        # обрыв, оборванное или чужое тело, 5xx (фронт без службы за ним): сервер мог принять код, а ответ не дошёл
+        if e.code not in ("unreachable", "bad_answer") and e.status < 500:
             raise
-        # сервер мог принять код, а ответ не дошёл: тот же код с этого устройства в течение 15 минут даёт новый токен
-        raise RemoteError(f"{e} The server may have accepted the code before the connection broke: connect again "
-                          "with the same code from this device within 15 minutes; later ask the administrator for "
-                          "a device invitation", code="unreachable", status=503) from None
+        raise _lost(e) from None
+    if not isinstance(made.get("token"), str) or not made["token"]:
+        raise _lost(RemoteError("the answer of the server has no token", code="unreachable", status=503))
     named = (made.get("crystal") or {}).get("id")
     before = conn.execute("SELECT name FROM remote WHERE crystal = %s", (named,)).fetchone() if named else None
     try:
@@ -359,7 +433,8 @@ def add(conn: psycopg.Connection, address: str, code: str, *, agent: str, name: 
         else:
             conn.execute("DELETE FROM remote WHERE token = %s", (made.get("token"),))
         try:
-            _request("DELETE", f"{url}/api/v1/team/tokens/{made.get('token_id')}", token=made["token"], opener=opener)
+            _request("DELETE", f"{url}/api/v1/team/tokens/{made.get('token_id')}", token=made.get("token"),
+                     opener=opener)
         except RemoteError:
             pass
         if isinstance(e, RemoteError):
@@ -367,6 +442,13 @@ def add(conn: psycopg.Connection, address: str, code: str, *, agent: str, name: 
         raise RemoteError(f"the server accepted the invitation, but this device could not record the connection "
                           f"({type(e).__name__}): nothing is kept here and the new device token is revoked; the "
                           "invitation code is used — ask for a new one", code="connect_failed", status=500) from e
+
+
+def _lost(e: Exception) -> RemoteError:
+    """Ответ на вход не дошёл целым: тот же код с этого устройства в течение 15 минут даёт новый токен."""
+    return RemoteError(f"{e}. The server may have accepted the code before the connection broke: connect again "
+                       "with the same code from this device within 15 minutes; later ask the administrator for "
+                       "a device invitation", code="unreachable", status=503)
 
 
 def _store(conn: psycopg.Connection, url: str, made: dict, name: str | None) -> dict:

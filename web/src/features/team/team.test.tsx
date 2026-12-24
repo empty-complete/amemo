@@ -225,6 +225,7 @@ test.each([
   ["http://team.example.org", "m3f9a1c0e5b7d2a4c", ru.team.error.not_https],
   ["team", "m3f9a1c0e5b7d2a4c", ru.team.error.bad_address],
   ["https://down.example.org", "m3f9a1c0e5b7d2a4c", ru.team.error.unreachable],
+  ["https://not-amemo.example.org", "m3f9a1c0e5b7d2a4c", ru.team.error.bad_answer],
   ["https://team.example.org", "bad", ru.team.error.invitation_invalid],
   ["https://team.example.org", "old-server-code", ru.team.error.server_old],
 ])("connect errors in plain words: %s %s", async (url, code, text) => {
