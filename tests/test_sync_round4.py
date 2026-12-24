@@ -28,6 +28,12 @@ def cloud_row(a, b, label: str) -> tuple[uuid.UUID, uuid.UUID]:
     return wire, local
 
 
+def origin_hash(member, record_id):
+    """origin_hash of the current revision (atom_current has no such column)."""
+    return member.conn.execute("SELECT r.origin_hash FROM atom_revision r JOIN atom_current c ON c.id = r.id "
+                               "WHERE c.atom_id = %s", (record_id,)).fetchone()[0]
+
+
 def parked(member) -> int:
     return member.conn.execute("SELECT count(*) FROM sync_parked").fetchone()[0]
 
@@ -40,7 +46,7 @@ def test_a_revision_that_mentions_a_record_paired_later_still_matches_its_server
     r = personal(a, doc(f"Упоминает atm:{x} в тексте"))
     publish(a, [r])
     a.exchange()
-    assert a.conn.execute("SELECT origin_hash FROM atom_current WHERE atom_id = %s", (r,)).fetchone()[0] is None
+    assert origin_hash(a, r) is None
     wire, local = cloud_row(a, b, "Та же заметка на сервере")
     store.make_pair(a.conn, x, uuid.UUID(str(a.crystal)), wire, local, "equal")   # «Считать одной записью»
     a.conn.execute("UPDATE remote SET cursor = 0, cursor_mark = NULL WHERE name = 'team'")   # the revision comes again
@@ -65,7 +71,7 @@ def test_a_record_sent_before_to_another_cloud_crystal_matches_what_this_one_ret
     theirs = two["server"].execute("SELECT content_hash, payload FROM atom_current WHERE atom_id = %s",
                                    (r,)).fetchone()
     assert theirs[1]["about"] == [f"atm:{wire}"]
-    assert a.conn.execute("SELECT origin_hash FROM atom_current WHERE atom_id = %s", (r,)).fetchone()[0] == theirs[0]
+    assert origin_hash(a, r) == theirs[0]
     a.conn.execute("UPDATE remote SET cursor = 0, cursor_mark = NULL WHERE name = 'team'")
     a.exchange()
     assert parked(a) == 0
