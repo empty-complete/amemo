@@ -1,5 +1,5 @@
 name: probe-faster-web
-# probe of ci/faster-web: the e2e of the job web alone, with 2 and with 4 workers
+# probe of ci/faster-web: the list of Playwright test ids on main and on this branch
 on:
   push:
     branches: ["probe/faster-web"]
@@ -7,35 +7,25 @@ concurrency:
   group: probe-faster-web
   cancel-in-progress: true
 jobs:
-  e2e:
+  ids:
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        workers: [2, 4]
-    defaults:
-      run:
-        working-directory: web
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-          cache: npm
-          cache-dependency-path: web/package-lock.json
-      - run: npm ci
-      - run: npx playwright install --with-deps chromium
-      - name: test ids
-        run: npx playwright test --list > ids.txt; tail -1 ids.txt
-      - name: e2e
-        env:
-          WORKERS: ${{ matrix.workers }}
-        run: npx playwright test --workers="$WORKERS" --reporter=list,github 2>&1 | tee e2e.log
-      - if: always()
-        uses: actions/upload-artifact@v4
+      - name: playwright test --list, main and this branch
+        run: |
+          set -euo pipefail
+          git worktree add ../main origin/main
+          for tree in ../main .; do (cd "$tree/web" && npm ci --no-audit --no-fund >/dev/null); done
+          (cd ../main/web && npx playwright test --list) | grep "›" | sort > before.txt
+          (cd web && npx playwright test --list) | grep "›" | sort > after.txt
+          echo "before $(wc -l < before.txt), after $(wc -l < after.txt)"
+          diff before.txt after.txt && echo "the same ids"
+      - uses: actions/upload-artifact@v4
         with:
-          name: e2e-${{ matrix.workers }}
-          path: |
-            web/ids.txt
-            web/e2e.log
-            web/playwright-report
+          name: ids
+          path: "*.txt"
