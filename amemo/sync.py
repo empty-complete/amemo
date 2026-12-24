@@ -985,28 +985,10 @@ def apply_batch(conn: psycopg.Connection, remote: Remote, batch: dict, *, retry_
         work = _Apply(conn, remote, [d for d, _ in everything])
         work.page_next = seq
         applied = 0
-        for d, pid in everything:
-            try:
-                _check_doc(d, remote, inside, objects_)
-                work.seq = seq_of[pid] if pid is not None else seq
-                with conn.transaction():
-                    getattr(work, d["type"])(d)
-                applied += 1
-                if pid is not None:
-                    conn.execute("DELETE FROM sync_parked WHERE id = %s", (pid,))
-            except APPLY_ERRORS as e:
-                work.agents.clear()                  # агенты, вставленные в откаченной точке сохранения
-                work.ids.forget()                    # and the local ids chosen there (exchange-13)
-                if d["type"] == "record":
-                    inside.discard(_safe_uuid(d.get("id")))
-                if d["type"] == "object":
-                    objects_.discard(_safe_uuid(d.get("id")))
-                reason = getattr(getattr(e, "diag", None), "message_primary", None) or str(e) or type(e).__name__
-                if pid is not None:
-                    conn.execute("UPDATE sync_parked SET reason = %s, attempts = attempts + 1 WHERE id = %s",
-                                 (reason[:2000], pid))
-                else:
-                    _park(conn, remote, d, reason, seq)
+        # pipeline mode: a statement whose result is not read does not wait for its answer; each document's
+        # savepoint (conn.transaction) syncs on exit, so an error still belongs to the document that caused it
+        with conn.pipeline():
+            applied = _apply_docs(conn, remote, work, everything, seq, seq_of, inside, objects_)
         count = conn.execute("SELECT count(*) FROM sync_parked WHERE remote = %s", (remote.id,)).fetchone()[0]
         if count > PARKED_MAX:
             raise SyncError(f"{count} documents of the server could not be applied (more than {PARKED_MAX}): the "
@@ -1020,6 +1002,35 @@ def apply_batch(conn: psycopg.Connection, remote: Remote, batch: dict, *, retry_
         settle(conn, remote)
     remote.cursor = batch["next"]
     remote.cursor_mark = batch.get("mark") or remote.cursor_mark
+    return applied
+
+
+def _apply_docs(conn, remote: Remote, work: "_Apply", everything, seq, seq_of, inside, objects_) -> int:
+    """The documents of one page (apply_batch), each in its own savepoint; a document that cannot be applied is
+    parked. Return how many were applied."""
+    applied = 0
+    for d, pid in everything:
+        try:
+            _check_doc(d, remote, inside, objects_)
+            work.seq = seq_of[pid] if pid is not None else seq
+            with conn.transaction():
+                getattr(work, d["type"])(d)
+            applied += 1
+            if pid is not None:
+                conn.execute("DELETE FROM sync_parked WHERE id = %s", (pid,))
+        except APPLY_ERRORS as e:
+            work.agents.clear()                  # агенты, вставленные в откаченной точке сохранения
+            work.ids.forget()                    # and the local ids chosen there (exchange-13)
+            if d["type"] == "record":
+                inside.discard(_safe_uuid(d.get("id")))
+            if d["type"] == "object":
+                objects_.discard(_safe_uuid(d.get("id")))
+            reason = getattr(getattr(e, "diag", None), "message_primary", None) or str(e) or type(e).__name__
+            if pid is not None:
+                conn.execute("UPDATE sync_parked SET reason = %s, attempts = attempts + 1 WHERE id = %s",
+                             (reason[:2000], pid))
+            else:
+                _park(conn, remote, d, reason, seq)
     return applied
 
 
