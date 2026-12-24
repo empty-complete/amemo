@@ -204,7 +204,15 @@ def replace(conn, store, owner, oid, expected, attachment):
             with tempfile.TemporaryDirectory() as tmp:
                 path = Path(tmp, "incoming")
                 path.write_bytes(raw)
-                store.add_version(oid, n, path, item["name"], digest, user=owner, message="Owner replaced the document")
+                if store.head(oid) == n - 1:
+                    objects.init_store(conn, store)
+                    store.add_version(oid, n, path, item["name"], digest, user=owner,
+                                      message="Owner replaced the document")
+                elif objects.to_uploads(conn, store.docs, oid, path, item["name"], digest, at) is None:
+                    # the store keeps versions in a row, and earlier versions lie in place without a copy: the new
+                    # file goes to the uploads folder of the documents folder; without that folder nothing is lost
+                    # either — the replacement is refused before anything is written
+                    raise Refused("docs_unavailable", 503)
         conn.execute(
             "UPDATE document_attachment SET bytes=%s, expected_version=%s, receipt_version=%s, receipt_action=%s WHERE id=%s",
             (b"", expected, n, action, token),

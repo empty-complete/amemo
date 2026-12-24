@@ -559,6 +559,34 @@ def _file_versions(conn: psycopg.Connection) -> list[dict]:
         "SELECT object_id, n, digest FROM object_version WHERE digest IS NOT NULL ORDER BY object_id, n")]
 
 
+def _outside_candidates(conn: psycopg.Connection) -> set[tuple[str, int]]:
+    """Версии файла, которые вправе лежать без копии (lit-1): у объекта с версией того же digest есть путь в папке
+    документов (object_path). Только в личной базе: на сервере команды байты всегда копия."""
+    from . import team
+
+    if team.initialised(conn):
+        return set()
+    return {(str(object_id), n) for object_id, n in conn.execute(
+        "SELECT v.object_id, v.n FROM object_version v WHERE v.digest IS NOT NULL AND EXISTS (SELECT 1 FROM "
+        "object_path p JOIN object_version w ON w.object_id = p.object_id WHERE w.digest = v.digest)")}
+
+
+def _split_versions(conn: psycopg.Connection, store: ObjectStore | None,
+                    versions: list[dict]) -> tuple[list[dict], list[dict]]:
+    """(версии с копией, версии вне снимка). Вне снимка — версия без копии в хранилище, у которой есть путь
+    (_outside_candidates); у остальных копия обязана быть, как раньше: её отсутствие найдёт _check_store."""
+    from .objects import _copy_file
+
+    candidates = _outside_candidates(conn)
+    kept, outside = [], []
+    for v in versions:
+        if (v["object"], v["n"]) in candidates and (store is None or _copy_file(store, v["object"], v["n"]) is None):
+            outside.append(v)
+        else:
+            kept.append(v)
+    return kept, outside
+
+
 def _check_store(root: Path, versions: list[dict], what: str) -> None:
     """Каждая версия файла из списка есть в хранилище, и её содержимое — тот же digest."""
     store = ObjectStore(long_path(Path(root)))
@@ -611,18 +639,20 @@ def snapshot(dsn: str, objects_root: Path, snapshot_dir: Path, *, now: datetime 
             state["locked"] = True
             try:
                 def copy_objects(conn):
-                    versions = _file_versions(conn)      # в снимке дампа
-                    if objects_root.exists():
-                        with ObjectStore(objects_root)._locked():
+                    # в снимке дампа; версии без копии с путём в папке документов в снимок не входят (lit-1)
+                    store = ObjectStore(objects_root) if objects_root.exists() else None
+                    versions, outside = _split_versions(conn, store, _file_versions(conn))
+                    if store is not None:
+                        with store._locked():
                             files = _copy_tree(objects_root, tmp / "objects")
                     elif versions:
                         raise BackupError(f"{objects_root}: no store root, but the base has {len(versions)} "
-                                          "file versions")
+                                          "file versions with a copy")
                     else:
                         (tmp / "objects").mkdir()
                         files = []
                     lock.execute("SELECT pg_advisory_unlock(%s)", (OBJECTS_LOCK,))   # pg_dump читает тот же снимок
-                    state.update(locked=False, versions=versions, files=files)
+                    state.update(locked=False, versions=versions, outside=outside, files=files)
 
                 dump = _dump(dsn, tmp / "pg", name, created_at, during=copy_objects)
             finally:
@@ -633,7 +663,8 @@ def snapshot(dsn: str, objects_root: Path, snapshot_dir: Path, *, now: datetime 
         data = {"format": FORMAT, "kind": "amemo.snapshot", "created_at": created_at, "base_id": dump["base_id"],
                 "dump": {"manifest": f"pg/{Path(dump['manifest']).name}",
                          "sha256": _sha256(Path(dump["manifest"]))},
-                "objects": {"root": "objects", "files": state["files"], "file_versions": state["versions"]}}
+                "objects": {"root": "objects", "files": state["files"], "file_versions": state["versions"],
+                            "outside": state["outside"]}}
         _write_json(tmp / "manifest.json", data)
         os.replace(tmp, target)
         _fsync(snapshot_dir)
@@ -663,6 +694,13 @@ def _read_snapshot(root: Path) -> tuple[dict, Path]:
             isinstance(v, dict) and isinstance(v.get("object"), str) and isinstance(v.get("n"), int)
             and isinstance(v.get("digest"), str) for v in versions):
         raise BackupError(f"{root}: the manifest of the snapshot has no list of file versions")
+    outside = objects.setdefault("outside", [])      # снимок до lit-1 списка версий вне снимка не знает: он пуст
+    if not isinstance(outside, list) or not all(
+            isinstance(v, dict) and isinstance(v.get("object"), str) and isinstance(v.get("n"), int)
+            and isinstance(v.get("digest"), str) for v in outside):
+        raise BackupError(f"{root}: the list of file versions outside the snapshot is not readable")
+    if {(v["object"], v["n"]) for v in versions} & {(v["object"], v["n"]) for v in outside}:
+        raise BackupError(f"{root}: a file version is both in the snapshot and outside it")
     listed = set()
     files = objects.get("files")
     if not isinstance(files, list) or not all(isinstance(item, dict) for item in files):
@@ -856,7 +894,9 @@ def restore(source: Path, dsn: str, *, objects_root: Path | None = None) -> dict
         if team_review is not None:
             report["team"] = team_review
         if tmp is not None:
-            if versions != snap["objects"]["file_versions"]:
+            listed = snap["objects"]["file_versions"] + snap["objects"]["outside"]
+            key = lambda v: (v["object"], v["n"])                                    # noqa: E731
+            if sorted(versions, key=key) != sorted(listed, key=key):
                 raise BackupError("restore: file versions in the base do not match the snapshot")
             if inside:
                 for child in sorted(tmp.iterdir()):
@@ -866,7 +906,8 @@ def restore(source: Path, dsn: str, *, objects_root: Path | None = None) -> dict
                 if objects_root.exists():
                     objects_root.rmdir()
                 os.replace(tmp, objects_root)
-            report["objects"] = {"root": str(objects_root), "file_versions": len(versions)}
+            report["objects"] = {"root": str(objects_root), "file_versions": len(snap["objects"]["file_versions"]),
+                                 "outside": len(snap["objects"]["outside"])}
     except BaseException:
         if tmp is not None:
             shutil.rmtree(tmp, ignore_errors=True)
