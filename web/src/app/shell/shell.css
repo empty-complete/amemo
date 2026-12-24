@@ -540,8 +540,14 @@ kbd {
   align-content: center;
   gap: var(--s-sm);
 }
+/* a long name must not widen the box or the page: the box takes the width of the sign-in box, the name is cut */
+.signin__drafts {
+  contain: inline-size;
+  grid-template-columns: minmax(0, 1fr);
+}
 .signin__drafts ul {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s-3xs);
   margin: 0;
   padding: 0;
