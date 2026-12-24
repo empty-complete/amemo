@@ -401,11 +401,11 @@ def _sha256(path: Path) -> str:
     return h.hexdigest()
 
 
-def _copy_files(conn, store, objects: list[dict], dst: Path) -> None:
+def _copy_files(conn, store, rows: list[dict], dst: Path) -> None:
     """Файлы версий объектов — по digest: копия в хранилище или файл на месте (objects.locate); сверяется с digest
     базы."""
     dst.mkdir(parents=True)
-    for o in objects:
+    for o in rows:
         if o["kind"] != "file":
             continue
         for v in o["versions"]:
