@@ -1,4 +1,9 @@
-import { currentCompletions, startCompletion } from "@codemirror/autocomplete";
+import {
+  acceptCompletion,
+  currentCompletions,
+  moveCompletionSelection,
+  startCompletion,
+} from "@codemirror/autocomplete";
 import { EditorView } from "@codemirror/view";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -447,4 +452,130 @@ test("a new tag in the field and in the body with another case is saved once", a
   await act(() => vi.advanceTimersByTimeAsync(UNDO_MS + 50));
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]?.proposals[0]?.payload.tags).toEqual(["старый", "квартал"]);
+});
+
+// two records with one name: the [[link]] must go to the one picked, also after the draft is restored
+const TWIN_A = "atm:0193b7c2-5e1a-7d40-9f2e-0000000a0001";
+const TWIN_B = "atm:0193b7c2-5e1a-7d40-9f2e-0000000a0002";
+function twins() {
+  const sent: { links?: { src: string; dst: string; rel: string }[] }[] = [];
+  server.use(
+    http.get("/api/v1/suggest", () =>
+      HttpResponse.json(
+        [TWIN_A, TWIN_B].map((ref) => ({ ref, target: "atom", kind_or_class: "note", label: "Мачта" })),
+      ),
+    ),
+    http.post("/api/v1/submit", async ({ request }) => {
+      sent.push((await request.clone().json()) as (typeof sent)[number]);
+    }),
+  );
+  return sent;
+}
+
+test.each([
+  ["a restored draft links to the record picked for [[label]]", { мачта: TWIN_B }, TWIN_B],
+  ["a draft saved without the picks still opens and links by name", undefined, TWIN_A],
+])("%s", async (_name, wiki, dst) => {
+  const sent = twins();
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  // a draft as it lies in localStorage: the released version wrote no `wiki`
+  const stored = JSON.stringify({ ...emptyDraft("note"), label: "Обход", body: "См. [[Мачта]]", wiki });
+  await renderWithApp(
+    <RecordEditor initial={JSON.parse(stored)} draftKey="twins" onQueued={vi.fn()} onCancel={vi.fn()} />,
+  );
+  await screen.findByRole("textbox", { name: "Текст записи" });
+  await user.click(screen.getByRole("button", { name: "Записать" }));
+  await act(() => vi.advanceTimersByTimeAsync(UNDO_MS + 50));
+  await waitFor(() => expect(sent).toHaveLength(1));
+  expect(sent[0]?.links?.filter((l) => l.rel === "see_also").map((l) => l.dst)).toEqual([dst]);
+});
+
+test("picking a [[link]] stores the chosen record in the draft", async () => {
+  twins();
+  localStorage.clear();
+  try {
+    await renderWithApp(
+      <RecordEditor
+        initial={emptyDraft("note")}
+        draftKey="twins-pick"
+        onQueued={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+    const textbox = await screen.findByRole("textbox", { name: "Текст записи" });
+    const view = EditorView.findFromDOM(textbox);
+    if (!view) throw new Error("Missing CodeMirror editor");
+    act(() =>
+      view.dispatch({
+        changes: { from: 0, insert: "[[Мач" },
+        selection: { anchor: 5 },
+        userEvent: "input.type",
+      }),
+    );
+    act(() => void startCompletion(view));
+    await waitFor(() => expect(currentCompletions(view.state)).toHaveLength(2));
+    // the second of the two same-name records
+    // the editor takes keys in the list only after its short interaction delay
+    let moved = false;
+    await waitFor(() => {
+      act(() => {
+        moved = moveCompletionSelection(true)(view);
+      });
+      expect(moved).toBe(true);
+    });
+    act(() => void acceptCompletion(view));
+    expect(view.state.doc.toString()).toBe("[[Мачта]]");
+    await waitFor(() =>
+      expect(JSON.parse(localStorage.getItem("twins-pick") ?? "{}").wiki).toEqual({ мачта: TWIN_B }),
+    );
+  } finally {
+    localStorage.clear();
+  }
+});
+
+test("a restored draft of a record links to its linked record even when the links answer after the editor opened", async () => {
+  const sent = twins();
+  const view = db.views[N1];
+  if (!view) throw new Error("нет образца");
+  let answered = false;
+  server.use(
+    http.get("/api/v1/records/:ref/links", async ({ params }) => {
+      await new Promise((r) => setTimeout(r, 3000));
+      answered = true;
+      return HttpResponse.json(
+        params.ref === N1
+          ? [
+              {
+                id: "ln-twin",
+                rel: "see_also",
+                direction: "out",
+                other: { ref: TWIN_B, label: "Мачта", kind: "note" },
+                note: null,
+                confidence: null,
+              },
+            ]
+          : [],
+      );
+    }),
+  );
+  // a draft of the released version: no `wiki`, the body links [[Мачта]]
+  localStorage.setItem(
+    `amemo.draft:edit:${N1}`,
+    JSON.stringify({ ...emptyDraft("note"), label: "Обход", body: "См. [[Мачта]]", revision: view.revision }),
+  );
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  try {
+    await renderWithApp(<RecordPage recordRef={N1} view="human" />, `/atom/${N1}`);
+    await user.click(await screen.findByRole("button", { name: /^Править, (⌘|Ctrl\+)E$/ }));
+    await screen.findByRole("textbox", { name: "Текст записи" });
+    await user.click(screen.getByRole("button", { name: "Записать" }));
+    expect(answered).toBe(false);
+    await act(() => vi.advanceTimersByTimeAsync(UNDO_MS + 3500));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.links?.filter((l) => l.rel === "see_also").map((l) => l.dst)).toEqual([TWIN_B]);
+  } finally {
+    localStorage.clear();
+  }
 });

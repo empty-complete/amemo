@@ -320,3 +320,42 @@ test("подсказки в тексте: @ — вид из настроек в 
   // the object picked with @ is already in «about»: no second, see_also link to the same record
   expect(sentBody.links.some((l) => l.dst === E3)).toBe(false);
 });
+
+test("a [[link]] to one of two records with the same name keeps the picked one after the draft is restored", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "набор с клавиатуры — на компьютере");
+  // three saves, each after its undo window
+  test.setTimeout(90_000);
+  const twin = "Двойник у мачты";
+  for (let i = 0; i < 2; i++) {
+    await page.goto("./new");
+    await page.getByRole("textbox", { name: "Заголовок" }).fill(twin);
+    await page.getByRole("main").getByRole("button", { name: "Записать" }).click();
+    await page.waitForTimeout(WINDOW);
+  }
+  // the order the suggestions list them in: the mock store's records, newest first
+  const twins = await page.evaluate((label) => {
+    const db = JSON.parse(sessionStorage.getItem("amemo.mock.db") ?? "{}") as {
+      records: { ref: string; label: string }[];
+    };
+    return db.records.filter((r) => r.label === label).map((r) => r.ref);
+  }, twin);
+  expect(twins).toHaveLength(2);
+  await page.goto("./new");
+  await page.getByRole("textbox", { name: "Заголовок" }).fill("Ссылка на второго");
+  const body = page.getByRole("textbox", { name: "Текст записи" });
+  await body.click();
+  await page.keyboard.type("См. [[Двойник у ма");
+  const options = page.getByRole("listbox").getByRole("option", { name: twin });
+  await expect(options).toHaveCount(2);
+  await options.nth(1).click();
+  // the draft lies in this browser; reopened, it keeps the record picked, not the first of that name
+  await page.reload();
+  await expect(page.getByRole("textbox", { name: "Заголовок" })).toHaveValue("Ссылка на второго");
+  const sent = page.waitForRequest((r) => r.url().endsWith("/api/v1/submit") && r.method() === "POST");
+  await page.getByRole("main").getByRole("button", { name: "Записать" }).click();
+  const links = ((await sent).postDataJSON() as { links: { dst: string; rel: string }[] }).links;
+  expect(links.filter((l) => l.rel === "see_also").map((l) => l.dst)).toEqual([twins[1]]);
+});
