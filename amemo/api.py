@@ -1548,9 +1548,13 @@ def base_rename(conn: psycopg.Connection, name, *, agent: str) -> dict:
 
 
 def backup_list(backup_dir: Path) -> list[dict]:
-    """Backup[]: готовые копии по времени — имя, время, размер; пути на диске наружу не отдаются."""
-    return [{"name": b["name"], "created_at": b["created_at"], "size": b["size"]}
-            for b in backup.backups(Path(backup_dir))]
+    """Backup[]: готовые копии — дампы (kind dump: имя, время, размер) и снимки (kind snapshot: имя, время; размера
+    у папки нет) по времени; пути на диске наружу не отдаются."""
+    dumps = [{"name": b["name"], "created_at": b["created_at"], "size": b["size"], "kind": "dump"}
+             for b in backup.backups(Path(backup_dir))]
+    shots = [{"name": s["name"], "created_at": s["created_at"], "kind": "snapshot"}
+             for s in backup.snapshots(Path(backup_dir))]
+    return sorted(dumps + shots, key=lambda b: (b["created_at"] or "", b["name"]))
 
 
 # --- запись: кто вправе ---
@@ -1806,7 +1810,7 @@ def remote_preview(conn: psycopg.Connection, *, agent: str, url, code, moved=Fal
     url, code = _address_code(url, code)
     if not isinstance(moved, bool):
         raise BadRequest("moved: true or false")
-    return remote.preview(conn, url, code, moved=moved)
+    return remote.preview(conn, url, code, agent=agent, moved=moved)
 
 
 def remote_connect(conn: psycopg.Connection, *, agent: str, url, code, label=None, moved=False,
@@ -1822,7 +1826,7 @@ def remote_connect(conn: psycopg.Connection, *, agent: str, url, code, label=Non
         raise BadRequest("moved: true or false")
     if rebuilt is not None and not isinstance(rebuilt, bool):
         raise BadRequest("rebuilt: true, false or null")
-    seen = remote.preview(conn, url, code, moved=moved)
+    seen = remote.preview(conn, url, code, agent=agent, moved=moved)
     if seen["connected"]:
         raise remote.RemoteError(f"the crystal {seen['crystal']['name']!r} is connected here already",
                                  code="already_connected", status=409)

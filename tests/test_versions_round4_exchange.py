@@ -34,8 +34,9 @@ def wire(kb, revision):
 def set_revision(kb, revision, **fields):
     kb.execute("ALTER TABLE atom_revision DISABLE TRIGGER atom_revision_immutable")
     try:
-        for name, value in fields.items():
-            kb.execute(f"UPDATE atom_revision SET {name} = %s WHERE id = %s", (value, revision))
+        # in one statement: review_state, reviewed_by and reviewed_at are checked together
+        kb.execute("UPDATE atom_revision SET " + ", ".join(f"{name} = %s" for name in fields) + " WHERE id = %s",
+                   (*fields.values(), revision))
     finally:
         kb.execute("ALTER TABLE atom_revision ENABLE TRIGGER atom_revision_immutable")
 

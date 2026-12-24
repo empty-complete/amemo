@@ -90,9 +90,37 @@ def rebuild(kb, mine, body: dict) -> tuple[uuid.UUID, uuid.UUID]:
     return lab2, new
 
 
+def drop_row(kb, record_id):
+    """The local copy of a cloud row removed as sync.purge removes it when synchronisation is turned off: its derived
+    rows, revisions and the row itself, with the user triggers of the immutable tables off in this transaction; the
+    pair keeps its answers and loses its cloud row (ON DELETE SET NULL)."""
+    from amemo import sync
+    with kb.transaction():
+        for table in sync.PURGE_TABLES:
+            kb.execute(f"ALTER TABLE {table} DISABLE TRIGGER USER")
+        revs = [r[0] for r in kb.execute("SELECT id FROM atom_revision WHERE atom_id = %s", (record_id,))]
+        for table, column in (("atom_about", "revision_id"), ("atom_derived", "revision_id"),
+                              ("atom_property", "revision_id"), ("embedding", "revision_id"),
+                              ("source", "atom_revision_id"), ("revision_verbatim", "revision_id")):
+            kb.execute(f"DELETE FROM {table} WHERE {column} = ANY(%s)", (revs,))
+        for table, column in (("edition", "atom_id"), ("search_document", "record_id"), ("search_code", "record_id"),
+                              ("record_name", "record_id"), ("atom_use", "atom_id"), ("retrieval_item", "atom_id"),
+                              ("status_log", "record_id"), ("folder_log", "record_id"), ("crystal_log", "atom_id")):
+            kb.execute(f"DELETE FROM {table} WHERE {column} = %s", (record_id,))
+        kb.execute("DELETE FROM verification WHERE review_item_id IN (SELECT id FROM review_item WHERE record_id = %s)",
+                   (record_id,))
+        kb.execute("DELETE FROM review_item WHERE record_id = %s", (record_id,))
+        kb.execute("DELETE FROM atom_revision WHERE atom_id = %s", (record_id,))
+        kb.execute("DELETE FROM atom WHERE id = %s", (record_id,))
+        for table in sync.PURGE_TABLES:
+            kb.execute(f"ALTER TABLE {table} ENABLE TRIGGER USER")
+
+
 # --- actions-r5-1: merge reads the texts as its preview did ---
 
 def test_actions_r5_1_a_merge_after_a_text_met_again_passes_on_the_first_click(kb):
+    # a guard of the same path with record links; it passes on fad687c5 too. The test that fails there for the
+    # reason of the finding (a file named by its twin in the copy) is in test_versions_round5_send.py
     lab = cloud_crystal(kb)
     other = write(kb, note("Стекло", "Стекло 6 мм"), status="verified")
     other_cloud = twin(kb, other, lab)                       # my record N and its cloud row N'
@@ -125,6 +153,23 @@ def test_actions_r5_2_a_merge_after_an_old_branch_takes_the_new_main_text(kb):
     merge_all(kb, mine, c3)
     taken = store.taken_of(kb, facts_in(kb, mine, lab))
     assert taken is not None and str(taken[0]) == str(wire(kb, c3))
+
+
+def test_actions_r5_2_a_merge_after_a_first_send_takes_the_new_main_text(kb):
+    lab = cloud_crystal(kb)
+    mine = write(kb, note("Регламент", "A", "5"), status="verified")
+    cloud = twin(kb, mine, lab)
+    now = my_edit(kb, mine, {"label": {"ru": "Регламент мой"}})
+    f = facts_in(kb, mine, lab)
+    # the first answer, as a base made before this round holds it: «send» with a seen text (c1) and no taken one;
+    # an answer «send» without a seen text (written since loss-r4-4) is covered by the table
+    store.answer(kb, f.pair, "send", agent=PERSON, seen_key=f.base_key, seen_revision=f.base_revision,
+                 seen_body=f.base_body, mine_before=now, mine_after=now, proposal=uuid7())
+    c2 = cloud_edit(kb, cloud, {"summary_plain": {"ru": "7"}})
+    merge_all(kb, mine, c2)
+    my_edit(kb, mine, {"summary_plain": {"ru": "5"}})      # I disagree with 7: 7 → 5 must be proposed
+    taken = store.taken_of(kb, facts_in(kb, mine, lab))
+    assert taken is not None and str(taken[0]) == str(wire(kb, c2))
 
 
 def test_actions_r5_3_a_merge_after_a_rebuilt_server_takes_the_merged_revision(kb):
@@ -181,7 +226,8 @@ def test_r5_waiting_pair_keeps_its_answer_when_its_record_is_published(kb):
     cloud = twin(kb, mine, lab)
     c2 = cloud_edit(kb, cloud, {"body": {"ru": "A\n\nB"}})
     actions.keep(kb, ref(mine), {"with": str(c2)}, agent=PERSON)
-    kb.execute("UPDATE version_pair SET cloud = NULL WHERE mine = %s", (mine,))       # synchronisation off
+    drop_row(kb, cloud)                    # synchronisation off: the cloud row goes, the pair stays (cloud NULL)
+    assert kb.execute("SELECT cloud FROM version_pair WHERE mine = %s", (mine,)).fetchone()[0] is None
     crystals.move(kb, lab, [ref(mine)], agent=PERSON)                                  # published while offline
     store.summary(kb, lab)
     answers = kb.execute("SELECT count(*) FROM version_answer va JOIN version_pair p ON p.id = va.pair "
@@ -272,8 +318,9 @@ def answer_step(row: Row, answer: str):
         rev, _ = row.cloud_change()
         row.changeset = merge_all(kb, row.mine, rev)[1]["changeset_id"]
     elif answer == "send":
+        # a sent version writes nothing at home, so it has nothing to undo (the changeset of my edit is no action
+        # about versions): the row «send, undo» is left out like «none, undo»
         now = row.my_change()
-        row.changeset = kb.execute("SELECT changeset_id FROM atom_revision WHERE id = %s", (now,)).fetchone()[0]
         store.answer(kb, row.facts().pair, "send", agent=PERSON, mine_before=now, mine_after=now,
                      proposal=uuid7())                       # as _sent writes it: the proposal waits on the server
 

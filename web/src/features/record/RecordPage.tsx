@@ -174,6 +174,11 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   const p = view.payload as unknown as Payload;
   const vocab = useQuery(q.vocab("kind", view.crystal?.id));
   const links = useQuery(q.links(view.ref));
+  const knownLabels = (l: typeof links.data): Record<string, string> =>
+    Object.fromEntries([
+      ...(l ?? []).map((x) => [x.other.ref, x.other.label]),
+      ...(view.about ?? []).map((a) => [a.ref, a.label]),
+    ]);
   const [active, setActive] = useState(0);
   const session = useQuery(q.session());
   // человек правит любую запись: правка — новая ревизия от его имени, история остаётся; правка записи
@@ -507,7 +512,10 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                     revision: view.revision,
                   }
                 }
-                labels={Object.fromEntries((view.about ?? []).map((a) => [a.ref, a.label]))}
+                // «About» and the linked records: a [[label]] of a later edit keeps the record it links to now
+                labels={knownLabels(links.data)}
+                // the links may answer after the editor opened (an edit address, a restored draft): saving waits
+                waitLabels={async () => knownLabels(await qc.ensureQueryData(q.links(view.ref)))}
                 onBodySelection={(value, from, to) => {
                   const range = selectionRange(value, from, to);
                   pick(range, range && (queued || value !== body) ? range.quote : "");
