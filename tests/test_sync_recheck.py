@@ -847,3 +847,93 @@ def test_a_stored_position_from_an_older_log_does_not_mask_a_change(two):
     records.set_status(server, "atom", record_id, "deprecated", agent="person:anna", reason="устарела")
     a.exchange()
     assert a.conn.execute("SELECT status FROM atom WHERE id = %s", (record_id,)).fetchone()[0] == "deprecated"
+
+
+# --- sync-1 (проверка PR 262): ушедшая единица не возвращается в unsent; ответ отмечает только свои ревизии ---
+
+def _push_does_not_connect(transport):
+    """Следующая попытка: GET /sync/state проходит, а push не находит имени сервера (запрос точно не ушёл)."""
+    real = transport.request
+
+    def request(method, path, **kw):
+        if path.endswith("/sync/push"):
+            raise sync.TransportError("the name of the server was not found", sent=False)
+        return real(method, path, **kw)
+
+    transport.request = request
+    return real
+
+
+def test_a_unit_sent_before_stays_sent_when_the_next_try_does_not_connect(two):
+    import psycopg
+    a, server = two["a"], two["server"]
+    record_id = rid(a.write(doc("Первый текст")))
+    a.transport.drop_answer = 1                              # сервер принял, ответ потерян
+    a.transport.rewrite = _no_pull
+    with pytest.raises(sync.SyncError):
+        a.exchange()
+    a.transport.rewrite = None
+    real = _push_does_not_connect(a.transport)
+    with pytest.raises(sync.SyncError):
+        a.exchange()
+    # первая попытка дошла до сервера: единица ждёт ответа, а не считается неотправленной
+    assert a.conn.execute("SELECT state FROM sync_outbox").fetchall() == [("sent",)]
+    with pytest.raises(psycopg.errors.RaiseException, match="exchange first"):
+        a.write(records=[(record_id, 1, doc("Правка без связи"))])
+    a.transport.request = real
+    a.exchange()
+    assert sync.get(a.conn, "team").state == "in_sync"
+    a.write(records=[(record_id, 1, doc("Правка после ответа"))])      # теперь — через сервер
+    a.exchange()
+    assert server.execute("SELECT payload->'label'->>'ru' FROM atom_current WHERE atom_id = %s",
+                          (record_id,)).fetchone()[0] == "Правка после ответа"
+    assert sync.summary(a.conn, a.crystal)["lost"] == 0
+
+
+def test_a_replayed_answer_marks_only_the_revisions_it_names(two):
+    a, server = two["a"], two["server"]
+    record_id = rid(a.write(doc("Первый текст")))
+    a.transport.drop_answer = 1
+    a.transport.rewrite = _no_pull
+    with pytest.raises(sync.SyncError):
+        a.exchange()
+    a.transport.rewrite = None
+    # единица снова unsent, как её возвращал прежний код, и в неё легла правка, которой сервер не видел
+    a.conn.execute("UPDATE sync_outbox SET state = 'unsent'")
+    a.write(records=[(record_id, 1, doc("Правка, которой сервер не видел"))])
+    edited = a.conn.execute("SELECT id FROM atom_current WHERE atom_id = %s", (record_id,)).fetchone()[0]
+    a.exchange()                                             # сервер повторяет прежний ответ: ревизия первого текста
+    assert server.execute("SELECT payload->'label'->>'ru' FROM atom_current WHERE atom_id = %s",
+                          (record_id,)).fetchone()[0] == "Первый текст"
+    assert a.conn.execute("SELECT 1 FROM sync_known WHERE ref = %s AND confirmed", (edited,)).fetchone() is None
+    assert sync.lost_revisions(a.conn, sync.get(a.conn, "team")) == [(record_id, edited)]
+    assert sync.summary(a.conn, a.crystal)["lost"] == 1
+    assert sync.get(a.conn, "team").state == "partial"
+
+
+# --- sync-2 (проверка PR 262): 408 и ответ не JSON на push — временный сбой, а не отказ единице ---
+
+@pytest.mark.parametrize("answer", [
+    sync.Answer(408, json.dumps({"code": "body_timeout", "detail": "the body did not arrive in time"}).encode()),
+    sync.Answer(200, b"<html>proxy</html>"),
+], ids=["408", "not-json"])
+def test_a_slow_line_answer_keeps_the_unit_and_sends_it_again(two, answer):
+    a, server = two["a"], two["server"]
+    record_id = rid(a.write(doc("Медленная линия")))
+
+    def slow(method, path, got):
+        if method == "POST" and path.endswith("/sync/push"):
+            return answer
+        return got
+
+    a.transport.rewrite = slow
+    with pytest.raises(sync.SyncError) as exc:
+        a.exchange()
+    assert exc.value.state == "offline"
+    assert a.conn.execute("SELECT state FROM sync_outbox").fetchall() == [("sent",)]
+    a.transport.rewrite = None
+    a.exchange()
+    assert a.conn.execute("SELECT state FROM sync_outbox").fetchall() == [("accepted",)]
+    assert server.execute("SELECT payload->'label'->>'ru' FROM atom_current WHERE atom_id = %s",
+                          (record_id,)).fetchone()[0] == "Медленная линия"
+    assert sync.get(a.conn, "team").state == "in_sync"
