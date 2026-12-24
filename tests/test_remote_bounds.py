@@ -543,10 +543,10 @@ def _names(answers):
 def _no_connect(monkeypatch):
     tried = []
 
-    def create_connection(address, *a, **kw):
+    def connect(self, address):                  # outside() connects a socket to the checked address itself
         tried.append(address[0])
         raise OSError("no network in this test")
-    monkeypatch.setattr(socket, "create_connection", create_connection)
+    monkeypatch.setattr(socket.socket, "connect", connect)
     return tried
 
 
@@ -676,6 +676,8 @@ def test_outside_closes_the_socket_that_tls_refused(serve):
     opened = []
 
     class Refusing:
+        verify_mode, check_hostname = ssl.CERT_REQUIRED, True   # what HTTPSConnection reads on 3.12
+
         def wrap_socket(self, sock, server_hostname=None):
             opened.append(sock)
             raise ssl.SSLError("refused by the test")
