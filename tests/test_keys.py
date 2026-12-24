@@ -238,3 +238,80 @@ def test_sign_claim_refuses_what_it_cannot_write():
         keys.sign_claim(PAIR, computer_claim(more=1))
     with pytest.raises(keys.KeyProblem):
         keys.sign_claim(PAIR, computer_claim(key=1.5))
+
+
+# --- чужой ввод: ответ, а не исключение (замечания координатора к 4c96ddb5) ---
+
+def test_deep_nesting_is_bad():
+    deep = "[" * 1500 + "]" * 1500
+    signed = '{"at":"%s","id":"a","key":%s,"set":"mldsa44-ed25519","v":1,"what":"computer"}' % (AT, deep)
+    assert len(signed) < keys.MAX_SIGNED
+    assert keys.check(raw_envelope(PAIR, signed), "computer", PAIR.public()) == keys.BAD
+    four = '{"at":"%s","id":"a","key":[[[["b"]]]],"set":"mldsa44-ed25519","v":1,"what":"computer"}' % AT
+    assert keys.check(raw_envelope(PAIR, four), "computer", PAIR.public()) == keys.BAD
+
+
+def test_lone_surrogate_is_bad():
+    good = keys.sign_claim(PAIR, computer_claim())
+    assert keys.check({**good, "signed": "\ud800"}, "computer", PAIR.public()) == keys.BAD
+    assert keys.check({**good, "sig": "\ud800"}, "computer", PAIR.public()) == keys.BAD
+    escaped = '{"at":"%s","id":"a","key":"\\ud800","set":"mldsa44-ed25519","v":1,"what":"computer"}' % AT
+    assert keys.check(raw_envelope(PAIR, escaped), "computer", PAIR.public()) == keys.BAD
+
+
+def claim_text(what: str, **fields) -> str:
+    return keys.canonical({"v": 1, "set": keys.SET, "what": what, "at": AT, **fields})
+
+
+@pytest.mark.parametrize("what, fields", [
+    ("computer", {"id": "a"}),                                                   # нет key
+    ("computer", {"id": "a", "key": 7}),                                         # key не строка
+    ("person", {"uid": "u", "id": "a", "key": None}),
+    ("replace", {"uid": "u", "from": "a", "to": "b"}),                           # нет why
+    ("join", {"server": "s", "crystal": "c", "uid": "u", "id": "a", "key": "b"}),             # ни code, ни nonce
+    ("join", {"server": "s", "crystal": "c", "uid": "u", "id": "a", "key": "b", "code": "x", "nonce": "y"}),
+    ("text", {"as": "author", "uid": "u", "id": "a", "key": "b", "record": "r", "base": None, "text": "t",
+              "with": ["v"]}),                                                   # with не у together
+    ("text", {"as": "together", "uid": "u", "id": "a", "key": "b", "record": "r", "base": None, "text": "t"}),
+    ("text", {"as": "together", "uid": "u", "id": "a", "key": "b", "record": "r", "base": None, "text": "t",
+              "with": ["v", 1]}),
+    ("card", {"id": "a", "n": True, "name": "Анна"}),                            # n — bool
+    ("card", {"id": "a", "n": 1, "name": "Анна", "gone": False}),                # gone только true
+    ("crystal", {"crystal": "c", "url": "u", "id": "a"}),                        # нет n
+])
+def test_missing_field_or_wrong_kind_is_bad(what, fields):
+    assert keys.check(raw_envelope(PAIR, claim_text(what, **fields)), what, PAIR.public()) == keys.BAD
+
+
+@pytest.mark.parametrize("what, fields", [
+    ("join", {"server": "s", "crystal": "c", "uid": "u", "id": "a", "key": "b", "nonce": "y", "pair": "p"}),
+    ("text", {"as": "together", "uid": "u", "id": "a", "key": "b", "record": "r", "base": "q", "text": "t",
+              "with": ["v", "w"]}),
+    ("text", {"as": "agent", "uid": "u", "id": "a", "key": "b", "record": "r", "base": None, "text": "t"}),
+    ("witness", {"uid": "u", "id": "a", "key": "b", "record": "r", "text": "t", "source": "s", "digest": "d",
+                 "quote": "q", "verdict": "v", "page": 3}),
+    ("card", {"id": "a", "n": 2400, "name": "Анна", "gone": True, "was": ["x"]}),
+    ("crystal", {"crystal": "c", "url": "u", "n": 2400, "id": "a"}),
+])
+def test_complete_claims_fit(what, fields):
+    assert keys.check(raw_envelope(PAIR, claim_text(what, **fields)), what, PAIR.public()) == keys.FITS
+
+
+def test_unknown_value_of_a_closed_list_is_unchecked():
+    text = claim_text("text", **{"as": "robot", "uid": "u", "id": "a", "key": "b", "record": "r", "base": None,
+                                 "text": "t"})
+    assert keys.check(raw_envelope(PAIR, text), "text", PAIR.public()) == keys.UNCHECKED
+    replace = claim_text("replace", uid="u", **{"from": "a"}, to="b", why="bored")
+    envelope = raw_envelope(PAIR, replace)
+    envelope["sig_to"] = b64url(OTHER.sign(replace.encode()))
+    assert keys.check(envelope, "replace", PAIR.public(), public_to=OTHER.public()) == keys.UNCHECKED
+
+
+def test_unknown_set_is_unchecked_whatever_the_signature():
+    signed = '{"at":"%s","id":"a","key":"b","set":"slh-dsa-x","v":1,"what":"computer"}' % AT
+    assert keys.check({"signed": signed, "sig": "AAAA"}, "computer", PAIR.public()) == keys.UNCHECKED
+
+
+def test_known_secret_gives_the_known_id():
+    """Сверено заданием keys на macOS Intel (cryptography 48.0.1) и Windows arm64 (51.0.1), запуск 51651687046."""
+    assert keys.derive(bytes(range(16)), "identity").id() == "jv5yl7W5ArXzS7iJxD_Ki5yBmxfvkNLuY4VYsRPR9C0"

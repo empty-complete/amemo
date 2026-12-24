@@ -40,18 +40,37 @@ SAMPLE = "keys-sample.json"
 
 FITS, BAD, UNCHECKED = "fits", "bad", "unchecked"
 COMMON = ("v", "set", "what", "at")
-# поля каждого вида (общая страница, раздел 2); незнакомое поле или вид — unchecked
-FIELDS: dict[str, frozenset[str]] = {what: frozenset(COMMON) | frozenset(extra) for what, extra in {
-    "person": ("uid", "id", "key"),
-    "computer": ("id", "key"),
-    "cancel": ("id", "key"),
-    "replace": ("uid", "from", "to", "why"),
-    "join": ("server", "crystal", "uid", "id", "key", "code", "nonce", "link", "pair"),
-    "text": ("as", "uid", "id", "key", "record", "base", "text", "with"),
-    "witness": ("uid", "id", "key", "record", "text", "source", "digest", "quote", "verdict", "page"),
-    "card": ("id", "n", "name", "about", "was", "now", "not", "gone", "key"),
-    "crystal": ("crystal", "url", "was", "n", "id"),
-}.items()}
+# поля каждого вида (общая страница, раздел 2): имя → (обязательно ли, вид значения). Незнакомое поле или вид —
+# unchecked; нет обязательного поля или вид значения не тот — bad. Виды: str — строка (id, имена, адреса); int — целое,
+# не bool; true — только true; strs — список строк; str|null — строка или null; str|int; str|strs.
+REQ, OPT = True, False
+SCHEMA: dict[str, dict[str, tuple[bool, str]]] = {
+    "person": {"uid": (REQ, "str"), "id": (REQ, "str"), "key": (REQ, "str")},
+    "computer": {"id": (REQ, "str"), "key": (REQ, "str")},
+    "cancel": {"id": (REQ, "str"), "key": (REQ, "str")},
+    "replace": {"uid": (REQ, "str"), "from": (REQ, "str"), "to": (REQ, "str"), "why": (REQ, "str")},
+    "join": {"server": (REQ, "str"), "crystal": (REQ, "str"), "uid": (REQ, "str"), "id": (REQ, "str"),
+             "key": (REQ, "str"), "code": (OPT, "str"), "nonce": (OPT, "str"), "link": (OPT, "str"),
+             "pair": (OPT, "str")},                          # ровно одно из code и nonce
+    "text": {"as": (REQ, "str"), "uid": (REQ, "str"), "id": (REQ, "str"), "key": (REQ, "str"),
+             "record": (REQ, "str"), "base": (REQ, "str|null"), "text": (REQ, "str"),
+             "with": (OPT, "strs")},                         # with есть ровно у as = together
+    "witness": {"uid": (REQ, "str"), "id": (REQ, "str"), "key": (REQ, "str"), "record": (REQ, "str"),
+                "text": (REQ, "str"), "source": (REQ, "str"), "digest": (REQ, "str"), "quote": (REQ, "str"),
+                "verdict": (REQ, "str"), "page": (OPT, "str|int")},
+    "card": {"id": (REQ, "str"), "n": (REQ, "int"), "name": (REQ, "str"), "about": (OPT, "str"),
+             "was": (OPT, "str|strs"), "now": (OPT, "str|strs"), "not": (OPT, "str|strs"), "gone": (OPT, "true"),
+             "key": (OPT, "str")},
+    "crystal": {"crystal": (REQ, "str"), "url": (REQ, "str"), "was": (OPT, "str"), "n": (REQ, "int"),
+                "id": (REQ, "str")},
+}
+FIELDS: dict[str, frozenset[str]] = {what: frozenset(COMMON) | frozenset(fields) for what, fields in SCHEMA.items()}
+# закрытые списки значений: незнакомое значение — unchecked
+VALUES: dict[tuple[str, str], frozenset[str]] = {
+    ("text", "as"): frozenset({"author", "agent", "together", "sender"}),
+    ("replace", "why"): frozenset({"merge", "lost", "set"}),
+}
+MAX_DEPTH = 3                                           # объект → список → строка; глубже не нужно ни одному виду
 VERSION = 1
 
 _SHOWN = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"              # id на экране: 20 знаков по 5 бит, первые 100 бит хэша
@@ -156,7 +175,7 @@ def _b64url(data: bytes) -> str:
 
 
 def _unb64url(text: str) -> bytes:
-    if not isinstance(text, str) or not text or "=" in text or any(c.isspace() for c in text):
+    if not isinstance(text, str) or not text or not text.isascii() or "=" in text or any(c.isspace() for c in text):
         raise KeyProblem("not base64url")
     try:
         data = base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
@@ -208,15 +227,34 @@ def _pairs(items):
     return seen
 
 
+def _too_deep(value: Any, depth: int = 0) -> bool:
+    if depth > MAX_DEPTH:
+        return True
+    if isinstance(value, dict):
+        return any(_too_deep(v, depth + 1) for v in value.values())
+    if isinstance(value, (list, tuple)):
+        return any(_too_deep(v, depth + 1) for v in value)
+    return False
+
+
 def canonical(claim: Mapping[str, Any]) -> str:
-    """Утверждение в виде RFC 8785; числа только целые."""
+    """Утверждение в виде RFC 8785; числа только целые, вложенность до MAX_DEPTH, строки — настоящий UTF-8."""
     import rfc8785
+
+    if _too_deep(claim):
+        raise KeyProblem("the claim is nested too deep")
 
     def walk(value):
         if isinstance(value, float):
             raise KeyProblem("a number that is not an integer")
+        if isinstance(value, str):
+            try:
+                value.encode("utf-8")
+            except UnicodeError as e:
+                raise KeyProblem("a string that is not UTF-8 (a lone surrogate)") from e
         if isinstance(value, dict):
             for k, v in value.items():
+                walk(k)
                 walk(v)
         elif isinstance(value, (list, tuple)):
             for v in value:
@@ -224,17 +262,20 @@ def canonical(claim: Mapping[str, Any]) -> str:
     walk(claim)
     try:
         return rfc8785.dumps(claim).decode("utf-8")
-    except rfc8785.CanonicalizationError as e:
-        raise KeyProblem(f"the claim cannot be written by RFC 8785: {e}") from e
+    except (rfc8785.CanonicalizationError, UnicodeError, RecursionError) as e:
+        raise KeyProblem(f"the claim cannot be written by RFC 8785: {type(e).__name__}") from e
 
 
 def parse_signed(signed: Any) -> dict | None:
-    """Строку `signed` разбирают и собирают заново: объект, без повторов ключей, числа целые, текст совпал."""
-    if not isinstance(signed, str) or len(signed.encode("utf-8")) > MAX_SIGNED:
+    """Строку `signed` разбирают и собирают заново: объект, без повторов ключей, числа целые, вложенность до
+    MAX_DEPTH, без одиноких суррогатов, текст совпал. Чужой ввод: любая неудача — None, а не исключение."""
+    if not isinstance(signed, str):
         return None
     try:
+        if len(signed.encode("utf-8")) > MAX_SIGNED:
+            return None
         claim = json.loads(signed, object_pairs_hook=_pairs, parse_float=_reject_float, parse_constant=_reject_float)
-    except ValueError:
+    except (ValueError, UnicodeError, RecursionError):
         return None
     if not isinstance(claim, dict):
         return None
@@ -243,6 +284,47 @@ def parse_signed(signed: Any) -> dict | None:
     except KeyProblem:
         return None
     return claim if again == signed else None
+
+
+def _kind_fits(value: Any, kind: str) -> bool:
+    def is_str(v):
+        return isinstance(v, str)
+
+    def is_strs(v):
+        return isinstance(v, list) and all(isinstance(x, str) for x in v)
+
+    def is_int(v):
+        return type(v) is int
+
+    return {"str": is_str, "int": is_int, "true": lambda v: v is True, "strs": is_strs,
+            "str|null": lambda v: v is None or is_str(v), "str|int": lambda v: is_str(v) or is_int(v),
+            "str|strs": lambda v: is_str(v) or is_strs(v)}[kind](value)
+
+
+def judge(claim: Mapping[str, Any], what: str) -> str:
+    """Поля утверждения знакомого вида с уже верной подписью: FITS, BAD (нет обязательного поля, вид значения не
+    тот) или UNCHECKED (версия, поле или значение незнакомы)."""
+    if any(not isinstance(claim.get(k), str) for k in ("set", "what", "at")) or type(claim.get("v")) is not int:
+        return BAD
+    if claim["v"] != VERSION:
+        return UNCHECKED
+    for name, (required, kind) in SCHEMA[what].items():
+        if name not in claim:
+            if required:
+                return BAD
+        elif not _kind_fits(claim[name], kind):
+            return BAD
+    if what == "join" and ("code" in claim) == ("nonce" in claim):
+        return BAD
+    if what == "text" and claim.get("as") in VALUES[("text", "as")] and \
+            ("with" in claim) != (claim.get("as") == "together"):
+        return BAD
+    if set(claim) - FIELDS[what]:
+        return UNCHECKED
+    for (kind, name), allowed in VALUES.items():
+        if kind == what and claim.get(name) not in allowed:
+            return UNCHECKED
+    return FITS
 
 
 def sign_claim(pair: Pair, claim: Mapping[str, Any], *, pair_to: Pair | None = None) -> dict:
@@ -254,6 +336,8 @@ def sign_claim(pair: Pair, claim: Mapping[str, Any], *, pair_to: Pair | None = N
     extra = set(body) - FIELDS[what]
     if extra:
         raise KeyProblem(f"fields not in a {what} claim: {', '.join(sorted(extra))}")
+    if judge(body, what) != FITS:
+        raise KeyProblem(f"a {what} claim with missing fields, a wrong kind of value or an unknown value")
     if (what == "replace") != (pair_to is not None):
         raise KeyProblem("only a replace claim is signed by two keys")
     signed = canonical(body)
@@ -267,7 +351,9 @@ def check(envelope: Any, what: str, public: bytes, *, public_to: bytes | None = 
     """`fits`, `bad` или `unchecked`. `what` — вид, которого ждут; `public` — открытый ключ того, кто обязан был
     подписать (у `replace` `public_to` — новый ключ). Подпись проверяется над строкой как она пришла, вместе с
     незнакомыми полями: не сошлась при знакомом наборе — `bad`; сошлась, но вид, поле или версия незнакомы —
-    `unchecked`; набор незнаком — `unchecked`, проверить нечем."""
+    `unchecked`; набор незнаком — `unchecked`, проверить нечем (размер `sig` тогда не смотрят: размер всей оболочки
+    ограничивает вызывающий). Нет обязательного поля или вид значения не тот — `bad`. Настоящее ли время `at` и
+    близко ли оно к сейчас, решают вызывающие в своих частях, не здесь. Чужой ввод исключений не даёт."""
     if what not in FIELDS:
         raise KeyProblem(f"unknown claim {what!r}")
     if not isinstance(envelope, Mapping):
@@ -277,7 +363,7 @@ def check(envelope: Any, what: str, public: bytes, *, public_to: bytes | None = 
         return BAD
     if claim.get("set") != SET:
         return UNCHECKED if isinstance(claim.get("set"), str) else BAD
-    data = envelope["signed"].encode("utf-8")
+    data = envelope["signed"].encode("utf-8")        # parse_signed уже проверил, что это UTF-8
     try:
         sig = _unb64url(envelope.get("sig"))
     except KeyProblem:
@@ -296,11 +382,7 @@ def check(envelope: Any, what: str, public: bytes, *, public_to: bytes | None = 
     found = claim.get("what")
     if found != what:
         return BAD if found in FIELDS else UNCHECKED
-    if any(not isinstance(claim.get(k), str) for k in ("set", "what", "at")) or type(claim.get("v")) is not int:
-        return BAD
-    if claim["v"] != VERSION or set(claim) - FIELDS[what]:
-        return UNCHECKED
-    return FITS
+    return judge(claim, what)
 
 
 # --- образец RFC и проверка на этом компьютере ---
