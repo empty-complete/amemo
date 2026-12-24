@@ -1330,6 +1330,12 @@
     "table_empty": "No rows."
   },
   "signin": {
+    "drafts": "Drafts in this browser",
+    "untitled": "Untitled",
+    "copy": "Copy",
+    "download": "Download",
+    "copied": "Copied",
+    "copy_failed": "Could not copy",
     "title": "Sign in to the shared service",
     "why": "This service is shared: sign in with a token from its owner (amemo token create). The token goes nowhere but this service.",
     "token": "Token",
@@ -2035,6 +2041,7 @@
     "invalid": "The invitation is not valid: it may be mistyped, expired or already used. Ask for a new one.",
     "too_many": "Too many attempts from this address. Wait a few minutes and try again.",
     "failed": "Could not join. Check the connection and try again.",
+    "not_yours": "This invitation is for another person.",
     "no_code": "The invitation code is missing. Open the full link you were sent.",
     "done": "You joined {{crystal}}",
     "role": "Your role: {{role}}",

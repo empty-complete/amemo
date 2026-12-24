@@ -14,7 +14,8 @@ def test_exposure_r4_1_the_send_preview_shows_the_address_of_a_cited_page(upload
     b, p = uploaded["b"], uploaded["ps"][0]
     url = "https://example.org/share?key=s3cr3t"
     page = objects.web(b.conn, url)
-    edit_mine(b, p, {"attachments": [{"object": f"obj:{page.object_id}", "object_version": page.n}]})
+    # a web page is a source, not an attachment (an attachment is a file with bytes: attachments.views)
+    edit_mine(b, p, {"sources": [{"object": f"obj:{page.object_id}", "object_version": page.n}]})
     preview = actions.send_preview(b.conn, f"atm:{p}", {"crystal": str(b.crystal)}, agent=b.agent)
     (shown,) = preview["files"]
     assert shown["url"] == url and shown["object"] == f"obj:{page.object_id}" and shown["kind"] == "web"
