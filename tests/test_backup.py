@@ -24,12 +24,15 @@ NOW = datetime(2026, 11, 5, 8, 0, 0, tzinfo=timezone.utc)
 
 
 def fill(dsn: str, store_root, docs) -> dict:
-    """Маленькая база: атом-документ, атомы с источником-файлом, связь, отметка полезности."""
+    """Маленькая база: атом-документ, атомы с источником-файлом (копия в хранилище), связь, отметка полезности."""
     with db.connect(dsn) as conn:
         db.prepare(conn)
         store = ObjectStore(store_root)
-        resolved = objects.resolve_sources(conn, store, docs, {"sources": [{"path": PDF, "quote": "Таблица 1.1"}]},
-                                           agent=AGENT)
+        # копия, а не файл на месте (lit-1): эти тесты проверяют копию хранилища в снимке; версии без копии — в
+        # tests/test_files_in_place.py и tests/test_literature_road.py
+        copied = objects.store_file(conn, store, docs / PDF, "СП 99.pdf", agent=AGENT)
+        resolved = {"sources": [{"object": copied.ref, "object_version": copied.n, "digest": copied.digest,
+                                 "quote": "Таблица 1.1"}]}
         written = records.commit(conn, [
             Item("atom", {"ref": "@doc", "kind": "document", "key": "sp99", "label": {"ru": "СП 99"}}),
             Item("atom", {"ref": "@wind", "kind": "fact", "key": "wind", "label": {"ru": "Ветровое давление района"},
