@@ -6665,12 +6665,17 @@ export interface components {
         };
         ObjectVersionView: {
             n: number;
-            /** @description null — у сайта и переписки (копии файла нет) */
+            /** @description null — у сайта и переписки (файла нет) */
             digest: string | null;
             size: number | null;
             /** Format: date-time */
             recorded_at: string;
             cited_by?: number;
+            /**
+             * @description Где файл версии на этом компьютере: копия в хранилище, файл с тем же содержимым в папке документов или нигде. Только в GET /objects/{id} и только у версии файла
+             * @enum {string|null}
+             */
+            state?: "copy" | "in_place" | "not_found" | null;
         };
         ObjectView: {
             id: string;

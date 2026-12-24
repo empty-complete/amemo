@@ -41,10 +41,10 @@ from .report import Report
 
 LEVEL = 2
 log = logging.getLogger(__name__)
-# итоги, которые может вернуть уровень 2 (подмножество SourceVerdict; no_file сюда не входит: путь без файла —
-# source_unresolved)
-VERDICTS = frozenset({"ok", "moved", "fuzzy", "by_locator", "unresolved", "not_found", "no_text", "external",
-                      "error"})
+# итоги, которые может вернуть уровень 2 (подмножество SourceVerdict). no_file — «файла здесь нет; эта база источник
+# не сверяла»: ни копии, ни файла на месте, ни хранимого текста. Путь без файла — по-прежнему source_unresolved
+VERDICTS = frozenset({"ok", "moved", "fuzzy", "by_locator", "unresolved", "not_found", "no_file", "no_text",
+                      "external", "error"})
 PREFIX = {"table": "табл. ", "clause": "п. ", "figure": "рис. "}
 LOCATORS = ("table", "clause", "figure", "formula", "heading")
 ONE_PAGE_OK = (".md", ".txt")              # одностраничное ok без цитаты принимается только у них
@@ -158,7 +158,7 @@ def judge_source(conn: psycopg.Connection, store: ObjectStore, target: str, sour
     resolve и judge, что у check, без разбора путей, подстановки редакции и сверки чисел. Для импорта подборки:
     тело уже записано, итог — в его строку source. Копии файла нет — StoreError (вызывающий проверяет заранее).
     rules — сведённые правила вида записи (строгость, strict); без них сверка строгая."""
-    run = _Level2(conn, store, Path("."), report, None)
+    run = _Level2(conn, store, store.docs, report, None)
     where = f"sources[{position}]"
     src = run.resolve(source, where)
     if src is None:
@@ -279,8 +279,8 @@ class _Level2:
         if key not in self.texts:
             try:
                 got = objects.extraction(self.conn, self.store, src["object"], src["object_version"])
-            except FileNotFoundError as e:             # копии версии нет — хранилище не в порядке, а не данные
-                raise StoreError(f"{where}: the store has no copy of the file ({e})") from e
+            except FileNotFoundError as e:             # файл ушёл между поиском и чтением — его здесь нет
+                raise objects.NotHere(f"{where}: the file is gone ({e})") from e
             except (StoreError, psycopg.Error):
                 raise
             except Exception as e:                     # сбой разбора файла (PyMuPDF, openpyxl …) — не ошибка данных
@@ -315,6 +315,13 @@ class _Level2:
             return SourceCheck(i, None, None, None)              # источник сущности-документа — сам файл
         try:
             doc, no_ocr = self.text(src, where)
+        except objects.NotHere:
+            # ни копии, ни файла на месте, ни хранимого текста: итог no_file, а не ошибка хранилища. Запись модели
+            # получает замечание: свидетельства сверки (lit-29 и дальше) у неё нет
+            if (self.agent or "").startswith("model:"):
+                self.add("warning", "source_unchecked", where,
+                         f"The file «{name}» is not here and its text was never read: the place is not checked")
+            return SourceCheck(i, "no_file", None, None)
         except _ExtractError as e:
             self.add("warning", "source_error", where, f"Text extraction failed: {e}",
                      error=type(e.__cause__).__name__)

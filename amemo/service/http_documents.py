@@ -26,7 +26,7 @@ def open_copy(conn, state, store, oid, version, item):
         api._check_object_version(conn, oid, version)
     if version > item["version"]:
         raise Refused("version_conflict", 409)
-    path = api._copy(store, oid, version)
+    path = api._copy(conn, store, oid, version)
     ext = path.suffix.lower()
     with path.open("rb") as file:
         header = file.read(16)

@@ -7507,10 +7507,11 @@ components:
       required: [n, digest, size, recorded_at]
       properties:
         n: { type: integer }
-        digest: { type: [string, "null"], description: "null — у сайта и переписки (копии файла нет)" }
+        digest: { type: [string, "null"], description: "null — у сайта и переписки (файла нет)" }
         size: { type: [integer, "null"] }
         recorded_at: { type: string, format: date-time }
         cited_by: { type: integer }
+        state: { type: [string, "null"], enum: [copy, in_place, not_found, null], description: "Где файл версии на этом компьютере: копия в хранилище, файл с тем же содержимым в папке документов или нигде. Только в GET /objects/{id} и только у версии файла" }
 
     ObjectView:
       type: object

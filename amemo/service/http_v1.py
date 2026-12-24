@@ -379,7 +379,7 @@ def get_changes(request: Request) -> JSONResponse:
 
 def get_object(request: Request) -> JSONResponse:
     with connection(request) as conn:
-        return JSONResponse(api.object_view(conn, request.path_params["id"]))
+        return JSONResponse(api.object_view(conn, request.path_params["id"], request.app.state.store))
 
 
 def get_object_content(request: Request) -> FileResponse:
