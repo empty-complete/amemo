@@ -347,7 +347,7 @@ def tls_files(tmp_path_factory):
     folder = tmp_path_factory.mktemp("tls")
     cert, key = folder / "cert.pem", folder / "key.pem"
     subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=127.0.0.1",
-                    "-addext", "subjectAltName=IP:127.0.0.1", "-keyout", str(key), "-out", str(cert)],
+                    "-addext", "subjectAltName=IP:127.0.0.1,DNS:two.test", "-keyout", str(key), "-out", str(cert)],
                    check=True, capture_output=True)
     return cert, key
 
@@ -443,6 +443,7 @@ def test_outside_refuses_a_private_address_without_a_request(tls, trust):
     ("10.0.0.5", False), ("192.168.1.1", False), ("172.30.0.2", False), ("127.0.0.1", False), ("::1", False),
     ("169.254.169.254", False), ("fe80::1", False), ("fd00::1", False), ("100.64.0.1", False), ("0.0.0.0", False),
     ("::ffff:10.0.0.5", False), ("::ffff:127.0.0.1", False), ("2002:0a00:0005::1", False), ("224.0.0.1", False),
+    ("64:ff9b::a00:1", False), ("64:ff9b::5db8:d822", True), ("64:ff9b:1::1", False),   # NAT64: IPv4 внутри
 ])
 def test_public_address_unwraps_ipv4_inside_ipv6(address, public):
     assert remote.public_address(address) is public
@@ -562,3 +563,43 @@ def test_outside_takes_the_private_names_from_settings(tls, trust, tmp_path, mon
 def test_outside_private_must_be_names(tmp_path):
     with pytest.raises(settings.SettingsError):
         settings.load({"HOME": str(tmp_path), "AMEMO_OUTSIDE_PRIVATE": "https://team.example"})
+
+
+@pytest.mark.parametrize("url", ["https://[x", "https://[::1/a", "https://127.0.0.1:99999/a", "https://a..b/a"])
+def test_outside_calls_a_broken_address_a_bad_address(url):
+    with pytest.raises(remote.RemoteError) as e:
+        remote.outside("GET", url, private=LOCAL)
+    assert e.value.code == "bad_address"
+
+
+def test_outside_encodes_a_path_and_a_query_outside_ascii(tls, trust):
+    url, seen = tls(_json(200, {"ok": True}))
+    assert remote.outside("GET", f"{url}/страница с пробелом?имя=Анна&x=%41", private=LOCAL, context=trust) == \
+        {"ok": True}
+    assert seen[0]["path"] == ("/%D1%81%D1%82%D1%80%D0%B0%D0%BD%D0%B8%D1%86%D0%B0%20%D1%81%20%D0%BF%D1%80%D0%BE%D0"
+                               "%B1%D0%B5%D0%BB%D0%BE%D0%BC?%D0%B8%D0%BC%D1%8F=%D0%90%D0%BD%D0%BD%D0%B0&x=%41")
+
+
+def test_outside_tries_the_next_address_when_the_first_refuses_to_connect(tls, trust, monkeypatch):
+    """У имени два адреса, первый не принимает соединения (на 127.0.0.2 этот порт никто не слушает): второй — тот
+    же срок, тот же запрос, сертификат по имени."""
+    url, seen = tls(_json(200, {"ok": True}))
+    port = int(url.rsplit(":", 1)[1])
+    getaddrinfo, calls = _names([["127.0.0.2", "127.0.0.1"]])
+    monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+    assert remote.outside("GET", f"https://two.test:{port}/a", private=("two.test",), context=trust) == {"ok": True}
+    assert len(seen) == 1 and calls == ["two.test"]
+
+
+def test_outside_closes_the_socket_that_tls_refused(serve):
+    url = serve(_answer(200, b"{}"))
+    port = int(url.rsplit(":", 1)[1])
+    opened = []
+
+    class Refusing:
+        def wrap_socket(self, sock, server_hostname=None):
+            opened.append(sock)
+            raise ssl.SSLError("refused by the test")
+    with pytest.raises(remote.RemoteError) as e:
+        remote.outside("GET", f"https://127.0.0.1:{port}/a", private=LOCAL, context=Refusing())
+    assert e.value.code == "unreachable" and len(opened) == 1 and opened[0].fileno() == -1

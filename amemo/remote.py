@@ -23,7 +23,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 import psycopg
 
@@ -294,12 +294,21 @@ def _request(method: str, url: str, *, body: dict | None = None, token: str | No
 
 # --- сервер без подключения: заявка, её ответ, страница чужого кристалла («Доступ», «Адреса») ---
 
+_NAT64 = ipaddress.IPv6Network("64:ff9b::/96")
+_NAT64_LOCAL = ipaddress.IPv6Network("64:ff9b:1::/48")
+
+
 def public_address(address: str) -> bool:
-    """Адрес в общей сети: is_global после того, как IPv4 внутри IPv6 (::ffff:a.b.c.d, 6to4, Teredo) развёрнут;
-    многоадресный, зарезервированный, loopback и link-local — нет."""
+    """Адрес в общей сети: is_global после того, как IPv4 внутри IPv6 (::ffff:a.b.c.d, 6to4, Teredo, NAT64
+    64:ff9b::/96) развёрнут; местный NAT64 64:ff9b:1::/48, многоадресный, зарезервированный, loopback и link-local —
+    нет."""
     ip = ipaddress.ip_address(address.split("%")[0])
     if ip.version == 6:
+        if ip in _NAT64_LOCAL:
+            return False
         inner = ip.ipv4_mapped or ip.sixtofour or (ip.teredo[1] if ip.teredo else None)
+        if inner is None and ip in _NAT64:
+            inner = ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
         if inner is not None:
             ip = inner
     return ip.is_global and not (ip.is_multicast or ip.is_reserved or ip.is_loopback or ip.is_link_local)
@@ -331,17 +340,34 @@ def _resolve(host: str, port: int, timeout: float) -> list[str]:
 
 
 class _Pinned(http.client.HTTPSConnection):
-    """HTTPS ровно на проверенный адрес: имя второй раз не разрешается, сертификат сверяется с именем из URL
-    (server_hostname). Сырой сокет отдаётся сторожу сразу после соединения — до TLS."""
+    """HTTPS ровно на проверенные адреса: имя второй раз не разрешается, сертификат сверяется с именем из URL
+    (server_hostname). Адреса пробуются по порядку в одном сроке, следующий — только когда соединение не
+    установилось (не после TLS и не после отправки запроса). Сырой сокет отдаётся сторожу сразу после соединения —
+    до TLS; отказ TLS закрывает его сразу."""
 
-    def __init__(self, host: str, port: int, address: str, context, timeout: float, guard):
-        super().__init__(host, port, timeout=timeout, context=context)
-        self._address, self._tls, self._guard = address, context, guard
+    def __init__(self, host: str, port: int, addresses: list[str], context, end: float, guard):
+        super().__init__(host, port, timeout=min(TIMEOUT, max(end - time.monotonic(), 0.001)), context=context)
+        self._addresses, self._tls, self._end, self._guard = addresses, context, end, guard
 
     def connect(self):
-        sock = socket.create_connection((self._address, self.port), self.timeout)
-        self._guard(sock)
-        self.sock = self._tls.wrap_socket(sock, server_hostname=self.host)
+        failed: OSError | None = None
+        for address in self._addresses:
+            left = self._end - time.monotonic()
+            if left <= 0:
+                break
+            try:
+                sock = socket.create_connection((address, self.port), min(TIMEOUT, left))
+            except OSError as e:
+                failed = e
+                continue
+            try:
+                self._guard(sock)
+                self.sock = self._tls.wrap_socket(sock, server_hostname=self.host)
+            except BaseException:
+                sock.close()
+                raise
+            return
+        raise failed or TimeoutError("the deadline of the request has passed")
 
 
 def outside(method: str, url: str, body: dict | None = None, *, private: tuple[str, ...] | None = None,
@@ -352,15 +378,15 @@ def outside(method: str, url: str, body: dict | None = None, *, private: tuple[s
     AMEMO_OUTSIDE_PRIVATE, пусто). Ответ и тело отказа не больше limits.OUTSIDE_MAX байт, весь запрос не дольше
     limits.OUTSIDE_DEADLINE секунд; без переадресаций (3xx — отказ http_3xx) и без токена: заголовка Authorization
     нет никогда. context — SSLContext (тесты: свой корень), по умолчанию системные корни."""
-    parts = urlsplit((url or "").strip())
     try:
+        parts = urlsplit((url or "").strip())
         port = parts.port or 443
-    except ValueError:
-        port = None
-    host = (parts.hostname or "").lower()
+        host = (parts.hostname or "").lower().encode("idna").decode("ascii") if parts.hostname else ""
+    except (ValueError, UnicodeError):
+        raise RemoteError(f"the address {url!r}: https://host[:port]/path is required", code="bad_address") from None
     if parts.scheme != "https":
         raise RemoteError(f"the address {url!r}: only https is allowed here", code="not_https")
-    if not host or port is None or parts.username is not None or parts.password is not None or parts.fragment:
+    if not host or parts.username is not None or parts.password is not None or parts.fragment:
         raise RemoteError(f"the address {url!r}: https://host[:port]/path is required", code="bad_address")
     if private is None:
         private = settings.load().outside_private
@@ -371,7 +397,9 @@ def outside(method: str, url: str, body: dict | None = None, *, private: tuple[s
     if host not in private and not all(public_address(a) for a in addresses):
         raise RemoteError(f"the address {url!r} leads into a private network: it is not asked",
                           code="address_private", status=400)
-    path = (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
+    # путь и запрос — по правилам URL: буквы не ASCII и пробелы закодированы, «%» уже закодированного не трогается
+    path = quote(parts.path or "/", safe="/%:@!$&'()*+,;=-._~") + \
+        (f"?{quote(parts.query, safe='/%:@!$&()*+,;=?-._~')}" if parts.query else "")
     data = json.dumps(body).encode() if body is not None else None
     headers = {"Accept": "application/json"}
     if data is not None:
@@ -394,8 +422,7 @@ def outside(method: str, url: str, body: dict | None = None, *, private: tuple[s
     left = end - time.monotonic()
     if left <= 0:
         raise RemoteError(f"no connection to {host}: the server answers too slowly", code="unreachable", status=503)
-    connection = _Pinned(host, port, addresses[0], context or ssl.create_default_context(), min(TIMEOUT, left),
-                         guard)
+    connection = _Pinned(host, port, addresses, context or ssl.create_default_context(), end, guard)
     timer = threading.Timer(left, kill)
     timer.daemon = True
     timer.start()
