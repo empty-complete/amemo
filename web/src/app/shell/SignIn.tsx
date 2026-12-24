@@ -3,7 +3,10 @@ import { useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { auth, useAuthNeeded } from "../../api/auth";
+import { draftFile, type LeftDraft, leftDrafts } from "../../features/write/drafts";
 import { Check } from "../../ui/Check";
+import { IconButton } from "../../ui/IconButton";
+import { useCopy } from "../../ui/useCopy";
 
 /** Вход в общую службу: служба ответила 401 — нужен токен владельца (amemo token create). Поверх интерфейса,
  * пока не войдёте; после входа запросы повторяются. */
@@ -59,6 +62,55 @@ export function SignIn() {
           {t("signin.enter")}
         </Button>
       </form>
+      <LeftDrafts />
     </div>
+  );
+}
+
+/** A file in the downloads, made in the browser: the draft needs no service. */
+function download(name: string, text: string) {
+  const href = URL.createObjectURL(new Blob([text], { type: "text/markdown;charset=utf-8" }));
+  const a = document.createElement("a");
+  a.href = href;
+  a.download = draftFile(name);
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(href), 1000);
+}
+
+/** Drafts still in this browser (unsaved text): copy or download them without signing in. Nothing is removed. */
+function LeftDrafts() {
+  const { t } = useTranslation();
+  const { copy, message } = useCopy(t("signin.copy_failed"));
+  const [list] = useState<LeftDraft[]>(leftDrafts);
+  if (!list.length) return null;
+  return (
+    <section className="signin__box signin__drafts" aria-labelledby="signin-drafts">
+      <h2 id="signin-drafts" className="title">
+        {t("signin.drafts")}
+      </h2>
+      <ul>
+        {list.map((d) => {
+          const name = d.name || t("signin.untitled");
+          return (
+            <li key={d.key}>
+              <span className="signin__name">{name}</span>
+              <IconButton
+                icon="copy"
+                label={t("signin.copy")}
+                onPress={() => void copy(d.text, t("signin.copied"))}
+              />
+              <IconButton
+                icon="download"
+                label={t("signin.download")}
+                onPress={() => download(d.name, d.text)}
+              />
+            </li>
+          );
+        })}
+      </ul>
+      <span role="status" className="muted">
+        {message}
+      </span>
+    </section>
   );
 }

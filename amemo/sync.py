@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import http.client
 import json
 import logging
 import re
@@ -53,6 +54,8 @@ ORDER = ("person", "changeset", "object", "folder", "record", "revision", "link"
 STATUSES = ("draft", "needs_review", "auto_verified", "verified", "rejected", "deprecated", "superseded")
 REVIEW_STATES = ("none", "pending", "accepted", "declined")
 ITEM_STATES = ("queued", "claimed", "done", "obsolete")
+# where a violation of a check report names the i-th record of a push unit (@s<i>, items[<i>]: loss-26)
+_AT_RECORD = re.compile(r"^(?:@s(\d+)|items\[(\d+)\])(?::|$)")
 
 
 class SyncError(ValueError):
@@ -77,7 +80,7 @@ class Answer:
     def json(self):
         try:
             return json.loads(self.body or b"null")
-        except ValueError:
+        except (ValueError, RecursionError):           # и вложенность [[[… глубже предела
             raise SyncError("the server answered with something that is not JSON") from None
 
 
@@ -114,7 +117,9 @@ class UrlTransport(Transport):
     def __init__(self, url: str, token: str, timeout: float = 60.0, first_timeout: float = 10.0):
         self.url, self.token, self.timeout = url, token, timeout
         # a server that takes the connection and never answers is given up on after first_timeout, not timeout
-        # (simple-23): only until it has answered once
+        # (simple-23): only for a first GET /sync/state (the exchange, the send preview), which a working server
+        # answers at once; any other first request (a forwarded action, a publish preview, the join of a large
+        # bundle) may honestly take longer and keeps the full timeout
         self.first_timeout, self.answered = first_timeout, False
 
     def request(self, method, path, *, params=None, json_body=None, data=None, headers=None) -> Answer:
@@ -132,16 +137,25 @@ class UrlTransport(Transport):
             head["Content-Type"] = "application/octet-stream"
         request = urllib.request.Request(url, data=data, method=method, headers=head)
         request.add_unredirected_header("Authorization", f"Bearer {self.token}")
-        timeout = self.timeout if self.answered else min(self.timeout, self.first_timeout)
+        short = not self.answered and method == "GET" and path.split("?", 1)[0].endswith("/sync/state")
+        timeout = min(self.timeout, self.first_timeout) if short else self.timeout
         try:
             with remote._open(request, timeout) as response:
                 self.answered = True
                 return Answer(response.status, _read(response), response.headers.get("Content-Type", ""))
         except urllib.error.HTTPError as e:
             self.answered = True
-            return Answer(e.code, e.read() or b"", e.headers.get("Content-Type", "") if e.headers else "")
+            # отказ, тело которого оборвалось или не пришло вовремя, — обрыв связи, а не отказ: единица остаётся
+            # отправленной и уходит снова с тем же id (иначе push пометил бы её отклонённой без причины)
+            try:
+                body = remote.error_body(e, broken=True)
+            except remote.Unbounded as u:
+                raise TransportError(f"the refusal of the server broke off: {u}", sent=True) from None
+            return Answer(e.code, body, e.headers.get("Content-Type", "") if e.headers else "")
         except (urllib.error.URLError, OSError) as e:
             raise TransportError(str(getattr(e, "reason", e)), sent=_maybe_sent(e)) from None
+        except http.client.HTTPException as e:
+            raise TransportError(f"the answer of the server broke off ({type(e).__name__})", sent=True) from None
 
     def download(self, path: str, dest, limit: int) -> None:
         import urllib.error
@@ -160,9 +174,15 @@ class UrlTransport(Transport):
                         raise SyncError(f"the file is larger than {limit} bytes", code="too_large")
                     out.write(chunk)
         except urllib.error.HTTPError as e:
-            raise _classify(Answer(e.code, e.read() or b"")) from None
+            try:
+                body = remote.error_body(e, broken=True)
+            except remote.Unbounded as u:
+                raise TransportError(f"the refusal of the server broke off: {u}", sent=True) from None
+            raise _classify(Answer(e.code, body)) from None
         except (urllib.error.URLError, OSError) as e:
             raise TransportError(str(getattr(e, "reason", e)), sent=True) from None
+        except http.client.HTTPException as e:
+            raise TransportError(f"the file broke off ({type(e).__name__})", sent=True) from None
 
 
 def _maybe_sent(e: BaseException) -> bool:
@@ -173,13 +193,14 @@ def _maybe_sent(e: BaseException) -> bool:
 
 
 def _read(response) -> bytes:
-    chunks, size = [], 0
-    while chunk := response.read(1 << 16):
-        size += len(chunk)
-        if size > BODY_MAX:
-            raise SyncError(f"the answer of the server is larger than {BODY_MAX} bytes", code="page_too_large")
-        chunks.append(chunk)
-    return b"".join(chunks)
+    from . import remote
+
+    try:
+        return remote.read_bounded(response, BODY_MAX)
+    except remote.Unbounded as e:
+        if e.what == "broken":                        # обрыв посреди ответа: связи нет, запрос мог дойти
+            raise TransportError(str(e), sent=True) from None
+        raise SyncError(f"the answer of the server is larger than {BODY_MAX} bytes", code="page_too_large") from None
 
 
 def transport_for(conn: psycopg.Connection, name: str) -> Transport:
@@ -1230,7 +1251,21 @@ def _state(conn, remote: Remote, transport: Transport, *, adopt: bool = False) -
         from . import team_kinds
         if conn.execute("SELECT 1 FROM crystal WHERE id = %s", (remote.crystal,)).fetchone() is not None:
             team_kinds.from_state(conn, remote.crystal, state["kinds"])
+    if remote.crystal is not None:
+        remember_features(conn, remote.crystal, state)
     return state
+
+
+def remember_features(conn: psycopg.Connection, crystal, state: dict) -> None:
+    """What the server of the crystal can do (the features of its GET /sync/state), for the versions view
+    (view.server_ok): written by every exchange and by the send preview, which both read the state here; only when it
+    changed, so an exchange without changes writes nothing. A state without a list is an old server: an empty list."""
+    features = sorted({str(f) for f in state.get("features") or []})
+    key = f"versions_features:{crystal}"
+    row = conn.execute("SELECT value FROM meta WHERE key = %s", (key,)).fetchone()
+    if row is None or row[0] != features:
+        conn.execute("INSERT INTO meta (key, value) VALUES (%s, %s) ON CONFLICT (key) DO UPDATE SET value = "
+                     "EXCLUDED.value", (key, Jsonb(features)))
 
 
 def pull(conn: psycopg.Connection, name: str, transport: Transport, *, store=None, limit: int = 500,
@@ -1801,9 +1836,6 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
                     blocked |= _split_refused(conn, remote, unit_id, body, recs, revs, links, report)
                     _retry_after_answer(conn, remote)
     return {"sent": sent, "accepted": accepted, "rejected": rejected}
-
-
-_AT_RECORD = __import__("re").compile(r"^(?:@s(\d+)|items\[(\d+)\])(?::|$)")
 
 
 def _split_refused(conn, remote: Remote, unit_id, body: dict, recs, revs, links, report) -> set:
@@ -2861,20 +2893,28 @@ def _sending_differs(conn, remote: Remote, items: list[dict], body: dict) -> str
 _BACKOFF: dict[str, tuple[int, float]] = {}      # имя подключения → (сбоев подряд, не раньше этого time.monotonic)
 
 
-PARALLEL = 4                    # crystals exchanged at once by the background exchange (each on its own connection)
+PARALLEL = 3                    # crystals exchanged at once by the background exchange (each on its own connection):
+#                                 of the 8 connections of the service's pool, 5 stay for the person
 
 
-def exchange_all(conn: psycopg.Connection, *, store=None, now=None, connect=None) -> bool:
+def exchange_all(conn: psycopg.Connection | None, *, store=None, now=None, connect=None) -> bool:
     """Фоновый обмен службы: каждый подключённый кристалл с синхронизацией, кроме ждущих человека (revoked,
     other_server, history_changed, format_newer). У каждого — своя пауза после сбоев (30 с, вдвое, до 15 минут): сбой
     одного не замедляет другие. Любая ошибка обмена одного кристалла (не только SyncError) — его состояние conflict с
     текстом ошибки; остальные обмениваются. connect — фабрика соединений (пул службы, контекстный менеджер): тогда
     каждый кристалл обменивается в своём потоке со своим соединением, не больше PARALLEL сразу, и сервер, который
-    не отвечает, не задерживает другие (simple-23); без неё — по очереди на conn. Вернуть True."""
+    не отвечает, не задерживает другие (simple-23); без неё — по очереди на conn. With connect and conn None the
+    names are read on a connection of their own that goes back to the pool before any exchange starts: no connection
+    is held while the servers are waited for. Вернуть True."""
     import time
     now = time.monotonic() if now is None else now
-    names = [r[0] for r in conn.execute("SELECT name FROM remote WHERE sync AND (sync_state IS NULL OR "
-                                        "sync_state <> ALL(%s)) ORDER BY name", (list(STOPPED),)).fetchall()]
+    query = ("SELECT name FROM remote WHERE sync AND (sync_state IS NULL OR sync_state <> ALL(%s)) ORDER BY name",
+             (list(STOPPED),))
+    if conn is None:
+        with connect() as reader:
+            names = [r[0] for r in reader.execute(*query).fetchall()]
+    else:
+        names = [r[0] for r in conn.execute(*query).fetchall()]
     names = [n for n in names if now >= _BACKOFF.get(n, (0, 0.0))[1] and n not in BUSY]
     if connect is None or len(names) < 2:
         for name in names:
