@@ -550,6 +550,7 @@ class _Apply:
         self._fresh: dict[tuple, uuid.UUID] = {}
         self._agent_cache: dict[tuple, str] = {}
         self.page = _Page(conn, remote.crystal, docs)       # what one statement per page knows (first read)
+        self.deferred: dict | None = None    # records to project at the end of the page's one savepoint
         self.seq: int | None = None          # отметка журнала, с которой пришёл применяемый документ
         self.page_next: int | None = None    # отметка, до которой дойдёт копия с этой порцией
 
@@ -878,11 +879,21 @@ class _Apply:
         self.project(record_id)
         self.known(local, "revision")
 
-    def project(self, record_id: uuid.UUID) -> None:
+    def project(self, record_id: uuid.UUID, *, quick: bool = False) -> None:
         """Проекции записи из её текущей ревизии (ключ, вид, редакция, поиск). Ключ, который в кристалле занят
         неотправленной записью, снимается с неё (её тело не меняется; сервер её с этим ключом всё равно не примет);
-        занят записью, которую сервер знает, — порция не применяется."""
+        занят записью, которую сервер знает, — порция не применяется. Inside
+        the one savepoint of a page (deferred is a dict) the record is only noted and projected once at the end of
+        the page; quick — without a savepoint of its own: a taken key fails the page, which is then applied document
+        by document as before."""
         from . import search
+        if self.deferred is not None:
+            self.deferred[record_id] = None
+            return
+        if quick:
+            records._refresh(self.conn, "atom", record_id)
+            search.refresh_record(self.conn, "atom", record_id)
+            return
         for _ in range(2):
             try:
                 with self.conn.transaction():
@@ -1120,12 +1131,19 @@ def _apply_docs(conn, remote: Remote, work: "_Apply", everything, seq, seq_of, i
     if len(everything) > 1 and all(pid is None for _, pid in everything):
         try:
             with conn.transaction():
+                # the projections of a record (key, kind, edition, search) once at the end of the page, not after
+                # each of its revisions, and without a savepoint of their own: any failure falls back as below
+                work.deferred = {}
                 for d, _ in everything:
                     _check_doc(d, remote, inside, objects_)
                     work.seq = seq
                     getattr(work, d["type"])(d)
+                deferred, work.deferred = work.deferred, None
+                for record_id in deferred:
+                    work.project(record_id, quick=True)
             return len(everything)
         except APPLY_ERRORS:
+            work.deferred = None
             work.agents.clear()
             work._agent_cache.clear()
             work._fresh.clear()
