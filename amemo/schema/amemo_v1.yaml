@@ -273,6 +273,8 @@ enums:
         annotations: {label_ru: "сайт или переписка", label_en: "external source", definition_ru: "Источник — страница сайта или переписка."}
       source_error:
         annotations: {label_ru: "сбой источника", label_en: "source error", definition_ru: "Сбой извлечения или сверки."}
+      source_unchecked:
+        annotations: {label_ru: "источник не сверен", label_en: "source not checked", definition_ru: "Файла здесь нет, и его текст не читался: цитата не сверена. Предупреждение у новой записи модели без свидетельства."}
       numbers_unchecked:
         annotations: {label_ru: "числа не сверены", label_en: "numbers unchecked", definition_ru: "Числа не с чем сверить: нет фрагментов."}
       label_long:

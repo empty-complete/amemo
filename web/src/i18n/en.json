@@ -1436,6 +1436,7 @@
       "no_text": "The file has no text: the place is not checked",
       "external_source": "The source is a web page or a message: the place is not checked",
       "source_error": "Text extraction failed",
+      "source_unchecked": "Source not checked",
       "numbers_unchecked": "Nothing to check the numbers against: the sources have no fragment",
       "label_long": "The label is longer than 80 characters: it names the subject, the claim goes to the text",
       "edition_filled": "The edition is filled in from the file",
