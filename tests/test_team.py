@@ -77,11 +77,229 @@ def test_presented_uid_already_known_here_is_refused_and_the_code_is_kept(kb):
     with pytest.raises(team.TeamError) as e:                   # чужой uid (администратора) — не присвоить
         team.join(kb, invitation["code"], name="Mallory", uid=str(world["admin"]))
     assert e.value.code == "identity_taken"
-    agentless = ids.uuid7()                                     # человек, известный по перенесённым записям
-    kb.execute("INSERT INTO person (uid, name) VALUES (%s, 'гость')", (agentless,))
-    with pytest.raises(team.TeamError, match="already known"):
-        team.join(kb, invitation["code"], name="Mallory", uid=str(agentless))
+    local = ids.uuid7()                                         # человек этой службы (с агентом) — тоже не присвоить
+    kb.execute("INSERT INTO agent (id) VALUES ('person:local')")
+    kb.execute("INSERT INTO person (uid, name, agent) VALUES (%s, 'Хозяин', 'person:local')", (local,))
+    with pytest.raises(team.TeamError, match="already taken"):
+        team.join(kb, invitation["code"], name="Mallory", uid=str(local))
     assert team.join(kb, invitation["code"], name="Boris")["member"]["role"] == "member"   # код не потрачен
+
+
+def authored(kb, store, docs, uid: uuid.UUID, *labels: str) -> list[str]:
+    """Записи, перенесённые от человека uid: он известен серверу только как автор (строка person без агента)."""
+    from test_service_write import PERSON, written
+
+    kb.execute("INSERT INTO person (uid, name) VALUES (%s, 'Ольга из переноса') ON CONFLICT DO NOTHING", (uid,))
+    made = []
+    for label in labels:                                        # заметка: вид, который командный кристалл принимает
+        note = {"ref": "@n", "kind": "note", "label": {"ru": label}, "summary_plain": {"ru": "Перенесённая заметка."},
+                "body": {"ru": f"{label}: текст заметки."}, "basis": "author"}
+        rid = written(kb, store, docs, note, agent=PERSON).records[0]["record_id"]
+        kb.execute("UPDATE changeset SET person = %s WHERE id IN (SELECT changeset_id FROM atom_revision "
+                   "WHERE atom_id = %s)", (uid, rid))
+        made.append(str(rid))
+    return made
+
+
+def test_an_author_only_uid_joins_with_an_ordinary_invitation(kb, store, docs):
+    """Сервер знает uid только как автора перенесённых записей: обычное приглашение принимается под этим uid,
+    записи сохраняют автора, журнал и список участников говорят «вошёл как автор N записей»."""
+    initialised(kb)
+    olga = ids.uuid7()
+    records = authored(kb, store, docs, olga, "Анкер держит кронштейн фасада", "Стеклопакет ставят на подкладки")
+    made = joined(kb, "member", "Ольга", uid=str(olga), device="laptop")
+    assert made["member"]["uid"] == str(olga) and made["member"]["role"] == "member" and "as_author" not in made
+    assert team.authenticate(kb, made["token"]).person == olga
+    assert identity.find(kb, made["member"]["agent"]) == {"uid": str(olga), "name": "Ольга"}
+    authors = kb.execute("SELECT DISTINCT c.person FROM atom_revision r JOIN changeset c ON c.id = r.changeset_id "
+                         "WHERE r.atom_id = ANY(%s::uuid[])", (records,)).fetchall()
+    assert authors == [(olga,)]                                 # записи по-прежнему её
+    assert team.member(kb, olga)["as_author"] == 2
+    entry = next(e for e in team.access_log(kb)["entries"] if e["action"] == "join" and e["person"] == str(olga))
+    assert entry["detail"]["as_author"] == 2
+    assert team.member(kb, made["member"]["uid"])["tokens"] == 1
+    others = [m for m in team.members(kb)["members"] if m["uid"] != str(olga)]
+    assert others and all(m["as_author"] is None for m in others)
+    with pytest.raises(team.TeamError) as e:                    # теперь она участник: второй раз — только устройством
+        joined(kb, "member", "Ольга-2", uid=str(olga))
+    assert e.value.code == "identity_taken"
+
+
+def test_a_uid_that_is_or_was_a_member_is_refused(kb, store, docs):
+    """Участник, исключённый участник и автор, которому уже выдавали приглашение, — отказ identity_taken."""
+    world = initialised(kb)
+    boris = uuid.UUID(joined(kb, "member", "Boris")["member"]["uid"])
+    team.remove(kb, boris, actor=world["admin"])
+    for uid, label in ((world["admin"], "Анкер держит кронштейн фасада"), (boris, "Стеклопакет ставят на подкладки")):
+        authored(kb, store, docs, uid, label)                   # и записи у них есть — всё равно отказ
+        with pytest.raises(team.TeamError) as e:
+            joined(kb, "member", "Mallory", uid=str(uid))
+        assert e.value.code == "identity_taken"
+    assert kb.execute("SELECT count(*) FROM member").fetchone()[0] == 2
+
+
+def test_an_invited_person_cannot_claim_the_uid_of_a_member(kb, store, docs):
+    """Враждебный случай: приглашённый присылает uid действующего участника, у которого есть записи, — отказ;
+    участник и его токен не тронуты, код не потрачен."""
+    world = initialised(kb)
+    authored(kb, store, docs, world["admin"], "Анкер держит кронштейн фасада")
+    code = team.invite(kb, role="reader")["code"]
+    with pytest.raises(team.TeamError) as e:
+        team.join(kb, code, name="Mallory", uid=str(world["admin"]))
+    assert e.value.code == "identity_taken"
+    assert team.authenticate(kb, world["admin_token"]).name == "Anna"
+    assert team.member(kb, world["admin"])["tokens"] == 1
+    assert team.join(kb, code, name="Mallory")["member"]["uid"] != str(world["admin"])
+
+
+def test_without_a_valid_code_a_uid_is_not_told(kb, store, docs):
+    """Без верного кода ответ один и тот же — есть такой uid на сервере или нет."""
+    initialised(kb)
+    olga = ids.uuid7()
+    authored(kb, store, docs, olga, "Кронштейн")
+    answers = set()
+    for uid in (olga, ids.uuid7()):
+        with pytest.raises(team.TeamError) as e:
+            team.join(kb, "0" * 64, name="Stranger", uid=str(uid))
+        answers.add((e.value.code, str(e.value)))
+    assert answers == {("invitation_invalid", team.INVALID)}
+    assert kb.execute("SELECT agent FROM person WHERE uid = %s", (olga,)).fetchone() == (None,)
+
+
+def test_two_joins_under_one_author_uid_at_the_same_moment(kb, dsn, store, docs):
+    """Два приглашения одновременно принимаются под одним uid автора: участником становится ровно один."""
+    initialised(kb)
+    olga = ids.uuid7()
+    authored(kb, store, docs, olga, "Кронштейн")
+    codes = [team.invite(kb, role="member")["code"] for _ in range(2)]
+    other = db.connect(dsn)
+    holder = db.connect(dsn)
+    results = []
+    try:
+        with holder.transaction():
+            team._lock(holder)
+
+            def take(conn, code, name):
+                try:
+                    results.append(team.join(conn, code, name=name, uid=str(olga))["member"]["uid"])
+                except team.TeamError as e:
+                    results.append(e.code)
+            threads = [threading.Thread(target=take, args=(kb, codes[0], "Ольга")),
+                       threading.Thread(target=take, args=(other, codes[1], "Не Ольга"))]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join(0.5)
+            assert results == []
+        for t in threads:
+            t.join(10)
+    finally:
+        holder.close()
+        other.close()
+    assert sorted(results) == sorted([str(olga), "identity_taken"])
+    assert kb.execute("SELECT count(*) FROM member WHERE person = %s", (olga,)).fetchone()[0] == 1
+    assert kb.execute("SELECT count(*) FROM invitation WHERE used_by = %s", (olga,)).fetchone()[0] == 1
+
+
+def test_the_name_the_records_came_with_stays_in_the_log_and_the_member_list(kb, store, docs):
+    """Обычное приглашение занимает uid автора: имя, с которым пришли записи, остаётся в журнале и в списке
+    («вошёл как автор N записей, раньше: Ольга из переноса»), и командная строка его показывает."""
+    from amemo.cli.commands.team import _log_note, _member_line
+
+    initialised(kb)
+    olga = ids.uuid7()
+    authored(kb, store, docs, olga, "Анкер держит кронштейн фасада")
+    joined(kb, "member", "Mallory", uid=str(olga), device="laptop")
+    entry = next(e for e in team.access_log(kb)["entries"] if e["action"] == "join" and e["person"] == str(olga))
+    assert entry["detail"]["as_author"] == 1 and entry["detail"]["as_author_name"] == "Ольга из переноса"
+    row = team.member(kb, olga)
+    assert row["name"] == "Mallory" and row["as_author_name"] == "Ольга из переноса"
+    assert "before: Ольга из переноса" in _member_line(row) and "before: Ольга из переноса" in _log_note(entry)
+
+
+def test_a_removed_member_is_readmitted_with_a_device_invitation(kb):
+    """Путь назад для исключённого участника: приглашение устройства от администратора снимает исключение, роль —
+    названная (иначе прежняя), имя обновляется, в журнале — новая строка; обычное приглашение по-прежнему отказ."""
+    from amemo.cli.commands.team import _log_note
+
+    world = initialised(kb)
+    boris = joined(kb, "member", "Boris", device="laptop")
+    uid = boris["member"]["uid"]
+    team.remove(kb, uid, actor=world["admin"])
+    with pytest.raises(team.TeamError) as e:                    # обычным приглашением — нет
+        joined(kb, "member", "Boris", uid=uid)
+    assert e.value.code == "identity_taken" and "readmits a removed member" in str(e.value)
+    carol = uuid.UUID(joined(kb, "member", "Carol")["member"]["uid"])
+    with pytest.raises(team.TeamError) as e:                    # не администратор — нет
+        team.invite(kb, member=uid, actor=carol)
+    assert e.value.code == "forbidden"
+    made = team.invite(kb, member=uid, role="reader", actor=world["admin"])
+    assert made["readmit"] == "reader"
+    assert team.preview(kb, made["code"])["role"] == "reader"
+    back = team.join(kb, made["code"], name="Борис", uid=uid, device="phone")
+    assert back["member"] == {"uid": uid, "name": "Борис", "agent": boris["member"]["agent"], "role": "reader"}
+    row = team.member(kb, uid)
+    assert row["removed_at"] is None and row["role"] == "reader" and row["name"] == "Борис" and row["tokens"] == 1
+    assert team.authenticate(kb, back["token"]).person == uuid.UUID(uid)
+    assert team.authenticate(kb, boris["token"]) is None          # старые токены остаются отозванными
+    entry = next(e for e in team.access_log(kb)["entries"] if e["action"] == "join_device")
+    assert entry["detail"]["readmitted"] == {"role": "reader", "name_before": "Boris"}
+    assert "readmitted as reader" in _log_note(entry)
+    team.remove(kb, uid, actor=world["admin"])                  # без роли — прежняя
+    again = team.join(kb, team.invite(kb, member=uid)["code"], uid=uid)
+    assert again["member"]["role"] == "reader" and again["member"]["name"] == "Борис"
+    with pytest.raises(team.TeamError) as e:                    # для действующего участника роль не меняют так
+        team.invite(kb, member=uid, role="admin")
+    assert e.value.code == "bad_request"
+
+
+def test_the_author_count_reads_each_import_report_once(kb):
+    """Число записей автора при входе: отчёт импорта разворачивается один раз, а не на каждую запись; тысячи
+    перенесённых записей считаются быстро и точно (раньше — квадрат от размера импорта)."""
+    import time
+
+    from psycopg.types.json import Jsonb
+
+    initialised(kb)
+    olga, other = ids.uuid7(), ids.uuid7()
+    kb.execute("INSERT INTO person (uid, name) VALUES (%s, 'Ольга'), (%s, 'Пётр')", (olga, other))
+    kb.execute("INSERT INTO agent (id) VALUES ('person:importer') ON CONFLICT DO NOTHING")
+    persons = {f"atm:{ids.uuid7()}": str(olga if i % 5 else other) for i in range(6000)}
+    kb.execute("INSERT INTO changeset (id, agent, state, check_report, created_at) VALUES (%s, 'person:importer', "
+               "'approved', %s, now())", (ids.uuid7(), Jsonb({"format": "amem.import/1", "author_persons": persons})))
+    started = time.monotonic()
+    joined(kb, "member", "Ольга", uid=str(olga), device="laptop")
+    assert time.monotonic() - started < 5
+    assert team.member(kb, olga)["as_author"] == 4800
+
+
+def test_the_same_code_again_after_a_lost_answer_gives_a_new_token(kb):
+    """Клиент не дождался ответа (тайм-аут), а вход уже записан: тот же код с тем же uid и устройством в пределах
+    15 минут даёт новый токен, а прежний, ни разу не использованный, отзывается. Чужой uid, другое устройство и
+    использованный токен — обычный отказ invitation_invalid."""
+    initialised(kb)
+    code = team.invite(kb, role="member")["code"]
+    olga = str(ids.uuid7())
+    first = team.join(kb, code, name="Ольга", uid=olga, device="laptop")
+    for uid, device in ((str(ids.uuid7()), "laptop"), (olga, "phone"), (None, "laptop")):
+        with pytest.raises(team.TeamError) as e:
+            team.join(kb, code, name="Ольга", uid=uid, device=device)
+        assert e.value.code == "invitation_invalid"
+    second = team.join(kb, code, name="Ольга", uid=olga, device="laptop")
+    assert second["member"]["uid"] == olga and second["token"] != first["token"]
+    assert team.authenticate(kb, first["token"]) is None and team.authenticate(kb, second["token"]) is not None
+    assert team.member(kb, olga)["tokens"] == 1
+    entry = team.access_log(kb)["entries"][0]
+    assert entry["action"] == "join" and entry["detail"]["repeated"] is True
+    kb.execute("UPDATE access_token SET last_used_at = now() WHERE revoked_at IS NULL AND person = %s", (olga,))
+    with pytest.raises(team.TeamError) as e:                    # ответ дошёл и токен работает — повтор не нужен
+        team.join(kb, code, name="Ольга", uid=olga, device="laptop")
+    assert e.value.code == "invitation_invalid"
+    kb.execute("UPDATE invitation SET used_at = now() - interval '1 hour' WHERE used_by = %s", (olga,))
+    kb.execute("UPDATE access_token SET last_used_at = NULL WHERE person = %s", (olga,))
+    with pytest.raises(team.TeamError) as e:                    # и только в пределах 15 минут
+        team.join(kb, code, name="Ольга", uid=olga, device="laptop")
+    assert e.value.code == "invitation_invalid"
 
 
 def test_wrong_codes_are_indistinguishable(kb):

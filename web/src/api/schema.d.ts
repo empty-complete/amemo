@@ -3205,7 +3205,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** team.join: accept an invitation without signing in (rate-limited per client address, 429 with Retry-After). An invalid, unknown, expired or used code — the same 403 invitation_invalid; a uid already known in this crystal — 409 identity_taken (only with a valid code; the code is not spent); a device invitation for another person — 409 identity_mismatch. The token is in the answer once */
+        /** team.join: accept an invitation without signing in (rate-limited per client address, 429 with Retry-After). An invalid, unknown, expired or used code — the same 403 invitation_invalid; a uid already known in this crystal — 409 identity_taken (only with a valid code; the code is not spent), except a uid known only as the author of imported or exchanged records (never a member, no token, no invitation): the person becomes a member under it, the records keep their author and the access log entry carries detail.as_author; a device invitation for another person — 409 identity_mismatch. The same code again from the same uid and device within 15 minutes, while the token of the first join was never used (the answer did not arrive), revokes that token and answers with a new one. The token is in the answer once */
         post: operations["joinTeam"];
         delete?: never;
         options?: never;
@@ -3260,7 +3260,7 @@ export interface paths {
         /** All invitations, newest first, without codes. Administrator */
         get: operations["listTeamInvitations"];
         put?: never;
-        /** team.invite: a new person (role; administrator) or another device of a member (member; the member for themselves, an administrator for anyone). The code is in the answer once */
+        /** team.invite: a new person (role; administrator) or another device of a member (member; the member for themselves, an administrator for anyone). A device invitation for a removed member readmits them (administrator only): on joining removed_at is cleared, the role is role or their earlier one, the name is updated and the log has join_device with detail.readmitted. The code is in the answer once */
         post: operations["createTeamInvitation"];
         delete?: never;
         options?: never;
@@ -3971,6 +3971,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/records/{ref}/versions/draft/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Merge an unsaved draft with the text saved since it was started, without writing: base is the revision the draft started from, mine is the draft, other is the current revision (heads {mine: base_revision, other: current}). Without choices it returns the places both changed and result.payload with the draft's text in the open places. With choices it needs the digest of the earlier preview, applies them and returns result.payload with the places that are left. 409 version_moved — the current revision moved since that digest; the screen asks again. It never writes: the screen saves result.payload by /submit with base_revision = heads.other. Only a person */
+        post: operations["previewDraftMerge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/records/{ref}/versions/merge": {
         parameters: {
             query?: never;
@@ -4065,7 +4082,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Send my version as a proposal: it always waits for a member's decision, whatever its base, and the main version does not change. Only with a connection: nothing is queued (409 needs_connection). The click carries the digest of the preview; another body is refused (409 digest_mismatch) and nothing leaves. 403 reader_cannot_send; 409 old_server — the server does not take proposals yet; 409 send_refused — a private record, a <private> mark or a record about a person. Only a person */
+        /** Send my version as a proposal: it always waits for a member's decision, whatever its base, and the main version does not change. Only with a connection: nothing is queued (409 needs_connection). The parent is the newest cloud revision whose content is in my text (the newest cloud text when nothing proves one). The click carries the digest of the preview (body, parent and files); another one is refused (409 digest_mismatch) and nothing leaves. 409 send_refused with reason nothing_new — accepting would change nothing; 409 send_unknown — the answer of the server was lost after the request may have arrived: the next exchange shows the proposal. 403 reader_cannot_send; 409 old_server — the server does not take proposals yet; 409 send_refused — a private record, a <private> mark or a record about a person. Only a person */
         post: operations["sendVersion"];
         delete?: never;
         options?: never;
@@ -5571,6 +5588,10 @@ export interface components {
             removed_by: string | null;
             /** @description Live device tokens */
             tokens: number;
+            /** @description The member joined under an id this server knew only as the author of imported or exchanged records: how many records were theirs then (null otherwise; absent from older servers) */
+            as_author?: number | null;
+            /** @description With as_author: the name the records came with before this member's name replaced it («раньше: Ольга») */
+            as_author_name?: string | null;
         };
         TeamMemberList: {
             members: components["schemas"]["TeamMember"][];
@@ -8029,6 +8050,12 @@ export interface components {
             name: string | null;
             /** @description Several people changed it: the screen says «другие участники» / others */
             others: boolean;
+            /** @description The agent id of the model that wrote the revision for this person, as in its changeset (model:claude-code); null when the person wrote it. A model with no known person: name null, agent set. A copy of a server record answers as the server does; null when the exchange did not bring the author agent, and for a caller who may not see the author */
+            agent?: string | null;
+            /** @description With agent: the model observed writing the revision, as in its RevisionCredit (the copy keeps the credit of a server revision); null when not known */
+            observed_model?: string | null;
+            /** @description With agent: the effort the model applied, as in its RevisionCredit; null when not known */
+            effort?: string | null;
         };
         /** @description The small mark of a record that has another version the caller may read: only newer, apart and retired get a mark; same and kept versions none. Search: the row is the version that matched */
         OtherVersion: {
@@ -8284,17 +8311,33 @@ export interface components {
             body: {
                 [key: string]: unknown;
             };
-            /** @description What changes for others against the cloud text */
+            /** @description What accepting the version would change in the main text now: merge3(taken revision, main head, my text) against the main head, so another member's change my text never had is not listed as taken back */
             changes: components["schemas"]["VersionChange"][];
             new_tags: string[];
-            /** @description File names that leave */
-            files: string[];
+            /** @description The files that leave, as in the publish preview: the files the version cites go with it (their bytes first) and are under the digest */
+            files: {
+                object: string;
+                name: string | null;
+                kind: string;
+                media_type: string | null;
+                /** @description The address of a cited page: it leaves as it is */
+                url: string | null;
+                /** Format: date-time */
+                retrieved_at: string | null;
+            }[];
             /** @description Personal records the text mentions */
             mentions: components["schemas"]["VersionValue"][];
-            /** @enum {string|null} */
-            blocked: "reader" | "offline" | "old_server" | "private" | "person" | null;
+            /**
+             * @description Why sending is off: as RecordVersions.send_off; nothing_new — accepting would change nothing in the main text; file — the cloud crystal holds a cited file with other content
+             * @enum {string|null}
+             */
+            blocked: "reader" | "offline" | "old_server" | "private" | "person" | "nothing_new" | "file" | null;
             /** @description My revisions that stay here */
             only_yours?: number;
+            /** @description true — the version names as its parent the newest cloud revision whose content is in my text; false — nothing proves one, it names the newest cloud text, and accepting it may take back changes made there since */
+            parent_proven?: boolean;
+            /** @description Places the member who accepts it will choose in (both changed the same place) */
+            places?: number;
         };
         VersionActionResult: {
             /** @description atm: reference of the record the action wrote or answered about */
@@ -10306,7 +10349,7 @@ export interface operations {
                 author?: components["parameters"]["AuthorScope"];
                 /** @description Only records of this crystal (GET /crystals); without it — every crystal. Applied before ranking, the limit and counting; on the graph an edge to an atom of another crystal is not shown. Not a UUID — 400, unknown id — 404 crystal_not_found */
                 crystal?: components["parameters"]["Crystal"];
-                /** @description Only my records whose version in a cloud crystal (crystal, when given, names the cloud crystal) is in this summary row of GET /crystals/{id}/versions */
+                /** @description Only my records whose version in a cloud crystal (crystal names the cloud crystal) is in this summary row of GET /crystals/{id}/versions. crystal is required with versions (400 without it); next_cursor is the last record shown, so records that leave the row while paging shift nothing */
                 versions?: "newer" | "mine_newer" | "sets_only" | "look" | "kept" | "equal";
             };
             header?: never;
@@ -15954,6 +15997,48 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    previewDraftMerge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: components["parameters"]["Ref"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * Format: uuid
+                     * @description The revision the draft started from
+                     */
+                    base_revision: string;
+                    /** @description The draft body, as it would be submitted */
+                    payload: {
+                        [key: string]: unknown;
+                    };
+                    choices?: components["schemas"]["VersionChoice"][];
+                    /** @description VersionMergePreview.digest of the earlier preview; required with choices */
+                    digest?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VersionMergePreview"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
     mergeVersions: {
         parameters: {
             query?: never;
@@ -15970,8 +16055,8 @@ export interface operations {
                     with: string;
                     heads: components["schemas"]["VersionHeads"];
                     choices: components["schemas"]["VersionChoice"][];
-                    /** @description VersionMergePreview.digest; required with choices */
-                    digest?: string;
+                    /** @description VersionMergePreview.digest, also without choices: another one (a base moved by an answer since the preview) answers 409 version_moved and writes nothing */
+                    digest: string;
                 };
             };
         };

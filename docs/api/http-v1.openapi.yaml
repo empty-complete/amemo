@@ -1146,7 +1146,7 @@ paths:
         - { name: cursor, in: query, schema: { type: string } }
         - { $ref: "#/components/parameters/AuthorScope" }
         - { $ref: "#/components/parameters/Crystal" }
-        - { name: versions, in: query, schema: { type: string, enum: [newer, mine_newer, sets_only, look, kept, equal] }, description: "Only my records whose version in a cloud crystal (crystal, when given, names the cloud crystal) is in this summary row of GET /crystals/{id}/versions" }
+        - { name: versions, in: query, schema: { type: string, enum: [newer, mine_newer, sets_only, look, kept, equal] }, description: "Only my records whose version in a cloud crystal (crystal names the cloud crystal) is in this summary row of GET /crystals/{id}/versions. crystal is required with versions (400 without it); next_cursor is the last record shown, so records that leave the row while paging shift nothing" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/RecordList" } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -3717,7 +3717,7 @@ paths:
       tags: [team]
       operationId: joinTeam
       security: [{}]
-      summary: "team.join: accept an invitation without signing in (rate-limited per client address, 429 with Retry-After). An invalid, unknown, expired or used code — the same 403 invitation_invalid; a uid already known in this crystal — 409 identity_taken (only with a valid code; the code is not spent); a device invitation for another person — 409 identity_mismatch. The token is in the answer once"
+      summary: "team.join: accept an invitation without signing in (rate-limited per client address, 429 with Retry-After). An invalid, unknown, expired or used code — the same 403 invitation_invalid; a uid already known in this crystal — 409 identity_taken (only with a valid code; the code is not spent), except a uid known only as the author of imported or exchanged records (never a member, no token, no invitation): the person becomes a member under it, the records keep their author and the access log entry carries detail.as_author; a device invitation for another person — 409 identity_mismatch. The same code again from the same uid and device within 15 minutes, while the token of the first join was never used (the answer did not arrive), revokes that token and answers with a new one. The token is in the answer once"
       requestBody:
         required: true
         content:
@@ -3786,7 +3786,7 @@ paths:
     post:
       tags: [team]
       operationId: createTeamInvitation
-      summary: "team.invite: a new person (role; administrator) or another device of a member (member; the member for themselves, an administrator for anyone). The code is in the answer once"
+      summary: "team.invite: a new person (role; administrator) or another device of a member (member; the member for themselves, an administrator for anyone). A device invitation for a removed member readmits them (administrator only): on joining removed_at is cleared, the role is role or their earlier one, the name is updated and the log has join_device with detail.readmitted. The code is in the answer once"
       requestBody:
         required: true
         content:
@@ -4480,6 +4480,30 @@ paths:
         "409": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
+  /records/{ref}/versions/draft/preview:
+    post:
+      tags: [versions]
+      operationId: previewDraftMerge
+      summary: "Merge an unsaved draft with the text saved since it was started, without writing: base is the revision the draft started from, mine is the draft, other is the current revision (heads {mine: base_revision, other: current}). Without choices it returns the places both changed and result.payload with the draft's text in the open places. With choices it needs the digest of the earlier preview, applies them and returns result.payload with the places that are left. 409 version_moved — the current revision moved since that digest; the screen asks again. It never writes: the screen saves result.payload by /submit with base_revision = heads.other. Only a person"
+      parameters: [{ $ref: "#/components/parameters/Ref" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [base_revision, payload]
+              properties:
+                base_revision: { type: string, format: uuid, description: "The revision the draft started from" }
+                payload: { type: object, additionalProperties: true, description: "The draft body, as it would be submitted" }
+                choices: { type: array, items: { $ref: "#/components/schemas/VersionChoice" } }
+                digest: { type: string, description: "VersionMergePreview.digest of the earlier preview; required with choices" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/VersionMergePreview" } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
   /records/{ref}/versions/merge:
     post:
       tags: [versions]
@@ -4492,12 +4516,12 @@ paths:
           application/json:
             schema:
               type: object
-              required: [with, heads, choices]
+              required: [with, heads, choices, digest]
               properties:
                 with: { type: string, format: uuid }
                 heads: { $ref: "#/components/schemas/VersionHeads" }
                 choices: { type: array, items: { $ref: "#/components/schemas/VersionChoice" } }
-                digest: { type: string, description: "VersionMergePreview.digest; required with choices" }
+                digest: { type: string, description: "VersionMergePreview.digest, also without choices: another one (a base moved by an answer since the preview) answers 409 version_moved and writes nothing" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/VersionActionResult" } } } }
         "400": { $ref: "#/components/responses/Problem" }
@@ -4590,7 +4614,7 @@ paths:
     post:
       tags: [versions]
       operationId: sendVersion
-      summary: "Send my version as a proposal: it always waits for a member's decision, whatever its base, and the main version does not change. Only with a connection: nothing is queued (409 needs_connection). The click carries the digest of the preview; another body is refused (409 digest_mismatch) and nothing leaves. 403 reader_cannot_send; 409 old_server — the server does not take proposals yet; 409 send_refused — a private record, a <private> mark or a record about a person. Only a person"
+      summary: "Send my version as a proposal: it always waits for a member's decision, whatever its base, and the main version does not change. Only with a connection: nothing is queued (409 needs_connection). The parent is the newest cloud revision whose content is in my text (the newest cloud text when nothing proves one). The click carries the digest of the preview (body, parent and files); another one is refused (409 digest_mismatch) and nothing leaves. 409 send_refused with reason nothing_new — accepting would change nothing; 409 send_unknown — the answer of the server was lost after the request may have arrived: the next exchange shows the proposal. 403 reader_cannot_send; 409 old_server — the server does not take proposals yet; 409 send_refused — a private record, a <private> mark or a record about a person. Only a person"
       parameters: [{ $ref: "#/components/parameters/Ref" }]
       requestBody:
         required: true
@@ -6481,6 +6505,12 @@ components:
         removed_at: { type: [string, "null"], format: date-time }
         removed_by: { type: [string, "null"], format: uuid }
         tokens: { type: integer, description: "Live device tokens" }
+        as_author:
+          type: [integer, "null"]
+          description: "The member joined under an id this server knew only as the author of imported or exchanged records: how many records were theirs then (null otherwise; absent from older servers)"
+        as_author_name:
+          type: [string, "null"]
+          description: "With as_author: the name the records came with before this member's name replaced it («раньше: Ольга»)"
 
     TeamMemberList:
       type: object
@@ -8737,6 +8767,9 @@ components:
       properties:
         name: { type: [string, "null"], description: "Who made the change, in the nominative («Анна»); null with others" }
         others: { type: boolean, description: "Several people changed it: the screen says «другие участники» / others" }
+        agent: { type: [string, "null"], description: "The agent id of the model that wrote the revision for this person, as in its changeset (model:claude-code); null when the person wrote it. A model with no known person: name null, agent set. A copy of a server record answers as the server does; null when the exchange did not bring the author agent, and for a caller who may not see the author" }
+        observed_model: { type: [string, "null"], description: "With agent: the model observed writing the revision, as in its RevisionCredit (the copy keeps the credit of a server revision); null when not known" }
+        effort: { type: [string, "null"], description: "With agent: the effort the model applied, as in its RevisionCredit; null when not known" }
 
     OtherVersion:
       type: object
@@ -8948,14 +8981,17 @@ components:
         crystal: { $ref: "#/components/schemas/CrystalRef" }
         digest: { type: string, description: "Digest of body: the send click carries it" }
         body: { type: object, additionalProperties: true, description: "Exactly the body that leaves (amemo/outgoing.py)" }
-        changes: { type: array, items: { $ref: "#/components/schemas/VersionChange" }, description: "What changes for others against the cloud text" }
+        changes: { type: array, items: { $ref: "#/components/schemas/VersionChange" }, description: "What accepting the version would change in the main text now: merge3(taken revision, main head, my text) against the main head, so another member's change my text never had is not listed as taken back" }
         new_tags: { type: array, items: { type: string } }
-        files: { type: array, items: { type: string }, description: "File names that leave" }
+        files: { type: array, items: { type: object, required: [object, name, kind, media_type, url, retrieved_at], properties: { object: { type: string }, name: { type: [string, "null"] }, kind: { type: string }, media_type: { type: [string, "null"] }, url: { type: [string, "null"], description: "The address of a cited page: it leaves as it is" }, retrieved_at: { type: [string, "null"], format: date-time } } }, description: "The files that leave, as in the publish preview: the files the version cites go with it (their bytes first) and are under the digest" }
         mentions: { type: array, items: { $ref: "#/components/schemas/VersionValue" }, description: "Personal records the text mentions" }
         blocked:
           type: [string, "null"]
-          enum: [reader, offline, old_server, private, person, null]
+          enum: [reader, offline, old_server, private, person, nothing_new, file, null]
+          description: "Why sending is off: as RecordVersions.send_off; nothing_new — accepting would change nothing in the main text; file — the cloud crystal holds a cited file with other content"
         only_yours: { type: integer, minimum: 0, description: "My revisions that stay here" }
+        parent_proven: { type: boolean, description: "true — the version names as its parent the newest cloud revision whose content is in my text; false — nothing proves one, it names the newest cloud text, and accepting it may take back changes made there since" }
+        places: { type: integer, minimum: 0, description: "Places the member who accepts it will choose in (both changed the same place)" }
 
     VersionActionResult:
       type: object

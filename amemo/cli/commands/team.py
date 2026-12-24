@@ -7,7 +7,8 @@
 amemo team init — включить режим команды и показать один раз первое приглашение администратора; повтор при живом
 администраторе или ждущем приглашении администратора только сообщает состояние. invite --role РОЛЬ [--days N] —
 приглашение нового человека; invite --member UID [--hours N] — приглашение ещё одного устройства участника
-(восстановление, когда он потерял все устройства). members, role UID РОЛЬ, remove UID, log [--limit N].
+(восстановление, когда он потерял все устройства); для исключённого участника — его возвращение (--role — с какой
+ролью, иначе прежняя). members, role UID РОЛЬ, remove UID, log [--limit N].
 Код приглашения показывается один раз и больше нигде не хранится, кроме хэша.
 """
 from __future__ import annotations
@@ -21,9 +22,10 @@ def register(sub, shared) -> None:
     p = add(inner, shared, "init", "Turn on team mode and show the first administrator invitation once.", run_init)
     p.add_argument("--days", type=int, help="the invitation lifetime in days (default 7)")
     p = add(inner, shared, "invite", "Invite a person with a role, or another device of a member.", run_invite)
-    who = p.add_mutually_exclusive_group(required=True)
-    who.add_argument("--role", choices=("reader", "member", "admin"), help="the role of the new person")
-    who.add_argument("--member", metavar="UID", help="another device of this member (keeps their role)")
+    p.add_argument("--role", choices=("reader", "member", "admin"),
+                   help="the role of the new person; with --member of a removed member: the role they come back with")
+    p.add_argument("--member", metavar="UID", help="another device of this member (keeps their role); for a removed "
+                   "member the invitation readmits them (their earlier role unless --role)")
     p.add_argument("--days", type=int, help="the lifetime in days (default: 7, a device invitation 1)")
     p.add_argument("--hours", type=int, help="the lifetime in hours")
     add(inner, shared, "members", "List the members with their roles.", run_members)
@@ -49,6 +51,8 @@ def _link(ctx, code: str) -> str | None:
 def _shown(ctx, made: dict) -> str:
     link = _link(ctx, made["code"])
     what = f"role {made['role']}" if made["role"] else f"another device of {made['member']}"
+    if made.get("readmit"):
+        what = f"readmits the removed member {made['member']} as {made['readmit']}"
     lines = [made["code"], f"Invitation ({what}), valid until {made['expires_at']}. The code is shown once."]
     lines.append(f"Link: {link}" if link else "Set AMEMO_PUBLIC_URL to get a link https://<address>/join#<code>.")
     lines.append("From amemo: amemo remote add <address> <code>.")
@@ -77,6 +81,9 @@ def run_invite(ctx, args) -> int:
     from ... import team
 
     _person(ctx)
+    if not args.role and not args.member:
+        raise CliError("give --role (a new person) or --member (another device of a member)", exit=USAGE,
+                       code="bad_request")
     made = team.invite(ctx.connect(), role=args.role, member=args.member, days=args.days, hours=args.hours)
     made["link"] = _link(ctx, made["code"])
     ctx.emit(made, lambda m: _shown(ctx, m))
@@ -85,7 +92,26 @@ def run_invite(ctx, args) -> int:
 
 def _member_line(m: dict) -> str:
     gone = f"  removed {m['removed_at']}" if m["removed_at"] else ""
-    return f"{m['uid']}  {m['role']:<6}  {m['name'] or ''} ({m['agent']})  tokens {m['tokens']}{gone}"
+    author = ""
+    if m.get("as_author") is not None:
+        author = f"  joined as the author of {m['as_author']} records"
+        if m.get("as_author_name"):
+            author += f", before: {m['as_author_name']}"
+    return f"{m['uid']}  {m['role']:<6}  {m['name'] or ''} ({m['agent']})  tokens {m['tokens']}{author}{gone}"
+
+
+def _log_note(e: dict) -> str:
+    """What a join entry adds: the records it took over, the name they came with, a readmission, a repeat."""
+    d = e.get("detail") or {}
+    notes = []
+    if d.get("as_author") is not None:
+        notes.append(f"joined as the author of {d['as_author']} imported records"
+                     + (f", before: {d['as_author_name']}" if d.get("as_author_name") else ""))
+    if d.get("readmitted"):
+        notes.append(f"readmitted as {d['readmitted'].get('role')}")
+    if d.get("repeated"):
+        notes.append("the same code again: the first answer did not arrive, a new token")
+    return "  " + "; ".join(notes) if notes else ""
 
 
 def run_members(ctx, args) -> int:
@@ -117,6 +143,6 @@ def run_log(ctx, args) -> int:
     def line(e: dict) -> str:
         who = " ".join(x for x in (e["actor"] and f"by {e['actor']}", e["person"] and f"for {e['person']}",
                                    e["address"] and f"from {e['address']}") if x)
-        return f"{e['at']}  {e['action']}  {who}".rstrip()
+        return f"{e['at']}  {e['action']}  {who}".rstrip() + _log_note(e)
     ctx.emit(team.access_log(ctx.connect(), limit=args.limit), lambda d: "\n".join(map(line, d["entries"])))
     return 0

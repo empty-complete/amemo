@@ -25,6 +25,10 @@ CREATE INDEX atom_revision_origin_any ON atom_revision (origin) WHERE origin IS 
 -- the exchange finds a revision, link or review item by its wire id (sync.py, sync_ids.py): one index lookup per
 -- document instead of a scan of the table (review exchange-5)
 CREATE INDEX atom_revision_wire ON atom_revision ((coalesce(origin, id)));
+-- versions of one record find one note imported at home and on a server by its import hash (amemo.versions.store
+-- discover): only revisions that carry one are read, not the text of every record (review actions-11)
+CREATE INDEX atom_revision_import_hash ON atom_revision ((payload->'provenance'->>'import_hash'))
+    WHERE payload->'provenance' ? 'import_hash';
 
 ALTER TABLE link ADD COLUMN origin uuid CHECK (origin <> id);
 CREATE INDEX link_origin ON link (origin) WHERE origin IS NOT NULL;
@@ -77,12 +81,16 @@ CREATE TABLE version_pair (
 CREATE INDEX version_pair_cloud ON version_pair (cloud) WHERE cloud IS NOT NULL;
 CREATE INDEX version_pair_wire ON version_pair (crystal, wire);
 
--- 6. Answers about a pair, append-only. The newest row that is not undone is the base of the next comparison.
---    seen_key: version key of the cloud text that was shown; seen_revision: its wire revision id; seen_body: the text
---    itself when it is not one of the own revisions (so purge cannot take the base away). mine_before / mine_after:
---    own revisions around the answer (local ids). base: no person answered; the common text proven with the cloud
---    row of a copy this cloud crystal replaced (a server made again from a bundle, amemo.remote.rebuild). Only
---    undone_at may be set, once.
+-- 6. Answers about a pair, append-only. Two things are kept apart (decision 1 of the fix round 3):
+--    seen — the main cloud text my version was last compared with: seen_key, its version key; seen_revision, its
+--    wire revision id; seen_body, the text itself (references by wire id) when it is not one of the own revisions,
+--    so purge cannot take the base away. The newest seen is the base of the state and of a merge with the main head.
+--    taken — the newest cloud revision whose content really is in my text (update, merge, own, same, base; NULL for
+--    keep, send and different, which take nothing): taken_revision, its wire id; taken_body, its text by wire id
+--    when no own revision has it. A sent version names it as its parent. proposal — send: the wire id of the
+--    proposed revision. mine_before / mine_after: own revisions around the answer (local ids). base: no person
+--    answered; the common text proven with the cloud row of a copy this cloud crystal replaced (a server made again
+--    from a bundle, amemo.remote.rebuild). Only undone_at may be set, once.
 CREATE TABLE version_answer (
     id            uuid PRIMARY KEY CHECK (id::text ~ '^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab]'),
     pair          uuid NOT NULL REFERENCES version_pair (id) ON DELETE CASCADE,
@@ -91,6 +99,9 @@ CREATE TABLE version_answer (
     seen_key      text,
     seen_revision uuid,
     seen_body     jsonb CHECK (seen_body IS NULL OR jsonb_typeof(seen_body) = 'object'),
+    taken_revision uuid,
+    taken_body    jsonb CHECK (taken_body IS NULL OR jsonb_typeof(taken_body) = 'object'),
+    proposal      uuid,
     mine_before   uuid,
     mine_after    uuid,
     agent         text NOT NULL REFERENCES agent (id),

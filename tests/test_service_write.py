@@ -1004,6 +1004,9 @@ def test_each_owner_save_is_a_revision_and_retry_replays_it(start, kb):
     assert c.get(f"{V1}/records/{first['ref']}").json()["revision"] == 2
     replayed = post_submit(c, packet).json()
     assert replayed["replayed"] and replayed["records"] == saved.json()["records"]
-    stale = post_submit(c, {**packet, "client_key": "concurrent-owner-window"})
+    # another text from the old base (the same text as the current one is answered «same: main», loss-8)
+    stale = post_submit(c, {"client_key": "concurrent-owner-window", "proposals": [
+        {"target": "atom", "payload": fact(label="Кронштейн крепится к закладной двумя анкерами"),
+         "record_id": rid, "base_revision": 1}]})
     assert stale.status_code == 422 and any(i["code"] == "revision_stale" for i in stale.json()["issues"])
     assert kb.execute("SELECT array_agg(n ORDER BY n) FROM atom_revision WHERE atom_id=%s", (rid,)).fetchone()[0] == [1, 2]

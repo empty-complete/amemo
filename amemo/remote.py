@@ -306,9 +306,17 @@ def add(conn: psycopg.Connection, address: str, code: str, *, agent: str, name: 
                           f"«{question['name']}» kept here ({question['by']}): answer whether it is the same crystal "
                           "made again (rebuilt true or false) — the code is not spent", code="rebuilt_question",
                           status=409)
-    made = _request("POST", f"{url}/api/v1/join", opener=opener,
-                    body={"code": (code or "").strip(), "name": me["name"], "uid": me["uid"],
-                          "device": device or platform.node() or "amemo"})
+    try:
+        made = _request("POST", f"{url}/api/v1/join", opener=opener,
+                        body={"code": (code or "").strip(), "name": me["name"], "uid": me["uid"],
+                              "device": device or platform.node() or "amemo"})
+    except RemoteError as e:
+        if e.code != "unreachable":
+            raise
+        # сервер мог принять код, а ответ не дошёл: тот же код с этого устройства в течение 15 минут даёт новый токен
+        raise RemoteError(f"{e} The server may have accepted the code before the connection broke: connect again "
+                          "with the same code from this device within 15 minutes; later ask the administrator for "
+                          "a device invitation", code="unreachable", status=503) from None
     named = (made.get("crystal") or {}).get("id")
     before = conn.execute("SELECT name FROM remote WHERE crystal = %s", (named,)).fetchone() if named else None
     try:

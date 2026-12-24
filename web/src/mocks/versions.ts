@@ -25,9 +25,27 @@ export const R = {
   proposal: rev(22),
 };
 export const ITEM = "0193b7c2-0000-7000-8000-0000000e0b01";
-const ANNA: S["VersionPerson"] = { name: "Анна", others: false };
-const ME_PERSON: S["VersionPerson"] = { name: "Вы", others: false };
-const PETR: S["VersionPerson"] = { name: "Пётр", others: false };
+const ANNA: S["VersionPerson"] = {
+  name: "Анна",
+  others: false,
+  agent: null,
+  observed_model: null,
+  effort: null,
+};
+const ME_PERSON: S["VersionPerson"] = {
+  name: "Вы",
+  others: false,
+  agent: null,
+  observed_model: null,
+  effort: null,
+};
+const PETR: S["VersionPerson"] = {
+  name: "Пётр",
+  others: false,
+  agent: null,
+  observed_model: null,
+  effort: null,
+};
 
 /** What the mock answers; tests change it, resetVersions() puts it back. */
 export const versionsMock = {
@@ -460,10 +478,21 @@ export const handlersVersions = [
         body: { kind: "note", text: { ru: "Толщина стекла 6 мм." }, tags: ["стекло"] },
         changes: CHANGES,
         new_tags: ["закалка"],
-        files: ["паспорт-стекла.pdf"],
+        files: [
+          {
+            object: "obj:0193b7c2-0000-7000-8000-0000000f0a01",
+            name: "паспорт-стекла.pdf",
+            kind: "file",
+            media_type: "application/pdf",
+            url: null,
+            retrieved_at: null,
+          },
+        ],
         mentions: [{ label: "Мой черновик", ref: "atm:0193b7c2-5e1a-7d40-9f2e-000000000016" }],
         blocked,
         only_yours: 2,
+        parent_proven: true,
+        places: 0,
       } satisfies S["VersionSendPreview"])
     );
   }),

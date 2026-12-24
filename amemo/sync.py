@@ -1136,6 +1136,12 @@ def pull(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
         raise
     conn.execute("UPDATE remote SET synced_at = now() WHERE id = %s", (remote.id,))
     settle(conn, remote)
+    if applied and remote.crystal is not None:
+        # versions of one record (decision 3 of round 3): the pairs the new rows make and the outcome of my sent
+        # versions are written by the exchange, never by a reading route
+        from .versions import store as versions_store
+        with conn.transaction():
+            versions_store.settle(conn, crystal=remote.crystal)
     if store is not None:
         fetch_files(conn, remote, transport, store)
     return {"applied": applied, "batches": batches}

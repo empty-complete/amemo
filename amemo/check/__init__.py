@@ -312,7 +312,12 @@ def _write(conn, batch: Batch, plans: list[_Plan], checks: dict[str, list[Source
             raise _NoBase(p.item)
         if p.item.propose is None and p.item.base_revision is not None:
             now = conn.execute(f"SELECT n FROM {t}_current WHERE {t}_id = %s", (p.item.record_id,)).fetchone()
-            if now is None or now[0] != p.item.base_revision:
+            if now is not None and now[0] != p.item.base_revision \
+                    and (same := _same_as_current(conn, t, p.item.record_id, p.item.payload)) is not None:
+                # an edit whose text is already the current one is no divergence and no stale edit: it is answered
+                # «same: main» and writes nothing, so the app drops the draft (loss-8)
+                p.same = same
+            elif now is None or now[0] != p.item.base_revision:
                 if on_stale != "diverge" or now is None:
                     raise _Stale(p.item, p.item.base_revision, None if now is None else now[0])
                 p.diverged = (p.item.base_revision, now[0])
@@ -333,7 +338,7 @@ def _write(conn, batch: Batch, plans: list[_Plan], checks: dict[str, list[Source
                           status=p.status if p.item.record_id is None else None,
                           review_state="pending" if p.pending else "none",
                           # a proposal is its own revision even when another person's waiting one has the same text
-                          checkpoint=(p.person and p.item.base_revision is not None)
+                          checkpoint=(p.person and p.item.base_revision is not None and p.same is None)
                           or (p.item.propose is not None and p.same is None),
                           proposal=p.item.propose is not None,
                           parents=[uuid.UUID(p.branch["base_revision_id"])] if p.branch and p.same is None else None,
@@ -425,14 +430,20 @@ def _proposal(conn, p: _Plan, *, agent: str, status: str | None = None) -> None:
                 "person": person, "device": device, "device_name": name,
                 **({"installation": installation} if installation else {})}
     # the same text as the main version is answered as what it is: already there (server-7)
+    p.same = _same_as_current(conn, t, record_id, p.item.payload)
+
+
+def _same_as_current(conn, t: str, record_id: uuid.UUID, payload) -> uuid.UUID | None:
+    """The current revision when the sent body is exactly its text (the content hash, then the exact body)."""
     try:
-        body_hash, exact = records.body_hash(conn, records.Item(t, p.item.payload, record_id))
+        body_hash, exact = records.body_hash(conn, records.Item(t, payload, record_id))
     except records.RecordError:
-        return                       # e.g. a reference to a new record of the same unit: commit settles it
+        return None                  # e.g. a reference to a new record of the same unit: commit settles it
     same = conn.execute(f"SELECT id FROM {t}_current WHERE {t}_id = %s AND content_hash = %s",
                         (record_id, body_hash)).fetchone()
     if same is not None and verbatim.load(conn, t, [same[0]]).get(same[0], {}) == exact:
-        p.same = same[0]
+        return same[0]
+    return None
 
 
 def _replace_proposals(conn, p: _Plan, *, agent: str, at) -> None:
