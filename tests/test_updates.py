@@ -342,6 +342,15 @@ def test_a_team_server_is_told_the_commands_of_its_guide(monkeypatch):
     assert "git pull" in updates.Install("docker", reason="Docker image").advice(NEXT)
 
 
+def test_the_team_compose_file_marks_the_service_as_a_team_server():
+    """Совет выше работает, только если docker-compose.team.yml ставит AMEMO_TEAM_SERVER службе amemo, и updates
+    читает его как «да»."""
+    import yaml
+    compose = yaml.safe_load((Path(__file__).parents[1] / "docker-compose.team.yml").read_text(encoding="utf-8"))
+    value = compose["services"]["amemo"]["environment"]["AMEMO_TEAM_SERVER"]
+    assert updates._truthy(str(value))
+
+
 def test_detect_docker_and_sources_never_install(tmp_path):
     prefix = venv(tmp_path, "venv")
     for found in (detect(prefix, env={"AMEMO_IN_CONTAINER": "1"}),
