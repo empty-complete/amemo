@@ -164,7 +164,14 @@
         "member_remove": "member removed",
         "token_revoke": "device revoked",
         "sign_in_refused": "sign-in refused",
-        "join_refused": "invitation refused"
+        "join_refused": "invitation refused",
+        "ask": "request",
+        "ask_answer": "request answered",
+        "join_key": "joined by key",
+        "admit": "members let in",
+        "name_change": "name changed",
+        "pass_on_change": "who invites",
+        "token_agent": "token for AI"
       },
       "confirm": "Confirm",
       "failed": "That did not work. {{error}}",

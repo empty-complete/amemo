@@ -3796,6 +3796,7 @@ paths:
               properties:
                 role: { $ref: "#/components/schemas/TeamRole" }
                 member: { type: string, format: uuid, description: "uid of the member whose device joins" }
+                author: { type: string, format: uuid, description: "With role: this uid joins under itself — the author of imported records, the person of the server or a removed member («Кто»). Administrator only; not for a member (400) or an unknown uid (404)" }
                 days: { type: integer, description: "Lifetime in days (default 7, a device invitation 1); at most 30" }
                 hours: { type: integer, description: "Lifetime in hours instead of days" }
       responses:
@@ -3833,6 +3834,62 @@ paths:
       summary: "Revoke a device token: one's own, or any (administrator). It stops working on the next request"
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/TeamToken" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /team/authors:
+    get:
+      tags: [team]
+      operationId: listTeamAuthors
+      summary: "Authors who are not members («Кто» of a new invitation): uids this server knows as authors of records or as the person of the server, with their record counts, most records first, at most 200. Administrator"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [authors]
+                properties:
+                  authors:
+                    type: array
+                    items:
+                      type: object
+                      required: [uid, name, records]
+                      properties:
+                        uid: { type: string, format: uuid }
+                        name: { type: [string, "null"] }
+                        records: { type: integer }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /team/me:
+    put:
+      tags: [team]
+      operationId: changeTeamMe
+      summary: "One's own name on this server (names.plain), at most 5 changes a day (429 too_many); the log has name_change and the person row reaches the copies with the exchange. The same name changes nothing. The person (not a model)"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              additionalProperties: false
+              properties:
+                name: { type: string, minLength: 1, maxLength: 200 }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [uid, name, role]
+                properties:
+                  uid: { type: string, format: uuid }
+                  name: { type: string }
+                  role: { $ref: "#/components/schemas/TeamRole" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
   /team/log:
@@ -6203,6 +6260,7 @@ components:
         last: { type: integer }
         mark: { type: [string, "null"], format: uuid }
         role: { type: [string, "null"], enum: [reader, member, admin, null] }
+        name: { type: [string, "null"], description: "The name of the signed-in person on this server (feature name): another computer of the same person takes a new name from here" }
         kinds:
           type: object
           description: "The kinds the team crystal accepts and the personal kinds (an optional field of amem.sync/1: an older client ignores it)"
@@ -6548,6 +6606,7 @@ components:
         id: { type: string, format: uuid }
         role: { oneOf: [{ $ref: "#/components/schemas/TeamRole" }, { type: "null" }] }
         member: { type: [string, "null"], format: uuid }
+        author: { type: [string, "null"], format: uuid, description: "The uid this ordinary invitation admits under itself; absent from older servers" }
         created_by: { type: [string, "null"], format: uuid }
         created_at: { type: string, format: date-time }
         expires_at: { type: string, format: date-time }
@@ -6572,6 +6631,7 @@ components:
         expires_at: { type: string, format: date-time }
         link: { type: [string, "null"], description: "https://<public_url>/join#<code>; null without AMEMO_PUBLIC_URL" }
         readmit: { $ref: "#/components/schemas/TeamRole", description: "Only for a device invitation of a removed member: the role they come back with" }
+        author: { type: [string, "null"], format: uuid, description: "The uid this invitation admits under itself, or null" }
 
     TeamToken:
       type: object
@@ -6684,6 +6744,12 @@ components:
         format: { type: string, description: "The exchange format of the server (amem.sync/1)" }
         records: { type: array, items: { type: string, format: uuid }, maxItems: 200, description: "Up to 200 record ids of the crystal, no text: the device sees whether the crystal was rebuilt from a bundle of a crystal it keeps a copy of" }
         repeat: { type: boolean, description: "The code was used by this uid from this device and the answer did not arrive: POST /join with the same code, uid and device gives a new token" }
+        you:
+          type: object
+          required: [author]
+          description: "Only when this code admits the uid sent under itself (an invitation for that author): «Вы автор N записей». Absent otherwise, so the holder of a code learns nothing about other uids"
+          properties:
+            author: { type: integer, description: "Records of this uid on the server" }
 
     RemotePreview:
       type: object

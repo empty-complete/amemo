@@ -164,7 +164,14 @@
         "member_remove": "участник исключён",
         "token_revoke": "устройство отозвано",
         "sign_in_refused": "отказ во входе",
-        "join_refused": "отказ в приглашении"
+        "join_refused": "отказ в приглашении",
+        "ask": "заявка",
+        "ask_answer": "ответ на заявку",
+        "join_key": "вход по ключу",
+        "admit": "участники впущены",
+        "name_change": "новое имя",
+        "pass_on_change": "кто приглашает",
+        "token_agent": "токен для AI"
       },
       "confirm": "Подтвердить",
       "failed": "Не получилось. {{error}}",

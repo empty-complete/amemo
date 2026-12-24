@@ -3323,6 +3323,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/team/authors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Authors who are not members («Кто» of a new invitation): uids this server knows as authors of records or as the person of the server, with their record counts, most records first, at most 200. Administrator */
+        get: operations["listTeamAuthors"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/team/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** One's own name on this server (names.plain), at most 5 changes a day (429 too_many); the log has name_change and the person row reaches the copies with the exchange. The same name changes nothing. The person (not a model) */
+        put: operations["changeTeamMe"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/team/log": {
         parameters: {
             query?: never;
@@ -5222,6 +5256,8 @@ export interface components {
             mark: string | null;
             /** @enum {string|null} */
             role: "reader" | "member" | "admin" | null;
+            /** @description The name of the signed-in person on this server (feature name): another computer of the same person takes a new name from here */
+            name?: string | null;
             /** @description The kinds the team crystal accepts and the personal kinds (an optional field of amem.sync/1: an older client ignores it) */
             kinds?: {
                 allowed: string[];
@@ -5620,6 +5656,11 @@ export interface components {
             role: components["schemas"]["TeamRole"] | null;
             /** Format: uuid */
             member: string | null;
+            /**
+             * Format: uuid
+             * @description The uid this ordinary invitation admits under itself; absent from older servers
+             */
+            author?: string | null;
             /** Format: uuid */
             created_by: string | null;
             /** Format: date-time */
@@ -5650,6 +5691,11 @@ export interface components {
             link: string | null;
             /** @description Only for a device invitation of a removed member: the role they come back with */
             readmit?: components["schemas"]["TeamRole"];
+            /**
+             * Format: uuid
+             * @description The uid this invitation admits under itself, or null
+             */
+            author?: string | null;
         };
         TeamToken: {
             /** Format: uuid */
@@ -5784,6 +5830,11 @@ export interface components {
             records?: string[];
             /** @description The code was used by this uid from this device and the answer did not arrive: POST /join with the same code, uid and device gives a new token */
             repeat?: boolean;
+            /** @description Only when this code admits the uid sent under itself (an invitation for that author): «Вы автор N записей». Absent otherwise, so the holder of a code learns nothing about other uids */
+            you?: {
+                /** @description Records of this uid on the server */
+                author: number;
+            };
         };
         RemotePreview: {
             /** @description The address as it will be stored: https://host[:port] */
@@ -14832,6 +14883,11 @@ export interface operations {
                      * @description uid of the member whose device joins
                      */
                     member?: string;
+                    /**
+                     * Format: uuid
+                     * @description With role: this uid joins under itself — the author of imported records, the person of the server or a removed member («Кто»). Administrator only; not for a member (400) or an unknown uid (404)
+                     */
+                    author?: string;
                     /** @description Lifetime in days (default 7, a device invitation 1); at most 30 */
                     days?: number;
                     /** @description Lifetime in hours instead of days */
@@ -14916,6 +14972,68 @@ export interface operations {
                     "application/json": components["schemas"]["TeamToken"];
                 };
             };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listTeamAuthors: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        authors: {
+                            /** Format: uuid */
+                            uid: string;
+                            name: string | null;
+                            records: number;
+                        }[];
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    changeTeamMe: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        uid: string;
+                        name: string;
+                        role: components["schemas"]["TeamRole"];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };

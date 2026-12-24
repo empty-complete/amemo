@@ -6,9 +6,10 @@
 
 amemo team init — включить режим команды и показать один раз первое приглашение администратора; повтор при живом
 администраторе или ждущем приглашении администратора только сообщает состояние. invite --role РОЛЬ [--days N] —
-приглашение нового человека; invite --member UID [--hours N] — приглашение ещё одного устройства участника
-(восстановление, когда он потерял все устройства); для исключённого участника — его возвращение (--role — с какой
-ролью, иначе прежняя). members, role UID РОЛЬ, remove UID, log [--limit N].
+приглашение нового человека; с --author UID — приглашение, по которому входит под собой этот uid (автор
+перенесённых записей, человек этой базы, исключённый участник); invite --member UID [--hours N] — приглашение ещё
+одного устройства участника (восстановление, когда он потерял все устройства); для исключённого участника — его
+возвращение (--role — с какой ролью, иначе прежняя). members, role UID РОЛЬ, remove UID, log [--limit N].
 Код приглашения показывается один раз и больше нигде не хранится, кроме хэша.
 """
 from __future__ import annotations
@@ -25,9 +26,9 @@ def register(sub, shared) -> None:
     p.add_argument("--role", choices=("reader", "member", "admin"),
                    help="the role of the new person; with --member of a removed member: the role they come back with")
     p.add_argument("--member", metavar="UID", help="another device of this member (keeps their role); for a removed "
-                   "member the invitation readmits them (their earlier role unless --role); for the person of this "
-                   "base who is not a member yet (amemo identity), an invitation only for that id (--role, default "
-                   "admin)")
+                   "member the invitation readmits them (their earlier role unless --role)")
+    p.add_argument("--author", metavar="UID", help="with --role: this id joins under itself — the author of "
+                   "imported records, the person of this base (amemo identity) or a removed member")
     p.add_argument("--days", type=int, help="the lifetime in days (default: 7, a device invitation 1)")
     p.add_argument("--hours", type=int, help="the lifetime in hours")
     add(inner, shared, "members", "List the members with their roles.", run_members)
@@ -55,12 +56,9 @@ def _shown(ctx, made: dict) -> str:
     what = f"role {made['role']}" if made["role"] else f"another device of {made['member']}"
     if made.get("readmit"):
         what = f"readmits the removed member {made['member']} as {made['readmit']}"
-    if made.get("person"):
-        what = f"role {made['role']}, only for the person {made['person']} of this base"
+    if made.get("author"):
+        what = f"role {made['role']}, the id {made['author']} joins under itself"
     lines = [made["code"], f"Invitation ({what}), valid until {made['expires_at']}. The code is shown once."]
-    if made.get("person"):                    # браузер не присылает этот uid: только своё amemo этого человека
-        lines.append("Accept it from the amemo that holds this id: amemo remote add <address> <code>.")
-        return "\n".join(lines)
     lines.append(f"Link: {link}" if link else "Set AMEMO_PUBLIC_URL to get a link https://<address>/join#<code>.")
     lines.append("From amemo: amemo remote add <address> <code>.")
     return "\n".join(lines)
@@ -91,9 +89,11 @@ def run_invite(ctx, args) -> int:
     if not args.role and not args.member:
         raise CliError("give --role (a new person) or --member (another device of a member)", exit=USAGE,
                        code="bad_request")
-    made = team.invite(ctx.connect(), role=args.role, member=args.member, days=args.days, hours=args.hours,
-                       reserved=frozenset({ctx.settings.agent}))
-    made["link"] = None if made.get("person") else _link(ctx, made["code"])   # браузер не присылает этот uid
+    if args.author and not args.role:
+        raise CliError("--author goes with --role", exit=USAGE, code="bad_request")
+    made = team.invite(ctx.connect(), role=args.role, member=args.member, author=args.author, days=args.days,
+                       hours=args.hours)
+    made["link"] = _link(ctx, made["code"])
     ctx.emit(made, lambda m: _shown(ctx, m))
     return 0
 
@@ -117,8 +117,10 @@ def _log_note(e: dict) -> str:
                      + (f", before: {d['as_author_name']}" if d.get("as_author_name") else ""))
     if d.get("readmitted"):
         notes.append(f"readmitted as {d['readmitted'].get('role')}")
-    if d.get("own_person"):
+    if d.get("own_person"):                   # приглашение, привязанное к человеку базы до 0062
         notes.append("the person of this base, invited from the server command line")
+    if d.get("author") and e.get("action") == "invite":
+        notes.append(f"for the id {d['author']}")
     if d.get("repeated"):
         notes.append("the same code again: the first answer did not arrive, a new token")
     return "  " + "; ".join(notes) if notes else ""

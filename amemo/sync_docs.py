@@ -26,7 +26,8 @@ FORMAT = "amem.sync/1"
 # новый клиент без нужной возможности не отправляет и говорит «обновите сервер», старый клиент поле не читает
 # merge — принять значит объединить, выбор мест и «Взять целиком» несут id показанных текстов (shown); без неё новый
 # клиент не пересылает принятие: прежний сервер заменил бы основную версию предложением целиком
-FEATURES = ("propose", "withdraw", "branches", "merge")
+# name — PUT /api/v1/team/me и имя этого человека в состоянии («Доступ», «Имя»)
+FEATURES = ("propose", "withdraw", "branches", "merge", "name")
 SYNC_LOCK = 0x616D656D00000007          # ключ pg_advisory_xact_lock журнала: «amemo» + 7 (0036_crystal_sync.sql)
 LIMIT_DEFAULT, LIMIT_MAX = 500, 1000   # строк журнала в порции
 LOG_TAIL = 50                           # строк журналов статуса и папок в документе записи
@@ -83,7 +84,7 @@ def last(conn: psycopg.Connection) -> tuple[int, uuid.UUID | None]:
     return (row[0], row[1]) if row else (0, None)
 
 
-def state(conn: psycopg.Connection, role: str | None) -> dict:
+def state(conn: psycopg.Connection, role: str | None, name: str | None = None) -> dict:
     seq, mark = last(conn)
     crystal = team_crystal(conn)
     # kinds — необязательное поле amem.sync/1 (план 2026-12-14-amemo-team-work, решение c): разрешённые и личные виды
@@ -91,8 +92,8 @@ def state(conn: psycopg.Connection, role: str | None) -> dict:
     from . import team_kinds
     from .ontology import exchange
     return {"ontology": exchange.package(conn, crystal), "format": FORMAT, "base": str(crystal), "crystal": str(crystal), "last": seq,
-            "mark": str(mark) if mark else None, "role": role, "kinds": team_kinds.as_state(conn, crystal),
-            "features": list(FEATURES)}
+            "mark": str(mark) if mark else None, "role": role, "name": name,
+            "kinds": team_kinds.as_state(conn, crystal), "features": list(FEATURES)}
 
 
 class ServerTooOld(SyncError):

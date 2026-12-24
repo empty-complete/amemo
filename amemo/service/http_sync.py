@@ -60,7 +60,9 @@ def _int(request: Request, name: str, default: int) -> int:
 
 async def sync_state(request: Request) -> JSONResponse:
     principal = _team(request)
-    return JSONResponse(await _sync_call(request, lambda conn: sync_docs.state(conn, principal.role)))
+    # name рядом с role: второй компьютер того же человека узнаёт новое имя («Доступ», «Имя»)
+    return JSONResponse(await _sync_call(request, lambda conn: sync_docs.state(conn, principal.role,
+                                                                                principal.name)))
 
 
 async def sync_changes(request: Request) -> JSONResponse:
