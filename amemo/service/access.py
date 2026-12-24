@@ -29,7 +29,7 @@ from dataclasses import dataclass
 from starlette.datastructures import Headers
 from starlette.routing import Match
 
-from .. import team
+from .. import limits, team
 
 NONE, READER, MEMBER, ADMIN, OFF = 0, 1, 2, 3, 99
 ROLE = {"reader": READER, "member": MEMBER, "admin": ADMIN}
@@ -497,16 +497,8 @@ def client_address(scope, trusted: tuple) -> str:
 
 
 def limit_key(address: str) -> str:
-    """Ключ частоты и сводки отказов: адрес IPv4 как есть, IPv6 — его сеть /64 (у одного клиента их 2^64)."""
-    try:
-        ip = ipaddress.ip_address(address)
-    except ValueError:
-        return address
-    if ip.version == 4:
-        return str(ip)
-    if ip.ipv4_mapped is not None:
-        return str(ip.ipv4_mapped)
-    return str(ipaddress.ip_network(f"{ip}/64", strict=False))
+    """Ключ частоты и сводки отказов: limits.address_key с сетью IPv6 /64 (у одного клиента их 2^64)."""
+    return limits.address_key(address, limits.MINUTE_PREFIX)
 
 
 class Limiter:
