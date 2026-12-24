@@ -483,6 +483,9 @@ def preview(conn: psycopg.Connection, code, *, uid=None, device=None) -> dict:
         (seen["id"], PREVIEW_RECORDS)).fetchall()] if seen["id"] else []
     answer = {"crystal": seen, "role": role, "device": member is not None,
               "expires_at": expires_at.isoformat(), "format": "amem.sync/1", "records": sample}
+    if member is not None:                    # «Вы там: Анна» — видит только держатель кода
+        name = conn.execute("SELECT name FROM person WHERE uid = %s", (member,)).fetchone()
+        answer["member"] = {"uid": str(member), "name": name[0] if name else None}
     if member is None and uid not in (None, ""):
         # «Вы автор 412 записей»: этот код впустит uid под собой; иначе ничего — держатель кода не узнаёт об uid
         try:

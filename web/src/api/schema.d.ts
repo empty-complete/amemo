@@ -5835,6 +5835,12 @@ export interface components {
                 /** @description Records of this uid on the server */
                 author: number;
             };
+            /** @description A device invitation: the member it is for («Вы там: Анна»), seen only by the holder of the code */
+            member?: {
+                /** Format: uuid */
+                uid: string;
+                name: string | null;
+            };
         };
         RemotePreview: {
             /** @description The address as it will be stored: https://host[:port] */
@@ -5859,6 +5865,16 @@ export interface components {
             connected: boolean;
             /** @description This crystal is here with its exchange stopped (disconnected, access revoked, the server restored): connecting again resumes it with the copy kept */
             detached: boolean;
+            /** @description The server admits this person as the author of records already there: «Вы автор N записей». Absent otherwise */
+            you?: {
+                author: number;
+            };
+            /** @description A device invitation: the member it is for, with the name on the server («Вы там: Анна») */
+            member?: {
+                /** Format: uuid */
+                uid: string;
+                name: string | null;
+            };
             /** @description Another crystal id, but the address of a copy kept here or most of its record ids match one: «это тот же кристалл, созданный заново?» — /remotes needs the answer (rebuilt true or false). Absent when nothing matches */
             rebuilt?: {
                 /**

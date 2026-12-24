@@ -676,6 +676,9 @@ def preview(conn: psycopg.Connection, address: str, code: str, *, agent: str | N
             # подключён и обменивается — второй раз не подключают; остановленный обмен (отключён, доступ отозван, сервер
             # восстановлен из копии) подключают снова тем же кристаллом: копия здесь и продолжает обмен
             "repeat": bool(seen.get("repeat")),
+            # «Вы автор 412 записей» и «Вы там: Анна» — как назвал сервер (прежний сервер их не называет)
+            **({"you": seen["you"]} if isinstance(seen.get("you"), dict) else {}),
+            **({"member": seen["member"]} if isinstance(seen.get("member"), dict) else {}),
             # sync off (purge leaves sync_state NULL) counts as detached, not as connected (review life-15)
             "connected": held is not None and held[1] not in sync.STOPPED,
             "detached": (held is not None and held[1] in sync.STOPPED) or former is not None}

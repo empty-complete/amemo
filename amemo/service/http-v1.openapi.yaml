@@ -6753,6 +6753,13 @@ components:
           description: "Only when this code admits the uid sent under itself (an invitation for that author): «Вы автор N записей». Absent otherwise, so the holder of a code learns nothing about other uids"
           properties:
             author: { type: integer, description: "Records of this uid on the server" }
+        member:
+          type: object
+          required: [uid, name]
+          description: "A device invitation: the member it is for («Вы там: Анна»), seen only by the holder of the code"
+          properties:
+            uid: { type: string, format: uuid }
+            name: { type: [string, "null"] }
 
     RemotePreview:
       type: object
@@ -6773,6 +6780,19 @@ components:
         repeat: { type: boolean, description: "The server saw this code used by this person from this device, and the answer did not arrive: connecting again gives a new token" }
         connected: { type: boolean, description: "This crystal is connected here already" }
         detached: { type: boolean, description: "This crystal is here with its exchange stopped (disconnected, access revoked, the server restored): connecting again resumes it with the copy kept" }
+        you:
+          type: object
+          required: [author]
+          description: "The server admits this person as the author of records already there: «Вы автор N записей». Absent otherwise"
+          properties:
+            author: { type: integer }
+        member:
+          type: object
+          required: [uid, name]
+          description: "A device invitation: the member it is for, with the name on the server («Вы там: Анна»)"
+          properties:
+            uid: { type: string, format: uuid }
+            name: { type: [string, "null"] }
         rebuilt:
           type: object
           description: "Another crystal id, but the address of a copy kept here or most of its record ids match one: «это тот же кристалл, созданный заново?» — /remotes needs the answer (rebuilt true or false). Absent when nothing matches"

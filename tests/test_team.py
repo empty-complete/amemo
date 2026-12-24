@@ -752,3 +752,11 @@ def test_the_name_changes_at_most_five_times_a_day(kb):
     log = [e for e in team.access_log(kb)["entries"] if e["action"] == "name_change"]
     assert len(log) == team.NAME_CHANGES and log[0]["detail"]["to"] == f"Анна {team.NAME_CHANGES - 1}"
     assert identity.find(kb, "person:anna")["name"] == f"Анна {team.NAME_CHANGES - 1}"
+
+
+def test_the_preview_of_a_device_invitation_names_the_member(kb):
+    """«Вы там: Анна»: предпросмотр приглашения устройства называет участника; обычное — нет."""
+    world = initialised(kb)
+    made = team.invite(kb, member=str(world["admin"]))
+    assert team.preview(kb, made["code"])["member"] == {"uid": str(world["admin"]), "name": "Anna"}
+    assert "member" not in team.preview(kb, team.invite(kb, role="reader")["code"])
