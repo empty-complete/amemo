@@ -577,7 +577,12 @@
     "this_record": "this record",
     "slide": "slide {{n}}",
     "slide_of": "Slide {{n}} of {{count}}",
-    "no_slides": "The slides have no text"
+    "no_slides": "The slides have no text",
+    "state": {
+      "in_place": "In place",
+      "copy": "Copy",
+      "not_found": "Not found"
+    }
   },
   "card": {
     "tab_card": "Card",

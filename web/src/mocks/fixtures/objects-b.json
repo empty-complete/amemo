@@ -15,14 +15,16 @@
         "digest": "sha256:9a1c…e04",
         "size": 38211,
         "recorded_at": "2026-10-28T09:00:00Z",
-        "cited_by": 0
+        "cited_by": 0,
+        "state": "copy"
       },
       {
         "n": 2,
         "digest": "sha256:4be7…a91",
         "size": 40666,
         "recorded_at": "2026-11-03T11:30:00Z",
-        "cited_by": 3
+        "cited_by": 3,
+        "state": "in_place"
       }
     ],
     "cited_by": [
@@ -95,7 +97,8 @@
         "digest": "sha256:77d0…3c2",
         "size": 18432,
         "recorded_at": "2026-11-06T08:30:00Z",
-        "cited_by": 1
+        "cited_by": 1,
+        "state": "not_found"
       }
     ],
     "cited_by": [

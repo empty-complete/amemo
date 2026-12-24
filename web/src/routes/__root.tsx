@@ -6,6 +6,7 @@ import { Sidebar } from "../app/shell/Sidebar";
 import { SignIn } from "../app/shell/SignIn";
 import { useSidebarRail } from "../app/shell/sidebarRail";
 import { TopBar } from "../app/shell/TopBar";
+import { DocsNotice } from "../features/documents/Notice";
 import { useSettingsWindow } from "../features/settings/store";
 import { StatusBar } from "../features/statusbar/StatusBar";
 import { ReloadBanner } from "../features/updates/ReloadBanner";
@@ -93,6 +94,7 @@ function Shell() {
         <Sidebar chatOpen={chatOpen} onChat={() => (chatOpen ? closeChat() : openChat())} />
         <main className="main" id="main">
           <div className="main__in">
+            <DocsNotice />
             <Outlet />
           </div>
         </main>

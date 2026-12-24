@@ -1,0 +1,14 @@
+/* «amemo больше не копирует файлы.» — один раз, над содержимым главного вида */
+.docs-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-md);
+  margin-block-end: var(--s-md);
+  padding: var(--s-xs) var(--s-md);
+  border: 1px solid var(--separator);
+  border-radius: var(--radius);
+}
+.docs-notice p {
+  margin: 0;
+}

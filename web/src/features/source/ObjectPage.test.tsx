@@ -61,3 +61,14 @@ test("нет объекта — ошибка словами", async () => {
   await renderWithApp(<ObjectPage objectId="нет" />, "/object/нет");
   expect(await screen.findByRole("alert")).toHaveTextContent("Объекта нет нет");
 });
+
+test("each version says where its file is: in place, copy, not found", async () => {
+  await renderWithApp(<ObjectPage objectId={MANUAL} />, `/object/${MANUAL}`);
+  const versions = await screen.findByRole("region", { name: "Версии" });
+  expect(within(versions).getByText("На месте")).toHaveAttribute("data-state", "in_place");
+  expect(within(versions).getByText("Копия")).toHaveAttribute("data-state", "copy");
+  await renderWithApp(<ObjectPage objectId={SHEET} />, `/object/${SHEET}`);
+  const missing = (await screen.findAllByText("Не найден")).at(-1);
+  expect(missing).toHaveAttribute("data-state", "not_found");
+  expect(missing).toHaveClass("file-state-not_found");
+});

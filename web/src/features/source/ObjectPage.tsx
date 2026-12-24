@@ -18,6 +18,7 @@ import { Body } from "../record/Body";
 import { DocumentActions } from "./DocumentsWidget";
 import "../record/record.css";
 import { recordPath } from "../records/RecordList";
+import { FileState } from "./FileState";
 import { MarkdownView, SlidesView } from "./FileViews";
 import { fileKind, useSheetNames } from "./kind";
 import { type CitedRange, SheetPreview } from "./SheetPreview";
@@ -293,6 +294,7 @@ function ObjectView_({ o }: { o: Obj }) {
                 <span>
                   {t("source.version", { n: v.n })}
                   {v.size != null && ` · ${formatSize(v.size, lang)}`}
+                  <FileState state={v.state} />
                 </span>
                 <span className="muted">{v.cited_by ? t("source.v_cited", { count: v.cited_by }) : ""}</span>
               </li>
