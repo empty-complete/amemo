@@ -1,0 +1,61 @@
+name: probe-first-read
+on:
+  push:
+    branches: [probe/first-read]
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        files:
+          - tests/test_sync_e2e.py tests/test_sync_recheck.py tests/test_sync_divergence.py tests/test_versions_storage_fixes.py tests/test_sync_round4.py
+          - tests/test_sync_service.py tests/test_versions_exchange.py tests/test_versions_safety.py tests/test_versions_outgoing.py tests/test_versions_scale.py tests/test_sync_exchange_faults.py tests/test_sync_review.py
+    env:
+      AMEMO_TEST_DSNS: postgresql://test:test@localhost:5433/test
+    services:
+      db-test:
+        image: pgvector/pgvector:0.8.1-pg18
+        env: {POSTGRES_DB: test, POSTGRES_USER: test, POSTGRES_PASSWORD: test}
+        ports: ["5433:5432"]
+        options: >-
+          --health-cmd "pg_isready -U test -d test"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - run: pytest -q -s -p no:cacheprovider -rfE ${{ matrix.files }}
+  first-read:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      AMEMO_TEST_DSNS: postgresql://test:test@localhost:5433/test
+    services:
+      db-test:
+        image: pgvector/pgvector:0.8.1-pg18
+        env: {POSTGRES_DB: test, POSTGRES_USER: test, POSTGRES_PASSWORD: test}
+        ports: ["5433:5432"]
+        options: >-
+          --health-cmd "pg_isready -U test -d test"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: v2}
+      - uses: actions/checkout@v4
+        with: {path: v1, ref: cd2b931e}
+      - uses: actions/checkout@v4
+        with: {path: base, ref: 6a58b4c6}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: B head (base), the measured changes (v1), with the projection once a page (v2), on one runner
+        run: |
+          for side in base v1 v2; do
+            cp v2/tests/test_probe_first_exchange.py $side/tests/
+            (cd $side && echo "=== $side $(git log --oneline -1)" && pip install -q -e ".[dev]" && \
+             PROBE_PLAIN=1 pytest -q -s -p no:cacheprovider "tests/test_probe_first_exchange.py::test_probe_first_read[empty]" 2>&1 | grep "== plain" && \
+             PROBE_N=2000 pytest -q -s -p no:cacheprovider "tests/test_probe_first_exchange.py::test_probe_first_read[empty]" 2>&1 | grep -A25 "== first read") || true
+          done
