@@ -326,6 +326,8 @@ test("a [[link]] to one of two records with the same name keeps the picked one a
   isMobile,
 }) => {
   test.skip(isMobile, "набор с клавиатуры — на компьютере");
+  // three saves, each after its undo window
+  test.setTimeout(90_000);
   const twin = "Двойник у мачты";
   for (let i = 0; i < 2; i++) {
     await page.goto("./new");
