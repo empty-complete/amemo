@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { chooseValue, selectButton } from "./select";
 
 const E3 = "atm:0193b7c2-5e1a-7d40-9f2e-000000000003";
 const A3 = "atm:0193b7c2-5e1a-7d40-9f2e-00000000000b";
@@ -13,7 +14,7 @@ test.describe("English memory map", () => {
     const filters = page.getByRole("button", { name: "Filters", exact: true });
     await expect(filters).toHaveAttribute("aria-expanded", "false");
     const review = page.getByRole("button", { name: "Awaiting a decision" });
-    const folder = page.getByRole("combobox", { name: "Folder" });
+    const folder = selectButton(page, "Folder");
     const legend = page.getByRole("list", { name: "Legend" });
     for (const control of [review, folder, legend]) await expect(control).toBeHidden();
     await expect(page.getByRole("button", { name: "Fit", exact: true })).toBeVisible();
@@ -526,10 +527,11 @@ test("карта памяти запоминает фильтр по виду п
   await expect.poll(count).toBeGreaterThan(0);
   const all = await count();
   await page.getByRole("button", { name: "Фильтры", exact: true }).click();
-  await page
-    .getByRole("group", { name: "Фильтры карты памяти" })
-    .getByRole("combobox", { name: "Вид" })
-    .selectOption("parameter");
+  await chooseValue(
+    page,
+    selectButton(page.getByRole("group", { name: "Фильтры карты памяти" }), "Вид"),
+    "parameter",
+  );
   await expect(page).toHaveURL(/kind=parameter/);
   await expect.poll(count).toBeLessThan(all);
   const some = await count();

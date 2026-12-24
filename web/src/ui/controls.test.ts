@@ -1,5 +1,5 @@
-// No new native control in the application screens: a select, a disclosure, a checkbox and a file input are the
-// shared ones of ui/ (Select, Fold, Check, FileButton). A file that still has one is listed below with its reason.
+// No new native control in the application screens: a select, a disclosure, a checkbox, a radio and a file input are
+// the shared ones of ui/ (Select, Fold, Check, Radios, FileButton). A file that still has one is listed below with its reason.
 const found = import.meta.glob<string>(["../**/*.tsx", "!../**/*.test.tsx", "!../test/**"], {
   eager: true,
   query: "?raw",
@@ -10,14 +10,8 @@ const sources: Record<string, string> = Object.fromEntries(
   Object.entries(found).map(([k, v]) => [k.replace(/^\.\//, "../ui/"), v]),
 );
 
-/** The shared controls themselves, and the old filter pill that still wraps a native select. */
-const SHARED = new Set([
-  "../ui/Select.tsx",
-  "../ui/Fold.tsx",
-  "../ui/Check.tsx",
-  "../ui/FileButton.tsx",
-  "../ui/PillSelect.tsx",
-]);
+/** The shared controls themselves. */
+const SHARED = new Set(["../ui/Select.tsx", "../ui/Fold.tsx", "../ui/Check.tsx", "../ui/FileButton.tsx"]);
 
 /** Files that keep a native control on purpose. */
 const KEEP: Record<string, string> = {
@@ -32,12 +26,14 @@ const NATIVE: [string, RegExp][] = [
   ["select", /<select\b/],
   ["details", /<details\b/],
   ["checkbox", /type="checkbox"/],
+  ["radio", /type="radio"/],
+  ["datalist", /<datalist\b/],
 ];
 /** A file input is ours when it is hidden under the app's own button. */
 const visibleFile = (text: string) =>
   [...text.matchAll(/<input\b[^>]*?type="file"[^>]*?>/gs)].some((m) => !/\bhidden\b/.test(m[0]));
 
-test("no native select, disclosure, checkbox or visible file input outside the shared controls", () => {
+test("no native select, disclosure, checkbox, radio, datalist or visible file input outside the shared controls", () => {
   const files = Object.keys(sources);
   expect(files.length).toBeGreaterThan(100);
   const hits = files
@@ -52,5 +48,6 @@ test("no native select, disclosure, checkbox or visible file input outside the s
 });
 
 test("every kept file still has the control it is kept for", () => {
-  for (const f of Object.keys(KEEP)) expect(sources[f], f).toMatch(/<select\b|<details\b|type="checkbox"/);
+  for (const f of Object.keys(KEEP))
+    expect(sources[f], f).toMatch(/<select\b|<details\b|type="checkbox"|type="radio"/);
 });

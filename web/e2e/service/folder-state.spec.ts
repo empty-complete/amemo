@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { test as base, expect, type Page } from "@playwright/test";
-import { selectButton } from "../select";
+import { chooseValue, selectButton, selectValue } from "../select";
 import { openSampleCrystal } from "./sample-crystal";
 
 type Branch = { name: string; folder: string; moved: string; record: string };
@@ -31,7 +31,7 @@ test.use({ locale: "en-US", storageState: { cookies: [], origins: [] } });
 
 const row = (page: Page, name: string) =>
   page.locator("#sidebar").getByRole("link", { name: new RegExp(`^${name} \\d+$`) });
-const folderFilter = (page: Page) => page.getByRole("combobox", { name: "Folder", exact: true });
+const folderFilter = (page: Page) => selectButton(page, "Folder");
 const filters = (page: Page) => page.getByRole("button", { name: "Filters", exact: true });
 const filteredList = (folder: string) => `./records?folder=${encodeURIComponent(folder)}`;
 
@@ -43,7 +43,7 @@ async function dragBranch(page: Page, branch: Branch) {
 test("Home restores the moved descendant and renders its record", async ({ page, branch }) => {
   await page.goto("./?view=map");
   await filters(page).click();
-  await folderFilter(page).selectOption(branch.folder);
+  await chooseValue(page, folderFilter(page), branch.folder);
   await expect(page.getByRole("application")).toHaveAccessibleName(/1 record,/);
   await page.goto("./records");
   await dragBranch(page, branch);
@@ -51,14 +51,14 @@ test("Home restores the moved descendant and renders its record", async ({ page,
   await expect(filters(page)).toHaveAttribute("aria-expanded", "false");
   await expect(page.getByText(`Folder · ${branch.moved}/Pages`)).toBeVisible();
   await filters(page).click();
-  await expect(folderFilter(page)).toHaveValue(`${branch.moved}/Pages`);
+  await expect(selectValue(folderFilter(page))).toHaveValue(`${branch.moved}/Pages`);
   await expect(page.getByRole("application")).toHaveAccessibleName(/1 record,/);
 });
 
 test("a previously saved missing folder can be cleared on Home", async ({ page, branch }) => {
   await page.goto("./?view=map");
   await filters(page).click();
-  await folderFilter(page).selectOption(branch.folder);
+  await chooseValue(page, folderFilter(page), branch.folder);
   await expect(page.getByRole("application")).toHaveAccessibleName(/1 record,/);
   const renamed = await page.request.patch(`/api/v1/folders/${branch.name}`, {
     headers: { origin: new URL(page.url()).origin },
@@ -70,14 +70,14 @@ test("a previously saved missing folder can be cleared on Home", async ({ page, 
   await expect(filters(page)).toHaveAttribute("aria-expanded", "false");
   await expect(page.getByText(`Folder · ${branch.folder}`)).toBeVisible();
   await filters(page).press("Enter");
-  await expect(folderFilter(page)).toHaveValue(branch.folder);
+  await expect(selectValue(folderFilter(page))).toHaveValue(branch.folder);
   await folderFilter(page).press("Escape");
   await page.getByRole("button", { name: "Clear filters" }).press("Enter");
   await expect(filters(page)).toBeFocused();
   await expect(page.getByRole("application")).toHaveAccessibleName(/Memory Map\. [1-9]\d+ records,/);
   await page.goto("./?view=map");
   await filters(page).click();
-  await expect(folderFilter(page)).toHaveValue("");
+  await expect(selectValue(folderFilter(page))).toHaveValue("");
 });
 
 test("the next note is actually stored in the moved default folder", async ({ page, branch }) => {

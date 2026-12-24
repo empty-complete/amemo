@@ -6,8 +6,8 @@ import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { Icon } from "../../ui/icons";
-import { PillSelect } from "../../ui/PillSelect";
 import { RegionState } from "../../ui/RegionState";
+import { Select } from "../../ui/Select";
 import { TagFilter } from "../records/RecordFilters";
 import { kindLabel } from "../records/RecordList";
 import "../records/records.css";
@@ -412,7 +412,8 @@ export function HomeMap({
             // biome-ignore lint/a11y/useSemanticElements: строка фильтров карты, не поля формы
             <div className="home__scope" role="group" aria-label={t("home.scope")}>
               <TagFilter value={scope.tag ?? []} onChange={(tag) => setScope({ ...scope, tag })} />
-              <PillSelect
+              <Select
+                look="pill"
                 label={t("filters.kind")}
                 value={scope.kind ?? ""}
                 onChange={(v) => setScope({ ...scope, kind: v })}
@@ -428,8 +429,9 @@ export function HomeMap({
                     </option>
                   ))}
                 </optgroup>
-              </PillSelect>
-              <PillSelect
+              </Select>
+              <Select
+                look="pill"
                 label={t("home.folder")}
                 value={scope.folder ?? ""}
                 onChange={(v) => setScope({ ...scope, folder: v })}
@@ -445,7 +447,7 @@ export function HomeMap({
                   </option>
                 ))}
                 <option value="-">{t("folders.unfiled")}</option>
-              </PillSelect>
+              </Select>
             </div>
           )}
           <ul className="legend" aria-label={t("home.legend")}>

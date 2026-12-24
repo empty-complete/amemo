@@ -24,7 +24,7 @@ test("импорт: проверка → пробный импорт → вли�
   const card = page.getByRole("region", { name: "В подборке" });
   await expect(card).toContainText("7 записей · 3 связей · 1 файлов");
   await expect(card).toContainText("Части целы");
-  await page.getByRole("radio", { name: /Всё на проверку/ }).check();
+  await page.getByRole("radio", { name: /Всё на проверку/ }).check({ force: true });
   await page.getByRole("button", { name: "Пробный импорт" }).click();
   await expect(page.getByRole("region", { name: "Пробный импорт" })).toContainText(
     "Будет: 4 новых, 2 без изменений, 1 изменённых",
