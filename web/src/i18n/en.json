@@ -2371,7 +2371,7 @@
     "wizard": {
       "title": "Connect amemo",
       "connect": "amemo found these programs. Connect them to amemo?",
-      "cloud": "Third-party Tailscale gives the address; it needs an account. Open to cloud chats?",
+      "cloud": "Third-party Tailscale gives the address; it needs an account. Open access to cloud chats?",
       "cloud_own": "Open access for cloud chats at your own address?",
       "cloud_needs_sign_in": "Sign in to Tailscale in the browser. Then come back here.",
       "cloud_needs_approval": "Approve the address in the browser. Then come back here.",

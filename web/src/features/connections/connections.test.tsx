@@ -445,7 +445,7 @@ test("мастер, открытый вручную, ждёт проверку �
   );
   await waitFor(() => expect(screen.getByRole("button", { name: "Пропустить" })).toBeEnabled());
   await userEvent.setup().click(screen.getByRole("button", { name: "Пропустить" }));
-  expect(await screen.findByText(/Открыть облачным чатам\?/)).toBeInTheDocument();
+  expect(await screen.findByText(/Открыть доступ облачным чатам\?/)).toBeInTheDocument();
 });
 
 test("сбой проверки доступа из облака не отмечает мастер увиденным", async () => {
