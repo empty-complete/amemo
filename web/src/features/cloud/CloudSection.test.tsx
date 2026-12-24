@@ -36,7 +36,7 @@ test("выключено: тот же переключатель и одна ф�
   await renderWithApp(<CloudSection />);
   const open = await screen.findByRole("switch", { name: "Открыть доступ" });
   expect(open).not.toBeChecked();
-  expect(screen.getByText(/сторонний Tailscale/)).toBeInTheDocument();
+  expect(screen.getByText(/сторонний сервис Tailscale/)).toBeInTheDocument();
   expect(screen.getByText(/лично — бесплатно/)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Свой адрес" })).toHaveAttribute("aria-expanded", "false");
   expect(screen.queryByText(/туннел|funnel/i)).toBeNull();
@@ -253,7 +253,7 @@ test("сохранённый свой адрес: «Свой адрес» рас
   expect(await screen.findByRole("button", { name: "Свой адрес" })).toHaveAttribute("aria-expanded", "true");
   expect(screen.getByLabelText("Публичный адрес")).toHaveValue("https://amemo.example.org");
   expect(screen.getByText(/Отключите и свой адрес/)).toBeInTheDocument();
-  expect(screen.queryByText(/сторонний Tailscale/)).toBeNull();
+  expect(screen.queryByText(/сторонний сервис Tailscale/)).toBeNull();
 });
 
 test("фокус не возвращается к переключателю, если человек ушёл к другой кнопке раздела", async () => {

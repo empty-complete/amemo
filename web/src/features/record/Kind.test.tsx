@@ -138,7 +138,7 @@ test("a kind whose template the record does not meet keeps the current kind and 
   await chooseValue(userEvent.setup(), "Вид", "parameter", dialog);
   await userEvent.click(within(dialog).getByRole("button", { name: "Сохранить" }));
   const alert = await within(dialog).findByRole("alert");
-  expect(alert).toHaveTextContent("вид прежний");
+  expect(alert).toHaveTextContent("Вид не изменён");
   expect(alert).toHaveTextContent("values needed");
   expect(state.kind).toBe("fact");
 });

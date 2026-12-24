@@ -114,7 +114,7 @@ test("мастер: одна кнопка доступа облачным чат
   const user = userEvent.setup();
   await renderWithApp(<ConnectionWizard onClose={() => {}} />);
   await skipPrograms(user);
-  expect(await screen.findByText(/сторонний Tailscale/, {}, { timeout: 4000 })).toBeInTheDocument();
+  expect(await screen.findByText(/сторонний сервис Tailscale/, {}, { timeout: 4000 })).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Принять" }));
   expect(
     await screen.findByText("Войдите в Tailscale в браузере. Потом вернитесь сюда."),
