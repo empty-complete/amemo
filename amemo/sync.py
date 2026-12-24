@@ -613,17 +613,22 @@ class _Apply:
     def _pair(self, wire, cloud, found: str = "id") -> None:
         """A cloud row met an own row with the same wire id: one pair per own record and cloud crystal (found = id).
         A pair whose cloud row was removed (disconnected, purged) gets the new row, also one whose own record has
-        another id (an own version, «Вести свою версию»: loss-good-b)."""
-        self.conn.execute("UPDATE version_pair SET cloud = %s WHERE crystal = %s AND wire = %s AND cloud IS NULL",
-                          (cloud, self.remote.crystal, wire))
+        another id (an own version, «Вести свою версию»: loss-good-b). Only while the own record is at home, in a
+        personal crystal: a record published to another cloud crystal meanwhile is never the own side of a cloud row
+        (exchange-r4-6); the next settle joins them when it comes home. A pair waiting for another wire id is not
+        filled with this row (exchange-r4-5): its answers belong to another record."""
+        from .versions.store import PERSONAL_CRYSTAL
+        self.conn.execute(
+            "UPDATE version_pair p SET cloud = %(cloud)s FROM atom a JOIN crystal cr ON cr.id = a.crystal "
+            f"WHERE p.crystal = %(c)s AND p.wire = %(w)s AND p.cloud IS NULL AND a.id = p.mine AND {PERSONAL_CRYSTAL}",
+            {"cloud": cloud, "c": self.remote.crystal, "w": wire})
         for (mine,) in self.conn.execute(
-                "SELECT a.id FROM atom a JOIN crystal c ON c.id = a.crystal WHERE (a.id = %(w)s OR a.origin = %(w)s) "
-                "AND a.id <> %(cloud)s AND NOT EXISTS (SELECT 1 FROM remote r "
-                "WHERE r.crystal = a.crystal) ORDER BY a.id", {"w": wire, "cloud": cloud}).fetchall():
+                "SELECT a.id FROM atom a JOIN crystal cr ON cr.id = a.crystal WHERE (a.id = %(w)s OR a.origin = %(w)s) "
+                f"AND a.id <> %(cloud)s AND {PERSONAL_CRYSTAL} ORDER BY a.id", {"w": wire, "cloud": cloud}).fetchall():
             self.conn.execute(
                 "INSERT INTO version_pair (id, mine, crystal, wire, cloud, found) VALUES (%s, %s, %s, %s, %s, %s) "
-                "ON CONFLICT (mine, crystal) DO UPDATE SET cloud = EXCLUDED.cloud WHERE version_pair.cloud IS NULL",
-                (uuid7(), mine, self.remote.crystal, wire, cloud, found))
+                "ON CONFLICT (mine, crystal) DO UPDATE SET cloud = EXCLUDED.cloud WHERE version_pair.cloud IS NULL "
+                "AND version_pair.wire = EXCLUDED.wire", (uuid7(), mine, self.remote.crystal, wire, cloud, found))
 
     def record(self, d: dict) -> None:
         wire = _uuid(d["id"], "record.id")

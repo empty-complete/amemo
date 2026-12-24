@@ -70,3 +70,59 @@ def test_a_record_sent_before_to_another_cloud_crystal_matches_what_this_one_ret
     a.exchange()
     assert parked(a) == 0
     assert sync.get(a.conn, "team").state == "in_sync"
+
+
+def _cloud_row_with_wire(a, wire) -> uuid.UUID:
+    """A row of the cloud crystal whose wire id is `wire` (written as the exchange writes it)."""
+    team = uuid.UUID(str(a.crystal))
+    with sync.applying(a.conn, team):
+        row = records.commit(a.conn, [records.Item("atom", doc("Строка облачного кристалла"))], agent="person:bob",
+                             crystal=team).revisions[0].record_id
+        a.conn.execute("UPDATE atom SET origin = %s WHERE id = %s", (wire, row))
+    return row
+
+
+def _pair_of(a, mine):
+    return a.conn.execute("SELECT wire, cloud FROM version_pair WHERE mine = %s AND crystal = %s",
+                          (mine, a.crystal)).fetchone()
+
+
+# --- exchange-r4-5: a pair waiting for its cloud row does not take the row of another record ---
+
+def test_a_pair_waiting_for_one_wire_id_does_not_take_the_row_of_another(two):
+    a = two["a"]
+    team = uuid.UUID(str(a.crystal))
+    m = personal(a, doc("Своя M"))
+    w1 = uuid.uuid4()
+    store.make_pair(a.conn, m, team, w1, None, "equal")          # paired with W1, whose row is gone (sync was off)
+    row_m = _cloud_row_with_wire(a, m)                           # the row of M itself comes first
+    with sync.applying(a.conn, team):
+        sync._Apply(a.conn, sync.get(a.conn, "team"), [])._pair(m, row_m)
+    assert _pair_of(a, m) == (w1, None)
+    store.make_pair(a.conn, m, team, m, row_m, "id")
+    assert _pair_of(a, m) == (w1, None)
+    store.discover(a.conn, crystal=team)
+    assert _pair_of(a, m) == (w1, None)
+    row_w1 = _cloud_row_with_wire(a, w1)                         # W1 arrives: its pair waits for it
+    with sync.applying(a.conn, team):
+        sync._Apply(a.conn, sync.get(a.conn, "team"), [])._pair(w1, row_w1)
+    assert _pair_of(a, m) == (w1, row_w1)
+
+
+# --- exchange-r4-6: an own side is never a row of another cloud crystal, whatever the order ---
+
+def test_a_waiting_pair_is_not_filled_while_its_own_record_is_in_another_cloud_crystal(two):
+    from versions_support import cloud_crystal
+    a = two["a"]
+    team = uuid.UUID(str(a.crystal))
+    m = personal(a, doc("Своя M"))
+    store.make_pair(a.conn, m, team, m, None, "id")              # the pair waits: synchronisation of A was off
+    other = cloud_crystal(a.conn, "другой")
+    a.conn.execute("UPDATE atom SET crystal = %s WHERE id = %s", (other, m))   # M was published to B meanwhile
+    row = _cloud_row_with_wire(a, m)
+    with sync.applying(a.conn, team):
+        sync._Apply(a.conn, sync.get(a.conn, "team"), [])._pair(m, row)
+    assert _pair_of(a, m) == (m, None)
+    a.conn.execute("UPDATE atom SET crystal = %s WHERE id = %s", (two["a"].personal, m))   # M comes home
+    store.discover(a.conn, crystal=team)
+    assert _pair_of(a, m) == (m, row)

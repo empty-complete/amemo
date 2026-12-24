@@ -107,10 +107,11 @@ def pair_by_id(conn: psycopg.Connection, pair_id) -> Pair | None:
 def make_pair(conn: psycopg.Connection, mine: uuid.UUID, crystal: uuid.UUID, wire: uuid.UUID,
               cloud: uuid.UUID | None, found: str) -> Pair:
     """The pair of an own record and a cloud crystal (one per both); an existing pair keeps how it was found and gets
-    its cloud row back when the copy came again."""
+    its cloud row back when the copy came again, only a row with its own wire id (exchange-r4-5)."""
     row = conn.execute(
         f"INSERT INTO version_pair (id, mine, crystal, wire, cloud, found) VALUES (%s, %s, %s, %s, %s, %s) "
-        "ON CONFLICT (mine, crystal) DO UPDATE SET cloud = coalesce(version_pair.cloud, EXCLUDED.cloud) "
+        "ON CONFLICT (mine, crystal) DO UPDATE SET cloud = CASE WHEN version_pair.wire = EXCLUDED.wire "
+        "THEN coalesce(version_pair.cloud, EXCLUDED.cloud) ELSE version_pair.cloud END "
         f"RETURNING {PAIR_COLUMNS}", (uuid7(), mine, crystal, wire, cloud, found)).fetchone()
     return _pair(row)
 
@@ -156,8 +157,11 @@ def _pairs_by_id(conn, crystal: uuid.UUID | None) -> int:
     if conn.execute("SELECT EXISTS (SELECT 1 FROM version_pair WHERE cloud IS NULL "
                     "AND crystal = ANY(%(clouds)s::uuid[]))", params).fetchone()[0]:
         made += conn.execute(
-            f"UPDATE version_pair v SET cloud = q.cloud FROM (SELECT a.id AS mine, b.crystal, b.id AS cloud {found}) q "
-            "WHERE v.mine = q.mine AND v.crystal = q.crystal AND v.cloud IS NULL", params).rowcount
+            f"UPDATE version_pair v SET cloud = q.cloud FROM (SELECT a.id AS mine, b.crystal, b.id AS cloud, "
+            f"b.origin AS wire {found}) q "
+            # a pair that waits for another wire id keeps waiting for it (exchange-r4-5)
+            "WHERE v.mine = q.mine AND v.crystal = q.crystal AND v.cloud IS NULL AND v.wire = q.wire",
+            params).rowcount
     # one cloud row per own record and crystal (the unique index atom_crystal_origin): no conflict inside the
     # statement; ON CONFLICT only for an exchange writing the same pair at the same time
     made += conn.execute(
