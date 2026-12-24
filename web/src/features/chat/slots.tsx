@@ -6,7 +6,10 @@ import { q } from "../../api/queries";
 import { CatalystCrystal } from "../../ui/crystal/CatalystCrystal";
 import { useCrystalMotion } from "../../ui/crystal/effects";
 import { DONE_MS } from "../../ui/crystal/state";
-import { type AvatarState, CatalystAvatar as Face } from "../../ui/motion/CatalystAvatar";
+import {
+  type AvatarState,
+  CatalystAvatar as Face,
+} from "../../ui/motion/CatalystAvatar";
 import { ThinkingMark, type ThinkingWhat } from "../../ui/motion/ThinkingMark";
 
 const SLEEP_AFTER = 10 * 60_000;
@@ -24,7 +27,13 @@ export function CatalystAvatar({ size }: { size: "header" | "message" }) {
     return () => clearTimeout(timer);
   }, [size, working]);
   const state: AvatarState =
-    size === "message" ? "default" : working ? "working" : asleep ? "sleeping" : "default";
+    size === "message"
+      ? "default"
+      : working
+        ? "working"
+        : asleep
+          ? "sleeping"
+          : "default";
   return <Face size={size === "header" ? 32 : 24} state={state} />;
 }
 
@@ -40,7 +49,9 @@ const ORB: Record<string, ThinkingWhat> = {
  * Что он делает, сказано текстом для вспомогательных технологий; при «Эффекты: выключены» текст виден. */
 export function WaitingIndicator({ stage }: { stage?: string | null }) {
   const { t } = useTranslation();
-  const known = stage && ["searching", "statistics", "organizing", "answering"].includes(stage);
+  const known =
+    stage &&
+    ["searching", "statistics", "organizing", "answering"].includes(stage);
   return (
     <div className="chat-a fx-reply--waiting chat-waiting">
       <Face size={24} state="working" />
@@ -80,7 +91,8 @@ export function CatalystHero({
     const timer = window.setTimeout(() => setNow(Date.now()), DONE_MS + 20);
     return () => clearTimeout(timer);
   }, [endedAt]);
-  const passShows = running || (endedAt != null && Date.now() - endedAt < DONE_MS);
+  const passShows =
+    running || (endedAt != null && Date.now() - endedAt < DONE_MS);
   // only where the pass scene is on screen (the chat); the not-connected screen has none, so its crystal stays
   const aside = withPass && passShows && motion !== "off";
   return (

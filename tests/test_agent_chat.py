@@ -36,6 +36,10 @@ def client(serve, tmp_path, monkeypatch):
         " assert len(payload['search_results'])==2 and payload['connected_pairs']==[[1,2]]\n"
         " answer=json.dumps({'answer':'Consider these notes [1], [2].', 'grouping':"
         "{'name':'Workshop','rationale':'Two parts of one experiment','members':[1,2]}})\n"
+        "elif 'news_events' in payload:\n"
+        " assert [e['label'] for e in payload['news_events']]==['Import: Boris decided']\n"
+        " assert payload['news_events'][0]['snippet'].startswith('Decision')\n"
+        " answer='Boris made one decision [1].'\n"
         "elif 'search_results' in payload:\n"
         " assert len(payload['search_results'])==1 and 'widget' in payload['search_results'][0]['label']\n"
         " answer = 'Found your widget [1].'\n"
@@ -641,3 +645,32 @@ def test_a_search_cut_by_time_tells_the_model_and_the_person(client, pg, monkeyp
 def test_only_a_clear_request_goes_straight_to_the_duplicate_search(question, wanted):
     """C3: сразу к поиску дубликатов ведёт только явная просьба; остальное решает модель."""
     assert chat.wants_duplicates(question) is wanted
+
+
+def test_catalyst_answers_what_is_new_over_http_and_never_moves_the_read_mark(client, pg):
+    """4.7: «что нового (по теме)» в чате — «Новое» видимых кристаллов карточками, без поиска по словам; отметка
+    «прочитано» остаётся, где была; пустой ответ — одна короткая фраза."""
+    from amemo import api
+
+    start(client)
+    main = pg.execute("SELECT amemo_main_crystal()").fetchone()[0]
+    msg = {"client_key": str(uuid.uuid4()), "message": "What's new?", "profile": PROFILE}
+    empty = client.post(SLOT, json=msg)
+    assert empty.status_code == 200, empty.text
+    assert empty.json()["answer"] == "Nothing new." and empty.json()["sources"] == []
+    decision = {"kind": "decision", "label": {"en": "Import: Boris decided"},
+                "summary_plain": {"en": "Import: Boris decided"}, "basis": "author"}
+    records.commit(pg, [Item("atom", decision)], agent="person:boris")
+    records.commit(pg, [Item("atom", {**decision, "label": {"en": "Mine"}, "summary_plain": {"en": "Mine"}})],
+                   agent="person:ann")
+    before = api.crystal_news(pg, main, owner="person:ann", agent="person:ann")
+    assert before["unread"] == 1
+    reply = client.post(SLOT, json={**msg, "client_key": str(uuid.uuid4()), "thread": empty.json()["thread"]})
+    assert reply.status_code == 200, reply.text
+    turn = reply.json()
+    assert turn["answer"] == "Boris made one decision [1]."
+    assert [s["label"] for s in turn["sources"]] == ["Import: Boris decided"]
+    after = api.crystal_news(pg, main, owner="person:ann", agent="person:ann")
+    assert (after["unread"], after["mark"]) == (before["unread"], before["mark"])
+    other = client.post(SLOT, json={**msg, "client_key": str(uuid.uuid4()), "message": "What's new about tariffs?"})
+    assert other.json()["answer"] == "Nothing new."

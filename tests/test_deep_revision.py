@@ -1070,3 +1070,57 @@ def test_a_denied_crystal_leaves_the_report_and_the_comparison_at_once(audit, pg
         assert r.json()["coverage"]["atoms"] == 2
         duplicate = [f for f in r.json()["findings"] if f["kind"] == "duplicate"]
         assert [f["members"] for f in duplicate] == [2]
+
+
+def test_a_long_revision_goes_on_for_days_and_a_repeat_takes_the_reviewed_pages(audit, pg):
+    """Plan 04 T3: a deep revision has a month, not a day: days pass (a moved clock) and the job goes on. When it
+    still ends before its last page, a repeat takes the pages it reviewed and pays only for the rest. An estimate
+    above the day's runs says about how many days it takes."""
+    for n in range(5):
+        note(pg, f"Long page {n}", body=f"Text of long page {n}.", tags=[f"long{n}"])
+    offer = audit.preview(mode="full")
+    assert offer["max_calls"] == 35 and offer["days"] == 2      # 35 runs, 30 of the 40 a day are for the background
+    reply = audit.start(offer)
+    deadline, created = pg.execute("SELECT deadline, created_at FROM catalyst_job WHERE id=%s",
+                                   (reply["id"],)).fetchone()
+    assert (deadline - created).days >= 29
+    reviewed = "SELECT count(*) FROM catalyst_revision_unit WHERE report=%s AND outcome='reviewed'"
+    while not pg.execute(reviewed, (offer["report"],)).fetchone()[0]:
+        assert audit.tick()
+    first = len(audit.calls)
+    # five days later the job is still open and goes on
+    pg.execute("UPDATE catalyst_job SET created_at=created_at-interval '5 days', deadline=deadline-interval '5 days' "
+               "WHERE id=%s", (reply["id"],))
+    assert audit.tick() and len(audit.calls) == first + 1
+    assert pg.execute("SELECT state FROM catalyst_job WHERE id=%s", (reply["id"],)).fetchone()[0] in (
+        "queued", "running")
+    # the month is over before the last page: the job closes with what it reviewed
+    pg.execute("UPDATE catalyst_job SET deadline=now()-interval '1 minute' WHERE id=%s", (reply["id"],))
+    audit.tick()
+    assert pg.execute("SELECT state, ended FROM catalyst_job WHERE id=%s", (reply["id"],)).fetchone() == (
+        "partial", "job_deadline")
+    done = pg.execute(reviewed, (offer["report"],)).fetchone()[0]
+    assert 1 <= done < 5
+    again = audit.client.post(PREVIEW, json={"prior": offer["report"], "mode": "full"})
+    assert again.status_code == 200, again.text
+    repeat = again.json()
+    assert repeat["max_calls"] == (5 - done) * 7
+    before = len(audit.calls)
+    audit.start(repeat)
+    result = audit.finish(repeat)
+    assert result["state"] == "completed" and result["coverage"]["reused"] == done
+    pages = {json.dumps(sorted(i["sources"][0].items())) for i, _, _ in audit.calls[before:]}
+    assert len(pages) == 5 - done          # the reviewed pages are not sent to a model again
+
+
+def test_the_checks_without_a_model_are_stored_before_the_first_model_call(audit, pg):
+    """Plan 04 T2: the structural pass runs first; a revision stopped before any model answer still names the
+    duplicate of the pages it never reached."""
+    a = note(pg, "Tin", body="Tin melts at a low temperature.")
+    b = note(pg, "Tin again", body="Tin melts at a low temperature.")
+    offer = audit.preview([a, b])
+    audit.start(offer)
+    assert not audit.calls
+    report = audit.client.get(REPORTS + "/" + offer["report"]).json()
+    (duplicate,) = [f for f in report["findings"] if f["kind"] == "duplicate"]
+    assert duplicate["structural"] and {s["atom"] for s in duplicate["evidence"]} == {str(a), str(b)}

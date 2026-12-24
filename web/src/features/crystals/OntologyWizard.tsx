@@ -2,8 +2,12 @@ import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { errorText } from "../../api/errors";
-import { ontology, type Preview, type Proposal } from "../../api/queries/ontology";
+import { errorText, LocalError } from "../../api/errors";
+import {
+  ontology,
+  type Preview,
+  type Proposal,
+} from "../../api/queries/ontology";
 import { FileButton } from "../../ui/FileButton";
 import { Fold } from "../../ui/Fold";
 import { IconButton } from "../../ui/IconButton";
@@ -12,16 +16,30 @@ import { Fingerprint, OntologyImpact } from "./OntologyImpact";
 import "../chat/dialogue-i18n/CatalystTexts";
 import "../keeper/catalyst-ui.css";
 
-type Choice = "core" | "research" | "project" | "library" | "import" | "git" | "rollback";
+type Choice =
+  "core" | "research" | "project" | "library" | "import" | "git" | "rollback";
 
-export function OntologyWizard({ id, close }: { id: string; close: () => void }) {
+export function OntologyWizard({
+  id,
+  close,
+}: {
+  id: string;
+  close: () => void;
+}) {
   const { t } = useTranslation();
   const client = useQueryClient();
-  const state = useQuery({ queryKey: ["ontology", id], queryFn: () => ontology.state(id) });
+  const state = useQuery({
+    queryKey: ["ontology", id],
+    queryFn: () => ontology.state(id),
+  });
   const [choice, setChoice] = useState<Choice>("research");
   const [lock, setLock] = useState<File>();
   const [artifact, setArtifact] = useState<File>();
-  const [git, setGit] = useState({ url: "", ref: "main", path: "ontology.json" });
+  const [git, setGit] = useState({
+    url: "",
+    ref: "main",
+    path: "ontology.json",
+  });
   const archive = !!lock && /\.zip$/i.test(lock.name);
   const [ancestor, setAncestor] = useState("");
   const [rollback, setRollback] = useState("");
@@ -61,23 +79,37 @@ export function OntologyWizard({ id, close }: { id: string; close: () => void })
           .map((line) => line.trim())
           .filter(Boolean)) {
           const [old, next, extra] = line.split(/\s+/);
-          if (!old || !next || extra || Object.hasOwn(mapping, old)) throw new Error(t("ontology.invalid"));
+          if (!old || !next || extra || Object.hasOwn(mapping, old))
+            throw new LocalError(t("ontology.invalid"));
           mapping[old] = next;
         }
         // the archive is uploaded last, right before the preview that reads and removes it
         let input: Proposal;
         if (choice === "import" && archive) {
-          input = { upload: await ontology.upload(lock), ancestor: ancestor || undefined };
+          input = {
+            upload: await ontology.upload(lock),
+            ancestor: ancestor || undefined,
+          };
         } else if (choice === "import") {
-          if (!lock || lock.size > 8192 || (artifact && artifact.size > 2 * 1024 * 1024))
-            throw new Error(t("ontology.invalid"));
+          if (
+            !lock ||
+            lock.size > 8192 ||
+            (artifact && artifact.size > 2 * 1024 * 1024)
+          )
+            throw new LocalError(t("ontology.invalid"));
           input = {
             lock: await lock.text(),
             artifact: await artifact?.text(),
             ancestor: ancestor || undefined,
           };
         } else if (choice === "git") {
-          input = { git: { url: git.url.trim(), ref: git.ref.trim(), path: git.path.trim() } };
+          input = {
+            git: {
+              url: git.url.trim(),
+              ref: git.ref.trim(),
+              path: git.path.trim(),
+            },
+          };
         } else if (choice === "library") {
           input = { library: true };
         } else if (choice === "rollback") {
@@ -85,7 +117,13 @@ export function OntologyWizard({ id, close }: { id: string; close: () => void })
         } else {
           input = { builtin: choice };
         }
-        setPreview(await ontology.preview(id, { ...input, folder: folder || undefined, renames: mapping }));
+        setPreview(
+          await ontology.preview(id, {
+            ...input,
+            folder: folder || undefined,
+            renames: mapping,
+          }),
+        );
       }
     } catch (e) {
       setError(errorText(e, t("region.offline")));
@@ -113,13 +151,21 @@ export function OntologyWizard({ id, close }: { id: string; close: () => void })
             disabled={busy || !!preview}
             onChange={(value) => setChoice(value as Choice)}
           >
-            {(["core", "research", "project", "library", "import", "git", "rollback"] as const).map(
-              (value) => (
-                <option key={value} value={value}>
-                  {t(`ontology.${value}`)}
-                </option>
-              ),
-            )}
+            {(
+              [
+                "core",
+                "research",
+                "project",
+                "library",
+                "import",
+                "git",
+                "rollback",
+              ] as const
+            ).map((value) => (
+              <option key={value} value={value}>
+                {t(`ontology.${value}`)}
+              </option>
+            ))}
           </Select>
         </div>
         {choice === "research" && <p>{t("ontology.researchQuestion")}</p>}
@@ -153,7 +199,11 @@ export function OntologyWizard({ id, close }: { id: string; close: () => void })
               <input
                 required
                 type={field === "url" ? "url" : "text"}
-                placeholder={field === "url" ? "https://github.com/owner/repository" : undefined}
+                placeholder={
+                  field === "url"
+                    ? "https://github.com/owner/repository"
+                    : undefined
+                }
                 value={git[field]}
                 onChange={(e) => setGit({ ...git, [field]: e.target.value })}
               />
@@ -200,17 +250,27 @@ export function OntologyWizard({ id, close }: { id: string; close: () => void })
             )}
             <label>
               {t("ontology.renames")}
-              <textarea value={renames} onChange={(e) => setRenames(e.target.value)} />
+              <textarea
+                value={renames}
+                onChange={(e) => setRenames(e.target.value)}
+              />
             </label>
             <label>
               {t("ontology.folder")}
-              <input value={folder} onChange={(e) => setFolder(e.target.value)} />
+              <input
+                value={folder}
+                onChange={(e) => setFolder(e.target.value)}
+              />
             </label>
           </div>
         </Fold>
       </fieldset>
       {preview && <OntologyImpact preview={preview} />}
-      {(error || state.isError) && <p role="alert">{error || errorText(state.error, t("region.offline"))}</p>}
+      {(error || state.isError) && (
+        <p role="alert">
+          {error || errorText(state.error, t("region.offline"))}
+        </p>
+      )}
       {/* one main button; cancel is plain, the two downloads are icons with a tooltip */}
       <div className="cat-finding__buttons ontology-acts">
         <Button
@@ -221,7 +281,8 @@ export function OntologyWizard({ id, close }: { id: string; close: () => void })
               ? !preview.preview
               : (choice === "rollback" && !rollback) ||
                 (choice === "import" && !lock) ||
-                (choice === "git" && !(git.url.trim() && git.ref.trim() && git.path.trim())))
+                (choice === "git" &&
+                  !(git.url.trim() && git.ref.trim() && git.path.trim())))
           }
           onPress={() => void submit()}
         >
@@ -250,7 +311,9 @@ export function OntologyWizard({ id, close }: { id: string; close: () => void })
           <IconButton
             icon="download"
             label={t("ontology.export")}
-            onPress={() => window.location.assign(`/api/v1/crystals/${id}/ontology/export`)}
+            onPress={() =>
+              window.location.assign(`/api/v1/crystals/${id}/ontology/export`)
+            }
           />
         </span>
       </div>

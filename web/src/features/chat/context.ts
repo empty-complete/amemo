@@ -3,11 +3,36 @@ import type { components } from "../../api/schema";
 
 export type Source = components["schemas"]["DialogueSource"];
 export type Entry =
-  | { kind: "source"; source: Source; wholeAtom?: boolean; passive?: boolean; pinned?: boolean }
-  | { kind: "graph"; edges: readonly { src: string; dst: string; rel: string }[]; pinned?: boolean }
+  // title, name and titles are for the chips only (titles instead of ids); they are not sent
+  | {
+      kind: "source";
+      source: Source;
+      title?: string;
+      wholeAtom?: boolean;
+      passive?: boolean;
+      pinned?: boolean;
+    }
+  | {
+      kind: "graph";
+      edges: readonly { src: string; dst: string; rel: string }[];
+      titles?: Readonly<Record<string, string>>;
+      pinned?: boolean;
+    }
   | { kind: "draft"; quote: string; pinned?: boolean }
-  | { kind: "document"; object: string; version: number; pinned?: boolean }
-  | { kind: "mention"; type: string; id: string; label: string; pinned?: boolean };
+  | {
+      kind: "document";
+      object: string;
+      version: number;
+      name?: string;
+      pinned?: boolean;
+    }
+  | {
+      kind: "mention";
+      type: string;
+      id: string;
+      label: string;
+      pinned?: boolean;
+    };
 
 export function freezeContext<T extends object>(items: readonly T[]): T[] {
   return items.map((item) => Object.freeze(structuredClone(item)));
@@ -20,8 +45,13 @@ export function selectionRange(text: string, from: number, to: number) {
   return { start, end: start + Array.from(quote).length, quote };
 }
 
-export function renderedRange(root: HTMLElement, text: string, selection: Selection | null) {
-  if (!selection || selection.rangeCount !== 1 || selection.isCollapsed) return null;
+export function renderedRange(
+  root: HTMLElement,
+  text: string,
+  selection: Selection | null,
+) {
+  if (!selection || selection.rangeCount !== 1 || selection.isCollapsed)
+    return null;
   const range = selection.getRangeAt(0);
   if (!root.contains(range.commonAncestorContainer)) return null;
   const quote = range.toString();
@@ -61,8 +91,10 @@ export const subscribe = (fn: () => void) => {
     subs.delete(fn);
   };
 };
-export const ownerKey = (base?: string, agent?: string) => JSON.stringify([base, agent, auth.generation()]);
-export const draftKey = (owner: string, thread: string | null) => JSON.stringify([owner, thread]);
+export const ownerKey = (base?: string, agent?: string) =>
+  JSON.stringify([base, agent, auth.generation()]);
+export const draftKey = (owner: string, thread: string | null) =>
+  JSON.stringify([owner, thread]);
 export const visible = (owner: string) => candidates.get(owner) ?? empty;
 const blank: Draft = { text: "", entries: null, scroll: 0, scoped: false };
 export const draft = (key: string) => drafts.get(key) ?? blank;
@@ -94,27 +126,65 @@ export function launchContext(owner: string, entries: Entry[]) {
   emit();
   window.dispatchEvent(new Event("amemo:dialogue-context"));
 }
-export function mergePinned(previous: readonly Entry[], current: readonly Entry[]) {
-  const identity = ({ pinned: _pinned, ...entry }: Entry) => JSON.stringify(entry);
+export function mergePinned(
+  previous: readonly Entry[],
+  current: readonly Entry[],
+) {
+  const identity = ({ pinned: _pinned, ...entry }: Entry) =>
+    JSON.stringify(entry);
   const pinned = previous.filter((item) => item.pinned);
   const keys = new Set(pinned.map(identity));
-  return [...pinned, ...freezeContext(current.filter((item) => !keys.has(identity(item))))];
+  return [
+    ...pinned,
+    ...freezeContext(current.filter((item) => !keys.has(identity(item)))),
+  ];
 }
 export function attachLaunch(owner: string, key: string) {
   const entries = launches.get(owner);
   if (!entries) return;
   launches.delete(owner);
-  updateDraft(key, { scoped: true, entries: mergePinned(draft(key).entries ?? [], entries) });
+  updateDraft(key, {
+    scoped: true,
+    entries: mergePinned(draft(key).entries ?? [], entries),
+  });
 }
 export function writeDraft(owner: string, key: string, text: string) {
-  const entries = draft(key).entries ?? (text ? freezeContext(visible(owner)) : null);
-  updateDraft(key, { text, entries, scoped: draft(key).scoped || !!entries?.length });
+  const entries =
+    draft(key).entries ?? (text ? freezeContext(visible(owner)) : null);
+  updateDraft(key, {
+    text,
+    entries,
+    scoped: draft(key).scoped || !!entries?.length,
+  });
 }
+/** Chips of a context preview of the service: each source with its record's title. */
+export function previewEntries(preview: {
+  sources: readonly Source[];
+  nodes: readonly { atom: string; title?: string }[];
+}): Entry[] {
+  const titles = new Map(preview.nodes.map((n) => [n.atom, n.title]));
+  return preview.sources.map((source) => ({
+    kind: "source" as const,
+    wholeAtom: true,
+    source,
+    title: titles.get(source.atom),
+  }));
+}
+
+/** Record titles by reference (atm:…) for the chip of selected links. */
+export function titlesOf(nodes: readonly { atom: string; title?: string }[]) {
+  return Object.fromEntries(
+    nodes.flatMap((n) => (n.title ? [["atm:" + n.atom, n.title]] : [])),
+  );
+}
+
 export function contextPayload(
   text: string,
   entries: readonly Entry[],
 ): components["schemas"]["DialogueContext"] {
-  const sources = entries.flatMap((e) => (e.kind === "source" ? [e.source] : []));
+  const sources = entries.flatMap((e) =>
+    e.kind === "source" ? [e.source] : [],
+  );
   return {
     message: text,
     ...(entries.some((e) => e.kind === "graph")
@@ -122,7 +192,9 @@ export function contextPayload(
           edges: entries
             .flatMap((e) => (e.kind === "graph" ? e.edges : []))
             .filter((edge) =>
-              [edge.src, edge.dst].every((ref) => sources.some((s) => "atm:" + s.atom === ref)),
+              [edge.src, edge.dst].every((ref) =>
+                sources.some((s) => "atm:" + s.atom === ref),
+              ),
             ),
         }
       : {}),
@@ -131,7 +203,9 @@ export function contextPayload(
       crystals: [
         ...new Set([
           ...sources.map((s) => s.crystal),
-          ...entries.flatMap((e) => (e.kind === "mention" && e.type === "crystal" ? [e.id] : [])),
+          ...entries.flatMap((e) =>
+            e.kind === "mention" && e.type === "crystal" ? [e.id] : [],
+          ),
         ]),
       ],
     },
@@ -140,6 +214,8 @@ export function contextPayload(
     documents: entries.flatMap((e) =>
       e.kind === "document" ? [{ object: e.object, version: e.version }] : [],
     ),
-    mentions: entries.flatMap((e) => (e.kind === "mention" ? [{ kind: e.type, id: e.id }] : [])),
+    mentions: entries.flatMap((e) =>
+      e.kind === "mention" ? [{ kind: e.type, id: e.id }] : [],
+    ),
   };
 }

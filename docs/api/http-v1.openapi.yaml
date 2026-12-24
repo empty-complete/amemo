@@ -454,7 +454,7 @@ paths:
         required: true
         content:
           application/json:
-            schema: {"type": "object", "additionalProperties": false, "required": ["mode", "finding"], "properties": {"mode": {"type": "string", "enum": ["edit", "create"]}, "finding": {"type": "integer"}, "source": {"type": "integer"}, "text": {"type": "string"}}}
+            schema: {"type": "object", "additionalProperties": false, "required": ["mode", "finding"], "properties": {"mode": {"type": "string", "enum": ["edit", "create"]}, "finding": {"type": "integer"}, "source": {"type": "integer"}, "text": {"type": "string"}, "links": {"type": "array", "items": {"type": "string"}, "description": "The linked records to keep (atm: references from the offer's links); without it all of them"}}}
       responses:
         "200":
           description: OK
@@ -5115,6 +5115,10 @@ components:
         max_cost:
           type: integer
           minimum: 0
+        days:
+          type: integer
+          minimum: 2
+          description: "About how many days the runs take when they are more than a day of the subscription holds"
         crystal_names:
           type: array
           items:
@@ -5513,6 +5517,15 @@ components:
         before: {"type": "string"}
         after: {"type": "string"}
         destination: {"type": "string", "format": "uuid"}
+        destination_name: {type: string, description: "Name of the target crystal, shown in the line of the offer"}
+        links:
+          type: array
+          description: "Records the new note is linked to (derived_from), by title; kept false when left out"
+          items:
+            type: object
+            additionalProperties: false
+            required: [ref, title, kept]
+            properties: {ref: {type: string}, title: {type: string}, kept: {type: boolean}}
     CatalystReceipt:
       type: object
       additionalProperties: false

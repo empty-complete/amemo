@@ -66,11 +66,15 @@ test("the ontology command only previews the explicit crystal and discards a sta
       legacyReady={false}
     />,
   );
-  const input = await screen.findByRole("textbox", { name: "Ask about your records" });
+  const input = await screen.findByRole("textbox", {
+    name: "Ask about your records",
+  });
   await user.click(input);
   await user.keyboard("{Enter}");
   expect(await screen.findByText(/Added · kind.hypothesis/)).toBeVisible();
-  expect(screen.queryByRole("button", { name: i18n.t("ontology.apply") })).toBeNull();
+  expect(
+    screen.queryByRole("button", { name: i18n.t("ontology.apply") }),
+  ).toBeNull();
   expect(screen.queryByText("01a292a2-77b1-7888-8989-000000000002")).toBeNull();
   await user.clear(input);
   expect(screen.queryByText(/kind.hypothesis/)).toBeNull();
@@ -88,51 +92,90 @@ test("one keeper chosen in settings serves the panel and the status bar", async 
   await user.click(await screen.findByRole("button", { name: /Provider/ }));
   await user.click(await screen.findByRole("option", { name: "OpenAI" }));
   await user.click(await screen.findByRole("button", { name: /Model/ }));
-  await user.click(await screen.findByRole("option", { name: /GPT-5\.5 Codex/ }));
+  await user.click(
+    await screen.findByRole("option", { name: /GPT-5\.5 Codex/ }),
+  );
   const panel = await screen.findByRole("region", { name: "Catalyst" });
   const conversation = within(panel);
   const input = await conversation.findByRole("textbox");
   await user.type(input, "Where did I record the time?{Enter}");
-  expect(await conversation.findByText("Sample reply / Ответ на примере")).toBeInTheDocument();
-  expect(screen.getByRole("switch", { name: "Check with another model" })).not.toBeChecked();
+  expect(
+    await conversation.findByText("Sample reply / Ответ на примере"),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole("switch", { name: "Check with another model" }),
+  ).not.toBeChecked();
   const bar = screen.getByRole("contentinfo");
   // right after the reply the line says «Done» with the crystal's flash (1.2 s), then «Idle»
   await waitFor(
-    () => expect(within(bar).getByRole("button", { name: /^Catalyst: Idle/ })).toBeInTheDocument(),
+    () =>
+      expect(
+        within(bar).getByRole("button", { name: /^Catalyst: Idle/ }),
+      ).toBeInTheDocument(),
     {
       timeout: 3_000,
     },
   );
   expect(within(bar).getByRole("status")).toHaveTextContent("Idle");
   expect(
-    within(bar).getByRole("button", { name: /^Catalyst model: OpenAI, gpt-5.5-codex/ }),
+    within(bar).getByRole("button", {
+      name: /^Catalyst model: OpenAI, gpt-5.5-codex/,
+    }),
   ).toBeInTheDocument();
-  expect(within(bar).queryByRole("button", { name: /^Catalyst model: Claude/ })).toBeNull();
+  expect(
+    within(bar).queryByRole("button", { name: /^Catalyst model: Claude/ }),
+  ).toBeNull();
   expect(conversation.queryByRole("combobox")).not.toBeInTheDocument();
-  expect(conversation.getByText("Where did I record the time?")).toBeInTheDocument();
+  expect(
+    conversation.getByText("Where did I record the time?"),
+  ).toBeInTheDocument();
   // the answer offers the predicted next question; choosing it sends it in the same chat
-  await user.click(await conversation.findByRole("button", { name: "Next? / Дальше?" }));
-  expect(await conversation.findByText("Next? / Дальше?", { selector: ".chat-q" })).toBeInTheDocument();
-  expect(conversation.getAllByText("Sample reply / Ответ на примере")).toHaveLength(2);
+  await user.click(
+    await conversation.findByRole("button", { name: "Next? / Дальше?" }),
+  );
+  expect(
+    await conversation.findByText("Next? / Дальше?", { selector: ".chat-q" }),
+  ).toBeInTheDocument();
+  expect(
+    conversation.getAllByText("Sample reply / Ответ на примере"),
+  ).toHaveLength(2);
   // a new chat is empty and offers the starter questions from the service
   await user.click(conversation.getByRole("button", { name: "New chat" }));
-  expect(conversation.queryByText("Where did I record the time?")).not.toBeInTheDocument();
-  expect(await conversation.findByRole("button", { name: "Where do I start?" })).toBeInTheDocument();
+  expect(
+    conversation.queryByText("Where did I record the time?"),
+  ).not.toBeInTheDocument();
+  expect(
+    await conversation.findByRole("button", { name: "Where do I start?" }),
+  ).toBeInTheDocument();
   // the list of chats opens the earlier one
   await user.click(conversation.getByRole("button", { name: "Chats" }));
-  await user.click(await conversation.findByRole("button", { name: /Where did I record the time\?/ }));
-  expect(await conversation.findByText("Where did I record the time?")).toBeInTheDocument();
+  await user.click(
+    await conversation.findByRole("button", {
+      name: /Where did I record the time\?/,
+    }),
+  );
+  expect(
+    await conversation.findByText("Where did I record the time?"),
+  ).toBeInTheDocument();
 }, 15_000);
 
 test("shows source links on replies and leaves private history hidden from other users", async () => {
-  server.use(http.get("/api/v1/session", () => HttpResponse.json({ ...session, owner: false })));
+  server.use(
+    http.get("/api/v1/session", () =>
+      HttpResponse.json({ ...session, owner: false }),
+    ),
+  );
   const { unmount } = await renderWithApp(<AgentChat />);
-  expect(await screen.findByText(/Only the crystal owner can see this/)).toBeInTheDocument();
+  expect(
+    await screen.findByText(/Only the crystal owner can see this/),
+  ).toBeInTheDocument();
   expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
   unmount();
   const source = "atm:0193b7c2-5e1a-7d40-9f2e-00000000000b";
   server.use(
-    http.get("/api/v1/session", () => HttpResponse.json({ ...session, owner: true })),
+    http.get("/api/v1/session", () =>
+      HttpResponse.json({ ...session, owner: true }),
+    ),
     http.get("/api/v1/chat/agents", () =>
       HttpResponse.json({
         activity: { state: "idle", reason: null },
@@ -173,7 +216,14 @@ test("shows source links on replies and leaves private history hidden from other
             created_at: "2026-12-05T05:10:00Z",
             question: "What time?",
             answer: "At nine [1].",
-            sources: [{ ref: source, revision: 1, label: "Seminar", snippet: "At nine" }],
+            sources: [
+              {
+                ref: source,
+                revision: 1,
+                label: "Seminar",
+                snippet: "At nine",
+              },
+            ],
             task: "ask",
             thread: "0193b7c2-5e1a-7d40-9f2e-0000000000aa",
             followups: [],
@@ -198,7 +248,9 @@ test("shows source links on replies and leaves private history hidden from other
   const link = await screen.findByRole("link", { name: "Seminar" });
   expect(link.getAttribute("href")).toContain(encodeURIComponent(source));
   // M14: ответ, назвавший запись, которую читающий больше не видит, скрыт
-  expect(screen.getByText("Answer hidden: it named a record you can no longer see.")).toBeVisible();
+  expect(
+    screen.getByText("Answer hidden: it named a record you can no longer see."),
+  ).toBeVisible();
 });
 
 test("the keeper shows the proposed revisions and reports when confirmation finds a changed note", async () => {
@@ -230,17 +282,34 @@ test("the keeper shows the proposed revisions and reports when confirmation find
   };
   const submitted: unknown[] = [];
   server.use(
-    http.post(`/api/v1/chat/conversations/linker/turns/${turn.id}/apply`, async ({ request }) => {
-      submitted.push(await request.json());
-      return HttpResponse.json(
-        { type: "about:blank", title: "Conflict", status: 409, code: "stale_grouping" },
-        { status: 409, headers: { "content-type": "application/problem+json" } },
-      );
-    }),
+    http.post(
+      `/api/v1/chat/conversations/linker/turns/${turn.id}/apply`,
+      async ({ request }) => {
+        submitted.push(await request.json());
+        return HttpResponse.json(
+          {
+            type: "about:blank",
+            title: "Conflict",
+            status: 409,
+            code: "stale_grouping",
+          },
+          {
+            status: 409,
+            headers: { "content-type": "application/problem+json" },
+          },
+        );
+      },
+    ),
   );
   const applied = vi.fn();
   await renderWithApp(
-    <GroupingProposal turn={turn} group={group} profile={profile} slot="linker" onApplied={applied} />,
+    <GroupingProposal
+      turn={turn}
+      group={group}
+      profile={profile}
+      slot="linker"
+      onApplied={applied}
+    />,
   );
   expect(screen.getByText("revision 4")).toBeVisible();
   expect(screen.getByText("revision 5")).toBeVisible();
@@ -251,11 +320,19 @@ test("the keeper shows the proposed revisions and reports when confirmation find
   await user.click(screen.getByRole("button", { name: "Review group" }));
   await user.click(screen.getByRole("button", { name: "Create group" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("A note changed");
-  expect(submitted).toEqual([{ profile, proposal_id: group.id, confirm: true }]);
+  expect(submitted).toEqual([
+    { profile, proposal_id: group.id, confirm: true },
+  ]);
   expect(applied).not.toHaveBeenCalled();
 });
 
-function NoteWorkspace({ firstRef, secondRef }: { firstRef: string; secondRef: string }) {
+function NoteWorkspace({
+  firstRef,
+  secondRef,
+}: {
+  firstRef: string;
+  secondRef: string;
+}) {
   const [ref, setRef] = useState(firstRef);
   return (
     <>
@@ -285,13 +362,19 @@ test("a draft sends the second equal phrase of the original revision after switc
         crystal: { id: session.base, name: "Test crystal" },
         payload: {
           kind: "note",
-          label: { en: params.ref === first.ref ? "First note" : "Second note" },
-          body: { en: params.ref === first.ref ? "😀 same same" : "Different content" },
+          label: {
+            en: params.ref === first.ref ? "First note" : "Second note",
+          },
+          body: {
+            en: params.ref === first.ref ? "😀 same same" : "Different content",
+          },
         },
       }),
     ),
     http.post("/api/v1/catalyst/dialogue", async ({ request }) => {
-      submitted.push((await request.json()) as components["schemas"]["DialogueStart"]);
+      submitted.push(
+        (await request.json()) as components["schemas"]["DialogueStart"],
+      );
       return HttpResponse.json({
         id: crypto.randomUUID(),
         thread: crypto.randomUUID(),
@@ -300,9 +383,15 @@ test("a draft sends the second equal phrase of the original revision after switc
       });
     }),
   );
-  await renderWithApp(<NoteWorkspace firstRef={first.ref} secondRef={secondRef} />);
-  const field = await screen.findByRole("textbox", { name: "Ask about your records" });
-  const paragraph = await screen.findByText("😀 same same", { selector: ".prose p" });
+  await renderWithApp(
+    <NoteWorkspace firstRef={first.ref} secondRef={secondRef} />,
+  );
+  const field = await screen.findByRole("textbox", {
+    name: "Ask about your records",
+  });
+  const paragraph = await screen.findByText("😀 same same", {
+    selector: ".prose p",
+  });
   const range = document.createRange();
   range.setStart(paragraph.firstChild!, 8);
   range.setEnd(paragraph.firstChild!, 12);
@@ -368,7 +457,10 @@ test("paginated suggestions bind the chosen atom and role alias to their ids", a
     http.get("/api/v1/catalyst/dialogue/mentions", ({ request }) => {
       const q = new URL(request.url).searchParams;
       if (q.get("kind") === "role")
-        return HttpResponse.json({ items: [{ id: "dialectician", label: "Диалектик" }], next: null });
+        return HttpResponse.json({
+          items: [{ id: "dialectician", label: "Диалектик" }],
+          next: null,
+        });
       const offset = Number(q.get("offset"));
       queries.push(offset);
       return HttpResponse.json({
@@ -396,20 +488,33 @@ test("paginated suggestions bind the chosen atom and role alias to their ids", a
       }),
     ),
     http.post("/api/v1/catalyst/dialogue", async ({ request }) => {
-      submitted.push((await request.json()) as components["schemas"]["DialogueStart"]);
-      return HttpResponse.json({ id: crypto.randomUUID(), thread, state: "queued", version: 1 });
+      submitted.push(
+        (await request.json()) as components["schemas"]["DialogueStart"],
+      );
+      return HttpResponse.json({
+        id: crypto.randomUUID(),
+        thread,
+        state: "queued",
+        version: 1,
+      });
     }),
   );
   await renderWithApp(<AgentChat />);
-  const field = await screen.findByRole("textbox", { name: "Ask about your records" });
+  const field = await screen.findByRole("textbox", {
+    name: "Ask about your records",
+  });
   await user.click(field);
   await user.paste("[[Equal");
   await user.click(await screen.findByRole("button", { name: "Show more" }));
-  await user.click(await screen.findByRole("button", { name: "Equal label · " + atom }));
+  await user.click(
+    await screen.findByRole("button", { name: "Equal label · " + atom }),
+  );
   await waitFor(() => expect(field).toHaveValue("[[Equal label]] "));
   await user.click(field);
   await user.paste("$Диа");
-  await user.click(await screen.findByRole("button", { name: "Диалектик · dialectician" }));
+  await user.click(
+    await screen.findByRole("button", { name: "Диалектик · dialectician" }),
+  );
   await user.click(field);
   await user.keyboard("{Enter}");
   await waitFor(() => expect(submitted).toHaveLength(1));
@@ -442,7 +547,9 @@ test("deep revision previews a bare command and submits only the confirmed snaps
       });
     }),
     http.post("/api/v1/catalyst/dialogue", async ({ request }) => {
-      starts.push((await request.json()) as components["schemas"]["DialogueStart"]);
+      starts.push(
+        (await request.json()) as components["schemas"]["DialogueStart"],
+      );
       return HttpResponse.json({
         id: crypto.randomUUID(),
         thread: crypto.randomUUID(),
@@ -465,8 +572,12 @@ test("deep revision previews a bare command and submits only the confirmed snaps
   await user.click(screen.getByRole("checkbox", { name: "Full revision" }));
   await user.click(field);
   await user.keyboard("{Enter}");
-  const confirm = await screen.findByRole("button", { name: "Confirm revision" });
-  expect(previews).toEqual([{ scope: null, sources: [], language: "en", mode: "full" }]);
+  const confirm = await screen.findByRole("button", {
+    name: "Confirm revision",
+  });
+  expect(previews).toEqual([
+    { scope: null, sources: [], language: "en", mode: "full" },
+  ]);
   expect(starts).toHaveLength(0);
   expect(screen.getByText("Library")).toBeVisible();
   await user.click(confirm);
@@ -479,7 +590,11 @@ test("deep revision previews a bare command and submits only the confirmed snaps
 
 test("выбор команды из подсказки возвращает фокус в поле, текст можно печатать дальше", async () => {
   const user = userEvent.setup();
-  server.use(http.get("/api/v1/session", () => HttpResponse.json({ ...session, owner: true })));
+  server.use(
+    http.get("/api/v1/session", () =>
+      HttpResponse.json({ ...session, owner: true }),
+    ),
+  );
   await renderWithApp(
     <DialogueComposer
       owner={crypto.randomUUID()}

@@ -1,5 +1,10 @@
 import { Button } from "@heroui/react";
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { type ReactNode, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -21,7 +26,11 @@ import "../keeper/catalyst-ui.css";
 
 type Finding = components["schemas"]["RevisionFinding"];
 
-export type RenderResearch = (finding: { report: string; topic: string; claim: string }) => ReactNode;
+export type RenderResearch = (finding: {
+  report: string;
+  topic: string;
+  claim: string;
+}) => ReactNode;
 
 function RevisionFinding({
   item,
@@ -50,7 +59,12 @@ function RevisionFinding({
   const declined = decline.isPending ? decline.variables : !!item.declined;
   if (declined)
     return (
-      <Button size="sm" variant="ghost" className="cat-report__shown" onPress={() => decline.mutate(false)}>
+      <Button
+        size="sm"
+        variant="ghost"
+        className="cat-report__shown"
+        onPress={() => decline.mutate(false)}
+      >
         {t("dialogue.revision_show")}
       </Button>
     );
@@ -62,19 +76,31 @@ function RevisionFinding({
   return (
     <section className="cat-finding">
       <p className="cat-finding__claim">{item.claim}</p>
-      {(kind || status) && <p className="cat-finding__state">{[kind, status].filter(Boolean).join(" · ")}</p>}
+      {(kind || status) && (
+        <p className="cat-finding__state">
+          {[kind, status].filter(Boolean).join(" · ")}
+        </p>
+      )}
       {/* a structural finding names its kind only */}
       {item.alternative && <p className="muted">{item.alternative}</p>}
       {item.limitations && <p className="muted">{item.limitations}</p>}
-      {action && <p className="muted">{t("dialogue.finding_next", { action })}</p>}
+      {action && (
+        <p className="muted">{t("dialogue.finding_next", { action })}</p>
+      )}
       {item.document_changed && (
         <p className="muted">
-          <Icon name="refresh" aria-hidden style={{ display: "inline", verticalAlign: "-3px" }} />{" "}
+          <Icon
+            name="refresh"
+            aria-hidden
+            style={{ display: "inline", verticalAlign: "-3px" }}
+          />{" "}
           {t("dialogue.revision_document_changed")}
         </p>
       )}
       {!item.structural && item.primary_count > 0 && (
-        <p className="muted">{t("dialogue.revision_primary", { count: item.primary_count })}</p>
+        <p className="muted">
+          {t("dialogue.revision_primary", { count: item.primary_count })}
+        </p>
       )}
       {(item.evidence.length > 0 || item.documents.length > 0) && (
         <ul className="cat-finding__sources">
@@ -94,12 +120,18 @@ function RevisionFinding({
           {/* a duplicate group larger than the cited records */}
           {(item.members ?? 0) > item.evidence.length && (
             <li className="muted">
-              {t("dialogue.revision_more", { count: (item.members ?? 0) - item.evidence.length })}
+              {t("dialogue.revision_more", {
+                count: (item.members ?? 0) - item.evidence.length,
+              })}
             </li>
           )}
           {item.documents.map((d) => (
             <li key={d.id}>
-              <Link className="chat-source" to="/object/$id" params={{ id: d.object }}>
+              <Link
+                className="chat-source"
+                to="/object/$id"
+                params={{ id: d.object }}
+              >
                 {d.page
                   ? t("dialogue.revision_document_page", { page: d.page })
                   : t("dialogue.revision_document")}
@@ -125,7 +157,9 @@ function RevisionFinding({
           {t("dialogue.revision_decline")}
         </Button>
       </div>
-      {decline.error && <p role="alert">{errorText(decline.error, t("chat.offline"))}</p>}
+      {decline.error && (
+        <p role="alert">{errorText(decline.error, t("chat.offline"))}</p>
+      )}
       {!item.unverified &&
         !!item.evidence.length &&
         renderResearch?.({ report, topic: item.topic, claim: item.claim })}
@@ -147,7 +181,13 @@ function usePolicyVersion(owner: string) {
   }).data;
 }
 
-const OPEN_STATES = ["queued", "running", "paused", "waiting_user", "waiting_budget"];
+const OPEN_STATES = [
+  "queued",
+  "running",
+  "paused",
+  "waiting_user",
+  "waiting_budget",
+];
 
 export function RevisionReport({
   id,
@@ -174,7 +214,9 @@ export function RevisionReport({
     queryKey: ["revision-report", owner, id, against, policy],
     // while a changed policy is read, the same report stays on the page; another report never shows the old one
     placeholderData: (previous, query) =>
-      query?.queryKey[2] === id && query.queryKey[3] === against ? previous : undefined,
+      query?.queryKey[2] === id && query.queryKey[3] === against
+        ? previous
+        : undefined,
     queryFn: async () =>
       data(
         await api.GET("/catalyst/reports/{id}", {
@@ -184,7 +226,8 @@ export function RevisionReport({
     gcTime: 0,
     retry: false,
     // read again only while the job of the revision is open
-    refetchInterval: (q) => (OPEN_STATES.includes(q.state.data?.job?.state ?? "") ? 5000 : false),
+    refetchInterval: (q) =>
+      OPEN_STATES.includes(q.state.data?.job?.state ?? "") ? 5000 : false,
   });
   const refresh = () => {
     void report.refetch();
@@ -197,7 +240,11 @@ export function RevisionReport({
       data(
         await api.POST("/catalyst/jobs/{id}/actions", {
           params: { path: { id: j.id } },
-          body: { action: op, action_key: crypto.randomUUID(), expected_version: j.version },
+          body: {
+            action: op,
+            action_key: crypto.randomUUID(),
+            expected_version: j.version,
+          },
         }),
       );
     },
@@ -208,7 +255,12 @@ export function RevisionReport({
     },
   });
   const remove = useMutation({
-    mutationFn: async () => data(await api.DELETE("/catalyst/reports/{id}", { params: { path: { id } } })),
+    mutationFn: async () =>
+      data(
+        await api.DELETE("/catalyst/reports/{id}", {
+          params: { path: { id } },
+        }),
+      ),
     onSuccess: () => {
       refresh();
       onDeleted?.();
@@ -216,7 +268,11 @@ export function RevisionReport({
   });
   const repeat = useMutation({
     mutationFn: async (mode: "incremental" | "full") =>
-      data(await api.POST("/catalyst/revision/preview", { body: { prior: id, mode } })),
+      data(
+        await api.POST("/catalyst/revision/preview", {
+          body: { prior: id, mode },
+        }),
+      ),
     onSuccess: setOffer,
   });
   const start = useMutation({
@@ -255,7 +311,11 @@ export function RevisionReport({
         key={next}
         id={next}
         owner={owner}
-        others={report.data ? [{ id, created: report.data.created }, ...others] : others}
+        others={
+          report.data
+            ? [{ id, created: report.data.created }, ...others]
+            : others
+        }
         onDeleted={onDeleted}
         renderResearch={renderResearch}
       />
@@ -277,21 +337,31 @@ export function RevisionReport({
   const error = action.error ?? remove.error ?? repeat.error ?? start.error;
   // the first two counters always; the others only when they are not zero, under «Подробнее»
   const more = COVERAGE.slice(2).filter((field) => r.coverage[field] > 0);
-  const reasons = Object.entries(r.skip_reasons).filter(([, count]) => count > 0);
+  const reasons = Object.entries(r.skip_reasons).filter(
+    ([, count]) => count > 0,
+  );
   const compare = others.filter((other) => other.id !== id);
   return (
     <article className="cat-ui cat-card cat-report">
       <h4>
         {t("dialogue.revision_title")}{" "}
         <time className="muted" dateTime={r.created}>
-          {new Date(r.created).toLocaleString(i18n.language, { dateStyle: "medium", timeStyle: "short" })}
+          {new Date(r.created).toLocaleString(i18n.language, {
+            dateStyle: "medium",
+            timeStyle: "short",
+          })}
         </time>
       </h4>
       <p ref={stateLine} role="status" className="cat-result__state">
-        {stateText(t, r.state, { waiting: r.waiting, switch: r.cause })} · {t("dialogue.revision_" + r.mode)}
+        {stateText(t, r.state, { waiting: r.waiting, switch: r.cause })} ·{" "}
+        {t("dialogue.revision_" + r.mode)}
       </p>
       <p className="muted">
-        {t(r.independent === false ? "dialogue.revision_method_same_model" : "dialogue.revision_method")}
+        {t(
+          r.independent === false
+            ? "dialogue.revision_method_same_model"
+            : "dialogue.revision_method",
+        )}
       </p>
       <dl>
         {COVERAGE.slice(0, 2).map((field) => (
@@ -302,7 +372,11 @@ export function RevisionReport({
         ))}
       </dl>
       {(more.length > 0 || reasons.length > 0) && (
-        <Fold summary={t("dialogue.revision_details")} level={4} className="cat-report__more">
+        <Fold
+          summary={t("dialogue.revision_details")}
+          level={4}
+          className="cat-report__more"
+        >
           <dl>
             {more.map((field) => (
               <div key={field}>
@@ -312,7 +386,11 @@ export function RevisionReport({
             ))}
             {reasons.map(([reason, count]) => (
               <div key={reason}>
-                <dt>{t("dialogue." + reason, { defaultValue: t("dialogue.coverage_skipped") })}</dt>
+                <dt>
+                  {t("dialogue." + reason, {
+                    defaultValue: t("dialogue.coverage_skipped"),
+                  })}
+                </dt>
                 <dd>{count}</dd>
               </div>
             ))}
@@ -323,7 +401,9 @@ export function RevisionReport({
         <p>
           {((r.job.switch || r.job.offered || r.job.ended === "key_budget") &&
             t(`dialogue.refused.${r.stopped}`, { defaultValue: "" })) ||
-            t(`dialogue.codes.${r.stopped}`, { defaultValue: t("dialogue.states.failed") })}
+            t(`dialogue.codes.${r.stopped}`, {
+              defaultValue: t("dialogue.states.failed"),
+            })}
         </p>
       )}
       {r.ended && <p>{t(`dialogue.codes.${r.ended}`)}</p>}
@@ -337,12 +417,20 @@ export function RevisionReport({
       {active && (
         <div className="cat-finding__buttons">
           {(r.job.state === "running" || r.job.state === "queued") && (
-            <Button size="sm" variant="outline" onPress={() => action.mutate("pause")}>
+            <Button
+              size="sm"
+              variant="outline"
+              onPress={() => action.mutate("pause")}
+            >
               {t("dialogue.revision_pause")}
             </Button>
           )}
           {(r.job.state === "paused" || r.job.state === "waiting_budget") && (
-            <Button size="sm" variant="outline" onPress={() => action.mutate("resume")}>
+            <Button
+              size="sm"
+              variant="outline"
+              onPress={() => action.mutate("resume")}
+            >
               {t("dialogue.revision_resume")}
             </Button>
           )}
@@ -350,15 +438,27 @@ export function RevisionReport({
           {r.job.state !== "waiting_user" &&
             !r.job.proposal &&
             !(r.job.state === "queued" && r.job.session === false) && (
-              <Button size="sm" variant="ghost" onPress={() => action.mutate("cancel")}>
+              <Button
+                size="sm"
+                variant="ghost"
+                onPress={() => action.mutate("cancel")}
+              >
                 {t("dialogue.revision_stop")}
               </Button>
             )}
-          <ResourceDecision job={r.job} refresh={refresh} after={() => stateLine.current} />
+          <ResourceDecision
+            job={r.job}
+            refresh={refresh}
+            after={() => stateLine.current}
+          />
         </div>
       )}
       {compare.length > 0 && (
-        <Select label={t("dialogue.revision_compare")} value={against} onChange={setAgainst}>
+        <Select
+          label={t("dialogue.revision_compare")}
+          value={against}
+          onChange={setAgainst}
+        >
           <option value="">{t("dialogue.revision_compare_none")}</option>
           {compare.map((other) => (
             <option key={other.id} value={other.id}>
@@ -372,7 +472,8 @@ export function RevisionReport({
       )}
       {r.comparison?.map((c) => (
         <p key={c.topic}>
-          <span className="muted">{t("dialogue.revision_" + c.change)}</span> · {c.finding.claim}
+          <span className="muted">{t("dialogue.revision_" + c.change)}</span> ·{" "}
+          {c.finding.claim}
         </p>
       ))}
       {r.findings.map((item) => (
@@ -389,7 +490,9 @@ export function RevisionReport({
           {offer ? (
             <>
               <p>{offer.crystal_names.join(", ")}</p>
-              {session === false && <p className="muted">{t("dialogue.no_session")}</p>}
+              {session === false && (
+                <p className="muted">{t("dialogue.no_session")}</p>
+              )}
               <p>
                 {t("dialogue.revision_estimate", {
                   atoms: offer.atoms,
@@ -398,7 +501,14 @@ export function RevisionReport({
                   cost: usd(offer.max_cost, i18n.language),
                 })}
               </p>
-              <Button size="sm" isDisabled={start.isPending} onPress={() => start.mutate()}>
+              {offer.days ? (
+                <p>{t("dialogue.revision_days", { count: offer.days })}</p>
+              ) : null}
+              <Button
+                size="sm"
+                isDisabled={start.isPending}
+                onPress={() => start.mutate()}
+              >
                 {t("dialogue.revision_start")}
               </Button>
               <Button size="sm" variant="ghost" onPress={() => setOffer(null)}>
@@ -420,10 +530,18 @@ export function RevisionReport({
           )}
           {deleteConfirm ? (
             <>
-              <Button size="sm" variant="danger" onPress={() => remove.mutate()}>
+              <Button
+                size="sm"
+                variant="danger"
+                onPress={() => remove.mutate()}
+              >
                 {t("dialogue.revision_delete_confirm")}
               </Button>
-              <Button size="sm" variant="ghost" onPress={() => setDeleteConfirm(false)}>
+              <Button
+                size="sm"
+                variant="ghost"
+                onPress={() => setDeleteConfirm(false)}
+              >
                 {t("chat.cancel")}
               </Button>
             </>
@@ -470,11 +588,18 @@ export function RevisionLibrary({
     gcTime: 0,
     retry: false,
     refetchInterval: (q) =>
-      (q.state.data?.reports ?? []).some((r) => OPEN_STATES.includes(r.state)) ? 5000 : false,
+      (q.state.data?.reports ?? []).some((r) => OPEN_STATES.includes(r.state))
+        ? 5000
+        : false,
     queryFn: async () => data(await api.GET("/catalyst/reports")),
   });
   return (
-    <Fold summary={t("dialogue.revision_history")} level={4} open={open} onOpenChange={setOpen}>
+    <Fold
+      summary={t("dialogue.revision_history")}
+      level={4}
+      open={open}
+      onOpenChange={setOpen}
+    >
       {open && !library.error && (
         <div className="cat-ui cat-reports">
           <ul>
@@ -494,7 +619,10 @@ export function RevisionLibrary({
                     })}
                   </span>
                   <span className="muted">
-                    {stateText(t, r.state, { waiting: r.waiting, switch: r.cause })}
+                    {stateText(t, r.state, {
+                      waiting: r.waiting,
+                      switch: r.cause,
+                    })}
                   </span>
                 </button>
               </li>
@@ -512,7 +640,9 @@ export function RevisionLibrary({
           )}
         </div>
       )}
-      {library.error && <p role="alert">{errorText(library.error, t("chat.offline"))}</p>}
+      {library.error && (
+        <p role="alert">{errorText(library.error, t("chat.offline"))}</p>
+      )}
     </Fold>
   );
 }

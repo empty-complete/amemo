@@ -18,16 +18,17 @@ export function ContextChips({
     <section aria-label={t("dialogue.context")}>
       <ul className="chat-chips">
         {entries.map((item, i) => {
+          // titles and names, never ids, versions or character ranges
           const label =
             item.kind === "source"
-              ? `${item.source.atom} · v${item.source.number} [${item.source.start}, ${item.source.end})`
+              ? item.title || t("dialogue.record")
               : item.kind === "graph"
                 ? t("dialogue.edges", { count: item.edges.length })
                 : item.kind === "draft"
                   ? t("dialogue.draft")
                   : item.kind === "mention"
-                    ? `${item.label} · ${item.id}`
-                    : `${item.object} · v${item.version}`;
+                    ? item.label
+                    : item.name || t("dialogue.file");
           return (
             <li key={JSON.stringify([label, i])} className="chat-chip">
               <span>{label}</span>
@@ -35,7 +36,13 @@ export function ContextChips({
                 <ul>
                   {item.edges.map((edge) => (
                     <li key={JSON.stringify(edge)}>
-                      {edge.src} · {edge.rel} · {edge.dst}
+                      {[
+                        item.titles?.[edge.src] ?? t("dialogue.record"),
+                        t(`record.rel.${edge.rel}`, {
+                          defaultValue: t("dialogue.link"),
+                        }),
+                        item.titles?.[edge.dst] ?? t("dialogue.record"),
+                      ].join(" · ")}
                     </li>
                   ))}
                 </ul>
@@ -45,11 +52,20 @@ export function ContextChips({
               <button
                 type="button"
                 aria-pressed={!!item.pinned}
-                onClick={() => change(entries.map((x, j) => (j === i ? { ...x, pinned: !x.pinned } : x)))}
+                onClick={() =>
+                  change(
+                    entries.map((x, j) =>
+                      j === i ? { ...x, pinned: !x.pinned } : x,
+                    ),
+                  )
+                }
               >
                 {t("dialogue.pin")}
               </button>
-              <button type="button" onClick={() => change(entries.filter((_, j) => j !== i))}>
+              <button
+                type="button"
+                onClick={() => change(entries.filter((_, j) => j !== i))}
+              >
                 {t("dialogue.remove")}
               </button>
             </li>

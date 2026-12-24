@@ -14,7 +14,13 @@ type Props = {
   onApplied: (turn: Turn) => void;
 };
 
-export function GroupingProposal({ turn, group, slot, profile, onApplied }: Props) {
+export function GroupingProposal({
+  turn,
+  group,
+  slot,
+  profile,
+  onApplied,
+}: Props) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const [confirming, setConfirming] = useState(false);
@@ -43,11 +49,17 @@ export function GroupingProposal({ turn, group, slot, profile, onApplied }: Prop
           const source = turn.sources.find((s) => s.ref === member.ref);
           return (
             <li key={member.ref}>
-              <Link to="/atom/$ref" params={{ ref: member.ref }} search={{ view: "human" }}>
+              <Link
+                to="/atom/$ref"
+                params={{ ref: member.ref }}
+                search={{ view: "human" }}
+              >
                 {source?.label ?? member.ref}
               </Link>{" "}
               <small>{t("chat.group.revision", { n: member.revision })}</small>
-              {confirming && source?.snippet && <blockquote>{source.snippet}</blockquote>}
+              {confirming && source?.snippet && (
+                <blockquote>{source.snippet}</blockquote>
+              )}
             </li>
           );
         })}
@@ -55,14 +67,25 @@ export function GroupingProposal({ turn, group, slot, profile, onApplied }: Prop
       {group.molecule_id ? (
         <p role="status">
           {t("chat.group.created")}{" "}
-          <Link to="/" search={{ molecule: group.molecule_id, center: group.members[0]?.ref }}>
+          <Link
+            to="/"
+            search={{
+              molecule: group.molecule_id,
+              center: group.members[0]?.ref,
+            }}
+          >
             {t("chat.group.open")}
           </Link>
         </p>
       ) : confirming ? (
         <>
           <p>{t("chat.group.confirm")}</p>
-          <button type="button" className="pillbtn" disabled={apply.isPending} onClick={() => apply.mutate()}>
+          <button
+            type="button"
+            className="pillbtn"
+            disabled={apply.isPending}
+            onClick={() => apply.mutate()}
+          >
             {t("chat.group.create")}
           </button>{" "}
           <button
@@ -78,14 +101,20 @@ export function GroupingProposal({ turn, group, slot, profile, onApplied }: Prop
           </button>
         </>
       ) : (
-        <button type="button" className="chat-link" onClick={() => setConfirming(true)}>
+        <button
+          type="button"
+          className="chat-link"
+          onClick={() => setConfirming(true)}
+        >
           {t("chat.group.review")}
         </button>
       )}
       {error && (
         <p role="alert" className="chat-error">
           {error instanceof ApiError
-            ? t(`chat.errors.${error.code}`, { defaultValue: errorText(error, t("chat.offline")) })
+            ? t(`chat.errors.${error.code}`, {
+                defaultValue: errorText(error, t("chat.offline")),
+              })
             : errorText(error, t("chat.offline"))}
         </p>
       )}

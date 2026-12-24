@@ -24,9 +24,24 @@ def bind(conn, registry, owner, context, job):
     with registry.boundary(conn, owner, context):
         unreadable = unreadable_items(conn, report)
     incremental.dependencies(conn, report, selection, unreadable)
-    if mode == "incremental" and baseline:
+    # a repeat of a revision that did not finish takes the pages it reviewed (in either mode); otherwise an
+    # incremental revision takes them from the completed baseline
+    from .snapshot import unfinished
+    resume = unfinished(conn, report)
+    source = resume or (baseline if mode == "incremental" else None)
+    if source:
         with registry.boundary(conn, owner, context):
-            incremental.reuse(conn, report, baseline)
+            incremental.reuse(conn, report, source)
+    # the checks without a model go first: their findings are stored before the first model call, so a revision
+    # stopped early still names the duplicates and broken links of the pages it did not reach
+    with registry.boundary(conn, owner, context):
+        rest = [str(a) for (a,) in conn.execute(
+            "SELECT i.atom FROM catalyst_snapshot_item i WHERE i.report=%s AND NOT (i.atom=ANY(%s::uuid[])) "
+            "AND NOT EXISTS (SELECT FROM catalyst_revision_unit u WHERE u.report=i.report AND u.atom=i.atom) "
+            "ORDER BY i.atom", (report, unreadable))]
+        for unit, values in structural(conn, report, rest).items():
+            store(conn, report, unit, values, carry=False)
+        carry_declines(conn, report)
 
 
 def unreadable_items(conn, report):

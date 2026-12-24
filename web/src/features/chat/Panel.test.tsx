@@ -31,7 +31,9 @@ beforeEach(async () => {
   await i18n.changeLanguage("en");
   server.use(...chatHandlers());
   server.use(
-    http.get("/api/v1/session", () => HttpResponse.json({ ...session, owner: true })),
+    http.get("/api/v1/session", () =>
+      HttpResponse.json({ ...session, owner: true }),
+    ),
     http.get("/api/v1/chat/agents", () => HttpResponse.json(agents)),
   );
 });
@@ -54,13 +56,17 @@ test("the header shows the model in one quiet line and icon buttons with names",
 test("Enter sends, Shift+Enter makes a new line, and the field keeps focus", async () => {
   const user = userEvent.setup();
   const p = await panel();
-  const field = await p.findByRole("textbox", { name: "Ask about your records" });
+  const field = await p.findByRole("textbox", {
+    name: "Ask about your records",
+  });
   await user.click(field);
   await user.keyboard("First line{Shift>}{Enter}{/Shift}second line");
   expect(field).toHaveValue("First line\nsecond line");
   expect(p.queryByText("Sample reply / Ответ на примере")).toBeNull();
   await user.keyboard("{Enter}");
-  expect(await p.findByText("Sample reply / Ответ на примере")).toBeInTheDocument();
+  expect(
+    await p.findByText("Sample reply / Ответ на примере"),
+  ).toBeInTheDocument();
   expect(field).toHaveValue("");
   expect(field).toHaveFocus();
   expect(field.style.resize).toBe("");
@@ -74,7 +80,11 @@ test("suggestions never show while an answer is being written", async () => {
   });
   server.use(
     http.post("/api/v1/chat/conversations/:slot", async ({ request }) => {
-      const body = (await request.json()) as { client_key: string; message: string; task: string };
+      const body = (await request.json()) as {
+        client_key: string;
+        message: string;
+        task: string;
+      };
       await gate;
       return HttpResponse.json({
         id: body.client_key,
@@ -96,7 +106,9 @@ test("suggestions never show while an answer is being written", async () => {
   expect(p.queryByRole("list", { name: "What to ask" })).toBeNull();
   expect(p.queryByRole("list", { name: "Ask next" })).toBeNull();
   release();
-  expect(await p.findByRole("button", { name: "What next?" })).toBeInTheDocument();
+  expect(
+    await p.findByRole("button", { name: "What next?" }),
+  ).toBeInTheDocument();
 });
 
 test("an error says what happened and offers to try again", async () => {
@@ -105,11 +117,23 @@ test("an error says what happened and offers to try again", async () => {
   server.use(
     http.post("/api/v1/chat/conversations/:slot", async ({ request }) => {
       calls += 1;
-      const body = (await request.json()) as { client_key: string; message: string };
+      const body = (await request.json()) as {
+        client_key: string;
+        message: string;
+      };
       if (calls === 1)
         return HttpResponse.json(
-          { type: "about:blank", title: "x", status: 503, code: "timeout", detail: "x" },
-          { status: 503, headers: { "Content-Type": "application/problem+json" } },
+          {
+            type: "about:blank",
+            title: "x",
+            status: 503,
+            code: "timeout",
+            detail: "x",
+          },
+          {
+            status: 503,
+            headers: { "Content-Type": "application/problem+json" },
+          },
         );
       await delay(1);
       return HttpResponse.json({
@@ -145,12 +169,16 @@ test("chats can be renamed and deleted; delete asks once", async () => {
   await user.type(input, "Pumps{Enter}");
   expect(await within(list).findByText("Pumps")).toBeInTheDocument();
   await user.click(within(list).getByRole("button", { name: "Delete" }));
-  const confirm = within(list).getByRole("group", { name: "Delete this chat?" });
+  const confirm = within(list).getByRole("group", {
+    name: "Delete this chat?",
+  });
   await user.click(within(confirm).getByRole("button", { name: "Cancel" }));
   expect(within(list).getByText("Pumps")).toBeInTheDocument();
   await user.click(within(list).getByRole("button", { name: "Delete" }));
   await user.click(
-    within(within(list).getByRole("group", { name: "Delete this chat?" })).getByRole("button", {
+    within(
+      within(list).getByRole("group", { name: "Delete this chat?" }),
+    ).getByRole("button", {
       name: "Delete",
     }),
   );
@@ -180,12 +208,18 @@ test("Questions answer from the glossary without a model, and Esc goes back", as
 test("not connected: one sentence and a button to the Catalyst settings", async () => {
   server.use(
     http.get("/api/v1/chat/agents", () =>
-      HttpResponse.json({ ...agents, activity: { state: "disconnected", reason: null }, agents: [] }),
+      HttpResponse.json({
+        ...agents,
+        activity: { state: "disconnected", reason: null },
+        agents: [],
+      }),
     ),
   );
   const p = await panel();
   expect(await p.findByText("Catalyst has no model yet.")).toBeInTheDocument();
-  expect(p.getByRole("button", { name: "Connect a model" })).toBeInTheDocument();
+  expect(
+    p.getByRole("button", { name: "Connect a model" }),
+  ).toBeInTheDocument();
   expect(p.queryByRole("textbox")).toBeNull();
 });
 
@@ -216,7 +250,12 @@ test("records of an answer are cards, and the bare [n] marks never show as text"
             answer: "Two notes are about humidity [1], [2]. [9]",
             sources: [
               { ref, revision: 1, label: "Icing", snippet: "x" },
-              { ref: "atm:0193b7c2-5e1a-7d40-9f2e-00000000000b", revision: 1, label: "Error", snippet: "y" },
+              {
+                ref: "atm:0193b7c2-5e1a-7d40-9f2e-00000000000b",
+                revision: 1,
+                label: "Error",
+                snippet: "y",
+              },
             ],
             task: "ask",
             thread,
@@ -228,7 +267,9 @@ test("records of an answer are cards, and the bare [n] marks never show as text"
   );
   const p = await panel();
   const cards = await p.findByRole("list", { name: "Records of the answer" });
-  expect(await within(cards).findByRole("link", { name: /В-2 завышает влажность/ })).toBeInTheDocument();
+  expect(
+    await within(cards).findByRole("link", { name: /В-2 завышает влажность/ }),
+  ).toBeInTheDocument();
   expect(within(cards).getAllByRole("listitem")).toHaveLength(2);
   // a list of citations becomes the cards: the text keeps no marks and no chips
   const text = p.getByText(/Two notes are about humidity/);
@@ -237,12 +278,18 @@ test("records of an answer are cards, and the bare [n] marks never show as text"
 });
 
 test("a running pass is visible: what Catalyst does, and the start button cannot be pressed twice", async () => {
-  server.use(http.get("/api/v1/maintenance", () => HttpResponse.json(synthetic.running)));
+  server.use(
+    http.get("/api/v1/maintenance", () => HttpResponse.json(synthetic.running)),
+  );
   const p = await panel();
-  const button = await p.findByRole("button", { name: "Catalyst is looking for links…" });
+  const button = await p.findByRole("button", {
+    name: "Catalyst is looking for links…",
+  });
   expect(button).toBeDisabled();
   expect(
-    await p.findByText(/Catalyst (is looking for links|is checking the links it found)$/),
+    await p.findByText(
+      /Catalyst (is looking for links|is checking the links it found)$/,
+    ),
   ).toBeInTheDocument();
   expect(p.getByText(/so far$/)).toBeInTheDocument();
 });
@@ -250,7 +297,10 @@ test("a running pass is visible: what Catalyst does, and the start button cannot
 test("a pass with progress shows how far it is", async () => {
   server.use(
     http.get("/api/v1/maintenance", () =>
-      HttpResponse.json({ ...synthetic.running, progress: { done: 34, total: 120 } }),
+      HttpResponse.json({
+        ...synthetic.running,
+        progress: { done: 34, total: 120 },
+      }),
     ),
   );
   const p = await panel();

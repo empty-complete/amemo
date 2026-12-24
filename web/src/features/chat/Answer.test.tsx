@@ -37,7 +37,9 @@ test("Markdown becomes paragraphs, lists, emphasis, modest headings, code and ta
   expect(box.querySelectorAll("li")).toHaveLength(2);
   expect(box.querySelector("code")).toHaveTextContent("code");
   expect(box.querySelector(".chat-table table td")).toHaveTextContent("1");
-  const link = box.querySelector<HTMLAnchorElement>('a[href="https://example.com"]');
+  const link = box.querySelector<HTMLAnchorElement>(
+    'a[href="https://example.com"]',
+  );
   expect(link?.target).toBe("_blank");
   expect(link?.rel).toBe("noopener noreferrer");
   expect(box.textContent).not.toContain("**");
@@ -62,7 +64,9 @@ test("raw HTML in an answer is shown as text and a script never runs", () => {
 
 test("citations and record references become chips with the record title", () => {
   const box = document.createElement("div");
-  box.append(renderAnswer(`At nine [1], see ${other} and [7]. \`${ref}\``, options));
+  box.append(
+    renderAnswer(`At nine [1], see ${other} and [7]. \`${ref}\``, options),
+  );
   const chips = box.querySelectorAll<HTMLAnchorElement>("a.chat-ref");
   expect([...chips].map((a) => a.textContent)).toEqual(["Seminar", "record"]);
   expect(chips[0]?.getAttribute("href")).toBe(`/x/${ref}`);
@@ -75,13 +79,18 @@ test("only the first use of a term is marked, and its definition shows on focus 
   const user = userEvent.setup();
 
   await renderWithApp(
-    <Answer text={`A seed has no links. Another seed stays a seed. See ${other}.`} sources={[]} />,
+    <Answer
+      text={`A seed has no links. Another seed stays a seed. See ${other}.`}
+      sources={[]}
+    />,
   );
   const marks = await screen.findAllByRole("button", { name: /seed|links/i });
   expect(marks.map((m) => m.textContent)).toEqual(["seed", "links"]);
   // the chip of an unknown record gets its title
   expect(
-    await screen.findByRole("link", { name: "В-2 завышает влажность при обмерзании" }),
+    await screen.findByRole("link", {
+      name: "В-2 завышает влажность при обмерзании",
+    }),
   ).toBeInTheDocument();
   const seed = marks[0] as HTMLElement;
   await user.tab();
@@ -92,7 +101,9 @@ test("only the first use of a term is marked, and its definition shows on focus 
   fireEvent.keyDown(seed, { key: "Escape" });
   await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
   await user.click(marks[1] as HTMLElement);
-  expect(within(await screen.findByRole("tooltip")).getByText("link")).toBeInTheDocument();
+  expect(
+    within(await screen.findByRole("tooltip")).getByText("link"),
+  ).toBeInTheDocument();
 });
 
 test("a run of citations is a list: its marks leave the text and its records go to the cards", () => {

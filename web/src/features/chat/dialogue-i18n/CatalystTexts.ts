@@ -4,5 +4,10 @@ import ru from "./ru.json";
 
 // codes — тексты отказов и состояний маршрутов Каталиста: problemTitle читает их как error.code.<code>.
 for (const [locale, dialogue] of Object.entries({ en, ru })) {
-  i18n.addResourceBundle(locale, "translation", { dialogue, error: { code: dialogue.codes } }, true);
+  i18n.addResourceBundle(
+    locale,
+    "translation",
+    { dialogue, error: { code: dialogue.codes } },
+    true,
+  );
 }

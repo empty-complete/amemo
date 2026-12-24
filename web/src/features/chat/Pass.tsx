@@ -34,8 +34,12 @@ const store = {
 type Progress = { done: number; total: number };
 
 function progressOf(s: MaintenanceStatus | undefined): Progress | null {
-  const p = (s as { progress?: Partial<Progress> | null } | undefined)?.progress;
-  return p && typeof p.done === "number" && typeof p.total === "number" && p.total > 0
+  const p = (s as { progress?: Partial<Progress> | null } | undefined)
+    ?.progress;
+  return p &&
+    typeof p.done === "number" &&
+    typeof p.total === "number" &&
+    p.total > 0
     ? { done: p.done, total: p.total }
     : null;
 }
@@ -61,7 +65,8 @@ export function PassButton({ disabled }: { disabled: boolean }) {
         onClick={() => {
           store.set(Date.now());
           run.mutate(undefined, {
-            onSettled: () => qc.invalidateQueries({ queryKey: ["chat-agents"] }),
+            onSettled: () =>
+              qc.invalidateQueries({ queryKey: ["chat-agents"] }),
           });
         }}
       >
@@ -82,7 +87,10 @@ export function PassStatus() {
   const s = status.data;
   const running = s?.state === "running";
   // ход прохода — общий запрос с кристаллом Каталиста (GET /maintenance/progress): «34 из 120»
-  const pass = useQuery({ ...q.maintenanceProgress(), enabled: running || !!asked }).data;
+  const pass = useQuery({
+    ...q.maintenanceProgress(),
+    enabled: running || !!asked,
+  }).data;
   useEffect(() => {
     if (!running) return;
     const id = setInterval(() => setNow(Date.now()), 15_000);
@@ -90,7 +98,9 @@ export function PassStatus() {
   }, [running]);
   // запрошенный проход ещё без итога: служба может начать его не сразу, а кончить быстро — спрашивать часто,
   // пока не придёт итог этого прохода (иначе опрос раз в минуту)
-  const doneAt = s?.last_run?.finished_at ? Date.parse(s.last_run.finished_at) : 0;
+  const doneAt = s?.last_run?.finished_at
+    ? Date.parse(s.last_run.finished_at)
+    : 0;
   const waiting = !!asked && !running && doneAt < asked - 5_000 && !run.isError;
   const { refetch } = status;
   useEffect(() => {
@@ -103,12 +113,21 @@ export function PassStatus() {
       ? t("chat.pass.minutes", { count: minutes })
       : t("chat.pass.hours", { count: Math.floor(minutes / 60) });
   if (run.isError && asked) {
-    const busy = run.error instanceof ApiError && run.error.code === "maintenance_running";
+    const busy =
+      run.error instanceof ApiError && run.error.code === "maintenance_running";
     if (!busy)
       return (
         <div className="chat-passline chat-passline--error" role="alert">
-          <span>{t("chat.pass.failed", { reason: errorText(run.error, t("chat.offline")) })}</span>
-          <button type="button" className="chat-textbtn" onClick={() => settingsWindow.open("keeper")}>
+          <span>
+            {t("chat.pass.failed", {
+              reason: errorText(run.error, t("chat.offline")),
+            })}
+          </span>
+          <button
+            type="button"
+            className="chat-textbtn"
+            onClick={() => settingsWindow.open("keeper")}
+          >
             {t("keeper.settings_link")}
           </button>
         </div>
@@ -131,7 +150,8 @@ export function PassStatus() {
       ? t("chat.pass.progress", { done: progress.done, total: progress.total })
       : elapsed(
           minutesSince(
-            stage?.started_at ?? (asked ? new Date(asked).toISOString() : s?.last_run?.started_at),
+            stage?.started_at ??
+              (asked ? new Date(asked).toISOString() : s?.last_run?.started_at),
             now,
           ),
         );
@@ -149,13 +169,21 @@ export function PassStatus() {
     const waiting = Object.values(s?.pending ?? {}).reduce((a, b) => a + b, 0);
     return (
       <div className="chat-passline" role="status">
-        <span>{waiting ? t("chat.pass.done", { count: waiting }) : t("chat.pass.done_none")}</span>
+        <span>
+          {waiting
+            ? t("chat.pass.done", { count: waiting })
+            : t("chat.pass.done_none")}
+        </span>
         {waiting > 0 && (
           <Link className="chat-textbtn" to="/review">
             {t("chat.pass.review")}
           </Link>
         )}
-        <button type="button" className="chat-textbtn chat-passline__close" onClick={() => store.set(null)}>
+        <button
+          type="button"
+          className="chat-textbtn chat-passline__close"
+          onClick={() => store.set(null)}
+        >
           {t("chat.pass.hide")}
         </button>
       </div>
@@ -173,7 +201,11 @@ export function PassStatus() {
             : t(`maintenance.result.${last.result}`),
         })}
       </span>
-      <button type="button" className="chat-textbtn" onClick={() => settingsWindow.open("keeper")}>
+      <button
+        type="button"
+        className="chat-textbtn"
+        onClick={() => settingsWindow.open("keeper")}
+      >
         {t("keeper.settings_link")}
       </button>
     </div>

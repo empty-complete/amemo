@@ -11,7 +11,11 @@ const thread = "0193b7c2-5e1a-7d40-9f2e-000000000001";
 const atom = "0193b7c2-5e1a-7d40-9f2e-0000000000a1";
 
 function saved(items: Items) {
-  server.use(http.post("/api/v1/catalyst/dialogue/threads/:thread", () => HttpResponse.json({ items })));
+  server.use(
+    http.post("/api/v1/catalyst/dialogue/threads/:thread", () =>
+      HttpResponse.json({ items }),
+    ),
+  );
 }
 
 test("источник изменился после ответа: ответ остаётся, ниже одна строка и выбор заново", async () => {
@@ -28,10 +32,16 @@ test("источник изменился после ответа: ответ о
       },
     },
   ]);
-  await renderWithApp(<DialogueHistory owner="base/person:ann" thread={thread} />);
+  await renderWithApp(
+    <DialogueHistory owner="base/person:ann" thread={thread} />,
+  );
   expect(await screen.findByText("Сравни эти две позиции")).toBeInTheDocument();
-  expect(screen.getByText(/Источник изменился после этого ответа/)).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Показать актуальные фрагменты" })).toBeInTheDocument();
+  expect(
+    screen.getByText(/Источник изменился после этого ответа/),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole("button", { name: "Показать актуальные фрагменты" }),
+  ).toBeInTheDocument();
 });
 
 test("задача ждёт нового выбора фрагмента: только кнопка выбора, без строки об ответе", async () => {
@@ -49,8 +59,14 @@ test("задача ждёт нового выбора фрагмента: тол
       },
     },
   ]);
-  await renderWithApp(<DialogueHistory owner="base/person:ann" thread={thread} />);
-  expect(await screen.findByText("Сравни выбранный фрагмент")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Показать актуальные фрагменты" })).toBeInTheDocument();
+  await renderWithApp(
+    <DialogueHistory owner="base/person:ann" thread={thread} />,
+  );
+  expect(
+    await screen.findByText("Сравни выбранный фрагмент"),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole("button", { name: "Показать актуальные фрагменты" }),
+  ).toBeInTheDocument();
   expect(screen.queryByText(/после этого ответа/)).toBeNull();
 });

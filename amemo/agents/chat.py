@@ -633,6 +633,68 @@ def _duplicate_pairs(conn, owner):
     return shown, cut
 
 
+# «что нового» и «что нового по теме X» (решение 34 обзора базы команды): тот же «Новое», что у экрана и у
+# amemo_news, для видимых кристаллов; чтение отметку «прочитано» не двигает. Модель может выбрать то же сама:
+# {"action":"news","topic":"…"}
+NEWS_ASK = re.compile(
+    r"^\W*(?:(?:а|ну|and|so)\s+)?(?:что\s+(?:нового|новенького|изменилось)|какие\s+новости|"
+    r"what(?:'|’)?s\s+new|what\s+is\s+new|what\s+has\s+changed|any\s+news)"
+    r"(?:\s+(?:по\s+теме|по|о|об|про|в|on|about|in|regarding|for)\s+(?P<topic>.+?))?\W*$", re.IGNORECASE)
+NEWS_PLACE = re.compile(r"(?:(?:моём|моем|моих|моей|этом|всех|the|my|this|all)\s+)?(?:кристалл\w*|crystal\w*|баз\w*|"
+                        r"записях|заметках|notes|records|base)", re.IGNORECASE)
+NEWS_SHOWN = 12
+NEWS_NONE = {"ru": "Нового нет.", "en": "Nothing new."}
+NEWS_WORDS = {"ru": {"decision": "Решение", "deviation": "Отклонение", "question": "Вопрос", "note": "Заметка",
+                     "question_closed": "Вопрос закрыт", "divergence": "Расхождение", "superseded": "Заменена"},
+              "en": {"decision": "Decision", "deviation": "Deviation", "question": "Question", "note": "Note",
+                     "question_closed": "Question closed", "divergence": "Divergence", "superseded": "Superseded"}}
+
+
+def news_topic(question: str) -> str | None:
+    """Тема вопроса «что нового (по теме X)»: "" — без темы, None — это другой вопрос."""
+    found = NEWS_ASK.search(question or "")
+    if found is None:
+        return None
+    topic = (found.group("topic") or "").strip()[:200]
+    # «что нового в кристалле», «what's new in my notes» — без темы
+    return "" if NEWS_PLACE.fullmatch(topic) else topic
+
+
+def _news(conn, owner, topic, language):
+    """События «Нового» видимых кристаллов (api.crystal_news), новые первыми, карточками ответа. Отметка «прочитано»
+    не двигается; записи, которых читающий сейчас не видит (приватные, «забыть», вне его кристаллов), не попадают."""
+    from .. import sync
+
+    shown = visibility.current()
+    targets = [c["id"] for c in api.crystal_list(conn)["crystals"]
+               if shown is None or uuid.UUID(str(c["id"])) in shown]
+    events = []
+    for crystal in targets:
+        try:
+            events += api.crystal_news(conn, crystal, owner=owner, agent=owner, topic=topic or None,
+                                       limit=NEWS_SHOWN)["events"]
+        except (api.BadRequest, sync.SyncError):
+            continue                    # нет связи с облачным кристаллом и нет его кэша: остальные кристаллы отвечают
+    events.sort(key=lambda e: e["at"], reverse=True)
+    pins = grouping.visible_pins(conn, [e["ref"] for e in events if str(e.get("ref", "")).startswith("atm:")])
+    hidden = _hidden(conn, owner, {ref[4:] for ref in pins})
+    words = NEWS_WORDS["ru" if language == "ru" else "en"]
+    sources, seen = [], set()
+    for e in events:
+        ref = e.get("ref")
+        if ref not in pins or ref[4:] in hidden or ref in seen:
+            continue
+        seen.add(ref)
+        what = words.get(e["kind"] if e["event"] == "created" else e["event"], e["event"])
+        who = (e.get("by") or {}).get("name") or ""
+        snippet = " · ".join(x for x in (what, who, str(e.get("at", ""))[:10]) if x)
+        sources.append({"ref": ref, "revision": pins[ref], "label": private.strip(e.get("label") or ref)[:220],
+                        "snippet": private.strip(snippet)[:600]})
+        if len(sources) == NEWS_SHOWN:
+            break
+    return sources
+
+
 def _unlinked(conn):
     return conn.execute("SELECT count(*) FROM atom a WHERE a.status IN ('draft','needs_review','auto_verified',"
                         f"'verified') AND {visibility.sql('a')} AND NOT EXISTS (SELECT 1 FROM link l WHERE l.retired_at IS NULL "
@@ -729,8 +791,11 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
         return text
 
     query = None
+    topic = news_topic(payload.get("question", "")) if task == "ask" else None
     if task == "ask" and wants_duplicates(payload.get("question", "")):
         task = "duplicates"
+    elif topic is not None:
+        task = "news"
     if task == "ask":
         remember = ('When the owner asks you to remember something, or you and the owner agreed on something worth '
                     'keeping, return {"remember":"one short note in your own words, in the owner’s language",'
@@ -738,7 +803,10 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
                     'Saving your own notes is turned off by the owner; if asked to remember something, say so. ')
         reply = ask('For a note lookup return only {"search":"short keywords in the notes’ language"}. '
                     'For counts or crystal health return {"action":"statistics"}. For organizing recent notes return '
-                    '{"action":"organize"}. For finding duplicate records return {"action":"duplicates"}. ' + remember + 'Otherwise respond directly without inventing evidence.')
+                    '{"action":"organize"}. For finding duplicate records return {"action":"duplicates"}. '
+                    'For what is new since the owner last read the news, optionally on a topic, return '
+                    '{"action":"news","topic":"short keywords or empty"}. ' + remember +
+                    'Otherwise respond directly without inventing evidence.')
         choice = _reply_object(reply)
         if (isinstance(choice, dict) and isinstance(choice.get("remember"), str) and choice["remember"].strip()
                 and isinstance(choice.get("answer"), str) and choice["answer"].strip()):
@@ -747,8 +815,24 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
             query = private.strip(choice["search"]).strip()[:400]
         elif isinstance(choice, dict) and choice.get("action") in ("statistics", "organize", "duplicates"):
             task = choice["action"]
+        elif isinstance(choice, dict) and choice.get("action") == "news":
+            task = "news"
+            topic = private.strip(choice["topic"]).strip()[:200] if isinstance(choice.get("topic"), str) else ""
         else:
             return reply, [], None, None
+    if task == "news":
+        stage("searching")
+        sources = _news(conn, owner, topic, language)
+        if not sources:
+            return NEWS_NONE["ru" if language == "ru" else "en"], [], None, None
+        payload["news_events"] = sources
+        stage("answering")
+        reply = ask("The application shows news_events next to your answer as cards: records that other people and "
+                    "their models changed in the owner's crystals since the owner last marked the news as read, "
+                    "newest first; each snippet says what happened, who did it and when. Say in one or two sentences "
+                    "what most of it is about, citing the cards as [1], [2] in list order. Do not list them again. "
+                    "Reading the news does not mark it as read.")
+        return reply, sources, None, None
     if task == "statistics":
         stage("statistics")
         totals = _statistics(conn)

@@ -18,7 +18,8 @@ export function BrowserSettings({ scope }: { scope: unknown[] }) {
     queryFn: async () => data(await api.GET("/catalyst/research/browser")),
   });
   const update = useMutation({
-    mutationFn: async (body: Policy) => data(await api.PUT("/catalyst/research/browser", { body })),
+    mutationFn: async (body: Policy) =>
+      data(await api.PUT("/catalyst/research/browser", { body })),
     onSuccess: (value) => {
       qc.setQueryData(key, value);
       setHost("");
@@ -33,7 +34,10 @@ export function BrowserSettings({ scope }: { scope: unknown[] }) {
       <h3>{t("research.browser")}</h3>
       {p && (
         <fieldset disabled={update.isPending}>
-          <Check checked={p.enabled} onChange={(enabled) => update.mutate({ ...p, enabled })}>
+          <Check
+            checked={p.enabled}
+            onChange={(enabled) => update.mutate({ ...p, enabled })}
+          >
             {t("research.enable")}
           </Check>
           <p className="muted">{t("research.domain_policy")}</p>
@@ -47,7 +51,12 @@ export function BrowserSettings({ scope }: { scope: unknown[] }) {
                     <td>
                       <button
                         type="button"
-                        onClick={() => update.mutate({ ...p, [k]: p[k].filter((v) => v !== h) })}
+                        onClick={() =>
+                          update.mutate({
+                            ...p,
+                            [k]: p[k].filter((v) => v !== h),
+                          })
+                        }
                       >
                         {t("research.remove")}
                       </button>
@@ -65,7 +74,9 @@ export function BrowserSettings({ scope }: { scope: unknown[] }) {
             label={t("research.rule")}
             value={rule}
             disabled={update.isPending}
-            onChange={(value) => setRule(value === "allowed" ? "allowed" : "denied")}
+            onChange={(value) =>
+              setRule(value === "allowed" ? "allowed" : "denied")
+            }
           >
             <option value="denied">{t("research.denied")}</option>
             <option value="allowed">{t("research.allowed")}</option>
@@ -73,14 +84,18 @@ export function BrowserSettings({ scope }: { scope: unknown[] }) {
           <button
             type="button"
             disabled={!host.trim()}
-            onClick={() => update.mutate({ ...p, [rule]: [...p[rule], host.trim()] })}
+            onClick={() =>
+              update.mutate({ ...p, [rule]: [...p[rule], host.trim()] })
+            }
           >
             {t("research.add")}
           </button>
         </fieldset>
       )}
       {(query.error || update.error) && (
-        <p role="alert">{errorText(query.error ?? update.error, t("chat.offline"))}</p>
+        <p role="alert">
+          {errorText(query.error ?? update.error, t("chat.offline"))}
+        </p>
       )}
     </section>
   );
@@ -105,12 +120,22 @@ export function BrowserPanel({ items }: { items: Citation[] }) {
     <aside aria-label={t("research.sources")} className="cat-cites">
       <ul>
         {items.map((item, i) => {
-          const name = item.title || item.text || item.quote || host(item.url) || t("research.sources");
+          const name =
+            item.title ||
+            item.text ||
+            item.quote ||
+            host(item.url) ||
+            t("research.sources");
           const quote = item.quote && item.quote !== name ? item.quote : null;
           return (
             <li key={item.url ?? item.object ?? i}>
               {item.url ? (
-                <a href={item.url} target="_blank" rel="noreferrer noopener" className="chat-source">
+                <a
+                  href={item.url}
+                  target="_blank"
+                  rel="noreferrer noopener"
+                  className="chat-source"
+                >
                   {name}
                 </a>
               ) : (
@@ -118,7 +143,12 @@ export function BrowserPanel({ items }: { items: Citation[] }) {
               )}
               {(item.author || item.page != null) && (
                 <span className="muted">
-                  {[item.author, item.page != null ? t("research.page", { page: item.page }) : null]
+                  {[
+                    item.author,
+                    item.page != null
+                      ? t("research.page", { page: item.page })
+                      : null,
+                  ]
                     .filter(Boolean)
                     .join(" · ")}
                 </span>
