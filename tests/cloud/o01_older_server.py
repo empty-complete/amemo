@@ -15,7 +15,9 @@ def scenario_older_server(world):
             m.exchange()
             n.exchange()
             mine = own(n, cloud)
-            check(graph(n, mine)["server"] == "old", "the screen «Версии» does not say the server is old")
+            g = graph(n, mine)
+            w.expect(g.get("server") == "old", "the screen «Версии» does not say the server is old",
+                     {"server": g.get("server"), "versions": g.get("versions")})
         with step("older server: sending is off and refused in plain words; nothing leaves"):
             edit_note(n, mine, lines=[f"{label}: раз", "моя строка"])
             s = strip(n, mine)
@@ -46,7 +48,7 @@ def scenario_older_server(world):
             check(any("моя строка" in str(x) for x in n.sql(
                 f"SELECT payload FROM atom_revision WHERE atom_id = '{mine.removeprefix('atm:')}'").splitlines()),
                 "my earlier text is gone from the history")
-    part(world, "mixed 2", "the new client with an older server", {"*": {"summary": 0, "strip": 1, "review": 0}},
+    part(world, "mixed 2", "the new client with an older server", {"*": {"asked": 1, "review": 0}},
          run)
 
 

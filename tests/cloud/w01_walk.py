@@ -130,8 +130,14 @@ class Walk:
 
     def connect(self, m) -> None:
         if getattr(m, "notes_disconnected", False):
-            m.wire.offline = False
-            m.connect(self.w.world.server.invite(member=m.uid))
+            m.wire.offline, m.wire.lose = False, 0
+            link = self.w.world.server.invite(member=m.uid)
+            try:
+                m.connect(link)
+            except HTTPError as e:
+                if e.status != 503:
+                    raise
+                m.connect(link)                          # the answer was lost: the same code again (team.join)
             m.notes_disconnected = False
 
     def step(self) -> str:
@@ -153,7 +159,7 @@ class Walk:
                 m.exchange(ok=(200, 409, 503))
             elif kind == "offline":
                 m.wire.offline = not m.wire.offline
-            elif kind == "lost":
+            elif kind == "lost" and not gone:
                 m.wire.lose = 1
                 m.request("POST", f"/api/v1/crystals/{m.team_id}/sync", {"action": "now"}, ok=(200, 409, 503))
                 time.sleep(1)
@@ -222,7 +228,7 @@ def walk(world, seed: int, steps: int) -> None:
             what = wk.step()
             wk.check_rules(f"{i + 1}: {what}")
         for m in wk.people:
-            m.wire.offline = False
+            m.wire.offline, m.wire.lose = False, 0
             wk.connect(m)
         world.notes.setdefault("timings", []).append(
             f"- random walk, seed {seed}: {steps} steps in {round(time.monotonic() - started)} s; lines only in "

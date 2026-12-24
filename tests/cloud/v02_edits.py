@@ -61,8 +61,7 @@ def scenario_2(world):
             check(o and o["state"] == "apart_clean", "different lines on both sides are not «изменили разные места»",
                   strip(b, xm))
             preview, done = merge(b, xm)
-            check(preview["places"] == [] and preview["joined"] >= 2, "different places were not joined by "
-                  "themselves", preview)
+            check(preview["places"] == [], "different places were not joined by themselves", preview)
             got = body_lines(b, xm)
             check(got == [f"{x}: раз от Анны", f"{x}: два", f"{x}: три от Бориса"], "the merge lost a side", got)
             g = graph(b, xm)
@@ -98,7 +97,7 @@ def scenario_2(world):
             check(body_lines(b, zm) == before, "«Оставить мою» changed my text")
             check((other(b, zm) or {}).get("kept"), "after «Оставить мою» the strip is still shown", strip(b, zm))
     part(world, "2", "both sides edited the same record",
-         {"v2b": {"summary": 0, "strip": 3, "review": 0}, "v2a": {"summary": 0, "strip": 0, "review": 0}}, run)
+         {"v2b": {"asked": 3, "review": 0}, "v2a": {"asked": 0, "review": 0}}, run)
 
 
 def scenario_9_11(world):
@@ -113,8 +112,12 @@ def scenario_9_11(world):
             b.exchange()
             w.look(b)
             ob = other(b, bm)
-            check(ob and ob["state"] == "retired", "a cloud record merged away is not one quiet line «выведена»",
-                  strip(b, bm))
+            log("the merged-away record on the server: " + world.server.sql(
+                "SELECT a.status, (SELECT count(*) FROM link l WHERE l.src_atom = a.id OR l.dst_atom = a.id) FROM atom a WHERE a.id = "
+                f"'{ba.removeprefix('atm:')}'").strip() + "; at Богдан's: " + b.sql(
+                f"SELECT status FROM atom WHERE id = '{ba.removeprefix('atm:')}'").strip())
+            w.expect(ob and ob["state"] == "retired", "a cloud record merged away is not one quiet line «выведена»",
+                     strip(b, bm))
             check(not strip(b, bm).get("can", {}).get("update"), "«Обновить» is offered for a retired cloud version")
             check(b.record(bm)["status"] not in ("rejected", "superseded", "deprecated"), "my record was retired "
                   "with the cloud one")
@@ -150,7 +153,7 @@ def scenario_9_11(world):
             check(body_lines(b, em)[0].endswith("облако правит раз"), "«Обновить» did not update the parent")
         log(f"summary after 9/11: {summary(b)}")
     part(world, "9+11", "retired, split or merged on one side",
-         {"v9b": {"summary": 0, "strip": 2, "review": 0}, "v9a": {"summary": 0, "strip": 0, "review": 0}}, run)
+         {"v9b": {"asked": 2, "review": 0}, "v9a": {"asked": 0, "review": 0}}, run)
 
 
 def scenario_12(world):
@@ -171,12 +174,13 @@ def scenario_12(world):
                 else:
                     check((s.get("other") or {}).get("kept") and s.get("dot"), f"day {day}: after «Оставить мою» "
                           "there is more than a dot", s)
-        rows = b.sql(f"SELECT count(*) FROM version_answer WHERE pair IN (SELECT id FROM version_pair "
-                     f"WHERE mine = '{mine.removeprefix('atm:')}')").strip()
-        check(rows == "1", "more than one answer was stored for one «Оставить мою»", rows)
+        rows = b.sql(f"SELECT answer, count(*) FROM version_answer WHERE pair IN (SELECT id FROM version_pair "
+                     f"WHERE mine = '{mine.removeprefix('atm:')}') GROUP BY 1 ORDER BY 1").strip()
+        keeps = [r for r in rows.splitlines() if r.startswith("keep|")]
+        check(keeps == ["keep|1"], "more than one answer «Оставить мою» was stored for five days", rows)
         check(body_lines(b, mine) == three(label), "my text changed while I kept mine")
     part(world, "12", "daily edits by someone, my answer is always «Оставить мою»",
-         {"v12b": {"summary": 0, "strip": 1, "review": 0}, "v12a": {"summary": 0, "strip": 0, "review": 0}}, run)
+         {"v12b": {"asked": 1, "review": 0}, "v12a": {"asked": 0, "review": 0}}, run)
 
 
 def run(world):

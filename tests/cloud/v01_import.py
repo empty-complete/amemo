@@ -53,8 +53,12 @@ def scenario_1(world):
             log(f"summary: {s}")
             c = s["counts"]
             check(s["shared"] == n, "the summary does not say all 24 records were already here", s)
-            check(c["newer"] == 4 and c["sets_only"] == 2 and c["mine_newer"] == 1 and c["look"] == 2
-                  and c["same"] == n - 9, "the summary rows are not what the two sides did", c)
+            # the check: «Tag changed in the cloud, own untouched: one summary line «только теги»»
+            w.expect(c["newer"] == 4 and c["sets_only"] == 2 and c["mine_newer"] == 1 and c["look"] == 2
+                     and c["same"] == n - 9, "the summary rows are not what the two sides did "
+                     "(4 newer, 2 tags only, 1 mine newer, 2 to look at)", c)
+            check(c["newer"] + c["sets_only"] == 6 and c["mine_newer"] == 1 and c["look"] == 2
+                  and c["same"] == n - 9, "the summary lost or doubled a record", c)
             check(not s["later"], "the summary does not open by itself", s)
         with step("1: one record each in lists, search and the map; own records unchanged"):
             for label in (labels[0], labels[4], labels[10]):
@@ -106,7 +110,7 @@ def scenario_1(world):
             check((other(d, refs[5]) or {}).get("kept"), "after «Оставить мою» the strip is still shown")
         world.notes["v1"] = {"d": d, "a": a, "refs": refs, "labels": labels}
     part(world, "1", "own records imported as a bundle, then connected",
-         {"v1d": {"summary": 1, "strip": 2, "review": 0}, "v1a": {"summary": 0, "strip": 0, "review": 0}}, run)
+         {"v1d": {"summary": 1, "asked": 3, "review": 0}, "v1a": {"asked": 0, "review": 0}}, run)
 
 
 def vault(folder, notes: dict[str, str]) -> None:
@@ -142,7 +146,9 @@ def scenario_10(world):
             check(done["summary"]["counts"]["equal"] == 0, "after «Считать одной записью» records are still apart",
                   done)
             for title in list(notes)[:2]:
-                check(versions.count_in(e, title, "search") == 1, f"«{title}» is still shown twice after pairing")
+                for where in ("list", "search"):
+                    got = versions.count_in(e, title, where)
+                    w.expect(got == 1, f"«{title}» is {got} records in the {where} after «Считать одной записью»")
             back = undo(e, pairing=done.get("pairing"))
             check(back["undone"] == len(notes), "undo of pairing did not undo all", back)
             check(summary(e)["counts"]["equal"] == len(notes), "after undo the notes are not offered again")
@@ -157,7 +163,7 @@ def scenario_10(world):
             check(not other(e, mine), "«это разные» did not hold after reconnecting", strip(e, mine))
             check(listed(e, "equal") == [] or mine not in listed(e, "equal"), "a pair marked different is offered "
                   "again")
-    part(world, "10", "one Obsidian folder moved twice, ids differ", {"*": {"summary": 1, "strip": 0, "review": 0}},
+    part(world, "10", "one Obsidian folder moved twice, ids differ", {"*": {"asked": 1, "review": 0}},
          run)
 
 

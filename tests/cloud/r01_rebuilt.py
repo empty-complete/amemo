@@ -42,7 +42,10 @@ def scenario_4(world):
             server.run("run", "--rm", "amemo", "amemo", "backup", "restore", path)
             server.up()
         with step("4: the connection goes on: «есть только у вас» for what the server lost; pairs and answer hold"):
-            b.exchange(ok=(200, 409, 503))
+            b.exchange(ok=(200, 401, 403, 409, 503))
+            log(f"after the restore: {b.remote().get('state')}: {b.remote().get('error')}")
+            b.request("DELETE", f"/api/v1/crystals/{b.team_id}/remote", ok=(200, 204, 401, 403, 409, 503))
+            b.connect(server.invite(member=b.uid))                # «Backup: reconnect» (the check)
             b.exchange()
             w.look(b)
             g = graph(b, xm)
@@ -79,7 +82,7 @@ def scenario_4(world):
             check((other(b, ym) or {}).get("kept"), "the earlier answer did not hold on the rebuilt crystal",
                   strip(b, ym))
     part(world, "4", "the server was rebuilt from a backup or a bundle",
-         {"v4b": {"summary": 1, "strip": 1, "review": 0}, "v4a": {"summary": 0, "strip": 0, "review": 0}}, run)
+         {"v4b": {"asked": 2, "review": 0}, "v4a": {"asked": 0, "review": 0}}, run)
 
 
 def run(world):

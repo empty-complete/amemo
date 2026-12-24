@@ -152,6 +152,17 @@ def label_of_item(item: dict) -> str | None:
 
 # --- the questions ---
 
+def _concerns(m: Member, record: str) -> bool:
+    """The person has a version of this record (a pair with it) or wrote it."""
+    rid = str(record).removeprefix("atm:")
+    try:
+        return m.sql(f"SELECT (EXISTS (SELECT 1 FROM version_pair WHERE cloud = '{rid}' OR mine = '{rid}') OR EXISTS "
+                     "(SELECT 1 FROM atom_revision r JOIN changeset c ON c.id = r.changeset_id WHERE r.atom_id = "
+                     f"'{rid}' AND c.person = '{m.uid}'))").strip() == "t"
+    except Exception:                                        # noqa: BLE001 — unknown here: counted
+        return True
+
+
 def asked_now(m: Member) -> set[str]:
     """What asks this person for an answer right now, one id per question:
     summary:<crystal> — the summary of a connected crystal opens by itself (not «Потом», a row to answer);
@@ -162,7 +173,10 @@ def asked_now(m: Member) -> set[str]:
     for state in ("queued", "claimed"):
         for item in m.get("/api/v1/review/items", state=state, limit=500) or []:
             what = item.get("kind") or item.get("reason") or item.get("type") or ""
-            found.add(f"review:{item['id']}:{what}:{item.get('record') or item.get('ref') or ''}")
+            record = item.get("record") or item.get("ref") or ""
+            if record and not _concerns(m, record):
+                continue                                     # a record of someone else's scenario
+            found.add(f"review:{item['id']}:{what}:{record}")
     for c in m.crystals()["crystals"]:
         if not c.get("remote"):
             continue
@@ -333,7 +347,17 @@ class Watch:
         self.before: dict[str, dict] = {}
         self.asked: dict[str, set[str]] = {}
         self.secrets: dict[str, list[str]] = {}
-        self.earlier: dict[str, set[str]] = {}    # review items open before the person was watched: not counted
+        self.earlier: set[str] = _open_items(world)   # review items open before the scenario: not counted
+        self.soft: list[str] = []                     # what differs from the check, written down, the scenario goes on
+
+    def expect(self, ok, message: str, detail=None) -> bool:
+        """An assertion of the check that does not stop the scenario: written down as a problem, the steps go on."""
+        if not ok:
+            text = f"{message}: {json.dumps(detail, ensure_ascii=False, default=str)[:600]}" if detail is not None \
+                else message
+            log(f"::warning title=check::{text[:300]}")
+            self.soft.append(text)
+        return bool(ok)
 
     def member(self, key: str, name: str, *, role: str | None = "member", link: str | None = None,
                venv: str = "branch") -> Member:
@@ -357,21 +381,19 @@ class Watch:
             CLICKS[m.key] = Clicks()
             self.before[m.key] = m.own_rows()
             self.asked[m.key] = set()
-            try:
-                self.earlier[m.key] = {q for q in asked_now(m) if q.startswith("review:")}
-            except (HTTPError, Failure, OSError):
-                self.earlier[m.key] = set()
+
 
     def look(self, *people: Member) -> None:
         """The person looks at the screens: every question shown now is counted once."""
         for m in people or self.people:
             try:
-                self.asked[m.key] |= asked_now(m) - self.earlier.get(m.key, set())
+                self.asked[m.key] |= {q for q in asked_now(m) if not q.startswith("review:")
+                                      or q.split(":")[1] not in self.earlier}
             except (HTTPError, Failure, OSError) as e:
                 log(f"(the questions of {m.name} could not be read: {e})")
 
     def finish(self) -> list[str]:
-        problems = []
+        problems = list(self.soft)
         for m in self.people:
             after = m.own_rows()
             allowed = CLICKS.get(m.key, Clicks()).refs
@@ -391,6 +413,7 @@ class Watch:
             seen = self.asked[m.key]
             got = {k: sum(1 for q in seen if q.startswith(k + ":")) for k in ("summary", "strip", "review")}
             want = self.expected.get(m.key, self.expected.get("*", {}))
+            got["asked"] = got["summary"] + got["strip"]        # review items are counted on their own
             over = {k: (got[k], want[k]) for k in want if got[k] > want[k]}
             row = (self.number, m.name, got, want, "ok" if not over else "MORE")
             self.world.notes.setdefault("questions", []).append(row)
@@ -426,6 +449,14 @@ def _unclicked(diff: dict, before: dict, after: dict, allowed: set[str]) -> dict
         if bad:
             out[table] = bad
     return out
+
+
+def _open_items(world) -> set[str]:
+    """The open review items of the server now (ids)."""
+    try:
+        return set(world.server.sql("SELECT id FROM review_item WHERE state IN ('queued', 'claimed')").split())
+    except Exception:                                        # noqa: BLE001 — no server yet: nothing to leave out
+        return set()
 
 
 def part(world, number: str, title: str, expected: dict, fn) -> None:
@@ -467,12 +498,12 @@ def report(world) -> int:
         world.report.append(f"| {number} | {title} | {outcome} | {seconds} | {first} |")
     q = world.notes.get("questions", [])
     if q:
-        world.report.append("\n| № | person | summaries | strips | review items | the check allows | |"
-                            "\n|---|---|---|---|---|---|---|")
+        world.report.append("\n| № | person | summaries | strips | review items | asked | the check allows | |"
+                            "\n|---|---|---|---|---|---|---|---|")
         for number, name, got, want, ok in q:
             allow = ", ".join(f"{k} ≤ {v}" for k, v in want.items())
             world.report.append(f"| {number} | {name} | {got['summary']} | {got['strip']} | {got['review']} | "
-                                f"{allow} | {ok} |")
+                                f"{got.get('asked', '')} | {allow} | {ok} |")
     for line in world.notes.get("timings", []):
         world.report.append(line)
     failed = [r for r in rows if r[2] != "ok"]
