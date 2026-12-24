@@ -324,12 +324,14 @@ def test_the_person_of_the_base_joins_under_their_id_only_with_a_server_cli_invi
         assert e.value.code == "identity_mismatch"
     came = team.join(kb, made["code"], name="Филипп", uid=str(owner), device="laptop")
     assert came["member"] == {"uid": str(owner), "name": "Филипп", "agent": "person:owner", "role": "admin"}
-    assert team.authenticate(kb, came["token"]).person == owner
     assert kb.execute("SELECT count(*) FROM person WHERE agent = 'person:owner'").fetchone()[0] == 1
     entry = team.access_log(kb)["entries"][0]
     assert entry["action"] == "join" and entry["detail"]["own_person"] is True
-    again = team.join(kb, made["code"], name="Филипп", uid=str(owner), device="laptop")   # ответ не дошёл
+    # ответ не дошёл, первый токен ни разу не использован: тот же код даёт новый токен
+    again = team.join(kb, made["code"], name="Филипп", uid=str(owner), device="laptop")
     assert again["member"]["uid"] == str(owner) and team.member(kb, owner)["tokens"] == 1
+    assert team.authenticate(kb, came["token"]) is None
+    assert team.authenticate(kb, again["token"]).person == owner
     with pytest.raises(team.TeamError) as e:                    # теперь участник: приглашение устройства
         team.invite(kb, member=str(owner), role="admin")
     assert e.value.code == "bad_request"
