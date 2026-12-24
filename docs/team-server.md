@@ -166,12 +166,17 @@ docker compose -f docker-compose.team.yml --env-file .env.team exec amemo amemo 
 - An invitation works only while its creator may still issue it: removing a member, or demoting an administrator,
   expires the unused invitations they created (a demoted administrator keeps invitations of their own devices), and
   each join checks the creator again.
-- A person id that is already known in this crystal cannot join with an ordinary invitation, with one exception: an
-  id the server knows only as the author of imported or exchanged records (never a member, no token, no invitation of
-  its own). The person who joins with it becomes a member under it and the records keep their author; the access log
-  and the member list say so, with the name the records came with («joined as the author of 12 imported records,
-  before: Olga», «вход как автор 12 перенесённых записей, раньше: Ольга»; also in `amemo team members` and `amemo team log`). **A second
-  device of a member** joins with a *device invitation*: the member creates one for themselves with a signed-in device
+- A person id that is already known in this crystal joins only with an invitation made for that id; an ordinary
+  invitation refuses it with `409 identity_taken` before the code is used (`reason`: `member` for a member,
+  `known` for anyone else the server knows), and the code stays valid. **An author of imported or exchanged records**
+  (never a member) joins with an *author invitation*: an administrator picks them under «Кто» (Who) in the
+  invitation form, which lists the authors who are not members with their record counts (`GET /api/v1/team/authors`),
+  or runs `amemo team invite --role member --author <uid>`. The person who joins with it becomes a member under that
+  id and the records keep their author; the access log and the member list say so, with the name the records came
+  with («joined as the author of 12 imported records, before: Olga», «вход как автор 12 перенесённых записей, раньше:
+  Ольга»; also in `amemo team members` and `amemo team log`). The invitation page shows «Вы автор 12 записей» (You are
+  the author of 12 records) only to the id it was made for. A person who joins without a known id gets a new one
+  from the server. **A second device of a member** joins with a *device invitation*: the member creates one for themselves with a signed-in device
   (`POST /api/v1/team/invitations` with `{"member": "<their uid>"}`), or an administrator creates one for a member
   who lost every device (`amemo team invite --member <uid>`). A device invitation keeps the member's role and expires
   in 24 hours by default. An administrator's device invitation for someone else is written to the access log and
@@ -185,28 +190,26 @@ docker compose -f docker-compose.team.yml --env-file .env.team exec amemo amemo 
   revoked.
 - If a connection breaks after the server accepted the code but before the answer arrived (a timeout), connecting
   again with the same code from the same device within 15 minutes (`amemo remote add`, Connect a crystal in Settings
-  or the browser page) gives a new token, as long as the first one was
-  never used. The browser page keeps its person id with the code for the session, so pressing Join again there does
-  the same. Later, or from another device, the code is used up: ask the administrator for a device invitation.
+  or the browser page) gives a new token, as long as the first one was never used. amemo asks again by itself after
+  2 and 5 seconds; the browser page keeps the code for the tab and the name of the browser («Браузер · a1b2c3»), so
+  pressing Enter (Войти) again does the same. Later, or from another device, the code is used up: ask the
+  administrator for a device invitation.
+- The invitation page checks the code without using it and offers «Открыть в amemo» (Open in amemo: the own amemo of
+  this computer gets the link and asks «Сервер: host» · «Продолжить» before anything goes to the server) and
+  «Войти здесь» (Sign in here, in this browser).
+- A name changed in Settings while a cloud crystal is connected changes there too («Имя изменится везде.»): the next
+  exchange sends it (`PUT /api/v1/team/me`, five times a day). A name changed on the server is taken by the
+  computer when it still has the old one.
+- The owner of the crystal cannot be removed or demoted (`409 owner`); give the crystal to someone else first.
 - A device invitation pasted into the amemo of another computer that still has its own id is refused before the code
   is used: press «Это я на другой машине» (This is me on another machine) in Settings there with the member's id
   first, then connect again with the same code.
 
-### When someone joined under another person's id
+### When an id is refused
 
-The person id is not secret, so someone with an ordinary invitation can join under the id of an author of imported
-records before that author does. The member list shows it («joined as the author of N imported records, before: Olga»), and the
-author then gets `409 identity_taken`. To give the id back without losing anything:
-
-1. Remove the member (`amemo team remove <uid>`, or Remove in the member list). This revokes every token of the id
-   and deletes the device invitations made for it, including one the taker may have kept for themselves.
-2. Readmit the real author: make a device invitation for that id (`amemo team invite --member <uid>`, or Readmit
-   (Вернуть) under Removed (Исключённые)) and send it to them. Joining with it lifts the removal and gives them a token
-   under their id, and the name they send replaces the taker's.
-3. Invite the taker again with an ordinary invitation if they should stay; they get an id of their own.
-
-Revoking the taker's devices without removing the member is not enough: the taker keeps the name, and a device
-invitation they made for that id still lets them back in.
+`409 identity_taken` means the server already knows the id that this computer presented. With `reason: member` the
+id is a member's: join from their own device, or ask for a device invitation. With `reason: known` the id is an author
+of records here: ask an administrator for an author invitation (`--author <uid>`, «Кто» in the invitation form).
 
 Each device gets its own token (`amt_…`, 256 random bits, shown once; only its hash is stored). A member lists and
 revokes their own devices (`GET`/`DELETE /api/v1/team/tokens`); an administrator sees and revokes any. Revocation,
@@ -236,10 +239,8 @@ including by moving a record into a path that does not exist yet.
   but the member is not notified.
 - Members write to every record. Besides reverting their own batches, a member can edit another member's record or
   queue it for review and refute it; the history keeps every step.
-- The person id is not secret. A newcomer can claim the id of a person who is not yet in this crystal, and the id of
-  an author of imported records who has not joined yet: there is no proof of possession, and the first to join with an
-  id holds it here. The member list and `amemo team log` show such a join with the name the records came with; "When
-  someone joined under another person's id" says how to give the id back.
+- The person id is not secret. Only an administrator decides who joins under a known id (an author invitation);
+  whoever holds that invitation gets the id, so send it to the author only.
 
 ## Backups
 
