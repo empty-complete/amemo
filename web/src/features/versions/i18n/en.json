@@ -5,10 +5,7 @@
     "back": "Back to the record",
     "list": "Versions and revisions",
     "events": "Checks and links",
-    "more_lines_one": "More branches: {{count}}",
-    "more_lines_few": "More branches: {{count}}",
-    "more_lines_many": "More branches: {{count}}",
-    "more_lines_other": "More branches: {{count}}",
+    "more_lines": "More branches: {{count}}",
     "fewer_lines": "Hide branches",
     "line": {
       "mine": "Mine",
@@ -60,10 +57,7 @@
     "same": "Same text and properties.",
     "is_current": "This is the current revision.",
     "no_text": "The text stayed with its author.",
-    "differences_one": "Differences: {{count}}",
-    "differences_few": "Differences: {{count}}",
-    "differences_many": "Differences: {{count}}",
-    "differences_other": "Differences: {{count}}",
+    "differences": "Differences: {{count}}",
     "act": {
       "take": "Take this",
       "merge": "Merge",
@@ -134,10 +128,7 @@
       "accept": "Accept",
       "take_whole": "Take it whole",
       "take_whole_loses": "Leaves the current text:",
-      "left_one": "Left to choose: {{count}}",
-      "left_few": "Left to choose: {{count}}",
-      "left_many": "Left to choose: {{count}}",
-      "left_other": "Left to choose: {{count}}",
+      "left": "Left to choose: {{count}}",
       "all_chosen": "Everything is chosen.",
       "moved": "The text changed. Your choices stay where they fit.",
       "go_on": "Continue"
@@ -157,8 +148,11 @@
         "offline": "No connection to the server.",
         "old_server": "The server has no branches.",
         "private": "A private record is not sent.",
-        "person": "A record about a person is not sent."
-      }
+        "person": "A record about a person is not sent.",
+        "nothing_new": "Nothing to send: the texts match.",
+        "file": "The server has another file with this name."
+      },
+      "unproven": "May take back others' changes."
     },
     "summary": {
       "title": "Versions in “{{crystal}}”",
@@ -207,7 +201,8 @@
       "copy_kind_missing": "Your crystal has no kind for this record.",
       "copy_file_missing": "The file has not come from the server yet.",
       "person_required": "Only a person can do this.",
-      "not_ready": "The service has no versions. Update amemo."
+      "not_ready": "The service has no versions. Update amemo.",
+      "send_unknown": "The answer was lost. The next exchange shows it."
     }
   }
 }

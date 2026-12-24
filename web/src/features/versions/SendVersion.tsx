@@ -100,6 +100,12 @@ export function SendVersion({
               ) : (
                 <>
                   <p className="vsend__note">{t("versions.send.only_text")}</p>
+                  {p.parent_proven === false && (
+                    <p className="crymerge__warn">
+                      <Icon name="warn" />
+                      <span>{t("versions.send.unproven")}</span>
+                    </p>
+                  )}
                   <p className="crymerge__warn">
                     <Icon name="warn" />
                     <span>{t("versions.send.seen_by", { crystal: p.crystal.name })}</span>

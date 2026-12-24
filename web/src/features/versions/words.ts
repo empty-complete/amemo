@@ -58,6 +58,7 @@ const CODES = new Set([
   "old_server",
   "reader_cannot_send",
   "send_refused",
+  "send_unknown",
   "template_check",
   "choice_missing",
   "stamp_stale",

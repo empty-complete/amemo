@@ -163,7 +163,7 @@ test("sending shows what goes and sends the digest of what was shown, only on a 
   );
   const dialog = await screen.findByRole("dialog", { name: V.send.title });
   expect(await within(dialog).findByText("Новые теги: #закалка")).toBeInTheDocument();
-  expect(within(dialog).getByText("Уйдут файлы: паспорт-стекла.pdf")).toBeInTheDocument();
+  expect(within(dialog).getByText("Файлы: паспорт-стекла.pdf")).toBeInTheDocument();
   expect(within(dialog).getByText(/Мой черновик/)).toBeInTheDocument();
   expect(calls("send")).toHaveLength(0);
   await user.click(within(dialog).getByRole("button", { name: V.send.do }));
