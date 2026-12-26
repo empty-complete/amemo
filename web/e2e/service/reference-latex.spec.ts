@@ -22,11 +22,14 @@ test("a pasted text gives the list of its labels, in Latin script and for LaTeX"
   const n = Date.now() % 1_000_000;
   const folder = `Латиница ${n}`;
   await page.goto("./");
+  // the cookie of the person (granted to same-origin requests): a card body is written by a person, not a program
+  const session = await page.request.get("/api/v1/session", { headers: { "Sec-Fetch-Site": "same-origin" } });
+  expect((await session.json()).agent).toBe("person:e2e");
   const headers = { origin: new URL(page.url()).origin };
   const sent = await page.request.post("/api/v1/submit", {
     headers,
     data: {
-      proposals: [{ payload: { ref: "@c", kind: "document", label: { ru: "Колмогоров 1941" }, bib: RU } }],
+      proposals: [{ target: "atom", payload: { ref: "@c", kind: "document", label: { ru: "Колмогоров 1941" }, bib: RU } }],
     },
   });
   expect(sent.ok(), await sent.text()).toBe(true);
