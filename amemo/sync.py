@@ -1310,8 +1310,12 @@ def apply_batch(conn: psycopg.Connection, remote: Remote, batch: dict, *, retry_
         if work.touched:
             # one record in several crystals (net-2): the families of the rows this page changed
             from .versions import family
-            family.settle_first(conn)
-            family.settle(conn, work.touched)
+            try:
+                with conn.transaction():          # a family fault never rolls back the page and its cursor
+                    family.settle_first(conn)
+                    family.settle(conn, work.touched)
+            except psycopg.Error as e:
+                log.warning("families of %d rows not settled: %s", len(work.touched), e)
     remote.cursor = batch["next"]
     remote.cursor_mark = batch.get("mark") or remote.cursor_mark
     return applied
