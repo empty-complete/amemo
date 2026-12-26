@@ -23,7 +23,8 @@
         "more": "More",
         "open": "Open",
         "reveal": "In folder",
-        "ai": "For AI"
+        "ai": "For AI",
+        "forget": "Forget text"
       },
       "fingerprint": "Fingerprint"
     },
@@ -65,6 +66,14 @@
     "records": "Records: {{count}}",
     "role": {
       "source": "Source"
+    },
+    "text": {
+      "stay": "Quotes will stay.",
+      "do": {
+        "forget": "Forget",
+        "unused": "Forget unused"
+      },
+      "size": "Text: {{size}}"
     },
     "card": {
       "draft": "Draft",

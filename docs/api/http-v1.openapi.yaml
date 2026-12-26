@@ -400,6 +400,22 @@ paths:
       responses:
         "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["deleted"], "properties": {"deleted": {"type": "integer"}}}}}}
         default: { $ref: "#/components/responses/Problem" }
+  /documents/text:
+    get:
+      summary: "Bytes of the stored text of pages: «Текст: 1,2 ГБ» (lit-11)"
+      operationId: documentText
+      tags: [maintenance]
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["size"], "properties": {"size": {"type": "integer"}}}}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /documents/text/forget-unused:
+    post:
+      summary: "«Забыть лишний»: the text of versions no record cites that are not the newest version of their file (lit-11)"
+      operationId: documentTextForgetUnused
+      tags: [maintenance]
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["forgotten"], "properties": {"forgotten": {"type": "integer"}}}}}}
+        default: { $ref: "#/components/responses/Problem" }
   /documents/jobs:
     get:
       summary: "Jobs with a count (adding a folder and others): the running and stopped ones, then the last finished (lit-7)"
@@ -2828,6 +2844,24 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ObjectView" } } } }
         default: { $ref: "#/components/responses/Problem" }
 
+  /objects/{id}/forget-text:
+    post:
+      summary: "«Забыть текст»: the text of pages of every version of the object goes; the mark object_facts.forgotten_at stays, so opening, checking and finding read the text only into memory until a new quote of the person (lit-11)"
+      operationId: objectForgetText
+      tags: [objects]
+      parameters: [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["forgotten"], "properties": {"forgotten": {"type": "integer"}}}}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /objects/{id}/around:
+    get:
+      summary: "The text around a quote, cut from the stored page text when shown; only the person of this service. Never a field of a source: no body, evidence, collection, export or cloud call carries it (lit-11)"
+      operationId: objectAround
+      tags: [objects]
+      parameters: [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "version", "in": "query", "required": true, "schema": {"type": "integer"}}, {"name": "page", "in": "query", "schema": {"type": "integer"}}, {"name": "quote", "in": "query", "required": true, "schema": {"type": "string"}}]
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["around"], "properties": {"around": {"oneOf": [{"type": "null"}, {"type": "object", "additionalProperties": false, "required": ["page", "before", "after"], "properties": {"page": {"type": "integer"}, "before": {"type": "string"}, "after": {"type": "string"}}}]}}}}}}
+        default: { $ref: "#/components/responses/Problem" }
   /objects/{id}/agents:
     put:
       summary: "The box «For AI» of a document: programs read the content, text and sheet of a file the person added from their own folder only while it is ticked (literature, section 6.2, rule 4)"
