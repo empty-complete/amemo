@@ -7,6 +7,8 @@ import pytest
 from amemo import objects, sources
 from test_service_write import MD, QUOTE
 
+pytest_plugins = ["test_service_write"]          # фикстура kb
+
 PERSON = "person:ann"
 FORGET = "SELECT set_config('amemo.text_forget', 'on', true)"
 

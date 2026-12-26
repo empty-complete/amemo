@@ -211,7 +211,7 @@ def test_a_record_written_straight_into_a_cloud_crystal_leaves_no_copy(two):
     assert a.conn.execute("SELECT host, value FROM object_place WHERE object_id = %s AND gone_at IS NULL",
                           (oid,)).fetchall() == [(places.this_side(), str((a.docs / "узел.md").resolve()))]
     a.exchange()
-    assert not a.store.root.exists()
+    assert a.store.head(oid) == 0                                                             # копии нет
     assert [c for c in a.transport.calls if c[0] == "PUT" and "/sync/objects/" in c[1]]       # байты ушли
     assert server.execute("SELECT object_id FROM object_version WHERE digest = %s", (digest,)).fetchall() == [(oid,)]
     content = http.get(f"{V1}/objects/{oid}/versions/1/content", headers=auth(world, "reader"))

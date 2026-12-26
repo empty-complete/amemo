@@ -10,6 +10,8 @@ from amemo import objects, places
 from amemo.ids import uuid7
 from test_service_write import MD
 
+pytest_plugins = ["test_service_write"]          # фикстура kb
+
 PERSON = "person:ann"
 
 
