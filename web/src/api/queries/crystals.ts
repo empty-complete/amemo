@@ -32,6 +32,8 @@ export const projectApi = {
 export function refreshCrystals(qc: QueryClient) {
   for (const key of [
     "crystals",
+    // «Запрос увидят: …» names the crystals kept in brief: a crystal made brief or full changes it (far-7)
+    "far-names",
     "records",
     "record",
     "search",

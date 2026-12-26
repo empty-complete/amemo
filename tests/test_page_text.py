@@ -54,8 +54,8 @@ def test_p6_20_forgotten_text_stays_forgotten_until_a_new_quote_of_the_person(pg
     objects.add_file(pg, store, tmp_path / "docs" / "ветер.pdf", agent="person:ann")
     assert _rows(pg, digest) == [] and page_text.forgotten(pg, digest)
     # a quote of an agent does not take the mark away
-    rev = _cite(pg, version, digest, "agent:helper")
-    assert page_text.remember_quotes(pg, rev.revision_id, "agent:helper") == 0 and page_text.forgotten(pg, digest)
+    rev = _cite(pg, version, digest, "model:helper")
+    assert page_text.remember_quotes(pg, rev.revision_id, "model:helper") == 0 and page_text.forgotten(pg, digest)
     # a new quote of the person does
     rev = _cite(pg, version, digest, "person:ann")
     assert page_text.remember_quotes(pg, rev.revision_id, "person:ann") == 1

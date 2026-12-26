@@ -916,14 +916,17 @@ async def submit(request: Request) -> JSONResponse:
         raise problems.Problem(400, "bad_request", "the service assigns revision credit")
     state = request.app.state
     team = getattr(request.state, "team", None)
-    room = None
+    room, shared = None, False
     if state.team and await run_in_threadpool(_replayed, request, body.get("client_key")):
-        if isinstance(body.get("proposals"), list):    # the receipt answers; the room is not asked again
+        given = body.get("proposals")                  # the receipt answers; the room is not asked again
+        shared = isinstance(given, list) and any(isinstance(p, dict) and "together" in p for p in given)
+        if shared:                                     # as save rewrote them; a plain batch repeats as it came
             body["proposals"] = [{k: v for k, v in p.items() if k not in ("together", "room")}
-                                 if isinstance(p, dict) else p for p in body["proposals"]]
+                                 if isinstance(p, dict) else p for p in given]
     elif state.team:
         from .http_live import save
         room = save(request, body)                 # a shared text: the room's checks, the proposal rewritten
+        shared = room is not None
         if room is not None and room[3]:
             rid = body["proposals"][0]["record_id"]
             return JSONResponse({"records": [{"ref": f"atm:{rid}", "record_id": rid, "same": "main"}],
@@ -932,7 +935,7 @@ async def submit(request: Request) -> JSONResponse:
     result = await _call(request, lambda conn: api.submit(
         conn, state.store, state.settings.docs, agent=request.state.agent, proposals=body.get("proposals"),
         links=body.get("links"), reason=body.get("reason"), provider=provider(request), together=together,
-        client_key=body.get("client_key"), inferred_destination=body.get("crystal") is None,
+        room_base=shared, client_key=body.get("client_key"), inferred_destination=body.get("crystal") is None,
         typed=_typed(request, body.get("proposals")), signer=getattr(team, "person", None),
         crystal=destinations.for_submit(
             conn, body.get("proposals"), body.get("crystal"), owner=state.settings.agent,

@@ -291,12 +291,15 @@ fieldset.docs-filters__set {
   gap: var(--s-xs);
 }
 /* lit-35: «В Zotero» opens the item in Zotero; the line of Zotero's trash is quiet, not red */
-.file-block__zotero {
+.zotero-link {
   display: inline-flex;
   align-items: center;
   gap: var(--s-xs);
   font-size: 0.875rem;
   color: var(--accent);
+}
+.docs-row__trash {
+  font-size: 0.8125rem;
 }
 .file-block__trash {
   margin: var(--s-xs) 0 0;
@@ -380,6 +383,7 @@ fieldset.docs-filters__set {
   margin: 0;
   padding-inline-start: 0.75rem;
   border-inline-start: 3px solid var(--border, currentColor);
+}
 
 /* «Экспорт» (literature 8.1): the programs, the buttons, the remembered files with «Обновить». */
 .docs-export {
