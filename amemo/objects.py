@@ -348,6 +348,11 @@ def had_copies(conn: psycopg.Connection, store: ObjectStore, *, pulled: bool = T
     не находит. Там, где сегодня «в базе есть файлы» значит «хранилище обязано быть»: пустая папка хранилища при
     потерянных копиях — неподключённый том. pulled=False — без файлов, которые пришли из облачного кристалла и ещё
     не скачаны (fetch_files)."""
+    # a base born keeping files in place (db.prepare) that never made a store root has no copy to lose: a file that
+    # was edited or deleted in place is not a lost copy (PR 277 round: one deleted file blocked every later copy)
+    marks = dict(conn.execute("SELECT key, value FROM meta WHERE key IN ('files_in_place', 'store_made')").fetchall())
+    if "files_in_place" in marks and "store_made" not in marks:
+        return False
     skip = "" if pulled else ("AND NOT EXISTS (SELECT 1 FROM sync_object so WHERE so.object_id = v.object_id "
                               "AND so.origin = 'pulled')")
     for object_id, n in conn.execute(f"SELECT v.object_id, v.n FROM object_version v WHERE v.digest IS NOT NULL {skip} "
@@ -381,6 +386,12 @@ def init_store(conn: psycopg.Connection, store: ObjectStore, *, pulled: bool = T
         store.init(create=False)
     else:
         store.init(create=not had_copies(conn, store, pulled=pulled))
+    _store_made(conn)
+
+
+def _store_made(conn) -> None:
+    """The base has had a store root: from now on a missing root is a volume that is not connected."""
+    conn.execute("INSERT INTO meta (key, value) VALUES ('store_made', 'true'::jsonb) ON CONFLICT (key) DO NOTHING")
 
 
 def earlier_copies(conn: psycopg.Connection, store: ObjectStore) -> bool:
@@ -883,6 +894,7 @@ def copy_in_place(conn: psycopg.Connection, store: ObjectStore, *, agent: str) -
         # the person turns the base into a team server: the root is made even when an old edition is gone (had_copies
         # cannot tell a lost copy from a file edited in place until lit-10a); what is not copied is listed
         store.init(create=True)
+        _store_made(conn)
         rows = conn.execute("SELECT v.object_id, v.n, v.digest, o.original_name FROM object_version v "
                             "JOIN object o ON o.id = v.object_id WHERE v.digest IS NOT NULL "
                             "ORDER BY v.object_id, v.n").fetchall()

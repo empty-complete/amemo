@@ -149,7 +149,8 @@ def test_adopt_new_version_queues_source_changed(pg, store, docs, tmp_path):
     record = {**oid, "versions": [*oid["versions"], {"n": 2, "digest": digest, "size": file.stat().st_size,
                                                      "recorded_at": "2026-01-02T00:00:00+00:00"}]}
     objects.adopt(pg, store, record, files={digest: file}, agent=AGENT)
-    assert store.head(oid["id"]) == 2
+    # lit-1: version 1 lies in place without a copy, so version 2 is kept in «Загрузки», not in the store
+    assert objects.locate(pg, store, oid["id"], 2).read_bytes() == file.read_bytes()
     reasons = [r for (r,) in pg.execute("SELECT reason FROM review_item WHERE closed_at IS NULL")]
     assert "source_changed" in reasons, result
 
