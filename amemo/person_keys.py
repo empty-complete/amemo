@@ -671,10 +671,12 @@ def _take_id(conn, uid, crystal, claim: dict, env: dict, state: str, *, since: d
         if state == "bound" and row[0] != "bound":
             conn.execute("UPDATE person_key SET state = 'replaced', since = now() WHERE person = %s "
                          "AND crystal = %s AND state = 'bound'", (uid, crystal))
-        conn.execute("UPDATE person_key SET state = %s, since = CASE WHEN state = %s THEN since ELSE now() END, "
+        # people-1: the server's since (not later than now): a text first seen before the barring keeps no mark
+        conn.execute("UPDATE person_key SET state = %s, since = CASE WHEN state = %s THEN since "
+                     "ELSE least(coalesce(%s::timestamptz, now()), now()) END, "
                      "signed = coalesce(signed, %s), sig = coalesce(sig, %s) "
                      "WHERE person = %s AND crystal = %s AND id = %s",
-                     (state, state, env["signed"], sig, uid, crystal, claim["id"]))
+                     (state, state, since, env["signed"], sig, uid, crystal, claim["id"]))
 
 
 # --- подборка: keys.jsonl (net-11, часть 8) ---
@@ -962,9 +964,11 @@ def _take_mine(conn, uid: uuid.UUID, crystal: uuid.UUID, got: dict) -> None:
         if state == "bound":
             conn.execute("UPDATE person_key SET state = 'replaced', since = now() WHERE person = %s AND crystal = %s "
                          "AND state = 'bound' AND id <> %s", (uid, crystal, id_))
-        conn.execute("INSERT INTO person_key (person, crystal, id, state, by) VALUES (%s, %s, %s, %s, 'server') "
-                     "ON CONFLICT (person, crystal, id) DO UPDATE SET state = EXCLUDED.state, since = now() "
-                     "WHERE person_key.state IS DISTINCT FROM EXCLUDED.state", (uid, crystal, id_, state))
+        when = min(_at(item.get("since")) or _now(), _now())        # people-1: the server's since
+        conn.execute("INSERT INTO person_key (person, crystal, id, state, by, seen, since) VALUES (%s, %s, %s, %s, "
+                     "'server', %s, %s) ON CONFLICT (person, crystal, id) DO UPDATE SET state = EXCLUDED.state, "
+                     "since = EXCLUDED.since WHERE person_key.state IS DISTINCT FROM EXCLUDED.state",
+                     (uid, crystal, id_, state, when, when))
     for env in got.get("statements") or []:
         claim = keys.parse_signed(env.get("signed")) if isinstance(env, dict) else None
         what = (claim or {}).get("what")

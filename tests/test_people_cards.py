@@ -391,3 +391,13 @@ def test_the_owner_of_an_id_is_the_row_presented_first_as_for_the_holder(kb):
     everyone = [{"who": first}, {"who": later}]
     assert people._owner_of(kb, kid, everyone) == {"who": first}
     assert people.holder(kb, kid) == first and people._uid_of(kb, kid) == first
+
+
+def test_a_draft_without_was_keeps_the_former_id_already_answered(kb):
+    """people-2: «Раньше вы были» · «Да» writes was into the draft; a later save of about and where only (the card
+    window of an older build) keeps it, so the card is signed with the claim."""
+    uid = str(uuid.uuid4())
+    former = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ"
+    people.save_draft(kb, uid, {"about": "", "where": [], "was": [former]})
+    assert people.save_draft(kb, uid, {"about": "lab", "where": []})["was"] == [former]
+    assert people.save_draft(kb, uid, {"about": "lab", "where": [], "was": []})["was"] == []
