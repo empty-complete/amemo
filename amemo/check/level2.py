@@ -468,7 +468,8 @@ class _Level2:
                 self.add(quote_sev, "quote_fuzzy", f"{where}.quote",
                          f"The quote is found only approximately (similarity {v.score:.0f}%) on page {v.page}",
                          page=v.page, score=round(v.score, 1))
-            return SourceCheck(i, "fuzzy", v.page, v.anchor)
+            # nor through the anchor kept in the source, which amemo_get gives back (programs-3)
+            return SourceCheck(i, "fuzzy", v.page, v.anchor if self.may_read(src) else None)
         if v.verdict == "not_found":
             if p.page in doc.image:
                 self.add(quote_sev, "quote_not_found", f"{where}.quote", f"Page {p.page} has no text "
