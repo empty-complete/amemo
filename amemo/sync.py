@@ -2113,6 +2113,7 @@ def _unit_body(conn, remote: Remote, unit: dict, *, signing: dict | None = None
     for object_id, n in conn.execute("SELECT object_id, object_version FROM source WHERE atom_revision_id = ANY(%s)",
                                      (unit["revisions"],)).fetchall():
         cited.add((object_id, n))
+    by_source = {o for o, _ in cited}
     for rec in recs:
         for a in rec[3].get("attachments") or []:
             if isinstance(a, dict) and isinstance(a.get("object"), str) and isinstance(a.get("object_version"), int):
@@ -2160,7 +2161,11 @@ def _unit_body(conn, remote: Remote, unit: dict, *, signing: dict | None = None
             if optional and meta["kind"] == "file" and dg:
                 # files_optional (lit-29): the number of pages, and stored false for a file the person chose not to
                 # send (cloud_file.send, written by the publication) — its bytes stay here
-                version |= {"pages": pages, "stored": send is not False}
+                # A document (cited by a source, or of a document type) without a choice stays here: the rule «a
+                # file only with its tick» holds in the service for every road — a record written straight into the
+                # crystal by a program, the command line (read-7 files-lists-0)
+                version |= {"pages": pages, "stored": send is True or (send is None and not is_document(
+                    meta.get("name"), object_id in by_source))}
             elif send is False and dg:
                 return {}, [], ("server_too_old", "the server of this cloud crystal is older and cannot take a record "
                                                   "without its file: ask its administrator to update amemo there — "
@@ -2204,6 +2209,14 @@ def _held_there(conn, remote: Remote, object_id, n) -> bool:
         "(SELECT 1 FROM source s JOIN sync_known k ON k.ref = s.atom_revision_id AND k.remote = so.remote "
         "AND k.confirmed WHERE s.object_id = so.object_id AND s.object_version = %s))",
         (object_id, remote.id, n)).fetchone() is not None
+
+
+def is_document(name: str | None, cited_by_source: bool) -> bool:
+    """A file whose bytes go only with its own tick (lit-31, literature 6.9 and 10.1): cited by a source, or of a
+    document type by its name (places.DOCUMENT_TYPES). Other attachments (pictures of notes) go as before."""
+    from . import places
+    from pathlib import PurePosixPath
+    return cited_by_source or PurePosixPath(name or "").suffix.lower() in places.DOCUMENT_TYPES
 
 
 def _bytes_of(conn, remote: Remote, store, body: dict, files: list) -> tuple[list, tuple[str, str] | None]:
