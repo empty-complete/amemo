@@ -94,7 +94,7 @@ test("«Хранить копию» in the bar keeps a copy of each chosen file"
   const tag = randomUUID().slice(0, 6);
   await addByPath(page, `keep-${tag}.pdf`);
   await expect(row(page, `keep-${tag}`)).toContainText("На месте");
-  await page.getByRole("checkbox", { name: `keep-${tag}` }).check();
+  await page.getByRole("checkbox", { name: `keep-${tag}` }).locator(LABEL).click();
   await bar(page).getByRole("button", { name: "Хранить копию" }).click();
   await expect(bar(page)).toHaveCount(0);
   await expect(row(page, `keep-${tag}`)).toContainText("Копия");
