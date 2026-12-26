@@ -800,3 +800,16 @@ input[type="number"]::-webkit-outer-spin-button {
   position: relative;
   top: -0.6em;
 }
+
+/* A name that opens the page of the person (PersonName, net-4) */
+.author__person {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.author__person:hover {
+  text-decoration: underline;
+}

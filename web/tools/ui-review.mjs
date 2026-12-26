@@ -41,6 +41,11 @@ for (const feature of ["team", "keeper", "chat", "crystals", "settings", "review
     JSON.parse(readFileSync(join(here, "..", "src", "features", feature, "i18n", "ru.json"), "utf8")),
   );
 }
+// «Люди» (net-4) load their own texts with the settings
+merge(
+  dict,
+  JSON.parse(readFileSync(join(here, "..", "src", "features", "people", "i18n", "ru.json"), "utf8")),
+);
 // «Мой id» and «Личный ключ» (net-5) load their own texts with the settings
 merge(
   dict,
@@ -5682,6 +5687,21 @@ const scenes = {
     await page.waitForTimeout(300);
     await shot(page, "72-migration-folder-picked");
     await page.locator(".migr__back").click();
+  },
+  // 105–106. «Люди» (net-4): раздел настроек со своей строкой и «Знакомы», страница человека по нажатию на строку
+  async "105-people"(page) {
+    await open(page, "/ui/");
+    await openSettings(page);
+    const win = page.locator(".setwin");
+    await win.locator(".setview__nav").getByText(t("settings.s_people"), { exact: true }).click();
+    const people = win.locator(".people");
+    await people.waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, "105-people", { list: await box(people) });
+    await people.locator(".people__row").last().click();
+    await page.locator(".people__page").waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, "106-person");
   },
   // 80–83. «Мой id» и «Личный ключ» (net-5): строка без ключа и с ключом, окно «Сохранить ключ» (окно системы
   // подменено: файл «пишется» в никуда), «12 слов» с проверкой и «Ввести ключ» до «Подключить» — ничего не записано.
