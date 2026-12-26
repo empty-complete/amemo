@@ -269,12 +269,26 @@ def update(conn, store, crystal, *, agent: str) -> dict:
 SEND_MAX = 200          # карточек в одной единице отправки (sync_docs.RECORDS_MAX — не меньше)
 
 
+def _signature(conn, text_signatures, home, state, ids, crystal, row: dict, record: dict) -> dict | None:
+    """The envelope of one card edit that «Отправить» sends, or None: a signature never stops the text."""
+    try:
+        cloud = conn.execute("SELECT id FROM atom_current WHERE atom_id = %s", (row["cloud"],)).fetchone()
+        mine = conn.execute("SELECT id FROM atom_current WHERE atom_id = %s", (row["mine"],)).fetchone()
+        if cloud is None or mine is None:
+            return None
+        return text_signatures.sign(conn, home, record=record["id"], base=str(ids.revision_wire(cloud[0])),
+                                    as_=text_signatures.role(conn, mine[0]),
+                                    text=text_signatures.text_key(conn, crystal, record["payload"], ids))
+    except Exception:                                      # noqa: BLE001 — the card leaves without a signature
+        return None
+
+
 def send(conn, name: str, store, transport=None, *, agent: str) -> dict:
     """«Отправить»: изменённые свои карточки уходят правками облачных карточек одним запросом (до SEND_MAX в
     единице), каждая от своей основной ревизии; изменённая с обеих сторон — объединением по полям, и своя карточка
     получает поля облачной. clash не уходит: «Нужно посмотреть». Только с сетью: в очередь ничего не встаёт.
     {sent, accepted, rejected}."""
-    from . import outgoing, sync
+    from . import outgoing, person_keys, sync, text_signatures
     from .sync_ids import Ids
     from .ids import uuid7
     remote = sync.get(conn, name)
@@ -284,6 +298,7 @@ def send(conn, name: str, store, transport=None, *, agent: str) -> dict:
     chosen = [r for r in rows(conn, remote.crystal) if r["what"] == "changed"]
     sent = accepted = rejected = 0
     offered = state.get("ontology")
+    signs = text_signatures.can_sign(state)
     for start in range(0, len(chosen), SEND_MAX):
         part = chosen[start:start + SEND_MAX]
         records_, by_wire = [], {}
@@ -307,8 +322,16 @@ def send(conn, name: str, store, transport=None, *, agent: str) -> dict:
             revision = uuid7()
             wire_id = str(ids.record_wire(row["cloud"]))
             by_wire[str(revision)] = (row, body)
-            records_.append({"id": wire_id, "revision": str(revision), "n": row["cloud_n"] + 1,
-                             "base": row["cloud_n"], "payload": ids.body_out(text)})
+            record = {"id": wire_id, "revision": str(revision), "n": row["cloud_n"] + 1, "base": row["cloud_n"],
+                      "payload": ids.body_out(text)}
+            if signs:
+                # signed as the push signs (export-lists-1): over the text that leaves, from the cloud head, with the
+                # role of the own current revision; the new revision is not stored here, so sign_revision cannot
+                envelope = _signature(conn, text_signatures, person_keys.HOME[0], state, ids, remote.crystal, row,
+                                      record)
+                if envelope is not None:
+                    record["signature"] = envelope
+            records_.append(record)
         unit = {"id": str(uuid7()), "reason": "document cards", "records": records_}
         answer = sync._call(transport, "POST", "/api/v1/sync/push", json_body={
             "format": sync.FORMAT, "base": str(remote.base), "crystal": str(remote.crystal), "units": [unit],
@@ -321,6 +344,9 @@ def send(conn, name: str, store, transport=None, *, agent: str) -> dict:
             rejected += len(records_)
             continue
         accepted += len(records_)
+        # the server's changeset is this unit: it left from here, so the pulled revisions stay mine (export-lists-1)
+        text_signatures.written(conn, unit["id"], "sent")
+        text_signatures.reclaim(conn)
         # the own card gains the cloud card's fields of a merge by fields: both are one text again
         for row, body in by_wire.values():
             try:

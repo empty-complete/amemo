@@ -45,7 +45,7 @@ def test_both_sides_merge_by_fields_and_only_the_same_field_is_to_look_at():
     assert card_sync.classify(base, own, card({**BIB, "volume": "12"})) == "same"
 
 
-pytest_plugins = ["test_service_write", "test_team_service", "sync_support"]
+pytest_plugins = ["test_service_write", "test_team_service", "sync_support", "test_text_signatures"]
 
 
 HOME = {"abstract": "at home", "note": "mine", "keyword": "wind", "accessed": {"date-parts": [[2026, 1, 2]]},
@@ -215,6 +215,42 @@ def test_p10_16_a_changed_card_is_one_line_one_click_and_the_other_member_update
     home = b.conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (card_b,)).fetchone()[0]
     assert home["bib"]["volume"] == "12" and home["bib"]["abstract"] == "at home"
     assert store.summary(b.conn, b_cloud, agent=b.agent)["documents"] == {"changed": 0, "newer": 0, "look": 0}
+
+
+def _person_edit(member, card_id, **bib):
+    from amemo import records
+    body = member.conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (card_id,)).fetchone()[0]
+    records.commit(member.conn, [records.Item("atom", {**body, "bib": {**body["bib"], **bib}}, card_id)],
+                   agent=member.agent)
+
+
+def _send_cards(member):
+    from amemo.versions import actions
+    crystal = member.conn.execute("SELECT crystal FROM remote WHERE name = %s", (member.name,)).fetchone()[0]
+    return actions.crystal_apply(member.conn, crystal, {"action": "send_cards"}, agent=member.agent,
+                                 objects=member.store)
+
+
+def test_export_lists_1_cards_sent_by_send_are_signed_and_stay_mine(signing):
+    from amemo import text_signatures
+    from sync_support import publish
+    a, server = signing["a"], signing["server"]
+    card_a, note_a = _card_and_note(a)
+    publish(a, [note_a])
+    a.exchange()
+    _person_edit(a, card_a, volume="12")
+    assert _send_cards(a)["done"] == 1
+    [cloud] = _cards_of_work(server)
+    there = server.execute("SELECT id FROM atom_current WHERE atom_id = %s", (cloud,)).fetchone()[0]
+    assert [r[0] for r in server.execute("SELECT role FROM revision_signature WHERE revision = %s",
+                                         (there,)).fetchall()] not in ([], ["none"])
+    here = a.conn.execute("SELECT c.id FROM version_pair p JOIN atom_current c ON c.atom_id = p.cloud "
+                          "WHERE p.mine = %s", (card_a,)).fetchone()[0]
+    assert a.conn.execute("SELECT payload->'bib'->>'volume' FROM atom_revision WHERE id = %s",
+                          (here,)).fetchone()[0] == "12"
+    assert not a.conn.execute("SELECT 1 FROM revision_signature WHERE revision = %s AND role = 'none'",
+                              (here,)).fetchone()
+    assert text_signatures.check(a.conn, here) is None
 
 
 def test_p10_28_a_document_goes_only_with_its_tick_which_is_off(two):
