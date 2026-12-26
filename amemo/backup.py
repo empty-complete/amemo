@@ -587,10 +587,15 @@ def _outside_candidates(conn: psycopg.Connection) -> set[tuple[str, int]]:
     place = ("OR EXISTS (SELECT 1 FROM object_place q JOIN object_version u ON u.object_id = q.object_id AND u.n = q.n "
              "WHERE u.digest = v.digest)") if not server and conn.execute(
         "SELECT to_regclass('object_place')").fetchone()[0] else ""
+    # bytes that never came, at any time (lit-29): on a server a file sent without them or taken back (sync_file); on
+    # a person's computer a file of a cloud crystal that was not fetched (mirror_object outlives a restore). A fetched
+    # copy has its object_copy row and stays strict through _required
+    absent = ("SELECT 1 FROM sync_file f WHERE f.digest = v.digest AND (f.sent_by IS NULL OR f.removed_at IS NOT NULL)"
+              if server else "SELECT 1 FROM mirror_object m WHERE m.object_id = v.object_id AND m.origin = 'pulled'")
     return {(str(object_id), n) for object_id, n in conn.execute(
-        "SELECT v.object_id, v.n FROM object_version v WHERE v.digest IS NOT NULL AND (EXISTS (SELECT 1 FROM "
+        "SELECT v.object_id, v.n FROM object_version v WHERE v.digest IS NOT NULL AND ((EXISTS (SELECT 1 FROM "
         f"object_path p JOIN object_version w ON w.object_id = p.object_id WHERE w.digest = v.digest) {place}) "
-        + before)}
+        + before + f") OR EXISTS ({absent}))")}
 
 
 def _split_versions(conn: psycopg.Connection, store: ObjectStore | None, versions: list[dict],

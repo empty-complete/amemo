@@ -61,6 +61,28 @@ def test_a_record_whose_file_is_not_sent_arrives_with_an_honest_state_and_no_byt
     assert not [s for s in b.transport.sent if "/sync/objects/" in s["path"]]   # nothing asked for by itself
 
 
+def split(conn, root):
+    """The versions a full backup must hold and the ones it may leave outside, as backup.snapshot reads them."""
+    from amemo import backup
+    from amemo.ocfl_store import ObjectStore
+    store = ObjectStore(root) if (root / "0=ocfl_1.1").is_file() else None
+    kept, outside, _ = backup._split_versions(conn, store, backup._file_versions(conn))
+    return [{v["digest"] for v in part} for part in backup._required(conn, store, kept, outside)]
+
+
+def test_a_file_not_sent_leaves_the_full_backup_of_the_server_and_the_member_possible(two, tmp_path):
+    """A version without bytes is outside the snapshot on the server and on the member who got it, not a copy that
+    must be there (reading copies-send-1): the snapshot does not fail for good."""
+    a, b, server = two["a"], two["b"], two["server"]
+    record, version = cite(a)
+    publish(a, record, files={version.digest: False})
+    a.exchange()
+    b.exchange()
+    for conn, root in ((server, tmp_path / "objects"), (b.conn, b.store.root)):
+        kept, outside = split(conn, root)
+        assert version.digest not in kept and version.digest in outside
+
+
 def test_a_file_sent_with_its_bytes_is_stored_and_says_so(two):
     a, b, server = two["a"], two["b"], two["server"]
     record, version = cite(a, "акт.md", "# Акт\n\n## Пункт\n\nАкт подписан.\n")
