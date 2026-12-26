@@ -22,7 +22,9 @@ import { IconButton } from "../../ui/IconButton";
 import {
   apart,
   crystalsOf,
+  keepDraft,
   nameOf,
+  ownCard,
   type PersonPage as Page,
   PEOPLE,
   people,
@@ -122,6 +124,32 @@ function SameAs({ page, onDone }: { page: Page; onDone: () => void }) {
   );
 }
 
+/** «Мой прежний id» (net-13): on a card of nobody here, its id goes into `was` of the own draft; it leaves the
+ * computer only with «Показать» or «Готово». */
+function OldId({ page }: { page: Page }) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const own = useQuery(ownCard);
+  const id = page.card && /^[A-Za-z0-9_-]{43}$/.test(page.who) ? page.who : null;
+  const was = own.data?.draft.was ?? [];
+  if (!id || !own.data || was.includes(id)) return null;
+  const take = async () => {
+    const d = own.data;
+    if (!d) return;
+    await keepDraft({
+      about: d.draft.about ?? d.card?.about ?? "",
+      where: d.draft.where ?? [],
+      was: [...was, id].slice(-3),
+    });
+    await qc.invalidateQueries({ queryKey: PEOPLE });
+  };
+  return (
+    <Button size="sm" variant="ghost" onPress={() => void take()}>
+      {t("people.my_old_id")}
+    </Button>
+  );
+}
+
 /** «Убрать с сервера»: only to an administrator of a cloud crystal; the card goes and its id is closed there. */
 function FromServer({ page, onDone }: { page: Page; onDone: () => void }) {
   const { t } = useTranslation();
@@ -176,9 +204,25 @@ function Body({ who }: { who: string }) {
                 <p className="people__muted">{t("people.on_card", { name: p.card.name })}</p>
               )}
               {p.card.about && <p className="people__abouttext">{p.card.about}</p>}
-              <p className="people__muted">{t("people.of", { date: day(p.card.at, i18n.language) })}</p>
+              <p className="people__muted">
+                {t("people.of", { date: day(p.card.at, i18n.language) })}
+                {p.card.others?.length && p.card.by ? ` · ${t("people.by", { crystal: p.card.by })}` : ""}
+              </p>
             </div>
           ))}
+        {p.card?.others?.map((o) => (
+          <div key={`${o.by}-${o.at}`} className="people__about">
+            {o.gone ? (
+              <p className="people__muted">{t("people.card_gone")}</p>
+            ) : (
+              o.about && <p className="people__abouttext">{o.about}</p>
+            )}
+            <p className="people__muted">
+              {o.at ? `${t("people.of", { date: day(o.at, i18n.language) })} · ` : ""}
+              {t("people.by", { crystal: o.by ?? "" })}
+            </p>
+          </div>
+        ))}
         {p.claim && (
           <Claim
             page={p}
@@ -248,6 +292,7 @@ function Body({ who }: { who: string }) {
               <>
                 <SameAs page={p} onDone={() => void refresh()} />
                 <FromServer page={p} onDone={() => void refresh()} />
+                <OldId page={p} />
                 <Button size="sm" variant="ghost" onPress={() => act.mutate(() => remove(p.who))}>
                   {t("people.remove")}
                 </Button>

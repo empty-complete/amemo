@@ -279,8 +279,7 @@ async def remote_pair(request: Request) -> JSONResponse:
     agent = request.state.agent
 
     def run(conn):
-        return pair.connect(conn, body.get("link"), agent=agent, connect_one=lambda url, code: api.remote_connect(
-            conn, agent=agent, url=url, code=code))
+        return pair.connect(conn, body.get("link"), agent=agent)
     done = await _call(request, run)
     for name in done.pop("remotes", []):
         sync.BUSY.add(name)

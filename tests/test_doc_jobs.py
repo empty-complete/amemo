@@ -9,7 +9,7 @@ import psycopg
 import pymupdf
 from psycopg.conninfo import make_conninfo
 
-from amemo import doc_jobs, objects, sources
+from amemo import db, doc_jobs, objects, sources
 
 ADD = "/api/v1/documents/add"
 JOBS = "/api/v1/documents/jobs"
@@ -75,6 +75,7 @@ def test_p6_6_p2_3_forty_files_by_one_folder_path_are_all_in_place_and_ask_no_ne
 
 
 def test_p6_7_a_folder_with_subfolders_is_one_job_and_stop_and_continue_add_every_file(pg, store, tmp_path):
+    db.prepare(pg)                                  # every added file gets its card: the kinds of the packs
     folder = tmp_path / "Архив"
     for i in range(30):
         _pdf(folder / f"год-{i % 3}" / f"{i:02}.pdf", 1, f"report {i}")
@@ -82,7 +83,8 @@ def test_p6_7_a_folder_with_subfolders_is_one_job_and_stop_and_continue_add_ever
     files = doc_jobs.folder_files(folder)
     job = doc_jobs.start(pg, "folder", params={"files": files, "agent": "person:ann"}, total=len(files),
                          by="person:ann")
-    while doc_jobs.view(pg)[0]["done"] < 5:
+    while (now := doc_jobs.view(pg)[0])["done"] < 5:
+        assert now["state"] == "running" and not now["failed"], now       # an ended job would turn here for ever
         doc_jobs.tick(pg, ctx, budget=0.01)
     # another service on the same base is at a step: this one takes no file, so no file is counted twice
     with psycopg.connect(make_conninfo(pg.info.dsn, password=pg.info.password), autocommit=True) as other:

@@ -12,7 +12,7 @@ import { FileButton } from "../../ui/FileButton";
 import { Icon } from "../../ui/icons";
 import { inDesktop, OldApp, pickFiles } from "../../ui/pickFiles";
 import { keep, recalled } from "../../ui/remember";
-import { addBytes } from "./addBytes";
+import { addAll } from "./addBytes";
 import "./i18n/load";
 
 type Body = { ticket: string } | { paths: string[] } | { identifier: string };
@@ -62,16 +62,12 @@ export function AddDocument() {
   };
   // «Выбрать» in a browser: the system's file chooser gives bytes, not a path (lit-8)
   const chosen = useMutation({
-    mutationFn: async (files: File[]) => {
-      let count = 0;
-      for (const file of files) count += (await addBytes(file, "picker")).added.length;
-      return count;
-    },
+    mutationFn: (files: File[]) => addAll(files, "picker"),
     onSettled: () => void client.invalidateQueries({ queryKey: ["documents"] }),
   });
   const result = add.data;
   // one count: files added by path or the dialog, cards made from an identifier, files chosen in the browser
-  const added = (result?.added.length ?? 0) + (result?.cards?.length ?? 0) + (chosen.data ?? 0);
+  const added = (result?.added.length ?? 0) + (result?.cards?.length ?? 0) + (chosen.data?.added ?? 0);
   return (
     <div className="docs-add">
       {app ? (
@@ -120,6 +116,11 @@ export function AddDocument() {
       {result?.refused.map((r) => (
         <p key={r.name + r.code} role="alert" className="docs-add__refused">
           {r.name}: {t(`error.code.${r.code}`, { defaultValue: r.code })}
+        </p>
+      ))}
+      {chosen.data?.refused.map((r) => (
+        <p key={r.name} role="alert" className="docs-add__refused">
+          {r.name}: {errorText(r.error, t("chat.offline"))}
         </p>
       ))}
       {(add.error ?? chosen.error) && (

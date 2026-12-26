@@ -593,7 +593,9 @@
     },
     "check": {
       "unchecked": "Not checked"
-    }
+    },
+    "page_printed": "p. {{n}}",
+    "page_file": "file page {{n}}"
   },
   "card": {
     "tab_card": "Card",
@@ -1528,6 +1530,8 @@
       "personal_file": "The file is not in this crystal.",
       "server_too_old": "Update the server.",
       "card_label_differs": "The card title does not follow the rule.",
+      "card_field_owned": "A person entered this field: the value went to them as a proposal.",
+      "add_in_amemo": "Add the file in Documents.",
       "source_unresolved": "Source not found",
       "version_missing": "The file has no such version",
       "digest_mismatch": "The file has changed: the checksum does not match the version",
@@ -1584,6 +1588,7 @@
       "kept_in_full": "The crystal is kept in full.",
       "not_opened": "Open the record first.",
       "left_out": "Not everything goes into your version.",
+      "key_elsewhere": "The key is on another computer. Profile → “Enter key”.",
       "key_needed": "The private key is needed.",
       "no_card": "Show the card first.",
       "no_crystal": "No cloud crystal.",
@@ -1634,6 +1639,7 @@
       "template_invalid": "The kind did not pass the check",
       "task_closed": "The task is already closed",
       "task_claimed": "Another program holds the task",
+      "document_too_large": "The file is too large",
       "too_large": "The file or the request is too large",
       "object_path_taken": "The path is taken by another file",
       "docs_unavailable": "The documents folder is unavailable",
@@ -1772,6 +1778,8 @@
       "zotero_other": "This is a different Zotero.",
       "zotero_wait": "Zotero asks to wait.",
       "zotero_update": "Update Zotero.",
+      "highlight_no_file": "Press “Read files” in Zotero first.",
+      "highlight_refused": "The record did not pass the check.",
       "ticket_unavailable": "The choice expired. Choose again.",
       "ticket_required": "Only through the file dialog.",
       "path_invalid": "A full path is needed.",

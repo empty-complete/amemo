@@ -14,7 +14,8 @@
       "choose": "Choose",
       "correct": "Correct",
       "remove": "Remove",
-      "clear": "Clear"
+      "clear": "Clear",
+      "to_record": "To record"
     },
     "empty": "No documents.",
     "added": "Added: {{count}}",
@@ -30,7 +31,9 @@
         "ai": "For AI",
         "forget": "Forget text",
         "locate": "Locate",
-        "find": "Find"
+        "find": "Find",
+        "another_document": "Another document",
+        "another_file": "Another file"
       },
       "fingerprint": "Fingerprint",
       "other": "This is another file."
@@ -62,6 +65,7 @@
         "save": "Save",
         "remove": "Delete"
       },
+      "narrower": "Name a narrower folder",
       "remove_one": "Delete {{count}} file?",
       "remove_other": "Delete {{count}} files?",
       "waiting_one": "Waiting for a place: {{count}} file, {{size}}",
@@ -232,6 +236,15 @@
       },
       "edition_done": "Two editions of one work."
     },
+    "request": {
+      "title": "File requests",
+      "named": "{{client}} asks for: {{name}}",
+      "unnamed": "AI asks for: {{name}}",
+      "do": {
+        "add": "Add",
+        "no": "No"
+      }
+    },
     "selected_one": "{{count}} selected",
     "selected_other": "{{count}} selected",
     "remove": {
@@ -243,6 +256,14 @@
     },
     "selected_few": "{{count}} selected",
     "selected_many": "{{count}} selected",
+    "highlights": {
+      "count": "Highlights: {{count}}",
+      "failed": "Zotero gave no highlights.",
+      "record": "Record"
+    },
+    "parts": {
+      "pages": "Pages"
+    },
     "export": {
       "latex": "LaTeX · .bib",
       "zotero": "Zotero · .json",
