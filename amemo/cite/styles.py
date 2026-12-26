@@ -308,7 +308,10 @@ def _key(card: dict) -> str:
     """Метка карточки для \\bibitem; карточка без метки (старше lit-22) — метка по правилу, без записи в базу."""
     from . import citekeys
     bib = card.get("bib") or {}
-    return str(card.get("key") or bib.get("citation-key") or citekeys.make(bib, set()))
+    for key in (card.get("key"), bib.get("citation-key")):
+        if citekeys.valid(key):         # a label of a received body is not trusted: \bibitem{x} \input{…} stays out
+            return str(key)
+    return citekeys.make(bib, set())
 
 
 def _sort_text(bib: dict) -> str:

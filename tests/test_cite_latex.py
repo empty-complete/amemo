@@ -34,3 +34,17 @@ def test_the_number_goes_only_from_the_start_and_italics_stay():
     assert unnumbered(line).text() == "A. Author, Title, 1999 [2]."
     assert unnumbered(Rich().add("3. Smith J. Title.")).text() == "Smith J. Title."
     assert r"\textit{Title}" in thebibliography([("k", line)])
+
+
+def test_a_hostile_address_and_label_stay_inside_url_and_bibitem_and_a_link_is_only_to_the_web():
+    # lists-7: a received card cannot run a TeX command from «Для LaTeX» or carry javascript: into copied HTML
+    from amemo.cite import gost, rich, styles
+    card = {"type": "webpage", "language": "en", "title": "Page", "URL": "https://x.org/}\\input{/etc/hostname}{"}
+    block = rich.thebibliography([(styles._key({"key": "x} \\input{/etc/passwd} \\bibitem{y", "bib": card}),
+                                   gost.line(card, "2018"))])
+    assert "\\input" not in block.replace("\\%5Cinput", "")
+    assert "\\url{https://x.org/\\%7D\\%5Cinput\\%7B/etc/hostname\\%7D\\%7B}" in block
+    assert block.count("\\bibitem") == 1
+    bad = gost.line({**card, "URL": "javascript:alert(1)"}, "2018").html()
+    assert "<a " not in bad and "javascript:alert(1)" in bad
+    assert '<a href="https://elibrary.ru/">' in gost.line({**card, "URL": "https://elibrary.ru/"}, "2018").html()
