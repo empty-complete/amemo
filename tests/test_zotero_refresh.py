@@ -181,3 +181,16 @@ def test_a_collection_ticked_after_a_reading_brings_its_older_items(kb, store, d
     assert card_of(kb, BOOK) is not None and got["new"] == 1
     cards = kb.execute("SELECT count(DISTINCT atom_id) FROM zotero_item WHERE item_key = %s", (ARTICLE,)).fetchone()
     assert cards[0] == 1
+
+
+def test_a_key_zotero_gives_later_is_one_more_name_and_the_label_stays(kb, store, docs, zotero):
+    # lists-5: «Обновить» keeps the label amemo made; Zotero's citationKey resolves to the card as an extra name
+    from amemo.cite import citekeys
+    first_read(kb, store, docs, zotero)
+    atom, _, payload = card_of(kb, ARTICLE)
+    label = payload["bib"]["citation-key"]
+    zotero.change(ARTICLE, citationKey="zotero_key_2020", volume="15")
+    refresh(kb, store, docs, zotero)
+    _, _, after = card_of(kb, ARTICLE)
+    assert after["bib"]["citation-key"] == label and after["bib"]["volume"] == "15"
+    assert citekeys.main(kb, atom) == label and citekeys.resolve(kb, "zotero_key_2020") == atom

@@ -102,6 +102,8 @@ def patch(bib: dict, by: dict, changes: dict, origin: str, *, verified: bool = F
         if bib.get(name) == value:
             continue
         empty = bib.get(name) in (None, "", [], {})
+        if name == "citation-key" and not empty:
+            continue                    # a label a card has is never changed by a machine (8.3), nor offered
         older = by.get(name)
         if not verified and (empty or (rank(older) != 0 and rank(origin) < rank(older))):
             bib[name], by[name] = value, origin
