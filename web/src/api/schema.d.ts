@@ -707,6 +707,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/documents/fill": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Каталист» on cards: {cards} — how many cards have a file whose first pages would go to the model, no model; {cards, ask: true} — the press «Спросить» (one card at once, several as a job fill); only the text of the first two pages and the last goes (409 agent_not_connected) */
+        post: operations["documentFill"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/documents/retractions/check": {
         parameters: {
             query?: never;
@@ -7160,6 +7177,17 @@ export interface components {
             /** Format: date-time */
             finished_at: string | null;
         };
+        FillPlan: {
+            files: number;
+        };
+        FillDone: {
+            written: string[];
+            /** Format: uuid */
+            proposal: string | null;
+        };
+        FillJob: {
+            job: components["schemas"]["DocJob"];
+        };
         LookupPlan: {
             recipients: {
                 /** @enum {string} */
@@ -13202,6 +13230,34 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LookupApplied"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    documentFill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    cards: string[];
+                    ask?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FillPlan"] | components["schemas"]["FillDone"] | components["schemas"]["FillJob"];
                 };
             };
             default: components["responses"]["Problem"];

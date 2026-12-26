@@ -265,6 +265,17 @@
     },
     "parts": {
       "pages": "Pages"
+    },
+    "fill": {
+      "do": {
+        "catalyst": "Catalyst",
+        "ask": "Ask"
+      },
+      "one": "First pages go to the model.",
+      "many_one": "First pages of {{count}} file go to the model.",
+      "many_few": "First pages of {{count}} files go to the model.",
+      "many_many": "First pages of {{count}} files go to the model.",
+      "many_other": "First pages of {{count}} files go to the model."
     }
   }
 }
