@@ -1,6 +1,6 @@
-// lit-31. Files in a cloud crystal: the publish window lists the cited files under «Файлы», each with its tick
-// «Отправить файл», off for a document; the source panel of a received record says «Сверено у автора · Анна,
-// 21 декабря».
+// lit-31. Files in a cloud crystal: the confirmation of the publish window lists the cited files under «Файлы»,
+// each with its tick «Отправить файл», off for a document; the source panel of a received record says «Сверено у
+// автора · Анна, 21 декабря».
 export default ({ open, shot, team, find, t }) => ({
   async "lit31-publish-files"(page) {
     const ref = await find("Погрешность влажности В-2");
@@ -51,6 +51,8 @@ export default ({ open, shot, team, find, t }) => ({
     await page.getByRole("button", { name: t("record.more") }).click();
     await page.getByRole("menuitem", { name: t("team.publish.menu") }).click();
     const dialog = page.getByRole("dialog", { name: t("team.publish.title") });
+    // the files stand in the confirmation, with what leaves: «Опубликовать…» opens it
+    await dialog.getByRole("button", { name: `${t("team.publish.do")}…` }).click();
     await dialog.locator('[data-testid="publish-files"]').waitFor();
     await shot(page, "lit31-publish-files");
   },
