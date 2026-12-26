@@ -84,3 +84,37 @@ test("«Попросить здесь»: the code stays in this browser, only it
   expect(screen.getByRole("link", { name: "Войти" }).getAttribute("href")).toMatch(/^\/join#/);
   expect(sent).toHaveLength(1);
 });
+
+test("«Попросить здесь» without network: the form keeps the text, and the next press sends the same hash", async () => {
+  const sent: Record<string, string>[] = [];
+  let down = true;
+  server.use(
+    http.post("/api/v1/about/look", () =>
+      HttpResponse.json({
+        crystal: { id: "0190a4b2-7c3d-7e5f-8a9b-0c1d2e3f4a5b", name: "Кухня" },
+        about: null,
+        topics: [],
+        records: 10,
+        features: ["about", "ask"],
+      }),
+    ),
+    http.post("/api/v1/asks", async ({ request }) => {
+      sent.push((await request.json()) as Record<string, string>);
+      return down ? HttpResponse.error() : HttpResponse.json({ state: "waiting" }, { status: 201 });
+    }),
+  );
+  window.localStorage.clear();
+  window.history.replaceState(null, "", "/ui/about#secret-code-3");
+  render(<AboutLinkPage />);
+  await userEvent.click(await screen.findByRole("button", { name: team.team.ask.here }));
+  await userEvent.type(screen.getByLabelText(team.team.ask.name), "Вера");
+  await userEvent.click(screen.getByRole("button", { name: team.team.ask.do }));
+  expect(await screen.findByRole("alert")).toBeInTheDocument();
+  expect(screen.queryByText("Кухня · ждёт ответа")).not.toBeInTheDocument();
+  expect(screen.getByLabelText(team.team.ask.name)).toHaveValue("Вера");
+  down = false;
+  await userEvent.click(screen.getByRole("button", { name: team.team.ask.do }));
+  expect(await screen.findByText("Кухня · ждёт ответа")).toBeInTheDocument();
+  expect(sent).toHaveLength(2);
+  expect(sent[1]?.code_hash).toBe(sent[0]?.code_hash);
+});

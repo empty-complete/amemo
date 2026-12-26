@@ -80,7 +80,12 @@ test("«Другая редакция» refused for other values opens the choic
   await waitFor(() => expect(done).toHaveBeenCalledWith("Две редакции одной работы."), {
     timeout: 10_000,
   });
-  expect(sent.at(-1)).toMatchObject({ answer: "edition", choices: { "bib.note": "retired" } });
+  // the card the window showed as staying goes along: the server orders the pair otherwise (read-9 live-screens-2)
+  expect(sent.at(-1)).toMatchObject({
+    answer: "edition",
+    choices: { "bib.note": "retired" },
+    survivor: OLDER,
+  });
   expect(dialog).not.toBeInTheDocument();
 }, 40_000);
 

@@ -181,8 +181,16 @@ test("a refused join of a known id: «по приглашению от …», «
   expect(screen.getByText("Называет себя: Ольга · доступ закрыт 3 декабря")).toBeInTheDocument();
   // no «Принять» and no role for a known id: only the separate answers
   expect(screen.queryByRole("button", { name: S.accept })).not.toBeInTheDocument();
+  // the first press sends nothing: a window shows the full id to check by voice, and only its button answers
   await userEvent.click(screen.getByRole("button", { name: S.is_author }));
+  let dialog = await screen.findByRole("alertdialog");
+  expect(within(dialog).getByText("id: 0193b7c2-0000-7000-8000-00000000a0a0")).toBeInTheDocument();
+  expect(answered).toEqual([]);
+  await userEvent.click(within(dialog).getByRole("button", { name: S.is_author }));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
   await userEvent.click(screen.getByRole("button", { name: S.readmit }));
+  dialog = await screen.findByRole("alertdialog");
+  await userEvent.click(within(dialog).getByRole("button", { name: S.readmit }));
   await waitFor(() =>
     expect(answered).toEqual([
       ["0193b7c2-0000-7000-8000-00000000f00a", { accept: true, role: "reader", as: "author" }],

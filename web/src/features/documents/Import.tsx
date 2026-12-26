@@ -5,7 +5,7 @@
 // whole import back. The window is its own lazy chunk.
 import { Button } from "@heroui/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { apiFetch } from "../../api/auth";
@@ -95,6 +95,12 @@ export default function Import({ initial, onClose }: { initial?: File | null; on
   const preview = inspect.data;
   const done = run.data;
   const error = inspect.error ?? run.error ?? link.error ?? undo.error;
+  // the pressed button leaves with its press and takes the focus along: without this Escape does not close the window
+  const box = useRef<HTMLElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each answer removes the button that asked for it
+  useEffect(() => {
+    if (!document.activeElement || document.activeElement === document.body) box.current?.focus();
+  }, [done, link.data, undo.data]);
   return (
     <ModalOverlay
       isOpen
@@ -104,7 +110,7 @@ export default function Import({ initial, onClose }: { initial?: File | null; on
       className="modal-overlay"
     >
       <Modal className="modal docs-export docs-import">
-        <Dialog className="modal__in" aria-label={t("docs.import.do.import")}>
+        <Dialog ref={box} className="modal__in" aria-label={t("docs.import.do.import")}>
           <Heading slot="title">{t("docs.import.do.import")}</Heading>
           <FileButton
             accept={IMPORT_TYPES}

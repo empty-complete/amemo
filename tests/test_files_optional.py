@@ -88,7 +88,7 @@ def test_a_file_not_sent_leaves_the_full_backup_of_the_server_and_the_member_pos
 def test_a_file_sent_with_its_bytes_is_stored_and_says_so(two):
     a, b, server = two["a"], two["b"], two["server"]
     record, version = cite(a, "акт.md", "# Акт\n\n## Пункт\n\nАкт подписан.\n")
-    publish(a, record)
+    publish(a, record, files={version.digest: True})
     a.exchange()
     assert [s["method"] for s in a.transport.sent if "/sync/objects/" in s["path"]] == ["PUT"]
     assert server.execute("SELECT sent_by IS NOT NULL FROM sync_file WHERE digest = %s",
@@ -103,7 +103,7 @@ def test_a_file_sent_with_its_bytes_is_stored_and_says_so(two):
 def test_a_file_gone_before_the_sending_goes_without_bytes_to_a_new_server(two):
     a, server = two["a"], two["server"]
     record, version = cite(a)
-    publish(a, record)
+    publish(a, record, files={version.digest: True})
     (a.docs / "протокол.md").unlink()
     a.exchange()
     assert sync.get(a.conn, "team").state != "conflict"
@@ -179,7 +179,7 @@ def test_p4_13_the_state_names_files_optional_beside_cards(two):
 def test_p10_26_pages_and_stored_go_only_to_a_client_that_named_files_optional(two):
     a, http, world = two["a"], two["http"], two["world"]
     record, version = cite(a, "лист.md", "# Лист\n\n## Пункт\n\nЛист один.\n")
-    publish(a, record)
+    publish(a, record, files={version.digest: True})
     a.exchange()
 
     def versions(features):
@@ -212,7 +212,7 @@ def test_a_record_without_its_file_leaves_a_file_sent_before_the_update_with_eve
     another object id and the same digest, does not mark it as never sent (reading copies-send-3)."""
     a, b, server, http, world = two["a"], two["b"], two["server"], two["http"], two["world"]
     record, version = cite(a)
-    publish(a, record)
+    publish(a, record, files={version.digest: True})
     a.exchange()
     server.execute("DELETE FROM sync_file WHERE digest = %s", (version.digest,))      # as 0.1.0a18 left it
     mine, same = cite(b, "мой протокол.md")
@@ -230,7 +230,7 @@ def test_a_file_that_could_not_be_read_is_named_and_goes_with_the_next_record_th
     citing the same version are kept, so the members get the file after all."""
     a, server, http, world = two["a"], two["server"], two["http"], two["world"]
     record, version = cite(a)
-    publish(a, record)
+    publish(a, record, files={version.digest: True})
     (a.docs / "протокол.md").unlink()
     a.exchange()
     state, reason = a.conn.execute("SELECT state, reason FROM sync_outbox WHERE %s = ANY(records)",
@@ -244,7 +244,7 @@ def test_a_file_that_could_not_be_read_is_named_and_goes_with_the_next_record_th
     second = records.commit(a.conn, [records.Item("atom", {**doc("Опора, второй акт"), "sources": [
         {"object": f"obj:{version.object_id}", "object_version": 1, "digest": version.digest,
          "quote": "Опора выдержала нагрузку."}]})], agent=a.agent).revisions[0].record_id
-    publish(a, second)
+    publish(a, second, files={version.digest: True})
     a.exchange()
     assert server.execute("SELECT sent_by IS NOT NULL FROM sync_file WHERE digest = %s",
                           (version.digest,)).fetchone() == (True,)
@@ -260,15 +260,16 @@ def test_the_files_of_a_unit_are_read_one_at_a_time_just_before_each_sending(two
     import pathlib
     a = two["a"]
     names = ["первый акт.md", "второй акт.md"]
-    sources = []
+    sources, ticks = [], {}
     for i, name in enumerate(names):
         (a.docs / name).write_text(f"# Акт {i}\n\n## Пункт\n\nАкт {i} подписан.\n", encoding="utf-8")
         v = objects.ingest(a.conn, a.store, a.docs, name, agent=a.agent)
+        ticks[v.digest] = True
         sources.append({"object": f"obj:{v.object_id}", "object_version": 1, "digest": v.digest,
                         "quote": f"Акт {i} подписан."})
     record = records.commit(a.conn, [records.Item("atom", {**doc("Два акта"), "sources": sources})],
                             agent=a.agent).revisions[0].record_id
-    publish(a, record)
+    publish(a, record, files=ticks)
     events = []
     real_read, real_request = pathlib.Path.read_bytes, a.transport.request
 

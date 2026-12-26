@@ -240,7 +240,7 @@ def test_an_id_accepted_later_still_belongs_to_the_one_who_presented_it_first(kb
     kb.execute("UPDATE person_key SET since = now() + interval '7 days' WHERE person = %s AND crystal = %s AND id = %s",
                (member.person, crystal, boris.id))
     assert people.holder(kb, boris.id, crystal) == str(member.person)
-    assert people_net.delete_mine(kb, vera, crystal=crystal) == {"removed": 0}
+    assert people_net.delete_mine(kb, vera, crystal=crystal) == {"removed": 0, "held": [boris.id]}
 
 
 def test_a_card_named_by_another_crystal_never_replaces_the_known_one_by_date(kb):
