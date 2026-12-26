@@ -7081,9 +7081,10 @@ components:
         at: { type: [string, "null"] }
     LiveRoomAnswer:
       type: object
-      description: "POST /live answer and room.freeze: {room, key} or {room, version, base, with, touched, unknown}"
+      description: "POST /live answer, room.resume and room.freeze: {room, key}, {room, left} or {room, version, base, with, touched, unknown}"
       properties:
         room: { type: string }
+        left: { type: array, items: { type: string } }
         key: { type: string }
         version: { type: integer }
         base: { type: integer }
@@ -9663,6 +9664,7 @@ components:
         expires_at: { type: string, format: date-time }
         format: { type: string, description: "The exchange format of the server (amem.sync/1)" }
         records: { type: array, items: { type: string, format: uuid }, maxItems: 200, description: "Up to 200 record ids of the crystal, no text: the device sees whether the crystal was rebuilt from a bundle of a crystal it keeps a copy of" }
+        people: { type: boolean, description: "The server keeps business cards: «Show business card» in the connect dialog" }
         repeat: { type: boolean, description: "The code was used by this uid from this device and the answer did not arrive: POST /join with the same code, uid and device gives a new token" }
         you:
           type: object

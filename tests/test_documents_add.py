@@ -91,6 +91,7 @@ def test_p2_1_p2_3_adding_by_path_copies_nothing_and_asks_no_network(serve, pg, 
         return real(self, address)
 
     monkeypatch.setattr(socket.socket, "connect", connect)
+    monkeypatch.setattr(places, "TEMP_ROOTS", ())            # the folder of the tests itself is a temporary one
     client = serve({"AMEMO_DOCS": str(tmp_path / "docs"), "AMEMO_STATE": str(tmp_path / "state")})
     client.get("/api/v1/session", headers={"Sec-Fetch-Site": "same-origin"}).raise_for_status()
     elsewhere = tmp_path / "Загрузки браузера" / "статья.pdf"

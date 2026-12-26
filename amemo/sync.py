@@ -3151,9 +3151,11 @@ def attach(conn: psycopg.Connection, name: str, transport: Transport | None = No
                     n += 1
                     final = f"{wanted[:crystals.NAME_MAX - 6]} ({n})"
             conn.execute("INSERT INTO crystal (id, name) VALUES (%s, %s)", (crystal, final))
-        # brief («кратко», net-9): the crystal is set up without a copy, so no exchange takes it (far-5)
+        # brief («кратко», net-9): the crystal is set up without a copy, so no exchange takes it (far-5). A new
+        # connection has read nothing yet: until its first exchange ends the reading is not complete (net-11)
         conn.execute("UPDATE remote SET base = %s, crystal = %s, sync = %s, sync_state = NULL, sync_error = NULL, "
-                     "role = coalesce(%s, role) WHERE id = %s", (base, crystal, not brief, state.get("role"), remote.id))
+                     "complete = complete AND cursor > 0, role = coalesce(%s, role) WHERE id = %s",
+                     (base, crystal, not brief, state.get("role"), remote.id))
         mirror(conn, remote.id)
         # what the server can do: a crystal kept in brief has no exchange that would read it later (far-0)
         remember_features(conn, crystal, state)

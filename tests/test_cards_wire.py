@@ -117,3 +117,13 @@ def test_p10_19_the_service_gives_the_role_by_the_origins_of_the_changed_fields(
     assert cards.origin(kb, edit(PERSON, {"issued": {"date-parts": [[2016]]}}, {"issued": "zotero"})) == "sender"
     assert cards.origin(kb, edit(PERSON, {"page": "1-96"}, {"page": "file"})) == "sender"
     assert cards.origin(kb, edit(PERSON, {"status": "действует"}, {"status": PERSON})) == "author"
+
+
+def test_an_edit_of_a_cloud_card_names_the_fields_its_wire_form_would_cut():
+    """cards-page-2: api.submit refuses such an edit on the forward road instead of dropping the fields."""
+    before = card()
+    typed = card(note="моя заметка", URL="https://example.org/doc?id=5", publisher="Минстрой")
+    assert cards.cut(typed, before) == ["note", "URL"]
+    assert cards.cut(card(URL="https://example.org/doc"), before) == []
+    assert cards.cut(card(note="была"), card(note="была")) == []          # already in the body: nothing new is lost
+    assert cards.cut({"kind": "fact", "label": {"ru": "x"}, "bib": {"note": "x"}}, None) == []

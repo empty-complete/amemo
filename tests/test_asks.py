@@ -41,12 +41,12 @@ def _ask(kb, server, n: int, address="203.0.113.7", **kw):
 
 
 def test_the_sixth_request_from_one_address_waits_for_tomorrow(kb, server):
-    for n in range(limits.ASKS_A_DAY):
-        _ask(kb, server, n)
+    for n in range(limits.ASKS_A_DAY):                       # only a public address is counted (asks._public)
+        _ask(kb, server, n, address="8.8.8.8")
     with pytest.raises(asks.AskError) as e:
-        _ask(kb, server, 9)
+        _ask(kb, server, 9, address="8.8.8.8")
     assert (e.value.status, e.value.code) == (429, "too_many") and e.value.extra["retry_after"] > 3600
-    _ask(kb, server, 10, address="198.51.100.1")             # another address is counted apart
+    _ask(kb, server, 10, address="8.8.4.4")                  # another address is counted apart
 
 
 def test_the_twenty_first_by_one_link_pushes_out_the_oldest(kb, server):

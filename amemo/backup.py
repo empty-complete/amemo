@@ -58,7 +58,7 @@ import psycopg
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
 from . import lang
-from .objects import OBJECTS_LOCK
+from .objects import OBJECTS_LOCK, had_copies
 from .portable import fsync_path, long_path
 from .ocfl_store import ObjectStore, StoreError
 from .search import SEARCH_TEXT_VERSION, UNICODE_CASE_PROJECTION, projection_version
@@ -668,7 +668,8 @@ def snapshot(dsn: str, objects_root: Path, snapshot_dir: Path, *, now: datetime 
              docs: Path | None = None, held: Path | None = None) -> dict:
     """Полный снимок: pg/<имя>.dump и .json, objects/ (корень OCFL), manifest.json. Сбой не оставляет готового каталога.
     docs — папка документов: версии без копии ищутся в ней; не найденные нигде идут в список missing манифеста.
-    Корня хранилища нет, а такие есть — отказ, как в 0.1.0a18: это неподключённый том (рецензия lost-4).
+    Корня хранилища нет, а такие есть — отказ, как в 0.1.0a18: это неподключённый том (рецензия lost-4); база, у
+    которой корня никогда не было, снимается без отказа.
     held — папка состояния службы: придержанные байты файлов без пути (held/, lit-8) едут в снимке, у них другого
     дома нет; манифест перечисляет их в held с sha256 каждого."""
     name, created_at = _stamp(now)
@@ -700,7 +701,8 @@ def snapshot(dsn: str, objects_root: Path, snapshot_dir: Path, *, now: datetime 
                     finder = ObjectStore(objects_root, docs)
                     versions, outside, missing = _split_versions(conn, store, _file_versions(conn), finder)
                     rooted = (objects_root / "0=ocfl_1.1").is_file()
-                    if not rooted and missing:
+                    # a base that never made a store root has no volume to connect (objects.had_copies)
+                    if not rooted and missing and had_copies(conn, finder):
                         raise BackupError(
                             f"{objects_root}: no store root, and {len(missing)} file versions are found neither as a "
                             f"copy nor in the documents folder ({_names(missing)}): connect the volume of the store; "

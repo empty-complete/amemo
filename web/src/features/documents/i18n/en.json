@@ -154,6 +154,7 @@
     },
     "proposal": {
       "title": "Proposal",
+      "tags": "Tags: {{count}}",
       "do": {
         "accept": "Accept",
         "no": "No",

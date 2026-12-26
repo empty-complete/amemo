@@ -2,7 +2,7 @@
 import pymupdf
 import pytest
 
-from amemo import cards_fill, check, document_list, objects, visibility
+from amemo import cards_fill, check, document_list, objects, places, visibility
 from amemo.check import Proposal
 from test_service_write import PERSON, V1
 
@@ -30,7 +30,8 @@ def rows(kb, store, **kw) -> dict:
         return document_list.rows(kb, store, **kw)
 
 
-def test_p5_1_every_added_file_has_a_card_also_when_only_its_name_is_known(start, tmp_path):
+def test_p5_1_every_added_file_has_a_card_also_when_only_its_name_is_known(start, tmp_path, monkeypatch):
+    monkeypatch.setattr(places, "TEMP_ROOTS", ())            # папка тестов сама лежит во временной
     client = start(person=True)
     titled = pdf(tmp_path / "elsewhere" / "wind.pdf", title="Ветер в городе")
     bare = pdf(tmp_path / "elsewhere" / "scan_0042.pdf", text="")

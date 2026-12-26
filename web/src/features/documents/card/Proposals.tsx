@@ -97,6 +97,11 @@ export function ProposalItem({
             </dd>
           </div>
         ))}
+        {!!item.tags?.length && (
+          <div className="card-proposal__field" data-field="tags" title={item.tags.join(", ")}>
+            <dt>{t("docs.proposal.tags", { count: item.tags.length })}</dt>
+          </div>
+        )}
       </dl>
       <div className="card-proposal__do">
         <Button size="sm" variant="secondary" onPress={accept} isDisabled={busy}>

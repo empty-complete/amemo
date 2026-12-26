@@ -52,3 +52,19 @@ def test_p5_6_a_machine_changes_no_field_of_a_checked_card(kb, store, docs):
     assert got["written"] == [] and got["proposal"] is not None
     assert kb.execute("SELECT count(*) FROM atom_revision WHERE atom_id = %s", (atom_id,)).fetchone()[0] == revisions
     assert kb.execute("SELECT status FROM atom WHERE id = %s", (atom_id,)).fetchone()[0] == "verified"
+
+
+def test_a_proposal_of_tags_opens_beside_the_others_and_accept_adds_the_tags_to_the_record(kb, store, docs):
+    """cards-page-3: Zotero writes {"tags": [..]} (zotero/read._offer); it must not break the card's proposals."""
+    import json
+    from amemo.ids import uuid7
+    atom_id = card(kb, store, docs, title="Метеостанции")
+    card_proposals.machine(kb, store, atom_id, {"title": "Метеостанции СССР"}, "zotero", agent=PERSON)
+    kb.execute("INSERT INTO card_proposal (id, atom_id, origin, fields) VALUES (%s, %s, 'zotero', %s)",
+               (uuid7(), atom_id, json.dumps({"tags": ["фасады", "теплотехника"]}, ensure_ascii=False)))
+    items = card_proposals.open_(kb, atom_id)["items"]
+    assert [p.get("tags") for p in items] == [None, ["фасады", "теплотехника"]]
+    got = card_proposals.accept(kb, store, [{"id": p["id"]} for p in items], agent=PERSON)
+    assert got["accepted"] == 2
+    body = current(kb, atom_id)
+    assert body["bib"]["title"] == "Метеостанции СССР" and body["tags"] == ["фасады", "теплотехника"]

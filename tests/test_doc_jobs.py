@@ -9,7 +9,7 @@ import psycopg
 import pymupdf
 from psycopg.conninfo import make_conninfo
 
-from amemo import db, doc_jobs, objects, sources
+from amemo import db, doc_jobs, objects, places, sources
 
 ADD = "/api/v1/documents/add"
 JOBS = "/api/v1/documents/jobs"
@@ -60,6 +60,7 @@ def test_p6_6_p2_3_forty_files_by_one_folder_path_are_all_in_place_and_ask_no_ne
         return real(self, address)
 
     monkeypatch.setattr(socket.socket, "connect", connect)
+    monkeypatch.setattr(places, "TEMP_ROOTS", ())            # the folder of the tests itself is a temporary one
     folder = tmp_path / "Статьи"
     for i in range(40):
         _pdf(folder / f"{i:02}.pdf", 1, f"article {i}")

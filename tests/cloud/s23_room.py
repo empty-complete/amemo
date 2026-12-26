@@ -43,7 +43,7 @@ class Stream:
                     event = line[6:].strip()
                 elif line.startswith("data:"):
                     data.append(line[5:].strip())
-        except OSError:
+        except (OSError, AttributeError, ValueError):   # the stream was closed while its thread was reading (s26)
             pass
 
     def last(self, kind: str):
@@ -116,7 +116,9 @@ def run(world):
             "target": "atom", "record_id": record, "payload": payload,
             "together": {"room": room["room"], "version": frozen["version"]}}]})
         check(written.get("records"), "the shared text was not written", written)
-        together = server.sql(f"SELECT together->'with'->0->>'name' FROM atom_current WHERE atom_id = '{record}'")
+        # from the table: the view atom_current was made before together (0065) and has no such column
+        together = server.sql("SELECT together->'with'->0->>'name' FROM atom_revision "
+                              f"WHERE atom_id = '{record}' ORDER BY n DESC LIMIT 1")
         check(together.strip() == "Анна", "together does not name Anna", together)
         wait("Anna is told it was saved", lambda: a.last("room.saved"), timeout=5, every=0.1)
         world.report.append("- shared text: Boris wrote «Борис, вместе: Анна» through the room")
