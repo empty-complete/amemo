@@ -3,9 +3,10 @@
 %   pdflatex "\def\amemostyle{elsarticle-harv}\input{article}" then bibtex article
 %   pdflatex "\def\usebiber{}\input{article}"                 then biber article
 % refs.bib lies beside it; every entry is cited by \nocite{*}.
+% T2A is loaded last, so it is the encoding of the text: T1 has no Cyrillic letters, T2A has the Latin ones too.
 \ifdefined\usebiber
   \documentclass{article}
-  \usepackage[T2A,T1]{fontenc}
+  \usepackage[T1,T2A]{fontenc}
   \usepackage[utf8]{inputenc}
   \usepackage[russian,english]{babel}
   \usepackage[backend=biber,style=numeric,autolang=other]{biblatex}
@@ -18,7 +19,7 @@
   \else
     \documentclass[preprint]{elsarticle}
   \fi
-  \usepackage[T2A,T1]{fontenc}
+  \usepackage[T1,T2A]{fontenc}
   \usepackage[utf8]{inputenc}
   \usepackage[russian,english]{babel}
 \fi

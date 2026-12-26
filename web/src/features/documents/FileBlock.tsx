@@ -147,7 +147,23 @@ export function FileBlock({
       </div>
       {owner && <Parts o={o} />}
       {AWAY.has(last.state ?? "") && linkLine}
-      {o.zotero?.trash && <p className="file-block__trash">{t("zotero.trash")}</p>}
+      {o.zotero?.trash && (
+        // the trash is the last moment the file is whole (spec 9.4): «Хранить копию» stands beside the line
+        <p className="file-block__trash">
+          {t("zotero.trash")}
+          {owner && last.state !== "copy" && (
+            <Button
+              size="sm"
+              variant="ghost"
+              onPress={() => copy.mutate({ n: last.n, keep: true })}
+              isDisabled={copy.isPending}
+            >
+              <Icon name="archive" />
+              {t("docs.file.do.keep")}
+            </Button>
+          )}
+        </p>
+      )}
       {more && (
         <dl className="file-block__more">
           <dt>{t("docs.file.fingerprint")}</dt>
