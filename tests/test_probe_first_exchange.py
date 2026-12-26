@@ -93,9 +93,9 @@ def test_probe_first_read(two, own, monkeypatch):
     for kind, (n, t) in sorted(stats.items(), key=lambda kv: -kv[1][1])[:30]:
         print(f"  {t:8.2f} s {n:8d}  {kind}")
     out = io.StringIO()
-    pstats.Stats(profile, stream=out).sort_stats("tottime").print_stats(35)
-    print(out.getvalue()[:12000])
+    pstats.Stats(profile, stream=out).sort_stats("tottime").print_stats(60)
+    print(out.getvalue()[:30000])
     out = io.StringIO()
-    pstats.Stats(profile, stream=out).sort_stats("cumulative").print_stats(45)
-    print(out.getvalue()[:12000])
+    pstats.Stats(profile, stream=out).sort_stats("cumulative").print_stats(70)
+    print(out.getvalue()[:30000])
     assert b.conn.execute("SELECT count(*) FROM atom WHERE crystal = %s", (b.crystal,)).fetchone()[0] == N

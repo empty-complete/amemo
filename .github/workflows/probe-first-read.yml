@@ -18,19 +18,9 @@ jobs:
           --health-interval 2s --health-timeout 3s --health-retries 30
     steps:
       - uses: actions/checkout@v4
-        with: {path: v2}
-      - uses: actions/checkout@v4
-        with: {path: v1, ref: cd2b931e266ebad513b7b8771809e47b9df229b1}
-      - uses: actions/checkout@v4
-        with: {path: base, ref: e7e2718d0a02e93a361e23dbe8248e77af76934d}
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: B head (base), the measured changes (v1), with the projection once a page (v2), on one runner
-        run: |
-          for side in base v1 v2; do
-            [ $side = v2 ] || cp v2/tests/test_probe_first_exchange.py $side/tests/
-            (cd $side && echo "=== $side $(git log --oneline -1)" && pip install -q -e ".[dev]" && \
-             PROBE_PLAIN=1 pytest -q -s -p no:cacheprovider tests/test_probe_first_exchange.py 2>&1 | grep "== plain" && \
-             PROBE_N=2000 pytest -q -s -p no:cacheprovider tests/test_probe_first_exchange.py 2>&1 | grep -A25 "== first read") || true
-          done
+      - run: pip install -q -e ".[dev]"
+      - name: profile of applying 2 000 records (empty base)
+        run: PROBE_N=2000 pytest -q -s -p no:cacheprovider "tests/test_probe_first_exchange.py::test_probe_first_read[empty]"
