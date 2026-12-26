@@ -51,9 +51,13 @@ def _who(who) -> str:
         raise PeopleError("who: a person id of 43 characters or a uid", code="bad_request") from None
 
 
+_NUMBER = re.compile(r"\s*\(\s*\d+\s*\)\s*$")
+
+
 def similar(a: str | None, b: str | None) -> bool:
-    """Два имени похожи: равны после fold, или в каждом два слова и больше и все слова одного есть в другом."""
-    fa, fb = names.fold(a or ""), names.fold(b or "")
+    """Два имени похожи: равны после fold, или в каждом два слова и больше и все слова одного есть в другом. Номер
+    в конце («Анна (2)») не в счёт: так взятое имя не отличить от показанного имени второй Анны."""
+    fa, fb = names.fold(_NUMBER.sub("", a or "")), names.fold(_NUMBER.sub("", b or ""))
     if not fa or not fb:
         return False
     if fa == fb:
@@ -69,7 +73,10 @@ def refresh(conn: psycopg.Connection) -> None:
         conn.execute("LOCK TABLE people_note IN SHARE ROW EXCLUSIVE MODE")
         conn.execute(
             "INSERT INTO people_note (who, first_at) "
-            "SELECT p.uid::text, coalesce((SELECT min(cs.created_at) FROM changeset cs WHERE cs.person = p.uid), now()) "
+            # после первого заполнения время появления — сейчас: пакет с давней датой (сервер, подключённый позже)
+            # не встаёт раньше тех, кого здесь уже знают
+            "SELECT p.uid::text, CASE WHEN EXISTS (SELECT 1 FROM people_note) THEN now() ELSE "
+            "coalesce((SELECT min(cs.created_at) FROM changeset cs WHERE cs.person = p.uid), now()) END "
             "FROM person p WHERE nullif(btrim(p.name), '') IS NOT NULL "
             "AND NOT EXISTS (SELECT 1 FROM people_note n WHERE n.who = p.uid::text)")
         # визитка, чей id не назван ни одним человеком здесь, — своя строка по id (net-12)
@@ -157,10 +164,11 @@ def _shown(p: dict) -> dict:
 
 
 def _like(p: dict, everyone: list[dict], met: dict) -> dict | None:
-    """Ранний человек с похожим именем: строка стоит у позднего. Убирают её «Один человек» и «Разные люди»."""
+    """Другой человек с похожим именем, ранний первым: строка стоит у обоих (лишняя строка не вредит, пропущенная —
+    да). Убирают её «Один человек» и «Разные люди»."""
     for q in everyone:
         if q["who"] == p["who"]:
-            return None                      # дальше — те, кто появился позже
+            continue
         if (p["one"] is not None and q["one"] == p["one"]) or q["who"] in p["apart"] or p["who"] in q["apart"]:
             continue
         if similar(p["name"], q["name"]):
@@ -268,6 +276,7 @@ def person(conn: psycopg.Connection, who, me: str | None) -> dict:
     row = _row(group, met)
     card = p.get("card")
     ids = _ids(conn, uid) if not ID.match(uid) else [{"id": uid, "now": True, "by": None}]
+    row["also"] = [_shown(x) for x in group if x["who"] != p["who"]]   # другие из общей строки, не он сам
     return {**row, "who": p["who"], "name": p["name"], "num": _shown(p)["num"], "label": p["label"],
             "me": p["who"] == me, "ids": ids, "like": None if p["who"] == me else _like(p, everyone, met),
             "same_id": None,
@@ -299,12 +308,13 @@ def set_label(conn: psycopg.Connection, who, label) -> None:
 
 
 def remove(conn: psycopg.Connection, who, *, back: bool = False) -> None:
-    """«Убрать» и «Вернуть»: только пометка здесь; записи, имена у них и подписи не меняются."""
+    """«Убрать» и «Вернуть»: только пометка здесь; записи, имена у них и подписи не меняются. Один человек с
+    другим («Один человек с…») — пометка у всей общей строки."""
     uid = _uid_of(conn, _who(who))
     with conn.transaction():
         _note(conn, uid)
         conn.execute("UPDATE people_note SET removed_at = CASE WHEN %s THEN NULL ELSE coalesce(removed_at, now()) END "
-                     "WHERE who = %s", (back, uid))
+                     "WHERE who = %s OR one = (SELECT one FROM people_note WHERE who = %s)", (back, uid, uid))
 
 
 def one(conn: psycopg.Connection, who, other) -> None:
@@ -321,6 +331,9 @@ def one(conn: psycopg.Connection, who, other) -> None:
         olds = [r[0] for r in conn.execute("SELECT DISTINCT one FROM people_note WHERE who = ANY(%s) AND one IS NOT NULL",
                                            ([a, b],)).fetchall()]
         conn.execute("UPDATE people_note SET one = %s WHERE who = ANY(%s) OR one = ANY(%s)", (value, [a, b], olds))
+        # знакомый с убранным — одна строка знакомого: пометка снимается у всей строки
+        conn.execute("UPDATE people_note SET removed_at = NULL WHERE one = %(v)s AND EXISTS "
+                     "(SELECT 1 FROM people_note WHERE one = %(v)s AND removed_at IS NULL)", {"v": value})
         conn.execute("UPDATE people_note SET apart = array_remove(array_remove(apart, %s), %s) WHERE who = ANY(%s)",
                      (a, b, [a, b]))
 

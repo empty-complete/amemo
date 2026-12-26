@@ -3212,6 +3212,7 @@ paths:
                 b: { type: string }
                 reason: { type: string, description: "How they differ; without it — «marked different in review»" }
                 review_item: { type: string, format: uuid, description: "The duplicate item this decides: it is closed" }
+                answer: { type: string, enum: [edition], description: "«Другая редакция» for two cards of one work (literature 5.9): each file gets an edition record under the older card, the newer one is merged into it" }
       responses:
         "201":
           description: Remembered
@@ -3224,6 +3225,8 @@ paths:
                   a: { type: string }
                   b: { type: string }
                   reason: { type: string }
+                  merge: { type: string, format: uuid }
+                  editions: { type: array, items: { type: string, format: uuid } }
         "403": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
@@ -5294,6 +5297,7 @@ paths:
                 rebuilt: { type: [boolean, "null"], description: "The answer to RemotePreview.rebuilt. true: the copy kept here stays readable as it is, and the pairs of own records and their answers move to the new crystal by record id; false: a new cloud crystal. Required when the preview names rebuilt — otherwise 409 rebuilt_question, before the code is spent" }
                 name: { type: [string, "null"], description: "The field «Имя»: the join sends it and it becomes the name of the Profile; when the server answers with another name (a device invitation keeps it), it goes with the first exchange" }
                 everywhere: { type: boolean, default: false, description: "The line «Имя изменится везде.» was under the field: the new name goes to the other servers too" }
+                member: { type: [string, "null"], format: uuid, description: "The uid of «Вы там: …» the window showed; the id of this computer changes to it only when the fresh check names the same one, otherwise 409 identity_mismatch before the code is spent" }
                 keep: { type: string, enum: [full, brief], default: full, description: "«Хранить: целиком · кратко» (net-9): brief keeps no copy here — no first exchange, the crystal is read by clicks" }
       responses:
         "201":
@@ -9158,7 +9162,7 @@ components:
         kind: { type: string }
         ref: { type: string }
         label: { type: [string, "null"] }
-        by: { type: object, required: [uid, name, agent], properties: { uid: { type: [string, "null"], format: uuid }, name: { type: [string, "null"] }, agent: { type: [string, "null"] } } }
+        by: { type: object, required: [uid, name, agent], properties: { uid: { type: [string, "null"], format: uuid }, name: { type: [string, "null"] }, agent: { type: [string, "null"] }, num: { type: [integer, "null"], description: "Only in the own app, to the person: the number among equal names here, above 1" }, label: { type: [string, "null"], description: "Only in the own app, to the person: «My name for them»" } } }
         at: { type: string, format: date-time }
         related:
           description: "The second line of the event: for a new deviation — the record it replaces; for a superseded record — the deviation that replaced it; for a closed question — the decision. null — none"
@@ -11119,6 +11123,9 @@ components:
       required: [name, others]
       properties:
         name: { type: [string, "null"], description: "Who made the change, in the nominative («Анна»); null with others" }
+        uid: { type: [string, "null"], format: uuid, description: "The person of name; null without a name" }
+        num: { type: [integer, "null"], description: "Only in the own app, to the person: the number among equal names here, above 1" }
+        label: { type: [string, "null"], description: "Only in the own app, to the person: «My name for them»" }
         others: { type: boolean, description: "Several people changed it: the screen says «другие участники» / others" }
         agent: { type: [string, "null"], description: "The agent id of the model that wrote the revision for this person, as in its changeset (model:claude-code); null when the person wrote it. A model with no known person: name null, agent set. A copy of a server record answers as the server does; null when the exchange did not bring the author agent, and for a caller who may not see the author" }
         observed_model: { type: [string, "null"], description: "With agent: the model observed writing the revision, as in its RevisionCredit (the copy keeps the credit of a server revision); null when not known" }
