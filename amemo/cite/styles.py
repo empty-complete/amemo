@@ -50,6 +50,12 @@ BY_ID = {s.id: s for s in SHIPPED}
 ALIASES = {"vancouver": "nlm-citation-sequence"}       # прежние имена файлов хранилища CSL
 
 
+def pick(style: str, ids) -> str:
+    """The id that prints: a style of the table under this id first (a person's own vancouver.csl), the alias only
+    for an old name that the table does not hold."""
+    return style if style in ids else ALIASES.get(style, style)
+
+
 class StyleUnknown(Exception):
     """Стиля нет среди стилей таблицы: убран или незнаком. names — имена, которые есть."""
     code = "style_unknown"
@@ -122,8 +128,9 @@ def _mark(conn, found: dict, column: str) -> None:
 
 def use(conn, style_id: str) -> None:
     """Стилем сделан список: used_at — сейчас (строка стиля из коробки появляется при первом списке)."""
-    style_id = ALIASES.get(style_id, style_id)
-    found = next((c for c in choices(conn) if c["id"] == style_id), None)
+    table = choices(conn)
+    style_id = pick(style_id, {c["id"] for c in table})
+    found = next((c for c in table if c["id"] == style_id), None)
     if found is None:
         raise StyleUnknown(style_id, [c["id"] for c in choices(conn)])
     _mark(conn, found, "used_at")
@@ -144,10 +151,12 @@ def _parent_body(rows, parent: str | None) -> str | None:
     """Файл родителя зависимого стиля: добавленный (и убранный тоже), иначе из коробки, иначе по прежнему имени."""
     if not parent:
         return None
+    own = {r[0]: r[4] for r in rows if r[1] == "added" and r[4]}
+    if parent in own:                                   # the person's own file under this id comes before an alias
+        return own[parent]
     parent = _renamed().get(parent, ALIASES.get(parent, parent))
-    for r in rows:
-        if r[0] == parent and r[1] == "added" and r[4]:
-            return r[4]
+    if parent in own:
+        return own[parent]
     shipped = BY_ID.get(parent)
     if shipped and shipped.file:
         return path(shipped).read_text(encoding="utf-8")
@@ -257,10 +266,10 @@ def render(cards: list[dict], style: str, *, order: str = "cited", lang: str = "
     (стили ГОСТ берут язык каждой карточки); latin — «Латиницей» (только стиль CSL, раздел 8.5). added — стиль
     человека {id, body, sorts}, когда таблицы нет (отдельный процесс, amemo/cite/worker.py); progress(n) — сколько
     строк готово. Ответ: {style, sorts, cyrillic, lines: [{id, text, html, latex, marks}], latex}."""
-    style = ALIASES.get(style, style)
     table = {c["id"]: c for c in choices(conn)}
     if added:
         table[added["id"]] = {"id": added["id"], "origin": "added", "sorts": bool(added.get("sorts"))}
+    style = pick(style, table)
     if style not in table:
         raise StyleUnknown(style, list(table))
     picked = table[style]

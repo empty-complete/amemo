@@ -171,8 +171,9 @@ def make(conn, *, style: str | None = None, order: str = "cited", language: str 
     _check(order, language)
     missing: list[str] = []
     cards = collect(conn, missing=missing, **source)
-    chosen = styles.ALIASES.get(style or styles.last(conn), style or styles.last(conn))
-    added = next((c for c in styles.choices(conn) if c["id"] == chosen and c["origin"] == "added"), None)
+    table = styles.choices(conn)
+    chosen = styles.pick(style or styles.last(conn), {c["id"] for c in table})
+    added = next((c for c in table if c["id"] == chosen and c["origin"] == "added"), None)
     # a person's style prints in its own process with «Стоп» (8.7): someone else's file does not hold the service
     if state is not None and (len(cards) > SYNC_MAX or added):
         return {"job": start_job(conn, chosen, order=order, language=language, latin=latin, by=by, source=source,
@@ -199,8 +200,8 @@ def start_job(conn, style: str, *, order: str, language: str, latin: bool, by: s
     """Работа со счётом: стиль проверен сразу (убранный — style_unknown до работы), печатает amemo/cite/worker.py."""
     from . import doc_jobs
     from .cite import styles
-    style = styles.ALIASES.get(style, style)
     names = [c["id"] for c in styles.choices(conn)]
+    style = styles.pick(style, names)
     if style not in names:
         raise styles.StyleUnknown(style, names)
     # the labels of the article without a card travel with the job: its list warns of them like a quick one

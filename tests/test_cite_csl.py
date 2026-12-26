@@ -74,3 +74,14 @@ def test_styles_2_a_dependent_style_prints_exactly_like_its_parent(parent):
     got = all_styles.render(cards, "some-journal", added=child)["lines"]
     want = all_styles.render(cards, parent)["lines"]
     assert [line["text"] for line in got] == [line["text"] for line in want]
+
+
+def test_styles_1_a_persons_own_vancouver_prints_its_own_file():
+    # the alias vancouver → nlm-citation-sequence hid an added vancouver.csl: the shipped file printed instead
+    from amemo.cite import styles as all_styles
+    cards = [{"id": "atm:a", "bib": CARDS["article_en"]}]
+    apa = all_styles.path(all_styles.BY_ID["apa"]).read_text(encoding="utf-8")
+    own = all_styles.render(cards, "vancouver", added={"id": "vancouver", "body": apa, "sorts": True})
+    assert own["style"] == "vancouver"
+    assert own["lines"][0]["text"] == all_styles.render(cards, "apa")["lines"][0]["text"]
+    assert all_styles.render(cards, "vancouver")["style"] == "nlm-citation-sequence"   # the old name still works
