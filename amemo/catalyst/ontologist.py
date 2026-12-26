@@ -99,7 +99,9 @@ def propose(conn, owner, snapshot, args):
         )
     except (ValueError, TypeError, KeyError):
         return {"crystal": crystal, "invalid": True}
-    return {"crystal": crystal, "preview": preview}
+    # the ids of every revision of the crystal only fence applying, which needs the stored token alone; kept, they
+    # outgrow the 64000 bytes of a step answer on an ordinary crystal
+    return {"crystal": crystal, "preview": {k: v for k, v in preview.items() if k != "revisions"}}
 
 
 def register(registry, *, connections=tariffs.candidates):
