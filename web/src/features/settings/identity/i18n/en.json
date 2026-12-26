@@ -8,6 +8,8 @@
     "key": "Private key",
     "none": "none",
     "make": "Make",
+    "make_new": "Make new",
+    "elsewhere": "The key is on another computer",
     "enter": "Enter",
     "open": "not saved",
     "save": "Save",

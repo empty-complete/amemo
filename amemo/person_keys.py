@@ -662,12 +662,12 @@ def _take_id(conn, uid, crystal, claim: dict, env: dict, state: str, *, since: d
         if state == "bound":                       # уникальный bound на (person, crystal): прежний — replaced
             conn.execute("UPDATE person_key SET state = 'replaced', since = now() WHERE person = %s "
                          "AND crystal = %s AND state = 'bound'", (uid, crystal))
-        # the server's since: a first full read gives every row the same time, and the holder of an id for cards
-        # is the earliest (people.holder, people._cards)
+        # the server's since orders the rows inside its crystal (people.HOLDER_ORDER); seen stays the local time
+        # this computer heard of the id, so a server cannot backdate it (repairs-net-0)
         when = min(since, _now()) if since is not None else _now()
-        conn.execute("INSERT INTO person_key (person, crystal, id, state, by, signed, sig, seen, since) "
-                     "VALUES (%s, %s, %s, %s, 'server', %s, %s, %s, %s)", (uid, crystal, claim["id"], state,
-                                                                          env["signed"], sig, when, when))
+        conn.execute("INSERT INTO person_key (person, crystal, id, state, by, signed, sig, since) "
+                     "VALUES (%s, %s, %s, %s, 'server', %s, %s, %s)", (uid, crystal, claim["id"], state,
+                                                                      env["signed"], sig, when))
     elif row[0] != state or row[1] is None:
         if state == "bound" and row[0] != "bound":
             conn.execute("UPDATE person_key SET state = 'replaced', since = now() WHERE person = %s "
@@ -966,10 +966,10 @@ def _take_mine(conn, uid: uuid.UUID, crystal: uuid.UUID, got: dict) -> None:
             conn.execute("UPDATE person_key SET state = 'replaced', since = now() WHERE person = %s AND crystal = %s "
                          "AND state = 'bound' AND id <> %s", (uid, crystal, id_))
         when = min(_at(item.get("since")) or _now(), _now())        # people-1: the server's since
-        conn.execute("INSERT INTO person_key (person, crystal, id, state, by, seen, since) VALUES (%s, %s, %s, %s, "
-                     "'server', %s, %s) ON CONFLICT (person, crystal, id) DO UPDATE SET state = EXCLUDED.state, "
+        conn.execute("INSERT INTO person_key (person, crystal, id, state, by, since) VALUES (%s, %s, %s, %s, "
+                     "'server', %s) ON CONFLICT (person, crystal, id) DO UPDATE SET state = EXCLUDED.state, "
                      "since = EXCLUDED.since WHERE person_key.state IS DISTINCT FROM EXCLUDED.state",
-                     (uid, crystal, id_, state, when, when))
+                     (uid, crystal, id_, state, when))
     for env in got.get("statements") or []:
         claim = keys.parse_signed(env.get("signed")) if isinstance(env, dict) else None
         what = (claim or {}).get("what")

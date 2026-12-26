@@ -36,6 +36,8 @@ export const keyMock = {
   opened: 0,
   /** the next answer of the address (a path after /identity/) is this refusal, once */
   refuse: {} as Record<string, { status: number; code: string; extra?: Record<string, unknown> } | undefined>,
+  /** GET /identity asks (net-6): a server names an id of this person made on another computer */
+  asks: [] as { kind: "made_on"; crystal: string; name: string | null }[],
   /** the key file belongs to «Анна» with records under another key here: «Это вы?» */
   isYou: false,
   /** crystals in the key file: the window must not list them (net-10) */
@@ -52,6 +54,7 @@ export const keyMock = {
     keyMock.opened = 0;
     keyMock.refuse = {};
     keyMock.isYou = false;
+    keyMock.asks = [];
     keyMock.crystals = [];
     keyMock.name = "Анна";
     keyMock.computers = [];
@@ -76,7 +79,7 @@ export function identityView() {
     was: was.map((w) => ({ id: w, shown: shownId(w) })),
     waiting: [],
     computers: keyMock.computers,
-    asks: [],
+    asks: keyMock.asks,
     personal: db.records.length,
   };
 }
