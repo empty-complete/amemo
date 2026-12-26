@@ -518,3 +518,26 @@ def test_a_removal_the_server_held_is_kept_for_a_revocation(kb):
     assert people_net._send_own(kb, remote, Held()) == 0
     assert kb.execute("SELECT want, result FROM people_there WHERE id = %s", (ID,)).fetchone() == (False, "held")
     assert people_net._send_own(kb, remote, Held()) == 0                    # nothing is sent again by itself
+
+
+def test_a_known_person_s_card_set_aside_keeps_its_seven_days(kb, monkeypatch):
+    """repairs-net-6: Anna's card has been known for a month (row read 30 days ago); her new version is set aside
+    for its date. The next exchange, still with the slow clock, keeps it aside; once the clock is right it is taken."""
+    from datetime import timedelta
+
+    from amemo import ids, people_net
+    from test_person_keys import Who
+    remote = type("R", (), {"id": ids.uuid7(), "name": "lab"})()
+    kb.execute("INSERT INTO remote (id, name, url, token, crystal_name) VALUES (%s, 'lab', 'https://lab.example.org', "
+               "'amt_x', 'Лаборатория')", (remote.id,))
+    anna, ahead = Who(45), date.today() + timedelta(days=2)
+    assert people_net._take_home(kb, remote, _own(anna, name="Анна", about="old"), page=0) == 1
+    kb.execute("UPDATE people_there SET at = current_date - 30 WHERE id = %s", (anna.id,))
+    env = _own(anna, name="Анна", about="new", n=people.next_n(ahead, None), today=ahead)
+    assert people_net._take_home(kb, remote, env, page=1) == 0
+    assert people_net._recheck_aside(kb, remote) == 0                          # still ahead: stays aside
+    assert kb.execute("SELECT aside IS NOT NULL FROM people_there WHERE id = %s", (anna.id,)).fetchone() == (True,)
+    judge = people.judge_card
+    monkeypatch.setattr(people, "judge_card", lambda e, p, today=None: judge(e, p, today=ahead))   # clock right
+    assert people_net._recheck_aside(kb, remote) == 1
+    assert kb.execute("SELECT about FROM people_card WHERE id = %s", (anna.id,)).fetchone() == ("new",)

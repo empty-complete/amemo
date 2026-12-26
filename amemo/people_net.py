@@ -458,15 +458,18 @@ def _recheck_aside(conn, remote) -> int:
                         (remote.id,)).fetchall()
     for kid, aside, page, at in rows:
         with conn.transaction():
-            conn.execute("UPDATE people_there SET aside = NULL WHERE remote = %s AND id = %s", (remote.id, kid))
-            if at < date.today() - timedelta(days=ASIDE_DAYS):
-                continue
+            # repairs-net-6: at is the day the card was first set aside (kept while it stays aside), so a known
+            # person's card gets its ASIDE_DAYS too; aside is cleared only after the check, unless still aside
+            verdict: list[str] = []
             try:
                 env = json.loads(aside)
             except ValueError:
-                continue
-            if isinstance(env, dict):
-                n += _take_home(conn, remote, env, page=page or 0)
+                env = None
+            if isinstance(env, dict) and at >= date.today() - timedelta(days=ASIDE_DAYS):
+                n += _take_home(conn, remote, env, page=page or 0, verdict=verdict)
+            if verdict != ["aside"]:
+                conn.execute("UPDATE people_there SET aside = NULL WHERE remote = %s AND id = %s AND aside = %s",
+                             (remote.id, kid, aside))
     return n
 
 
@@ -548,7 +551,7 @@ def trim_home(conn: psycopg.Connection, *, today: date | None = None) -> int:
     return len(gone)
 
 
-def _take_home(conn, remote, env, *, page: int) -> int:
+def _take_home(conn, remote, env, *, page: int, verdict: list | None = None) -> int:
     """Одна визитка из списка сервера: проверка дома по порядку раздела «Визитка». Не прошла — не хранится."""
     claim = _claim(env)
     if claim is None:
@@ -561,16 +564,20 @@ def _take_home(conn, remote, env, *, page: int) -> int:
     public = _public_of(env, kid)
     if public is None:
         return 0
-    verdict, fields = people.judge_card(env, public)
-    if verdict == "aside":
+    judged, fields = people.judge_card(env, public)
+    if verdict is not None:
+        verdict.append(judged)
+    if judged == "aside":
         text = json.dumps(env)
         if len(text) > people.CARD_MAX:
             return 0                      # a cut text could not be read again: not kept at all
+        # repairs-net-6: the day of the row is the day the card was first set aside, not of an older reading
         conn.execute("INSERT INTO people_there (remote, id, aside, page) VALUES (%s, %s, %s, %s) "
-                     "ON CONFLICT (remote, id) DO UPDATE SET aside = EXCLUDED.aside, page = EXCLUDED.page",
+                     "ON CONFLICT (remote, id) DO UPDATE SET aside = EXCLUDED.aside, page = EXCLUDED.page, "
+                     "at = CASE WHEN people_there.aside IS NULL THEN current_date ELSE people_there.at END",
                      (remote.id, kid, text, page))
         return 0
-    if verdict != "fits":
+    if judged != "fits":
         return 0
     if fields["at"] < date.today() - timedelta(days=people.YEAR) and not fields["gone"]:
         return 0
