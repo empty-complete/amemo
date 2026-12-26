@@ -4084,7 +4084,10 @@ const scenes = {
     const row = page.locator("[data-team-crystal]").first();
     await row.waitFor();
     await row.getByRole("button", { name: t("team.team_open") }).click();
-    await page.locator(".teamsec").getByText(t("team.section.computers_there")).waitFor();
+    await page
+      .locator(".teamsec")
+      .getByRole("button", { name: t("team.section.computers_there") })
+      .waitFor();
     await page.waitForTimeout(400);
     await shot(page, "47-team-member-devices");
   },

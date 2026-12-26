@@ -173,7 +173,7 @@ export function LeaveDialog({
                 </Button>
                 <Button
                   size="sm"
-                  variant={action === "disable" ? "danger" : "primary"}
+                  variant="danger"
                   isPending={busy}
                   isDisabled={!!blocked || (p.move_required && !into)}
                   onPress={() => void go()}

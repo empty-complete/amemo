@@ -549,6 +549,15 @@ kbd {
   align-items: center;
   gap: var(--s-xs);
 }
+/* on a phone the copy icon stays in the row of the two buttons */
+@media (max-width: 40rem) {
+  .signin__row {
+    flex-wrap: nowrap;
+  }
+  .signin__row > .pillbtn {
+    padding-inline: var(--s-sm);
+  }
+}
 /* an editor with unsaved text is open: the sign-in waits in a corner and leaves the editor usable */
 .signin--aside {
   inset: auto var(--s-md) var(--s-md) auto;

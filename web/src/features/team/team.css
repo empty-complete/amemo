@@ -39,6 +39,7 @@
   color: var(--danger);
 }
 .teamrow__unsent {
+  margin-inline-end: var(--s-sm);
   color: var(--warning);
 }
 
@@ -106,6 +107,19 @@
   font-size: var(--t-label);
   line-height: 20px;
 }
+.recsync__line > svg {
+  flex-shrink: 0;
+}
+/* the sentence stays beside its icon: it wraps in its own box instead of falling under the icon */
+.recsync__text {
+  flex: 1;
+  min-width: 0;
+}
+/* «Подробнее» on the line of its sentence */
+.recsync__line .uifold__trigger {
+  min-height: 20px;
+  line-height: 20px;
+}
 .recsync__why svg {
   color: var(--muted);
 }
@@ -159,6 +173,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--s-2xs);
+  margin-inline-end: var(--s-sm);
   color: var(--danger);
 }
 /* the raw reason of the server, behind «Подробнее» */

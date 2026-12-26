@@ -138,23 +138,6 @@
   cursor: default;
   opacity: 0.6;
 }
-.teampub__box {
-  display: inline-grid;
-  place-items: center;
-  flex-shrink: 0;
-  width: 16px;
-  height: 16px;
-  border: 1.5px solid var(--border);
-  border-radius: 4px;
-  color: var(--accent-foreground);
-}
-.teampub__pick[data-selected] .teampub__box {
-  border-color: var(--accent);
-  background: var(--accent);
-}
-.teampub__pick[data-focus-visible] .teampub__box {
-  box-shadow: 0 0 0 2px var(--focus);
-}
 .teampub__person {
   flex-shrink: 0;
   color: var(--muted);
@@ -240,16 +223,21 @@
 /* «Команда»: compact rows like Orca settings; devices indented under their member */
 .teamsec {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s-md);
   padding: var(--s-sm) 0 var(--s-sm) calc(16px + var(--s-xs));
   border-bottom: 1px solid var(--separator);
 }
 .teamsec__part {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s-2xs);
   min-width: 0;
 }
 .teamsec__head {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2xs);
   margin: 0;
   color: var(--foreground);
   font-size: var(--t-label);
@@ -271,6 +259,7 @@
 .teamsec__list,
 .teamsec__devices {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -405,6 +394,13 @@
   .teamrow {
     flex-wrap: wrap;
     padding: var(--s-2xs) 0;
+  }
+  .teamrow__meta {
+    white-space: normal;
+  }
+  /* the role stands under the crystal: a narrow second column broke the word */
+  .teamdlg__seen {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 

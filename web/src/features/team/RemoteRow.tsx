@@ -272,7 +272,8 @@ export function RemoteRow({
           )}
         </div>
       )}
-      {(steps.length > 0 || state !== "in_sync") && (
+      {/* «pending»: the row already says «N записей не отправлены» */}
+      {(steps.length > 0 || (state !== "in_sync" && state !== "pending")) && (
         <div className="teamrow__do" data-state={state}>
           <p>{line}</p>
           {state === "conflict" && <RawDetails text={remote.error} />}
