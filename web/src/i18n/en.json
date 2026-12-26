@@ -1308,13 +1308,9 @@
   "basepage": {
     "scope": "Entire crystal",
     "atoms": "Atoms",
-    "atoms_hint": "Thoughts and notes in all folders and statuses.",
     "entities": "Objects",
-    "entities_hint": "Subjects of records: a project, person, device.",
     "objects": "Sources",
-    "objects_hint": "Files, messages, pages. Each source once.",
     "links": "Links between records",
-    "links_hint": "Only explicit current links.",
     "details": "Technical details",
     "diagnostics": "Review diagnostics",
     "unavailable": "Unavailable",
