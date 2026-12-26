@@ -7992,6 +7992,8 @@ export interface components {
                     /** @enum {string} */
                     kind: "file" | "web" | "message";
                 }[];
+                /** @description Witnesses of checks (feature files_optional); a unit may carry them alone. More than the limit: 413 too_large */
+                witnesses?: Record<string, never>[];
             }[];
         };
         SyncPushed: {
@@ -8008,6 +8010,8 @@ export interface components {
                 signatures?: {
                     [key: string]: "kept" | "refused";
                 };
+                /** @description lit-30a: kept or refused for each witness of the unit, in order; the records are written in any case */
+                witnesses?: ("kept" | "refused")[];
                 records: {
                     id: string;
                     revision: string;
