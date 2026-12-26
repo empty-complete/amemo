@@ -381,7 +381,7 @@ export const handlersTeam = [
                   label: "Площадка",
                   note: "после бури",
                   qualifiers: { скорость: "7 м/с" },
-                  confidence: null,
+                  confidence: 0.8,
                 },
               ]
             : [],

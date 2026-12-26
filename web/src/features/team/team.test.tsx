@@ -488,6 +488,8 @@ test("publish: the confirmation lists exactly what leaves, then the digest of it
   expect(within(out).getByText("Новые для кристалла теги: #мачта")).toBeInTheDocument();
   expect(within(out).getByText(/паспорт\.pdf/)).toHaveTextContent("https://example.org/passport");
   expect(within(out).getByText(/Площадка/)).toHaveTextContent("после бури");
+  // the confidence of a link is under the digest too
+  expect(within(out).getByText(/Площадка/)).toHaveTextContent(`${main.review.part.confidence}: 0.8`);
   expect(within(out).getByText(/Мой черновик/)).toHaveTextContent("И ещё 2.");
   await user.click(within(dialog).getByRole("button", { name: "Опубликовать (1)" }));
   await waitFor(() => expect(db.placement[A3]).toBe(TEAM));

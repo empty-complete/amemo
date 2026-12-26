@@ -1,6 +1,6 @@
 // Пословное сравнение ревизий: LCS по словам (знаки препинания — отдельные токены, пробелы сохраняются).
 import { i18n } from "../../app/i18n";
-import { LANGS, type Lang, type LangString } from "../../ui/lang";
+import { LANGS, type Lang, type LangString, pickText } from "../../ui/lang";
 
 export type Op = "same" | "del" | "add";
 export interface Piece {
@@ -78,6 +78,12 @@ function word(k: string): string {
   return i18n.t(`review.part.${k}`, { defaultValue: i18n.t(`review.field.${k}`, { defaultValue: k }) });
 }
 
+/** The head of an item in several languages: the screen's language, else the one that is filled; one line. */
+function headText(v: object): string | null {
+  if (langText(v, false) === null) return null;
+  return pickText(v as LangString, i18n.language) || null;
+}
+
 const empty = (x: unknown) =>
   x == null ||
   x === "" ||
@@ -90,7 +96,9 @@ function valueItem(o: Record<string, unknown>): string | null {
   if (typeof o.property !== "string") return null;
   const has = ["amount", "lower_bound", "upper_bound", "value_text"].some((k) => !empty(o[k]));
   if (!has) return null;
-  const name = (o.label && typeof o.label === "object" ? langText(o.label, false) : null) || o.property;
+  // the property code leaves too: two values with one label and different codes must not print the same line
+  const label = o.label && typeof o.label === "object" ? headText(o.label) : null;
+  const name = label && label !== o.property ? `${label} · ${o.property}` : o.property;
   const range =
     !empty(o.lower_bound) || !empty(o.upper_bound) ? `${o.lower_bound ?? "…"}–${o.upper_bound ?? "…"}` : "";
   const amount = [o.value_text, o.amount != null ? String(o.amount) : "", range]
@@ -108,22 +116,29 @@ function valueItem(o: Record<string, unknown>): string | null {
 export function fullItem(v: unknown): string {
   if (empty(v)) return "";
   if (typeof v !== "object") return String(v);
-  if (Array.isArray(v)) return v.map(fullItem).filter(Boolean).join(", ");
+  if (Array.isArray(v)) return cells(v);
   const lang = langText(v as object, false);
   if (lang !== null) return lang;
   const o = v as Record<string, unknown>;
   const value = valueItem(o);
   if (value !== null) return value;
   const headKey = ["label", "name", "title"].find((k) => !empty(o[k]));
-  // a head in several languages reads in the screen's language («Паспорт», not «ru: Паспорт»)
+  // a head in several languages reads in the screen's language («Паспорт», not «ru: Паспорт»), on one line
   const headLang =
-    headKey && o[headKey] && typeof o[headKey] === "object" ? langText(o[headKey] as object, false) : null;
+    headKey && o[headKey] && typeof o[headKey] === "object" ? headText(o[headKey] as object) : null;
   const head = headKey ? (headLang ?? inline(o[headKey])) : "";
   const rest = Object.entries(o)
     .filter(([k, x]) => k !== headKey && !empty(x))
     .map(([k, x]) => `${word(k)}: ${inline(x)}`);
   if (!head) return rest.join("; ");
   return rest.length ? `${head} — ${rest.join("; ")}` : head;
+}
+
+/** A list on one line. A row of plain values (a table row) keeps its empty cells as «—», so a column is not lost and
+ * two different rows never print the same; empty items of other lists are left out. */
+function cells(v: unknown[]): string {
+  const plain = v.every((x) => x == null || typeof x !== "object");
+  return plain ? v.map((x) => fullItem(x) || "—").join(", ") : v.map(fullItem).filter(Boolean).join(", ");
 }
 
 /** A nested part on one line: a language text with all its languages, a list in brackets. */
@@ -249,22 +264,45 @@ type ServiceChange = {
   kind: "text" | "set" | "value" | "refs" | "sources";
   from?: string | null;
   to?: string | null;
-  added: { label: string }[];
-  removed: { label: string }[];
+  added: { label: string; value?: unknown }[];
+  removed: { label: string; value?: unknown }[];
 };
+
+/** An item of a set as the service sent it: in full when the item came with it (two sources may share a quote), the
+ * file hash left out when a quote or a title names it; else its label. */
+function serviceItem(x: { label: string; value?: unknown }): string {
+  const v = x.value;
+  if (!v || typeof v !== "object" || Array.isArray(v)) return x.label;
+  const o = { ...(v as Record<string, unknown>) };
+  if (!empty(o.quote) || !empty(o.title)) delete o.digest;
+  return fullItem(o) || x.label;
+}
+
+/** A value the service sent as JSON (content, scope, external ids) in plain words; a plain text stays as it is. */
+function serviceValue(x: string | null | undefined): string {
+  if (!x) return "";
+  try {
+    const v = JSON.parse(x) as unknown;
+    return v && typeof v === "object" ? readable(v) : x;
+  } catch {
+    return x;
+  }
+}
 
 /** The service's readable comparison (versions): text and values are marked by words here, sets come as they are. */
 export function fromServiceChanges(changes: ServiceChange[]): FieldChange[] {
   return changes.map((c) =>
-    c.kind === "text" || c.kind === "value"
+    c.kind === "text"
       ? { field: c.field, slot: c.slot ?? null, pieces: wordDiff(c.from ?? "", c.to ?? "") }
-      : {
-          field: c.field,
-          slot: c.slot ?? null,
-          pieces: [],
-          added: c.added.map((x) => x.label),
-          removed: c.removed.map((x) => x.label),
-        },
+      : c.kind === "value"
+        ? { field: c.field, slot: c.slot ?? null, pieces: wordDiff(serviceValue(c.from), serviceValue(c.to)) }
+        : {
+            field: c.field,
+            slot: c.slot ?? null,
+            pieces: [],
+            added: c.added.map(serviceItem),
+            removed: c.removed.map(serviceItem),
+          },
   );
 }
 

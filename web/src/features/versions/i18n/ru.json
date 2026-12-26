@@ -88,10 +88,6 @@
       "undone_skipped": "Отменено. Не тронуто изменённых: {{count}}.",
       "restore": "Ревизия возвращена."
     },
-    "exposes": "Текст увидят и те, кому «{{crystal}}» закрыт: {{names}}.",
-    "exposes_catalyst": "Каталист",
-    "exposes_ok": "Взять",
-    "cancel": "Отмена",
     "strip": {
       "newer": "Новее: {{who}}, {{when}}",
       "mine_newer": "Ваша новее, чем в «{{crystal}}».",

@@ -1285,7 +1285,12 @@
       "title": "title",
       "page": "page"
     },
-    "closed_item": "Already decided."
+    "closed_item": "Already decided.",
+    "file_kind": {
+      "file": "file",
+      "web": "web page",
+      "message": "message"
+    }
   },
   "basepage": {
     "scope": "Entire crystal",
@@ -2758,5 +2763,11 @@
     "own_existing": "You already had your version: it is open now.",
     "own_note": "Saved as a note.",
     "own_review": "It waits for review."
+  },
+  "versions": {
+    "exposes": "Also read by those without «{{crystal}}»: {{names}}.",
+    "exposes_catalyst": "Catalyst",
+    "exposes_ok": "Take",
+    "cancel": "Cancel"
   }
 }

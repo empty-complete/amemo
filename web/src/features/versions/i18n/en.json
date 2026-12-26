@@ -88,10 +88,6 @@
       "undone_skipped": "Undone. Changed since, left alone: {{count}}.",
       "restore": "The revision is back."
     },
-    "exposes": "Also read by those without «{{crystal}}»: {{names}}.",
-    "exposes_catalyst": "Catalyst",
-    "exposes_ok": "Take",
-    "cancel": "Cancel",
     "strip": {
       "newer": "Newer: {{who}}, {{when}}.",
       "mine_newer": "Yours is newer than in «{{crystal}}».",

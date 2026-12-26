@@ -125,9 +125,53 @@ test("what leaves is printed in full: a source with its quote and file, a value 
   expect(src).toContain("Не менее 6 мм");
   expect(src).toContain("ГОСТ 111");
   const own = readable([{ property: "price", label: { ru: "Цена" }, value_text: "120 000" }]);
-  expect(own).toBe("Цена: 120 000");
+  expect(own).toBe("Цена · price: 120 000");
   const nested = readable({ values: [{ property: "t", label: { ru: "Толщина" }, amount: 6, unit: "mm" }] });
-  expect(nested).toContain("Толщина: 6 mm");
+  expect(nested).toContain("Толщина · t: 6 mm");
   // no raw English key names in the words of a source
   expect(src).not.toMatch(/\bquote\b|\bidentifier\b/);
+});
+
+test("a service change of two sources that share a quote prints both in full, the page tells them apart", () => {
+  const item = (page: string) => ({
+    label: "Не менее 6 мм",
+    value: {
+      object: "obj:1",
+      digest: "sha256:abc",
+      quote: "Не менее 6 мм",
+      selectors: [{ type: "page", value: page }],
+    },
+  });
+  const r = fromServiceChanges([
+    { field: "sources", slot: null, kind: "sources", added: [item("14")], removed: [item("12")] },
+  ]);
+  expect(r[0]?.removed?.[0]).toContain("12");
+  expect(r[0]?.added?.[0]).toContain("14");
+  expect(r[0]?.added?.[0]).not.toContain("sha256:abc");
+  // without the item the label is all there is
+  expect(
+    fromServiceChanges([{ field: "tags", kind: "set", added: [{ label: "x" }], removed: [] }])[0]?.added,
+  ).toEqual(["x"]);
+});
+
+test("a service value that comes as JSON is printed in plain words, not as JSON", () => {
+  const json = (amount: number) =>
+    JSON.stringify({ values: [{ property: "t", label: { ru: "Толщина" }, amount, unit: "mm" }] });
+  const r = fromServiceChanges([
+    { field: "content", slot: null, kind: "value", from: json(6), to: json(8), added: [], removed: [] },
+  ]);
+  const text = r[0]?.pieces.map((p) => p.text).join("") ?? "";
+  expect(text).toContain("Толщина");
+  expect(text).not.toMatch(/[{}"]|amount|property/);
+  expect(r[0]?.pieces.some((p) => p.op === "add" && p.text.includes("8"))).toBe(true);
+});
+
+test("the printer: a head in one line, a table row keeps empty cells, the code beside an equal label", () => {
+  const two = readable([{ label: { ru: "Толщина", en: "Thickness" }, note: "x" }]);
+  expect(two.split("\n")).toHaveLength(1);
+  expect(readable([[1, "", 3]])).toBe("1, —, 3");
+  expect(readable([[1, "", 3]])).not.toBe(readable([["", 1, 3]]));
+  const a = readable([{ property: "load_a", label: { ru: "Нагрузка" }, amount: 6 }]);
+  const b = readable([{ property: "load_b", label: { ru: "Нагрузка" }, amount: 6 }]);
+  expect(a).not.toBe(b);
 });
