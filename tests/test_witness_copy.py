@@ -89,6 +89,8 @@ class Keys(Conn):
             return Rows([(1,)] if params[0] == KEYED and params[1] == "ID-BOUND" else [])
         if "to_regclass" in sql:
             return Rows([("source_witness",)])
+        if "FROM object_version" in sql:
+            return Rows([("sha256:" + "ab" * 32,)])
         if sql.startswith("SELECT revision_wire, position, signed, sig FROM source_witness"):
             return Rows(self.rows)
         if sql.startswith("DELETE FROM source_witness"):
@@ -125,3 +127,12 @@ def test_read8_live_witness_4_rows_are_checked_again_when_keys_come():
                  ("w2", 0, bound["signed"], keys.unb64url(bound["sig"]))])
     assert witness.rekey(conn, KEYED) == 1
     assert conn.gone == [("w1", 0, KEYED)] and conn.fit == []
+
+
+def test_read8_live_witness_3_a_bundle_witness_counts_only_when_the_copy_would_keep_it():
+    """The import keeps «Проверено» for a file not here only by a witness take_doc would keep: not one in the
+    reader's own name, not an unsigned one of a person whose key is known here."""
+    conn = Keys()
+    src = {"object": f"obj:{uuid.uuid4()}", "object_version": 1, "quote": "цитата"}
+    assert not witness.covers(conn, src, 0, [item(ME), item(KEYED)], {"kind": "note"})
+    assert witness.covers(conn, src, 0, [item(OTHER)], {"kind": "note"})

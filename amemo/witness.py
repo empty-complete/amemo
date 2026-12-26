@@ -310,58 +310,87 @@ def _keyed(conn, person) -> bool:
                         (person,)).fetchone() is not None
 
 
-def take_doc(conn, revision, wire, items: Any, *, text: str | None = None) -> int:
-    """Копия: свидетельства документа ревизии. Подписанное проверяется здесь: `bad` не хранится, ключ ещё неизвестен —
-    `unchecked`; без подписи — `unsigned`, человек — как назвал сервер. Место — по цитате и отпечатку."""
+def _accept(conn, item: Any, mine: set, own_ids: set, text) -> tuple[uuid.UUID, dict, str] | None:
+    """(person, fields, fits) of a witness the copy may keep, or None. Signed: the text is this revision's (text() —
+    its key), a bad signature is not kept, a key not yet known gives unchecked; a person whose key is known here needs
+    an id bound to her (read-8 live-witness-4); the own row only with an own id. Unsigned: the person as the server or
+    the bundle named it, never the reader's own and never a person with a known key."""
     from . import person_keys, text_signatures
+    claim, signed = _claim_of(item)
+    if claim is None:
+        return None
+    if not signed:
+        claim = {"record": "00000000-0000-0000-0000-000000000000", "text": "", **claim}
+    fields = _fields(claim)
+    if fields is None:
+        return None
+    if signed:
+        try:
+            person = uuid.UUID(str(claim.get("uid")))
+        except ValueError:
+            return None
+        if fields["text"] != text():
+            return None
+        try:
+            public = person_keys.public(conn, claim.get("key")) if keys.valid_id(claim.get("key")) else None
+        except Exception:
+            public = None
+        verdict = keys.check(dict(item), "witness", public) if public is not None else keys.UNCHECKED
+        if verdict == keys.BAD:
+            return None
+        # a signature fits only with a key vouched by an id bound to this uid (read-7 witness-programs-6): any
+        # key pair can sign «uid = X»
+        fits = "fits" if verdict == keys.FITS and text_signatures._vouched_ever(conn, claim.get("id"),
+                                                                              claim.get("key")) \
+            and _bound(conn, person, claim.get("id")) else "unchecked"
+        # a person whose key is known here: an id not bound to her is not her check (read-8 live-witness-4);
+        # unchecked stays only for a person without a known key, or a bound id whose key has not come yet
+        if fits != "fits" and _keyed(conn, person) and not _bound(conn, person, claim.get("id")):
+            return None
+        if person in mine and claim.get("id") not in own_ids:
+            return None                                 # the own row is written only here (witness.recheck)
+        return person, fields, fits
+    try:
+        person = uuid.UUID(str(item.get("person")))
+    except ValueError:
+        return None
+    # the server's word about whose check it is: never the reader's own, never a person with a known key
+    if person in mine or _keyed(conn, person):
+        return None
+    return person, fields, "unsigned"
+
+
+def _text_of(conn, revision=None, payload=None, text: str | None = None):
+    """The text key of a revision, computed once and only when a signed witness asks for it."""
+    from . import text_signatures
+    known = [text]
+
+    def get() -> str:
+        if known[0] is None:
+            if payload is None:
+                row = conn.execute("SELECT payload FROM atom_revision WHERE id = %s", (revision,)).fetchone()
+                body = row[0] if row else None
+            else:
+                body = payload
+            try:
+                known[0] = text_signatures.text_key(conn, None, body, None) if body is not None else ""
+            except Exception:
+                known[0] = ""
+        return known[0]
+    return get
+
+
+def take_doc(conn, revision, wire, items: Any, *, text: str | None = None) -> int:
+    """Копия: свидетельства документа ревизии (_accept: подписанное проверяется здесь, `bad` не хранится, ключ ещё
+    неизвестен — `unchecked`; без подписи — `unsigned`, человек — как назвал сервер). Место — по цитате и отпечатку."""
     n = 0
     mine, own_ids = _mine(conn)
+    text_of = _text_of(conn, revision, text=text)
     for item in items if isinstance(items, list) else []:
-        claim, signed = _claim_of(item)
-        if claim is None:
+        got = _accept(conn, item, mine, own_ids, text_of)
+        if got is None:
             continue
-        if not signed:
-            claim = {"record": "00000000-0000-0000-0000-000000000000", "text": "", **claim}
-        fields = _fields(claim)
-        if fields is None:
-            continue
-        if signed:
-            try:
-                person = uuid.UUID(str(claim.get("uid")))
-            except ValueError:
-                continue
-            if text is None:
-                row = conn.execute("SELECT payload FROM atom_revision WHERE id = %s", (revision,)).fetchone()
-                text = text_signatures.text_key(conn, None, row[0], None) if row else ""
-            if fields["text"] != text:
-                continue
-            try:
-                public = person_keys.public(conn, claim.get("key")) if keys.valid_id(claim.get("key")) else None
-            except Exception:
-                public = None
-            verdict = keys.check(dict(item), "witness", public) if public is not None else keys.UNCHECKED
-            if verdict == keys.BAD:
-                continue
-            # a signature fits only with a key vouched by an id bound to this uid (read-7 witness-programs-6): any
-            # key pair can sign «uid = X»
-            fits = "fits" if verdict == keys.FITS and text_signatures._vouched_ever(conn, claim.get("id"),
-                                                                                  claim.get("key")) \
-                and _bound(conn, person, claim.get("id")) else "unchecked"
-            # a person whose key is known here: an id not bound to her is not her check (read-8 live-witness-4);
-            # unchecked stays only for a person without a known key, or a bound id whose key has not come yet
-            if fits != "fits" and _keyed(conn, person) and not _bound(conn, person, claim.get("id")):
-                continue
-            if person in mine and claim.get("id") not in own_ids:
-                continue                                # the own row is written only here (witness.recheck)
-        else:
-            try:
-                person = uuid.UUID(str(item.get("person")))
-            except ValueError:
-                continue
-            # the server's word about whose check it is: never the reader's own, never a person with a known key
-            if person in mine or _keyed(conn, person):
-                continue
-            fits = "unsigned"
+        person, fields, fits = got
         position = _place(conn, revision, fields)
         if position is None:
             continue
@@ -446,8 +475,10 @@ def bundled(conn, revisions: Iterable, *, own_check: bool = False) -> dict[uuid.
     return out
 
 
-def covers(conn, source: Mapping, position: int, items: Any) -> bool:
-    """Свидетельство из items нашло цитату этого источника (то же место, или та же цитата и тот же файл)."""
+def covers(conn, source: Mapping, position: int, items: Any, payload: Mapping | None = None) -> bool:
+    """Свидетельство из items нашло цитату этого источника (то же место, или та же цитата и тот же файл). Считается
+    только свидетельство, которое копия сохранила бы (_accept, как take_doc; read-8 live-witness-3); payload — тело
+    ревизии, к которой оно приложено (подписанное называет ключ её текста)."""
     try:
         object_id = uuid.UUID(str(source.get("object", "")).removeprefix("obj:"))
     except ValueError:
@@ -459,12 +490,13 @@ def covers(conn, source: Mapping, position: int, items: Any) -> bool:
     if not digest or not isinstance(quote, str):
         return False
     wanted = quote_hash(quote)
-    for item in items if isinstance(items, list) else []:
-        claim, _ = _claim_of(item)
-        if claim is None:
-            continue
-        fields = _fields({"record": "00000000-0000-0000-0000-000000000000", "text": "", **claim})
-        if fields is not None and fields["digest"] == digest and fields["quote"] == wanted:
+    if not isinstance(items, list) or not items:
+        return False
+    mine, own_ids = _mine(conn)
+    text_of = _text_of(conn, payload=payload if payload is not None else {})
+    for item in items:
+        got = _accept(conn, item, mine, own_ids, text_of)
+        if got is not None and got[1]["digest"] == digest and got[1]["quote"] == wanted:
             return True
     return False
 

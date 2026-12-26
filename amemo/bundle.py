@@ -1884,7 +1884,7 @@ def _own_check(conn, store, rec: _Rec, crystal=None) -> None:
         rec.checks.append((position, verdict, page, anchor))
         # a file not here whose quote a witness of the shown revision found: not unconfirmed, no warning (lit-30b)
         if verdict == "no_file" and witness.covers(conn, src, position, (rec.row.get("revision") or {}).get(
-                "witnesses")):
+                "witnesses"), rec.body):
             rec.witnessed.add(position)
             continue
         if level2.strict(rules) and verdict in UNCONFIRMED:
