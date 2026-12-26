@@ -15,6 +15,7 @@ import { Icon } from "../../ui/icons";
 import { rememberCrystal } from "../crystals/choice";
 import { useProfileName } from "../settings/profile";
 import { settingsWindow } from "../settings/store";
+import { AskForm } from "./Asks";
 import { roleName } from "./words";
 import "./i18n/load";
 import "../crystals/about/i18n/load";
@@ -503,6 +504,7 @@ export function ConnectDialog({
                     </ul>
                   )}
                   <p>{t("about.records", { count: page.records })}</p>
+                  {!here && <AskForm link={page.link ?? splitAbout(text) ?? ""} features={page.features} />}
                 </section>
               )}
               {seen && (
