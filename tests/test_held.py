@@ -27,6 +27,36 @@ def _drop(client, name, data):
     return got.json()["added"][0]
 
 
+def test_the_guard_lets_a_dropped_file_through_as_bytes_and_nothing_else(tmp_path):
+    """no-path-0: documents/add takes application/octet-stream (a drop, «Выбрать»); other routes still refuse it."""
+    from starlette.applications import Starlette
+    from starlette.responses import Response
+    from starlette.routing import Route
+
+    from amemo import settings
+    from amemo.service import session
+
+    def ok(request):
+        return Response(status_code=204)
+
+    app = Starlette(routes=[Route(ADD, ok, methods=["POST"]), Route("/api/v1/documents/{id:uuid}", ok,
+                                                                    methods=["POST"])])
+    guard = session.Guard(app, settings=settings.load({"AMEMO_STATE": str(tmp_path)}), secret="s")
+
+    def refused(path, media):
+        scope = {"type": "http", "method": "POST", "path": path, "app": app, "query_string": b"",
+                 "headers": [(b"host", b"127.0.0.1"), (b"content-type", media.encode())]}
+        try:
+            got = guard._refusal(scope)
+        except Exception:                       # past the guard of the body: the rest needs a running service
+            return None
+        return got.status_code if got is not None else None
+
+    assert refused(ADD, "application/octet-stream") != 415
+    assert refused(ADD, "text/plain") == 415
+    assert refused("/api/v1/documents/0190a4b2-7c3d-7e5f-8a9b-0c1d2e3f4a5b", "application/octet-stream") == 415
+
+
 def _held_files(tmp_path):
     root = tmp_path / "state" / "held"
     return sorted(p.name for p in root.iterdir()) if root.is_dir() else []
