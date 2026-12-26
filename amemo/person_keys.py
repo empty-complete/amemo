@@ -254,7 +254,8 @@ def _close_tokens(conn, uid, key: str | None = None, *, actor=None) -> int:
 def _computer(conn, uid, id_: str, key: str, *, label: str | None, computer_env: dict | None,
               join: dict | None = None) -> bool:
     """Компьютер человека: строка computer_key; новый — проверка пределов, журнал key_add. True — строка новая."""
-    row = conn.execute("SELECT signed, cancelled FROM computer_key WHERE id = %s AND key = %s", (id_, key)).fetchone()
+    row = conn.execute("SELECT signed, cancelled, sig FROM computer_key WHERE id = %s AND key = %s",
+                       (id_, key)).fetchone()
     if row is None:
         held = conn.execute("SELECT count(*), count(*) FILTER (WHERE first_seen > now() - interval '1 day') "
                             "FROM computer_key WHERE person = %s AND cancelled IS NULL", (uid,)).fetchone()
@@ -269,7 +270,9 @@ def _computer(conn, uid, id_: str, key: str, *, label: str | None, computer_env:
                       computer_env and keys.unb64url(computer_env["sig"]),
                       join and join["signed"], join and keys.unb64url(join["sig"])))
         return True
-    if row[0] is None and computer_env is not None:
+    # проверенное утверждение заменяет и хранимое, чья подпись не сходится (записанное до проверки — лечится)
+    if computer_env is not None and (row[0] is None
+                                     or checked(conn, _envelope(row[0], row[2]), "computer") is None):
         conn.execute("UPDATE computer_key SET signed = %s, sig = %s, join_signed = NULL, join_sig = NULL "
                      "WHERE id = %s AND key = %s", (computer_env["signed"], keys.unb64url(computer_env["sig"]),
                                                     id_, key))
@@ -443,7 +446,7 @@ def put(conn, principal, body: Any, *, crystal: uuid.UUID) -> dict:
                     results[i] = "kept"
                 elif what == "computer":
                     known_id = _row(conn, uid, crystal, claim["id"])
-                    if known_id is None or claim["id"] not in {i for i, _k in computers}:
+                    if known_id is None or checked(conn, env, "computer") is None:
                         continue
                     _computer(conn, uid, claim["id"], claim["key"], label=None, computer_env=env)
                     results[i] = "kept"

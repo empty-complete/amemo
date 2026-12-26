@@ -307,3 +307,19 @@ def test_revoke_does_not_say_closed_while_a_token_without_a_key_is_left():
     remote = SimpleNamespace(id=uuid.uuid4(), name="lab", crystal=uuid.uuid4())
     assert person_keys._close_there(_Conn(), remote, "K" * 43, t) == "unknown"
     assert t.revoked == []
+
+
+def test_a_forged_computer_statement_beside_a_genuine_one_is_not_stored(kb, world):
+    """keys-6: участник кладёт рядом с подлинным computer чужого id V поддельный {V, свой ключ} — сервер проверяет
+    каждое утверждение, подделка не хранится и vouched её не признаёт."""
+    victim, attacker = Who(30), Who(31)
+    boris = world["member"]
+    k = attacker.computer(0)
+    claim = {"what": "person", "at": AT, "uid": boris["uid"], "id": victim.id, "key": k.id()}
+    person = keys.sign_claim(k, claim)
+    genuine = victim.vouch(0)
+    forged = {"signed": keys.sign_claim(victim.pair, {"what": "computer", "at": AT, "id": victim.id,
+                                                       "key": k.id()})["signed"], "sig": keys.b64url(b"\x00" * 64)}
+    body = {"statements": [person, genuine, forged], "public": {**victim.public(), **attacker.public()}}
+    person_keys.put(kb, principal(kb, boris), body, crystal=sync_docs.team_crystal(kb))
+    assert not person_keys.vouched(kb, victim.id, k.id())
