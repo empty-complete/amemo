@@ -139,3 +139,41 @@ def test_an_own_version_of_a_deviation_says_its_kind_changed(local, two):
     assert made.json()["created"] is True and made.json()["kind_changed"] == "note"
     # the cloud text is a member's draft: the own version waits for review (it was 400, person_status 'draft')
     assert made.json()["status"] == "needs_review"
+    # and waiting for review means an item in the queue, where the person can check it (as the personal copy)
+    assert a.conn.execute("SELECT reason FROM review_item WHERE record_id = %s AND state = 'queued'",
+                          (made.json()["ref"][4:],)).fetchone()[0] == "audit"
+
+
+# --- second reading, svc2-3: «Вернуть» on the server's own page, for a person who decides there ---
+
+def test_an_older_accepted_revision_offers_restore_on_the_server_to_a_member_not_a_reader(server_, world, kb):
+    client = server_()
+    made = client.post(f"{V1}/submit", json=batch(fact(label="Исходный текст")), headers=auth(world, "admin")).json()
+    record_id = made["records"][0]["record_id"]
+    edit(client, world, "member", record_id, 1, "Правка участника")
+    for role, can in (("member", ["restore"]), ("admin", ["restore"]), ("reader", [])):
+        shown = versions(client, record_id, auth(world, role))
+        [first] = [n for n in shown["nodes"] if n["n"] == 1]
+        [current] = [n for n in shown["nodes"] if n["n"] == 2]
+        assert first["can"] == can, (role, first["can"])
+        assert "restore" not in current["can"]
+
+
+# --- second reading, svc2-5: a place written by hand with a <private> part is previewed as it will be written ---
+
+def test_a_place_written_with_a_private_part_is_previewed_cut_and_accepted(diverged, world, kb):
+    client, rid, item = diverged["client"], diverged["id"], diverged["item"]
+    member = auth(world, "member")
+    first = preview(client, rid, item, member).json()
+    choices = [{"id": p["id"], "take": "text", "text": "Своя подпись <private>тайна</private>"}
+               if p["field"] == "label" else {"id": p["id"], "take": "other"} for p in first["places"]]
+    assert any(c["take"] == "text" for c in choices)
+    chosen = preview(client, rid, item, member, {"choices": choices, "digest": first["digest"]})
+    assert chosen.status_code == 200, chosen.text
+    shown = chosen.json()["result"]["payload"]["label"]["ru"]
+    assert "тайна" not in shown and "Своя подпись" in shown
+    done = answer(client, rid, item, member, {"answer": "accept", "heads": chosen.json()["heads"],
+                                              "choices": choices, "digest": chosen.json()["result"]["digest"]})
+    assert done.status_code == 200, done.text
+    label = kb.execute("SELECT payload->'label'->>'ru' FROM atom_current WHERE atom_id = %s", (rid,)).fetchone()[0]
+    assert label == shown

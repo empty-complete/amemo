@@ -188,7 +188,7 @@ def test_a_suggestion_names_its_author_time_and_local_dot_and_head_stays(app, kb
     suggestion = cloud_edit(kb, cloud, {"summary_plain": {"ru": "Предложение Бориса"}}, agent="person:bob")
     at = kb.execute("SELECT recorded_at FROM atom_revision WHERE id = %s", (suggestion,)).fetchone()[0]
     time.sleep(0.01)
-    main = cloud_edit(kb, cloud, {"summary_plain": {"ru": "Основная облачная правка"}})
+    main = cloud_edit(kb, cloud, {"summary_plain": {"ru": "Основная облачная правка"}}, agent="person:vera")
     real = store._proposals
 
     def waiting(conn, out):
@@ -202,6 +202,10 @@ def test_a_suggestion_names_its_author_time_and_local_dot_and_head_stays(app, kb
     assert other["state"] == "suggested_other" and other["suggested"] == str(suggestion)
     assert other["at"] == at.isoformat()                 # the suggestion's time, not the main cloud text's
     assert other["head"] == str(main)                    # take, keep and merge still carry the main text
+    # who is the suggestion's author, Boris, not the author of the main cloud edit (svc2-7)
+    from amemo.versions import view
+    assert other["who"] == view._who(kb, *view._author(kb, suggestion))
+    assert other["who"] != view._who(kb, *view._author(kb, main))
 
 
 # --- decision 8: my current dot offers sending whenever the strip does, also after «Оставить мою» ---
@@ -304,3 +308,137 @@ def test_the_publish_preview_refuses_a_record_whose_version_is_already_there(app
     refused = app.post(f"{V1}/crystals/{lab}/publish/preview", json={"refs": [ref(mine)]}, headers=SAME)
     assert refused.status_code == 409 and refused.json()["code"] == "version_there"
 
+
+
+# --- second reading of PR 259 ---
+
+def grant(kb, crystal):
+    """A chat (Claude) that reads this crystal and no other."""
+    kb.execute("INSERT INTO oauth_client (id, kind, name, redirect_uris) VALUES ('client-one', 'dcr', 'Claude', "
+               "ARRAY['https://claude.ai/cb']) ON CONFLICT DO NOTHING")
+    kb.execute("INSERT INTO oauth_grant (id, client, client_name, client_host, agent, scope, crystals, resource) "
+               "VALUES (%s, 'client-one', 'Claude', 'claude.ai', 'model:cloud-claude', 'amemo.read', %s, 'r')",
+               (uuid7(), [crystal]))
+
+
+def test_svc2_1_a_cloud_record_without_an_own_version_names_who_would_read_it_at_home(app, kb):
+    from amemo import crystals
+    lab = cloud_crystal(kb)
+    alone = write(kb, note("Только в облаке"), crystal=lab, status="verified")
+    grant(kb, crystals.main_id(kb))
+    shown = get(app, f"/records/{ref(alone)}")["versions"]
+    assert shown["can"]["own"] is True
+    assert [c["name"] for c in shown["exposes"]["chats"]] == ["Claude"]
+
+
+def kept_and_edited(app, kb):
+    """«Оставить мою» on the cloud head, then my edit of the place the cloud changed (show/S2-loop)."""
+    lab, mine, cloud = pair(kb)
+    cloud_edit(kb, cloud, {"summary_plain": {"ru": "Порядок обхода, облачный вариант"}})
+    connected(kb, lab)
+    post(app, f"/records/{ref(mine)}/versions/keep", {"with": str(head(kb, cloud)[0])})
+    my_edit(kb, mine, {"summary_plain": {"ru": "Порядок обхода, мой вариант"}})
+    return lab, mine, cloud
+
+
+def merge_from_taken_then_send(app, kb, monkeypatch, lab, mine, cloud):
+    from amemo.versions import actions
+    # the server is not asked here (no network in tests): the preview's own reasons are what is read
+    monkeypatch.setattr(actions, "_server_state", lambda conn, out: ({}, None))
+    send = f"/records/{ref(mine)}/versions/send/preview"
+    blocked = post(app, send, {"crystal": str(lab)})
+    assert blocked["blocked"] == "places_open" and blocked["places"] == 1
+    other = str(head(kb, cloud)[0])
+    path = f"/records/{ref(mine)}/versions/merge"
+    # the usual base (the text last seen) has nothing to choose: the loop of the reading
+    assert post(app, f"{path}/preview", {"with": other})["places"] == []
+    first = post(app, f"{path}/preview", {"with": other, "base": "taken"})
+    [place] = first["places"]
+    assert place["field"] == "summary_plain"
+    choices = [{"id": place["id"], "take": "mine"}]
+    chosen = post(app, f"{path}/preview", {"with": other, "base": "taken", "choices": choices,
+                                          "digest": first["digest"]})
+    post(app, path, {"with": other, "base": "taken", "heads": chosen["heads"], "choices": choices,
+                     "digest": chosen["result"]["digest"]})
+    assert head(kb, mine)[2]["summary_plain"]["ru"] == "Порядок обхода, мой вариант"
+    after = post(app, send, {"crystal": str(lab)})
+    assert after["blocked"] is None and after["places"] == 0, after["blocked"]
+
+
+def test_svc2_2_after_keep_the_merge_from_the_taken_base_clears_the_send(app, kb, monkeypatch):
+    merge_from_taken_then_send(app, kb, monkeypatch, *kept_and_edited(app, kb))
+
+
+def test_svc2_2_an_older_dot_taken_after_the_head_was_seen_clears_the_send_too(app, kb, monkeypatch):
+    lab, mine, cloud = pair(kb)
+    older = cloud_edit(kb, cloud, {"summary_plain": {"ru": "Порядок обхода, первая облачная"}})
+    cloud_edit(kb, cloud, {"summary_plain": {"ru": "Порядок обхода, вторая облачная"}})
+    connected(kb, lab)
+    post(app, f"/records/{ref(mine)}/versions/keep", {"with": str(head(kb, cloud)[0])})       # the head is seen
+    post(app, f"/records/{ref(mine)}/versions/take", {"revision": str(older), "head": str(head(kb, mine)[0])})
+    my_edit(kb, mine, {"summary_plain": {"ru": "Порядок обхода, мой вариант"}})
+    merge_from_taken_then_send(app, kb, monkeypatch, lab, mine, cloud)
+
+
+def test_svc2_2_another_base_is_refused(app, kb):
+    lab, mine, cloud = kept_and_edited(app, kb)
+    post(app, f"/records/{ref(mine)}/versions/merge/preview", {"with": str(head(kb, cloud)[0]), "base": "seen"},
+         400)
+
+
+def test_s5_a_changed_item_comes_with_itself_next_to_its_label(kb):
+    from amemo.versions import view
+    other = write(kb, note("Цель ссылки"), status="verified")
+    a = {**note("Источник"), "qualifiers": [{"quote": "одна цитата", "page": 1, "about": ref(other)}]}
+    b = {**note("Источник"), "qualifiers": [{"quote": "одна цитата", "page": 2, "about": ref(other)}]}
+    [change] = [c for c in view.changes(kb, a, b) if c["field"] == "qualifiers"]
+    assert change["removed"][0]["label"] == change["added"][0]["label"] == "одна цитата"
+    assert change["removed"][0]["value"]["page"] == 1 and change["added"][0]["value"]["page"] == 2
+    assert change["added"][0]["value"]["about"] == ref(other)        # the local id, not the shared one
+
+
+def test_r2_web_11_a_named_old_dot_comes_with_every_newer_dot(app, kb):
+    lab, mine, cloud = pair(kb)
+    for i in range(6):
+        my_edit(kb, mine, {"summary_plain": {"ru": f"Порядок обхода, правка {i}"}})
+    whole = graph(app, mine)
+    one = next(n for n in whole["nodes"] if n["line"] == "mine" and n["n"] == 1)
+    page = graph(app, mine, revision="1", limit="2")
+    ids = [n["id"] for n in page["nodes"]]
+    assert ids[0] == whole["nodes"][0]["id"] and one["id"] in ids      # from the newest through the named one
+    assert ids == [n["id"] for n in whole["nodes"]][:len(ids)]
+    if page["next"] is not None:
+        rest = get(app, f"/records/{ref(mine)}/versions", cursor=page["next"], limit="2")["nodes"]
+        assert not set(ids) & {n["id"] for n in rest}
+
+
+def test_svc2_4_a_bulk_run_whose_read_fails_ends_as_failed(app, kb, monkeypatch):
+    from amemo.versions import actions
+    lab = cloud_crystal(kb)
+    mine = write(kb, note("Первая"), status="verified")
+    cloud_edit(kb, twin(kb, mine, lab), {"summary_plain": {"ru": "Первая, облачная правка"}})
+    summary = get(app, f"/crystals/{lab}/versions")
+
+    def broken(conn, run):
+        raise RuntimeError("the read of the pairs failed")
+    monkeypatch.setattr(actions, "_bulk_chosen", broken)
+    try:
+        with pytest.raises(RuntimeError):
+            app.post(f"{V1}/crystals/{lab}/versions", json={"action": "update", "stamp": summary["stamp"]},
+                     headers=SAME)
+        last = get(app, f"/crystals/{lab}/versions")
+        assert last["running"] is None and last["last"]["state"] == "failed"
+    finally:
+        actions.RUNS.pop(lab, None)
+
+
+def test_svc2_6_the_summary_names_the_chat_that_would_read_the_cloud_text(app, kb):
+    lab = cloud_crystal(kb)
+    mine = write(kb, note("Первая"), status="verified")
+    cloud_edit(kb, twin(kb, mine, lab), {"summary_plain": {"ru": "Первая, облачная правка"}})
+    personal = kb.execute("SELECT crystal FROM atom WHERE id = %s", (mine,)).fetchone()[0]
+    grant(kb, personal)
+    assert [c["name"] for c in get(app, f"/crystals/{lab}/versions")["exposes"]["chats"]] == ["Claude"]
+    # a chat that reads the cloud crystal too learns nothing new: not named
+    kb.execute("UPDATE oauth_grant SET crystals = %s", ([personal, lab],))
+    assert get(app, f"/crystals/{lab}/versions")["exposes"]["chats"] == []

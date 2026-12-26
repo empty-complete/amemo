@@ -327,7 +327,13 @@ def record_versions(conn: psycopg.Connection, record_id: uuid.UUID, *, agent: st
         if not mine:
             if not str(agent or "").startswith("person:"):
                 return None
+            # «Вести свою версию» writes the cloud text into the main personal crystal: who would read it there is
+            # asked before, in the record menu as on the versions screen (svc2-1)
+            from .. import crystals
+            main = crystals.main_id(conn)
             return {"total": 1, "other": None, "dot": False,
+                    "exposes": exposure(conn, main, crystal_id, agent=agent) if main is not None
+                    else {"chats": [], "catalyst": False},
                     "can": {"update": False, "merge": False, "keep": False, "send": False,
                             "own": status in store.LIVE, "compare": False}, "send_off": None}
         f = mine[0]
@@ -683,7 +689,20 @@ def changes(conn: psycopg.Connection, a: Mapping[str, Any], b: Mapping[str, Any]
     return out
 
 
+def _local(v: Any, back: Mapping[str, str]) -> Any:
+    """An item as compared (references by their shared id) with its references turned back to local ids."""
+    if isinstance(v, str) and v.startswith("atm:"):
+        return f"atm:{back.get(v.split(':', 1)[1], v.split(':', 1)[1])}"
+    if isinstance(v, dict):
+        return {k: _local(x, back) for k, x in v.items()}
+    if isinstance(v, list):
+        return [_local(x, back) for x in v]
+    return v
+
+
 def _values(conn, items: list, back: Mapping[str, str]) -> list[dict]:
+    """VersionValue: a readable label and, next to it, the item itself (two sources with one quote and another page
+    differ only there; show/S5-service)."""
     refs = []
     for v in items:
         if isinstance(v, str) and v.startswith("atm:"):
@@ -694,12 +713,12 @@ def _values(conn, items: list, back: Mapping[str, str]) -> list[dict]:
     for v in items:
         if isinstance(v, str) and v.startswith("atm:"):
             ref = f"atm:{back.get(v.split(':', 1)[1], v.split(':', 1)[1])}"
-            out.append({"label": labels.get(ref, ref), "ref": ref})
+            out.append({"label": labels.get(ref, ref), "ref": ref, "value": ref})
         elif isinstance(v, dict):
             label = v.get("quote") or v.get("title") or v.get("digest") or json.dumps(v, ensure_ascii=False)
-            out.append({"label": str(label), "ref": None})
+            out.append({"label": str(label), "ref": None, "value": _local(v, back)})
         else:
-            out.append({"label": str(v), "ref": None})
+            out.append({"label": str(v), "ref": None, "value": v})
     return out
 
 
@@ -942,7 +961,10 @@ def graph(conn: psycopg.Connection, ref, *, at=None, cursor=None, limit=50, agen
         elif waiting:
             can = ["withdraw"] if author_mine else ["accept", "branch"] if decides else []
         elif team:
-            can = []                    # on the server only proposals are answered; the rest is a member's amemo
+            # on the server's own page: proposals are answered above, and a person who decides there (a member or an
+            # administrator, not a reader) may return the record to an older accepted revision (svc2-3, decision 16)
+            can = ["restore"] if decides and not current and r["review_state"] in ("none", "accepted") \
+                and r["atom"] in live_atoms else []
         elif is_own:
             # my current dot offers sending whenever the strip's can.send would (also after «Оставить мою»)
             can = (["send"] if send_ok else []) if current else ["take"]
@@ -971,11 +993,14 @@ def graph(conn: psycopg.Connection, ref, *, at=None, cursor=None, limit=50, agen
         if found_id is not None:
             at = found_id
     start = int(cursor) if isinstance(cursor, str) and cursor.isdigit() else 0
-    if at is not None:
+    first = start
+    if at is not None and first == 0:
         index = next((i for i, n in enumerate(nodes) if n["id"] == str(at)), None)
         if index is not None:
+            # from the newest dot through the page that holds the named one: the page does not start in the middle,
+            # where the newer dots, the current ones among them, could never be loaded (r2-web-11)
             start = (index // limit) * limit
-    page = nodes[start:start + limit]
+    page = nodes[first:start + limit]
     shown = str(at) if at is not None else lines[0]["head"]
     server = "old" if any(server_ok(conn, f.pair.crystal) is False for f in own_rows) else "ok"
     # every line but mine: who would read its text after it is taken into my version's crystal, or into the main
