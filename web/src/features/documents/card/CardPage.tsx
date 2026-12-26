@@ -139,7 +139,9 @@ export default function CardPage({ view, inNote = false }: { view: View; inNote?
     );
   const all = types.data ?? [];
   // the bib of the record itself: it always belongs to view.revision, the base of a save
-  const bib: Bib = isCard ? (payload.bib as Bib) : {};
+  // an old record without bib opens with its title from label, and that title goes with its first save (design 4.7)
+  const title = isCard ? "" : pickText(payload.label as never, i18n.language);
+  const bib: Bib = isCard ? (payload.bib as Bib) : { type: "document", ...(title ? { title } : {}) };
   const files: DocumentFile[] =
     card.data?.files ??
     view.sources
@@ -160,7 +162,7 @@ export default function CardPage({ view, inNote = false }: { view: View; inNote?
     revision: view.revision,
     bib,
     type: typeOf(bib, all),
-    status: card.data?.status ?? "draft",
+    status: card.data?.status ?? (view.status === "verified" ? "checked" : "draft"),
     cloud: !!remote,
     files: files.map((f) => ({ object: f.object, version: f.version, name: f.name, state: f.state })),
   };
@@ -187,7 +189,8 @@ export default function CardPage({ view, inNote = false }: { view: View; inNote?
         label={inNote ? undefined : label}
         editing={editing}
         busy={save.isPending || correct.isPending}
-        onCorrect={() => correct.mutate()}
+        // «Верно» marks a card: a record without bib becomes one by its first save
+        onCorrect={isCard ? () => correct.mutate() : undefined}
         onEdit={() => setEditing(true)}
       />
       {err && <p role="alert">{errorText(err, t("chat.offline"))}</p>}

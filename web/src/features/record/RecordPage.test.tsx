@@ -279,3 +279,21 @@ test("what is typed in the form of a card stays when the card gets a new revisio
   await waitFor(() => expect(client.getQueryData<{ revision: number }>(["record", CARD])?.revision).toBe(2));
   expect(screen.getByLabelText("Название")).toHaveValue("Ветер и снег");
 });
+
+test("an old document record without bib opens its form with the title from label and offers no «Верно»", async () => {
+  const user = userEvent.setup();
+  server.use(
+    http.get("/api/v1/records/:ref", () =>
+      HttpResponse.json({
+        ...views[A3],
+        status: "verified",
+        sources: [],
+        payload: { kind: "document", label: { ru: "Отчёт об испытаниях кронштейнов" } },
+      }),
+    ),
+  );
+  await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
+  await user.click(await screen.findByRole("button", { name: "Править" }));
+  expect(screen.getByLabelText("Название")).toHaveValue("Отчёт об испытаниях кронштейнов");
+  expect(screen.queryByRole("button", { name: "Верно" })).not.toBeInTheDocument();
+});

@@ -111,6 +111,23 @@ def test_p4_6_a_document_without_bib_keeps_its_label(kb, store, docs):
     assert body_of(kb, received["record_id"])["label"] == {"ru": "Пришло так"}
 
 
+def test_the_first_bib_without_a_title_keeps_the_label_of_an_old_document_record(kb, store, docs):
+    """cards-page-4: a save of the card form with only an author gave the record the name of its file."""
+    version = objects.ingest(kb, store, docs, MD, agent=PERSON)
+    got = write(kb, store, docs, card("Отчёт об испытаниях кронштейнов", sources=[own(version)]))
+    first = {**body_of(kb, got["record_id"]), "bib": {"type": "document", "author": [{"family": "Иванов"}]}}
+    result = check.submit(kb, store, docs, [Proposal("atom", first, record_id=got["record_id"], base_revision=1)],
+                          agent=PERSON)
+    assert result.state == "approved", result.report["issues"]
+    assert body_of(kb, got["record_id"])["label"] == {"ru": "Отчёт об испытаниях кронштейнов"}
+    now = {k: v for k, v in body_of(kb, got["record_id"]).items() if k != "bib_by"}     # bib_by is the service's
+    second = {**now, "bib": {**first["bib"], "issued": {"date-parts": [[2019]]}}}
+    result = check.submit(kb, store, docs, [Proposal("atom", second, record_id=got["record_id"], base_revision=2)],
+                          agent=PERSON)
+    assert result.state == "approved", result.report["issues"]
+    assert body_of(kb, got["record_id"])["label"] == {"ru": "Отчёт об испытаниях кронштейнов"}
+
+
 # --- П4.14: полученное тело не дописывается ---
 
 def test_p4_14_a_received_body_is_not_changed(kb, store, docs):
