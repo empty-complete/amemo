@@ -349,6 +349,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/documents/text": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Bytes of the stored text of pages: «Текст: 1,2 ГБ» (lit-11) */
+        get: operations["documentText"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/text/forget-unused": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Забыть лишний»: the text of versions no record cites that are not the newest version of their file (lit-11) */
+        post: operations["documentTextForgetUnused"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/documents/jobs": {
         parameters: {
             query?: never;
@@ -2251,6 +2285,40 @@ export interface paths {
         };
         /** lookup.get_object + lookup.object_status */
         get: operations["getObject"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/objects/{id}/forget-text": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Забыть текст»: the text of pages of every version of the object goes; the mark object_facts.forgotten_at stays, so opening, checking and finding read the text only into memory until a new quote of the person (lit-11) */
+        post: operations["objectForgetText"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/objects/{id}/around": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The text around a quote, cut from the stored page text when shown; only the person of this service. Never a field of a source: no body, evidence, collection, export or cloud call carries it (lit-11) */
+        get: operations["objectAround"];
         put?: never;
         post?: never;
         delete?: never;
@@ -10874,6 +10942,52 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    documentText: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        size: number;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    documentTextForgetUnused: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        forgotten: number;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     documentJobs: {
         parameters: {
             query?: never;
@@ -14622,6 +14736,64 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ObjectView"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    objectForgetText: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        forgotten: number;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    objectAround: {
+        parameters: {
+            query: {
+                version: number;
+                page?: number;
+                quote: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        around: null | {
+                            page: number;
+                            before: string;
+                            after: string;
+                        };
+                    };
                 };
             };
             default: components["responses"]["Problem"];

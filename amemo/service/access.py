@@ -185,6 +185,9 @@ HTTP: dict[tuple[str, str], Rule] = {
     # файлы без пути (lit-8): «Указать папку», «Сохранить», «Удалить»; на сервере команды нет
     ("POST", f"{V}/documents/find"): OWN, ("GET", f"{V}/documents/held"): OWN,
     ("POST", f"{V}/documents/held/save"): OWN, ("DELETE", f"{V}/documents/held/{{digest}}"): OWN,
+    # текст страниц (lit-11): «Забыть текст», «Забыть лишний», размер, окружение цитаты
+    ("POST", f"{V}/objects/{{id}}/forget-text"): OWN, ("GET", f"{V}/objects/{{id}}/around"): OWN,
+    ("GET", f"{V}/documents/text"): OWN, ("POST", f"{V}/documents/text/forget-unused"): OWN,
     ("GET", f"{V}/documents/{{id:uuid}}/atoms"): OWN, ("GET", f"{V}/documents/{{id:uuid}}/revisions/{{revision:uuid}}/candidates"): OWN,
     **{("POST", f"{V}/documents/{{id:uuid}}/{end}"): OWN for end in ("versions", "attachments", "preference", "open", "reveal")},
     ("POST", f"{V}/catalyst/dialogue"): CAT, ("POST", f"{V}/catalyst/dialogue/context"): CAT,

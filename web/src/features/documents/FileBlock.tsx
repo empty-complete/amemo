@@ -1,7 +1,7 @@
 // The block «Файл» on the page of a document (literature, lit-6): what the file is (type, pages, size), «Открыть»,
 // «В папке» in the desktop app (the service finds the file at its place and hands it over by a ticket), «Для AI» (the
 // box object_agents: programs read a file the person added from their own folder only while it is ticked) and under
-// «Ещё» the fingerprint.
+// «Ещё» the fingerprint and «Забыть текст» (lit-11: the text of pages goes for good, quotes stay).
 import { Button } from "@heroui/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -47,11 +47,22 @@ export function FileBlock({ o, type, owner }: { o: ObjectView; type: string; own
       data(await api.PUT("/objects/{id}/agents", { params: { path: { id: o.id } }, body: { allowed } })),
     onSuccess: () => void client.invalidateQueries({ queryKey: ["object", o.id] }),
   });
+  const [forgetting, setForgetting] = useState(false);
+  const forget = useMutation({
+    mutationFn: async () =>
+      data(await api.POST("/objects/{id}/forget-text", { params: { path: { id: o.id } } })),
+    onSuccess: () => {
+      setForgetting(false);
+      void client.invalidateQueries({ queryKey: ["object", o.id] });
+      void client.invalidateQueries({ queryKey: ["around"] });
+    },
+  });
   if (o.kind !== "file" || !last?.digest) return null;
+  const cited = (o.cited_by?.length ?? 0) > 0;
   const size = formatSize(last.size, i18n.language);
   const info = o.pages ? t("docs.file.info", { type, pages: o.pages, size }) : `${type} · ${size}`;
   const app = Boolean(desktop()) && owner;
-  const err = open.error ?? reveal.error ?? agents.error;
+  const err = open.error ?? reveal.error ?? agents.error ?? forget.error;
   return (
     <section className="widget file-block" aria-label={t("docs.file.title")}>
       <h2>{t("docs.file.title")}</h2>
@@ -92,6 +103,27 @@ export function FileBlock({ o, type, owner }: { o: ObjectView; type: string; own
             <code className="code">{last.digest}</code>
           </dd>
         </dl>
+      )}
+      {more && owner && (
+        <div className="file-block__do">
+          <Button size="sm" variant="ghost" onPress={() => setForgetting(!forgetting)}>
+            <Icon name="trash" />
+            {t("docs.file.do.forget")}
+          </Button>
+          {forgetting && (
+            <>
+              {cited && <span>{t("docs.text.stay")}</span>}
+              <Button
+                size="sm"
+                variant="danger"
+                onPress={() => forget.mutate()}
+                isDisabled={forget.isPending}
+              >
+                {t("docs.text.do.forget")}
+              </Button>
+            </>
+          )}
+        </div>
       )}
       {err && <p role="alert">{errorText(err, t("chat.offline"))}</p>}
     </section>

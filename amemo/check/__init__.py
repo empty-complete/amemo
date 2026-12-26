@@ -29,7 +29,7 @@ from typing import Literal
 
 import psycopg
 
-from .. import authorship, cards, objects, records, review, team_kinds, verbatim
+from .. import authorship, cards, objects, page_text, records, review, team_kinds, verbatim
 from ..ids import uuid7
 from ..ocfl_store import ObjectStore
 from . import level1, level2, level3, level4, numbers
@@ -425,6 +425,8 @@ def _write(conn, batch: Batch, plans: list[_Plan], checks: dict[str, list[Source
         if rev.created and p.item.record_id is not None and not p.pending:
             records.set_status_locked(conn, t, rev.record_id, p.status, agent=agent, reason="autocheck", at=at)
         _verdicts(conn, t, rev.revision_id, checks.get(label, []), at)
+        if rev.created and t == "atom":
+            page_text.remember_quotes(conn, rev.revision_id, agent)   # новая цитата человека снимает «Забыть текст»
         if rev.created:
             reasons = _reasons(conn, p, rev, _same_thing(report, p.item.label, named))
             if p.item.record_id is not None:
