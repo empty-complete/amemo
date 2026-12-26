@@ -3396,13 +3396,14 @@ def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links:
             raise SyncError(str(e), code=e.code, status=409) from None
         # the mark (net-2): a record that is a version of rows of other cloud crystals carries their marks, before
         # the move, in the same transaction; the server without the feature gets no field (its check would refuse
-        # the unit), and an unticked box sends none. Its pairs with those crystals sleep while it lies here
-        if mark and server_has(conn, remote.crystal, "same"):
-            from .versions import family
-            for a in sorted(chosen, key=str):
-                marks = family.marks_for(conn, a, remote.crystal)
-                if marks:
-                    conn.execute("UPDATE atom SET same = %s WHERE id = %s AND same IS NULL", (marks, a))
+        # the unit), and an unticked box sends none: marks left from an earlier publishing are cleared, never sent.
+        # Its pairs with those crystals sleep while it lies here
+        from .versions import family
+        marking = mark and server_has(conn, remote.crystal, "same")
+        for a in sorted(chosen, key=str):
+            marks = family.marks_for(conn, a, remote.crystal) if marking else []
+            conn.execute("UPDATE atom SET same = %s WHERE id = %s AND same IS DISTINCT FROM %s",
+                         (marks or None, a, marks or None))
         # cards are not moved: each gets a copy in the cloud crystal and a pair (literature 10.8)
         copies = [cards.publish_copy(conn, remote.crystal, d, agent=agent) for d in sorted(documents, key=str)]
         moved = crystals.move(conn, remote.crystal, [f"atm:{a}" for a in sorted(chosen)], agent=agent)
