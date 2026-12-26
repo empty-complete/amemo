@@ -736,6 +736,8 @@ def preview(conn: psycopg.Connection, address: str, code: str, *, agent: str | N
             # подключён и обменивается — второй раз не подключают; остановленный обмен (отключён, доступ отозван, сервер
             # восстановлен из копии) подключают снова тем же кристаллом: копия здесь и продолжает обмен
             "repeat": bool(seen.get("repeat")),
+            # визитки: прежний сервер их не знает — переключателя «Показать визитку» нет
+            "people": seen.get("people") is True,
             # «Вы автор 412 записей» и «Вы там: Анна» — как назвал сервер (прежний сервер их не называет)
             **({"you": seen["you"]} if isinstance(seen.get("you"), dict) else {}),
             **({"member": seen["member"]} if isinstance(seen.get("member"), dict) else {}),

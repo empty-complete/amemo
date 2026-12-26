@@ -13,7 +13,8 @@ def test_p9_11_the_key_of_zotero_is_nowhere(kb, store, docs, zotero, caplog):
     card(kb, store, docs, {"type": "report", "title": "Report whose key is forgotten"})
     zotero.window = "always"
     with caplog.at_level(logging.DEBUG):
-        send.send(kb, store, files="none", base=zotero.base)
+        with zotero.sending():
+            send.send(kb, store, files="none", base=zotero.base)
     [key] = list(zotero._keys)
     assert key not in caplog.text
     tables = [t for (t,) in kb.execute("SELECT table_name FROM information_schema.tables WHERE table_schema = "

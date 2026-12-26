@@ -27,6 +27,7 @@
     "not_here": "You are not here",
     "of": "of {{date}}",
     "on_card": "On the card: {{name}}",
+    "signed": "Signed: {{n}} of {{all}}",
     "card_gone": "Card not shown",
     "card": {
       "title": "Business card",
@@ -51,6 +52,7 @@
       "cancel": "Cancel",
       "hidden": "Remove hidden characters",
       "name_long": "Name: up to 80 characters",
+      "elsewhere": "The key is on another computer. Profile → “Enter key”.",
       "tomorrow": "Try tomorrow",
       "no_crystal": "No cloud crystal",
       "older": "older server",
@@ -90,6 +92,7 @@
       "find": "Find this id there or ask in person.",
       "same": "Same person",
       "no": "No"
-    }
+    },
+    "from_server": "Remove from server"
   }
 }

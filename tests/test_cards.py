@@ -160,3 +160,12 @@ def test_the_one_card_of_a_file_is_the_holder(kb, store, docs):
     version = objects.ingest(kb, store, docs, MD, agent=PERSON)
     made = write(kb, store, docs, card(bib=STANDARD, sources=[own(version)]))
     assert cards.holder(kb, version.object_id, version.n) == f"atm:{made['record_id']}"
+
+
+def test_a_machine_never_changes_or_offers_a_label_the_card_has():
+    # lists-5: a label is never changed by a machine (8.3); an empty one is still filled
+    from amemo import cards as card_rules
+    bib, by, offers = card_rules.patch({"citation-key": "smith2020"}, {}, {"citation-key": "Smith_2020"}, "zotero")
+    assert bib["citation-key"] == "smith2020" and offers == {}
+    bib, by, _ = card_rules.patch({}, {}, {"citation-key": "Smith_2020"}, "zotero")
+    assert bib["citation-key"] == "Smith_2020" and by["citation-key"] == "zotero"

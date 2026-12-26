@@ -1,5 +1,6 @@
 // «Коллекции» of the Zotero section (literature design 9.2): the whole library or ticked collections. The list is
-// asked from Zotero by the service only while the section is open and the switch is on.
+// asked from Zotero by the service only while the section is open and the switch is on. «Заметки и выделения»
+// (lit-36): «Прочитать» also takes the highlights of the attachments.
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
@@ -12,11 +13,15 @@ import "./i18n/load";
 export function Collections({
   whole,
   picked,
+  notes,
   onPick,
+  onNotes,
 }: {
   whole: boolean;
   picked: string[];
+  notes: boolean;
   onPick: (choice: { whole: boolean; picked: string[] }) => void;
+  onNotes: (on: boolean) => void;
 }) {
   const { t } = useTranslation();
   const list = useQuery({
@@ -41,6 +46,9 @@ export function Collections({
             {c.name}
           </Check>
         ))}
+      <Check checked={notes} onChange={onNotes}>
+        {t("zotero.notes")}
+      </Check>
     </fieldset>
   );
 }

@@ -102,8 +102,28 @@ def _parts(value) -> list[int]:
         raw = _t(value.get("raw"))
     else:
         raw = _t(value)
-    m = re.match(r"(\d{4})(?:-(\d{1,2}))?(?:-(\d{1,2}))?", raw)
-    return [int(x) for x in m.groups() if x] if m else []
+    return _typed(raw)
+
+
+def _typed(raw: str) -> list[int]:
+    """Date parts of a date typed by hand: 2020-05-12, 12.05.2020, 05.2020, else the first year (2020 г., 2020–2021)."""
+    m = re.match(r"(\d{4})(?:-(\d{1,2}))?(?:-(\d{1,2}))?(?!\d)", raw)
+    if m:
+        parts = [int(x) for x in m.groups() if x]
+    elif m := re.fullmatch(r"(?:(\d{1,2})\.)?(\d{1,2})\.(\d{4})(?:\s*г\.?)?", raw):
+        parts = [int(m[3]), int(m[2])] + ([int(m[1])] if m[1] else [])
+    else:
+        m = re.search(r"(?<!\d)(\d{4})(?!\d)", raw)
+        return [int(m[1])] if m else []
+    if len(parts) > 1 and not 1 <= parts[1] <= 12 or len(parts) > 2 and not 1 <= parts[2] <= 31:
+        return parts[:1]
+    return parts
+
+
+def date_parts(value) -> dict | None:
+    """A date of a card as CSL date-parts, for citeproc, which reads no raw; None when no year can be read."""
+    parts = _parts(value)
+    return {"date-parts": [parts]} if parts else None
 
 
 def year(value) -> str:
@@ -245,7 +265,7 @@ def line(card: dict, edition: str) -> Rich:
         container = _title(bib.get("container-title"))
         eds = _editors(bib, w)
         first = _first(head, title, resp=[resp]) + f" // {container}" + (f" / {eds}" if eds else "")
-        areas = [first, _publication(bib, code), page]
+        areas = [first, _publication(bib, code), _volume_issue(bib, w), page]
     elif kind == "standard":
         number = _t(bib.get("number"))
         name = f"{number}. {title}" if number else title
@@ -290,7 +310,9 @@ def line(card: dict, edition: str) -> Rich:
         name = f"{title}. {w['vol']} {vol}" if vol and kind not in ANALYTIC else title
         first = _first(head, name, other=[_t(bib.get("genre")) if kind == "report" else ""], gmd=gmd,
                        resp=[resp, _editors(bib, w)])
-        areas = [first, _edition_text(bib.get("edition"), lang), _publication(bib, code), pages_total, isbn]
+        number = _t(bib.get("number")) if kind == "report" else ""
+        areas = [first, _edition_text(bib.get("edition"), lang), _publication(bib, code), pages_total,
+                 f"{w['no']} {number}" if number else "", isbn]
         if url:
             when = dmy(bib.get("accessed"))
             areas.append(f"URL: {url}" + (f" ({w['accessed']}: {when})" if when else ""))

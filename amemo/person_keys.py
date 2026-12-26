@@ -619,13 +619,14 @@ def take_person_keys(conn, uid: uuid.UUID, crystal: uuid.UUID, field: Any) -> No
     except KeysRefused:
         return
     states = {k.get("id"): k.get("state") for k in field.get("ids") or [] if isinstance(k, dict)}
+    sinces = {k.get("id"): _at(k.get("since")) for k in field.get("ids") or [] if isinstance(k, dict)}
     for env in field.get("statements") or []:
         claim = keys.parse_signed(env.get("signed")) if isinstance(env, dict) else None
         what = (claim or {}).get("what")
         if what not in KINDS or checked(conn, env, what) is None:
             continue
         if what == "person" and states.get(claim["id"]) in ("bound", "replaced", "barred"):
-            _take_id(conn, uid, crystal, claim, env, states[claim["id"]])
+            _take_id(conn, uid, crystal, claim, env, states[claim["id"]], since=sinces.get(claim["id"]))
         elif what == "computer":
             conn.execute("INSERT INTO computer_key (id, key, person, signed, sig) VALUES (%s, %s, %s, %s, %s) "
                          "ON CONFLICT (id, key) DO UPDATE SET signed = EXCLUDED.signed, sig = EXCLUDED.sig "
@@ -647,7 +648,7 @@ def take_person_keys(conn, uid: uuid.UUID, crystal: uuid.UUID, field: Any) -> No
     text_signatures.recheck(conn, uid)
 
 
-def _take_id(conn, uid, crystal, claim: dict, env: dict, state: str) -> None:
+def _take_id(conn, uid, crystal, claim: dict, env: dict, state: str, *, since: datetime | None = None) -> None:
     signed_uid = claim.get("uid")
     sig = keys.unb64url(env["sig"])
     if signed_uid != str(uid):                     # утверждение о прежнем uid — в former
@@ -660,9 +661,12 @@ def _take_id(conn, uid, crystal, claim: dict, env: dict, state: str) -> None:
         if state == "bound":                       # уникальный bound на (person, crystal): прежний — replaced
             conn.execute("UPDATE person_key SET state = 'replaced', since = now() WHERE person = %s "
                          "AND crystal = %s AND state = 'bound'", (uid, crystal))
-        conn.execute("INSERT INTO person_key (person, crystal, id, state, by, signed, sig) "
-                     "VALUES (%s, %s, %s, %s, 'server', %s, %s)", (uid, crystal, claim["id"], state,
-                                                                  env["signed"], sig))
+        # the server's since: a first full read gives every row the same time, and the holder of an id for cards
+        # is the earliest (people.holder, people._cards)
+        when = min(since, _now()) if since is not None else _now()
+        conn.execute("INSERT INTO person_key (person, crystal, id, state, by, signed, sig, seen, since) "
+                     "VALUES (%s, %s, %s, %s, 'server', %s, %s, %s, %s)", (uid, crystal, claim["id"], state,
+                                                                          env["signed"], sig, when, when))
     elif row[0] != state or row[1] is None:
         if state == "bound" and row[0] != "bound":
             conn.execute("UPDATE person_key SET state = 'replaced', since = now() WHERE person = %s "

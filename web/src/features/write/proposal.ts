@@ -38,6 +38,8 @@ export interface DraftSource {
   object_version: number;
   digest?: string;
   edition?: string;
+  /** The card of the edition as the draft shows it (lit-19); not sent. */
+  edition_label?: string;
   role?: "primary" | "secondary" | "derived";
   media_type?: string | null;
   selectors: { type: string; value: string; label?: string }[];
@@ -196,11 +198,13 @@ export function toProposal(
     ];
   }
   if (d.sources.length) {
-    payload.sources = d.sources.map(({ object_name: _name, media_type: _media, object, quote, ...pin }) => ({
-      ...pin,
-      ...(object ? { object: object.startsWith("obj:") ? object : `obj:${object}` } : {}),
-      ...(quote ? { quote } : {}),
-    }));
+    payload.sources = d.sources.map(
+      ({ object_name: _name, media_type: _media, edition_label: _card, object, quote, ...pin }) => ({
+        ...pin,
+        ...(object ? { object: object.startsWith("obj:") ? object : `obj:${object}` } : {}),
+        ...(quote ? { quote } : {}),
+      }),
+    );
     if (payload.basis === "author") delete payload.basis;
   } else {
     delete payload.sources;

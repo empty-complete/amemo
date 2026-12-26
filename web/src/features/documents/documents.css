@@ -119,6 +119,39 @@
   overflow-wrap: anywhere;
 }
 
+/* «Страницы», «Ещё документ», «Ещё файл» (lit-19) */
+.file-parts {
+  display: grid;
+  gap: var(--s-xs);
+}
+.file-parts h3 {
+  margin: 0;
+  font-size: inherit;
+  font-weight: 600;
+}
+.file-parts ul {
+  display: grid;
+  gap: var(--s-2xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.file-parts li {
+  display: flex;
+  gap: var(--s-sm);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.file-parts__range {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.file-parts__find {
+  display: grid;
+  gap: var(--s-xs);
+  max-width: 32rem;
+}
+
 /* «Папка» and the job with a count (lit-7) */
 .docs-add__buttons {
   display: flex;
@@ -226,6 +259,15 @@ fieldset.docs-filters__set {
 .docs-top p {
   margin: 0;
 }
+/* a program asks for a file (lit-16): name, full path, «Добавить» and «Нет» */
+.docs-request__item {
+  display: grid;
+  gap: var(--s-xs);
+}
+.docs-request__path {
+  overflow-wrap: anywhere;
+  font-size: 0.85em;
+}
 .docs-held__do {
   display: flex;
   flex-wrap: wrap;
@@ -288,4 +330,54 @@ fieldset.docs-filters__set {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--s-xs);
+}
+
+/* the bar of chosen rows (lit-17b): it stays in view while the list scrolls */
+.docs-select {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-xs) var(--s-sm, 10px);
+  padding: var(--s-xs) var(--s-md);
+  border: 1px solid var(--separator);
+  border-radius: var(--radius);
+  background: var(--background);
+}
+.docs-select__count {
+  font-weight: 600;
+}
+.docs-select__ask {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-xs);
+}
+.docs-row[data-chosen] {
+  background: var(--surface-secondary);
+}
+.docs-remove__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--s-xs);
+}
+
+/* «Выделения» (lit-36) */
+.highlights__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.75rem;
+}
+.highlights__row {
+  display: grid;
+  gap: 0.25rem;
+}
+.highlights__row blockquote {
+  margin: 0;
+  padding-inline-start: 0.75rem;
+  border-inline-start: 3px solid var(--border, currentColor);
 }

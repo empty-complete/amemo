@@ -444,10 +444,16 @@ export function RecordEditor(p: RecordEditorProps) {
       );
     };
     const { proposal, links } = toProposal(draft, tpl, { recordId: p.recordId, base: p.base, resolve });
+    const about = (draft.values.about as string[]) ?? [];
+    // a [[…]] target already named in «About» (picked via @) is not linked a second time with see_also
+    const named = new Set([...about, ...refsOf((proposal.payload as { about?: unknown }).about)]);
+    const sent = [...links, ...(p.extraLinks ?? [])].filter(
+      (l) => !(l.rel === "see_also" && named.has(l.dst)),
+    );
     if (p.together?.shared) {
       // a shared text: frozen in the room and written at once, no undo window («Запись общего текста»)
       setBusy(true);
-      const done = await p.together.save(proposal.payload as Record<string, unknown>);
+      const done = await p.together.save(proposal.payload as Record<string, unknown>, sent);
       setBusy(false);
       if (done === "saved" || done === "same") {
         dropDraft(p.draftKey);
@@ -456,12 +462,6 @@ export function RecordEditor(p: RecordEditorProps) {
       } else setSharedNote(done === "moved" ? t("live.new_edit_any") : t("live.not_saved"));
       return;
     }
-    const about = (draft.values.about as string[]) ?? [];
-    // a [[…]] target already named in «About» (picked via @) is not linked a second time with see_also
-    const named = new Set([...about, ...refsOf((proposal.payload as { about?: unknown }).about)]);
-    const sent = [...links, ...(p.extraLinks ?? [])].filter(
-      (l) => !(l.rel === "see_also" && named.has(l.dst)),
-    );
     submit(
       { proposals: [proposal], links: sent, ...(p.writeTo ? { crystal: p.writeTo } : {}) },
       {

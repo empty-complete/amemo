@@ -46,3 +46,19 @@ def test_one_function_for_both_formatters_and_a_refusal_for_an_unknown_style():
     with pytest.raises(styles.StyleUnknown) as e:
         styles.render(ALL, "nature")
     assert e.value.code == "style_unknown" and "gost-2008" in e.value.names
+
+
+def test_a_date_typed_by_hand_keeps_its_year_and_access_date_in_every_style():
+    # lists-3: «2020 г.», «2020–2021», «12.05.2020» and an access date «24.12.2026» are printed, not dropped
+    from amemo.cite import styles as all_styles
+    for raw in ("2020 г.", "2020–2021", "12.05.2020"):
+        card = {"id": "atm:1", "bib": {"type": "book", "language": "en", "title": "Deep learning",
+                                       "author": [{"family": "Smith", "given": "A."}], "publisher": "MIT Press",
+                                       "issued": {"raw": raw}}}
+        for style in ("apa", "elsevier-with-titles", "gost-2018"):
+            got = all_styles.render([card], style)["lines"][0]
+            assert "2020" in got["text"] and got["marks"] == [], (raw, style, got["text"])
+    page = {"id": "atm:2", "bib": {"type": "webpage", "language": "ru", "title": "Сайт", "URL": "https://x.org/a",
+                                   "accessed": {"raw": "24.12.2026"}}}
+    assert "24.12.2026" in all_styles.render([page], "gost-2018")["lines"][0]["text"]
+    assert "2026" in all_styles.render([page], "apa")["lines"][0]["text"]
