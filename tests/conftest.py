@@ -222,21 +222,63 @@ def app_connect(*args, **kwargs):
 # The migrations are applied once per process: a template database holds three schemas with every migration
 # (TEMPLATE_SCHEMAS, for pg, pg2 and a third, see third_schema), and each test gets a copy of it (CREATE DATABASE … TEMPLATE), dropped after
 # the test. db.prepare on such a schema finds no migration to apply and does the rest as before. The template is made
-# anew by each run from the code of that run, never kept between runs. A test file that tests the migrations
-# themselves, or counts the migrations applied, or connects to the test database by its address, keeps an empty
-# schema in the test database (OWN_ROAD).
+# anew by each run from the code of that run, never kept between runs. A test that tests the migrations themselves,
+# counts the migrations applied or connects to the test database by its address (OWN_ROAD in its own code or in the
+# code of a fixture it uses) keeps an empty schema in the test database.
 TEMPLATE_SCHEMAS = ("t_a", "t_b", "t_c")
 OWN_ROAD = re.compile(r"migrations_before|db\.migrate\b|schema_migrations|SQL_DIR|rehearse\(|_plan\(|TEST_DSNS|"
                       r"migrations_applied")
 _templates: dict[str, str] = {}
-_own_road: dict[str, bool] = {}
+_own_road: dict[object, bool] = {}
+
+
+_helpers: dict[str, re.Pattern | None] = {}
+
+
+def _own_road_helpers(path: str) -> re.Pattern | None:
+    """The functions of a test module whose code takes the own road, directly or through another such function."""
+    import ast
+
+    if path not in _helpers:
+        try:
+            source = Path(path).read_text(encoding="utf-8")
+            bodies = {node.name: ast.get_source_segment(source, node) or "" for node in ast.parse(source).body
+                      if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))}
+        except (OSError, SyntaxError, ValueError):
+            bodies = {}
+        marked = {name for name, body in bodies.items() if OWN_ROAD.search(body)}
+        while True:
+            calls = re.compile(r"\b(" + "|".join(map(re.escape, marked)) + r")\b") if marked else None
+            more = {name for name, body in bodies.items() if name not in marked and calls and calls.search(
+                body.split("\n", 1)[-1])}
+            if not more:
+                break
+            marked |= more
+        _helpers[path] = calls
+    return _helpers[path]
+
+
+def _code_says(func) -> bool:
+    import inspect
+
+    if func not in _own_road:
+        try:
+            source = inspect.getsource(func)
+            helpers = _own_road_helpers(inspect.getsourcefile(func) or "")
+            body = source.split("\n", 1)[-1] if source.lstrip().startswith(("def ", "async def ")) else source
+            _own_road[func] = bool(OWN_ROAD.search(source) or (helpers and helpers.search(body)))
+        except (OSError, TypeError):                     # no source to read: the safe road
+            _own_road[func] = True
+    return _own_road[func]
 
 
 def _keeps_own_road(request) -> bool:
-    path = str(request.path)
-    if path not in _own_road:
-        _own_road[path] = bool(OWN_ROAD.search(Path(path).read_text(encoding="utf-8")))
-    return _own_road[path]
+    """The test, or a fixture it uses (other than pg and the fixtures built on it), migrates or reads the migrations."""
+    if "migrations_before" in request.fixturenames or _code_says(request.function):
+        return True
+    defs = request.node._fixtureinfo.name2fixturedefs
+    return any(_code_says(d.func) for name, chain in defs.items() if name not in ("pg", "pg2", "dsn", "serve")
+               for d in chain)
 
 
 def _template(dsn: str) -> str:
