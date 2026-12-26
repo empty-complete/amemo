@@ -4761,6 +4761,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/team/admit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Впустить» (net-10, amemo team admit): after a restore from a copy the login by key is held (held in GET /team/settings); the administrator checks the members and lets them in by key again. Again — as it is. Administrator, the person (not a model) */
+        post: operations["admitTeam"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/team/members": {
         parameters: {
             query?: never;
@@ -5529,6 +5546,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/crystals/{id}/files/{digest}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                digest: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** «Забрать файл» from the person's own amemo (lit-31): DELETE /sync/objects/{digest} on the server of the connected cloud crystal, then an exchange. The own file and copies here stay. Only a person. Off on a team server */
+        delete: operations["takeBackCrystalFile"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/crystals/{id}/publish": {
         parameters: {
             query?: never;
@@ -5663,6 +5700,61 @@ export interface paths {
         put?: never;
         /** Finish an unfinished connection (GET /crystals, unfinished): set the crystal up here without the invitation code and start the first exchange in the background. A server naming a crystal of this device — 409 crystal_taken; a server of an older amemo without synchronisation — 409 server_old (update the server, then finish); another failure — 409 connect_unfinished; the connection stays listed either way. Only the person signed in to the app. Off on a team server */
         post: operations["finishRemote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/remotes/key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Подключить» for a crystal this base does not hold yet (net-10): the login by key of this computer. The address only from a key file or an amemo-add: link entered here in the last 10 minutes, or from crystal.mirror; another — 400 address_unknown and no request leaves. 403 key_refused («Нужна ссылка от администратора.»), 409 restored, no_key. Only a person. Off on a team server */
+        post: operations["keyRemote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/crystals/{id}/remote/key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Подключить» for a crystal of this base without a connection (net-10: own base or server restored from a copy, a 401): the login by key at the remembered address or crystal.mirror; the first exchange starts in the background. 403 key_refused, 409 restored, 400 address_unknown, no_key. Only a person. Off on a team server */
+        post: operations["keyRemoteCrystal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/crystals/{id}/team/admit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** POST /team/admit of the team server: «Впустить» (net-10). Only a person. Off on a team server */
+        post: operations["admitRemoteTeam"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6196,7 +6288,8 @@ export interface paths {
         /** Team server: a file for a later push, checked against its digest; no object is created until a push cites it. Member */
         put: operations["putSyncObject"];
         post?: never;
-        delete?: never;
+        /** Team server: «Забрать файл» (lit-31) — the bytes of the file leave the server; records and witnesses stay, the version stays without bytes (stored false) and the members learn it by the journal. The person who sent it or an administrator (403 not_yours); a file never sent — 404 not_sent. Only a person */
+        delete: operations["takeBackSyncObject"];
         options?: never;
         head?: never;
         patch?: never;
@@ -8414,6 +8507,8 @@ export interface components {
                     /** @enum {string} */
                     kind: "file" | "web" | "message";
                 }[];
+                /** @description Witnesses of checks (feature files_optional); a unit may carry them alone. More than the limit: 413 too_large */
+                witnesses?: Record<string, never>[];
             }[];
         };
         SyncPushed: {
@@ -8430,6 +8525,8 @@ export interface components {
                 signatures?: {
                     [key: string]: "kept" | "refused";
                 };
+                /** @description lit-30a: kept or refused for each witness of the unit, in order; the records are written in any case */
+                witnesses?: ("kept" | "refused")[];
                 records: {
                     id: string;
                     revision: string;
@@ -8873,6 +8970,11 @@ export interface components {
         TeamSettings: {
             /** @description «Приглашают: все» — true; «администраторы» — false (the default) */
             pass_on: boolean;
+            /** @description Only to an administrator, only in an answer (net-10): the server was restored from a copy of copied_at and holds the login by key until «Впустить» (POST /team/admit); null — not held. Absent — an older server */
+            held?: null | {
+                at?: string;
+                copied_at?: string | null;
+            };
         };
         TeamAgentTokenAsk: {
             /** @enum {boolean} */
@@ -9286,6 +9388,11 @@ export interface components {
             lost: number;
             /** Format: date-time */
             synced_at: string | null;
+            /**
+             * @description What the login by key met (net-10): restored — the server was restored and waits for its administrator (tried again every 5 minutes, after a day every hour); closed — refused, no more tries, a link is needed
+             * @enum {string|null}
+             */
+            key?: "restored" | "closed" | null;
             /** @description From the last exchange; null for an older server or before the first exchange */
             team?: {
                 /** @description «Приглашают: все» on the server */
@@ -9449,6 +9556,8 @@ export interface components {
             }[];
             /** @description The server of the crystal takes cards (feature cards of its last state); null — not known yet */
             server_cards?: boolean | null;
+            /** @description lit-31: the server takes a file without its bytes (feature files_optional): each cited file has its tick «Отправить файл», off for documents */
+            server_files?: boolean;
             /** @description Own cards whose work the cloud crystal already holds (lit-32, literature 10.8): «Уже есть в облаке: N». Publishing pairs each with that card and the records cite it; the card does not leave */
             already_there?: {
                 ref: string;
@@ -9477,8 +9586,10 @@ export interface components {
                 url: string | null;
                 /** Format: date-time */
                 retrieved_at: string | null;
-                /** @description lit-29: whether the bytes of the file leave; until the box of lit-31, true */
+                /** @description Whether the bytes of the file leave (lit-29, lit-31): a cited document goes only with its tick «Отправить файл», off by default, when the server takes a file without bytes; an older server and pictures of notes — true */
                 send?: boolean;
+                /** @description The cited versions of the file: the tick names the file by them in files of the preview and the publishing */
+                digests?: string[];
             }[];
             /** @description The links that leave with it (to a record of the cloud crystal or one that leaves too), exactly as they leave: their note and qualifiers are part of the digest */
             links: {
@@ -21438,8 +21549,16 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    /** @description The invitation code (the fragment of the link https://<address>/join#<code>) */
-                    code: string;
+                    /** @description The invitation code (the fragment of the link https://<address>/join#<code>). Without it and with proof — the login by key (net-10) */
+                    code?: string;
+                    /** @description The login by key without a code (net-10, feature join_key): join — the claim join signed by the key of this computer for this server (its public_url), this crystal, this uid, id and a nonce, at within 5 minutes; keys — the statements person, computer and cancel of this person; public — their public keys. Up to 32 KB (413 too_large). 400 proof_invalid (reason clock with server_time when the clock is off; a nonce used again); 403 key_refused — the same answer for: not an active member, the id is not bound here, the computer is not vouched for by that id or was cancelled, its last token here was closed from another; 409 restored — all of that fits, but the server was restored from a copy and waits for «Впустить». The login makes nobody a member and brings back nobody removed; the other tokens of the same computer key are revoked */
+                    proof?: {
+                        join?: Record<string, never>;
+                        keys?: Record<string, never>[];
+                        public?: {
+                            [key: string]: string;
+                        };
+                    };
                     /** @description Display name of a new person (1–200 characters); ignored by a device invitation */
                     name?: string;
                     /**
@@ -21465,7 +21584,31 @@ export interface operations {
             400: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
             429: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    admitTeam: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        held: null;
+                    };
+                };
+            };
             default: components["responses"]["Problem"];
         };
     };
@@ -23006,6 +23149,33 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    takeBackCrystalFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                digest: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        digest: string;
+                        taken: boolean;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     publishToCrystal: {
         parameters: {
             query?: never;
@@ -23021,6 +23191,10 @@ export interface operations {
                     refs: string[];
                     /** @default false */
                     with_links?: boolean;
+                    /** @description lit-31: the ticks «Отправить файл», {sha256 digest: true or false}; a cited document not named stays at home when the server takes a file without bytes (off by default); the preview and the publishing take the same map */
+                    files?: {
+                        [key: string]: boolean;
+                    };
                     /**
                      * @description net-2: the box of the mark; false — the records leave without same, and others see two rows when the ids differ
                      * @default true
@@ -23101,7 +23275,9 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    code: string;
+                    /** @description Without it and with key true — what the server can do for the login by key: {crystal, features, key_sets} (net-10) */
+                    code?: string;
+                    key?: boolean;
                     /**
                      * Format: uuid
                      * @description The person id that would join; with device it lets a code that this id used from this device within 15 minutes, while the token of that join was never used, show as a repeat
@@ -23326,6 +23502,93 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    keyRemote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    url: string;
+                    /** Format: uuid */
+                    crystal: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Connected */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        name: string;
+                        crystal: components["schemas"]["CrystalRef"];
+                        /** @enum {string|null} */
+                        role: "reader" | "member" | "admin" | null;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    keyRemoteCrystal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Connected */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        name: string;
+                        crystal: components["schemas"]["CrystalRef"];
+                        /** @enum {string|null} */
+                        role: "reader" | "member" | "admin" | null;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    admitRemoteTeam: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        held: null;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     disconnectRemote: {
         parameters: {
             query?: never;
@@ -23417,6 +23680,10 @@ export interface operations {
             content: {
                 "application/json": {
                     refs: string[];
+                    /** @description lit-31: the ticks «Отправить файл», {sha256 digest: true or false}; a cited document not named stays at home when the server takes a file without bytes (off by default); the preview and the publishing take the same map */
+                    files?: {
+                        [key: string]: boolean;
+                    };
                 };
             };
         };
@@ -24342,6 +24609,32 @@ export interface operations {
                     "application/json": {
                         digest: string;
                         stored: boolean;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    takeBackSyncObject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                digest: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        digest: string;
+                        taken: boolean;
                     };
                 };
             };

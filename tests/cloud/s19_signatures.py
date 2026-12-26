@@ -1,10 +1,9 @@
 """Signatures of texts (net-11): a new record and an edit of a member with a private key are signed, kept on the
-server and fit on the computer of another member; a member without a key writes as before and nobody gets a mark.
+server and fit on the computer of another member, and nobody gets a mark.
 
-Anna makes her private key in her own amemo; her first exchange presents her id and the key of the computer. Each of
-her texts then leaves with a signature, and the server answers `kept` in the same transaction as the revision. Boris
-has no key: his record leaves without a signature, and the server is not told anything else. On Boris's computer
-Anna's signatures are checked again over his copy: a right signature shows nothing at her name.
+The first exchange makes the private key of each member by itself and presents the id and the key of the computer.
+Each text then leaves with a signature, and the server answers `kept` in the same transaction as the revision. On
+Boris's computer Anna's signatures are checked again over his copy: a right signature shows nothing at her name.
 """
 from live import check, step
 
@@ -24,9 +23,10 @@ def _server_signatures(world, label: str) -> list[str]:
 def run(world):
     team = world.team("Анна", "Борис")
     anna, boris = team.members
-    with step("Anna makes her private key; the exchange presents her id and the key of the computer"):
-        anna.make_key()
+    with step("the first exchange made Anna's private key and presented her id and the key of the computer"):
         anna.exchange()
+        me = anna.get("/api/v1/identity")
+        check(me["key"]["state"] == "open", "Anna has no private key after the exchange", me)
         features = anna.sql(f"SELECT value FROM meta WHERE key = 'versions_features:{anna.team_id}'")
         check("signatures" in features, "the server does not take signatures", features)
     with step("a new record and an edit of Anna are signed and kept on the server"):
@@ -38,21 +38,24 @@ def run(world):
         check(len(kept) == 2 and all(k.endswith(":true") for k in kept), "a text of Anna is not signed and kept",
               kept)
         check(not any(k.startswith("none") for k in kept), "the server wrote a row without a signature", kept)
-    with step("Boris without a key writes as before: no signature, nothing refused"):
-        boris.write("Подпись: без ключа", crystal=boris.team_id)
+    with step("a record of Boris is signed with his own key"):
+        boris.write("Подпись: запись Бориса", crystal=boris.team_id)
         boris.exchange()
-        check(_server_signatures(world, "Подпись: без ключа") == [], "a text without a key got a signature")
-        check(boris.count("Подпись: без ключа", crystal=boris.team_id) == 1, "the record of Boris is not there")
+        kept = _server_signatures(world, "Подпись: запись Бориса")
+        check(len(kept) == 1 and kept[0].endswith(":true"), "the record of Boris is not signed and kept", kept)
+        check(boris.count("Подпись: запись Бориса", crystal=boris.team_id) == 1, "the record of Boris is not there")
     with step("Boris's copy checks Anna's signatures itself: they fit, and her name has no mark"):
         boris.exchange()
-        fits = boris.sql("SELECT coalesce(fits::text, 'null') FROM revision_signature WHERE signed IS NOT NULL")
+        fits = boris.sql("SELECT coalesce(s.fits::text, 'null') FROM revision_signature s JOIN atom_revision r "
+                         "ON r.id = s.revision WHERE s.signed IS NOT NULL "
+                         "AND r.payload->'label'->>'ru' LIKE 'Подпись: точка росы%'")
         check(fits.split() == ["true", "true"], "the signatures do not fit on Boris's computer", fits)
         mine = _local(boris, boris.team_id, "Подпись: точка росы, поправлено")
         view = boris.record(f"atm:{mine}")
         check("check" not in view, "a right signature shows a mark", view.get("check"))
     with step("Anna sees no mark at the record of Boris"):
         anna.exchange()
-        theirs = _local(anna, anna.team_id, "Подпись: без ключа")
-        check("check" not in anna.record(f"atm:{theirs}"), "a text without a signature got a mark")
-    world.report.append("- signatures: two texts of Anna kept on the server and fit at Boris; Boris without a key "
-                        "wrote as before")
+        theirs = _local(anna, anna.team_id, "Подпись: запись Бориса")
+        check("check" not in anna.record(f"atm:{theirs}"), "a right signature of Boris shows a mark")
+    world.report.append("- signatures: two texts of Anna and one of Boris kept on the server; they fit on the "
+                        "other computer")

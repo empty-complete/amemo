@@ -156,7 +156,7 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, prop
     когда пакет записан или когда его единственная ошибка — card_field_owned."""
     owned: list[_Owned] = []
     if not received and not _is_person(agent):
-        proposals = _card_patches(conn, proposals, owned)
+        proposals = _card_patches(conn, proposals, owned, pin=kwargs.get("on_stale", "reject") == "reject")
     result = _submit(conn, store, docs, proposals, links, agent=agent, received=received, owned=owned, **kwargs)
     violations = {i["code"] for i in result.report.get("issues", []) if i["severity"] == "violation"}
     if owned and (result.state == "approved" or violations == {"card_field_owned"}):
@@ -173,38 +173,65 @@ class _Owned:
     record_id: uuid.UUID
     offers: dict
     only: bool
+    kept: tuple = ()        # keys outside bib the program may not change (programs-2): named, never proposed
 
 
-def _card_patches(conn, proposals: Sequence[Proposal], owned: list) -> list:
+def _card_patches(conn, proposals: Sequence[Proposal], owned: list, *, pin: bool = True) -> list:
     """Тело карточки от программы: правка существующей карточки — её прежнее тело и заплатка cards.patch (происхождение
     agent); новая карточка — как пришла. label ставит служба (cards.label); bib_by из тела не берётся."""
     from dataclasses import replace
     out = []
     for i, p in enumerate(proposals):
         payload = p.payload if isinstance(getattr(p, "payload", None), dict) else None
-        if payload is None or not isinstance(payload.get("bib"), dict):
+        if payload is None:
             out.append(p)
             continue
-        body = {k: v for k, v in payload.items() if k != "bib_by"}
-        old, status, record_id = None, None, None
+        # the old record first: an edit of a card is a patch also when it carries no bib (programs-1)
+        old, status, record_id, n = None, None, None, None
         if p.record_id is not None:
             try:
                 record_id = uuid.UUID(str(p.record_id).removeprefix("atm:"))
             except ValueError:
                 record_id = None
             if record_id is not None:
-                row = conn.execute("SELECT r.payload, a.status FROM atom a JOIN atom_current r ON r.atom_id = a.id "
-                                   "WHERE a.id = %s", (record_id,)).fetchone()
+                row = conn.execute("SELECT r.payload, a.status, r.n FROM atom a JOIN atom_current r "
+                                   "ON r.atom_id = a.id WHERE a.id = %s", (record_id,)).fetchone()
                 if row is not None and cards.is_card("document", row[0]):
-                    old, status = row
+                    old, status, n = row
+        if old is None and not isinstance(payload.get("bib"), dict):
+            out.append(p)
+            continue
+        body = {k: v for k, v in payload.items() if k != "bib_by"}
         if old is not None:
-            bib, _, offers = cards.patch(old["bib"], old.get("bib_by") or {}, body["bib"], "agent",
-                                         verified=status == "verified")
-            body = {**{k: v for k, v in old.items() if k != "bib_by"},
-                    **{k: v for k, v in body.items() if k not in ("bib", "label")}, "bib": bib}
-            if offers:
+            verified = status == "verified"
+            changes = body["bib"] if isinstance(body.get("bib"), dict) else {}
+            bib, _, offers = cards.patch(old["bib"], old.get("bib_by") or {}, changes, "agent", verified=verified)
+            # keys outside bib (programs-2): nothing of a checked card; on a draft only an empty key, and in bib_en
+            # only a missing subfield
+            before = {k: v for k, v in old.items() if k != "bib_by"}
+            rest, kept = {}, []
+            for key, value in body.items():
+                if key in ("bib", "label") or before.get(key) == value:
+                    continue
+                was = before.get(key)
+                if key == "bib_en" and isinstance(value, dict) and isinstance(was, dict) and not verified:
+                    merged = {**value, **was}
+                    if any(was.get(k) not in (None, "", [], {}) and was.get(k) != v for k, v in value.items()):
+                        kept.append(key)
+                    if merged != was:
+                        rest[key] = merged
+                elif verified or was not in (None, "", [], {}):
+                    kept.append(key)
+                else:
+                    rest[key] = value
+            body = {**before, **rest, "bib": bib}
+            # the body is built from this revision: a newer one (the person's save meanwhile) refuses as stale
+            # (programs-4); not where a stale edit diverges instead (on_stale other than reject)
+            if pin and p.base_revision is None:
+                p = replace(p, base_revision=n)
+            if offers or kept:
                 label = payload.get("ref") if isinstance(payload.get("ref"), str) else f"items[{i}]"
-                owned.append(_Owned(label, record_id, offers, bib == old["bib"]))
+                owned.append(_Owned(label, record_id, offers, body == before, tuple(kept)))
         if not isinstance(body.get("label"), dict) or not body["label"]:
             name = cards.label(body["bib"], body.get("bib_en"), cards.own_file(conn, body))
             if name:
@@ -218,7 +245,7 @@ def _submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, pro
            provider=None, on_semantic_error: str = "raise", crystal: uuid.UUID | None = None,
            on_stale: str = "reject", same_thing: str = "warn", person_status: str = "verified",
            quotes: str = "strict", received: bool = False, origins: dict[str, str] | None = None,
-           card_origin: str | None = None, owned: Sequence = ()) -> Submitted:
+           card_origin: str | None = None, owned: Sequence = (), meet: bool = True) -> Submitted:
     """Проверить пакет уровнями 1–4 и записать его со статусами, итогами сверки и пунктами очереди (разд. 1.1).
 
     Ошибка (violation) любого уровня — пакет отклонён целиком (records.reject), записей нет. Ошибки окружения
@@ -259,7 +286,7 @@ def _submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, pro
     for one in owned:
         report.add(1, "violation" if one.only else "warning", "card_field_owned", one.label,
                    "These fields of the card were entered by a person or the card is checked: the values are kept as a "
-                   "proposal for the person, the fields are not changed", fields=sorted(one.offers))
+                   "proposal for the person, the fields are not changed", fields=sorted([*one.offers, *one.kept]))
     # виды кристалла: разрешённые и личные (план 2026-12-14-amemo-team-work, решения c и d) — тот же отказ на сервере
     # и на устройстве без сети
     team_kinds.check(conn, batch, report, crystal=crystal, agent=agent)
@@ -287,7 +314,8 @@ def _submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, pro
             written = _write(conn, batch, plans, checks, report, levels, degraded, agent=agent, activity=activity,
                              reason=reason, crystal=crystal, on_stale=on_stale, received=received, origins=origins,
                              card_origin=card_origin)
-        if not received and written.state == "approved":
+        # meet=False: the caller lets the cards meet itself, after it wrote what the meeting must see (Zotero keys)
+        if not received and meet and written.state == "approved":
             _meet_cards(conn, batch, written, agent=agent)
         return written
     except _Stale as e:

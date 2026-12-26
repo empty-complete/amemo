@@ -296,7 +296,10 @@ def part(conn, store, card, pages: str, *, agent: str, object_id: str | None = N
     (П6.23). У карточки несколько файлов — object_id называет нужный."""
     _, _, payload = _card(conn, card)
     span = cards._pages(pages)
-    files = [s for s in _own(payload) if object_id is None or s["object"].endswith(str(object_id))]
+    own = _own(payload)
+    if object_id is None and len({s["object"] for s in own}) > 1:
+        raise Refused("invalid_request", 422)       # several files: the range is of the one named (read-5 pages-1)
+    files = [s for s in own if object_id is None or s["object"].endswith(str(object_id))]
     if span is None or span[0] < 1 or not files:
         raise Refused("invalid_request", 422)
     src = files[0]

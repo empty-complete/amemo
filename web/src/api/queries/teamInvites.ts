@@ -28,10 +28,13 @@ export function teamInvitesApi(place: TeamPlace) {
         ),
       inviteDevice: async (member: string, close: string[]) =>
         data(await api.POST("/team/invitations", { body: { member, hours: 24, close } })),
+      /** «Впустить» after a restore from a copy (net-10). */
+      admit: async () => data(await api.POST("/team/admit")),
     };
   const id = place.crystal;
   return {
     settings: async () => data(await api.GET("/crystals/{id}/team/settings", { params: { path: { id } } })),
+    admit: async () => data(await api.POST("/crystals/{id}/team/admit", { params: { path: { id } } })),
     setPassOn: async (pass_on: boolean) =>
       data(await api.PUT("/crystals/{id}/team/settings", { params: { path: { id } }, body: { pass_on } })),
     agentToken: async (name: string) =>

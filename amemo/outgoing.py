@@ -197,14 +197,13 @@ def files_of(conn, body: dict, choice: dict | None = None) -> list[dict]:
         meta = object_wire(conn, object_id)
         if meta is None:
             continue
-        send = True
-        if choice:
-            versions = sorted(n for n in cited.get(object_id, ()) if isinstance(n, int))
-            digests = [r[0] for r in conn.execute(
-                "SELECT digest FROM object_version WHERE object_id = %s AND n = ANY(%s) AND digest IS NOT NULL",
-                (object_id, versions)).fetchall()] if versions else []
-            send = not digests or any(choice.get(d, True) for d in digests)
-        out.append({"object": f"obj:{object_id}", **meta, "send": send})
+        versions = sorted(n for n in cited.get(object_id, ()) if isinstance(n, int))
+        digests = [r[0] for r in conn.execute(
+            "SELECT digest FROM object_version WHERE object_id = %s AND n = ANY(%s) AND digest IS NOT NULL "
+            "ORDER BY n", (object_id, versions)).fetchall()] if versions else []
+        send = not choice or not digests or any(choice.get(d, True) for d in digests)
+        # digests (lit-31): the tick «Отправить файл» of the preview names the file by them
+        out.append({"object": f"obj:{object_id}", **meta, "send": send, "digests": digests})
     return out
 
 

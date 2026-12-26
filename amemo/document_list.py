@@ -68,7 +68,9 @@ STATE = """CASE
 RECORDS = """(SELECT count(DISTINCT cr.atom_id) FROM source cs JOIN atom_current cr ON cr.id = cs.atom_revision_id
   JOIN atom ca ON ca.id = cr.atom_id WHERE ca.status <> ALL(%(retired)s) AND ca.id IS DISTINCT FROM d.card AND {cited}
   AND NOT (ca.kind = 'document' AND cr.payload ? 'bib')
-  AND ((d.object IS NOT NULL AND cs.object_id = d.object) OR (d.card IS NOT NULL AND cs.edition_id = d.card)))"""
+  AND ((d.object IS NOT NULL AND cs.object_id = d.object) OR (d.card IS NOT NULL AND (cs.edition_id = d.card
+    OR cs.edition_id IN (SELECT ml.src_atom FROM link ml WHERE ml.rel = 'merged_into' AND ml.dst_atom = d.card
+      AND ml.retired_at IS NULL)))))"""
 
 # Строки двух родов. Карточка, старая запись document и редакция без текущей edition_of (5.9): объект — первый
 # собственный источник-файл.
@@ -320,19 +322,15 @@ def remove(conn, ids: list[str], *, agent: str) -> dict:
             "SELECT count(DISTINCT cr.atom_id) FROM source cs JOIN atom_current cr ON cr.id = cs.atom_revision_id "
             "JOIN atom ca ON ca.id = cr.atom_id WHERE ca.status <> ALL(%s) AND NOT (ca.id = ANY(%s)) "
             "AND NOT (ca.kind = 'document' AND cr.payload ? 'bib') "
-            "AND (cs.object_id = ANY(%s) OR cs.edition_id = ANY(%s))",
-            (RETIRED, cards_, objects_, cards_)).fetchone()[0]
+            "AND (cs.object_id = ANY(%s) OR cs.edition_id = ANY(%s) OR cs.edition_id IN (SELECT ml.src_atom FROM "
+            "link ml WHERE ml.rel = 'merged_into' AND ml.dst_atom = ANY(%s) AND ml.retired_at IS NULL))",
+            (RETIRED, cards_, objects_, cards_, cards_)).fetchone()[0]
         if cited:
             raise Cited(cited)
         at = conn.execute("SELECT now()").fetchone()[0]
         for atom_id in cards_:
             records_mod.set_status_locked(conn, "atom", atom_id, "deprecated", agent=agent, reason="removed from "
                                           "Documents", at=at)
-        for object_id in files:
-            conn.execute(
-                "INSERT INTO document_preference (object_id, version, remote_url, archived) VALUES (%s, "
-                "(SELECT max(n) FROM object_version WHERE object_id = %s), NULL, true) "
-                "ON CONFLICT (object_id) DO UPDATE SET archived = true", (object_id, object_id))
         # a file that another current card or edition still holds keeps its place and its page text
         held = {r[0] for r in conn.execute(
             "SELECT hs.object_id FROM source hs JOIN atom_current hr ON hr.id = hs.atom_revision_id "
@@ -340,6 +338,13 @@ def remove(conn, ids: list[str], *, agent: str) -> dict:
             "AND ha.kind IN ('document', 'edition') AND ha.status <> ALL(%s) AND NOT (ha.id = ANY(%s))",
             (objects_, RETIRED, cards_))}
         objects_ = [o for o in objects_ if o not in held]
+        # the mark goes on the files of removed cards too: without it the file comes back at once as a row without a
+        # card (HELD leaves the retired card out) and «Создать» makes the card again (read-4 moved-select-0)
+        for object_id in objects_:
+            conn.execute(
+                "INSERT INTO document_preference (object_id, version, remote_url, archived) VALUES (%s, "
+                "(SELECT max(n) FROM object_version WHERE object_id = %s), NULL, true) "
+                "ON CONFLICT (object_id) DO UPDATE SET archived = true", (object_id, object_id))
         if objects_:
             conn.execute("UPDATE object_place SET gone_at = %s WHERE object_id = ANY(%s) AND gone_at IS NULL",
                          (at, objects_))

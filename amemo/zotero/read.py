@@ -27,18 +27,21 @@ zotero: одна работа за раз, счёт идёт по страниц
 from __future__ import annotations
 
 import json
+import logging
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
 import psycopg
 
-from .. import cards, check, places
+from .. import cards, check, places, records
 from ..cite import citekeys
 from ..ids import uuid7
 from ..ocfl_store import ObjectStore
 from . import client, map as zmap
 from .client import ZOTERO_URL, ZoteroError
+
+log = logging.getLogger(__name__)
 
 JOB = "zotero"
 BATCH = 100                     # карточек в одном пакете записи
@@ -227,7 +230,7 @@ def _known_file(conn, md5: str | None) -> tuple[uuid.UUID, int, str] | None:
 def _card_of(conn, library: str, item_key: str) -> uuid.UUID | None:
     row = conn.execute("SELECT atom_id FROM zotero_item WHERE library = %s AND item_key = %s AND atom_id IS NOT NULL "
                        "LIMIT 1", (library, item_key)).fetchone()
-    return row[0] if row else None
+    return records.follow(conn, row[0]) if row else None        # a joined card leads to the card that stays
 
 
 def _body(bib: dict, label: str, own: tuple | None, ref: str) -> dict:
@@ -246,7 +249,7 @@ def _write_cards(conn, store, docs, plans: list[dict], *, agent: str, keep=None)
         chunk = plans[start:start + BATCH]
         with conn.transaction():
             result = check.submit(conn, store, docs, [check.Proposal("atom", p["body"]) for p in chunk], agent=agent,
-                                  card_origin="zotero", reason="Zotero")
+                                  card_origin="zotero", reason="Zotero", meet=False)
             ids = [uuid.UUID(str(r["record_id"])) for r in result.records] if result.state == "approved" else []
             for p, atom in zip(chunk, ids):
                 if keep is not None:
@@ -257,11 +260,21 @@ def _write_cards(conn, store, docs, plans: list[dict], *, agent: str, keep=None)
         for p in chunk:
             with conn.transaction():
                 one = check.submit(conn, store, docs, [check.Proposal("atom", p["body"])], agent=agent,
-                                   card_origin="zotero", reason="Zotero")
+                                   card_origin="zotero", reason="Zotero", meet=False)
                 atom = uuid.UUID(str(one.records[0]["record_id"])) if one.state == "approved" else None
                 if atom is not None and keep is not None:
                     keep(p, atom)
             out.append(atom)
+    from .. import card_pairs
+
+    # the cards meet the others only now: the meeting reads their Zotero attachments (keep), which a join without a
+    # question must see (read-4 same-work-1)
+    for atom in out:
+        if atom is not None:
+            try:
+                card_pairs.meet(conn, atom, agent=agent)
+            except Exception:                         # noqa: BLE001 — встреча не валит запись
+                log.warning("a card did not meet the others", exc_info=True)
     return out
 
 
@@ -445,7 +458,7 @@ def _card_and_version(conn, library: str, item_key: str) -> tuple[uuid.UUID | No
     """Карточка элемента и версия, которую amemo видел в последний раз (строка элемента или вложения без родителя)."""
     row = conn.execute("SELECT atom_id, version FROM zotero_item WHERE library = %s AND item_key = %s "
                        "AND atom_id IS NOT NULL ORDER BY attachment_key LIMIT 1", (library, item_key)).fetchone()
-    return (row[0], row[1]) if row else (None, None)
+    return (records.follow(conn, row[0]), row[1]) if row else (None, None)
 
 
 def _norm_title(value) -> str:

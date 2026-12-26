@@ -5041,9 +5041,15 @@ paths:
           application/json:
             schema:
               type: object
-              required: [code]
               properties:
-                code: { type: string, description: "The invitation code (the fragment of the link https://<address>/join#<code>)" }
+                code: { type: string, description: "The invitation code (the fragment of the link https://<address>/join#<code>). Without it and with proof — the login by key (net-10)" }
+                proof:
+                  type: object
+                  description: "The login by key without a code (net-10, feature join_key): join — the claim join signed by the key of this computer for this server (its public_url), this crystal, this uid, id and a nonce, at within 5 minutes; keys — the statements person, computer and cancel of this person; public — their public keys. Up to 32 KB (413 too_large). 400 proof_invalid (reason clock with server_time when the clock is off; a nonce used again); 403 key_refused — the same answer for: not an active member, the id is not bound here, the computer is not vouched for by that id or was cancelled, its last token here was closed from another; 409 restored — all of that fits, but the server was restored from a copy and waits for «Впустить». The login makes nobody a member and brings back nobody removed; the other tokens of the same computer key are revoked"
+                  properties:
+                    join: { type: object }
+                    keys: { type: array, items: { type: object } }
+                    public: { type: object, additionalProperties: { type: string } }
                 name: { type: string, description: "Display name of a new person (1–200 characters); ignored by a device invitation" }
                 uid: { type: [string, "null"], format: uuid, description: "The person id from the joiner's own amemo; without it the server issues one" }
                 device: { type: string, description: "Name of this device (up to 200 characters)" }
@@ -5052,7 +5058,17 @@ paths:
         "400": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
+        "413": { $ref: "#/components/responses/Problem" }
         "429": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /team/admit:
+    post:
+      tags: [team]
+      operationId: admitTeam
+      summary: "«Впустить» (net-10, amemo team admit): after a restore from a copy the login by key is held (held in GET /team/settings); the administrator checks the members and lets them in by key again. Again — as it is. Administrator, the person (not a model)"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [held], properties: { held: { type: "null" } } } } } }
         default: { $ref: "#/components/responses/Problem" }
 
   /team/members:
@@ -5746,6 +5762,17 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
         default: { $ref: "#/components/responses/Problem" }
 
+  /crystals/{id}/files/{digest}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: digest, in: path, required: true, schema: { type: string, pattern: "^sha256:[0-9a-f]{64}$" } }
+    delete:
+      tags: [sync]
+      operationId: takeBackCrystalFile
+      summary: "«Забрать файл» from the person's own amemo (lit-31): DELETE /sync/objects/{digest} on the server of the connected cloud crystal, then an exchange. The own file and copies here stay. Only a person. Off on a team server"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [digest, taken], properties: { digest: { type: string }, taken: { type: boolean } } } } } }
+        default: { $ref: "#/components/responses/Problem" }
   /crystals/{id}/publish:
     parameters:
       - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -5763,6 +5790,7 @@ paths:
               properties:
                 refs: { type: array, items: { type: string }, minItems: 1 }
                 with_links: { type: boolean, default: false }
+                files: { type: object, additionalProperties: { type: boolean }, description: "lit-31: the ticks «Отправить файл», {sha256 digest: true or false}; a cited document not named stays at home when the server takes a file without bytes (off by default); the preview and the publishing take the same map" }
                 mark: { type: boolean, default: true, description: "net-2: the box of the mark; false — the records leave without same, and others see two rows when the ids differ" }
                 digest: { type: string, description: "Required: the digest of the publish preview (digest; digest_with_links with with_links; with records chosen by hand, the digest of a preview of exactly those records). A missing one or another one (the text, a link or a file changed after the preview) — 409 version_moved, and nothing is moved. A private record, a record about a person, a <private> mark (also in a link note or a file name) or a reference to a personal record — 409 with that code (amemo.outgoing). Everything the sending checks is checked before anything moves: a file that could not be sent — 409 personal_file. The own records stay as they are (import path, author, links): only the body on the wire leaves without import and origin fields" }
       responses:
@@ -5814,9 +5842,9 @@ paths:
           application/json:
             schema:
               type: object
-              required: [code]
               properties:
-                code: { type: string }
+                code: { type: string, description: "Without it and with key true — what the server can do for the login by key: {crystal, features, key_sets} (net-10)" }
+                key: { type: boolean }
                 uid: { type: string, format: uuid, description: "The person id that would join; with device it lets a code that this id used from this device within 15 minutes, while the token of that join was never used, show as a repeat" }
                 device: { type: string, description: "The device name that the join sends" }
       responses:
@@ -5967,6 +5995,40 @@ paths:
                   keep: { type: string, enum: [full, brief], description: "As chosen in the connect window: brief starts no first exchange" }
         default: { $ref: "#/components/responses/Problem" }
 
+  /remotes/key:
+    post:
+      tags: [sync]
+      operationId: keyRemote
+      summary: "«Подключить» for a crystal this base does not hold yet (net-10): the login by key of this computer. The address only from a key file or an amemo-add: link entered here in the last 10 minutes, or from crystal.mirror; another — 400 address_unknown and no request leaves. 403 key_refused («Нужна ссылка от администратора.»), 409 restored, no_key. Only a person. Off on a team server"
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [url, crystal], properties: { url: { type: string }, crystal: { type: string, format: uuid } } } } }
+      responses:
+        "201": { description: Connected, content: { application/json: { schema: { type: object, required: [name, crystal, role], properties: { name: { type: string }, crystal: { $ref: "#/components/schemas/CrystalRef" }, role: { type: [string, "null"], enum: [reader, member, admin, null] } } } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /crystals/{id}/remote/key:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [sync]
+      operationId: keyRemoteCrystal
+      summary: "«Подключить» for a crystal of this base without a connection (net-10: own base or server restored from a copy, a 401): the login by key at the remembered address or crystal.mirror; the first exchange starts in the background. 403 key_refused, 409 restored, 400 address_unknown, no_key. Only a person. Off on a team server"
+      responses:
+        "201": { description: Connected, content: { application/json: { schema: { type: object, required: [name, crystal, role], properties: { name: { type: string }, crystal: { $ref: "#/components/schemas/CrystalRef" }, role: { type: [string, "null"], enum: [reader, member, admin, null] } } } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /crystals/{id}/team/admit:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [team]
+      operationId: admitRemoteTeam
+      summary: "POST /team/admit of the team server: «Впустить» (net-10). Only a person. Off on a team server"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [held], properties: { held: { type: "null" } } } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
   /crystals/{id}/remote:
     parameters:
       - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -6037,6 +6099,7 @@ paths:
               required: [refs]
               properties:
                 refs: { type: array, items: { type: string }, minItems: 1 }
+                files: { type: object, additionalProperties: { type: boolean }, description: "lit-31: the ticks «Отправить файл», {sha256 digest: true or false}; a cited document not named stays at home when the server takes a file without bytes (off by default); the preview and the publishing take the same map" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PublishPreview" } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -6492,6 +6555,13 @@ paths:
       requestBody: { required: true, content: { application/octet-stream: { schema: { type: string, format: binary } } } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [digest, stored], properties: { digest: { type: string }, stored: { type: boolean } } } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    delete:
+      tags: [sync]
+      operationId: takeBackSyncObject
+      summary: "Team server: «Забрать файл» (lit-31) — the bytes of the file leave the server; records and witnesses stay, the version stays without bytes (stored false) and the members learn it by the journal. The person who sent it or an administrator (403 not_yours); a file never sent — 404 not_sent. Only a person"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [digest, taken], properties: { digest: { type: string }, taken: { type: boolean } } } } } }
         default: { $ref: "#/components/responses/Problem" }
 
   /sync/push:
@@ -8873,6 +8943,7 @@ components:
               records: { type: array, items: { type: object, required: [id, revision, n, payload], additionalProperties: false, properties: { id: { type: string, format: uuid }, revision: { type: string, format: uuid }, n: { type: integer, minimum: 1, description: "With propose a hint only: the server gives the number" }, payload: { type: object }, base: { type: integer, minimum: 1, description: "An edit of a record the server knows, from this revision number (sending again after a restore)" }, propose: { type: boolean, const: true, description: "A proposed version (features: propose): it waits for a member's decision whatever its base; only a person" }, parent: { type: string, format: uuid, description: "With propose: the server's revision this version starts from" }, signature: { $ref: "#/components/schemas/SignedEnvelope", description: "features: signatures — the claim text over this body (net-11); the text is written whatever the signature" }, checked: { type: boolean, const: true, description: "A document card its person marked as right (feature cards): the server gives it verified, without it auto_verified. Only on a body with bib and with a person's token, else 400 bad_request" } } } }
               links: { type: array, items: { type: object, required: [id, rel, src, dst], properties: { id: { type: string, format: uuid }, rel: { type: string }, src: { type: string }, dst: { type: string } } } }
               objects: { type: array, items: { type: object, required: [id, kind], properties: { id: { type: string, format: uuid }, kind: { type: string, enum: [file, web, message] } } } }
+              witnesses: { type: array, maxItems: 200, items: { type: object, description: "lit-30a: a witness of a check, {signed, sig} (claim witness) or, where there are no keys, {claim: {record, text, source, digest, quote, verdict, page, at}}" }, description: "Witnesses of checks (feature files_optional); a unit may carry them alone. More than the limit: 413 too_large" }
     SyncPushed:
       type: object
       required: [format, units]
@@ -8889,6 +8960,7 @@ components:
               replayed: { type: boolean }
               report: { type: [object, "null"] }
               signatures: { type: object, additionalProperties: { type: string, enum: [kept, refused] }, description: "features: signatures — revision → kept or refused; absent when no record was signed" }
+              witnesses: { type: array, items: { type: string, enum: [kept, refused] }, description: "lit-30a: kept or refused for each witness of the unit, in order; the records are written in any case" }
               records: { type: array, items: { type: object, required: [id, revision, status], properties: { id: { type: string }, revision: { type: string }, status: { type: [string, "null"] }, review_state: { type: string, enum: [none, pending, accepted, declined], description: "pending — the revision waits for a decision (a proposed version)" }, n: { type: [integer, "null"], description: "The number of the revision on the server" }, same: { type: string, enum: [main], description: "The proposed version equals the main one: nothing new was written, revision is the main revision" } } } }
     Connections:
       type: object
@@ -9299,6 +9371,14 @@ components:
       additionalProperties: false
       properties:
         pass_on: { type: boolean, description: "«Приглашают: все» — true; «администраторы» — false (the default)" }
+        held:
+          description: "Only to an administrator, only in an answer (net-10): the server was restored from a copy of copied_at and holds the login by key until «Впустить» (POST /team/admit); null — not held. Absent — an older server"
+          oneOf:
+            - type: "null"
+            - type: object
+              properties:
+                at: { type: string }
+                copied_at: { type: [string, "null"] }
 
     TeamAgentTokenAsk:
       type: object
@@ -9707,6 +9787,7 @@ components:
         reading: { type: ["object", "null"], required: [done, of], properties: { done: { type: integer }, of: { type: integer } }, description: "A read of the server that has not reached the end of its journal yet (the first exchange): position done of of; it goes on from the last page applied. null — nothing left to read" }
         lost: { type: integer, description: "Records whose revision the server had before a reconnection and does not have now (restored from a backup); kept here, sent again only on request (amemo remote sync NAME --resend-lost)" }
         synced_at: { type: [string, "null"], format: date-time }
+        key: { type: [string, "null"], enum: [restored, closed, null], description: "What the login by key met (net-10): restored — the server was restored and waits for its administrator (tried again every 5 minutes, after a day every hour); closed — refused, no more tries, a link is needed" }
         team:
           type: ["object", "null"]
           required: [pass_on, joined, name]
@@ -9842,6 +9923,7 @@ components:
           description: "Own cards the records cite (literature 10.8): each leaves as a copy in its wire form, the own card stays at home. chain — only the chain cites it. Its item in outgoing has document: true"
           items: { type: object, required: [ref, label, stays, chain], properties: { ref: { type: string }, label: { type: string }, stays: { type: array, items: { type: string, enum: [abstract, note, keyword, accessed, citation-key, URL, call-number] }, description: "Fields of the card that stay at home" }, chain: { type: boolean } } }
         server_cards: { type: [boolean, "null"], description: "The server of the crystal takes cards (feature cards of its last state); null — not known yet" }
+        server_files: { type: boolean, description: "lit-31: the server takes a file without its bytes (feature files_optional): each cited file has its tick «Отправить файл», off for documents" }
         already_there:
           type: array
           description: "Own cards whose work the cloud crystal already holds (lit-32, literature 10.8): «Уже есть в облаке: N». Publishing pairs each with that card and the records cite it; the card does not leave"
@@ -9857,7 +9939,7 @@ components:
         removed: { type: array, items: { type: string }, description: "Fields that do not leave, such as provenance.import_path" }
         refused: { type: array, items: { type: string, enum: [private_record, person_record, private_mark, personal_reference, no_record] }, description: "Why the record may not leave; empty — it may" }
         new_tags: { type: array, items: { type: string }, description: "Tags the cloud crystal does not use yet" }
-        files: { type: array, items: { type: object, required: [object, name, kind, media_type, url, retrieved_at], properties: { object: { type: string }, name: { type: [string, "null"] }, kind: { type: string }, media_type: { type: [string, "null"] }, url: { type: [string, "null"], description: "The address of a cited page: it leaves as it is" }, retrieved_at: { type: [string, "null"], format: date-time }, send: { type: boolean, description: "lit-29: whether the bytes of the file leave; until the box of lit-31, true" } } }, description: "The files it cites, exactly as they leave" }
+        files: { type: array, items: { type: object, required: [object, name, kind, media_type, url, retrieved_at], properties: { object: { type: string }, name: { type: [string, "null"] }, kind: { type: string }, media_type: { type: [string, "null"] }, url: { type: [string, "null"], description: "The address of a cited page: it leaves as it is" }, retrieved_at: { type: [string, "null"], format: date-time }, send: { type: boolean, description: "Whether the bytes of the file leave (lit-29, lit-31): a cited document goes only with its tick «Отправить файл», off by default, when the server takes a file without bytes; an older server and pictures of notes — true" }, digests: { type: array, items: { type: string }, description: "The cited versions of the file: the tick names the file by them in files of the preview and the publishing" } } }, description: "The files it cites, exactly as they leave" }
         links: { type: array, items: { type: object, required: [rel, target, label, note, qualifiers, confidence], properties: { rel: { type: string }, target: { type: string }, label: { type: string }, note: { type: [string, "null"] }, qualifiers: { type: [object, "null"] }, confidence: { type: [number, "null"] } } }, description: "The links that leave with it (to a record of the cloud crystal or one that leaves too), exactly as they leave: their note and qualifiers are part of the digest" }
         mentions: { type: array, items: { type: object, required: [ref, label, how], properties: { ref: { type: string }, label: { type: string }, how: { type: string, enum: [reference, title] } } }, description: "Personal records named in the text (atm: ids; [[Title]] and @Name by a title or another name), at most 50" }
         mentions_total: { type: integer, description: "All personal records named in the text; more than mentions holds when the list was cut" }

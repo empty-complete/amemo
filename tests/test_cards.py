@@ -30,6 +30,14 @@ def body_of(kb, record_id) -> dict:
 
 # --- П5.2: название по правилу ---
 
+def test_a_date_of_a_wrong_shape_gives_no_year_and_no_error():
+    """programs-5: {"date-parts": [2019]} raised TypeError in _year and closed «Документы» with 500."""
+    from amemo.cite import citekeys
+    wrong = {"type": "book", "title": "Ветер", "issued": {"date-parts": [2019]}}
+    assert cards._year(wrong) == "" and citekeys._base(wrong) == "veter"
+    assert cards._year({"issued": {"date-parts": [[2019]]}}) == "2019"
+
+
 def test_p5_2_the_label_follows_its_rule():
     assert cards.label(STANDARD) == {"ru": "СП 20.13330.2016 Нагрузки и воздействия"}
     assert cards.label({"type": "book", "title": "Метеостанции"}) == {"ru": "Метеостанции"}
