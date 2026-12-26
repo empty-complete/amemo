@@ -193,6 +193,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/references/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Сохранить» of «Экспорт» (literature 8.1): the cards of source as one file — bibtex (.bib for BibTeX and biblatex), ris or csl (CSL-JSON). paths — «С путями»: only the person of this amemo; without it no path is in the file. Off on a team server */
+        post: operations["exportReferences"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/references/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The remembered export files, newest first. Only the person of this amemo; off on a team server */
+        get: operations["listExportFiles"];
+        put?: never;
+        /** Remember an export file in a folder the person chose: {ticket} of the folder dialog of the app, or {path} typed in the browser (the rule of the path, 6.2; the service the app started takes only a ticket — 403 ticket_required). amemo names the file and writes it the first time; a file of that name already in the folder is not touched. Only the person of this amemo */
+        post: operations["rememberExportFile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/references/files/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** amemo no longer writes this file; the file stays on the disk. Only the person of this amemo */
+        delete: operations["forgetExportFile"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/references/files/{id}/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Обновить»: the file is written again, through a temporary file. 409 export_changed — the file was changed elsewhere (line ends do not count): send how replace («Заменить») or beside («Сохранить рядом», a new name). Only the person of this amemo */
+        post: operations["refreshExportFile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/references/styles/restore": {
         parameters: {
             query?: never;
@@ -11540,6 +11609,45 @@ export interface components {
             parent: string | null;
             here: boolean;
         };
+        ExportRequest: {
+            /** @description Exactly one of refs, folder, tag, keys or text */
+            source: {
+                refs?: string[];
+                folder?: string;
+                tag?: string;
+                keys?: string[];
+                text?: string;
+            };
+            /**
+             * @default bibtex
+             * @enum {string}
+             */
+            format: "bibtex" | "ris" | "csl";
+            /** @default false */
+            paths: boolean;
+        };
+        ExportFile: {
+            text: string;
+            name: string;
+            mime: string;
+            count: number;
+        };
+        ExportFileRemembered: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            folder: string;
+            /** @enum {string} */
+            format: "bibtex" | "ris" | "csl";
+            paths: boolean;
+            source?: {
+                [key: string]: unknown;
+            };
+            /** Format: date-time */
+            written_at?: string | null;
+            /** @description false — this computer cannot reach the folder (another side) */
+            reachable: boolean;
+        };
         StyleTableChange: {
             styles: components["schemas"]["ReferenceStyle"][];
             last: string;
@@ -12211,6 +12319,143 @@ export interface operations {
             404: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
             503: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    exportReferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExportRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportFile"];
+                };
+            };
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listExportFiles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["ExportFileRemembered"][];
+                    };
+                };
+            };
+            403: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    rememberExportFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExportRequest"] & {
+                    ticket?: string;
+                    path?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportFileRemembered"];
+                };
+            };
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    forgetExportFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Forgotten */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    refreshExportFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    how?: "replace" | "beside";
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportFileRemembered"];
+                };
+            };
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };
