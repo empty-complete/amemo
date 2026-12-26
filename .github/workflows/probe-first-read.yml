@@ -23,4 +23,4 @@ jobs:
           python-version: "3.12"
       - run: pip install -q -e ".[dev]"
       - name: profile of applying 2 000 records (empty base)
-        run: PROBE_N=2000 pytest -q -s -p no:cacheprovider "tests/test_probe_first_exchange.py::test_probe_first_read[empty]"
+        run: PROBE_N=2000 pytest -q -s -p no:cacheprovider tests/test_probe_first_exchange.py -k empty
