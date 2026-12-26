@@ -16,6 +16,7 @@ import hashlib
 import http.client
 import ipaddress
 import json
+import logging
 import platform
 import re
 import socket
@@ -31,6 +32,8 @@ import psycopg
 
 from . import identity, limits, settings, team
 from .ids import uuid7
+
+log = logging.getLogger(__name__)
 
 TIMEOUT = 15.0               # на одно действие сокета
 DEADLINE = 30.0              # на весь запрос _request: соединение, заголовки и тело
@@ -651,6 +654,9 @@ def preview(conn: psycopg.Connection, address: str, code: str, *, agent: str | N
             asked["uid"] = me["uid"]
         try:
             seen = _request("POST", f"{url}/api/v1/join/preview", body=asked, opener=opener)
+            kept = kept_preview(url, code) if seen.get("repeat") else None
+            if kept:                          # короткий ответ повтора без записей: «да» про «созданный заново?»,
+                seen = {**kept, **seen}       # «Вы там» и записи первого ответа остаются в силе
         except RemoteError as e:
             # «Повторить» после обрыва входа: код мог быть уже принят, и предпросмотр его отвергает. Ответ первого
             # раза помнится 15 минут — по нему вход тем же кодом идёт ещё раз (fix-1); сервер решит, повтор ли это
@@ -743,8 +749,20 @@ def add(conn: psycopg.Connection, address: str, code: str, *, agent: str, name: 
                           f"«{question['name']}» kept here ({question['by']}): answer whether it is the same crystal "
                           "made again (rebuilt true or false) — the code is not spent", code="rebuilt_question",
                           status=409)
+    # приглашение устройства человека, чей id там другой («Вы там: Анна», «Доступ»): «Подключить» берёт тот id
+    # (identity.adopt) — после входа, а отказы adopt (identity_taken; подключения под своим id — identity_remote)
+    # приходят до того, как код потрачен. Свои записи переходят на тот id вместе с человеком (ON UPDATE CASCADE)
+    member = (seen or {}).get("member") if (seen or {}).get("device") else None
+    adopting = member["uid"] if isinstance(member, dict) and isinstance(member.get("uid"), str) \
+        and member["uid"] != me["uid"] else None
+    if adopting is not None:
+        try:
+            identity.may_adopt(conn, agent, adopting)
+        except identity.IdentityError as e:
+            raise RemoteError(str(e), code=e.code if e.code in ("identity_taken", "identity_remote")
+                              else "bad_answer", status=409) from None
     # person_name — имя из поля окна «Имя» (api.remote_connect): уходит при входе, Профиль меняет вызывающий
-    asked = {"code": (code or "").strip(), "name": person_name or me["name"], "uid": me["uid"],
+    asked = {"code": (code or "").strip(), "name": person_name or me["name"], "uid": adopting or me["uid"],
              "device": _device(device)}
     try:
         made = _join(url, asked, opener)
@@ -763,7 +781,17 @@ def add(conn: psycopg.Connection, address: str, code: str, *, agent: str, name: 
         raise _lost(RemoteError("the answer of the server has no token", code="unreachable", status=503))
     named = (made.get("crystal") or {}).get("id")
     before = conn.execute("SELECT name FROM remote WHERE crystal = %s", (named,)).fetchone() if named else None
+    adopted = False
     try:
+        said = (made.get("member") or {}).get("uid")
+        if said is not None and str(said) != asked["uid"]:
+            # сервер говорит о людях только то, что касается владельца этого компьютера: другой uid в ответе — не
+            # его вход; токен отзывается, здесь ничего не остаётся
+            raise RemoteError("the server answered for another person than the one who joined", code="bad_answer",
+                              status=502)
+        if adopting is not None:
+            identity.adopt(conn, agent, adopting)
+            adopted = True
         stored = _store(conn, url, made, name, moved, agent=agent)
         if question and rebuilt and before is None and named == (seen.get("crystal") or {}).get("id"):
             stored["rebuilt"] = rebuild(conn, question["crystal"], stored["name"])
@@ -775,6 +803,11 @@ def add(conn: psycopg.Connection, address: str, code: str, *, agent: str, name: 
         # возвращается в прежнее состояние (её записи не трогаются)
         if not conn.autocommit:
             conn.rollback()
+        elif adopted:                         # id взят, а подключение не записано: прежний id возвращается
+            try:
+                identity.adopt(conn, agent, me["uid"])
+            except identity.IdentityError:
+                log.warning("the id %s stays after a failed connection", adopting)
         if before is not None:
             conn.execute("UPDATE remote SET token = '', token_id = NULL, sync = false, sync_state = 'detached', "
                          "state = 'removed' WHERE name = %s AND token = %s", (before[0], made.get("token")))

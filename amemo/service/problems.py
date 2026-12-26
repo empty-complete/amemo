@@ -29,6 +29,7 @@ from starlette.responses import JSONResponse
 
 from .. import api, binding, bundle, db, embed, graph_roles, link_review, mine, objects, records, review, tasks, \
     sync, sync_docs, team, updates, vocab
+from .. import remote as remote_mod
 from ..canon import CanonError
 from ..check import CheckError
 from ..crystals import CrystalError
@@ -191,6 +192,13 @@ def to_problem(exc: BaseException) -> Problem:
     if isinstance(exc, tasks.TaskError):
         status, code = TASK.get(exc.code, (400, "bad_request"))
         return Problem(status, code, message)
+    if isinstance(exc, sync.SyncError) and exc.status == 401:
+        # 401 чужого сервера — строка в окне или у кристалла, не вход в своё amemo (web client.ts просит токен на
+        # любой 401): у сервера отозван токен этого компьютера
+        return Problem(409, "access_revoked", message)
+    if isinstance(exc, remote_mod.RemoteError) and exc.status == 401:
+        # сервер по ссылке (прокси с паролем, чужая служба) просит вход: для этого окна — не сервер amemo
+        return Problem(409, "bad_answer", message)
     if isinstance(exc, (sync.SyncError, sync_docs.SyncError)):
         # fields of the server's problem (places, whole_removes, base, main, proposal, issues …) reach the person
         # through their own amemo (server-9)

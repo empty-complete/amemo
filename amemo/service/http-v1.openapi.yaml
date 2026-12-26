@@ -6678,6 +6678,11 @@ components:
         created_at: { type: string, format: date-time }
         last_used_at: { type: [string, "null"], format: date-time }
         revoked_at: { type: [string, "null"], format: date-time }
+        current:
+          type: boolean
+          description: >-
+            The token this request came with (the computer or browser in use). «Выйти» closes it; the window of
+            «Отозвать» does not offer it. Servers before 0.1.0a19 do not send it.
 
     TeamTokenList:
       type: object

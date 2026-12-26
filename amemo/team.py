@@ -801,7 +801,9 @@ def remove(conn: psycopg.Connection, uid, *, actor: uuid.UUID | None, address: s
         conn.execute("UPDATE member SET removed_at = now(), removed_by = %s WHERE person = %s", (actor, person))
         revoked = conn.execute("UPDATE access_token SET revoked_at = now(), revoked_by = %s "
                                "WHERE person = %s AND revoked_at IS NULL", (actor, person)).rowcount
-        conn.execute("DELETE FROM invitation WHERE member = %s AND used_at IS NULL", (person,))
+        # всякий неиспользованный код, что впустил бы этот uid (устройства, приглашения автора), чей бы он ни был:
+        # вернуть исключённого может только «Вернуть», сделанное после исключения
+        conn.execute("DELETE FROM invitation WHERE (member = %(p)s OR author = %(p)s) AND used_at IS NULL", {"p": person})
         expired = _expire_issued(conn, person, keep_own_devices=False)
         _log(conn, "member_remove", actor=actor, person=person, address=address,
              detail={"role": role, "tokens_revoked": revoked, "invitations_expired": expired})
@@ -864,9 +866,10 @@ def _token_view(row) -> dict:
             "revoked_at": revoked_at.isoformat() if revoked_at else None}
 
 
-def tokens(conn: psycopg.Connection, *, person=None) -> dict:
+def tokens(conn: psycopg.Connection, *, person=None, current=None) -> dict:
     """Токены устройств (одного человека или все) и ждущие приглашения устройств: участник видит и те, что для него
-    создал администратор."""
+    создал администратор. current — токен, которым спросили: у него current true («Выйти» закрывает его, окно
+    «Отозвать» его не предлагает)."""
     _require(conn)
     where, params = ("WHERE person = %s", (_uid(person),)) if person is not None else ("", ())
     rows = conn.execute("SELECT id, person, device, created_at, last_used_at, revoked_at FROM access_token "
@@ -875,7 +878,8 @@ def tokens(conn: psycopg.Connection, *, person=None) -> dict:
     pending = conn.execute(f"SELECT {INVITATION_COLUMNS} FROM invitation WHERE member IS NOT NULL "
                            f"AND used_at IS NULL AND expires_at > now() {where} ORDER BY created_at DESC",
                            params).fetchall()
-    return {"tokens": [_token_view(r) for r in rows], "device_invitations": [_invitation_view(r) for r in pending]}
+    return {"tokens": [{**_token_view(r), "current": current is not None and r[0] == current} for r in rows],
+            "device_invitations": [_invitation_view(r) for r in pending]}
 
 
 def token_owner(conn: psycopg.Connection, token_id) -> uuid.UUID:

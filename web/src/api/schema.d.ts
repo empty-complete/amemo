@@ -5747,6 +5747,8 @@ export interface components {
             last_used_at: string | null;
             /** Format: date-time */
             revoked_at: string | null;
+            /** @description The token this request came with (the computer or browser in use). «Выйти» closes it; the window of «Отозвать» does not offer it. Servers before 0.1.0a19 do not send it. */
+            current?: boolean;
         };
         TeamTokenList: {
             tokens: components["schemas"]["TeamToken"][];
