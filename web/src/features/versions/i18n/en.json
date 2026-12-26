@@ -64,7 +64,6 @@
       "shared": "the shared one",
       "head": "{{line}} (current)"
     },
-    "key": "struck out — what you compare with, underlined — here",
     "same": "Same text and properties.",
     "is_current": "This is the current version.",
     "no_text": "The text stayed with its author.",
@@ -170,8 +169,7 @@
       "mentions_more_other": "And {{count}} more.",
       "mentions_more_few": "And {{count}} more.",
       "mentions_more_many": "And {{count}} more.",
-      "text": "The text as it leaves",
-      "text_and_files": "This text and the files leave."
+      "text": "The text as it leaves"
     },
     "summary": {
       "title": "Versions in “{{crystal}}”",

@@ -137,9 +137,8 @@ export function SendVersion({
                 </p>
               ) : (
                 <>
-                  <p className="vsend__note">
-                    {t(p.files.length ? "versions.send.text_and_files" : "versions.send.only_text")}
-                  </p>
+                  {/* with files the list «Уйдут файлы:» above already says what leaves */}
+                  {!p.files.length && <p className="vsend__note">{t("versions.send.only_text")}</p>}
                   {p.parent_proven === false && (
                     <p className="crymerge__warn">
                       <Icon name="warn" />

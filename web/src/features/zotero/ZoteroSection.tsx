@@ -92,7 +92,8 @@ export function ZoteroSection() {
   const nothing = !v.whole && v.picked.length === 0;
   return (
     <div className="zotero">
-      <Row label={t("zotero.title")}>
+      {/* the section is already called «Zotero»: the row says what the switch does, the switch keeps the name */}
+      <Row label={t("zotero.enable")}>
         <Switch
           label={t("zotero.title")}
           checked={v.enabled}

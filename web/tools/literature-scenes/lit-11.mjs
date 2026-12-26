@@ -14,14 +14,12 @@ export default ({ open, shot }) => ({
           },
         }),
     );
+    // records open at /atom/: a miss fails the scene instead of taking a picture of the list
     await open(page, "/ui/records");
-    const first = page.locator("a[href*='/record/']").first();
-    if (await first.count()) await first.click();
-    await page
-      .locator(".srcpanel")
-      .first()
-      .waitFor({ timeout: 5000 })
-      .catch(() => {});
+    await page.locator("a[href*='/atom/']").first().click();
+    const panel = page.locator(".srcpanel").first();
+    await panel.waitFor({ timeout: 5000 });
+    await panel.scrollIntoViewIfNeeded();
     await shot(page, "lit11-around");
   },
 });

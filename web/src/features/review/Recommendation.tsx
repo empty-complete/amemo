@@ -22,6 +22,7 @@ export function RecChip({ rec }: { rec: Rec }) {
       title={`${what} · ${sure}: ${rec.reason}`}
     >
       <Icon name="crystal" size={12} />
+      <span className="sr-only">{t("review.rec_title")}: </span>
       {what}
       {!rec.sure && <span className="recchip__unsure">?</span>}
     </span>
