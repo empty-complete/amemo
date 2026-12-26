@@ -2,7 +2,7 @@
 import pymupdf
 import pytest
 
-from amemo import cards_fill, check, document_list, objects, visibility
+from amemo import cards_fill, check, document_list, objects, page_text, visibility
 from amemo.check import Proposal
 from test_service_write import PERSON, V1
 
@@ -150,3 +150,15 @@ def test_p6_25_remove_refuses_a_cited_document_and_otherwise_keeps_file_copy_and
     assert free.read_bytes().startswith(b"%PDF")
     assert store.head(c.object_id) == 1 and objects.locate(kb, store, c.object_id, 1).is_file()
     assert kb.execute("SELECT count(*) FROM object_held WHERE digest = %s", (b.digest,)).fetchone()[0] == 1
+
+
+def test_removed_document_is_marked_forgotten_and_a_later_read_does_not_store_its_text_again(kb, store, tmp_path):
+    # text-lookup-3: «Убрать» deleted the text without the mark, so the next read of the kept copy stored it again
+    path = pdf(tmp_path / "gone.pdf", text="Расчёт стеклопакета на снеговую нагрузку.")
+    v = objects.add_file(kb, store, path, agent=PERSON).version
+    card = cards_fill.from_file(kb, store, v.object_id, v.n, agent=PERSON, file=path)
+    objects.extraction(kb, store, v.object_id, v.n)
+    assert document_list.remove(kb, [str(card)], agent=PERSON) == {"removed": 1}
+    assert page_text.forgotten(kb, v.digest)
+    objects.extraction(kb, store, v.object_id, v.n)
+    assert kb.execute("SELECT count(*) FROM object_text WHERE digest = %s", (v.digest,)).fetchone()[0] == 0
