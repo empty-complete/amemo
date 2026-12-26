@@ -47,6 +47,17 @@
 > When amemo updates itself, it makes a backup before it changes the database. If you update by hand, make a backup
 > first: `amemo backup create`.
 
+**New in 0.1.0a19.**
+
+- **Versions of one record.** A record in your own and in a cloud crystal keeps its versions. You can compare them,
+  merge them and send them to others.
+- **Private key.** Settings → Profile → **Private key** → **Make**. The key signs your records and stays with you
+  only: a password-protected file and 12 words.
+- **A server by invitation.** The server of a cloud crystal is installed from a ready Docker image. A member pastes
+  the invitation link into Settings → Crystals → **Connect a crystal**.
+- **Files stay in their place.** amemo no longer copies files from the documents folder. It remembers where a file
+  lies and its fingerprint. Earlier copies stay.
+
 ## Download and install
 
 **Windows 10 and 11.** [amemo-setup-windows-x64.exe](https://github.com/empty-complete/amemo/releases/download/updates/amemo-setup-windows-x64.exe) —
@@ -114,7 +125,7 @@ other records.
   <tr>
     <td width="50%" valign="top">
       <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/record-dark.png"><img alt="The record TH-20 humidity accuracy: its value, its text and the quote highlighted on the PDF page" src="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/record-light.png"></picture>
-      <h3>A claim next to its source</h3> A record reads like a note: properties, a Markdown body and the quote highlighted on the real page of the file. Cited files are stored once by content hash and never go missing.
+      <h3>A claim next to its source</h3> A record reads like a note: properties, a Markdown body and the quote highlighted on the real page of the file. Files stay in their folder: amemo remembers their place and fingerprint and does not copy them.
     </td>
     <td width="50%" valign="top">
       <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/review-dark.png"><img alt="Review: the queue on the left; the claim, the quote, the records around it and the decision buttons on the right" src="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/review-light.png"></picture>
@@ -141,7 +152,7 @@ other records.
 - **Several crystals.** You can keep a separate crystal for a topic, a project or notes moved from another app.
   Create, rename, merge: Settings → Crystals. The switcher on the Capture screen, in the record list, in search and on
   the map picks one crystal or **All crystals**. New records go to «Входящие» (inbox), agents' records to «От агентов».
-- **Moving from Obsidian, Notion and Evernote.** Settings → Crystals → **Move from another app**: amemo shows what it
+- **Moving from Obsidian, Notion and Evernote.** Settings → Crystals → **Moving from another app**: amemo shows what it
   will move and what it cannot, then moves notes, folders, tags, links and attachments into a new crystal.
 - **Tags and links in the text.** Type `#tag` right in the text; tags filter the record list and the map, and Settings
   → Tags renames and merges them. `[[Title]]` links the thought to another record, `@Name` marks a person.
@@ -198,7 +209,7 @@ An agent writes as a model, never as you, and its records go through the checks.
 first and to record its findings at the end.
 
 **Cloud chats.** Claude and ChatGPT in the browser and on the phone cannot see programs on your computer; they need an
-address on the internet. **Open access for cloud chats** gets one through your [Tailscale](https://tailscale.com/)
+address on the internet. **Allow access** in Connections → Cloud chats gets one through your [Tailscale](https://tailscale.com/)
 account; your own HTTPS address works too. Paste the address into the chat as your own connector, press **Connect a
 chat** in amemo, tick the crystals the chat can see and type the code from amemo on the sign-in page. Access is off by
 default. A chat works while the computer is on and amemo is running. Cloud chats have not been tried on real accounts
@@ -240,8 +251,8 @@ The jobs of the Catalyst team have not been tried on real subscriptions and keys
 
 ## Cloud crystals and working as a team
 
-A cloud crystal lives on [your own server](https://github.com/empty-complete/amemo/blob/v0.1.0a19/docs/team-server.md). One person with several computers can use it, or a
-team.
+A cloud crystal lives on [your own server](https://github.com/empty-complete/amemo/blob/v0.1.0a19/docs/team-server.md).
+The server is installed from a ready Docker image. One person with several computers can use it, or a team.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/crystals-dark.png">
@@ -261,8 +272,9 @@ team.
   **Merge…**, **Keep mine** or **Send…**. Members accept a version that was sent, merge it or keep it as a branch.
   **Versions** draws the graph of changes: press a dot to see how it differs from your current text. The previous text
   stays in the versions, and an action can be undone. A reader compares and merges at home; a member can send a version.
-- **One person on several machines.** Copy **My id** from Settings → Profile on the first computer and paste it into
-  **This is me on another machine** on the second. Do this before you connect cloud crystals.
+- **Private key and several machines.** Settings → Profile → **Private key** → **Make**. Save the key to a
+  password-protected file and write down the 12 words. The key never goes to the server. On the second computer press
+  **Enter key** and give the file or the words: amemo knows it is you. Do this before you connect cloud crystals.
 - **Projects and Trust.** Bind a repository folder to a crystal: Settings → Crystals → Projects → **Bind a folder**,
   or `amemo project bind CRYSTAL_ID`. Commit the `.amemo.toml` that appears. Each member presses **Trust** for this
   project once in their own amemo. After that, agents in the folder write the project's decisions, deviations and
