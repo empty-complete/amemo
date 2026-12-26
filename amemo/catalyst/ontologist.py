@@ -78,17 +78,18 @@ def propose(conn, owner, snapshot, args):
     if set(args) != {"concepts", "templates"}:
         raise Refused("invalid_arguments")
     _, doc = _current(conn, crystal)
-    codes = {(c["scheme"], c["code"]) for c in args["concepts"] if isinstance(c.get("code"), str)}
-    names = {t["code"] for t in args["templates"] if isinstance(t.get("code"), str)}
-    joined = {
-        "format": "amemo.ontology/1",
-        "id": "proposal",
-        "version": "1.0.0",
-        "core": artifact.core().version,
-        "concepts": [c for c in doc["concepts"] if (c["scheme"], c["code"]) not in codes] + args["concepts"],
-        "templates": [t for t in doc["templates"] if t["code"] not in names] + args["templates"],
-    }
     try:
+        codes = {(c["scheme"], c["code"]) for c in args["concepts"] if isinstance(c.get("code"), str)}
+        names = {t["code"] for t in args["templates"] if isinstance(t.get("code"), str)}
+        joined = {
+            "format": "amemo.ontology/1",
+            # the crystal's own ontology, changed: its id and version stay, the digest tells the two apart
+            "id": doc["id"],
+            "version": doc["version"],
+            "core": artifact.core().version,
+            "concepts": [c for c in doc["concepts"] if (c["scheme"], c["code"]) not in codes] + args["concepts"],
+            "templates": [t for t in doc["templates"] if t["code"] not in names] + args["templates"],
+        }
         raw = encode(joined)
         lock = make_lock(joined, raw, {"kind": "local", "path": "ontology.json"})
         artifact.verify(encode(lock), raw)
