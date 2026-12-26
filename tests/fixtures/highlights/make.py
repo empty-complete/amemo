@@ -36,3 +36,10 @@ def make(path: Path, pages: list[str], marks: list[tuple], *, labels: int | None
     doc.save(path)
     doc.close()
     return path
+
+
+if __name__ == "__main__":      # e2e (web/e2e/service/highlights.spec.ts): python make.py <out.pdf>
+    import sys
+    make(Path(sys.argv[1]), ["Introduction to the facade study of the station.",
+                             "The brackets lose a third of the heat of the whole wall in winter."],
+         [(2, "lose a third of the heat", "the main figure", "highlight")])

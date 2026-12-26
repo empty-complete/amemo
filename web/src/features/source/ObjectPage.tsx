@@ -15,6 +15,7 @@ import { type LangString, pickText } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
 import { useCopy } from "../../ui/useCopy";
 import { FileBlock } from "../documents/FileBlock";
+import { Highlights } from "../documents/Highlights";
 import { Body } from "../record/Body";
 import { DocumentActions } from "./DocumentActions";
 import "../record/record.css";
@@ -233,6 +234,8 @@ function ObjectView_({ o }: { o: Obj }) {
       <Brief objectId={o.id} />
 
       <FileBlock o={o} type={fileType(o, lang)} owner={own} />
+
+      {own && <Highlights id={o.id} />}
 
       <section className="widget" aria-label={t("source.preview")}>
         <h2>{t("source.preview")}</h2>

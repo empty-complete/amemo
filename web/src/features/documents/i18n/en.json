@@ -14,7 +14,8 @@
       "choose": "Choose",
       "correct": "Correct",
       "remove": "Remove",
-      "clear": "Clear"
+      "clear": "Clear",
+      "to_record": "To record"
     },
     "empty": "No documents.",
     "added": "Added: {{count}}",
@@ -242,6 +243,11 @@
       "title_many": "Remove {{count}} documents?"
     },
     "selected_few": "{{count}} selected",
-    "selected_many": "{{count}} selected"
+    "selected_many": "{{count}} selected",
+    "highlights": {
+      "count": "Highlights: {{count}}",
+      "failed": "Zotero gave no highlights.",
+      "record": "Record"
+    }
   }
 }
