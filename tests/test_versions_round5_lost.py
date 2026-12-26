@@ -3,10 +3,11 @@ The server is restored from an older copy: the cloud line's head is the newest r
 the revisions it lost stand above it with the mark «есть только у вас» (only_yours), until they are sent again."""
 import pytest
 
-from amemo import sync
+from amemo import records, sync
 from amemo.versions import actions, view
 from amemo.versions.errors import VersionError
 from test_versions_rebuild import _lost_revision, doc, labels, twins  # noqa: F401
+from versions_support import write
 
 pytest_plugins = ["test_team_service", "sync_support"]
 
@@ -32,10 +33,13 @@ def test_a_revision_the_server_lost_is_marked_and_the_head_is_the_confirmed_one(
 
 
 def test_an_edit_not_sent_yet_is_not_marked(twins):  # noqa: F811
+    """A revision the server never knew (no sync_known row) waits to be sent: it is not lost, and it is the head."""
     b, p, t = twins["b"], twins["p"], twins["t"]
-    b.write(records=[(t, 1, doc("Правка, которая ещё не ушла"))])
+    with sync.applying(b.conn, b.crystal):
+        unsent = str(records.commit(b.conn, [records.Item("atom", doc("Правка, которая ещё не ушла"), t,
+                                                          checkpoint=True)], agent=b.agent).revisions[0].revision_id)
+    assert b.conn.execute("SELECT 1 FROM sync_known WHERE ref = %s", (unsent,)).fetchone() is None
     line, dots = cloud_dots(b, p, t)
-    unsent = next(i for i, n in dots.items() if i != first_revision(b.conn, t))
     assert dots[unsent]["only_yours"] is False and line["head"] == unsent
 
 
@@ -102,3 +106,62 @@ def test_a_base_the_server_still_lacks_asks_to_send_what_only_you_have_first(twi
     sync.resend_lost(b.conn, "team", agent=b.agent, transport=b.transport)
     b.exchange()
     send(b, p)                                   # with the lost revision back on the server, the version goes
+
+
+def server_texts(world, t, state):
+    server = world["server"]
+    wire = world["b"].conn.execute("SELECT coalesce(origin, id) FROM atom WHERE id = %s", (t,)).fetchone()[0]
+    return server, wire, [r[0] for r in server.execute(
+        "SELECT payload FROM atom_revision WHERE atom_id = %s AND review_state = %s ORDER BY n", (wire, state))]
+
+
+def test_after_a_restore_and_a_colleagues_edit_the_send_keeps_the_edit(twins):  # noqa: F811
+    """I took L, the server was restored without it, and a colleague then changed another field and the label on the
+    restored server: the base of my version is the last text both share (revision 1), so the preview takes nothing
+    of the colleague's away and the label both changed is a place to decide (send-r6-lost-base-names-head)."""
+    a, b, p, t = twins["a"], twins["b"], twins["p"], twins["t"]
+    start = own_head(b, t)[2]
+    with sync.applying(b.conn, b.crystal):
+        lost = records.commit(b.conn, [records.Item("atom", {**start, "label": {"ru": "Моя потерянная"}}, t,
+                                                     checkpoint=True)], agent=b.agent).revisions[0].revision_id
+        b.conn.execute("INSERT INTO sync_known (ref, remote, kind, confirmed) SELECT %s, id, 'revision', false "
+                       "FROM remote", (lost,))
+    actions.take(b.conn, f"atm:{p}", {"revision": str(lost), "head": str(own_head(b, p)[0])}, agent=b.agent)
+    _, n, payload = own_head(b, p)
+    b.write(records=[(p, n, {**payload, "tags": ["моё"]})], crystal=None)
+    a.exchange()
+    wire = b.conn.execute("SELECT coalesce(origin, id) FROM atom WHERE id = %s", (t,)).fetchone()[0]
+    record = a.conn.execute("SELECT id FROM atom WHERE crystal = %s AND coalesce(origin, id) = %s",
+                            (a.crystal, wire)).fetchone()[0]
+    theirs = own_head(a, record)[2]
+    a.write(records=[(record, 1, {**theirs, "summary_plain": {"ru": "Дополнение коллеги"},
+                                  "label": {"ru": "Название коллеги"}})])
+    b.exchange()
+    preview = actions.send_preview(b.conn, f"atm:{p}", {"crystal": str(b.crystal)}, agent=b.agent)
+    assert not [c for c in preview["changes"] if c["field"] == "summary_plain"]
+    assert preview["places"] >= 1                                       # the label both changed
+
+
+def test_a_taken_declined_version_the_server_lost_sends_from_its_confirmed_base(twins):  # noqa: F811
+    """I took a declined version; the server never sends it back after a restore. My edit goes from the main
+    revision the branch was made from, not into a refusal that never ends (send-r6-base-lost-branch-never-ends)."""
+    b, p, t = twins["b"], twins["p"], twins["t"]
+    first, _, body = own_head(b, t)
+    first_wire = b.conn.execute("SELECT coalesce(origin, id) FROM atom_revision WHERE id = %s", (first,)).fetchone()[0]
+    with sync.applying(b.conn, b.crystal):
+        write(b.conn, {**body, "label": {"ru": "Отклонённая ветка"}}, record_id=t, agent=b.agent, parents=[first_wire])
+    branch = b.conn.execute("SELECT id FROM atom_revision WHERE atom_id = %s ORDER BY n DESC LIMIT 1",
+                            (t,)).fetchone()[0]
+    b.conn.execute("ALTER TABLE atom_revision DISABLE TRIGGER atom_revision_immutable")
+    try:
+        b.conn.execute("UPDATE atom_revision SET review_state = 'declined' WHERE id = %s", (branch,))
+    finally:
+        b.conn.execute("ALTER TABLE atom_revision ENABLE TRIGGER atom_revision_immutable")
+    b.conn.execute("INSERT INTO sync_known (ref, remote, kind, confirmed) SELECT %s, id, 'revision', false "
+                   "FROM remote", (branch,))
+    actions.take(b.conn, f"atm:{p}", {"revision": str(branch), "head": str(own_head(b, p)[0])}, agent=b.agent)
+    _, n, payload = own_head(b, p)
+    b.write(records=[(p, n, {**payload, "tags": ["моё"]})], crystal=None)
+    send(b, p)                                   # before: 409 base_lost on every click
+    server, wire, pending = server_texts(twins, t, "pending")
+    assert any(x.get("tags") == ["моё"] for x in pending)
