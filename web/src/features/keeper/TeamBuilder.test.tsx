@@ -71,7 +71,8 @@ test("two reviewed style copies stay distinct, cancellation leaves the preset an
     await chooseValue(user, "Инициатива", "medium");
     await user.click(screen.getByRole("button", { name: "Посмотреть изменение" }));
     // the change in Russian words, not the service's English summary
-    expect(await screen.findByText("Сохранён свой стиль")).toBeInTheDocument();
+    expect(await screen.findByText("Сохранить свой стиль")).toBeInTheDocument();
+    expect(screen.queryByText("Сохранён свой стиль")).toBeNull();
     expect(screen.queryByText("Save custom work style")).toBeNull();
     await user.click(
       await screen.findByRole("button", { name: confirm ? "Подтвердить изменение" : "Отменить" }),

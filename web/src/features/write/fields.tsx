@@ -44,11 +44,14 @@ function RefField({
   value,
   labels,
   onChange,
+  crystal,
 }: {
   f: FormField;
   value: string[];
   labels: Record<string, string>;
   onChange: (v: string[], labels: Record<string, string>) => void;
+  /** A typed link: records of the accepted kinds from the record's crystal; «О чём» and objects search everywhere. */
+  crystal?: string | null;
 }) {
   const { t } = useTranslation();
   const { lang } = useText();
@@ -65,8 +68,14 @@ function RefField({
     setRestoreFocus(false);
   }, [restoreFocus]);
   // объект — атом любого вида: поиск по всем записям, правило поля kinds (прежде entity_classes) сужает выбор
-  const hits = useQuery(q.pick("atom", query));
   const kinds = f.accepts?.kinds?.length ? f.accepts.kinds : (f.accepts?.entity_classes ?? []);
+  // the service filters by one kind and by crystal; several kinds take a longer list, filtered here
+  const typed = f.type === "record" && kinds.length > 0;
+  const hits = useQuery(
+    typed
+      ? q.pick("atom", query, kinds.length > 1 ? 50 : 8, kinds.length === 1 ? kinds[0] : undefined, crystal)
+      : q.pick("atom", query),
+  );
   const items = (hits.data?.items ?? []).filter(
     (h) => !value.includes(h.ref) && (!kinds.length || !h.kind || kinds.includes(h.kind)),
   );
@@ -587,6 +596,7 @@ export function PropertyEditor({
                 f={f}
                 value={v}
                 labels={labels}
+                crystal={crystal}
                 onChange={(x, l) => onChange({ ...draft, links: { ...draft.links, [rel]: x } }, l)}
               />
               {f.required && !v.length && <span className="need">{t("card.need")}</span>}

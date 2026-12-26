@@ -103,7 +103,12 @@ export function TeamBuilder({
       ) : offer ? (
         <>
           <h4>{t("teamBuilder.confirm_title")}</h4>
-          <p>{offer.action ? t(`teamBuilder.reason_${offer.action}`) : t("teamBuilder.reason_other")}</p>
+          {/* what will be done: the past-tense reason_* words are for the history */}
+          <p>
+            {t(`teamBuilder.offer_${offer.action ?? "other"}`, {
+              defaultValue: t("teamBuilder.offer_other"),
+            })}
+          </p>
           {offer.matches.length > 0 && (
             <p>
               {t("teamBuilder.matches")} {offer.matches.map(roleName).join(", ")}
