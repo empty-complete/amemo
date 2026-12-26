@@ -68,6 +68,15 @@
   display: grid;
   gap: var(--s-3xs);
 }
+.kinds:empty {
+  display: none;
+}
+.kinds__acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-xs);
+}
 .kinds .cite {
   width: 100%;
   border: 0;

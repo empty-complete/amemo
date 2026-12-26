@@ -236,7 +236,8 @@ textarea.fld {
 .prop[data-invalid] .fld {
   border-color: var(--danger);
 }
-.fielderr {
+.fielderr,
+.modal__in .fielderr {
   margin: 0;
   color: var(--danger);
   font-size: var(--t-meta);

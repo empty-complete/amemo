@@ -10,7 +10,7 @@ import { allRecordRefs, q, type RecordFilter } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { RECORD_MIME } from "../../app/shell/Library";
 import { CrystalLabel } from "../../ui/CrystalLabel";
-import { Icon } from "../../ui/icons";
+import { IconButton } from "../../ui/IconButton";
 import { KindChip } from "../../ui/KindChip";
 import { pickText } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
@@ -232,28 +232,18 @@ export function RecordList({
             </button>
           )}
           <span className="spacer" />
-          <Button size="sm" variant="outline" onPress={() => setMoving(true)}>
-            {t("select.move")}
-          </Button>
+          {/* icons with their words in the tooltip: the bar stays one line on a phone too */}
+          <IconButton icon="folder" label={t("select.move")} onPress={() => setMoving(true)} />
           {canCrystal && (
-            <Button size="sm" variant="outline" onPress={() => setToCrystal(true)}>
-              <Icon name="moveTo" />
-              {t("crystals.move_menu")}
-            </Button>
+            <IconButton icon="moveTo" label={t("crystals.move_menu")} onPress={() => setToCrystal(true)} />
           )}
-          <Button size="sm" variant="outline" onPress={() => void refs().then(setExporting)}>
-            {t("select.export")}
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
+          <IconButton icon="zip" label={t("select.export")} onPress={() => void refs().then(setExporting)} />
+          <IconButton
+            icon="text"
+            label={t("refs.title")}
             onPress={() => void refs().then((r) => references.open({ refs: r }))}
-          >
-            {t("refs.do.list")}
-          </Button>
-          <Button size="sm" variant="ghost" onPress={clear}>
-            {t("select.clear")}
-          </Button>
+          />
+          <IconButton icon="cross" label={t("select.clear")} onPress={clear} />
         </div>
       )}
       {list.isPending ? (
