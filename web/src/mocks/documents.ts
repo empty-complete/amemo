@@ -258,6 +258,19 @@ export const handlersDocuments = [
     return HttpResponse.json(list(url));
   }),
   http.get("*/api/v1/documents/types", () => HttpResponse.json(TYPES)),
+  // the switch «Zotero» is off in the sample: «Отправить в Zotero» does not show (lit-34a joins)
+  http.get("*/api/v1/zotero", () =>
+    HttpResponse.json({
+      enabled: false,
+      picked: [],
+      whole: false,
+      notes: false,
+      read_at: null,
+      groups: [],
+      job: null,
+      zotero: null,
+    }),
+  ),
   // jobs with a count (lit-7): none running in the sample
   http.get("*/api/v1/documents/jobs", () => HttpResponse.json({ items: [] })),
   http.get("*/api/v1/documents/:id/proposals", ({ params }) =>

@@ -589,7 +589,9 @@
       "no_access": "Нет доступа",
       "not_downloaded": "Не скачан",
       "no_file": "Без файла",
-      "no_place": "Без места"
+      "no_place": "Без места",
+      "in_zotero": "В Zotero",
+      "in_cloud": "В облачном кристалле"
     },
     "check": {
       "unchecked": "Не сверено"

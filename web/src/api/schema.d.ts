@@ -7039,6 +7039,12 @@ export interface components {
             proposals: number;
             /** @description The fingerprint of the file version; the address of «Удалить» of a row «Без места» (lit-8) */
             digest?: string | null;
+            /** @description The item of Zotero where the document lies (read from Zotero or sent there; lit-34a): «В Zotero» opens zotero://select of it, trash gives «В корзине Zotero.»; null — not in Zotero */
+            zotero?: {
+                library: string;
+                item: string;
+                trash: boolean;
+            } | null;
         };
         DocumentRows: {
             items: components["schemas"]["DocumentRow"][];
@@ -7082,6 +7088,12 @@ export interface components {
             records: number;
             proposals: number;
             files: components["schemas"]["DocumentFile"][];
+            /** @description The item of Zotero where the document lies (read from Zotero or sent there; lit-34a): «В Zotero» opens zotero://select of it, trash gives «В корзине Zotero.»; null — not in Zotero */
+            zotero?: {
+                library: string;
+                item: string;
+                trash: boolean;
+            } | null;
         };
         FileRequests: {
             items: {
