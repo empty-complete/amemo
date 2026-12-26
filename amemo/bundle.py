@@ -628,7 +628,8 @@ def _export(conn: psycopg.Connection, *, store, folder: Path, selection: Selecti
     try:
         from .ontology import portable
         if crystal is None:
-            atoms = gather(conn, selection)
+            # временно, до lit-14b: карточка в подборку выбранных записей не идёт — ушло бы всё её тело
+            atoms = {k: v for k, v in gather(conn, selection).items() if "bib" not in (v.get("payload") or {})}
         else:
             from . import visibility
             crystal = crystals.as_id(crystal)

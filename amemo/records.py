@@ -55,7 +55,7 @@ from psycopg.types.json import Jsonb
 from psycopg.types.range import Range
 
 from .catalyst import credits
-from . import attachments, authorship, canon, identity, numbering, search, verbatim
+from . import attachments, authorship, canon, cards, identity, numbering, search, verbatim
 from .ids import uuid7
 
 Target = Literal["atom"]
@@ -629,6 +629,12 @@ def rebuild_projections(conn: psycopg.Connection) -> int:
         rows = conn.execute("SELECT id, payload FROM atom_revision ORDER BY id").fetchall()
         for revision_id, body in rows:
             _project_atom(conn, revision_id, body)
+        # card_key — выведена из текущих ревизий, как поиск: стирается и строится заново (П4.4)
+        conn.execute("DELETE FROM card_key")
+        for atom_id, kind, body in conn.execute(
+                "SELECT c.atom_id, a.kind, c.payload FROM atom_current c JOIN atom a ON a.id = c.atom_id "
+                "WHERE a.kind = 'document' AND c.payload ? 'bib'").fetchall():
+            cards.refresh_keys(conn, atom_id, kind, body)
         return len(rows)
 
 
@@ -714,9 +720,11 @@ def _refresh(conn, target: Target, record_id: uuid.UUID) -> None:
     conn.execute("DELETE FROM edition WHERE atom_id = %s", (record_id,))
     if row is None:
         conn.execute("UPDATE atom SET key = NULL WHERE id = %s", (record_id,))
+        conn.execute("DELETE FROM card_key WHERE atom_id = %s", (record_id,))
         return
     body = row[0]
     kind = body.get("kind") or body.get("entity_class")          # текущая ревизия до служебной — amem.entity/1
+    cards.refresh_keys(conn, record_id, kind, body)               # ключи карточки строятся с ревизией (4.6)
     try:
         conn.execute("UPDATE atom SET key = %s, kind = %s WHERE id = %s", (body.get("key"), kind, record_id))
         if body.get("edition_of"):

@@ -194,7 +194,9 @@ def refusals(conn, *, kind: str | None, source: dict, body: dict, crystal: uuid.
     about a person is refused (a record that moves from a personal crystal; a person may keep person records in the
     cloud crystal itself, amemo/team_kinds.py)."""
     refused: list[str] = []
-    if (body.get("scope") or {}).get("visibility") == "private":
+    # временно, до lit-14b: карточка (запись с bib) в облачный кристалл не публикуется — ушло бы всё тело, а
+    # публикация перенесла бы карточку из дома; отказ — тем же кодом, что у личной записи
+    if (body.get("scope") or {}).get("visibility") == "private" or "bib" in body:
         refused.append("private_record")
     if person and (kind == "person" or body.get("kind") == "person"):
         refused.append("person_record")

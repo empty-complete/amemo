@@ -29,7 +29,7 @@ from typing import Literal
 
 import psycopg
 
-from .. import authorship, objects, records, review, team_kinds, verbatim
+from .. import authorship, cards, objects, records, review, team_kinds, verbatim
 from ..ids import uuid7
 from ..ocfl_store import ObjectStore
 from . import level1, level2, level3, level4, numbers
@@ -99,6 +99,7 @@ class _Plan:
     same: uuid.UUID | None = None      # предложение равно основной версии: новой ревизии нет, ответ «уже есть»
     before: str | None = None          # статус записи до пачки (под блокировкой); у новой — None
     person_status: str = "verified"    # статус новой записи человека (check.submit person_status)
+    card: bool = False                 # карточка документа (cards.is_card): без очереди, auto_verified
 
 
 class CheckError(ValueError):
@@ -144,7 +145,7 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, prop
            links: Sequence[dict] = (), *, agent: str, activity: uuid.UUID | None = None, reason: str | None = None,
            provider=None, on_semantic_error: str = "raise", crystal: uuid.UUID | None = None,
            on_stale: str = "reject", same_thing: str = "warn", person_status: str = "verified",
-           quotes: str = "strict") -> Submitted:
+           quotes: str = "strict", received: bool = False) -> Submitted:
     """Проверить пакет уровнями 1–4 и записать его со статусами, итогами сверки и пунктами очереди (разд. 1.1).
 
     Ошибка (violation) любого уровня — пакет отклонён целиком (records.reject), записей нет. Ошибки окружения
@@ -160,7 +161,10 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, prop
 
     person_status — статус новой записи человека: verified, а у личной копии непроверенной записи облачного
     кристалла — needs_review сразу при записи (M18). quotes — soft: несовпадение цитаты с текстом файла — только
-    предупреждение (личная копия: цитату уже сверил сервер, а на этом устройстве, например, нет распознавания, M19)."""
+    предупреждение (личная копия: цитату уже сверил сервер, а на этом устройстве, например, нет распознавания, M19).
+
+    received — тело получено (обмен, пересланная правка; правило 6 литературы): edition, печатная страница, название
+    и происхождение карточки не дописываются — хэш полученного тела не меняется."""
     if on_stale not in ("reject", "diverge"):
         raise CheckError(f"on_stale {on_stale!r}: reject or diverge")
     if person_status not in ("verified", "needs_review") or quotes not in ("strict", "soft"):
@@ -170,11 +174,12 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, prop
     report = Report()
     levels = {"1": "done", "2": "done", "3": "skipped", "4": "skipped"}
     batch = level1.check(conn, proposals, links, report, agent=agent, crystal=crystal)
-    _no_cards_yet(batch, report)
+    _card_gate(batch, report, agent=agent, received=received)
     # виды кристалла: разрешённые и личные (план 2026-12-14-amemo-team-work, решения c и d) — тот же отказ на сервере
     # и на устройстве без сети
     team_kinds.check(conn, batch, report, crystal=crystal, agent=agent)
-    checks = level2.check(conn, store, docs, batch, report, agent=agent, soft_quotes=quotes == "soft")
+    checks = level2.check(conn, store, docs, batch, report, agent=agent, soft_quotes=quotes == "soft",
+                          received=received)
     if report.has_violations():
         return _reject(conn, report, batch, levels, degraded=[], agent=agent, activity=activity, reason=reason)
     conflicts = level3.check(conn, batch, report)
@@ -195,7 +200,7 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, prop
                     report.add(1, 'violation', 'schema', 'crystal', 'Ontology changed during validation.')
                     return _reject(conn, report, batch, levels, degraded=degraded, agent=agent, activity=activity, reason=reason)
             return _write(conn, batch, plans, checks, report, levels, degraded, agent=agent, activity=activity,
-                          reason=reason, crystal=crystal, on_stale=on_stale)
+                          reason=reason, crystal=crystal, on_stale=on_stale, received=received)
     except _Stale as e:
         report.add(1, "violation", "revision_stale", e.item.label,
                    f"The record changed after revision {e.base}: the current revision is {e.current} — read it again "
@@ -216,17 +221,33 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, prop
     return _reject(conn, report, batch, levels, degraded=degraded, agent=agent, activity=activity, reason=reason)
 
 
-def _no_cards_yet(batch: Batch, report: Report) -> None:
-    """Временно, до правил карточки (план литературы, lit-12a → lit-12b): тело с bib, bib_en или bib_by отклоняется —
-    служба ещё не ставит название и происхождение карточки. Задвижку снимает lit-12b."""
+def _card_gate(batch: Batch, report: Report, *, agent: str, received: bool) -> None:
+    """Временно, до lit-16: тело с bib от программы отклоняется — заплаток по полям и предложений ещё нет. Карточку
+    пишет человек (добавление файла, импорт — от имени нажавшего) или её тело получено."""
+    if received or _is_person(agent):
+        return
     for item in batch.items:
-        for name in BIB_FIELDS:
+        for name in cards.BIB_FIELDS:
             if isinstance(item.payload, dict) and name in item.payload:
                 report.add(1, "violation", "schema", f"{item.label}: {name}",
-                           f"{name}: document cards are not written yet")
+                           f"{name}: a program does not write a document card yet — a person does")
 
 
-BIB_FIELDS = ("bib", "bib_en", "bib_by")
+def _card_body(conn, plan: _Plan, agent: str) -> None:
+    """Тело карточки, где начинается ревизия (4.6): bib_by пишет служба — изменённое поле человека, прежнее со своим
+    происхождением; label ставит правило cards.label."""
+    payload = dict(plan.item.payload)
+    old = None
+    if plan.item.record_id is not None:
+        row = conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (plan.item.record_id,)).fetchone()
+        old = row[0] if row else None
+    old = old if isinstance(old, dict) else {}
+    old_bib = old.get("bib") if isinstance(old.get("bib"), dict) else None
+    payload["bib_by"] = cards.written_by(old_bib, old.get("bib_by"), payload["bib"], agent)
+    name = cards.label(payload["bib"], payload.get("bib_en"), cards.own_file(conn, payload))
+    if name:
+        payload["label"] = name
+    plan.item.payload = payload
 
 
 def _check_call(conn, proposals: Sequence, links: Sequence, activity) -> None:
@@ -266,6 +287,8 @@ def _is_person(agent: str) -> bool:
 def _risk(item: Prepared, report: Report, conflicts: dict[str, list[str]], *, person: bool = False) -> _Plan:
     """Риск записи (разд. 7.1): правила high_risk её шаблонов и противоречие уровня 3; предупреждения — warning.
     У записи человека риска нет: она и так проверена (замечания остаются в отчёте)."""
+    if item.target == "atom" and cards.is_card(item.code, item.payload):
+        return _Plan(item, [], False, person=person, card=True)       # карточка: ни риска, ни очереди (5.7)
     if person:
         return _Plan(item, [], False, person=True)
     risk = []
@@ -289,6 +312,10 @@ def _decide(plan: _Plan, status: str | None) -> None:
     устарел бы и правка зависла бы в pending — поэтому её правка моделью идёт обычным путём, как до 3c."""
     if status in RETIRED:
         raise _Retired(plan.item, status)
+    if plan.card:
+        # «Проверено» ставит только человек кнопкой «Верно»; до того карточка — auto_verified, без пунктов (5.7)
+        plan.status = "verified" if status == "verified" else "auto_verified"
+        return
     if plan.person:
         if status is not None and plan.owner is not None and not _is_person(plan.owner):
             plan.status, plan.kept = status, True
@@ -310,7 +337,7 @@ def _decide(plan: _Plan, status: str | None) -> None:
 
 def _write(conn, batch: Batch, plans: list[_Plan], checks: dict[str, list[SourceCheck]], report: Report,
            levels: dict, degraded: list, *, agent: str, activity, reason, crystal=None,
-           on_stale: str = "reject") -> Submitted:
+           on_stale: str = "reject", received: bool = False) -> Submitted:
     """Транзакция записи (разд. 7.5): порядок блокировок — агент, объекты, записи по возрастанию id."""
     conn.execute("INSERT INTO agent (id) VALUES (%s) ON CONFLICT (id) DO NOTHING", (agent,))
     conn.execute("SELECT pg_advisory_xact_lock_shared(%s)", (objects.OBJECTS_LOCK,))
@@ -344,6 +371,9 @@ def _write(conn, batch: Batch, plans: list[_Plan], checks: dict[str, list[Source
     for p in plans:
         if p.item.record_id is None:
             _decide(p, None)
+    for p in plans:
+        if p.card and not received and p.same is None:
+            _card_body(conn, p, agent)
     planned = [{"label": p.item.label, "target": p.item.target, "planned_status": p.status, "risk": list(p.risk),
                 **({"same": "main", "record_id": str(p.item.record_id), "revision_id": str(p.same)}
                    if p.same is not None else {})} for p in plans]
@@ -529,6 +559,8 @@ def _reasons(conn, plan: _Plan, rev: records.Revision, duplicate: dict | None = 
     """Причины пунктов созданной ревизии (разд. 7.2): по итогу статуса, аудит и ссылки на старые версии объектов.
     duplicate — пара предупреждения same_thing: у записи модели пункт duplicate вместо warning."""
     out: list[tuple[str, dict]] = []
+    if plan.card and plan.diverged is None:
+        return out                 # карточка не получает пункта ни по одной причине (5.7)
     if plan.diverged is not None:
         out.append(("divergence", {"base_revision": plan.diverged[0], "current_revision": plan.diverged[1],
                                    **(plan.branch or {})}))

@@ -143,8 +143,10 @@ def shown_text(payload: dict, target: Target, lang: str | None = None) -> str:
 
 def _name_keys(conn: psycopg.Connection, payload: dict, crystal=None) -> set[str]:
     """Ключи record_name (M4 рецензии): только у видов, которые называют вещь; слова имени — только у людей."""
-    from . import vocab
+    from . import cards, vocab
     kind = payload.get("kind") or payload.get("entity_class")
+    if cards.is_card(kind, payload):
+        return set()               # карточка не сталкивается по названию: две «Нагрузки и воздействия» (5.7, П5.10)
     naming = vocab.naming(conn, kind, crystal=crystal) if isinstance(kind, str) else "none"
     if naming == "none":
         return set()

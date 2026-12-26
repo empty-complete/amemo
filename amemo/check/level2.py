@@ -33,7 +33,7 @@ from pathlib import Path
 
 import psycopg
 
-from .. import attachments, objects, sources
+from .. import attachments, cards, objects, sources
 from ..ocfl_store import ObjectStore, StoreError
 from . import numbers
 from .level1 import Batch, Prepared
@@ -128,7 +128,7 @@ def _sheet_page(pages: list[str], sheet: str) -> int | None:
 
 
 def check(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, batch: Batch, report: Report, *,
-          agent: str, soft_quotes: bool = False) -> dict[str, list[SourceCheck]]:
+          agent: str, soft_quotes: bool = False, received: bool = False) -> dict[str, list[SourceCheck]]:
     """Уровень 2 над разобранной пачкой: замечания — в report, итоги — по меткам записей. StoreError — наружу.
     docs None — папка документов не настроена: источник с path — source_unresolved (спецификация 4, разд. 2)."""
     if store.docs is None and docs is not None:
@@ -136,6 +136,7 @@ def check(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, batch
         store = ObjectStore(store.root, docs)
     run = _Level2(conn, store, docs, report, agent)
     run.soft_quotes = soft_quotes
+    run.received = received                  # полученное тело: edition не дописывается (правило 6 литературы)
     results: dict[str, list[SourceCheck]] = {}
     for item in batch.items:
         if not item.ok:
@@ -177,6 +178,7 @@ class _Level2:
         # иначе sha256 файла считался бы заново для каждого источника с этим путём
         self.paths: dict[str, dict | str] = {}
         self.soft_quotes = False       # цитата уже сверена в другом месте (личная копия): несовпадение — предупреждение
+        self.received = False          # тело получено (обмен): держатель файла не дописывается
 
     def add(self, severity: str, code: str, where: str, message: str, **details) -> None:
         self.report.add(LEVEL, severity, code, where, message, **details)
@@ -193,7 +195,8 @@ class _Level2:
                 out.append(SourceCheck(i, None, None, None))
                 continue
             info = self.version(src)
-            if is_atom and info[0] in FILE_KINDS and not src.get("edition"):
+            # держатель файла — для любого вида, чей источник файл, и только там, где начинается ревизия (5.9)
+            if info[0] in FILE_KINDS and not src.get("edition") and not self.received and src.get("quote"):
                 self.fill_edition(src, where)
             resolved.append(src)
             out.append(self.judge(i, src, info, where, is_atom))
@@ -262,14 +265,13 @@ class _Level2:
                                  (objects.object_uuid(src["object"]),)).fetchone()
 
     def fill_edition(self, src: dict, where: str) -> None:
-        rows = self.conn.execute(
-            "SELECT DISTINCT a.id FROM source s JOIN atom_current r ON r.id = s.atom_revision_id "
-            "JOIN atom a ON a.id = r.atom_id WHERE (a.kind = 'edition' OR EXISTS (SELECT 1 FROM edition ed "
-            "WHERE ed.atom_id = a.id)) AND a.status <> ALL(%s) "
-            "AND s.object_id = %s AND s.object_version = %s",
-            (list(RETIRED), objects.object_uuid(src["object"]), src["object_version"])).fetchall()
-        if len(rows) == 1:
-            src["edition"] = f"atm:{rows[0][0]}"
+        page = next((int(s["value"]) for s in src.get("selectors") or []
+                     if s.get("type") == "page" and str(s.get("value", "")).isdigit()), None)
+        held = cards.holder(self.conn, objects.object_uuid(src["object"]), src["object_version"], page)
+        if held is not None:
+            src["edition"] = held
+            self.add("info", "edition_filled", f"{where}.edition",
+                     f"The edition is filled in from the file: {held}", edition=held)
             self.add("info", "edition_filled", f"{where}.edition",
                      f"The edition is filled in from the file: {src['edition']}", edition=src["edition"])
 

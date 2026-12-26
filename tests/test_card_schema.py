@@ -1,5 +1,5 @@
 """Данные карточки (литература, lit-12a; П4.8): в схеме, базе и правилах слияния есть место для блока bib, но
-писать его ещё никому нельзя. Тесты идут только в CI."""
+правила карточки — lit-12b (tests/test_cards.py). Тесты идут только в CI."""
 from amemo import check, model_v1, sync_schema
 from amemo.check import Proposal
 from test_service_write import PERSON, fact
@@ -20,14 +20,15 @@ def test_p4_8_a_body_with_bib_on_another_kind_is_rejected(kb, store, docs):
     assert any("kind document only" in i["message"] for i in bad), result.report["issues"]
 
 
-def test_until_the_card_rules_no_body_with_bib_is_written(kb, store, docs):
-    """Временная задвижка lit-12a: служба ещё не ставит название и происхождение; lit-12b её снимает."""
-    for field in ("bib", "bib_en", "bib_by"):
-        result = check.submit(kb, store, docs, [Proposal("atom", document(**{field: CARD}))], agent=PERSON)
-        assert result.state == "rejected"
-        assert any(f"{field}: document cards are not written yet" in i["message"]
-                   for i in result.report["issues"]), result.report["issues"]
-    assert kb.execute("SELECT count(*) FROM atom_revision WHERE payload ? 'bib'").fetchone()[0] == 0
+def test_the_gate_of_lit_12a_is_gone_and_a_program_still_waits_for_lit_16(kb, store, docs):
+    """Задвижку lit-12a снял lit-12b: карточку человека служба пишет. Тело с bib от программы — до lit-16 отказ."""
+    result = check.submit(kb, store, docs, [Proposal("atom", document(bib=CARD))], agent=PERSON)
+    assert result.state == "approved", result.report["issues"]
+    assert not any("document cards are not written yet" in str(i.get("message")) for i in result.report["issues"])
+    model = check.submit(kb, store, docs, [Proposal("atom", document(bib={**CARD, "title": "Другая"}))],
+                         agent="model:bot")
+    assert model.state == "rejected"
+    assert any("a program does not write a document card yet" in i["message"] for i in model.report["issues"])
 
 
 def test_a_document_without_bib_is_written_as_before(kb, store, docs):

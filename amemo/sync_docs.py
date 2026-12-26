@@ -827,7 +827,8 @@ def push(conn: psycopg.Connection, store, docs, state_dir, body, *, agent: str, 
                                                       "first"))
                     if proposals:
                         result = check.submit(conn, store, docs, proposals, links, agent=agent, reason=unit["reason"],
-                                              provider=provider, on_semantic_error="skip", crystal=crystal)
+                                              provider=provider, on_semantic_error="skip", crystal=crystal,
+                                              received=True)      # правило 6: полученное тело не дописывается
                         if result.state == "rejected":
                             raise _Undo(result.report)
                         for record in unit["records"]:

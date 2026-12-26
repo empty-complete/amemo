@@ -1,0 +1,268 @@
+"""Карточка документа (спецификация литературы, главы 4 и 5): запись вида document с блоком bib.
+
+is_card — запись карточка; label — название по правилу 5.5; keys — ключи card_key в приведённом виде (4.3);
+patch — заплатка машины по полям с правилами происхождения 5.4; holder — держатель файла для цитаты (5.9);
+own_file — имя файла собственного источника. Правило 6: у полученного тела (received) ничего не дописывается.
+"""
+from __future__ import annotations
+
+import re
+import unicodedata
+import uuid
+from functools import lru_cache
+from importlib.resources import files
+from pathlib import PurePosixPath, PureWindowsPath
+
+import yaml
+
+RETIRED = ("rejected", "deprecated", "superseded")
+
+BIB_FIELDS = ("bib", "bib_en", "bib_by")
+SERVICE = ("zotero", "import", "service")       # доверенные машины: Zotero, файл ссылок, ответ сети после «Верно»
+RANKS = {**{o: 1 for o in SERVICE}, "agent": 2, "pattern": 3, "file": 4}
+# Временно, до lit-14b: карточка держателем не ставится — иначе запись с ней не ушла бы в облачный кристалл
+CARD_HOLDS = False
+
+
+@lru_cache(maxsize=1)
+def types() -> list[dict]:
+    """Семнадцать простых типов (packs/core/bib/types.yaml)."""
+    text = files("amemo").joinpath("packs/core/bib/types.yaml").read_text(encoding="utf-8")
+    return yaml.safe_load(text)["types"]
+
+
+def designated() -> frozenset[str]:
+    """Типы CSL с обозначением: стандарт, закон, патент."""
+    return frozenset(t["csl"] for t in types() if t.get("designation"))
+
+
+def is_card(kind: str | None, payload: dict | None) -> bool:
+    """Запись вида document с блоком bib."""
+    return kind == "document" and isinstance(payload, dict) and isinstance(payload.get("bib"), dict)
+
+
+def _text(value) -> str:
+    return " ".join(str(value).split()) if isinstance(value, (str, int, float)) else ""
+
+
+def _stem(name: str | None) -> str:
+    if not name:
+        return ""
+    base = PureWindowsPath(name).name if "\\" in name else PurePosixPath(name).name
+    return base.rsplit(".", 1)[0] if "." in base.strip(".") else base
+
+
+def language(bib: dict) -> str:
+    """Слот языка карточки: первые две буквы bib.language; без него — ru."""
+    lang = _text(bib.get("language")).lower()[:2]
+    return lang if re.fullmatch(r"[a-z]{2}", lang) else "ru"
+
+
+def label(bib: dict, bib_en: dict | None = None, file_name: str | None = None) -> dict[str, str]:
+    """Название по правилу 5.5: у типа с обозначением — «обозначение название», иначе название, без названия — имя
+    файла без расширения. bib_en.title даёт слот en."""
+    def one(block: dict) -> str:
+        title = _text(block.get("title"))
+        if (bib.get("type") or "document") in designated():
+            return " ".join(x for x in (_text(block.get("number")), title) if x)
+        return title
+    out: dict[str, str] = {}
+    main = one(bib) or _stem(file_name)
+    if main:
+        out[language(bib)] = main
+    if isinstance(bib_en, dict) and _text(bib_en.get("title")):
+        out["en"] = one({**bib_en, "number": bib_en.get("number") or bib.get("number")})
+    return out
+
+
+# --- происхождение ---
+
+def rank(origin: str | None) -> int:
+    """Порядок происхождения: 0 — человек, 1 — Zotero, импорт, сеть, 2 — агент, 3 — образец, 4 — файл."""
+    if isinstance(origin, str) and origin.startswith("person:"):
+        return 0
+    return RANKS.get(origin or "", 5)
+
+
+def trusted(origin: str | None) -> bool:
+    return rank(origin) <= 1
+
+
+def patch(bib: dict, by: dict, changes: dict, origin: str, *, verified: bool = False) -> tuple[dict, dict, dict]:
+    """Заплатка машины (5.4): (новый bib, новый bib_by, предложения {поле: {value, origin}}).
+    1 — пустое поле заполняется; 2 — значение заменяется, только если происхождение выше; 3 — поле человека не
+    заменяется никогда; 4 — у проверенной карточки ничего не меняется; 5 — поля вне заплатки не трогаются.
+    Отличие, которое не записано, становится предложением."""
+    bib, by, offers = dict(bib), dict(by), {}
+    for name, value in changes.items():
+        if bib.get(name) == value:
+            continue
+        empty = bib.get(name) in (None, "", [], {})
+        older = by.get(name)
+        if not verified and (empty or (rank(older) != 0 and rank(origin) < rank(older))):
+            bib[name], by[name] = value, origin
+        else:
+            offers[name] = {"value": value, "origin": origin}
+    return bib, by, offers
+
+
+def written_by(old_bib: dict | None, old_by: dict | None, bib: dict, agent: str) -> dict:
+    """bib_by новой ревизии, которую пишет человек: изменённое и новое поле — его; прежнее — с прежним происхождением.
+    Из тела bib_by не берётся (4.1)."""
+    old_bib, old_by = old_bib or {}, old_by or {}
+    return {name: (old_by[name] if name in old_by and old_bib.get(name) == value else agent)
+            for name, value in bib.items()}
+
+
+# --- ключи ---
+
+_LOOK = str.maketrans("АВЕКМНОРСТХаеорсухIі", "ABEKMHOPCTXaeopcyxII")      # похожие буквы двух алфавитов
+
+
+def _fold(text: str) -> str:
+    return re.sub(r"\s+", " ", unicodedata.normalize("NFKC", text).translate(_LOOK)).strip().upper()
+
+
+def doi(value) -> str | None:
+    text = _text(value).lower()
+    text = re.sub(r"^(https?://(dx\.)?doi\.org/|doi:\s*)", "", text)
+    return text if text.startswith("10.") and "/" in text else None
+
+
+def isbn13(value) -> str | None:
+    digits = re.sub(r"[^0-9Xx]", "", _text(value)).upper()
+    if len(digits) == 10 and digits[:9].isdigit():
+        core = "978" + digits[:9]
+    elif len(digits) == 13 and digits.isdigit():
+        core = digits[:12]
+    else:
+        return None
+    check = (10 - sum(int(d) * (1 if i % 2 == 0 else 3) for i, d in enumerate(core)) % 10) % 10
+    return core + str(check)
+
+
+def arxiv(value) -> str | None:
+    text = re.sub(r"^(arxiv:\s*|https?://arxiv\.org/abs/)", "", _text(value), flags=re.I)
+    m = re.fullmatch(r"(\d{4}\.\d{4,5}|[a-z\-]+(\.[A-Z]{2})?/\d{7})(v\d+)?", text)
+    return m.group(1) if m else None
+
+
+def _first_family(bib: dict) -> str:
+    for who in bib.get("author") or bib.get("editor") or []:
+        if isinstance(who, dict):
+            name = _text(who.get("family") or who.get("literal"))
+            if name:
+                return name.split()[0].lower()
+    return ""
+
+
+def _year(bib: dict) -> str:
+    issued = bib.get("issued")
+    if isinstance(issued, dict):
+        parts = issued.get("date-parts") or []
+        if parts and parts[0]:
+            return str(parts[0][0])
+        return _text(issued.get("raw"))[:4]
+    return _text(issued)[:4]
+
+
+def keys(bib: dict, by: dict | None = None) -> list[tuple[str, str, str | None, bool]]:
+    """Ключи card_key: (kind, value, origin, trusted) в приведённом виде (4.3)."""
+    by = by or {}
+    out: list[tuple[str, str, str | None, bool]] = []
+
+    def add(kind, value, field):
+        if value:
+            out.append((kind, value, by.get(field), trusted(by.get(field))))
+    add("doi", doi(bib.get("DOI")), "DOI")
+    for raw in (bib.get("ISBN") if isinstance(bib.get("ISBN"), list) else [bib.get("ISBN")]):
+        add("isbn", isbn13(raw), "ISBN")
+    add("arxiv", arxiv(bib.get("arxiv")) or (arxiv(bib.get("number")) if bib.get("type") == "article" else None),
+        "arxiv")
+    kind = bib.get("type") or "document"
+    number = _text(bib.get("number"))
+    if number and kind == "patent":
+        add("patent", re.sub(r"\s+", "", _fold(" ".join(x for x in (_text(bib.get("authority")), number) if x))),
+            "number")
+    elif number and kind in designated():
+        add("number", _fold(number), "number")
+    title = _text(bib.get("title")).lower()
+    if title:
+        add("title", "|".join((title, _year(bib), _first_family(bib))), "title")
+    seen, unique = set(), []
+    for k in out:
+        if (k[0], k[1]) not in seen:
+            seen.add((k[0], k[1]))
+            unique.append(k)
+    return unique
+
+
+def refresh_keys(conn, atom_id: uuid.UUID, kind: str | None, payload: dict | None) -> None:
+    """card_key записи заново из её текущей ревизии (выведено, строится в любой момент, 4.6)."""
+    conn.execute("DELETE FROM card_key WHERE atom_id = %s", (atom_id,))
+    if not is_card(kind, payload):
+        return
+    for k, value, origin, trust in keys(payload["bib"], payload.get("bib_by") or {}):
+        conn.execute("INSERT INTO card_key (atom_id, kind, value, origin, trusted) VALUES (%s, %s, %s, %s, %s) "
+                     "ON CONFLICT DO NOTHING", (atom_id, k, value, origin, trust))
+
+
+# --- держатель файла ---
+
+def _pages(value) -> tuple[int, int] | None:
+    m = re.fullmatch(r"\s*(\d+)\s*(?:[-–]\s*(\d+))?\s*", _text(value))
+    if not m:
+        return None
+    lo = int(m.group(1))
+    return lo, int(m.group(2) or lo)
+
+
+def holder(conn, object_id: uuid.UUID, version: int, page: int | None = None) -> str | None:
+    """Держатель файла для цитаты (5.9), первое подходящее: карточка с диапазоном part, в который попадает страница;
+    текущая запись вида edition (или со строкой edition), которая цитирует объект, — сначала ту же версию, потом
+    любую; единственная текущая карточка объекта. Два кандидата на одном шаге — None. До lit-14b карточка
+    держателем не ставится (CARD_HOLDS)."""
+    retired = list(RETIRED)
+    cards = conn.execute(
+        "SELECT DISTINCT a.id, r.payload FROM source s JOIN atom_current r ON r.id = s.atom_revision_id "
+        "JOIN atom a ON a.id = r.atom_id WHERE a.kind = 'document' AND r.payload ? 'bib' "
+        "AND a.status <> ALL(%s) AND s.object_id = %s AND s.quote IS NULL", (retired, object_id)).fetchall()
+    if page is not None:
+        inside = []
+        for atom_id, payload in cards:
+            for src in payload.get("sources") or []:
+                for sel in src.get("selectors") or []:
+                    span = _pages(sel.get("value")) if sel.get("type") == "part" else None
+                    if span and span[0] <= page <= span[1] and str(src.get("object", "")).endswith(str(object_id)):
+                        inside.append(atom_id)
+        if len(set(inside)) > 1:
+            return None
+        if inside:
+            return f"atm:{inside[0]}" if CARD_HOLDS else None
+    for same in (True, False):
+        rows = conn.execute(
+            "SELECT DISTINCT a.id FROM source s JOIN atom_current r ON r.id = s.atom_revision_id "
+            "JOIN atom a ON a.id = r.atom_id WHERE (a.kind = 'edition' OR EXISTS (SELECT 1 FROM edition ed "
+            "WHERE ed.atom_id = a.id)) AND a.status <> ALL(%s) AND s.object_id = %s"
+            + (" AND s.object_version = %s" if same else ""),
+            (retired, object_id, version) if same else (retired, object_id)).fetchall()
+        if len(rows) > 1:
+            return None
+        if rows:
+            return f"atm:{rows[0][0]}"
+    if len(cards) == 1:
+        return f"atm:{cards[0][0]}" if CARD_HOLDS else None
+    return None
+
+
+# --- собственный источник ---
+
+def own_file(conn, payload: dict) -> str | None:
+    """Имя файла собственного источника карточки (источник без цитаты, который называет файл)."""
+    for src in payload.get("sources") or []:
+        ref = src.get("object")
+        if isinstance(ref, str) and ref.startswith("obj:") and not src.get("quote"):
+            row = conn.execute("SELECT original_name FROM object WHERE id = %s", (ref[4:],)).fetchone()
+            if row:
+                return row[0]
+    return None
