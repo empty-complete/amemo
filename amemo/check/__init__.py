@@ -204,7 +204,7 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, prop
                     report.add(1, 'violation', 'schema', 'crystal', 'Ontology changed during validation.')
                     return _reject(conn, report, batch, levels, degraded=degraded, agent=agent, activity=activity, reason=reason)
             return _write(conn, batch, plans, checks, report, levels, degraded, agent=agent, activity=activity,
-                          reason=reason, crystal=crystal, on_stale=on_stale, received=received)
+                          reason=reason, crystal=crystal, on_stale=on_stale, received=received, origins=origins)
     except _Stale as e:
         report.add(1, "violation", "revision_stale", e.item.label,
                    f"The record changed after revision {e.base}: the current revision is {e.current} — read it again "
@@ -348,7 +348,7 @@ def _decide(plan: _Plan, status: str | None) -> None:
 
 def _write(conn, batch: Batch, plans: list[_Plan], checks: dict[str, list[SourceCheck]], report: Report,
            levels: dict, degraded: list, *, agent: str, activity, reason, crystal=None,
-           on_stale: str = "reject", received: bool = False) -> Submitted:
+           on_stale: str = "reject", received: bool = False, origins: dict[str, str] | None = None) -> Submitted:
     """Транзакция записи (разд. 7.5): порядок блокировок — агент, объекты, записи по возрастанию id."""
     conn.execute("INSERT INTO agent (id) VALUES (%s) ON CONFLICT (id) DO NOTHING", (agent,))
     conn.execute("SELECT pg_advisory_xact_lock_shared(%s)", (objects.OBJECTS_LOCK,))

@@ -117,7 +117,7 @@ const FILTERS: Record<string, (r: Row) => boolean> = {
 };
 
 function list(url: URL): S["DocumentRows"] {
-  const filter = FILTERS[url.searchParams.get("filter") ?? "all"] ?? FILTERS.all;
+  const filter = FILTERS[url.searchParams.get("filter") ?? "all"] ?? (() => true);
   const q = (url.searchParams.get("q") ?? "").trim().toLowerCase();
   const limit = Number(url.searchParams.get("limit") ?? 50);
   const cursor = url.searchParams.get("cursor");

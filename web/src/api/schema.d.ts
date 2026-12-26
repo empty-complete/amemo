@@ -5225,8 +5225,12 @@ export interface components {
             type: string | null;
             /** @enum {string} */
             status: "draft" | "checked";
-            bib: Record<string, never>;
-            bib_en: Record<string, never> | null;
+            bib: {
+                [key: string]: unknown;
+            };
+            bib_en: {
+                [key: string]: unknown;
+            } | null;
             bib_by: {
                 [key: string]: string;
             };
@@ -5273,7 +5277,9 @@ export interface components {
                 /** @description Only these fields of the proposal; absent — all */
                 fields?: string[];
                 /** @description Values the person changed before «Принять»: these fields get person:<uid> */
-                edit?: Record<string, never>;
+                edit?: {
+                    [key: string]: unknown;
+                };
             }[];
         };
         ProposalAccepted: {
