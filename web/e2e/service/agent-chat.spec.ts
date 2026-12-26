@@ -96,7 +96,7 @@ test("a single keeper retrieves an exact source, suggests groups, and reports a 
   await expect(proposal.getByText("Группа создана.")).toHaveCount(0);
   await proposal.getByRole("button", { name: "Рассмотреть группу" }).click();
   await proposal.getByRole("button", { name: "Создать группу" }).click();
-  const open = proposal.getByRole("link", { name: "Показать группу на карте" });
+  const open = proposal.getByRole("link", { name: "Показать на карте" });
   await expect(open).toBeVisible();
   const mid = new URL((await open.getAttribute("href")) ?? "", page.url()).searchParams.get("molecule");
   const molecule = await (await page.request.get(`/api/v1/molecules/${mid}`)).json();

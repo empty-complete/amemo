@@ -142,7 +142,7 @@ test("папка с символами вне кодировки Windows: под
 
 test("мало места: дальше нельзя", async ({ page }) => {
   await open(page, "step=data&low=1&fast=1", "light");
-  await expect(page.getByText(/Места мало/)).toBeVisible();
+  await expect(page.getByText(/Мало места/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Далее" })).toBeDisabled();
 });
 
@@ -159,9 +159,9 @@ test("карусель: следующий пример, пауза, подпи�
   await open(page, "step=install&freeze=download&lang=en", "light");
   const carousel = page.getByRole("region", { name: "What amemo does" });
   const caption = carousel.locator(".car__cap");
-  await expect(caption).toHaveText("The memory map shows atoms, objects and the links between them.");
+  await expect(caption).toHaveText("Atoms, objects and their links.");
   await carousel.getByRole("button", { name: "Next example" }).click();
-  await expect(caption).toContainText("Write in one line");
+  await expect(caption).toContainText("One line: claim");
   await expect(carousel.getByRole("button", { name: "Example 2" })).toHaveAttribute("aria-current", "true");
   // «уменьшить движение» — сюжеты меняет только человек: кнопка «Дальше», а не «Пауза»
   await expect(carousel.getByRole("button", { name: "Play" })).toBeVisible();
@@ -222,7 +222,7 @@ test("Orca IDE requires consent and works without the Claude step", async ({ pag
   await expect(page.getByText("Permission requested by Orca")).toBeVisible();
   await axe(page);
   await page.getByRole("button", { name: "Approve and install" }).click();
-  await expect(page.getByRole("status")).toContainText("amemo is installed in Orca IDE");
+  await expect(page.getByRole("status")).toContainText("amemo is in Orca IDE");
   await page.getByRole("button", { name: "Next" }).click();
   await expect(page.getByRole("heading", { name: "amemo is ready" })).toBeVisible();
 });

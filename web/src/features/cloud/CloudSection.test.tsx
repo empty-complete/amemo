@@ -34,10 +34,10 @@ test("выключено: тот же переключатель и одна ф�
     }),
   );
   await renderWithApp(<CloudSection />);
-  const open = await screen.findByRole("switch", { name: "Открыть amemo облачным чатам" });
+  const open = await screen.findByRole("switch", { name: "Открыть доступ" });
   expect(open).not.toBeChecked();
   expect(screen.getByText(/сторонний сервис Tailscale/)).toBeInTheDocument();
-  expect(screen.getByText(/для личного пользования бесплатный/)).toBeInTheDocument();
+  expect(screen.getByText(/Личный аккаунт бесплатный/)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Свой адрес" })).toHaveAttribute("aria-expanded", "false");
   expect(screen.queryByText(/туннел|funnel/i)).toBeNull();
   await waitFor(() => expect(open).toBeEnabled());
@@ -49,7 +49,7 @@ test("выключено: тот же переключатель и одна ф�
 test("включённый доступ: переключатель назван тем, чем управляет, и отмечен включённым", async () => {
   status({ enabled: true, state: "needs_sign_in", action_url: "https://login.tailscale.com/a/x" });
   await renderWithApp(<CloudSection />);
-  expect(await screen.findByRole("switch", { name: "Открыть amemo облачным чатам" })).toBeChecked();
+  expect(await screen.findByRole("switch", { name: "Открыть доступ" })).toBeChecked();
 });
 
 test("вход в Tailscale: «Войти» открывает страницу входа в браузере", async () => {
@@ -99,30 +99,22 @@ test("готово, но с этого компьютера адрес не пр
   });
   await renderWithApp(<CloudSection />);
   expect(await screen.findByText("Адрес готов. Чаты могут подключаться.")).toBeInTheDocument();
-  expect(
-    screen.getByText(
-      "С этого компьютера адрес не проверить. Облачные чаты всё равно могут к нему подключиться.",
-    ),
-  ).toBeInTheDocument();
+  expect(screen.getByText("Отсюда адрес не проверить, но чаты могут подключиться.")).toBeInTheDocument();
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
 test("отказ: доступ выключен, причина одной фразой, переключатель снова доступен", async () => {
   status({ detail: "this tailnet does not allow public addresses: its admin must turn on Funnel" });
   await renderWithApp(<CloudSection />);
-  expect(await screen.findByRole("alert")).toHaveTextContent(
-    "В вашей сети Tailscale публичные адреса запрещены.",
-  );
-  expect(screen.getByRole("switch", { name: "Открыть amemo облачным чатам" })).toBeEnabled();
+  expect(await screen.findByRole("alert")).toHaveTextContent("Сеть Tailscale запрещает публичные адреса.");
+  expect(screen.getByRole("switch", { name: "Открыть доступ" })).toBeEnabled();
 });
 
 test("без помощника: переключатель недоступен, «Свой адрес» раскрыт", async () => {
   status({ one_button: false });
   await renderWithApp(<CloudSection />);
-  expect(await screen.findByRole("switch", { name: "Открыть amemo облачным чатам" })).toBeDisabled();
-  expect(
-    screen.getByText("На этом компьютере адрес одной кнопкой недоступен. Остаётся «Свой адрес»."),
-  ).toBeInTheDocument();
+  expect(await screen.findByRole("switch", { name: "Открыть доступ" })).toBeDisabled();
+  expect(screen.getByText("На этом компьютере нужен «Свой адрес».")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Свой адрес" })).toHaveAttribute("aria-expanded", "true");
   expect(screen.getByLabelText("Публичный адрес")).toHaveValue("");
 });
@@ -229,7 +221,7 @@ test("клавиатура и чтение с экрана: фокус идёт 
   const opened = vi.spyOn(window, "open").mockImplementation(() => null);
   const user = userEvent.setup();
   const { container } = await renderWithApp(<CloudSection />);
-  const open = await screen.findByRole("switch", { name: "Открыть amemo облачным чатам" });
+  const open = await screen.findByRole("switch", { name: "Открыть доступ" });
   await waitFor(() => expect(open).toBeEnabled());
   open.focus();
   await user.keyboard(" ");
@@ -260,7 +252,7 @@ test("сохранённый свой адрес: «Свой адрес» рас
   await renderWithApp(<CloudSection />);
   expect(await screen.findByRole("button", { name: "Свой адрес" })).toHaveAttribute("aria-expanded", "true");
   expect(screen.getByLabelText("Публичный адрес")).toHaveValue("https://amemo.example.org");
-  expect(screen.getByText(/Если ваш адрес ещё ведёт на этот компьютер/)).toBeInTheDocument();
+  expect(screen.getByText(/Отключите и свой адрес/)).toBeInTheDocument();
   expect(screen.queryByText(/сторонний сервис Tailscale/)).toBeNull();
 });
 
@@ -275,7 +267,7 @@ test("фокус не возвращается к переключателю, е
   );
   const user = userEvent.setup();
   await renderWithApp(<CloudSection />);
-  const open = await screen.findByRole("switch", { name: "Открыть amemo облачным чатам" });
+  const open = await screen.findByRole("switch", { name: "Открыть доступ" });
   await waitFor(() => expect(open).toBeEnabled());
   open.focus();
   await user.keyboard(" ");
