@@ -644,7 +644,8 @@ class AddedFile:
 _NOT_READ = sources.Extracted(None)
 
 
-def _read_once(file: Path, only: tuple[int, ...] | None = None) -> tuple[str, os.stat_result, sources.Extracted | None]:
+def _read_once(file: Path, only: tuple[int, ...] | None = None,
+               suffix: str | None = None) -> tuple[str, os.stat_result, sources.Extracted | None]:
     """Отпечаток и текст файла (раздел 6.1). До READ_IN_MEMORY байты читаются один раз в память, отпечаток — из
     них; текст читается из файла, и размер и время до и после сверяются. Больше — отпечаток берётся ещё раз после
     текста. Файл менялся — текст None (вызывающий показывает «Меняется»); отпечаток — до чтения текста."""
@@ -658,7 +659,8 @@ def _read_once(file: Path, only: tuple[int, ...] | None = None) -> tuple[str, os
     except OSError as e:
         raise ObjectError(f"{file.name}: the file is not readable ({e.strerror or e})", code="not_readable") from e
     try:
-        got = sources.extract_text(file, only=only) if only is not None else sources.extract_text(file)
+        got = sources.extract_text(file, suffix, only=only) if only is not None else \
+            sources.extract_text(file, suffix)
     except (OSError, sources.OcrError, ValueError, RuntimeError):
         got = _NOT_READ
     try:
@@ -760,7 +762,8 @@ def add_held(conn: psycopg.Connection, file: Path, name: str, *, agent: str, pla
     байтами во временной папке или корзине: место записывается, а байты всё равно держатся."""
     _require_autocommit(conn)
     _check_agent(agent)
-    digest, st, got = _read_once(Path(file))
+    # the bytes lie under a temporary name (<uuid>.part): they are read by the name the person dropped
+    digest, st, got = _read_once(Path(file), suffix=PurePosixPath(name).suffix or None)
     with conn.transaction():
         conn.execute("INSERT INTO agent (id) VALUES (%s) ON CONFLICT (id) DO NOTHING", (agent,))
         at = _lock(conn)
@@ -777,6 +780,15 @@ def add_held(conn: psycopg.Connection, file: Path, name: str, *, agent: str, pla
             version = Version(object_id, 1, digest, "file", created=True)
         if place is not None:
             places.note(conn, version.object_id, version.n, place, added_by=agent, at=at)
+        elif not conn.execute("SELECT 1 FROM object_place WHERE object_id = %s AND n = %s AND kind = 'path' LIMIT 1",
+                              (version.object_id, version.n)).fetchone():
+            # a place that is already gone: the version is a file of the person without a copy (the backup looks
+            # for it outside the store, person_only keeps it from programs), «Без места» while the bytes are held
+            # and «Не найден» after «Удалить»; places.live never opens it, and its folder never exists (moved)
+            conn.execute("INSERT INTO object_place (id, object_id, n, kind, host, value, key, added_by, added_at, "
+                         "gone_at) VALUES (%s, %s, %s, 'path', 'posix', %s, %s, %s, %s, %s)",
+                         (uuid7(), version.object_id, version.n, f"/.amemo-held/{digest}", f"/.amemo-held/{digest}",
+                          agent, at, at))
         pages = _keep_text(conn, digest, got, at) if got is not None and got is not _NOT_READ else None
     return AddedFile(version, got is None, pages)
 
