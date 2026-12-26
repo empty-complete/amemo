@@ -1643,7 +1643,12 @@ async function fakeVersions(page, ref, st) {
     if (route.request().method() !== "GET") return route.fallback();
     const real = await route.fetch();
     const view = await real.json();
-    return json(route, { ...view, ...(st.record ? { versions: st.record() } : {}) });
+    // route.fetch goes to the service past the earlier routes: the crystal fakeTeam gives the record comes here
+    return json(route, {
+      ...view,
+      ...(st.crystal ? { crystal: st.crystal } : {}),
+      ...(st.record ? { versions: st.record() } : {}),
+    });
   });
   await page.route(
     (u) => under(u, ""),
@@ -3444,6 +3449,10 @@ const scenes = {
     await row.waitFor();
     await row.getByRole("button", { name: /Действия с кристаллом/ }).click();
     await page.getByRole("menuitem", { name: t("team.sync_off") }).click();
+    // net-9: the lines of what stays sit behind the «i» of the one line; the scene opens it as a person does
+    const tip = page.getByRole("dialog").locator(".infotip");
+    await tip.locator(".infotip__btn").click();
+    await page.getByRole("dialog").locator(".infotip[data-open]").waitFor();
     await page.getByRole("dialog").getByText(t("team.off_anchors")).waitFor();
     await shot(page, "42-team-off-confirm");
     await page.getByRole("button", { name: t("teamwork.kinds.cancel") }).click();
@@ -3549,6 +3558,7 @@ const scenes = {
     const ref = await find("Проверить крепление мачты");
     await fakeTeam(page, { states: [{ state: "in_sync", role: "member" }], teamRefs: [ref] });
     await fakeVersions(page, ref, {
+      crystal: { id: teamId(0), name: NAMES[0] },
       record: () => ({
         total: 1,
         other: null,
