@@ -141,7 +141,8 @@ export const versionsApi = {
     data(await api.POST("/records/{ref}/versions/keep", { ...rec(ref), body: { with: other } })),
   own: async (ref: string, from?: string) =>
     data(await api.POST("/records/{ref}/versions/own", { ...rec(ref), body: from ? { from } : {} })),
-  /** digest: VersionMergePreview.digest, sent back exactly as received next to the choices */
+  /** digest: result.digest of the preview asked with these same choices (versionsQ.mergeResult); the place digest
+   * answers 409 version_moved. With no places the first preview's result.digest is enough. */
   merge: async (
     ref: string,
     other: string,
