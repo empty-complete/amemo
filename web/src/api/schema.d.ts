@@ -8733,6 +8733,17 @@ export interface components {
                 /** Format: date */
                 at: string | null;
                 gone: boolean;
+                /** @description The crystal that named the id of this card («по словам: …») */
+                by?: string | null;
+                /** @description signatures-3: cards of other ids of this person, each named by its crystal; they never replace the card by date */
+                others?: {
+                    name: string | null;
+                    about: string | null;
+                    /** Format: date */
+                    at: string | null;
+                    gone: boolean;
+                    by: string | null;
+                }[];
             };
             /** @description «Says: before K7QF …» from the signed was of this person's card; check only when the old id is known or named here and its old card is here */
             claim: null | {

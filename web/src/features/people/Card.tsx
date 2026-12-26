@@ -18,6 +18,8 @@ function where(own: OwnCard, t: (k: string) => string): string {
     other: "people.card.other_id",
     old: "people.card.old",
     removed: "people.card.by_admin",
+    later: "people.card.tomorrow",
+    bad: "people.card.tomorrow",
   };
   return own.crystals
     .filter((c) => c.want)

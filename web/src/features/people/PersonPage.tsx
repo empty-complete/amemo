@@ -176,9 +176,25 @@ function Body({ who }: { who: string }) {
                 <p className="people__muted">{t("people.on_card", { name: p.card.name })}</p>
               )}
               {p.card.about && <p className="people__abouttext">{p.card.about}</p>}
-              <p className="people__muted">{t("people.of", { date: day(p.card.at, i18n.language) })}</p>
+              <p className="people__muted">
+                {t("people.of", { date: day(p.card.at, i18n.language) })}
+                {p.card.others?.length && p.card.by ? ` · ${t("people.by", { crystal: p.card.by })}` : ""}
+              </p>
             </div>
           ))}
+        {p.card?.others?.map((o) => (
+          <div key={`${o.by}-${o.at}`} className="people__about">
+            {o.gone ? (
+              <p className="people__muted">{t("people.card_gone")}</p>
+            ) : (
+              o.about && <p className="people__abouttext">{o.about}</p>
+            )}
+            <p className="people__muted">
+              {o.at ? `${t("people.of", { date: day(o.at, i18n.language) })} · ` : ""}
+              {t("people.by", { crystal: o.by ?? "" })}
+            </p>
+          </div>
+        ))}
         {p.claim && (
           <Claim
             page={p}

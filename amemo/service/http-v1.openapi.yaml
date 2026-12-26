@@ -9268,6 +9268,19 @@ components:
                     about: { type: [string, "null"] }
                     at: { type: [string, "null"], format: date }
                     gone: { type: boolean }
+                    by: { type: [string, "null"], description: "The crystal that named the id of this card («по словам: …»)" }
+                    others:
+                      type: array
+                      description: "signatures-3: cards of other ids of this person, each named by its crystal; they never replace the card by date"
+                      items:
+                        type: object
+                        required: [name, about, at, gone, by]
+                        properties:
+                          name: { type: [string, "null"] }
+                          about: { type: [string, "null"] }
+                          at: { type: [string, "null"], format: date }
+                          gone: { type: boolean }
+                          by: { type: [string, "null"] }
             claim:
               description: "«Says: before K7QF …» from the signed was of this person's card; check only when the old id is known or named here and its old card is here"
               oneOf:
