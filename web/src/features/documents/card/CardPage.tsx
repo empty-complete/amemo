@@ -5,7 +5,7 @@
 // An old record of kind document without bib opens with its title from label; its first save makes it a card.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../../api/client";
 import { errorText } from "../../../api/errors";
@@ -68,7 +68,16 @@ function NoFile({ link }: { link: string | null }) {
 }
 
 /** inNote: the card drawn inside the page of a record that has a text of its own; the note has the title and «Версии». */
-export default function CardPage({ view, inNote = false }: { view: View; inNote?: boolean }) {
+export default function CardPage({
+  view,
+  inNote = false,
+  onEditing,
+}: {
+  view: View;
+  inNote?: boolean;
+  /** The form opened or closed: the record page keeps this screen while it is open. */
+  onEditing?: (on: boolean) => void;
+}) {
   const { t, i18n } = useTranslation();
   const client = useQueryClient();
   const id = view.ref.replace(/^(atm|ent):/, "");
@@ -92,6 +101,7 @@ export default function CardPage({ view, inNote = false }: { view: View; inNote?
   });
   const { remote } = useRemoteOf(view.crystal?.id);
   const [editing, setEditing] = useState(false);
+  useEffect(() => onEditing?.(editing), [editing, onEditing]);
 
   const refresh = () => {
     for (const key of [

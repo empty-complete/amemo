@@ -966,6 +966,8 @@ export function RecordPage({
   const versions = view === "versions" || !!revision;
   const rec = useQuery({ ...q.record(recordRef), enabled: !versions });
   const session = useQuery(q.session());
+  // the lone card screen stays while its form is open, whatever the record gets meanwhile (cards-zotero-0)
+  const [cardEditing, setCardEditing] = useState<string | null>(null);
   if (versions)
     return (
       <Suspense fallback={<RegionState state="loading" />}>
@@ -985,10 +987,14 @@ export function RecordPage({
     );
   }
   // the addresses of cards are the person's own: a server page and a shared service show the record as a note
-  if (view === "human" && cardOnly(rec.data) && ownService(session.data))
+  if (view === "human" && (cardOnly(rec.data) || cardEditing === rec.data.ref) && ownService(session.data))
     return (
       <Suspense fallback={<RegionState state="loading" />}>
-        <CardPage key={rec.data.ref} view={rec.data} />
+        <CardPage
+          key={rec.data.ref}
+          view={rec.data}
+          onEditing={(on) => setCardEditing(on ? rec.data.ref : null)}
+        />
       </Suspense>
     );
   return <Note key={rec.data.ref} view={rec.data} mode={view} />;

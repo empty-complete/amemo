@@ -342,3 +342,33 @@ test("a save refused for a stale revision shows the draft against the saved reco
   expect(within(conflict).getAllByText(/бури/, { selector: "del" }).length).toBeGreaterThan(0);
   expect(within(conflict).getAllByText(/ливня/, { selector: "ins" }).length).toBeGreaterThan(0);
 });
+
+test("what is typed in the form of a card stays when accepted tags make the record a note", async () => {
+  const user = userEvent.setup();
+  const CARD = "atm:0190f0a0-0000-7000-8000-000000000001";
+  let tags: string[] = [];
+  server.use(
+    http.get("/api/v1/records/:ref", () =>
+      HttpResponse.json({
+        ...views[A3],
+        ref: CARD,
+        revision: tags.length ? 2 : 1,
+        sources: [],
+        payload: {
+          kind: "document",
+          label: { ru: "Ветер" },
+          bib: { type: "document", title: "Ветер" },
+          tags,
+        },
+      }),
+    ),
+  );
+  const { client } = await renderWithApp(<RecordPage recordRef={CARD} view="human" />, `/atom/${CARD}`);
+  await user.click(await screen.findByRole("button", { name: "Править" }));
+  await user.clear(screen.getByLabelText("Название"));
+  await user.type(screen.getByLabelText("Название"), "Ветер и снег");
+  tags = ["фасады"];
+  await client.invalidateQueries({ queryKey: ["record", CARD] });
+  await waitFor(() => expect(client.getQueryData<{ revision: number }>(["record", CARD])?.revision).toBe(2));
+  expect(screen.getByLabelText("Название")).toHaveValue("Ветер и снег");
+});
