@@ -72,3 +72,28 @@ test("money and file paths in a preview are words, not formulas", () => {
     "Лежит в C:\\Works\\load.pdf и \\\\nas\\docs",
   );
 });
+
+test("a path, a login and a mark of a formula inside a path stay words (read-13 words-2)", () => {
+  expect(plainPreview("Файл `C:\\Works\\a.pdf` и src\\web\\app, вход DOMAIN\\user")).toBe(
+    "Файл C:\\Works\\a.pdf и src\\web\\app, вход DOMAIN\\user",
+  );
+  expect(plainPreview("C:\\(old)\\отчёт лежит в архиве")).toBe("C:\\(old)\\отчёт лежит в архиве");
+  expect(plainPreview("Было 5$ за штуку, стало 6$ за две")).toBe("Было 5$ за штуку, стало 6$ за две");
+});
+
+test("formulas go, closed or cut off, with an index in Russian too", () => {
+  expect(plainPreview("Напор при \\(\\Delta t_{max")).toBe("Напор при");
+  expect(plainPreview("При \\(T_{вн}\\) и \\[a+b\\] дальше")).toBe("При и дальше");
+  expect(plainPreview("Здесь $T_{вн}$ и $n$ раз")).toBe("Здесь и раз");
+});
+
+test("signs that only look like Markdown stay, its marks go", () => {
+  expect(plainPreview("На C# и F#, T > 5 °C, P(A|B), 2 * 3 * 4, см. [1]")).toBe(
+    "На C# и F#, T > 5 °C, P(A|B), 2 * 3 * 4, см. [1]",
+  );
+  expect(plainPreview("Метка #научка и [[atm:1|Насос]], [[Клапан]], [сайт](https://a.b/c)")).toBe(
+    "Метка #научка и Насос, Клапан, сайт",
+  );
+  expect(plainPreview("# Глава\n* пункт *важный*\n> цитата")).toBe("Глава пункт важный цитата");
+  expect(plainPreview("| Марка | Цена |\n|---|---|\n| А1 | 5 |")).toBe("Марка Цена А1 5");
+});

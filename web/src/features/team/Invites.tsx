@@ -261,7 +261,7 @@ export function InvitedBy({ member }: { member: TeamMember }) {
   return <> · {t("team.section.invited_by", { name: member.invited_by_name })}</>;
 }
 
-/** «Исключить Бориса?» with the box «Вошли за 7 дней: 12», on by default; no such people — no box. */
+/** «Исключить Бориса?» with the box «… за 7 дней: 12», on by default; no such people — no box. */
 export function RemoveMember({
   api,
   member,

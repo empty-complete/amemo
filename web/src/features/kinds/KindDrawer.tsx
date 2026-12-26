@@ -4,7 +4,7 @@ import { useId, useMemo, useState } from "react";
 import { Button as AriaButton } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { api } from "../../api/client";
-import { type ApiError, problemText } from "../../api/errors";
+import { type ApiError, errorText, problemText } from "../../api/errors";
 import { issueText } from "../../api/issues";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
@@ -17,6 +17,7 @@ import { slug } from "./slug";
 import "./kinds.css";
 import { Check } from "../../ui/Check";
 import { Radios } from "../../ui/Radios";
+import { RegionState } from "../../ui/RegionState";
 import { Select } from "../../ui/Select";
 import { useKindVocab } from "../crystals/kindVocab";
 import { ONTOLOGY_LIBRARY, settingsWindow } from "../settings/store";
@@ -349,7 +350,15 @@ export function KindDrawer({ page = false }: { page?: boolean } = {}) {
     <>
       {!d ? (
         <div className="drawer__body">
-          {mine.length === 0 && <p className="muted">{t("kinds.none")}</p>}
+          {/* «Своих видов нет» only when the list has come: a failed or a slow answer is not an empty list */}
+          {list.isError && !list.data && (
+            <RegionState
+              state="error"
+              message={errorText(list.error, t("region.offline"))}
+              retry={() => list.refetch()}
+            />
+          )}
+          {list.data && mine.length === 0 && <p className="muted">{t("kinds.none")}</p>}
           <ul className="kinds">
             {mine.map((x) => (
               <li key={x.code}>

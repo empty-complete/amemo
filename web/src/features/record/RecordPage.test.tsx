@@ -106,6 +106,31 @@ test("источник и вложение открывают свои закр�
   );
 });
 
+test("an incoming link says what the other record is to this one (read-13 records-3)", async () => {
+  const link = (id: string, rel: string) => ({
+    id,
+    rel,
+    direction: "in",
+    other: { ref: A16, label: `Запись ${id}`, kind: "fact" },
+    note: null,
+    confidence: null,
+  });
+  server.use(
+    http.get("/api/v1/records/:ref/links", () =>
+      HttpResponse.json([
+        link("1", "supports"),
+        link("2", "used_in"),
+        link("3", "contradicts"),
+        link("4", "governed_by"),
+      ]),
+    ),
+  );
+  await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
+  await screen.findByRole("link", { name: "Запись 4" });
+  const words = [...document.querySelectorAll(".rel .r")].map((e) => e.textContent);
+  expect(words).toEqual(["подтверждается", "использует", "противоречит", "← governed_by"]);
+});
+
 test("[[ссылка]] в теле ведёт на запись из связей", async () => {
   const { router } = await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
   await screen.findByRole("region", { name: "Связи" });

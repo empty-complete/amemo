@@ -14249,6 +14249,7 @@ export interface operations {
                         card: string;
                         candidate: number;
                     }[];
+                    shown?: number;
                 };
             };
         };

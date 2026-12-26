@@ -228,14 +228,43 @@ export function usd(cents: number, language: string) {
   }).format(cents / 100);
 }
 
+/** The commands of TeX people write in notes; a backslash before any other word is a path or a login. */
+const TEX_WORDS =
+  "frac dfrac tfrac sqrt cdot cdots ldots dots times div pm mp le leq ge geq ne neq ll gg approx sim simeq " +
+  "equiv propto infty partial nabla sum prod int iint oint lim log ln lg exp sin cos tan tg ctg cot arcsin " +
+  "arccos arctan min max left right big Big bigl bigr Bigl Bigr text textbf textit mathrm mathbf mathit " +
+  "mathcal mathbb operatorname overline underline bar hat vec dot ddot tilde quad qquad begin end to " +
+  "rightarrow leftarrow Rightarrow Leftarrow Leftrightarrow mapsto in notin subset cup cap forall exists " +
+  "circ degree prime langle rangle lfloor rfloor lceil rceil alpha beta gamma delta epsilon varepsilon zeta " +
+  "eta theta vartheta iota kappa lambda mu nu xi pi rho sigma tau upsilon phi varphi chi psi omega Gamma " +
+  "Delta Theta Lambda Xi Pi Sigma Upsilon Phi Psi Omega";
+const TEX = new Set(TEX_WORDS.split(" "));
+
+/** A word of formula source: every command in it is known or takes braces; one unknown makes it a path. */
+function isTex(word: string) {
+  if (/^["'`«(]*([A-Za-z]:\\|\\\\)/.test(word)) return false;
+  const commands = [...word.matchAll(/\\([a-zA-Z]+)(\{?)/g)];
+  return commands.length > 0 && commands.every(([, name, brace]) => TEX.has(name ?? "") || brace !== "");
+}
+
+/** Formula source: a command, or an index or a power without a sentence around it. */
+function hasTex(text: string) {
+  if (text.split(/\s+/).some(isTex)) return true;
+  return /[_^][{\p{L}\d]/u.test(text) && !/\p{Script=Cyrillic}{4,}/u.test(text);
+}
+
+/** «$x$», «$2a + b$»: Latin letters and numbers without words, or formula source («$5 … 6$» is money). */
+function inDollars(text: string) {
+  if (hasTex(text)) return true;
+  return /^[\w({+\-−|]/.test(text) && !/\p{Script=Cyrillic}/u.test(text) && !/[\s(][A-Za-z]{3,}/.test(text);
+}
+
 /** Formula source without delimiters (a snippet cut inside a formula): a token with a TeX command and the short
  * math tokens around it (T_d, =, a, -) go together, so no stump of the formula is left. */
 function dropTex(text: string) {
   const parts = text.split(/(\s+)/);
-  // a path (C:\Works\a.pdf, \\server\share) holds backslashes too and is a word to read
-  const tex = (w: string) => /\\[a-zA-Z]+/.test(w) && !/^["«(]?([A-Za-z]:\\|\\\\)/.test(w);
   const math = (w: string) => /^[\w{}()^=+\-*/.,:;<>|]{1,4}$/.test(w);
-  const drop = parts.map((w) => tex(w));
+  const drop = parts.map(isTex);
   for (let i = 0; i < parts.length; i++) {
     if (!drop[i]) continue;
     for (let j = i - 1; j >= 0 && (/^\s+$/.test(parts[j] ?? "") || math(parts[j] ?? "")); j--) drop[j] = true;
@@ -245,19 +274,35 @@ function dropTex(text: string) {
   return parts.map((w, i) => (drop[i] ? " " : w)).join("");
 }
 
+/** A block of a formula goes when it is closed, or when it is cut off and formula source follows its mark. */
+const block = (all: string, before: string, body: string, end: string) =>
+  end || hasTex(body) ? `${before} ` : all;
+const words = (_: string, target: string, shown?: string) => shown ?? target;
+
 /** A preview line of a record without its markup: formula source (TeX, closed or cut off) and the marks of Markdown
- * go, the words stay. Used by the record card and by the search results. */
+ * go, the words stay, and so do paths, money, «C#» and «T > 5». Used by the record card and by the search results. */
 export function plainPreview(text: string) {
   return (
     dropTex(
       text
-        .replace(/\$\$[\s\S]*?(\$\$|$)/g, " ")
-        .replace(/\\\[[\s\S]*?(\\\]|$)/g, " ")
-        .replace(/\\\([\s\S]*?(\\\)|$)/g, " ")
+        .replace(/(^|[^$])\$\$([\s\S]*?)(\$\$|$)/g, block)
+        // «\(» and «\[» inside a path («C:\(old)») open nothing
+        .replace(/(^|[\s(«"„—–])\\\[([\s\S]*?)(\\\]|$)/g, block)
+        .replace(/(^|[\s(«"„—–])\\\(([\s\S]*?)(\\\)|$)/g, block)
         // as in Markdown: no space inside the marks, no digit after them («from $5 to $7» is money)
-        .replace(/\$(?!\s)[^$\n]*?(?<!\s)\$(?!\d)/g, " "),
+        .replace(/(?<!\w)\$(?!\s)([^$\n]+?)(?<!\s)\$(?!\w)/g, (all, x: string) => (inDollars(x) ? " " : all)),
     )
-      .replace(/[#*`>|[\]]+/g, "")
+      // links leave their words: [[record|words]], [words](address)
+      .replace(/\[\[([^[\]|\n]+)(?:\|([^[\]\n]+))?\]\]/g, words)
+      .replace(/!?\[([^[\]\n]*)\]\([^()\s]*\)/g, "$1")
+      // marks at the start of a line: a heading (also after a cut), a point of a list, a quotation
+      .replace(/(^|\s)#{1,6}(?=\s)/g, "$1")
+      .replace(/^[ \t]*[*>][ \t]+(?=[\p{L}«"[*_`])/gmu, "")
+      // the borders of a table
+      .replace(/\|?(?:\s*:?-{3,}:?\s*\|)+(?:\s*:?-{3,}:?)?/g, " ")
+      .replace(/(^|\s)\|+(?=\s|$)/g, "$1")
+      .replace(/\*{2,}|`+/g, "")
+      .replace(/(?<![\p{L}\p{N}*])\*(\S|\S[^*\n]*?\S)\*(?![\p{L}\p{N}*])/gu, "$1")
       // «_» of emphasis goes; inside a code (SNIP_2) it stays
       .replace(/(^|[^\p{L}\p{N}])_+|_+(?![\p{L}\p{N}])/gu, "$1")
       .replace(/\s+/g, " ")

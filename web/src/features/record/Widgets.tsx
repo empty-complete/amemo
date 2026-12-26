@@ -1,6 +1,7 @@
 import { Disclosure } from "@heroui/react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import type { TFunction } from "i18next";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
@@ -102,6 +103,17 @@ export function AttachmentsWidget({
   );
 }
 
+/** Kinds of links that read the same from both sides. */
+const SYMMETRIC = new Set(["contradicts", "see_also", "same_as", "related"]);
+
+/** The words of a link. An incoming one reads from this record's side: «заменён», «ответ»; a kind without such a word
+ * keeps its own one with an arrow back, or it would say the opposite. */
+function relWords(t: TFunction, rel: string, incoming: boolean) {
+  const own = t(`record.rel.${rel}`, { defaultValue: rel });
+  if (!incoming) return `${own} →`;
+  return t(`record.rel_in.${rel}`, { defaultValue: SYMMETRIC.has(rel) ? own : `← ${own}` });
+}
+
 /** Связи в обе стороны: «см. также → …», «← подтверждает …». */
 export function LinksWidget({ recordRef }: { recordRef: string }) {
   const { t } = useTranslation();
@@ -129,13 +141,7 @@ export function LinksWidget({ recordRef }: { recordRef: string }) {
             ls.map((l) => (
               <div className="rel" key={l.id}>
                 <span className="r">
-                  {/* an incoming link reads from this record's side: «заменён», «ответ» */}
-                  {l.direction === "in"
-                    ? t(`record.rel_in.${l.rel}`, {
-                        defaultValue: t(`record.rel.${l.rel}`, { defaultValue: l.rel }),
-                      })
-                    : t(`record.rel.${l.rel}`, { defaultValue: l.rel })}
-                  {l.direction === "out" ? " →" : ""}
+                  {relWords(t, l.rel, l.direction === "in")}
                 </span>
                 <Link {...recordPath(l.other.ref)} title={dir}>
                   {l.other.label}

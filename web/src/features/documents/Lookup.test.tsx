@@ -98,6 +98,23 @@ test("a set whose card is gone is written for the others and the window names wh
   expect(screen.queryAllByRole("checkbox", { checked: true })).toHaveLength(0);
 });
 
+/** The window of a set from the bar, gone after it closes. */
+function OfJob() {
+  const [open, setOpen] = useState(true);
+  return open ? <Lookup cards={[]} job={JOB} onClose={() => setOpen(false)} /> : <p>closed</p>;
+}
+
+test("an accepted set opened again is read anew, and the press names how many rows were shown", async () => {
+  // read-13 live-8, live-11: the window came back with the old ticks from the cache
+  const asked: unknown[] = [];
+  mock(asked);
+  const { client } = await renderWithApp(<OfJob />);
+  await userEvent.click(await screen.findByRole("button", { name: "Принять" }));
+  expect(await screen.findByText("closed")).toBeInTheDocument();
+  expect(asked.at(-1)).toMatchObject({ job: JOB, shown: 40 });
+  expect(client.getQueryData(["lookup", JOB])).toBeUndefined();
+});
+
 test("one card with one sure match shows the reference line with Correct and Not this", async () => {
   const asked: unknown[] = [];
   server.use(

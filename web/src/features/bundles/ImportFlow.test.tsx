@@ -6,6 +6,7 @@ import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import { choose, selectTrigger } from "../../test/select";
 import { rememberCrystal } from "../crystals/choice";
+import { settingsWindow } from "../settings/store";
 import { ImportFlow } from "./ImportFlow";
 
 const WORK = "0193b7c2-0000-7000-8000-00000000c0b1";
@@ -68,6 +69,10 @@ test("new records of a bundle go to the chosen crystal; the switcher's crystal i
     [true, HOME],
     [false, HOME],
   ]);
+  // read-13 records-2: the page opened under the window of settings
+  const closed = vi.spyOn(settingsWindow, "close");
+  await user.click(screen.getByRole("link", { name: /^Открыть/ }));
+  expect(closed).toHaveBeenCalled();
 });
 
 test("with one crystal there is nothing to choose: records go to the main one", async () => {

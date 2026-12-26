@@ -195,7 +195,7 @@
       "who_invites": "Who invites",
       "admins": "administrators",
       "everyone": "everyone",
-      "chain": "Also remove those they invited: {{count}}",
+      "chain": "Also remove those who joined through them within 7 days: {{count}}",
       "more": "and {{count}} more",
       "close_earlier": "Close the earlier ones: {{names}}",
       "owner_first": "Make someone else the owner first.",

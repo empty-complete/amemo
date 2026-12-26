@@ -69,6 +69,8 @@ export function EnterKey({
   // one quiet check at a time; the text in the field now, for a timer armed again after it
   const quiet = useRef(false);
   const typed = useRef("");
+  // which file the window holds: an answer about the file before is not shown for this one
+  const which = useRef(0);
   useEffect(() => () => clearTimeout(timer.current), []);
   /** what to check: the text that is in the field now (`text`), not the one of the render that armed a timer */
   const opener = (text?: string): KeyOpener | null => {
@@ -91,6 +93,7 @@ export function EnterKey({
       later(typed.current); // a check is running: try again a second after it
       return;
     }
+    const of = which.current;
     if (!extra.yes && !extra.without && !extra.quiet) asked.current = key;
     if (extra.quiet) quiet.current = true;
     setBusy(true);
@@ -108,6 +111,7 @@ export function EnterKey({
         win,
       );
       if (extra.yes) win.current = null; // a write spends the value
+      if (of !== which.current && !result.done) return;
       setWrong(false);
       if (result.done && result.identity) {
         const doneLine = result.before ? t("identity.result_before", { id: result.before.slice(0, 4) }) : "";
@@ -118,6 +122,7 @@ export function EnterKey({
       }
       setFound(result);
     } catch (e) {
+      if (of !== which.current) return;
       // a check while the person still types shows no refusal; refused because another one ran — once more
       if (extra.quiet) {
         if (e instanceof ApiError && e.code === "busy") later(typed.current);
@@ -135,9 +140,16 @@ export function EnterKey({
     }
   };
   const pick = async (chosen: globalThis.File | undefined) => {
+    if (!chosen) return;
+    // another file starts anew: its password, the check that waits and «Без пароля» were of the one before
+    which.current++;
+    clearTimeout(timer.current);
+    typed.current = "";
+    asked.current = "";
+    setPassword("");
+    setWrong(false);
     setFound(null);
     setFailure("");
-    if (!chosen) return;
     const text = chosen.size <= 64 * 1024 ? await chosen.text() : "";
     let id = "";
     try {
@@ -271,11 +283,14 @@ export function EnterKey({
           accept=".json,application/json"
           hidden
           aria-label={t("identity.key_file")}
-          onChange={(e) => void pick(e.target.files?.[0])}
+          onChange={(e) => {
+            void pick(e.target.files?.[0]);
+            e.target.value = ""; // the same file chosen again is a choice too
+          }}
         />
       </div>
       {/* the tab only switches the mode: the picker opens from its own button */}
-      {mode === "file" && !file && (
+      {mode === "file" && (
         <Button size="sm" variant="outline" className="keydlg__pick" onPress={() => picker.current?.click()}>
           {t("identity.choose_file")}
         </Button>

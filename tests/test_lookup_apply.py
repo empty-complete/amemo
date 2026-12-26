@@ -168,3 +168,18 @@ def test_matches_unticked_at_accept_on_a_stopped_set_are_not_ticked_again_after_
     assert [r["card"] for r in rows] == ids
     assert [any(c["sure"] for c in r["candidates"]) for r in rows] == [False, False, True]
     assert rows[1]["candidates"] and rows[1]["candidates"][0]["csl"] == cursor["results"][1]["candidates"][0]["csl"]
+
+
+def test_a_row_the_window_had_not_shown_is_not_dealt_with(kb, store, docs, net):
+    """read-13 live-11: a step on its way at «Стоп» adds the third row after the window read two; «Принять» there
+    leaves the third with its sure match."""
+    from psycopg.types.json import Jsonb
+    ids, job = _answered_set(kb, store, docs)
+    cursor = kb.execute("SELECT cursor FROM doc_job WHERE id = %s", (job,)).fetchone()[0]
+    for r in cursor["results"]:
+        r["candidates"] = [{**c, "sure": i == 0} for i, c in enumerate(r["candidates"])]
+    kb.execute("UPDATE doc_job SET state = 'stopped', finished_at = NULL, stopped_at = now(), cursor = %s "
+               "WHERE id = %s", (Jsonb(cursor), job))
+    work.apply(kb, store, job, [{"card": ids[0], "candidate": 0}], agent=PERSON, shown=2)
+    rows = work.results(kb, job)["results"]
+    assert [any(c["sure"] for c in r["candidates"]) for r in rows] == [False, False, True]

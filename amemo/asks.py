@@ -128,11 +128,13 @@ def withdraw(conn: psycopg.Connection, code_hash) -> None:
 def listing(conn: psycopg.Connection) -> dict:
     """«Заявки» of an administrator: the waiting ones, oldest first, with the label of their link or the date of the
     invitation a refused join came with. A request that names a uid the server knows says what the server knows of it:
-    known author (with the number of records) or removed (with the date); nothing of it is proved by the request."""
+    known author (with the number of records) or removed (with the date); nothing of it is proved by the request.
+    An accepted request by a link holds an invitation too: its role is named, its date is not (read-13 people-0)."""
     rows = conn.execute(
-        "SELECT a.id, a.name, a.note, a.created_at, l.label, a.address IS NULL, a.uid, i.created_at, i.role, "
+        "SELECT a.id, a.name, a.note, a.created_at, l.label, a.address IS NULL, a.uid, "
+        "CASE WHEN a.link IS NULL THEN i.created_at END, i.role, "
         "i.created_by, i.member FROM access_ask a "
-        "LEFT JOIN about_link l ON l.id = a.link LEFT JOIN invitation i ON a.link IS NULL AND i.hash = a.code_hash "
+        "LEFT JOIN about_link l ON l.id = a.link LEFT JOIN invitation i ON i.hash = a.code_hash "
         "WHERE a.state = 'waiting' AND a.expires_at > now() ORDER BY a.created_at, a.id").fetchall()
     out = []
     for i, n, note, at, label, hidden, uid, invited, held, maker, device in rows:

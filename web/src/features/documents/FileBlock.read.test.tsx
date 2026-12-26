@@ -50,3 +50,12 @@ test("an old copy does not stand for a lost last version: «Не найден» 
   await screen.findByRole("button", { name: ru.docs.file.do.locate });
   expect(container.querySelector("[data-state]")?.getAttribute("data-state")).toBe("not_found");
 });
+
+test("«Не найден» keeps «Открыть»: the press looks for the file again (read-13 records-0)", async () => {
+  const lost = {
+    ...pdf,
+    versions: pdf.versions.map((v) => ({ ...v, state: "not_found" })),
+  } as components["schemas"]["ObjectView"];
+  await renderWithApp(<FileBlock o={lost} type="PDF" owner />);
+  expect(await screen.findByRole("link", { name: ru.docs.file.do.open })).toBeInTheDocument();
+});

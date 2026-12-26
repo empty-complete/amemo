@@ -334,6 +334,17 @@ def test_the_role_of_a_maker_who_lost_the_right_does_not_come_back_with_this_is_
     assert team.join(kb, code, name="Ольга", uid=str(olga))["member"]["role"] == "reader"
 
 
+def test_an_accepted_request_by_a_link_that_turns_out_to_be_an_author_names_the_role_it_was_given(kb, server):
+    # read-13 people-0: the window said «читатель», and «Это автор» gave the role of the answer, member
+    olga = _author(kb)
+    code, _ = _ask(kb, server, 1)
+    asks.answer(kb, asks.listing(kb)["asks"][0]["id"], {"accept": True, "role": "member"}, actor=server["admin"])
+    with pytest.raises(team.TeamError):
+        team.join(kb, code, name="Ольга", uid=str(olga))
+    (row,) = asks.listing(kb)["asks"]
+    assert (row["uid"], row["role"], row["invited_at"]) == (str(olga), "member", None) and row["link"]
+
+
 def test_a_declined_refusal_does_not_come_back_by_itself(kb, server):
     olga = _author(kb)
     code = team.invite(kb, role="reader", actor=server["admin"])["code"]

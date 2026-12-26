@@ -205,8 +205,9 @@ def write(conn, store, atom_id: uuid.UUID, patch: dict, en_patch: dict, *, origi
             "skipped": False}
 
 
-def apply(conn, store, job_id, picks: list, *, agent: str) -> dict:
-    """POST /documents/lookup/apply: «Верно» на одной карточке и «Принять» на списке с галочками."""
+def apply(conn, store, job_id, picks: list, *, agent: str, shown: int | None = None) -> dict:
+    """POST /documents/lookup/apply: «Верно» на одной карточке и «Принять» на списке с галочками. shown — how many rows
+    of the set the window had at the press: only those are dealt with (None — all the answers of the set)."""
     job, cursor = _job(conn, job_id)
     by_card = {r["card"]: r for r in cursor.get("results") or [] if isinstance(r, dict)}
     chosen: dict[str, dict] = {}
@@ -252,7 +253,9 @@ def apply(conn, store, job_id, picks: list, *, agent: str) -> dict:
         # the set stays (stopped, or a card refused): the answers shown at this press are dealt with, accepted or
         # unticked as wrong, and never come ticked again (read-11 live-documents-3); a refused card may be tried again.
         # In params, as close() does: a step still running writes its cursor, never these
-        dealt = [card for card in by_card if card not in refused]
+        # (a step that was on its way at «Стоп» may add a row the window has not shown: it is not dealt with, live-11)
+        seen = {r["card"] for r in (cursor.get("results") or [])[:shown] if isinstance(r, dict)}
+        dealt = [card for card in by_card if card in seen and card not in refused]
         conn.execute("UPDATE doc_job SET params = jsonb_set(coalesce(params, '{}'::jsonb), '{dealt}', "
                      "(SELECT coalesce(jsonb_agg(DISTINCT x), '[]'::jsonb) FROM jsonb_array_elements("
                      "coalesce(params->'dealt', '[]'::jsonb) || %s::jsonb) AS v(x))) WHERE id = %s AND kind = %s",

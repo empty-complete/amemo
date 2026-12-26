@@ -44,10 +44,11 @@ async def endpoint(request):
                 return work.check_retractions(conn, store, state, agent=agent, via=(body or {}).get("via"))
             if path.endswith("/lookup/apply"):
                 picks = body.get("picks")
-                if set(body) != {"job", "picks"} or not isinstance(picks, list) or not picks \
-                        or len(picks) > work.MAX_CARDS:
+                shown = body.get("shown")                  # how many rows of the set the window had at the press
+                if set(body) - {"shown"} != {"job", "picks"} or not isinstance(picks, list) or not picks \
+                        or len(picks) > work.MAX_CARDS or not (shown is None or type(shown) is int and shown >= 0):
                     raise Refused("invalid_request", 422)
-                return work.apply(conn, store, body["job"], picks, agent=agent)
+                return work.apply(conn, store, body["job"], picks, agent=agent, shown=shown)
             if set(body) == {"job"}:
                 return work.results(conn, body["job"])
             if set(body) == {"job", "close"} and body["close"] is True:

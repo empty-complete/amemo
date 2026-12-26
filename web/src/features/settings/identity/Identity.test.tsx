@@ -209,6 +209,26 @@ test("«Ввести ключ» by a file: the id of the file, the password, «�
   expect(db.key.id).toBe(SAMPLE_IDS.made);
 });
 
+test("another file may be chosen after the first: its own id, no old password, no «Без пароля»", async () => {
+  // read-13 people-1: the button went with the first file, and a wrong file could not be changed
+  Object.assign(db.key, { state: "open", id: SAMPLE_IDS.made });
+  const user = userEvent.setup();
+  const region = await profile();
+  await user.click(await within(region).findByRole("button", { name: "Ещё" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Ввести ключ" }));
+  const dialog = await screen.findByRole("dialog");
+  await user.upload(within(dialog).getByLabelText("Файл ключа"), keyFile(SAMPLE_IDS.renewed));
+  await user.type(await within(dialog).findByLabelText("Пароль"), "не-тот-пароль-1{Enter}");
+  expect(await within(dialog).findByRole("button", { name: "Без пароля" })).toBeInTheDocument();
+  expect(within(dialog).getByRole("button", { name: "Выбрать файл" })).toBeInTheDocument();
+  await user.upload(within(dialog).getByLabelText("Файл ключа"), keyFile());
+  expect(await within(dialog).findByText(shownId(SAMPLE_IDS.file))).toBeInTheDocument();
+  expect(within(dialog).queryByText(shownId(SAMPLE_IDS.renewed))).not.toBeInTheDocument();
+  expect(within(dialog).getByLabelText("Пароль")).toHaveValue("");
+  expect(within(dialog).queryByRole("button", { name: "Без пароля" })).not.toBeInTheDocument();
+  expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+});
+
 test("not a key file is refused before any password", async () => {
   const user = userEvent.setup();
   const region = await profile();

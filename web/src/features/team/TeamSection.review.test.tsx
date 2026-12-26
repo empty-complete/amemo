@@ -179,7 +179,7 @@ test("«Вошли за 7 дней» counts the members fetched when the window 
   await user.click(remove[0] as HTMLElement);
   const dialog = await screen.findByRole("alertdialog", { name: "Исключить участника?" });
   expect(
-    await within(dialog).findByRole("checkbox", { name: "Исключить и вошедших по приглашению: 1" }),
+    await within(dialog).findByRole("checkbox", { name: "Исключить и вошедших по приглашению за 7 дней: 1" }),
   ).toBeChecked();
 });
 

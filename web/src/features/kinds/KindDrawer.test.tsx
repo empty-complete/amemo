@@ -1,5 +1,8 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { http } from "msw";
+import { problem } from "../../mocks/handlers-b";
+import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import { KindDrawer } from "./KindDrawer";
 
@@ -36,4 +39,13 @@ test("пустое имя свойства — замечание у строк�
   await user.click(within(dlg).getByRole("button", { name: "Добавить свойство" }));
   await user.click(within(dlg).getByRole("button", { name: "Сохранить вид" }));
   expect(await within(dlg).findByText("Нужно имя свойства")).toBeInTheDocument();
+});
+
+test("a list that did not come is not «Своих видов нет»: the error with «Повторить» (read-13 records-4)", async () => {
+  server.use(http.get("/api/v1/templates", () => problem(500, "internal", "no")));
+  await renderWithApp(<KindDrawer page />);
+  const dlg = await screen.findByRole("region", { name: "Мои виды" });
+  expect(await within(dlg).findByRole("button", { name: "Повторить" })).toBeInTheDocument();
+  expect(within(dlg).queryByText("Своих видов нет")).not.toBeInTheDocument();
+  expect(within(dlg).getByRole("button", { name: "Вид" })).toBeInTheDocument();
 });

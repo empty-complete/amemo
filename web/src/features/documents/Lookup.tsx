@@ -94,7 +94,11 @@ export function Lookup({
   });
   const accept = useMutation({
     mutationFn: async (chosen: Pick[]) =>
-      data(await api.POST("/documents/lookup/apply", { body: { job: job ?? "", picks: chosen } })),
+      data(
+        await api.POST("/documents/lookup/apply", {
+          body: { job: job ?? "", picks: chosen, shown: results.data?.results.length ?? 0 },
+        }),
+      ),
     onSuccess: (r) => {
       // the open card reads its fields from ["record"] and its proposals from ["card-proposals"] (documents-pages-4);
       // an accepted set leaves the bar (documents-lookup-1)
@@ -103,7 +107,12 @@ export function Lookup({
       if (r.refused.length) {
         setRefused(r.refused);
         setPicks([]);
-      } else onClose();
+        void client.invalidateQueries({ queryKey: ["lookup", job] });
+      } else {
+        // the answers of this set are dealt with: opened again from the bar it is read anew, never from here
+        onClose();
+        client.removeQueries({ queryKey: ["lookup", job] });
+      }
     },
   });
   // a set stopped by «Стоп» or a restart goes on from its window (documents-pages-3); what leaves was named at «Искать»

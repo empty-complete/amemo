@@ -491,7 +491,8 @@
       "refines": "refines",
       "example_of": "example of",
       "depends_on": "depends on",
-      "merged_into": "merged into"
+      "merged_into": "merged into",
+      "used_in": "used in"
     },
     "rel_in": {
       "about": "mentioned in",
@@ -502,7 +503,9 @@
       "supersedes": "superseded by",
       "example_of": "has example",
       "answers": "answer",
-      "merged_into": "took in"
+      "merged_into": "took in",
+      "used_in": "uses",
+      "supports": "supported by"
     },
     "foot": "version {{revision}}",
     "source_view": "Record source",
@@ -2826,7 +2829,7 @@
     "skipped": "Research skipped",
     "started": "Research started",
     "browser": "Reading sites",
-    "domain_policy": "With no allowed sites, every public site is open.",
+    "domain_policy": "With no allowed sites, every public site is open except the denied ones.",
     "enable": "Allow read-only public web research",
     "allowed": "Allow",
     "denied": "Deny including subdomains",

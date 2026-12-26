@@ -12,6 +12,7 @@ import { Icon } from "../../ui/icons";
 import { Radios } from "../../ui/Radios";
 import { Select } from "../../ui/Select";
 import { type Crystal, sortCrystals, useCrystal } from "../crystals/choice";
+import { settingsWindow } from "../settings/store";
 
 type Imported = components["schemas"]["Imported"];
 type Inspect = {
@@ -294,11 +295,22 @@ export function ImportFlow() {
           {queuedN(done) > 0 && <p>{t("bundles.queued", { n: queuedN(done) })}</p>}
           <div className="editor__foot">
             {queuedN(done) > 0 ? (
-              <Link className="pillbtn" to="/review" search={{ reason: "imported" } as never}>
+              // the import stands in the window of settings: the page it leads to must not stay under it
+              <Link
+                className="pillbtn"
+                to="/review"
+                search={{ reason: "imported" } as never}
+                onClick={() => settingsWindow.close()}
+              >
                 {t("bundles.to_review")}
               </Link>
             ) : (
-              <Link className="pillbtn" to="/records" search={{ crystal: tried ?? crystal?.id } as never}>
+              <Link
+                className="pillbtn"
+                to="/records"
+                search={{ crystal: tried ?? crystal?.id } as never}
+                onClick={() => settingsWindow.close()}
+              >
                 {t("bundles.open_crystal")}
               </Link>
             )}

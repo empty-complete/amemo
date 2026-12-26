@@ -269,8 +269,9 @@ role not above their own. Author invitations, «Вернуть» and devices of 
   /api/v1/team/members` gives them themselves and the people they invited. Administrators see «приглашение: Борис»
   ("invited by Boris") at every member, and a point «Новый участник: Вера» ("New member: Vera") in the status bar of
   their own amemo when someone joins by a member's invitation.
-- «Исключить» ("Remove") offers «Вошли за 7 дней: N» ("Joined within 7 days: N"), on by default: it also removes
-  everyone who joined through that person, down the chain, within the last 7 days, in one transaction
+- «Исключить» ("Remove") offers «Исключить и вошедших по приглашению за 7 дней: N» ("Also remove those who joined
+  through them within 7 days: N"), on by default: it also removes everyone who joined through that person, down the
+  chain, within the last 7 days, in one transaction
   (`DELETE /api/v1/team/members/{uid}?chain=1`). Administrators are not removed, and the chain stops at them. People
   who joined earlier stay.
 

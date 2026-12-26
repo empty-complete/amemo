@@ -36,7 +36,6 @@ type ObjectView = components["schemas"]["ObjectView"];
 
 /** States of a file that is not on this computer: the card offers the work's link instead. */
 const AWAY = new Set(["not_here", "no_file", "not_found", "in_cloud"]);
-const GONE = new Set(["no_file", "not_found"]);
 
 export function FileBlock({
   o,
@@ -69,6 +68,8 @@ export function FileBlock({
       );
       await desktop()?.core.invoke("open_document", ticket);
     },
+    // the press looked for the file: a file that is back at its place loses «Не найден»
+    onSuccess: () => void client.invalidateQueries({ queryKey: ["object", o.id] }),
   });
   const reveal = useMutation({
     mutationFn: async (version: number) => {
@@ -77,6 +78,7 @@ export function FileBlock({
       );
       await desktop()?.core.invoke("show_document", { ticket });
     },
+    onSuccess: () => void client.invalidateQueries({ queryKey: ["object", o.id] }),
   });
   const agents = useMutation({
     mutationFn: async (allowed: boolean) =>
@@ -135,9 +137,8 @@ export function FileBlock({
       {o.cloud && <CloudFile o={o} owner={owner} />}
       <div className="file-block__do">
         {/* a file of a cloud crystal that is not here opens by «Открыть» of CloudFile: it brings the bytes first */}
-        {/* a file that is not found has nothing to open */}
-        {(o.cloud && last.state === "in_cloud" && !o.cloud.cached) ||
-        GONE.has(last.state ?? "") ? null : app ? (
+        {/* «Не найден» is what the last look saw: the press looks again, so «Открыть» stays (read-13 records-0) */}
+        {o.cloud && last.state === "in_cloud" && !o.cloud.cached ? null : app ? (
           <Button size="sm" variant="secondary" onPress={() => open.mutate(last.n)}>
             {t("docs.file.do.open")}
           </Button>
