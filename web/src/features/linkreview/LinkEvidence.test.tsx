@@ -197,7 +197,7 @@ test("устаревшая страница: 404 при снятии объяс�
   await user.click(await screen.findByRole("button", { name: "Убрать связь" }));
   await user.type(screen.getByRole("textbox", { name: "Почему убрать?" }), "дубль");
   await user.click(screen.getByRole("button", { name: "Убрать" }));
-  expect(await screen.findByRole("alert")).toHaveTextContent("Пока страница была открыта, связь изменилась");
+  expect(await screen.findByRole("alert")).toHaveTextContent("Связь изменилась. Проверьте списки");
   await waitFor(() => expect(screen.queryByText("Два слова на закладке")).toBeNull());
 });
 
@@ -220,8 +220,6 @@ test("связь, которую Каталист проверил той же �
     await screen.findByRole("button", { name: "Почему есть связь с «Два слова на закладке»" }),
   );
   expect(
-    await screen.findByText(
-      "Установлена: Каталист проверил оба текста отдельным запуском. Другой моделью не проверялась.",
-    ),
+    await screen.findByText("Установлена: Каталист проверил оба текста. Другая модель не проверяла."),
   ).toBeInTheDocument();
 });

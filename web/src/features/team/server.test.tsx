@@ -82,5 +82,5 @@ test("Кристаллы on a team server: no connect, no create or migration fo
     expect(screen.queryByRole("button", { name: "Подключить кристалл" })).not.toBeInTheDocument(),
   );
   expect(screen.queryByRole("button", { name: "Создать кристалл" })).not.toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Переехать из другого приложения" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Перенести заметки" })).not.toBeInTheDocument();
 });

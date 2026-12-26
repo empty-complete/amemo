@@ -346,3 +346,9 @@
   margin: var(--s-xs) 0;
   font-size: var(--t-label);
 }
+/* «Как?» after the first line: a link to the guide, underlined like «Показать все» */
+.migr__muted a {
+  color: var(--link, var(--foreground));
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}

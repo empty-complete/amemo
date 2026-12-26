@@ -1,5 +1,5 @@
 // Every string bundle of the interface, the lazy ones included: the same keys in ru and en, no word from the «do not
-// write» column of glossary.json, no Russian in an English text and no English sentence in a Russian one.
+// write» column of glossary.json, no Russian in an English text, no English sentence in a Russian one, no long text.
 import glossary from "./glossary.json";
 
 type Bundle = { default: object };
@@ -64,4 +64,28 @@ test("no Russian in English bundles, no English sentence in Russian ones", () =>
       .map(([key, text]) => `${file} ${key}: ${text}`),
   );
   expect(hits).toEqual([]);
+});
+
+/**
+ * Texts that may stay longer than 90 characters, each with its reason. Every other text says it in fewer words: a
+ * long text goes to the guide in docs behind a «Как?» link, not on the screen.
+ */
+const LONG_OK: Record<string, string> = {
+  "changes.reverted": "four counts of one undo in one line; the placeholders alone take 40 characters",
+};
+const LIMIT = 90;
+
+test(`no text longer than ${LIMIT} characters, except the listed ones`, () => {
+  const long = files.flatMap((file) =>
+    flat((bundles[file] as Bundle).default)
+      .filter(([key, text]) => text.length > LIMIT && !(key in LONG_OK))
+      .map(([key, text]) => `${file} ${key} (${text.length}): ${text}`),
+  );
+  expect(long).toEqual([]);
+});
+
+test("every exception of the length check is still long", () => {
+  const texts = new Map(files.flatMap((file) => flat((bundles[file] as Bundle).default)));
+  const stale = Object.keys(LONG_OK).filter((key) => (texts.get(key)?.length ?? 0) <= LIMIT);
+  expect(stale).toEqual([]);
 });

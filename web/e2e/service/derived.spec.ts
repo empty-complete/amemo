@@ -180,7 +180,7 @@ test("server refuses: the model gets 403 and a stale revision gets 409 in the ca
   });
   expect(edit.status()).toBe(200);
   await dialog.getByRole("button", { name: "Разделить" }).click();
-  await expect(dialog.getByText(/Запись изменилась после проверки/)).toBeVisible();
+  await expect(dialog.getByText(/Запись изменилась. Откройте разделение заново/)).toBeVisible();
   const after = await (await page.request.get(`/api/v1/records/${made.parent}/derived`)).json();
   expect(after.as_parent).toEqual([]);
 });

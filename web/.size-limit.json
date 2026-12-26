@@ -52,7 +52,7 @@
       "!python/amemo_web/dist/assets/CatalystTexts-*.js",
       "!python/amemo_web/dist/assets/Versions-*.js"
     ],
-    "limit": "532.6 kB",
+    "limit": "533 kB",
     "gzip": true
   },
   {
@@ -257,7 +257,7 @@
       "!python/amemo_web/dist/assets/team-work-*.css",
       "!python/amemo_web/dist/assets/Versions-*.css"
     ],
-    "limit": "56.78 kB",
+    "limit": "57 kB",
     "gzip": true
   }
 ]
