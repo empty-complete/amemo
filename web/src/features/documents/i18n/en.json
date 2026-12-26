@@ -320,6 +320,21 @@
         "replace": "Replace",
         "beside": "Save beside"
       }
+    },
+    "import": {
+      "do": {
+        "import": "Import",
+        "run": "Import",
+        "undo": "Undo"
+      },
+      "entries": "Entries: {{count}}",
+      "new": "New: {{count}}",
+      "known": "Known: {{count}}",
+      "encoding": "Encoding",
+      "unread": "Not read: {{count}}",
+      "line": "line {{line}}",
+      "done": "Added: {{added}} · Proposals: {{proposals}}",
+      "undone": "Undone"
     }
   },
   "docs_cloud": {
