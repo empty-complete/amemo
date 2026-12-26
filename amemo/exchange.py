@@ -309,6 +309,7 @@ def inspect(conn, data: bytes, name: str | None = None, encoding: str | None = N
     return {"format": got["format"], "encoding": got["encoding"], "entries": len(got["entries"]),
             "new": len(got["entries"]) - known, "known": known,
             "files": sum(len(e["files"]) for e in got["entries"]),
+            "files_found": _found([path for e in got["entries"] for path in e["files"]]),
             "unread": got["unread"][:100], "unread_count": len(got["unread"]),
             "first": [_first(e) for e in got["entries"][:PREVIEW]]}
 
@@ -457,20 +458,41 @@ def run(conn, store, docs, data: bytes, name: str | None = None, encoding: str |
         proposals += _fill_known(conn, store, docs, atom, entry, agent=agent, reason=reason, at=at)
     unread = list(got["unread"]) + [{"line": p["entry"]["line"], "reason": "refused"} for p in plans
                                     if p.get("refused")]
+    files = sum(len(p["entry"]["files"]) for p in plans if p.get("atom") is not None)
     return {"id": str(import_id), "format": fmt, "encoding": got["encoding"], "added": added,
-            "proposals": proposals, "known": len(known), "unread": unread[:100], "unread_count": len(unread)}
+            "proposals": proposals, "known": len(known), "files": files, "unread": unread[:100],
+            "unread_count": len(unread)}
 
 
 def undo(conn, import_id, *, agent: str) -> dict:
-    """Отменить импорт целиком: каждый его пакет — отменой пакета (новые карточки выходят из оборота, заполненные поля
-    возвращаются), его открытые предложения снимаются. Позднейшая правка человека не затирается (skipped)."""
+    """Отменить импорт целиком. Новые карточки импорта выходят из оборота, если после импорта их правил только он сам
+    (и «Привязать файлы»); карточку, которую человек уже правил, отмена не трогает (skipped). Поля, которые импорт
+    заполнил у известных карточек, возвращаются отменой их пакетов; открытые предложения импорта снимаются."""
     from . import api
     row = conn.execute("SELECT at FROM bib_import WHERE id = %s", (import_id,)).fetchone()
     if row is None:
         raise ExchangeError("not_found", "no such import")
-    sets = [r[0] for r in conn.execute("SELECT id FROM changeset WHERE reason = %s AND state = 'approved' "
-                                       "ORDER BY created_at DESC", (f"import:{import_id}",))]
+    reason = f"import:{import_id}"
+    made = {r[0] for r in conn.execute(
+        "SELECT r.atom_id FROM atom_revision r JOIN changeset c ON c.id = r.changeset_id WHERE c.reason = %s "
+        "AND r.n = 1", (reason,))}
     undone = skipped = 0
+    for atom in sorted(made, key=str):
+        status = conn.execute("SELECT status FROM atom WHERE id = %s", (atom,)).fetchone()
+        if status is None or status[0] not in _LIVE:
+            continue
+        later = conn.execute(
+            "SELECT 1 FROM atom_revision r JOIN changeset c ON c.id = r.changeset_id WHERE r.atom_id = %s "
+            "AND c.reason IS DISTINCT FROM %s LIMIT 1", (atom, reason)).fetchone()
+        if later is not None:
+            skipped += 1
+            continue
+        records.set_status(conn, "atom", atom, records.REVERTED_STATUS, agent=agent, reason="undo of an import")
+        undone += 1
+    sets = [r[0] for r in conn.execute(
+        "SELECT c.id FROM changeset c WHERE c.reason = %s AND c.state = 'approved' AND EXISTS (SELECT 1 FROM "
+        "atom_revision r WHERE r.changeset_id = c.id AND NOT r.atom_id = ANY(%s)) ORDER BY c.created_at DESC",
+        (reason, list(made)))]
     for cs in sets:
         out = api.revert_changeset(conn, cs, agent=agent, reason="undo of an import")
         undone += len(out.get("retired") or []) + len(out.get("restored") or [])
@@ -479,3 +501,99 @@ def undo(conn, import_id, *, agent: str) -> dict:
                  "WHERE origin = %s AND created_at = %s AND state = 'open'", (agent, ORIGIN, row[0]))
     conn.execute("DELETE FROM bib_import WHERE id = %s", (import_id,))
     return {"undone": undone, "skipped": skipped}
+
+
+# --- файлы, названные в списке (8.2): места, а не копии; читаются только по «Привязать файлы» ---
+
+
+def _local(path: str) -> Path | None:
+    """Путь списка, как его открывает этот процесс (C:\\… в WSL — /mnt/c/…), или None. Ничего не открывает."""
+    try:
+        where = places.form(path.strip())
+    except (ValueError, places.NoDistro):
+        return None
+    local = places.path_of(where.host, where.value)
+    return Path(local) if local else None
+
+
+def _found(paths: list[str]) -> int:
+    """Сколько названных файлов есть на диске: только stat, файл не открывается и не читается."""
+    found = 0
+    for path in paths:
+        local = _local(path)
+        try:
+            found += bool(local and local.is_file())
+        except OSError:
+            continue
+    return found
+
+
+def _paths_of_raw(fmt: str, raw: str) -> list[str]:
+    reader = {"bibtex": bibtex.read, "ris": ris.read}.get(fmt)
+    if reader is None:
+        return []
+    got = reader(raw)["entries"]
+    return list(got[0]["files"]) if got else []
+
+
+def _import_cards(conn, import_id) -> list[tuple[uuid.UUID, list[str]]]:
+    """Новые живые карточки импорта и пути их файлов из исходной записи."""
+    rows = conn.execute(
+        "SELECT DISTINCT ON (r.atom_id) r.atom_id, raw.format, raw.body FROM atom_revision r "
+        "JOIN changeset c ON c.id = r.changeset_id JOIN atom a ON a.id = r.atom_id "
+        "JOIN card_raw raw ON raw.atom_id = r.atom_id WHERE c.reason = %s AND r.n = 1 AND a.status = ANY(%s) "
+        "ORDER BY r.atom_id, raw.received_at", (f"import:{import_id}", list(_LIVE))).fetchall()
+    out = []
+    for atom, fmt, raw in rows:
+        paths = _paths_of_raw(fmt, raw)
+        if paths:
+            out.append((atom, paths))
+    return out
+
+
+def _attach(conn, store, atom: uuid.UUID, version, *, agent: str, reason: str) -> bool:
+    """Файл становится собственным источником карточки (как «Ещё файл»), пакетом импорта: отмена импорта уводит и его.
+    Файл уже у карточки — False."""
+    from . import check
+    row = conn.execute("SELECT r.n, r.payload FROM atom_current r WHERE r.atom_id = %s", (atom,)).fetchone()
+    if row is None:
+        return False
+    n, payload = row
+    sources = payload.get("sources") or []
+    if any(str(s.get("object", "")).endswith(str(version.object_id)) and not s.get("quote") for s in sources):
+        return False
+    body = {k: v for k, v in payload.items() if k != "bib_by"}
+    body["sources"] = [*sources, {"object": f"obj:{version.object_id}", "object_version": version.n,
+                                  "digest": version.digest}]
+    result = check.submit(conn, store, None, [check.Proposal("atom", body, atom, base_revision=n)], agent=agent,
+                          reason=reason)
+    return result.state == "approved"
+
+
+def link_files(conn, store, import_id, *, agent: str, forbidden: tuple = ()) -> dict:
+    """«Привязать файлы»: каждый файл, названный у новой карточки импорта, проходит правило пути (6.2) и становится
+    местом и источником этой карточки; файл не копируется. Файла нет — карточка остаётся «Без файла». Файл, который
+    уже держит другая карточка, второй раз не привязывается. Ответ: {linked, missing, count}."""
+    from . import held, objects
+    if conn.execute("SELECT 1 FROM bib_import WHERE id = %s", (import_id,)).fetchone() is None:
+        raise ExchangeError("not_found", "no such import")
+    linked = missing = count = 0
+    for atom, paths in _import_cards(conn, import_id):
+        for path in paths:
+            count += 1
+            try:
+                file = places.allowed(path, forbidden=forbidden)
+                got = objects.add_file(conn, store, file, agent=agent)
+                held.settle(conn, file, got.version.digest, file.name)
+            except (places.PathRefused, objects.ObjectError):
+                missing += 1
+                continue
+            other = conn.execute(
+                "SELECT 1 FROM atom_current r JOIN atom a ON a.id = r.atom_id JOIN source s ON s.atom_revision_id = "
+                "r.id WHERE s.object_id = %s AND s.quote IS NULL AND a.kind = 'document' AND a.id <> %s "
+                "AND a.status = ANY(%s) LIMIT 1", (got.version.object_id, atom, list(_LIVE))).fetchone()
+            if other is not None:
+                continue
+            if _attach(conn, store, atom, got.version, agent=agent, reason=f"import:{import_id}"):
+                linked += 1
+    return {"linked": linked, "missing": missing, "count": count}

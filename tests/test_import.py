@@ -91,6 +91,27 @@ def test_a_file_from_outside_is_data_size_time_macros_paths():
     assert entry["files"] == ["/nowhere/x.pdf"]          # named, never opened: the path does not exist
 
 
+def test_the_preview_counts_named_files_by_a_look_at_the_name_only(tmp_path, monkeypatch):
+    """«Файлы: 1 из 2» без чтения: ни один файл списка не открывается до «Привязать файлы»."""
+    here = tmp_path / "a.pdf"
+    here.write_bytes(b"%PDF-1.4 secret")
+
+    real_open, real_path_open = open, Path.open
+
+    def no_open(file, *args, **kwargs):
+        if str(file).startswith(str(tmp_path)):
+            raise AssertionError("a file of the list was opened")
+        return real_open(file, *args, **kwargs)
+
+    def no_path_open(self, *args, **kwargs):
+        if str(self).startswith(str(tmp_path)):
+            raise AssertionError("a file of the list was opened")
+        return real_path_open(self, *args, **kwargs)
+    monkeypatch.setattr("builtins.open", no_open)
+    monkeypatch.setattr(Path, "open", no_path_open)
+    assert exchange._found([str(here), str(tmp_path / "gone.pdf")]) == 1
+
+
 def test_a_broken_entry_is_named_by_its_line_and_the_others_are_read():
     text = "@article{ok1, title={One}}\n\n@article{bad, title={Two\n\n@book{ok2, title={Three}}\n"
     got = exchange.parse(text.encode(), "list.bib")
@@ -172,6 +193,27 @@ def test_p8_31_isbn_recognises_only_a_book(kb, store, docs):
     book = "@book{b, title={Handbook}, isbn={978-5-00000-000-2}, year=2015}\n"
     assert exchange.run(kb, store, docs, book.encode(), "b.bib", agent=PERSON)["added"] == 1
     assert len(_cards(kb)) == 3
+
+
+PDF = (b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj "
+       b"3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n")
+
+
+def test_files_named_in_the_list_become_places_only_by_link_files(kb, store, docs, tmp_path):
+    pdf = tmp_path / "paper.pdf"
+    pdf.write_bytes(PDF + b"%import\n")
+    text = (f"@article{{a, title={{With a file}}, year=2020, file={{Full Text:{pdf}:application/pdf}}}}\n"
+            f"@article{{b, title={{Without a file}}, year=2020, file={{{tmp_path / 'gone.pdf'}}}}}\n")
+    seen = exchange.inspect(kb, text.encode(), "f.bib")
+    assert (seen["files"], seen["files_found"]) == (2, 1)
+    done = exchange.run(kb, store, docs, text.encode(), "f.bib", agent=PERSON)
+    assert done["files"] == 2
+    assert kb.execute("SELECT count(*) FROM object_place").fetchone()[0] == 0        # nothing read before the press
+    assert exchange.link_files(kb, store, done["id"], agent=PERSON) == {"linked": 1, "missing": 1, "count": 2}
+    cards_ = _cards(kb)
+    assert cards_["With a file"][1]["sources"][0]["object"].startswith("obj:")
+    assert not cards_["Without a file"][1].get("sources")
+    assert exchange.link_files(kb, store, done["id"], agent=PERSON)["linked"] == 0  # the file is the card's already
 
 
 def test_an_import_is_undone_as_one(kb, store, docs):

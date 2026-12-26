@@ -325,7 +325,8 @@
       "do": {
         "import": "Import",
         "run": "Import",
-        "undo": "Undo"
+        "undo": "Undo",
+        "link": "Link files"
       },
       "entries": "Entries: {{count}}",
       "new": "New: {{count}}",
@@ -334,7 +335,8 @@
       "unread": "Not read: {{count}}",
       "line": "line {{line}}",
       "done": "Added: {{added}} · Proposals: {{proposals}}",
-      "undone": "Undone"
+      "undone": "Undone",
+      "files": "Files: {{found}} of {{count}}"
     }
   },
   "docs_cloud": {

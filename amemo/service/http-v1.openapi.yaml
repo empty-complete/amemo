@@ -408,6 +408,17 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
+  /references/import/{id}/files:
+    post:
+      summary: "«Привязать файлы» (literature 8.2): each file the list names for a new card of the import passes the rule of the path (6.2) and becomes a place and a source of that card; nothing is copied. Paths of a list are read only by this press. Only the person of this amemo"
+      operationId: linkReferenceImportFiles
+      tags: [references]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [linked, missing, count], properties: { linked: { type: integer }, missing: { type: integer }, count: { type: integer } } } } } }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
   /references/styles/restore:
     post:
       summary: "«Вернуть исходные»: every removed shipped style is back; a person's styles are not touched. Only the person of this amemo"
@@ -12350,7 +12361,7 @@ components:
         reason: { type: string, enum: [broken, too_long, too_many, empty, refused] }
     ImportPreview:
       type: object
-      required: [format, encoding, entries, new, known, files, unread, unread_count, first]
+      required: [format, encoding, entries, new, known, files, files_found, unread, unread_count, first]
       properties:
         format: { type: string, enum: [bibtex, ris, csl] }
         encoding: { type: string, enum: [UTF-8, UTF-16, Windows-1251, Windows-1252] }
@@ -12358,6 +12369,7 @@ components:
         new: { type: integer }
         known: { type: integer }
         files: { type: integer, description: "paths of files the list names; none is opened" }
+        files_found: { type: integer, description: "of them, how many are on the disk (a look at the name only, nothing is read)" }
         unread: { type: array, maxItems: 100, items: { $ref: "#/components/schemas/ImportUnread" } }
         unread_count: { type: integer }
         first:
@@ -12374,7 +12386,7 @@ components:
               type: { type: string }
     ImportDone:
       type: object
-      required: [id, format, encoding, added, proposals, known, unread, unread_count]
+      required: [id, format, encoding, added, proposals, known, files, unread, unread_count]
       properties:
         id: { type: string, format: uuid }
         format: { type: string, enum: [bibtex, ris, csl] }
@@ -12382,6 +12394,7 @@ components:
         added: { type: integer }
         proposals: { type: integer }
         known: { type: integer }
+        files: { type: integer, description: "paths of files named for the new cards: «Привязать файлы» links them" }
         unread: { type: array, maxItems: 100, items: { $ref: "#/components/schemas/ImportUnread" } }
         unread_count: { type: integer }
     ExportFileRemembered:

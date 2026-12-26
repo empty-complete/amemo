@@ -13,7 +13,8 @@ GET /references/files — запомненные файлы; POST /references/fi
 
 Импорт (8.2, lit-27): POST /references/import/inspect?name=&encoding= — байты файла (application/octet-stream) →
 предпросмотр, ничего не пишется; POST /references/import?name=&encoding= — те же байты → «Импортировать»;
-POST /references/import/{id}/undo — отменить импорт целиком. Отказы: import_too_large (413), import_format (422),
+POST /references/import/{id}/undo — отменить импорт целиком; POST /references/import/{id}/files — «Привязать
+файлы»: пути, названные в списке, проходят правило пути (6.2) только по этому нажатию. Отказы: import_too_large (413), import_format (422),
 import_slow (422). Только человек своего приложения.
 """
 from __future__ import annotations
@@ -160,7 +161,18 @@ async def import_undo(request: Request) -> JSONResponse:
                         headers={"Cache-Control": "no-store"})
 
 
+async def import_files(request: Request) -> JSONResponse:
+    session.person_only(request, "An import")
+    import_id: uuid.UUID = request.path_params["id"]
+    state = request.app.state
+    agent, store, forbidden = request.state.agent, state.store, _forbidden(state.settings)
+    return JSONResponse(await _call(request, _refusing(
+        lambda conn: exchange.link_files(conn, store, import_id, agent=agent, forbidden=forbidden))),
+        headers={"Cache-Control": "no-store"})
+
+
 ROUTES = [
+    Route(f"{API}/references/import/{{id:uuid}}/files", import_files, methods=["POST"]),
     Route(f"{API}/references/import/inspect", import_inspect, methods=["POST"]),
     Route(f"{API}/references/import", import_run, methods=["POST"]),
     Route(f"{API}/references/import/{{id:uuid}}/undo", import_undo, methods=["POST"]),

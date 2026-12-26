@@ -313,6 +313,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/references/import/{id}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Привязать файлы» (literature 8.2): each file the list names for a new card of the import passes the rule of the path (6.2) and becomes a place and a source of that card; nothing is copied. Paths of a list are read only by this press. Only the person of this amemo */
+        post: operations["linkReferenceImportFiles"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/references/styles/restore": {
         parameters: {
             query?: never;
@@ -12272,6 +12289,8 @@ export interface components {
             known: number;
             /** @description paths of files the list names; none is opened */
             files: number;
+            /** @description of them, how many are on the disk (a look at the name only, nothing is read) */
+            files_found: number;
             unread: components["schemas"]["ImportUnread"][];
             unread_count: number;
             first: {
@@ -12291,6 +12310,8 @@ export interface components {
             added: number;
             proposals: number;
             known: number;
+            /** @description paths of files named for the new cards: «Привязать файлы» links them */
+            files: number;
             unread: components["schemas"]["ImportUnread"][];
             unread_count: number;
         };
@@ -13211,6 +13232,35 @@ export interface operations {
                     "application/json": {
                         undone: number;
                         skipped: number;
+                    };
+                };
+            };
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    linkReferenceImportFiles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        linked: number;
+                        missing: number;
+                        count: number;
                     };
                 };
             };
