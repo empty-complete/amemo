@@ -2638,6 +2638,28 @@ paths:
         "422": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
+  /crystals/defaults:
+    post:
+      tags: [write]
+      operationId: crystalDefaultNames
+      summary: "The language of the screen is known (start, the choice in Settings): a personal crystal whose name is still the default one of the other language (the main one, «Входящие», «От AI», «Каталист», with a number too) takes the name of this language. A changed name, a name taken by another crystal and a cloud copy stay; nothing goes into the journal. Only the person of this amemo. Off on a team server"
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: false, required: [lang], properties: { lang: { type: string, enum: [ru, en] } } } } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [renamed]
+                properties:
+                  renamed:
+                    type: array
+                    items: { type: object, additionalProperties: false, required: [id, from, to], properties: { id: { type: string, format: uuid }, from: { type: string }, to: { type: string } } }
+        default: { $ref: "#/components/responses/Problem" }
   /crystals/{id}:
     parameters:
       - { name: id, in: path, required: true, schema: { type: string, format: uuid } }

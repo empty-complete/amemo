@@ -1027,6 +1027,17 @@ async def rename_crystal(request: Request) -> JSONResponse:
         conn, request.path_params["id"], body.get("name"), agent=request.state.agent)))
 
 
+async def crystal_defaults(request: Request) -> JSONResponse:
+    """POST /crystals/defaults {lang}: the language of the screen is known; the default names of the person's own
+    crystals follow it (crystals.default_names). Only the person of this amemo."""
+    from .. import crystals as crystals_
+    session.person_only(request, "naming the own crystals")
+    body = await _body(request)
+    owner = request.state.agent
+    return JSONResponse({"renamed": await _call(request, lambda conn: crystals_.default_names(
+        conn, body.get("lang"), owner))})
+
+
 async def move_to_crystal(request: Request) -> JSONResponse:
     body = await _body(request)
     return JSONResponse(await _call(request, lambda conn: api.crystal_move(
@@ -1568,6 +1579,7 @@ ROUTES = [
     Route(f"{API}/similar", similar, methods=["GET"]),
     Route(f"{API}/crystals", get_crystals, methods=["GET"]),
     Route(f"{API}/crystals", create_crystal, methods=["POST"]),
+    Route(f"{API}/crystals/defaults", crystal_defaults, methods=["POST"]),
     Route(f"{API}/crystals/{{id}}", rename_crystal, methods=["PATCH"]),
     Route(f"{API}/crystals/{{id}}/atoms", move_to_crystal, methods=["POST"]),
     Route(f"{API}/crystals/{{id}}/merge", merge_crystal, methods=["POST"]),
