@@ -1444,7 +1444,8 @@
     "enter": "Sign in",
     "rejected": "The token did not work. Ask the owner for a new one.",
     "leave": "Sign out",
-    "leave_note": "You can sign in again only with a new link."
+    "leave_note": "You can sign in again only with a new link.",
+    "text_here": "The text in the editor stays here. Save it after signing in."
   },
   "updates": {
     "title": "Version and updates",

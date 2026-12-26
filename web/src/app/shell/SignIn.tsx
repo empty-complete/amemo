@@ -3,7 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { auth, useAuthNeeded } from "../../api/auth";
-import { draftFile, type LeftDraft, leftDrafts } from "../../features/write/drafts";
+import { draftFile, editorUnsaved, type LeftDraft, leftDrafts } from "../../features/write/drafts";
 import { Check } from "../../ui/Check";
 import { IconButton } from "../../ui/IconButton";
 import { useCopy } from "../../ui/useCopy";
@@ -19,9 +19,11 @@ export function SignIn() {
   const [remember, setRemember] = useState(false);
   // токен уже был и служба снова ответила 401 — значит, не подошёл (отозван или опечатка)
   const [rejected, setRejected] = useState(false);
+  // an editor with unsaved text stays usable: the sign-in waits in a corner and takes no focus from it
+  const aside = needed && editorUnsaved();
   useEffect(() => {
-    if (needed) input.current?.focus();
-  }, [needed]);
+    if (needed && !aside) input.current?.focus();
+  }, [needed, aside]);
   if (!needed) return null;
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -32,12 +34,17 @@ export function SignIn() {
     void qc.invalidateQueries();
   };
   return (
-    <div className="signin" role="dialog" aria-modal="true" aria-labelledby="signin-title">
+    <div
+      className={aside ? "signin signin--aside" : "signin"}
+      role={aside ? "region" : "dialog"}
+      aria-modal={aside ? undefined : true}
+      aria-labelledby="signin-title"
+    >
       <form className="signin__box" onSubmit={submit}>
         <h1 id="signin-title" className="title">
           {t("signin.title")}
         </h1>
-        <p className="muted">{t("signin.why")}</p>
+        <p className="muted">{t(aside ? "signin.text_here" : "signin.why")}</p>
         {rejected && (
           <p className="fielderr" role="alert">
             {t("signin.rejected")}
@@ -62,7 +69,7 @@ export function SignIn() {
           {t("signin.enter")}
         </Button>
       </form>
-      <LeftDrafts />
+      {!aside && <LeftDrafts />}
     </div>
   );
 }

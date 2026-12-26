@@ -549,6 +549,13 @@ kbd {
   align-items: center;
   gap: var(--s-xs);
 }
+/* an editor with unsaved text is open: the sign-in waits in a corner and leaves the editor usable */
+.signin--aside {
+  inset: auto var(--s-md) var(--s-md) auto;
+  padding: 0;
+  background: none;
+  backdrop-filter: none;
+}
 /* черновики, оставшиеся в браузере: имя и две кнопки-значка в строке */
 .signin {
   align-content: center;

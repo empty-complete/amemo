@@ -5,6 +5,15 @@ const PREFIX = "amemo.draft:";
 
 export const draftKey = (mode: "new" | "edit", id: string | null) => `${PREFIX}${mode}:${id ?? "none"}`;
 
+/** Editors open with unsaved text (spec «Сейчас»: the server page does not go to the sign-in while one is open). */
+const unsaved = new Set<() => boolean>();
+/** An open editor says, when asked, whether its text is unsaved; the returned call forgets it. */
+export function holdSignIn(dirty: () => boolean): () => void {
+  unsaved.add(dirty);
+  return () => unsaved.delete(dirty);
+}
+export const editorUnsaved = () => [...unsaved].some((dirty) => dirty());
+
 export function loadDraft(key: string): Draft | null {
   try {
     const v = window.localStorage.getItem(key);
