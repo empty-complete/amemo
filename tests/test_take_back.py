@@ -94,3 +94,17 @@ def test_an_older_server_names_no_state_and_the_file_is_there(two):
     [(oid,)] = b.conn.execute("SELECT object_id FROM object_version WHERE digest = %s", (digest,)).fetchall()
     view = cloud_file.view(b.conn, oid, digest)
     assert view["stored"] is True and view["mine"] is False and view["may_take_back"] is False
+def test_a_file_taken_back_leaves_the_full_backup_of_the_server_possible(two, tmp_path):
+    """Reading files-lists-3: the row of the dropped copy goes with it, so a full snapshot leaves the version outside
+    instead of demanding a copy that is not there any more."""
+    from amemo import backup
+    from amemo.ocfl_store import ObjectStore
+    a, server = two["a"], two["server"]
+    _, digest = _sent_file(two)
+    assert server.execute("SELECT count(*) FROM object_copy WHERE digest = %s", (digest,)).fetchone()[0] == 1
+    sync.take_back(a.conn, a.name, digest, store=a.store)
+    assert server.execute("SELECT count(*) FROM object_copy WHERE digest = %s", (digest,)).fetchone()[0] == 0
+    store = ObjectStore(tmp_path / "objects")
+    kept, outside, _ = backup._split_versions(server, store, backup._file_versions(server))
+    kept, outside = backup._required(server, store, kept, outside)
+    assert digest not in {v["digest"] for v in kept} and digest in {v["digest"] for v in outside}
