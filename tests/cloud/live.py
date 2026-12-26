@@ -405,7 +405,7 @@ class Member:
     # HTTP of the app's page
 
     def request(self, method: str, path: str, body=None, *, params: dict | None = None, raw: bytes | None = None,
-                content_type: str | None = None, ok=(200, 201, 204)):
+                content_type: str | None = None, ok=(200, 201, 204), extra: dict | None = None):
         url = self.base + path
         if params:
             from urllib.parse import urlencode
@@ -421,6 +421,7 @@ class Member:
             headers["Content-Type"] = content_type
         if self.cookie:
             headers["Cookie"] = self.cookie
+        headers.update(extra or {})
         req = urllib.request.Request(url, data=data, method=method, headers=headers)
         try:
             with urllib.request.urlopen(req, timeout=120) as r:
@@ -453,6 +454,13 @@ class Member:
         crystals = self.get("/api/v1/crystals")["crystals"]
         self.personal = next(c["id"] for c in crystals if c["main"])
         return s
+
+    def make_key(self) -> dict:
+        """The person's private key, made as the amemo app does it: with the word only this system user can read."""
+        door = self.home / "state" / "keys" / "door"
+        if not door.exists():
+            self.cli("identity")
+        return self.request("POST", "/api/v1/identity/make", {}, extra={"X-Amemo-Door": door.read_text().strip()})
 
     # crystals and the exchange
 

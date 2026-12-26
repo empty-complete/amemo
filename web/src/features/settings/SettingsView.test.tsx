@@ -114,7 +114,7 @@ test("Hotkeys: «Сохранить запись» for Ctrl+Enter, no «++»", a
   expect(save?.querySelectorAll("kbd")).toHaveLength(2);
 });
 
-test("Tags sit between atom kinds and crystals, and the settings search finds them by hashtag and merge", async () => {
+test("Tags sit between atom kinds and styles, before crystals, and the settings search finds them by hashtag and merge", async () => {
   const user = userEvent.setup();
   await renderWithApp(<SettingsView />);
   const nav = screen.getByRole("navigation", { name: "Разделы настроек" });
@@ -124,7 +124,7 @@ test("Tags sit between atom kinds and crystals, and the settings search finds th
   const at = names.indexOf("Теги");
   expect(at).toBeGreaterThan(0);
   expect(names[at - 1]).toBe("Виды атомов");
-  expect(names[at + 1]).toBe("Кристаллы");
+  expect(names.slice(at + 1, at + 3)).toEqual(["Стили", "Кристаллы"]);
   const search = within(nav).getByRole("searchbox", { name: "Поиск по настройкам" });
   for (const word of ["хэштег", "объединить"]) {
     await user.clear(search);
