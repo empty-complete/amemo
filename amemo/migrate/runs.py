@@ -108,12 +108,15 @@ class Runs:
             run_id = str(uuid.UUID(str(run_id)))
         except ValueError:
             return None
+        # alive before the file: a thread saves its last state and only then leaves self.threads, so a run read as
+        # running after its thread was seen alive is still running; read the other way round, a run that ended
+        # between the two looked running without a thread, that is interrupted
+        with self.lock:
+            alive = run_id in self.threads
         meta = self._read(run_id)
         if meta is None or not isinstance(meta.get("owner"), str) \
                 or not hmac.compare_digest(meta["owner"].encode(), owner.encode()):
             return None
-        with self.lock:
-            alive = run_id in self.threads
         return view(meta, alive=alive)
 
     def stop(self, run_id, *, owner: str) -> dict | None:
