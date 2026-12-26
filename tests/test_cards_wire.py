@@ -50,6 +50,12 @@ def test_the_wire_form_keeps_the_fixed_fields_and_leaves_the_home_ones_at_home()
     assert outgoing.wire({"kind": "fact", "label": {"ru": "Факт"}, "bib": {"note": "x"}})[0]["bib"] == {"note": "x"}
 
 
+
+def test_the_fields_that_stay_at_home_are_named_for_a_card_and_none_for_a_plain_record():
+    assert cards.stays(card(**HOME)) == ["abstract", "note", "keyword", "accessed", "citation-key", "call-number"]
+    assert cards.stays({}) == [] and cards.stays({"kind": "fact", "bib": {"note": "x"}}) == []
+
+
 # --- П2.5, П10.6, П10.18: ключ версии ---
 
 def test_p10_6_the_own_card_and_its_wire_form_have_one_version_key():
