@@ -1,6 +1,8 @@
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { useUpdates } from "./updates";
+// the chip and the banner live in the shell, not in the lazy settings part that imports updates.css too
+import "./updates.css";
 
 /** Значок в верхней строке — только когда есть что сказать: установлено и ждёт перезапуска или не встало. */
 export function UpdateBadge() {
