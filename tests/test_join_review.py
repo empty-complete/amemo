@@ -223,6 +223,23 @@ def test_a_device_link_for_another_id_is_refused_before_the_code_is_spent_when_c
     assert _unused(kb, made) and identity.show(pg2, "person:gleb")["uid"] == mine
 
 
+def test_amemo_remote_add_takes_another_id_only_when_told_so(server_, world, kb, pg2, monkeypatch):
+    # review-train-1 [server]: the command line changed this base's id without showing or asking
+    http = server_()
+    db.prepare(pg2)
+    monkeypatch.setattr(remote, "_request", _through(http))
+    monkeypatch.setattr(sync, "transport_for", lambda conn, name: None)
+    monkeypatch.setattr(sync, "attach", lambda conn, name, transport=None: None)
+    mine, boris = identity.show(pg2, "person:gleb")["uid"], world["member"]["uid"]
+    made = team.invite(kb, member=boris)
+    with pytest.raises(remote.RemoteError) as refused:
+        remote.add(pg2, URL, made["code"], agent="person:gleb")
+    assert refused.value.code == "identity_mismatch" and "Boris" in str(refused.value)
+    assert _unused(kb, made) and identity.show(pg2, "person:gleb")["uid"] == mine
+    remote.add(pg2, URL, made["code"], agent="person:gleb", adopt=True)
+    assert identity.show(pg2, "person:gleb")["uid"] == boris
+
+
 # --- rights-6: the token of the request is marked, so «Выйти» closes exactly it ---
 
 def test_the_token_list_marks_the_token_of_the_request(server_, world, kb):
