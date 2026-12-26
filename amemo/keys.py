@@ -413,6 +413,25 @@ def used(conn, id_, key):
     return person_keys.used(conn, id_, key)
 
 
+def last_signed(conn, id_):
+    """День последней подписи текста этим id (для «Прежний id ещё пишет»): date или None."""
+    row = conn.execute("SELECT max(first_seen) FROM revision_signature WHERE id = %s AND signed IS NOT NULL",
+                       (id_,)).fetchone()
+    return row[0].date() if row and row[0] is not None else None
+
+
+def accept_here(conn, uid, id_, yes: bool) -> None:
+    """«Один человек» (yes) и «Разделить» (no): id принят здесь у этого uid (person_key, crystal NULL, accepted,
+    by here) — его подписи под этим uid не помечаются. Решение только здесь, никуда не уходит; снимается только
+    своё решение, слово сервера не трогается."""
+    if yes:
+        conn.execute("INSERT INTO person_key (person, crystal, id, state, by) VALUES (%s, NULL, %s, 'accepted', 'here') "
+                     "ON CONFLICT (person, crystal, id) DO NOTHING", (uid, id_))
+    else:
+        conn.execute("DELETE FROM person_key WHERE person = %s AND crystal IS NULL AND id = %s AND state = 'accepted' "
+                     "AND by = 'here'", (uid, id_))
+
+
 # --- секрет под паролем (файл ключа amem.secret/1; amemo/keyfile.py зовёт только эти две функции) ---
 
 def lock(password: bytes, plain: bytes, fields: Mapping[str, Any], *, salt: bytes, nonce: bytes, memory: int,

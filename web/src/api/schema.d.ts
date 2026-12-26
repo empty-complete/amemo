@@ -4598,6 +4598,160 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/asks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Own amemo: the own requests; a waiting one whose time came is asked once (POST /asks/look of its server). Only a person. Off on a team server */
+        get: operations["listAsked"];
+        put?: never;
+        /** On a team server: a request for access by a crystal link {link, code_hash, name, note} without a sign-in; the same hash again changes nothing; a wrong or closed link — 404 not_found (net-14). In the own amemo: «Попросить» — {link (https://<address>/about#<code>), name?, note?, via?}; the code is made here and only its hash leaves through remote.outside(); 409 member, server_old. Only a person */
+        post: operations["postAsk"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/asks/look": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** A team server: how a request stands by its hash — waiting, yes (with the role), no, closed; an unknown hash — 404 */
+        post: operations["lookAsk"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/asks/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** A team server: «Отозвать» by the hash; an accepted request loses its unused invitation */
+        post: operations["withdrawAsk"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/asks/{aid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Own amemo: «Отозвать» a waiting request (its server is told, when it answers) or «Убрать» an answered one. Only a person */
+        delete: operations["dropAsked"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/asks/{aid}/connect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Own amemo: «Подключить» after «вас приняли» — the ordinary join with the code kept here; the first exchange starts in the background; 409 not_accepted. Only a person */
+        post: operations["connectAsked"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/team/asks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** «Заявки» of an administrator, a person: the waiting requests, oldest first, with the label of their link */
+        get: operations["teamAsks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/team/asks/{aid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Принять» {accept: true, role} (reader by default: an invitation with the hash of the request for 30 days) or «Отклонить» {accept: false}. An administrator, a person */
+        post: operations["answerAsk"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/crystals/{id}/team/asks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Own amemo: «Заявки» of a connected crystal, forwarded to its server with this device's token */
+        get: operations["remoteTeamAsks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/crystals/{id}/team/asks/{aid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Own amemo: «Принять» or «Отклонить» on a connected crystal, forwarded to its server */
+        post: operations["remoteAnswerAsk"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/about/look": {
         parameters: {
             query?: never;
@@ -7551,6 +7705,36 @@ export interface components {
             folder?: string;
             n: number;
         };
+        /** @description An own request for access (net-14) */
+        Asked: {
+            /** Format: uuid */
+            id: string;
+            url: string;
+            crystal: string | null;
+            name: string | null;
+            link: string | null;
+            /** @enum {string} */
+            state: "waiting" | "yes" | "no" | "closed";
+            role: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            checked_at: string | null;
+        };
+        TeamAsks: {
+            asks: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                note: string | null;
+                /** Format: date-time */
+                created_at: string;
+                /** @description The label of the crystal link it came by */
+                link: string | null;
+                /** @description The server saw no address (a private one) */
+                no_address: boolean;
+            }[];
+        };
         /** @description The page of a crystal (net-8) */
         AboutPage: {
             /** @description Kept in brief (net-9): connected, no copy here; topics and records are read by clicks */
@@ -8347,6 +8531,11 @@ export interface components {
                 result: string | null;
                 /** @description The server has no business cards (no feature people): «older server» */
                 older?: boolean;
+                /**
+                 * Format: uuid
+                 * @description The crystal of this connection
+                 */
+                crystal_id?: string | null;
             }[];
             name_changed: boolean;
             /** @description Own former ids this base knows (replaced, barred), not answered «No»: «You were: Anna · K7QF» */
@@ -8435,6 +8624,11 @@ export interface components {
             };
             /** @description Comes with the ids of people (net-6) */
             same_id: null;
+            /** @description net-11: «С подписью: n из all» — texts of the person in my cloud crystals since the id is known here; n with a right signature. null — the id is not known or no such texts */
+            signed?: {
+                n: number;
+                all: number;
+            } | null;
             /** @description The business card of this person held here (net-12); gone — revoked: «Card not shown» */
             card: null | {
                 name: string | null;
@@ -8684,6 +8878,8 @@ export interface components {
             };
         };
         RemotePreview: {
+            /** @description The server keeps business cards: «Show business card» in the connect dialog */
+            people?: boolean;
             /** @description The address as it will be stored: https://host[:port] */
             url: string;
             crystal: {
@@ -12387,6 +12583,8 @@ export interface operations {
                     };
                 };
             };
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
         };
     };
     documentFind: {
@@ -20514,6 +20712,278 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listAsked: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        asks: components["schemas"]["Asked"][];
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    postAsk: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    link?: string;
+                    code_hash?: string;
+                    name?: string;
+                    note?: string;
+                    via?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Asked"] | {
+                        state: string;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    lookAsk: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    code_hash: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        state: string;
+                        role?: string;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    withdrawAsk: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    code_hash: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Withdrawn */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    dropAsked: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                aid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    connectAsked: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                aid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Connected */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        name: string;
+                        crystal: Record<string, never>;
+                        role?: string;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    teamAsks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamAsks"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    answerAsk: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                aid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    accept: boolean;
+                    role?: components["schemas"]["TeamRole"];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: string;
+                        state: string;
+                        role?: string;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    remoteTeamAsks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamAsks"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    remoteAnswerAsk: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                aid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    accept: boolean;
+                    role?: components["schemas"]["TeamRole"];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: string;
+                        state: string;
+                        role?: string;
+                    };
+                };
             };
             default: components["responses"]["Problem"];
         };

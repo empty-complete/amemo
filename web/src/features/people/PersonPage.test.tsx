@@ -20,6 +20,7 @@ test("the page: «Знакомы», «Похожее имя» · «Разные 
   act(() => personPage.open(SECOND));
   expect(await screen.findByRole("heading", { name: "Анна Петрова (2)" })).toBeInTheDocument();
   expect(screen.getByText("Знакомы: Кухня")).toBeInTheDocument();
+  expect(screen.getByText("С подписью: 40 из 52")).toBeInTheDocument();
   expect(screen.getByText(/^Похожее имя: Анна Петрова · Лаборатория · с 3 марта$/)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: ru.people.different })).toBeInTheDocument();
   const field = screen.getByRole("textbox", { name: ru.people.my_name });

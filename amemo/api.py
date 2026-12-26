@@ -2161,7 +2161,8 @@ TEAM_NAMED = {"tokens/revoke"}                   # пути с именем, а 
 TEAM_KEY_PATHS = {("GET", "ids"), ("POST", "ids/")}
 # «Люди» (net-12): администратор убирает визитку с сервера и закрывает id, открывает снова; хвост — id из 43 знаков
 TEAM_PEOPLE_PATHS = {("DELETE", "people/"), ("PUT", "people/"), ("GET", "people"), ("PUT", "people")}
-TEAM_PATHS = TEAM_PATHS_BASE | TEAM_INVITE_PATHS | TEAM_KEY_PATHS | TEAM_PEOPLE_PATHS
+TEAM_ASK_PATHS = {("GET", "asks"), ("POST", "asks/")}                 # «Заявки» (net-14)
+TEAM_PATHS = TEAM_PATHS_BASE | TEAM_INVITE_PATHS | TEAM_KEY_PATHS | TEAM_PEOPLE_PATHS | TEAM_ASK_PATHS
 
 
 def remote_team(conn: psycopg.Connection, crystal_id, *, agent: str, method: str, path: str, body=None,
@@ -2889,7 +2890,7 @@ def review_item(conn: psycopg.Connection, item_id, *, owner=True) -> dict:
     if row["reason"] in COMPARED:
         current = conn.execute(f"SELECT id FROM {t}_current WHERE {t}_id = %s", (row["record_id"],)).fetchone()
         view["current"] = _revision(conn, t, current[0]) if current else None
-        view["proposed"] = pinned
+        view["proposed"] = {**pinned, **_signature_check(conn, row["revision_id"])}   # the one mark at the name
         if view["current"] is not None:
             view["proposed"]["changes"] = recipes.diff(view["current"]["payload"], view["proposed"]["payload"])
     elif row["reason"] == "source_changed":

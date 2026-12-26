@@ -1792,9 +1792,13 @@
       "folder_too_large": "Too many files in the folder.",
       "document_cited": "Records cite this document.",
       "records": "Records cite the file.",
+      "personal_reference": "A link to a personal record cannot go here.",
       "bad_link": "Paste the link again.",
       "nothing_connected": "No cloud crystal.",
-      "other_file": "This is another file."
+      "other_file": "This is another file.",
+      "member": "You are here already",
+      "not_accepted": "The request is not accepted yet.",
+      "asks_off": "Requests are not accepted"
     }
   },
   "roles": {
@@ -2808,7 +2812,6 @@
     "consequences": "Edition {{version}}, citations: {{revisions}}. The file is not deleted.",
     "protected": "Records cite this document, so it cannot be removed.",
     "cancel": "Cancel",
-    "empty": "No accessible documents",
     "recheck": "Check this quotation against the current edition",
     "hit": "Page {{page}}, characters [{{start}}, {{end}})",
     "ambiguous": "Manual verification required",

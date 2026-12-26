@@ -428,6 +428,8 @@ paths:
       tags: [maintenance]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["ids"], "properties": {"ids": {"type": "array", "minItems": 1, "maxItems": 500, "items": {"type": "string", "format": "uuid"}}}}}}}
       responses:
+        "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
         "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["removed"], "properties": {"removed": {"type": "integer"}}}}}}
   /documents/find:
     post:
@@ -5000,6 +5002,128 @@ paths:
         "204": { description: Closed }
         default: { $ref: "#/components/responses/Problem" }
 
+  /asks:
+    post:
+      tags: [team]
+      operationId: postAsk
+      security: [{}]
+      summary: "On a team server: a request for access by a crystal link {link, code_hash, name, note} without a sign-in; the same hash again changes nothing; a wrong or closed link — 404 not_found (net-14). In the own amemo: «Попросить» — {link (https://<address>/about#<code>), name?, note?, via?}; the code is made here and only its hash leaves through remote.outside(); 409 member, server_old. Only a person"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                link: { type: string }
+                code_hash: { type: string }
+                name: { type: string, maxLength: 200 }
+                note: { type: string, maxLength: 300 }
+                via: { type: string }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { anyOf: [{ $ref: "#/components/schemas/Asked" }, { type: object, required: [state], properties: { state: { type: string } } }] } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    get:
+      tags: [team]
+      operationId: listAsked
+      summary: "Own amemo: the own requests; a waiting one whose time came is asked once (POST /asks/look of its server). Only a person. Off on a team server"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [asks], properties: { asks: { type: array, items: { $ref: "#/components/schemas/Asked" } } } } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /asks/look:
+    post:
+      tags: [team]
+      operationId: lookAsk
+      security: [{}]
+      summary: "A team server: how a request stands by its hash — waiting, yes (with the role), no, closed; an unknown hash — 404"
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [code_hash], properties: { code_hash: { type: string } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [state], properties: { state: { type: string }, role: { type: string } } } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /asks/withdraw:
+    post:
+      tags: [team]
+      operationId: withdrawAsk
+      security: [{}]
+      summary: "A team server: «Отозвать» by the hash; an accepted request loses its unused invitation"
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [code_hash], properties: { code_hash: { type: string } } } } }
+      responses:
+        "204": { description: Withdrawn }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /asks/{aid}:
+    delete:
+      tags: [team]
+      operationId: dropAsked
+      summary: "Own amemo: «Отозвать» a waiting request (its server is told, when it answers) or «Убрать» an answered one. Only a person"
+      parameters: [{ name: aid, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "204": { description: Removed }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /asks/{aid}/connect:
+    post:
+      tags: [team]
+      operationId: connectAsked
+      summary: "Own amemo: «Подключить» after «вас приняли» — the ordinary join with the code kept here; the first exchange starts in the background; 409 not_accepted. Only a person"
+      parameters: [{ name: aid, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "201": { description: Connected, content: { application/json: { schema: { type: object, required: [name, crystal], properties: { name: { type: string }, crystal: { type: object }, role: { type: string } } } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /team/asks:
+    get:
+      tags: [team]
+      operationId: teamAsks
+      summary: "«Заявки» of an administrator, a person: the waiting requests, oldest first, with the label of their link"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/TeamAsks" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /team/asks/{aid}:
+    post:
+      tags: [team]
+      operationId: answerAsk
+      summary: "«Принять» {accept: true, role} (reader by default: an invitation with the hash of the request for 30 days) or «Отклонить» {accept: false}. An administrator, a person"
+      parameters: [{ name: aid, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [accept], properties: { accept: { type: boolean }, role: { $ref: "#/components/schemas/TeamRole" } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [id, state], properties: { id: { type: string }, state: { type: string }, role: { type: string } } } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /crystals/{id}/team/asks:
+    get:
+      tags: [team]
+      operationId: remoteTeamAsks
+      summary: "Own amemo: «Заявки» of a connected crystal, forwarded to its server with this device's token"
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/TeamAsks" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /crystals/{id}/team/asks/{aid}:
+    post:
+      tags: [team]
+      operationId: remoteAnswerAsk
+      summary: "Own amemo: «Принять» or «Отклонить» on a connected crystal, forwarded to its server"
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: aid, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [accept], properties: { accept: { type: boolean }, role: { $ref: "#/components/schemas/TeamRole" } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [id, state], properties: { id: { type: string }, state: { type: string }, role: { type: string } } } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
   /about/look:
     post:
       tags: [team]
@@ -8212,6 +8336,38 @@ components:
         folder: { type: string }
         n: { type: integer }
 
+    Asked:
+      type: object
+      description: "An own request for access (net-14)"
+      required: [id, url, crystal, name, link, state, role, created_at, checked_at]
+      properties:
+        id: { type: string, format: uuid }
+        url: { type: string }
+        crystal: { type: [string, "null"] }
+        name: { type: [string, "null"] }
+        link: { type: [string, "null"] }
+        state: { type: string, enum: [waiting, "yes", "no", closed] }
+        role: { type: [string, "null"] }
+        created_at: { type: string, format: date-time }
+        checked_at: { type: [string, "null"], format: date-time }
+
+    TeamAsks:
+      type: object
+      required: [asks]
+      properties:
+        asks:
+          type: array
+          items:
+            type: object
+            required: [id, name, note, created_at, link, no_address]
+            properties:
+              id: { type: string, format: uuid }
+              name: { type: string }
+              note: { type: [string, "null"] }
+              created_at: { type: string, format: date-time }
+              link: { type: [string, "null"], description: "The label of the crystal link it came by" }
+              no_address: { type: boolean, description: "The server saw no address (a private one)" }
+
     AboutPage:
       type: object
       description: "The page of a crystal (net-8)"
@@ -8937,6 +9093,7 @@ components:
               want: { type: boolean }
               result: { type: [string, "null"], description: "The last word of the server: kept, same, seen, old, wait, other, removed, later, bad; null — waiting for connection" }
               older: { type: boolean, description: "The server has no business cards (no feature people): «older server»" }
+              crystal_id: { type: [string, "null"], format: uuid, description: "The crystal of this connection" }
         name_changed: { type: boolean }
         before:
           type: array
@@ -9048,6 +9205,11 @@ components:
                     why: { type: string, enum: [name] }
                     since: { type: [string, "null"], format: date }
             same_id: { type: "null", description: "Comes with the ids of people (net-6)" }
+            signed:
+              type: [object, "null"]
+              description: "net-11: «С подписью: n из all» — texts of the person in my cloud crystals since the id is known here; n with a right signature. null — the id is not known or no such texts"
+              required: [n, all]
+              properties: { n: { type: integer, minimum: 0 }, all: { type: integer, minimum: 1 } }
             card:
               description: "The business card of this person held here (net-12); gone — revoked: «Card not shown»"
               oneOf:
@@ -9259,6 +9421,7 @@ components:
       type: object
       required: [url, crystal, role, label, device, expires_at, name, connected, detached]
       properties:
+        people: { type: boolean, description: "The server keeps business cards: «Show business card» in the connect dialog" }
         url: { type: string, description: "The address as it will be stored: https://host[:port]" }
         crystal:
           type: object

@@ -6,7 +6,7 @@ import { errorText } from "../../api/errors";
 import { issueText } from "../../api/issues";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
-import { AUTHOR_SLOT, Author, CreditAuthor, WithAuthor } from "../../ui/Author";
+import { AUTHOR_SLOT, Author, AuthorCheck, CreditAuthor, WithAuthor } from "../../ui/Author";
 import { agentName, KEEPER_AGENT } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { type LangString, pickText, useText } from "../../ui/lang";
@@ -73,6 +73,7 @@ function Diff({ v }: { v: View }) {
   const prop = v.proposed as {
     payload?: Record<string, unknown>;
     credit?: components["schemas"]["RevisionCredit"];
+    check?: components["schemas"]["AuthorCheck"];
   } | null;
   const changes = fieldDiff(cur, prop?.payload ?? {});
   return (
@@ -86,7 +87,8 @@ function Diff({ v }: { v: View }) {
             <WithAuthor
               text={t("review.diff_by", { who: AUTHOR_SLOT })}
               author={<CreditAuthor credit={prop.credit} />}
-            />
+            />{" "}
+            <AuthorCheck check={prop.check} />
           </span>
         )}
       </h2>

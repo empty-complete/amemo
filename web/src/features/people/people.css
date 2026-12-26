@@ -156,3 +156,15 @@
   flex-wrap: wrap;
   gap: 8px;
 }
+
+/* «Показать визитку» в окне подключения */
+.people__connect {
+  display: grid;
+  gap: 6px;
+}
+.people__nothere {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}

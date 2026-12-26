@@ -8,13 +8,28 @@
 // the text goes to room.resume and is merged on the server, never put in place of the room's.
 import { EditorState, type Extension } from "@codemirror/state";
 import { keymap } from "@codemirror/view";
-import { yCollab, yUndoManagerKeymap } from "y-codemirror.next";
+import { yCollab, ySyncAnnotation, yUndoManagerKeymap } from "y-codemirror.next";
 import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from "y-protocols/awareness";
 import * as Y from "yjs";
 import type { RoomAnswer } from "./stream";
 
 /** The private mark, as amemo/private.py marks it: any case, spaces inside the brackets. */
 export const PRIVATE = /<\s*\/?\s*private\s*>/i;
+
+/** An id of a record or a file written as text. In a shared text only the server's ids stand (those the room
+ * brought); one typed or pasted here is an id of this computer, which leads nowhere for the others. */
+const ID = /\b(?:atm|ent|obj):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
+
+/** Ids the new text has more often than the old one: added by this change. */
+export function addedIds(before: string, after: string): string[] {
+  const count = (t: string) => {
+    const out = new Map<string, number>();
+    for (const m of t.matchAll(ID)) out.set(m[0].toLowerCase(), (out.get(m[0].toLowerCase()) ?? 0) + 1);
+    return out;
+  };
+  const old = count(before);
+  return [...count(after)].filter(([id, n]) => n > (old.get(id) ?? 0)).map(([id]) => id);
+}
 
 const REMOTE = Symbol("remote");
 const FLUSH = 60; // ms: typing goes in small batches
@@ -106,9 +121,21 @@ export class SharedText {
       yCollab(this.text, this.awareness, { undoManager: this.undo }),
       keymap.of(yUndoManagerKeymap),
       EditorState.transactionFilter.of((tr) => {
-        if (!tr.docChanged || !PRIVATE.test(tr.newDoc.toString())) return tr;
-        this.o.onRefused?.("private");
-        return [];
+        if (!tr.docChanged) return tr;
+        if (PRIVATE.test(tr.newDoc.toString())) {
+          this.o.onRefused?.("private");
+          return [];
+        }
+        // the room's own changes bring the server's ids and go in as they are: nothing is rewritten, so no cursor
+        // moves and no letter becomes the reader's; an id typed or pasted by this person does not go in
+        if (
+          !tr.annotation(ySyncAnnotation) &&
+          addedIds(tr.startState.doc.toString(), tr.newDoc.toString()).length
+        ) {
+          this.o.onRefused?.("id");
+          return [];
+        }
+        return tr;
       }),
     ];
   }
