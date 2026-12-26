@@ -9019,6 +9019,8 @@ export interface components {
             format: string;
             /** @description Up to 200 record ids of the crystal, no text: the device sees whether the crystal was rebuilt from a bundle of a crystal it keeps a copy of */
             records?: string[];
+            /** @description The server keeps business cards: «Show business card» in the connect dialog */
+            people?: boolean;
             /** @description The code was used by this uid from this device and the answer did not arrive: POST /join with the same code, uid and device gives a new token */
             repeat?: boolean;
             /** @description Only when this code admits the uid sent under itself (an invitation for that author): «Вы автор N записей». Absent otherwise, so the holder of a code learns nothing about other uids */

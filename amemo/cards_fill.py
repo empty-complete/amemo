@@ -149,14 +149,15 @@ def _pages(conn, store, payload: dict, file: Path | None) -> tuple[str, str, str
 
 
 def _largest(page: dict) -> str | None:
-    """Самый крупный текст страницы — отрезки самого большого размера, по порядку (5.6, шаг 1)."""
+    """Самый крупный текст страницы — отрезки самого большого размера, по порядку (5.6, шаг 1). Без букв (шрифт, который
+    не читается, номер страницы) это не название: остаётся название из свойств или имя файла."""
     spans = [(round(s.get("size", 0), 1), s.get("text", "")) for b in page.get("blocks", [])
              for line in b.get("lines", []) for s in line.get("spans", []) if s.get("text", "").strip()]
     if not spans:
         return None
     top = max(size for size, _ in spans)
     text = " ".join(" ".join(t for size, t in spans if size == top).split())
-    return text if 3 <= len(text) <= 300 else None
+    return text if len(text) <= 300 and sum(c.isalpha() for c in text) >= 3 else None
 
 
 def by_pattern(conn, store, atom_id, *, agent: str, file: Path | None = None) -> dict:

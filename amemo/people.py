@@ -294,9 +294,12 @@ def _uid_of(conn, who: str) -> str:
                            (who,)).fetchone() if conn.execute("SELECT to_regclass('person_key')").fetchone()[0] else None
         if row is not None:
             return row[0]
-        if conn.execute("SELECT 1 FROM people_note WHERE who = %s", (who,)).fetchone():
-            return who                        # визитка без человека здесь: строка по id
-        raise PeopleError("this person is not known here", code="not_found", status=404)
+        note = "SELECT 1 FROM people_note WHERE who = %s"
+        if conn.execute(note, (who,)).fetchone() is None:
+            refresh(conn)                     # визитка пришла после последнего чтения «Людей»: строки ещё нет
+            if conn.execute(note, (who,)).fetchone() is None:
+                raise PeopleError("this person is not known here", code="not_found", status=404)
+        return who                            # визитка без человека здесь: строка по id
     return who
 
 

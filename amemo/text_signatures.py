@@ -525,22 +525,20 @@ def _server_signs(conn, crystal) -> bool:
 
 def unsigned(conn, crystal, revision, *, complete: bool) -> bool:
     """Копия получила ревизию без подписи: строка none («без подписи»), если id человека в этом кристалле здесь уже
-    был. Решается один раз, при получении. При первом полном чтении (remote.complete = false) для текстов старше
-    seen этого id строка не пишется: новый участник иначе увидел бы неподписанными все старые записи."""
-    if not _server_signs(conn, crystal):
+    был. Решается один раз, при получении. При первом полном чтении (remote.complete = false) строка не пишется: id
+    приходит вместе со старыми текстами, и новый участник увидел бы неподписанными все старые записи. По времени это
+    не решить: seen в копии — время сервера (person_keys._take_id)."""
+    if not complete or not _server_signs(conn, crystal):
         return False
     if conn.execute("SELECT 1 FROM revision_signature WHERE revision = %s", (revision,)).fetchone():
         return False
-    row = conn.execute("SELECT cs.person, r.recorded_at, (SELECT min(k.seen) FROM person_key k WHERE "
-                       "k.person = cs.person AND (k.crystal = %s OR k.crystal IS NULL)) FROM atom_revision r "
-                       "JOIN changeset cs ON cs.id = r.changeset_id WHERE r.id = %s", (crystal, revision)).fetchone()
-    if row is None or row[0] is None or row[2] is None:
-        return False
-    person, recorded, seen = row
-    if not complete and recorded < seen:
+    row = conn.execute("SELECT cs.person FROM atom_revision r JOIN changeset cs ON cs.id = r.changeset_id "
+                       "WHERE r.id = %s AND EXISTS (SELECT 1 FROM person_key k WHERE k.person = cs.person "
+                       "AND (k.crystal = %s OR k.crystal IS NULL))", (revision, crystal)).fetchone()
+    if row is None:
         return False
     conn.execute("INSERT INTO revision_signature (revision, person, role) VALUES (%s, %s, 'none') "
-                 "ON CONFLICT (revision, person, role) DO NOTHING", (revision, person))
+                 "ON CONFLICT (revision, person, role) DO NOTHING", (revision, row[0]))
     return True
 
 

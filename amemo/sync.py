@@ -3063,8 +3063,10 @@ def attach(conn: psycopg.Connection, name: str, transport: Transport | None = No
                     n += 1
                     final = f"{wanted[:crystals.NAME_MAX - 6]} ({n})"
             conn.execute("INSERT INTO crystal (id, name) VALUES (%s, %s)", (crystal, final))
+        # новое подключение ещё ничего не читало: до конца первого обмена чтение не полное (net-11, «без подписи»)
         conn.execute("UPDATE remote SET base = %s, crystal = %s, sync = true, sync_state = NULL, sync_error = NULL, "
-                     "role = coalesce(%s, role) WHERE id = %s", (base, crystal, state.get("role"), remote.id))
+                     "complete = complete AND cursor > 0, role = coalesce(%s, role) WHERE id = %s",
+                     (base, crystal, state.get("role"), remote.id))
         mirror(conn, remote.id)
     return crystal
 
