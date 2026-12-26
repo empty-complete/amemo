@@ -3,7 +3,7 @@
 import { EditorState } from "@codemirror/state";
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
-import { addedIds, endOf, PRIVATE, SharedText } from "./collab";
+import { addedIds, endOf, fieldPlan, PRIVATE, SharedText } from "./collab";
 import samples from "./liveSamples.json";
 import type { RoomAnswer } from "./stream";
 
@@ -338,5 +338,61 @@ describe("a refused entry (read-3 together-send-3)", () => {
     e.receive("room.open", { room: "room-1", update: b64(Y.encodeStateAsUpdate(new Y.Doc())), version: 0 });
     expect(e.keepable()).toBe(true);
     expect(e.retryMode()).toBe("join");
+  });
+});
+
+describe("fields of a shared text (read-3 together-send-2)", () => {
+  const start = { kind: "note", ref: "x", label: { ru: "Старое" }, tags: ["a"] };
+
+  it("sends what this person changed; an edit without ref changes nothing; both changed: a plain edit", () => {
+    expect(fieldPlan({ kind: "note", label: { ru: "Новое" }, tags: ["a"] }, start, start)).toEqual({
+      set: { label: { ru: "Новое" } },
+      clash: [],
+    });
+    const room = { ...start, label: { ru: "Аннино" } };
+    expect(fieldPlan({ kind: "note", label: { ru: "Старое" }, tags: ["a"] }, start, room)).toEqual({
+      set: {},
+      clash: [],
+    }); // unchanged here: the room's title stays
+    expect(fieldPlan({ kind: "note", label: { ru: "Борино" }, tags: ["a"] }, start, room).clash).toEqual([
+      "label",
+    ]);
+    expect(fieldPlan({ ...start, kind: "task" }, start, start).clash).toEqual(["kind"]);
+  });
+
+  it("holds and sets the changed fields, then freezes the room's own payload", async () => {
+    const sent: Record<string, unknown>[] = [];
+    const e = new SharedText({
+      crystal: "c",
+      record: "r",
+      room: "R",
+      key: "k",
+      me: { name: "Анна", color: "#000", colorLight: "#0003" },
+      share: () => ({ base: "b", payload: {}, slot: "ru" }),
+      post: async (body) => {
+        sent.push(body);
+        return ok({});
+      },
+    });
+    e.receive("room.open", {
+      room: "R",
+      update: b64(Y.encodeStateAsUpdate(new Y.Doc())),
+      version: 1,
+      base: 5,
+      fields: { kind: "note", label: { ru: "Старое" }, about: ["atm:1"] },
+    });
+    e.receive("room.set", { room: "R", key: "about", value: ["atm:2"], version: 2 });
+    e.text.insert(0, "текст");
+    const payload = { kind: "note", label: { ru: "Новое" }, about: ["atm:1"], body: { ru: "текст" } };
+    expect(await e.putFields(payload, "ru")).toBe(true);
+    expect(sent.map((b) => b.type)).toEqual(["room.at", "room.set", "room.at"]);
+    expect(sent[1]).toMatchObject({ key: "label", value: { ru: "Новое" } });
+    expect(e.roomPayload("ru")).toEqual({
+      kind: "note",
+      label: { ru: "Новое" },
+      about: ["atm:2"], // the other one's value stays
+      body: { ru: "текст" },
+    });
+    expect(e.baseN).toBe(5);
   });
 });

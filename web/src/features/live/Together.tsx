@@ -294,34 +294,57 @@ export function useTogether(i: TogetherInput): Together {
     links: { src: string; dst: string; rel: string }[] = [],
   ) => {
     const inst = current.current;
-    if (!inst || !key.current) return "failed" as const;
-    const frozen = await inst.freeze();
-    if (!frozen.ok || typeof frozen.json?.version !== "number") return "failed" as const;
+    const room = key.current?.room;
+    if (!inst || !room) return "failed" as const;
+    const slot = input.current.slot;
     // the client throws on every refusal (ApiError): caught here, so the editor never stays busy
-    const sent = await api
-      .POST("/submit", {
-        body: {
-          proposals: [
-            {
-              target: "atom",
-              record_id: record,
-              payload: payload as never,
-              together: { room: key.current.room, version: frozen.json.version },
-            },
-          ],
-          links: links as never,
-        },
-      })
-      .catch((e: unknown) => (e instanceof ApiError ? e : new ApiError(0, "")));
-    if (sent instanceof ApiError || sent.error) {
-      const status = sent instanceof ApiError ? sent.status : sent.response.status;
-      return status === 409 ? ("moved" as const) : ("failed" as const);
+    const submit = (proposal: Record<string, unknown>) =>
+      api
+        .POST("/submit", { body: { proposals: [proposal as never], links: links as never } })
+        .catch((e: unknown) => (e instanceof ApiError ? e : new ApiError(0, "")));
+    type Sent = Awaited<ReturnType<typeof submit>>;
+    const refusal = (sent: Sent) =>
+      sent instanceof ApiError
+        ? { status: sent.status, code: sent.code }
+        : sent.error
+          ? { status: sent.response.status, code: (sent.error as { code?: string }).code }
+          : null;
+    const done = (sent: Sent) => {
+      const no = refusal(sent);
+      if (no) return no.status === 409 ? ("moved" as const) : ("failed" as const);
+      // saved: the draft of this computer goes (rules 1 and 2 of the deletion also run on the service)
+      void api.DELETE("/live/drafts/{ref}", { params: { path: { ref: record } } }).catch(() => undefined);
+      return (sent as { data?: { same?: string } }).data?.same === "main"
+        ? ("same" as const)
+        : ("saved" as const);
+    };
+    // a plain edit from the room's base, without a signature (room): a field the room never takes, or the text
+    // moved under the save twice; the server's check of the revision stops it if another saved meanwhile
+    const alone = async () =>
+      done(
+        await submit({
+          target: "atom",
+          record_id: record,
+          payload,
+          ...(inst.baseN ? { base_revision: inst.baseN } : {}),
+          room,
+        }),
+      );
+    // the title, tags and properties changed here go into the room first: the frozen version holds them
+    if (!(await inst.putFields(payload, slot))) return alone();
+    for (let tries = 0; tries < 2; tries++) {
+      const frozen = await inst.freeze();
+      if (!frozen.ok || typeof frozen.json?.version !== "number") return "failed" as const;
+      const sent = await submit({
+        target: "atom",
+        record_id: record,
+        payload: inst.roomPayload(slot), // the room's fields and text: what the other one changed stays
+        together: { room, version: frozen.json.version },
+      });
+      const no = refusal(sent);
+      if (!(no?.status === 409 && no.code === "room_text")) return done(sent);
     }
-    // saved: the draft of this computer goes (rules 1 and 2 of the deletion also run on the service)
-    void api.DELETE("/live/drafts/{ref}", { params: { path: { ref: record } } }).catch(() => undefined);
-    return (sent.data as { same?: string } | undefined)?.same === "main"
-      ? ("same" as const)
-      : ("saved" as const);
+    return alone();
   };
 
   const leave = () => {

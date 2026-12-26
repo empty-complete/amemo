@@ -62,7 +62,7 @@ it("a refused save answers «not saved» and never throws", async () => {
   server.use(
     http.post("*/api/v1/submit", () =>
       HttpResponse.json(
-        { type: "about:blank", title: "x", status: 409, code: "room_text" },
+        { type: "about:blank", title: "x", status: 409, code: "revision_stale" },
         { status: 409, headers: { "content-type": "application/problem+json" } },
       ),
     ),
@@ -123,4 +123,54 @@ it("a text begun on an older revision neither asks nor takes «Вместе» un
   expect(room).not.toHaveBeenCalled();
   rerender({ ...input, fresh: true }); // the merge is taken
   expect(result.current.ask).not.toBeNull();
+});
+
+it("a save whose text moved twice goes as a plain edit from the room's base (read-3 together-send-2)", async () => {
+  const bodies: Record<string, unknown>[] = [];
+  server.use(
+    http.post("*/api/v1/submit", async ({ request }) => {
+      const body = (await request.json()) as { proposals: Record<string, unknown>[] };
+      bodies.push(body.proposals[0] ?? {});
+      if (body.proposals[0]?.together)
+        return HttpResponse.json(
+          { type: "about:blank", title: "x", status: 409, code: "room_text" },
+          { status: 409, headers: { "content-type": "application/problem+json" } },
+        );
+      return HttpResponse.json({
+        changeset_id: "01a2a2af-ae78-7294-96cc-f3458fa7c64b",
+        complete: true,
+        records: [{ ref: "atm:r", record_id: "r" }],
+        queued: [],
+        report: {},
+      });
+    }),
+  );
+  let listener: RoomListener = () => {};
+  vi.spyOn(liveStream, "onRoom").mockImplementation((l) => {
+    listener = l;
+    return () => {};
+  });
+  vi.spyOn(liveStream, "together").mockReturnValue(true);
+  vi.spyOn(liveStream, "room").mockImplementation(async (_c, body) =>
+    body.type === "room.freeze"
+      ? { ok: true, status: 200, json: { version: 1 } }
+      : { ok: true, status: 200, json: { room: "R", key: "K" } },
+  );
+  const { result } = renderHook(() =>
+    useTogether({
+      crystal: "c",
+      record: "atm:r",
+      base: { id: "b", n: 5 },
+      slot: "ru",
+      enabled: true,
+      draft: () => ({ body: { ru: "текст" } }),
+    }),
+  );
+  act(() => listener("ask", { record: "r", conn: "boris", from: { name: "Борис" } }));
+  act(() => result.current.answer(true));
+  await waitFor(() => expect(result.current.shared?.o.room).toBe("R"));
+  act(() => result.current.shared?.receive("room.open", { room: "R", version: 1, base: 5, fields: {} }));
+  await expect(result.current.save({ body: { ru: "текст" } })).resolves.toBe("saved");
+  expect(bodies.map((p) => !!p.together)).toEqual([true, true, false]);
+  expect(bodies[2]).toMatchObject({ room: "R", base_revision: 5, payload: { body: { ru: "текст" } } });
 });

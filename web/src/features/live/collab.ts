@@ -21,6 +21,39 @@ export const PRIVATE = /<\s*\/?\s*private\s*>/i;
 const ID = /\b(?:atm|ent|obj):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
 
 /** Ids the new text has more often than the old one: added by this change. */
+/** Fields the room never takes by room.set: a change of one is saved as a plain edit. */
+const NOT_SET = new Set(["kind", "scope", "ref", "key", "provenance", "confidence"]);
+const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
+/** The payload without the live text: what the room holds as its fields. */
+export function withoutSlot(payload: Record<string, unknown>, slot: string): Record<string, unknown> {
+  const out = { ...payload };
+  const body = { ...((out.body as Record<string, unknown> | undefined) ?? {}) };
+  delete body[slot];
+  if (Object.keys(body).length) out.body = body;
+  else delete out.body;
+  return out;
+}
+
+/** What a save sends into the room before the freeze (together-send-2): the fields this person changed since the
+ * room opened to them. clash: changed here and, otherwise, in the room meanwhile, or a field the room never
+ * takes; such a save goes as a plain edit. */
+export function fieldPlan(
+  own: Record<string, unknown>,
+  start: Record<string, unknown>,
+  room: Record<string, unknown>,
+): { set: Record<string, unknown>; clash: string[] } {
+  const set: Record<string, unknown> = {};
+  const clash: string[] = [];
+  for (const key of new Set([...Object.keys(own), ...Object.keys(start)])) {
+    if (same(own[key], start[key]) || same(own[key], room[key])) continue;
+    if (NOT_SET.has(key) && own[key] === undefined) continue; // an edit leaves ref out: not a change
+    if (NOT_SET.has(key) || !same(room[key], start[key])) clash.push(key);
+    else set[key] = own[key] ?? null;
+  }
+  return { set, clash };
+}
+
 export function addedIds(before: string, after: string): string[] {
   const count = (t: string) => {
     const out = new Map<string, number>();
@@ -94,6 +127,11 @@ export class SharedText {
   private rebuild = false;
   /** The room opened for this editor once (room.open): only then its document holds the text. */
   opened = false;
+  /** The fields of the room (all but the live text) now, and as they were when it opened to this editor. */
+  fields: Record<string, unknown> = {};
+  start: Record<string, unknown> = {};
+  /** The revision the room's text is based on: a save that cannot go together goes as a plain edit from it. */
+  baseN: number | null = null;
   private flushing = false;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private awareTimer: ReturnType<typeof setTimeout> | null = null;
@@ -210,6 +248,9 @@ export class SharedText {
     if (event === "room.open") {
       if (typeof data.update === "string") Y.applyUpdate(this.doc, unb64(data.update), REMOTE);
       if (typeof data.room === "string") this.o.room = data.room;
+      this.fields = (data.fields as Record<string, unknown> | undefined) ?? {};
+      this.start = structuredClone(this.fields);
+      if (typeof data.base === "number") this.baseN = data.base;
       this.opened = true;
       this.state = "open";
       this.version = Number(data.version ?? 0);
@@ -221,11 +262,20 @@ export class SharedText {
     } else if (event === "room.change" || event === "room.revision") {
       if (typeof data.update === "string") Y.applyUpdate(this.doc, unb64(data.update), REMOTE);
       this.version = Number(data.version ?? this.version);
-      if (event === "room.revision")
+      if (event === "room.revision") {
         this.left = ((data.left as string[] | undefined) ?? []).map((field) => ({
           field,
           revision: data.revision as number,
         }));
+        if (data.fields && typeof data.fields === "object")
+          this.fields = data.fields as Record<string, unknown>;
+        if (typeof data.revision === "number") this.baseN = data.revision;
+      }
+    } else if (event === "room.set") {
+      const key = String(data.key ?? "");
+      if (data.value == null) delete this.fields[key];
+      else this.fields[key] = data.value;
+      this.version = Number(data.version ?? this.version);
     } else if (event === "room.aware") {
       if (typeof data.state === "string") applyAwarenessUpdate(this.awareness, unb64(data.state), REMOTE);
     } else if (event === "room.people") {
@@ -233,6 +283,7 @@ export class SharedText {
       this.held = (data.held as Record<string, number | null> | undefined) ?? this.held;
     } else if (event === "room.saved") {
       this.saved = { revision: Number(data.revision), at: Date.now() };
+      this.baseN = Number(data.revision);
       this.left = [];
     } else return;
     this.o.onChange?.();
@@ -282,6 +333,37 @@ export class SharedText {
     if (this.pending.length)
       return { ok: false, status: 0, json: null, code: this.state === "open" ? "behind" : "offline" };
     return this.o.post({ type: "room.freeze", room: this.o.room });
+  }
+
+  /** Sends the fields this person changed into the room (held for the while). false: refused, or a field that
+   * cannot go together; the save then goes as a plain edit. */
+  async putFields(payload: Record<string, unknown>, slot: string): Promise<boolean> {
+    const plan = fieldPlan(withoutSlot(payload, slot), this.start, this.fields);
+    if (plan.clash.length) return false;
+    const keys = Object.keys(plan.set);
+    if (!keys.length) return true;
+    const room = this.o.room;
+    let ok = (await this.o.post({ type: "room.at", room, hold: keys })).ok;
+    for (const key of keys) {
+      if (!ok) break;
+      ok = (await this.o.post({ type: "room.set", room, key, value: plan.set[key] })).ok;
+      if (ok) {
+        if (plan.set[key] == null) delete this.fields[key];
+        else this.fields[key] = plan.set[key];
+      }
+    }
+    await this.o.post({ type: "room.at", room, hold: [] });
+    return ok;
+  }
+
+  /** The payload of the room as the server freezes it: its fields with the live text in its slot. */
+  roomPayload(slot: string): Record<string, unknown> {
+    const out: Record<string, unknown> = { ...this.fields };
+    const body = { ...((out.body as Record<string, unknown> | undefined) ?? {}) };
+    const text = this.text.toString();
+    if (text || slot in body) body[slot] = text;
+    if (Object.keys(body).length) out.body = body;
+    return out;
   }
 
   /** The whole document, for the draft of this computer. */

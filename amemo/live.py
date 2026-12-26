@@ -542,7 +542,8 @@ class Hub:
             return
         room.base = current
         self._to_room(room, "room.revision", {"room": room.id, "update": live_room.b64(update), "left": left,
-                                              "revision": current.get("n"), "version": room.version})
+                                              "revision": current.get("n"), "version": room.version,
+                                              "fields": room.fields})
 
     # --- the check: silence, tokens and roles, look ---
 

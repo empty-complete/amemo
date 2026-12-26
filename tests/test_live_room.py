@@ -333,6 +333,7 @@ def test_a_revision_from_outside_is_merged_and_says_what_was_left():
     hub.revision(RECORD, outside, by="boris")
     event = next(d for e, d in _events(a) if e == "room.revision")
     assert event["left"] == ["label"] and event["revision"] == 4
+    assert event["fields"]["label"] == {"ru": "Своё"}      # the fields as the room holds them now (together-send-2)
     assert str(room.text) == "новая\nстрока\n" and room.base["n"] == 4
     assert room.payload()["label"] == {"ru": "Своё"}
     assert hub.bases() == {RECORD: outside["id"]}
