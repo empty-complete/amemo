@@ -105,6 +105,24 @@ async def put_owner(request: Request) -> JSONResponse:
         conn, body.get("uid"), actor=principal.person, address=_address(request))))
 
 
+async def put_moved(request: Request) -> JSONResponse:
+    """PUT /about/moved: the owner's statement of a new address (net-17); an administrator in person brings it."""
+    principal = _principal(request)
+    if principal.agent_token:
+        raise problems.Problem(403, "person_required", "a statement of a new address comes from a person")
+    body = await _body(request)
+    return JSONResponse(await _about_call(request, lambda conn: about.moved_put(
+        conn, body, actor=principal.person, address=_address(request))))
+
+
+async def get_moved(request: Request) -> JSONResponse:
+    """GET /about/moved (PUBLIC): the statement, or 404 until the owner made one."""
+    out = await _about_call(request, about.moved_get)
+    if out is None:
+        raise problems.Problem(404, "not_found", "no statement of a new address")
+    return JSONResponse(out, headers={"Cache-Control": "no-store"})
+
+
 # --- the own amemo ---
 
 PERSON = "the page of a crystal"
@@ -142,6 +160,53 @@ def _forward(method: str, tail: str):
     return handler
 
 
+async def crystal_moved(request: Request) -> JSONResponse:
+    """POST /crystals/{id}/moved {url}: the statement at a pasted address, checked by the remembered owner id."""
+    session.person_only(request, PERSON)
+    body = await _body(request)
+    cid = request.path_params["id"]
+    from .. import remote
+
+    def run(conn):
+        try:
+            return {"moved": about.moved_look(conn, cid, body.get("url"))}
+        except remote.RemoteError as e:
+            raise about.AboutError(str(e), code=e.code or "unreachable", status=e.status or 502) from None
+    return JSONResponse(await _about_call(request, run), headers={"Cache-Control": "no-store"})
+
+
+async def crystal_moved_sign(request: Request) -> JSONResponse:
+    """POST /crystals/{id}/about/moved {url, window, opener?}: «Подписать». The secret is opened as for /identity/…
+    (a window of one action); the statement goes to the server when it answers and is shown for «Скопировать»."""
+    import json
+
+    from .. import api, keyfile
+    from . import http_identity
+    http_identity._person(request, PERSON)
+    body = await _body(request)
+    windows = http_identity._windows(request)
+    http_identity._window(request, body, "moved")
+    cid = request.path_params["id"]
+    agent = request.state.agent
+    state = request.app.state.settings.state
+
+    def run(conn):
+        try:
+            secret = http_identity._secret(state, body.get("opener"), required=True)
+        except keyfile.KeyfileError as e:
+            raise http_identity._problem(e) from None
+        env = about.moved_sign(conn, cid, body.get("url"), secret)
+        put = True
+        try:
+            api.crystal_about_forward(conn, cid, agent=agent, method="PUT", path="about/moved", body=env)
+        except Exception:                          # noqa: BLE001 — the server does not answer: the statement is copied
+            put = False
+        return {"statement": json.dumps(env, ensure_ascii=False, separators=(",", ":")), "put": put}
+    out = await _about_call(request, run)
+    windows.spend(body["window"])
+    return JSONResponse(out, headers={"Cache-Control": "no-store"})
+
+
 async def look_outside(request: Request) -> JSONResponse:
     """The page behind a pasted crystal link: https://<address>/about#<code>, through remote.outside()."""
     from .. import api
@@ -168,6 +233,8 @@ ROUTES = [
     Route(f"{API}/about/links/{{lid}}", close_link, methods=["DELETE"]),
     Route(f"{API}/about/look", look, methods=["POST"]),
     Route(f"{API}/about/owner", put_owner, methods=["PUT"]),
+    Route(f"{API}/about/moved", put_moved, methods=["PUT"]),
+    Route(f"{API}/about/moved", get_moved, methods=["GET"]),
     Route(f"{API}/neighbours", list_neighbours, methods=["GET"]),
     Route(f"{API}/neighbours", add_neighbour, methods=["POST"]),
     Route(f"{API}/neighbours/{{nid}}", remove_neighbour, methods=["DELETE"]),
@@ -178,6 +245,8 @@ ROUTES = [
     Route(f"{C}/about/links", _forward("POST", "about/links"), methods=["POST"]),
     Route(f"{C}/about/links/{{lid}}", _forward("DELETE", "about/links/{lid}"), methods=["DELETE"]),
     Route(f"{C}/about/owner", _forward("PUT", "about/owner"), methods=["PUT"]),
+    Route(f"{C}/about/moved", crystal_moved_sign, methods=["POST"]),
+    Route(f"{C}/moved", crystal_moved, methods=["POST"]),
     Route(f"{C}/neighbours", _forward("POST", "neighbours"), methods=["POST"]),
     Route(f"{C}/neighbours/{{nid}}", _forward("DELETE", "neighbours/{nid}"), methods=["DELETE"]),
     Route(f"{C}/neighbours/{{nid}}/look", look_neighbour, methods=["POST"]),

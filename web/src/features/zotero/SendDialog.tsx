@@ -4,7 +4,7 @@
 // the files wait in «Файлы не переданы: 28.» with «Ссылками» and «Без файлов»; «Передать файлы» shows only when Zotero
 // said it remembers the permission.
 import { Button } from "@heroui/react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useTranslation } from "react-i18next";
@@ -36,11 +36,17 @@ export function SendDialog({
 }: {
   records?: string[];
   library?: string;
-  onClose: () => void;
+  /** sent: something was created, so the lists that show «В Zotero» are asked again. */
+  onClose: (sent: boolean) => void;
 }) {
   const { t, i18n } = useTranslation();
   const [mode, setMode] = useState<Mode>(() => first(library));
   const [sent, setSent] = useState<Sent | null>(null);
+  const qc = useQueryClient();
+  const close = () => {
+    if (sent) void qc.invalidateQueries({ queryKey: ["documents"] });
+    onClose(!!sent);
+  };
   const preview = useQuery({
     queryKey: ["zotero", "send", library, records ?? null],
     queryFn: async () => data(await api.POST("/zotero/send/preview", { body: { records, library } })),
@@ -73,7 +79,7 @@ export function SendDialog({
   return (
     <ModalOverlay
       isOpen
-      onOpenChange={(open) => !open && !busy && onClose()}
+      onOpenChange={(open) => !open && !busy && close()}
       isDismissable={!busy}
       className="modal-overlay"
     >
@@ -134,8 +140,8 @@ export function SendDialog({
             </p>
           )}
           <div className="zsend__actions">
-            <Button size="sm" variant="ghost" onPress={onClose} isDisabled={busy}>
-              {t("crystals.cancel")}
+            <Button size="sm" variant="ghost" onPress={close} isDisabled={busy}>
+              {sent ? t("window.close") : t("crystals.cancel")}
             </Button>
             {p && !sent && (
               <Button

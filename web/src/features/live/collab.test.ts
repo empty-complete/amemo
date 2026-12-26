@@ -3,7 +3,7 @@
 import { EditorState } from "@codemirror/state";
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
-import { addedIds, endOf, PRIVATE, SharedText } from "./collab";
+import { addedIds, endOf, fieldPlan, PRIVATE, SharedText } from "./collab";
 import samples from "./liveSamples.json";
 import type { RoomAnswer } from "./stream";
 
@@ -225,7 +225,8 @@ describe("SharedText", () => {
         rebuilt += 1;
       },
     });
-    e.text.insert(0, "набрано");
+    e.receive("room.open", { room: "room-1", update: b64(Y.encodeStateAsUpdate(new Y.Doc())), version: 0 });
+    e.text.insert(0, "набрано"); // the room was open before the break: these are its letters
     await e.enter("join");
     const share = sent[1]?.share as { payload: { body: { ru: string } } };
     expect(sent.map((b) => b.type)).toEqual(["room.join", "room.resume"]);
@@ -269,5 +270,129 @@ describe("ids in a shared text", () => {
   it("addedIds counts an id once more as added", () => {
     expect(addedIds(`${SERVER}`, `${SERVER} ${SERVER}`)).toEqual([SERVER]);
     expect(addedIds(`${SERVER} x`, `x ${SERVER}`)).toEqual([]);
+  });
+});
+
+describe("a room made again (read-3 together-send-0)", () => {
+  it("takes the new id of the room and never sends an unopened document as the text", async () => {
+    const sent: Record<string, unknown>[] = [];
+    let rebuiltWith: string | null = null;
+    const e = new SharedText({
+      crystal: "c",
+      record: "r",
+      room: "old-room",
+      key: "k",
+      me: { name: "Анна", color: "#000", colorLight: "#0003" },
+      share: () => ({ base: "b", payload: { body: { ru: "текст черновика" } }, slot: "ru" }),
+      post: async (body) => {
+        sent.push(body);
+        if (body.type === "room.join") return { ok: false, status: 404, json: null, code: "no_room" };
+        return ok({ room: "new-room", left: [] });
+      },
+      onRebuild: (room) => {
+        rebuiltWith = room;
+      },
+    });
+    await e.enter("join"); // never opened: the server restarted before room.open came
+    const share = sent[1]?.share as { payload: { body: { ru: string } } };
+    expect(share.payload.body.ru).toBe("текст черновика");
+    expect(e.o.room).toBe("new-room");
+    expect(rebuiltWith).toBe("new-room");
+  });
+
+  it("room.open of a room made again gives its id", () => {
+    const room = new FakeRoom();
+    const a = room.add();
+    a.receive("room.open", { room: "room-2", update: b64(Y.encodeStateAsUpdate(new Y.Doc())), version: 0 });
+    expect(a.o.room).toBe("room-2");
+  });
+});
+
+describe("a refused entry (read-3 together-send-3)", () => {
+  it("keeps the draft and brings it again: no empty text goes into the draft, the retry resumes", async () => {
+    const sent: Record<string, unknown>[] = [];
+    let up = false;
+    const e = new SharedText({
+      crystal: "c",
+      record: "r",
+      room: "room-1",
+      key: "k",
+      me: { name: "Анна", color: "#000", colorLight: "#0003" },
+      share: () => ({ base: "b", payload: { body: { ru: "только в черновике" } }, slot: "ru" }),
+      post: async (body) => {
+        sent.push(body);
+        return up
+          ? ok({ room: "room-1", left: [] })
+          : { ok: false, status: 503, json: null, code: "live_off" };
+      },
+    });
+    await e.enter("resume");
+    expect(e.state).toBe("offline");
+    expect(e.keepable()).toBe(false); // the draft is not overwritten with the empty document
+    expect(e.retryMode()).toBe("resume");
+    up = true;
+    await e.enter(e.retryMode());
+    const share = sent[1]?.share as { payload: { body: { ru: string } } };
+    expect(sent[1]?.type).toBe("room.resume");
+    expect(share.payload.body.ru).toBe("только в черновике");
+    e.receive("room.open", { room: "room-1", update: b64(Y.encodeStateAsUpdate(new Y.Doc())), version: 0 });
+    expect(e.keepable()).toBe(true);
+    expect(e.retryMode()).toBe("join");
+  });
+});
+
+describe("fields of a shared text (read-3 together-send-2)", () => {
+  const start = { kind: "note", ref: "x", label: { ru: "Старое" }, tags: ["a"] };
+
+  it("sends what this person changed; an edit without ref changes nothing; both changed: a plain edit", () => {
+    expect(fieldPlan({ kind: "note", label: { ru: "Новое" }, tags: ["a"] }, start, start)).toEqual({
+      set: { label: { ru: "Новое" } },
+      clash: [],
+    });
+    const room = { ...start, label: { ru: "Аннино" } };
+    expect(fieldPlan({ kind: "note", label: { ru: "Старое" }, tags: ["a"] }, start, room)).toEqual({
+      set: {},
+      clash: [],
+    }); // unchanged here: the room's title stays
+    expect(fieldPlan({ kind: "note", label: { ru: "Борино" }, tags: ["a"] }, start, room).clash).toEqual([
+      "label",
+    ]);
+    expect(fieldPlan({ ...start, kind: "task" }, start, start).clash).toEqual(["kind"]);
+  });
+
+  it("holds and sets the changed fields, then freezes the room's own payload", async () => {
+    const sent: Record<string, unknown>[] = [];
+    const e = new SharedText({
+      crystal: "c",
+      record: "r",
+      room: "R",
+      key: "k",
+      me: { name: "Анна", color: "#000", colorLight: "#0003" },
+      share: () => ({ base: "b", payload: {}, slot: "ru" }),
+      post: async (body) => {
+        sent.push(body);
+        return ok({});
+      },
+    });
+    e.receive("room.open", {
+      room: "R",
+      update: b64(Y.encodeStateAsUpdate(new Y.Doc())),
+      version: 1,
+      base: 5,
+      fields: { kind: "note", label: { ru: "Старое" }, about: ["atm:1"] },
+    });
+    e.receive("room.set", { room: "R", key: "about", value: ["atm:2"], version: 2 });
+    e.text.insert(0, "текст");
+    const payload = { kind: "note", label: { ru: "Новое" }, about: ["atm:1"], body: { ru: "текст" } };
+    expect(await e.putFields(payload, "ru")).toBe(true);
+    expect(sent.map((b) => b.type)).toEqual(["room.at", "room.set", "room.at"]);
+    expect(sent[1]).toMatchObject({ key: "label", value: { ru: "Новое" } });
+    expect(e.roomPayload("ru")).toEqual({
+      kind: "note",
+      label: { ru: "Новое" },
+      about: ["atm:2"], // the other one's value stays
+      body: { ru: "текст" },
+    });
+    expect(e.baseN).toBe(5);
   });
 });

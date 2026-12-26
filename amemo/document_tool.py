@@ -4,7 +4,8 @@
 поля bib с происхождением (bib_by), открытые предложения и сведения о файле (имя, тип, страниц, размер, отпечаток,
 состояние). Текст страниц — только у файла под папкой документов или у документа с галочкой «Для AI»: не больше
 5 страниц и 20 000 знаков за вызов, по умолчанию первые две страницы и последняя. Абсолютного пути места инструмент
-не отдаёт; выделений не отдаёт никогда (11.2). Без ref — следующие 20 карточек-черновиков с курсором, чтобы программа
+не отдаёт; выделений не отдаёт никогда (11.2). Документ из Zotero с той же галочкой: текст Zotero, потом файл, только
+на время вызова; Zotero закрыт и файла не достать — у файла refused: text_unavailable. Без ref — следующие 20 карточек-черновиков с курсором, чтобы программа
 человека заполнила их (П5.28). Облачному вызову инструмент закрыт целиком (access.CLOUD_NEVER)."""
 from __future__ import annotations
 
@@ -90,7 +91,12 @@ def read(conn, store, ref: str, *, pages: list[int] | None = None) -> dict:
                 "pages": f["pages"], "size": f["size"], "digest": f["digest"], "state": f["state"]}
         object_id = uuid.UUID(f["object"])
         if f["kind"] == "file" and readable(conn, object_id):
-            item["text"] = _pages(conn, store, object_id, f["version"], pages)
+            try:
+                # a document from Zotero: Zotero's text first, then the file; read for this call and not kept (6.8)
+                item["text"] = _pages(conn, store, object_id, f["version"], pages)
+            except (objects.NotHere, objects.ObjectError):
+                item["text"] = None         # Zotero closed and the file out of reach: one answer, no retry (11.2)
+                item["refused"] = "text_unavailable"
         else:
             item["text"] = None             # the person did not tick «Для AI»: the card and the facts only
         out["files"].append(item)

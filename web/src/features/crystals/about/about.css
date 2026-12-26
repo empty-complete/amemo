@@ -63,3 +63,26 @@
   color: var(--muted);
   overflow-wrap: anywhere;
 }
+
+/* «Кристалл переехал» (net-17): the address field and the statement to copy */
+.moved {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.moved form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.moved .fld {
+  min-width: 0;
+  flex: 1 1 14rem;
+}
+.moved__statement {
+  width: 100%;
+  font-family: var(--font-mono, monospace);
+  font-size: 0.8125rem;
+}

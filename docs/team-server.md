@@ -586,6 +586,21 @@ Servers never talk to each other: «Посмотреть» in a member's amemo a
 that goes down cuts nobody off from the others. «Назначить владельцем» makes an acting administrator the owner; the
 owner cannot be removed until another owner is named.
 
+### Moving the server to another address
+
+Before the old address goes away, the owner opens «О кристалле» in their own amemo, presses «Новый адрес», types the
+new address and presses «Подписать». Their amemo signs `{crystal, url, n, id}` with the owner's private key and puts
+the statement on the server (`PUT /api/v1/about/moved`; anyone reads it without signing in at
+`GET /api/v1/about/moved`). The text under «Заявление» can also be copied and sent to the members.
+
+Each member's amemo remembers the owner's id from the first page that names it and never takes another id from a
+later page. Only a statement signed by that id, about this crystal, with a larger number and an `https://` address
+counts. Then the crystal's row in Settings shows «Кристалл переехал: <host>» · «Перейти». Nothing moves by itself.
+«Перейти» opens the connect window on the new address. The member needs an invitation from the new server (until
+sign-in by key comes) and «Попросите приглашение» says so. The copy keeps its connection row and its unsent edits, and
+the token of the old address is never sent to the new one. If the old address is already silent, a member can press
+«Новый адрес» under the row and paste the address the owner sent: the statement is read there and checked the same way.
+
 One record that two servers hold (one bundle on both, or a record published into a second crystal with the mark
 «Отметка: есть и в кристалле …») is one row in a member's amemo while the texts are equal; different texts show both
 rows until the person says «Одна запись» or «Разные записи».

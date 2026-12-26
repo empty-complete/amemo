@@ -31,7 +31,7 @@
     "disconnect_unsent": "Not on the server ({{count}}). They go when you connect again:",
     "disconnect_do": "Disconnect",
     "disconnected": "The crystal “{{name}}” is disconnected.",
-    "sync_off_done": "Synchronisation of “{{name}}” is off.",
+    "sync_off_done": "“{{name}}” is kept in brief.",
     "publish": {
       "mark": "Mark: also in crystal “{{crystal}}”",
       "title": "Publish to a cloud crystal",
@@ -170,7 +170,8 @@
         "key_add": "computer added",
         "people_close": "card removed",
         "people_open": "card allowed",
-        "people_brought": "cards from outside"
+        "people_brought": "cards from outside",
+        "moved_put": "new address"
       },
       "confirm": "Confirm",
       "failed": "That did not work. {{error}}",
@@ -200,7 +201,8 @@
       "invite_too_many": "Delete an invitation you do not need.",
       "ai_too_many": "Revoke a token you do not use.",
       "together": "Together with it:",
-      "computers_there": "Computers are in Profile"
+      "computers_there": "Computers are in Profile",
+      "cards_outside": "Cards from outside: {{n}}"
     },
     "error": {
       "bad_address": "Wrong address. Example: https://team.example.org",
@@ -257,6 +259,16 @@
         "citation-key": "cite label",
         "URL": "address",
         "call-number": "call number"
+      },
+      "already": "Already in cloud: {{count}}",
+      "changed": "Documents: {{count}} changed",
+      "newer": "Documents: {{count}} newer",
+      "look": "To look at: {{count}}",
+      "sent": "Sent: {{count}}.",
+      "taken": "Updated: {{count}}.",
+      "do": {
+        "send": "Send",
+        "update": "Update"
       }
     },
     "ids": {
@@ -308,6 +320,7 @@
       "by_link": "by the link “{{label}}”",
       "calls": "Calls themselves: {{name}}",
       "no_addresses": "The server does not see addresses"
-    }
+    },
+    "ask_invite": "Ask for an invitation"
   }
 }

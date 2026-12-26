@@ -197,6 +197,7 @@ function Publish({
               <Outgoing items={outgoing.filter((o) => !o.document)} />
               <PublishDocuments
                 documents={documents}
+                already={(effective === "hand" && hand.size ? check.data : p)?.already_there?.length ?? 0}
                 server={p.server_cards}
                 items={(effective === "hand" && hand.size
                   ? (check.data?.outgoing ?? [])

@@ -158,6 +158,16 @@ def _row(rec: dict) -> dict:
             "records": rec["records"], "proposals": rec["proposals"], "digest": rec.get("digest")}
 
 
+def _zotero(conn, found: list[dict], items: list[dict]) -> None:
+    """«В Zotero» на строке: элемент карточки или вложение файла, с корзиной (раздел 9.4); одним запросом."""
+    from .zotero import files as zotero_files
+
+    by_card, by_object = zotero_files.items(conn, [r["card"] for r in found if r["card"]],
+                                            [r["object"] for r in found if r["object"]])
+    for rec, item in zip(found, items):
+        item["zotero"] = by_card.get(rec["card"]) or by_object.get(rec["object"])
+
+
 def _limit(value) -> int:
     if value is None:
         return PAGE
@@ -203,6 +213,7 @@ def rows(conn, store, *, filter_: str = "all", q: str = "", cursor: str | None =
     names = [c.name for c in cur.description]
     found = [dict(zip(names, row)) for row in cur.fetchall()]
     items = [_row(r) for r in found[:n]]
+    _zotero(conn, found[:n], items)
     return {"items": items, "cursor": items[-1]["id"] if len(found) > n else None,
             "no_card": None if cursor else no_card(conn)}
 
@@ -268,7 +279,15 @@ def card(conn, store, oid) -> dict | None:
             "type": payload["bib"].get("type") or "document",
             "status": "checked" if status == "verified" else "draft", "bib": payload["bib"],
             "bib_en": payload.get("bib_en") if isinstance(payload.get("bib_en"), dict) else None,
-            "bib_by": payload.get("bib_by") or {}, "records": records, "proposals": proposals, "files": files}
+            "bib_by": payload.get("bib_by") or {}, "records": records, "proposals": proposals, "files": files,
+            "zotero": _card_zotero(conn, atom_id, files)}
+
+
+def _card_zotero(conn, atom_id, files: list[dict]) -> dict | None:
+    from .zotero import files as zotero_files
+
+    by_card, by_object = zotero_files.items(conn, [atom_id], [uuid.UUID(f["object"]) for f in files])
+    return by_card.get(atom_id) or next((by_object[o] for o in by_object), None)
 
 
 def remove(conn, ids: list[str], *, agent: str) -> dict:

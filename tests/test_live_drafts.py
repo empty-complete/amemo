@@ -76,6 +76,24 @@ def test_the_field_room_never_reaches_the_server(monkeypatch):
     assert sent["sign_as"] is None          # written by two people: no signature of one of them
 
 
+def test_a_shared_text_saved_from_here_is_marked_as_sent_from_here(monkeypatch):
+    """read-3 together-send-4: no signature of one person, but the row `sent` (written_here): without it the copy
+    that comes back at once counts as written elsewhere and leaves «Мои» for good."""
+    from amemo import api, sync, text_signatures
+    sent, rows = {}, []
+    monkeypatch.setattr(api, "_sync_route", lambda *a: (types.SimpleNamespace(), True))
+    monkeypatch.setattr(sync, "server_numbers", lambda conn, proposals: proposals)
+    monkeypatch.setattr(sync, "forward", lambda conn, remote, method, path, body, agent, sign_as:
+                        sent.update(sign_as=sign_as) or {"changeset_id": "01a2a2af-ae78-7294-96cc-f3458fa7c64b"})
+    monkeypatch.setattr(api, "_catch_up", lambda *a: rows.append("caught up"))
+    monkeypatch.setattr(text_signatures, "written", lambda conn, changeset, how: rows.append((str(changeset), how)))
+    proposals = [{"target": "atom", "record_id": RECORD, "payload": {"kind": "note"},
+                  "together": {"room": "r1", "version": 5}}]
+    api.submit(types.SimpleNamespace(), None, None, agent="person:me", proposals=proposals)
+    assert sent["sign_as"] is None
+    assert rows == [("01a2a2af-ae78-7294-96cc-f3458fa7c64b", "sent"), "caught up"]   # before the copy comes back
+
+
 def _relay_with_reader(monkeypatch):
     app = types.SimpleNamespace(state=types.SimpleNamespace(pool=None))
     relay = live_relay.Relay(app, table=dict(live.TIMES))

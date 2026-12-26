@@ -64,6 +64,13 @@ def _write(client, world, record, room, version, payload=None, key=None, role="a
                        headers=_auth(world, role))
 
 
+def _last(kb, record):
+    """(together, the person of the changeset) of the last revision. Read from the table: the view atom_current keeps
+    the columns atom_revision had when it was made, without together (0065)."""
+    return kb.execute("SELECT r.together, c.person::text FROM atom_revision r JOIN changeset c ON c.id = r.changeset_id "
+                      "WHERE r.atom_id = %s ORDER BY r.n DESC LIMIT 1", (record,)).fetchone()
+
+
 def test_a_shared_text_is_written_with_the_names_of_who_typed(server_, world, kb):
     client = server_()
     record, room, anna, boris = _setup(client, world, kb)
@@ -72,9 +79,7 @@ def test_a_shared_text_is_written_with_the_names_of_who_typed(server_, world, kb
     snap = room.freeze(anna.id, client.app.state.live.clock())
     written = _write(client, world, record, room, snap.version, key="together-key-1")
     assert written.status_code == 200, written.text
-    together, person = kb.execute(
-        "SELECT r.together, c.person::text FROM atom_current r JOIN changeset c ON c.id = r.changeset_id "
-        "WHERE r.atom_id = %s", (record,)).fetchone()
+    together, person = _last(kb, record)
     assert person == world["admin"]["uid"]                    # the revision is the writer's
     assert together["room"] == room.id and together["with"] == [{"uid": world["member"]["uid"], "name": "Boris"}]
     assert together["more"] is False
@@ -111,14 +116,14 @@ def test_letters_typed_and_erased_name_nobody_and_a_break_makes_them_unknown(ser
     assert snap.with_ == [] and not snap.touched
     written = _write(client, world, record, room, snap.version)
     assert written.status_code == 200, written.text
-    assert kb.execute("SELECT together FROM atom_current WHERE atom_id = %s", (record,)).fetchone()[0] is None
+    assert _last(kb, record)[0] is None
     # a text that came back after a break: its letters are unknown, together says more
     room.merge_in(_payload("Северная Мачта стоит.\nПосле разрыва."), room.base["payload"], live_room.UNKNOWN)
     snap = room.freeze(anna.id, client.app.state.live.clock())
     assert snap.unknown and not snap.with_
     written = _write(client, world, record, room, snap.version)
     assert written.status_code == 200, written.text
-    together = kb.execute("SELECT together FROM atom_current WHERE atom_id = %s", (record,)).fetchone()[0]
+    together = _last(kb, record)[0]
     assert together["more"] is True and together["with"] == []
 
 
@@ -145,14 +150,17 @@ def test_a_revision_from_outside_reaches_the_room_with_what_was_left(server_, wo
 
 def test_a_plain_write_with_together_or_room_fields_from_an_old_client_is_written_as_before(server_, world, kb):
     client = server_()
-    made = client.post(f"{V1}/submit", json={"proposals": [{"target": "atom", "payload": _payload("т"),
-                                                            "room": str(uuid.uuid4())}]},
-                       headers=_auth(world, "admin"))
+    batch = {"proposals": [{"target": "atom", "payload": _payload("т"), "room": str(uuid.uuid4())}],
+             "client_key": "plain-key-1"}
+    made = client.post(f"{V1}/submit", json=batch, headers=_auth(world, "admin"))
     assert made.status_code == 200, made.text
     record = str(made.json()["records"][0]["record_id"])
-    assert kb.execute("SELECT together FROM atom_current WHERE atom_id = %s", (record,)).fetchone()[0] is None
+    assert _last(kb, record)[0] is None
+    again = client.post(f"{V1}/submit", json=batch, headers=_auth(world, "admin"))
+    assert again.status_code == 200 and again.json().get("replayed") is True, again.text
     # together for a room the server does not have: refused, nothing written
     lost = client.post(f"{V1}/submit", json={"proposals": [{
         "target": "atom", "record_id": record, "payload": _payload("т2"),
         "together": {"room": str(uuid.uuid4()), "version": 1}}]}, headers=_auth(world, "admin"))
     assert lost.status_code == 409 and lost.json()["code"] == "room_moved"
+    assert kb.execute("SELECT count(*) FROM atom_revision WHERE atom_id = %s", (record,)).fetchone()[0] == 1

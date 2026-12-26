@@ -3,13 +3,45 @@
 // пароля не просит.
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useTranslation } from "react-i18next";
+import { api, data } from "../../api/client";
+import { ApiError } from "../../api/errors";
 import { denyClaims, keepDraft, notBefore, type OwnCard, ownCard, PEOPLE, removeCard } from "./api";
 import { CardWindow } from "./CardWindow";
 import "./i18n/load";
 import "./people.css";
+
+const EnterKey = lazy(async () => {
+  await import("../settings/identity/i18n/load");
+  return { default: (await import("../settings/identity/EnterKey")).EnterKey };
+});
+
+/** «Это я» (net-13): «Ввести ключ» with the key of the id others name as theirs. */
+function EnterYours({ onClose }: { onClose: () => void }) {
+  const qc = useQueryClient();
+  const me = useQuery({
+    queryKey: ["identity"],
+    queryFn: async () => data(await api.GET("/identity")),
+    retry: false,
+  });
+  if (!me.data) return null;
+  return (
+    <Suspense fallback={null}>
+      <EnterKey
+        personal={me.data.personal ?? 0}
+        hasKey={!!me.data.shown}
+        onClose={onClose}
+        onDone={() => {
+          void qc.invalidateQueries({ queryKey: ["identity"] });
+          void qc.invalidateQueries({ queryKey: PEOPLE });
+          onClose();
+        }}
+      />
+    </Suspense>
+  );
+}
 
 /** «Лаборатория, Кухня · ждёт связи»: the crystals where the card is to be shown, each with its state. */
 function where(own: OwnCard, t: (k: string) => string): string {
@@ -37,14 +69,22 @@ export default function Card({ name }: { name: string }) {
   const [editing, setEditing] = useState(false);
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState("");
+  // «Это я»: the old key of this person is entered here, as in «Ввести ключ» of the Profile
+  const [entering, setEntering] = useState(false);
   if (!own.data) return null;
   const shown = !!own.data.card && !own.data.card.gone && own.data.crystals.some((c) => c.want);
   const remove = async () => {
     setBusy(true);
+    setFailed("");
     try {
       await removeCard();
       await qc.invalidateQueries({ queryKey: PEOPLE });
       setAsking(false);
+    } catch (e) {
+      // the window stays open and says why: the card is still where it was
+      const code = e instanceof ApiError ? e.code : "";
+      setFailed(code === "later" ? t("people.card.tomorrow") : t("people.failed"));
     } finally {
       setBusy(false);
     }
@@ -54,6 +94,7 @@ export default function Card({ name }: { name: string }) {
   const short = (id: string) => id.slice(0, 4).toUpperCase();
   return (
     <span className="people__cardrow">
+      {entering && <EnterYours onClose={() => setEntering(false)} />}
       {own.data.before?.map((b) => (
         <span key={b.id} className="people__claim">
           <span>{t("people.card.were", { name: b.name ?? name, id: short(b.id) })}</span>
@@ -92,6 +133,9 @@ export default function Card({ name }: { name: string }) {
               {t("people.card.not_me")}
             </Button>
           )}
+          <Button size="sm" variant="ghost" onPress={() => setEntering(true)}>
+            {t("people.card.me")}
+          </Button>
         </span>
       )}
       {shown ? (
@@ -101,7 +145,14 @@ export default function Card({ name }: { name: string }) {
           <Button size="sm" variant="ghost" onPress={() => setEditing(true)}>
             {own.data.name_changed ? t("people.card.update") : t("people.card.edit")}
           </Button>
-          <Button size="sm" variant="ghost" onPress={() => setAsking(true)}>
+          <Button
+            size="sm"
+            variant="ghost"
+            onPress={() => {
+              setFailed("");
+              setAsking(true);
+            }}
+          >
             {t("people.card.remove")}
           </Button>
         </>
@@ -124,6 +175,11 @@ export default function Card({ name }: { name: string }) {
           <Dialog className="modal__in">
             <Heading slot="title">{t("people.card.remove_title")}</Heading>
             <p>{t("people.card.remove_line")}</p>
+            {failed && (
+              <p className="fielderr" role="alert">
+                {failed}
+              </p>
+            )}
             <div className="crymerge__actions">
               <Button size="sm" variant="ghost" isDisabled={busy} onPress={() => setAsking(false)}>
                 {t("people.card.cancel")}

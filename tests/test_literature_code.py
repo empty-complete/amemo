@@ -108,3 +108,17 @@ def test_p15_1_no_folder_watcher_no_deadline_for_held_bytes_no_file_beside_the_p
                 if _WATCHER_WEB.search(line):
                     found.append(f"{path.relative_to(ROOT)}:{n}: a folder watcher")
     assert not found, found
+
+
+def test_store_add_version_is_called_only_by_copies():
+    """lit-10a: store.add_version зовёт одна функция, amemo/copies.py, — она же пишет строку object_copy; забытый
+    вызов прятал бы потерю копии от бэкапа. Само хранилище (amemo/ocfl_store.py) зовёт его для раскладки digest."""
+    found = []
+    for path in sorted((ROOT / "amemo").rglob("*.py")):
+        rel = path.relative_to(ROOT).as_posix()
+        if rel in ("amemo/copies.py", "amemo/ocfl_store.py"):
+            continue
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"), filename=str(path))):
+            if isinstance(node, ast.Attribute) and node.attr == "add_version":
+                found.append(f"{rel}:{node.lineno}")
+    assert not found, found
