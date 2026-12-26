@@ -177,7 +177,7 @@ def _year(bib: dict) -> str:
     issued = bib.get("issued")
     if isinstance(issued, dict):
         parts = issued.get("date-parts") or []
-        if parts and parts[0]:
+        if isinstance(parts, list) and parts and isinstance(parts[0], list) and parts[0]:   # a wrong shape: raw
             return str(parts[0][0])
         return _text(issued.get("raw"))[:4]
     return _text(issued)[:4]

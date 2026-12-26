@@ -22,13 +22,20 @@ _ACCENT = {"\u0301": "'", "\u0300": "`", "\u0302": "^", "\u0308": '"', "\u0303":
 _LETTER = {"ß": r"{\ss}", "ø": r"{\o}", "Ø": r"{\O}", "æ": r"{\ae}", "Æ": r"{\AE}", "œ": r"{\oe}", "Œ": r"{\OE}",
            "ł": r"{\l}", "Ł": r"{\L}", "ı": r"{\i}", "đ": r"{\dj}", "Đ": r"{\DJ}"}
 _SPECIAL = {"&": r"\&", "%": r"\%", "_": r"\_", "#": r"\#", "$": r"\$"}
+# signs of TeX itself: a card from outside never runs a command in the article or breaks the braces of the file
+# (\{ would still count for BibTeX); a path keeps its backslashes, or other programs cannot read it
+_TEX = {"\\": r"{\textbackslash}", "{": r"{\textbraceleft}", "}": r"{\textbraceright}", "~": r"{\textasciitilde}",
+        "^": r"{\textasciicircum}"}
+_URL_CODES = {ch: f"%{ord(ch):02X}" for ch in "\\{}^ "}
 
 
-def _letter(ch: str) -> str:
+def _letter(ch: str, path: bool = False) -> str:
     if ch in _LETTER:
         return _LETTER[ch]
     if ch in _SPECIAL:
         return _SPECIAL[ch]
+    if ch in _TEX and not (path and ch == "\\"):
+        return _TEX[ch]
     if ord(ch) < 128 or translit.has_cyrillic(ch):
         return ch
     parts = unicodedata.normalize("NFD", ch)
@@ -42,9 +49,14 @@ def _letter(ch: str) -> str:
     return ch
 
 
-def tex(text) -> str:
-    """Текст поля: знаки & % _ # $ экранированы, латинская буква со знаком — командой."""
-    return "".join(_letter(ch) for ch in str(text or "").replace("\n", " ").strip())
+def tex(text, path: bool = False) -> str:
+    """Текст поля: знаки & % _ # $ экранированы, \\ { } ~ ^ — словами TeX, латинская буква со знаком — командой."""
+    return "".join(_letter(ch, path) for ch in str(text or "").replace("\n", " ").strip())
+
+
+def _link(text: str) -> str:
+    """DOI и URL как есть, только \\ { } ^ и пробел — кодами %: поле не закрывается и не несёт команду."""
+    return "".join(_URL_CODES.get(ch, ch) for ch in text)
 
 
 def _protect(title: str, english: bool) -> str:
@@ -109,7 +121,8 @@ def entry_fields(bib: dict, paths: list[str] | None = None) -> tuple[str, list[t
         if text:
             fields.append((name, text))
     put("author", _people(bib, "author"), raw=True)
-    if entry in ("incollection", "inproceedings"):
+    # a collection or handbook has editors and no author: classic styles take either of the two for @book
+    if entry in ("incollection", "inproceedings") or (entry == "book" and not bib.get("author")):
         put("editor", _people(bib, "editor"), raw=True)
     title = _text(bib.get("title"))
     number = _text(bib.get("number"))
@@ -156,16 +169,16 @@ def entry_fields(bib: dict, paths: list[str] | None = None) -> tuple[str, list[t
         if len(issued) > 1 and 1 <= issued[1] <= 12:
             put("month", MONTHS[issued[1] - 1], raw=True)
     if _text(bib.get("DOI")):
-        fields.append(("doi", _text(bib.get("DOI"))))
+        fields.append(("doi", _link(_text(bib.get("DOI")))))
     if _text(bib.get("URL")):
-        fields.append(("url", _text(bib.get("URL"))))
+        fields.append(("url", _link(_text(bib.get("URL")))))
         accessed = _parts(bib.get("accessed"))
         if len(accessed) == 3:
             put("urldate", f"{accessed[0]:04d}-{accessed[1]:02d}-{accessed[2]:02d}")
     if lang in LANGID:
         put("langid", LANGID[lang])
     if paths:
-        put("file", ";".join(paths))
+        put("file", tex(";".join(paths), path=True), raw=True)
     return entry, fields
 
 

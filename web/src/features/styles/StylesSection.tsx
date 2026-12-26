@@ -21,8 +21,11 @@ export default function StylesSection() {
   const [removed, setRemoved] = useState<ReferenceStyle | null>(null);
   const [more, setMore] = useState(false);
   const [busy, setBusy] = useState(false);
-  const put = (next: StyleTable) =>
+  // a replaced file prints other lines under the same id: an open «Список» asks again
+  const put = (next: StyleTable) => {
     qc.setQueryData(["reference-styles"], { styles: next.styles, last: next.last });
+    void qc.invalidateQueries({ queryKey: ["reference-list"] });
+  };
   async function change(work: () => Promise<StyleTable>, after?: (next: StyleTable) => void) {
     setBusy(true);
     try {

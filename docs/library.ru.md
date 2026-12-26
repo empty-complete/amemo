@@ -343,6 +343,14 @@ bundle.import_(conn, store, Path("out/shared"), agent="person:boris", trust="kee
   значения ячеек — как в тексте для сверки. За вызов не больше 10 000 ячеек (считается прямоугольник,
   пустые ячейки тоже); без диапазона — окно `A1:L40`, обрезанное по данным. `ObjectError.code` —
   `not_found`, `invalid` или `too_large`.
+- **Карточки документов** — карточка — запись вида `document` с блоком `bib` (имена полей CSL-JSON; `bib_en` —
+  английская форма). `cards.types()` перечисляет семнадцать типов, `cards.label(bib, bib_en)` даёт название по языкам
+  (у стандарта и подобных — обозначение перед названием, без названия — имя файла).
+- **Списки литературы** — `reference_list.make(conn, style=, order="cited" | "alpha", language="en" | "ru",
+  latin=False, refs= | folder= | tag= | keys= | text=)` берёт ровно один источник и возвращает `{style, lines, text,
+  html, latex, missing}`; без `style` берётся последний выбор, `latex` — блок `thebibliography`. Метка без карточки
+  уходит в `missing`, а не в отказ. `exchange.text_of(conn, source, "bibtex" | "ris" | "csl")` отдаёт карточки
+  файлом и их число.
 
 ## Бэкап
 

@@ -131,14 +131,11 @@ test("П8.28: a long list shows its count and «Стоп» stops the job", async
     http.get("*/api/v1/references/styles", () =>
       HttpResponse.json({ styles: STYLES, last: "elsevier-with-titles" }),
     ),
-    http.post("*/api/v1/references/list", () =>
-      HttpResponse.json({ job: job("running"), missing: [] }, { status: 202 }),
-    ),
-    http.get("*/api/v1/references/list/:id", () => HttpResponse.json({ job: job(state) })),
-    http.post("*/api/v1/documents/jobs/:id/continue", () => {
+    http.post("*/api/v1/references/list", () => {
       state = "running";
-      return HttpResponse.json(job("running"));
+      return HttpResponse.json({ job: job("running"), missing: [] }, { status: 202 });
     }),
+    http.get("*/api/v1/references/list/:id", () => HttpResponse.json({ job: job(state) })),
     http.post("*/api/v1/documents/jobs/:id/stop", ({ params }) => {
       stopped.push(String(params.id));
       state = "stopped";
@@ -150,7 +147,7 @@ test("П8.28: a long list shows its count and «Стоп» stops the job", async
   expect(await screen.findByText(/^Готово 1\s200 из 5\s000$/)).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Стоп" }));
   await waitFor(() => expect(stopped).toEqual(["0190f5d3-1111-7000-8000-000000000001"]));
-  // lists-6: a stopped job is not shown as running; «Продолжить» goes on with it
+  // lists-6: a stopped job is not shown as running; «Продолжить» asks for the list again (a new job)
   expect(await screen.findByRole("button", { name: "Продолжить" })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Стоп" })).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Продолжить" }));

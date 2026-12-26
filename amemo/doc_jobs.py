@@ -112,8 +112,9 @@ def resume(conn: psycopg.Connection, job_id) -> dict:
 def view(conn: psycopg.Connection, limit: int = 5) -> list[dict]:
     """Идущие и остановленные работы, потом последние законченные. Только виды с шагами: у «Прочитать» Zotero нет
     «Стоп» и «Продолжить», его счёт — в разделе Zotero."""
+    # a list job is shown by its own window «Список», never in the bar of «Документы»
     rows = conn.execute("SELECT id, kind, state, total, done, failed, started_at, stopped_at, finished_at FROM doc_job "
-                        "WHERE kind = ANY(%s) ORDER BY (state IN ('running', 'stopped')) DESC, started_at DESC "
+                        "WHERE kind = ANY(%s) AND kind <> 'list' ORDER BY (state IN ('running', 'stopped')) DESC, started_at DESC "
                         "LIMIT %s", (list(STEPS), limit)).fetchall()
     return [_view(r) for r in rows]
 
@@ -142,9 +143,10 @@ def _steps(conn: psycopg.Connection, ctx, deadline: float) -> bool:
     waiting: list = []                  # работы, чей шаг ждёт свой процесс: в этот раз их больше не зовут
     stepped: list = []                  # in turn: a job waits for its next step until every running one had one
     while time.monotonic() < deadline:
-        # only kinds with a step: a work that runs in its own thread (zotero) is not this runner's to end
+        # only kinds with a step: a work that runs in its own thread (zotero) is not this runner's to end. A list goes
+        # first: its step only starts or reads its own process (WAIT or the end), so it never holds the others back
         row = conn.execute("SELECT id, kind, cursor, params FROM doc_job WHERE state = 'running' AND kind = ANY(%s) "
-                           "AND NOT (id = ANY(%s::uuid[])) ORDER BY started_at LIMIT 1",
+                           "AND NOT (id = ANY(%s::uuid[])) ORDER BY (kind = 'list') DESC, started_at LIMIT 1",
                            (list(STEPS), waiting + stepped)).fetchone()
         if row is None:
             if not stepped:
