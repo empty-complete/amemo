@@ -10,6 +10,7 @@
       "folder": "Folder",
       "create": "Create",
       "more": "More",
+      "check": "Check files",
       "choose": "Choose"
     },
     "empty": "No documents.",
@@ -24,9 +25,12 @@
         "open": "Open",
         "reveal": "In folder",
         "ai": "For AI",
-        "forget": "Forget text"
+        "forget": "Forget text",
+        "locate": "Locate",
+        "find": "Find"
       },
-      "fingerprint": "Fingerprint"
+      "fingerprint": "Fingerprint",
+      "other": "This is another file."
     },
     "jobs": {
       "read": "Read {{done}} of {{total}}",
@@ -214,6 +218,10 @@
       "family": "Family name",
       "given": "Given name"
     },
+    "find": {
+      "found": "Found {{found}} of {{total}}"
+    },
+    "checked": "Not found: {{not_found}} · Changed: {{changed}}",
     "pair": {
       "do": {
         "edition": "Another edition"

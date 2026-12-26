@@ -17,7 +17,7 @@ from pathlib import Path
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from .. import cards_fill, documents, held, places, team
+from .. import cards_fill, documents, held, moved, places, team
 from ..catalyst.dispatch import Refused
 from ..ids import uuid7
 from . import problems, session, tickets
@@ -29,7 +29,7 @@ SOURCES = ("drop", "picker", "capture")
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 
 
-def _problem(exc: Exception):
+def _problem(exc):
     if isinstance(exc, held.HeldError):
         extra = {"count": exc.count} if exc.count is not None else {}
         return problems.Problem(409, exc.code, str(exc), **extra)
@@ -110,7 +110,10 @@ async def endpoint(request):
             raise Refused("unavailable", 403)
         store = request.app.state.store
         if folder is not None:
-            return {"bound": held.bind_folder(conn, store, Path(folder), agent=agent)}
+            bound = held.bind_folder(conn, store, Path(folder), agent=agent)
+            # «Найти» (lit-9): documents that are not found, by their fingerprint: «Найдено 214 из 230»
+            found, total = moved.find_folder(conn, store, Path(folder), agent=agent)
+            return {"bound": bound, "found": found, "total": total}
         if path.endswith("/save"):
             digests = body.get("digests")
             if set(body) - {"digests"} or (digests is not None and not (

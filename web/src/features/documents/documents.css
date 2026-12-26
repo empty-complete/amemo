@@ -261,3 +261,31 @@ fieldset.docs-filters__set {
   font-size: 0.875rem;
   color: var(--muted);
 }
+
+/* lit-9: «Указать», «Найти» and the actions under «Ещё» */
+.file-block__find {
+  display: grid;
+  gap: var(--s-xs);
+}
+.docs-menu,
+.docs-menu__list,
+.docs-action {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-xs);
+}
+
+/* lit-9: «Указать», «Найти» and the actions under «Ещё» */
+.file-block__find {
+  display: grid;
+  gap: var(--s-xs);
+}
+.docs-more,
+.docs-more__list,
+.docs-action {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-xs);
+}
