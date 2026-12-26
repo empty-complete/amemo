@@ -668,7 +668,7 @@ def _keep_text(conn, digest: str, got: sources.Extracted, at: datetime) -> int |
     numbers = list(got.numbers) if got.numbers is not None else None
     if got.pages is not None:
         pages = [_nfc(p.replace("\x00", "")) for p in got.pages]
-        nums = numbers or list(range(1, len(pages) + 1))
+        nums = numbers if numbers is not None else list(range(1, len(pages) + 1))
         rows = [(digest, k, t, "ocr" if k in got.ocr else "image" if k in got.image else "layer")
                 for k, t in zip(nums, pages)]
     else:
@@ -679,7 +679,7 @@ def _keep_text(conn, digest: str, got: sources.Extracted, at: datetime) -> int |
     if got.pages is None:
         return None
     count = got.total if numbers is not None else len(got.pages)
-    read = numbers or list(range(1, count + 1))
+    read = numbers if numbers is not None else list(range(1, count + 1))
     if conn.execute("SELECT to_regclass('object_facts')").fetchone()[0] is not None:
         conn.execute("INSERT INTO object_facts (digest, pages, read_pages, read_at) VALUES (%s, %s, %s::jsonb, %s) "
                      "ON CONFLICT (digest) DO UPDATE SET pages = EXCLUDED.pages, read_pages = EXCLUDED.read_pages, "
