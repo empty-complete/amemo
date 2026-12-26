@@ -208,11 +208,39 @@ class Walk:
         preview = versions.send_preview(m, mine)
         if preview.get("blocked"):
             return                                           # nothing to click: nothing leaves
-        # from the click on, what «Отправить» showed has left, even when the server then refuses it
-        self.released[m.key] |= set(body_lines(m, mine))
-        m.post(f"/api/v1/records/{mine}/versions/send",
-               {"crystal": m.team_id, "digest": preview["digest"], "head": m.record(mine)["revision_id"]})
+        shown = set(body_lines(m, mine))
+        try:
+            self.send(m, mine, preview, shown)
+        except HTTPError as e:
+            if e.code != "base_lost":
+                raise                                        # refused: nothing left, the walk goes on
+            # after a restore the server lacks the base: «Сначала отправьте то, что есть только у вас» and its button
+            log(f"walk {self.tag}: step {self.n}: «Отправить» of {m.name} asks to send what only they have first")
+            m.request("POST", f"/api/v1/crystals/{m.team_id}/sync", {"action": "resend_lost"})
+            preview = versions.send_preview(m, mine)
+            if preview.get("blocked"):
+                raise Broken("send", f"step {self.n}: after «resend_lost» of {m.name} «Отправить» has nothing to "
+                                     f"click: {str(preview)[:300]}") from None
+            try:
+                self.send(m, mine, preview, set(body_lines(m, mine)))
+            except HTTPError as again:
+                if again.code == "base_lost":
+                    raise Broken("send", f"step {self.n}: after «resend_lost» of {m.name} the server still lacks "
+                                         f"the base: {str(again.body)[:300]}") from None
+                raise
         versions.clicked(m, mine)
+
+    def send(self, m, mine: str, preview: dict, shown: set[str]) -> None:
+        """One click on «Отправить». What it showed has left when the server took it, or when its answer was lost
+        after the request may have arrived (send_unknown); a refused click sends nothing."""
+        try:
+            m.post(f"/api/v1/records/{mine}/versions/send",
+                   {"crystal": m.team_id, "digest": preview["digest"], "head": m.record(mine)["revision_id"]})
+        except HTTPError as e:
+            if e.code == "send_unknown":
+                self.released[m.key] |= shown
+            raise
+        self.released[m.key] |= shown
 
     def do_publish(self, m, fam, rng) -> None:
         ref = self.drafts[m.key]
