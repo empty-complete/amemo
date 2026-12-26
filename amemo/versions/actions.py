@@ -713,8 +713,21 @@ def _outgoing(conn, ref, crystal, *, settle: bool = False) -> Outgoing:
     lost, server = view.server_head(conn, f.cloud.atom)
     if server is not None:
         out.head = server[1]
-        if str(out.parent) in lost or not out.proven:
+    complete, confirmed = view.confirmed_on_server(conn, f.cloud.atom)
+    if out.proven and complete and str(out.parent) not in confirmed:
+        # the taken revision is no base the server has (lost in a restore, or a declined branch it never sent
+        # back): the base is the last text both sides share — the newest main revision of the taken one's own
+        # ancestry that the server confirmed, still in my text; the head stays the server's, so what a colleague
+        # wrote after the restore is kept (send-r6-lost-base-names-head, send-r6-base-lost-branch-never-ends)
+        shared = [d for d in store._ancestors(store.dots(conn, f.cloud.atom), out.parent).values()
+                  if d.main and str(d.wire) in confirmed]
+        if shared:
+            best = max(shared, key=lambda d: d.n)
+            out.parent, base = best.wire, best.payload
+        elif server is not None:
             out.parent, out.proven, base = server[0], False, server[1]
+    elif not out.proven and server is not None:
+        out.parent, base = server[0], server[1]
     try:
         out.merged = merge3_.merge3(base, out.head, item["body"])
     except merge3_.MergeError:
