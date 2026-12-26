@@ -27,7 +27,7 @@ BODIES = [
 ]
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 LOCAL_DEFAULT = re.compile(r"now\(|clock_timestamp|nextval|uuidv7|gen_random_uuid|uuid_generate")
-KEEP = {"atom", "atom_revision", "link", "review_item", "source", "status_log", "folder_log"}
+KEEP = {"atom", "atom_revision", "link", "review_item", "source", "status_log", "folder_log"}   # ids of the server
 
 
 def _bodies(n=40):
@@ -71,7 +71,8 @@ def snapshot(member) -> dict:
         if not ids and not arrays:
             continue
         where = " OR ".join([f"{c} = ANY(%(s)s)" for c in ids] + [f"{c} && %(s)s::uuid[]" for c in arrays])
-        dropped = {c for c, _, default in cols if LOCAL_DEFAULT.search(default)
+        # the id of a row of a table whose ids the server does not give (version_pair: uuid7 made here) is local
+        dropped = {c for c, _, default in cols if (LOCAL_DEFAULT.search(default) or c == "id")
                    and not (c == "id" and table in KEEP)}
         rows = []
         for (row,) in conn.execute(f"SELECT to_jsonb(t) FROM {table} t WHERE {where}", {"s": list(seeds)}).fetchall():
