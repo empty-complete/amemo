@@ -684,6 +684,7 @@ class _Apply:
         self.deferred: dict | None = None    # records to project at the end of the page's one savepoint
         self.seq: int | None = None          # отметка журнала, с которой пришёл применяемый документ
         self.page_next: int | None = None    # отметка, до которой дойдёт копия с этой порцией
+        self.touched: set[uuid.UUID] = set()  # local rows whose record or text this page changed (family.settle)
 
     def agent(self, server_agent: str | None) -> str | None:
         """Локальное имя агента сервера: человек, у которого здесь своё имя (сам участник), — оно; имя, занятое здесь
@@ -852,10 +853,17 @@ class _Apply:
             page.drop()                          # an own record moved home: what the page read is not true now
         if local is None:
             local, origin = self.ids.new_record(wire, taken=(wire in page.atom_taken) if page.ok else None)
-            self.conn.execute("INSERT INTO atom (id, kind, status, created_at, status_changed_at, folder, crystal, origin) "
-                              "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+            # same (net-2): the marks of the records this one is made of, read only when the record first arrives
+            from .versions.family import valid_marks
+            from .versions.errors import VersionError
+            try:
+                marks = valid_marks(d.get("same"), "record.same")
+            except VersionError as e:
+                raise SyncError(str(e)) from None
+            self.conn.execute("INSERT INTO atom (id, kind, status, created_at, status_changed_at, folder, crystal, origin, "
+                              "same) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
                               (local, d["kind"], d["status"], d["created_at"], d["status_changed_at"],
-                               d.get("folder"), self.remote.crystal, origin))
+                               d.get("folder"), self.remote.crystal, origin, marks))
             page.created(wire, local)
             self._pair(wire, local, "publish" if moved else "id")
         else:
@@ -888,6 +896,7 @@ class _Apply:
                                   "changed_at) VALUES (%s, 'atom', %s, %s, %s, %s, %s) ON CONFLICT (id) DO NOTHING",
                                   (log_id, local, s.get("folder_from"), s.get("folder_to"), self.agent(s["agent"]),
                                    s["changed_at"]))
+        self.touched.add(local)
         self.known(local, "atom")
 
     def _log_id(self, table: str, s: dict, local, column: str, value):
@@ -942,6 +951,7 @@ class _Apply:
         record_id = self.ids.record(d["record"])
         if record_id is None:
             raise SyncError(f"revision {wire}: its record {d['record']} is not here")
+        self.touched.add(record_id)
         page = self.page
         # a record made by this page has only the revisions this page wrote, and the revisions of an existing record
         # the page names were read when the page began: what one statement per page read answers the questions below
@@ -1269,6 +1279,11 @@ def apply_batch(conn: psycopg.Connection, remote: Remote, batch: dict, *, retry_
                      "journal_end = coalesce(%s::bigint, CASE WHEN %s THEN journal_end END) WHERE id = %s",
                      (batch["next"], batch.get("mark"), end, bool(retry_parked), remote.id))
         settle(conn, remote)
+        if work.touched:
+            # one record in several crystals (net-2): the families of the rows this page changed
+            from .versions import family
+            family.settle_first(conn)
+            family.settle(conn, work.touched)
     remote.cursor = batch["next"]
     remote.cursor_mark = batch.get("mark") or remote.cursor_mark
     return applied
@@ -1388,9 +1403,43 @@ def _state(conn, remote: Remote, transport: Transport, *, adopt: bool = False) -
             team_kinds.from_state(conn, remote.crystal, state["kinds"])
     if remote.crystal is not None:
         remember_features(conn, remote.crystal, state)
+        _follow_about(conn, remote, state, transport)
         from . import team_state
         team_state.remember(conn, remote.crystal, state)
     return state
+
+
+def cloud_names(conn: psycopg.Connection) -> dict:
+    """The cloud crystals here: id → name (the box of the mark names them)."""
+    from .versions import store as vstore
+    return vstore.cloud_crystals(conn)
+
+
+def _follow_about(conn, remote: Remote, state: dict, transport: Transport) -> None:
+    """The page of the crystal (net-8): read again only when the hash in the state changed, and only from a server
+    that names the feature about; a failure leaves the kept page as it is."""
+    want = state.get("about")
+    if "about" not in (state.get("features") or []) or not isinstance(want, str):
+        return
+    row = conn.execute("SELECT about->>'hash' FROM remote WHERE id = %s", (remote.id,)).fetchone()
+    if row is not None and row[0] == want:
+        return
+    try:
+        answer = transport.request("GET", "/api/v1/about")
+    except TransportError:
+        return
+    if answer.status != 200:
+        return
+    page = answer.json()
+    if isinstance(page, dict):
+        from . import about
+        about.store(conn, remote.crystal, page)
+
+
+def server_has(conn: psycopg.Connection, crystal, feature: str) -> bool:
+    """The server of the crystal named the feature in its last GET /sync/state (remember_features)."""
+    row = conn.execute("SELECT value FROM meta WHERE key = %s", (f"versions_features:{crystal}",)).fetchone()
+    return row is not None and isinstance(row[0], list) and feature in row[0]
 
 
 def remember_features(conn: psycopg.Connection, crystal, state: dict) -> None:
@@ -1864,6 +1913,10 @@ def _unit_body(conn, remote: Remote, unit: dict) -> tuple[dict, list[tuple[uuid.
                         "EXISTS (SELECT 1 FROM crystal_log l WHERE l.atom_id = r.atom_id AND l.action = 'move' "
                         "AND l.crystal = %s) FROM atom_revision r JOIN atom a ON a.id = r.atom_id "
                         "WHERE r.id = ANY(%s) ORDER BY r.id", (remote.crystal, unit["revisions"])).fetchall()
+    # the marks of the records (net-2) go only to a server that named the feature same
+    marks = dict(conn.execute("SELECT id, same FROM atom WHERE id = ANY(%s) AND same IS NOT NULL",
+                              ([r[0] for r in recs],)).fetchall()) if recs and server_has(conn, remote.crystal,
+                                                                                         "same") else {}
     links = conn.execute("SELECT id, rel, src_atom, dst_atom, note, qualifiers, confidence FROM link "
                          "WHERE id = ANY(%s) ORDER BY id", (unit["links"],)).fetchall()
     inside = {r[0] for r in recs}
@@ -1883,7 +1936,7 @@ def _unit_body(conn, remote: Remote, unit: dict) -> tuple[dict, list[tuple[uuid.
             if wire_hash not in (content_hash, origin_hash):
                 hashes[rev_id] = wire_hash
         out_records.append({"id": str(ids.record_wire(atom_id)), "revision": str(ids.revision_wire(rev_id)), "n": n,
-                            "payload": on_wire})
+                            "payload": on_wire, **({"same": list(marks[atom_id])} if atom_id in marks else {})})
     out_links = []
     there = held(conn, remote.crystal, {dst for _, _, _, dst, _, _, _ in links} - inside)
     for i, rel, src, dst, note, q, c in links:
@@ -2803,8 +2856,12 @@ def attach(conn: psycopg.Connection, name: str, transport: Transport | None = No
 def mirror(conn: psycopg.Connection, remote_id) -> None:
     """The crystal row of a copy names the cloud crystal it follows (0059): it travels in a backup, the remote row
     with its token does not — after a restore the copy is guarded and can be connected again (remote.adopt)."""
-    conn.execute("UPDATE crystal c SET mirror = jsonb_build_object('url', r.url, 'base', r.base, 'name', "
-                 "r.crystal_name) FROM remote r WHERE r.id = %s AND c.id = r.crystal", (remote_id,))
+    # own keys are added to the former ones (net-8): owner and moved_n of others stay; left is taken away as before;
+    # owner changes only to a new known value, an empty one never erases it
+    conn.execute("UPDATE crystal c SET mirror = (coalesce(c.mirror, '{}'::jsonb) - 'left') || jsonb_build_object("
+                 "'url', r.url, 'base', r.base, 'name', r.crystal_name) || CASE WHEN r.about->'owner'->>'uid' "
+                 "IS NOT NULL THEN jsonb_build_object('owner', r.about->'owner'->>'uid') ELSE '{}'::jsonb END "
+                 "FROM remote r WHERE r.id = %s AND c.id = r.crystal", (remote_id,))
 
 
 def _unsent(conn, remote: Remote) -> tuple[list[uuid.UUID], list[uuid.UUID]]:
@@ -3128,21 +3185,8 @@ def purge(conn: psycopg.Connection, remote: Remote, *, expect_unsent: set | None
     return kept
 
 
-def _refuse_paired_elsewhere(conn: psycopg.Connection, crystal, atoms) -> None:
-    """An own record that is already a version of a record of another cloud crystal (a pair with its cloud row) is
-    not published (loss-order-1): moved, its pair would have a cloud row as its own side. Keeping such a pair for
-    one record in several crystals belongs to the network design."""
-    there = [r[0] for r in conn.execute(
-        "SELECT DISTINCT p.mine FROM version_pair p WHERE p.mine = ANY(%s::uuid[]) AND p.crystal <> %s "
-        "AND p.cloud IS NOT NULL AND p.different IS NULL ORDER BY p.mine", (list(atoms), crystal)).fetchall()]
-    if there:
-        raise SyncError(f"{', '.join(f'atm:{a}' for a in there[:5])} is already a version of a record in another "
-                        "cloud crystal: it cannot be published here too — make a copy and publish the copy",
-                        code="version_elsewhere", status=409)
-
-
 def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links: bool, agent: str,
-            digest: str | None = None, transport: Transport | None = None, store=None) -> dict:
+            digest: str | None = None, transport: Transport | None = None, store=None, mark: bool = True) -> dict:
     """Опубликовать личные записи в командный кристалл: та же запись (id, ревизии, автор) переходит в кристалл и при
     обмене уходит на сервер как новая. Записи, на которые она ссылается (связи из неё, «о чём», «выведено из»), из
     личных кристаллов: без with_links — отказ chain_required со списком; с with_links — переходят вместе, кроме
@@ -3213,13 +3257,21 @@ def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links:
             raise SyncError(f"the records refer to {len(chain)} personal records: publish the chain (with_links) or "
                             f"remove the references: {', '.join(f'atm:{c}' for c in sorted(chain))}",
                             code="chain_required", status=409)
-        _refuse_paired_elsewhere(conn, remote.crystal, chosen)
         leaving = outgoing.batch(conn, sorted(chosen), crystal=remote.crystal)
         try:
             outgoing.require_allowed(leaving["items"])
             outgoing.require_digest(digest, leaving["items"])
         except outgoing.Refused as e:
             raise SyncError(str(e), code=e.code, status=409) from None
+        # the mark (net-2): a record that is a version of rows of other cloud crystals carries their marks, before
+        # the move, in the same transaction; the server without the feature gets no field (its check would refuse
+        # the unit), and an unticked box sends none. Its pairs with those crystals sleep while it lies here
+        if mark and server_has(conn, remote.crystal, "same"):
+            from .versions import family
+            for a in sorted(chosen, key=str):
+                marks = family.marks_for(conn, a, remote.crystal)
+                if marks:
+                    conn.execute("UPDATE atom SET same = %s WHERE id = %s AND same IS NULL", (marks, a))
         moved = crystals.move(conn, remote.crystal, [f"atm:{a}" for a in sorted(chosen)], agent=agent)
         # файлы, на которые ссылаются текущие ревизии опубликованных записей (источники и вложения), публикуются
         # вместе с ними: человек сам выбрал эти записи и видел их имена. Уйдут только версии, на которые они
@@ -3247,6 +3299,8 @@ def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links:
         if differs:
             raise SyncError(f"what would leave differs from the preview ({differs}): look at it again before "
                             "sending", code=outgoing.MOVED, status=409)
+    from .versions import family
+    family.settle(conn, chosen)
     return {"name": name, "published": [m["ref"] for m in moved if m.get("moved")]}
 
 
@@ -3463,7 +3517,6 @@ def publish_preview(conn: psycopg.Connection, name: str, refs: list[str]) -> dic
         raise SyncError(f"synchronisation of {name} is off: turn it on first", code="sync_off", status=409)
     from .sync_ids import held
     start = [records.resolve(conn, ref)[1] for ref in refs]
-    _refuse_paired_elsewhere(conn, remote.crystal, start)
     there = sorted(held(conn, remote.crystal, set(start)), key=str)
     if there:
         # as publish refuses it, but before the last step (flows/F13): the way is «Отправить версию»
@@ -3500,8 +3553,20 @@ def publish_preview(conn: psycopg.Connection, name: str, refs: list[str]) -> dic
     kinds = dict(conn.execute("SELECT id, kind FROM atom WHERE id = ANY(%s)", (list(chain),)).fetchall())
     labels = _labels(conn, list(chain))
 
+    # the mark (net-2): which records would carry marks of other cloud crystals, and their names for the box
+    # «Отметка: есть и в кристалле …»; a server without the feature gets no field and shows no box
+    marking = server_has(conn, remote.crystal, "same")
+    from .versions import family
+    names = cloud_names(conn) if marking else {}
+
     def row(a, *, refers: bool = False) -> dict:
         out = {"ref": f"atm:{a}", "label": labels.get(a, ""), "kind": kinds.get(a), "person": kinds.get(a) == "person"}
+        if marking:
+            also = [names[c] for (c,) in conn.execute(
+                "SELECT DISTINCT p.crystal FROM version_pair p WHERE p.mine = %s AND p.crystal <> %s "
+                "AND p.cloud IS NOT NULL AND p.different IS NULL", (a, remote.crystal)) if c in names]
+            if family.marks_for(conn, a, remote.crystal):
+                out["same"] = sorted(also)
         if refers:
             out["refers"] = [f"atm:{t}" for t in sorted(targets(a), key=str)]
         return out
@@ -3515,4 +3580,4 @@ def publish_preview(conn: psycopg.Connection, name: str, refs: list[str]) -> dic
             "missing": [row(a, refers=True) for a in sorted(missing, key=str)],
             "chain": [row(a, refers=True) for a in sorted(chain - set(start), key=str)],
             "outgoing": [outgoing.as_json(i) for i in leaving["items"]],
-            "digest": outgoing.batch_digest(alone), "digest_with_links": leaving["digest"]}
+            "digest": outgoing.batch_digest(alone), "digest_with_links": leaving["digest"], "mark": marking}

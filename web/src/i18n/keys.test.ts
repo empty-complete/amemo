@@ -2,6 +2,8 @@ import dialogueEn from "../features/chat/dialogue-i18n/en.json";
 import dialogueRu from "../features/chat/dialogue-i18n/ru.json";
 import chatEn from "../features/chat/i18n/en.json";
 import chatRu from "../features/chat/i18n/ru.json";
+import aboutEn from "../features/crystals/about/i18n/en.json";
+import aboutRu from "../features/crystals/about/i18n/ru.json";
 import crystalsEn from "../features/crystals/i18n/en.json";
 import crystalsRu from "../features/crystals/i18n/ru.json";
 import docsEn from "../features/documents/i18n/en.json";
@@ -30,8 +32,9 @@ test("ru и en имеют одинаковые ключи", () => {
   expect(flat(settingsEn).sort()).toEqual(flat(settingsRu).sort());
   expect(flat(reviewEn).sort()).toEqual(flat(reviewRu).sort());
   expect(flat(docsEn).sort()).toEqual(flat(docsRu).sort());
-  const keys = [en, keeperEn, builderEn, chatEn, crystalsEn, settingsEn, reviewEn, docsEn].flatMap((bundle) =>
-    flat(bundle),
+  expect(flat(aboutEn).sort()).toEqual(flat(aboutRu).sort());
+  const keys = [en, keeperEn, builderEn, chatEn, crystalsEn, settingsEn, reviewEn, docsEn, aboutEn].flatMap(
+    (bundle) => flat(bundle),
   );
   expect(new Set(keys).size).toBe(keys.length);
 });

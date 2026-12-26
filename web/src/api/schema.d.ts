@@ -3837,6 +3837,249 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/about": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The page of the crystal for a reader or member (net-8): what it is about, topics with counts, the exact number of records (counted at most once an hour), the owner and the neighbours (not for an agent token) */
+        get: operations["getAbout"];
+        /** «Изменить»: what it is about (up to 500 characters) and the chosen topics (up to 20). An administrator, a person */
+        put: operations["putAbout"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/about/links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Links to the page; the code is never shown again. An administrator, a person */
+        get: operations["listAboutLinks"];
+        put?: never;
+        /** «Создать ссылку»: the code is in this answer only (up to 20 open links, 429 too_many). An administrator, a person */
+        post: operations["createAboutLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/about/links/{lid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** «Закрыть»: the link shows nothing from now on. An administrator, a person */
+        delete: operations["closeAboutLink"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/about/look": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** On a team server: the page a person with the link sees, or 404 — the same answer for no link, a wrong one and a closed one (rate-limited per address). In the own amemo: the page behind a pasted link https://<address>/about#<code>, read through remote.outside() (only a person) */
+        post: operations["lookAbout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/about/owner": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** «Назначить владельцем»: an acting administrator becomes the owner (409 not_admin otherwise). An administrator, a person */
+        put: operations["putAboutOwner"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/neighbours": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Neighbours of the crystal with their links: an introduction only, the server never asks them. A reader or member, a person */
+        get: operations["listNeighbours"];
+        put?: never;
+        /** «Добавить»: a neighbour from the page its link showed (up to 50). An administrator, a person */
+        post: operations["addNeighbour"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/neighbours/{nid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** «Убрать». An administrator, a person */
+        delete: operations["removeNeighbour"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/crystals/{id}/about": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The page of a crystal as kept here (remote.about, or built from the copy when the server has no about); fresh=1 asks the server (a click) and keeps the answer — no_connection or closed when it cannot. Only a person. Off on a team server */
+        get: operations["getCrystalAbout"];
+        /** PUT /about of the server of the connected crystal; the new page is kept here. Only a person */
+        put: operations["putCrystalAbout"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/crystals/{id}/about/links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** GET /about/links of the server of the connected crystal. Only a person */
+        get: operations["listCrystalAboutLinks"];
+        put?: never;
+        /** POST /about/links of the server: the code is in this answer only. Only a person */
+        post: operations["createCrystalAboutLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/crystals/{id}/about/links/{lid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** DELETE /about/links/{lid} of the server. Only a person */
+        delete: operations["closeCrystalAboutLink"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/crystals/{id}/about/owner": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** PUT /about/owner of the server. Only a person */
+        put: operations["putCrystalAboutOwner"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/crystals/{id}/neighbours": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** POST /neighbours of the server. Only a person */
+        post: operations["addCrystalNeighbour"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/crystals/{id}/neighbours/{nid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** DELETE /neighbours/{nid} of the server. Only a person */
+        delete: operations["removeCrystalNeighbour"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/crystals/{id}/neighbours/{nid}/look": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The page of a neighbour as a person with its link sees it: its own server is asked directly (remote.outside()); nothing is kept. Only a person */
+        post: operations["lookCrystalNeighbour"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/team/settings": {
         parameters: {
             query?: never;
@@ -4855,8 +5098,25 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Это разные записи»: the pair is marked and stays marked (state 0, nothing shown) after reconnecting; no text changes. Undo with POST /versions/undo. Only a person */
+        /** «Это разные записи»: the pair is marked and stays marked (state 0, nothing shown) after reconnecting; no text changes. Undo with POST /versions/undo. With with instead of crystal — «Разные записи» between two rows of cloud crystals (net-2): not folded and not offered until undone (undo: true); remembered after a disconnect and a backup. Only a person */
         post: operations["markVersionsDifferent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/records/{ref}/versions/one": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Одна запись» (net-2): the row with stands under this record — the one where the person clicked — and edits do not unfold it. From an own record to a row of another cloud crystal it writes their pair (found person). Only a person */
+        post: operations["markVersionsOne"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6146,6 +6406,74 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        AboutTopic: {
+            name: string;
+            tag?: string;
+            folder?: string;
+            n: number;
+        };
+        /** @description The page of a crystal (net-8) */
+        AboutPage: {
+            crystal: {
+                id: string;
+                name: string;
+            };
+            about: string | null;
+            chosen?: string[];
+            topics: components["schemas"]["AboutTopic"][];
+            records: number;
+            counted_at?: string | null;
+            owner?: null | {
+                uid: string;
+                name: string | null;
+                id?: string | null;
+            };
+            moved?: Record<string, never> | null;
+            hash?: string | null;
+            neighbours?: components["schemas"]["Neighbour"][];
+            /** @description Own amemo: the role here */
+            role?: string | null;
+            /** @description Own amemo: the address of the server (a link is <url>/about#<code>) */
+            url?: string | null;
+            /** @description Own amemo: the page as kept here */
+            kept?: boolean;
+            fetched_at?: string | null;
+            no_connection?: boolean;
+            closed?: boolean;
+        };
+        /** @description The page a person with the link sees: only the chosen topics, the number rounded to two digits */
+        AboutPublic: {
+            crystal: {
+                id: string;
+                name: string;
+            };
+            about?: string | null;
+            topics: string[];
+            records: number;
+            moved?: Record<string, never> | null;
+            features?: string[];
+            key_sets?: string[];
+            url?: string;
+            link?: string;
+        };
+        AboutLink: {
+            /** Format: uuid */
+            id: string;
+            label: string | null;
+            created_at: string;
+            closed_at: string | null;
+        };
+        Neighbour: {
+            /** Format: uuid */
+            id: string;
+            crystal: string;
+            url: string;
+            link: string;
+            name?: string | null;
+            about?: string | null;
+            topics?: string[];
+            records?: number | null;
+        };
         SignedEnvelope: {
             signed: string;
             sig: string;
@@ -6233,6 +6561,8 @@ export interface components {
                 last?: string | null;
                 name?: string | null;
             };
+            /** @description 16 characters of the hash of the crystal page (feature about, net-8) */
+            about?: string;
             /** @description Administrator only: the last person who joined by a member's invitation (the point «Новый участник») */
             team?: {
                 /** @description The number of that log row */
@@ -7130,6 +7460,8 @@ export interface components {
             digest?: string;
             /** @description The digest of the sending of refs with the chain */
             digest_with_links?: string;
+            /** @description The server takes marks (feature same, net-2): the box «Отметка: есть и в кристалле …» is shown, ticked */
+            mark?: boolean;
         };
         OutgoingRecord: {
             record: string;
@@ -7187,6 +7519,8 @@ export interface components {
             person: boolean;
             /** @description Personal records this one refers to */
             refers?: string[];
+            /** @description net-2: the record would carry marks of these cloud crystals (names), so that it is one record there */
+            same?: string[];
         };
         CrystalKinds: {
             /** Format: uuid */
@@ -9393,8 +9727,10 @@ export interface components {
                 /** @description My record was split: its parts do not follow the cloud */
                 parts?: number;
             };
-            /** @description The versions icon carries a dot: the cloud changed after «Оставить мою» */
+            /** @description The versions icon carries a dot: the cloud changed after «Оставить мою», or two rows folded by «Одна запись» differ now */
             dot: boolean;
+            /** @description A cloud row: the rows of other cloud crystals that are the same record (net-2) */
+            family?: components["schemas"]["FamilyMember"][];
             exposes?: components["schemas"]["VersionExposure"];
             can: {
                 update: boolean;
@@ -9660,6 +9996,36 @@ export interface components {
             parent_proven?: boolean;
             /** @description Places the member who accepts it will choose in (both changed the same place) */
             places?: number;
+        };
+        /** @description The answer «Одна запись» or «Разные записи» between two rows of one record (net-2) */
+        FamilyAnswer: {
+            /** @description atm: the record where the person clicked */
+            record: string;
+            /** @description atm: the other record */
+            with: string;
+            /** @enum {string} */
+            answer: "one" | "different" | "undone";
+            /**
+             * Format: uuid
+             * @description one from an own record: the pair written
+             */
+            pair?: string;
+        };
+        /** @description A row of another cloud crystal that is the same record (atom_family, net-2) */
+        FamilyMember: {
+            /** @description atm: reference of the other row */
+            record: string;
+            /** Format: uuid */
+            crystal: string;
+            crystal_name: string | null;
+            /** @description «Такой же текст»: the present texts are equal by vk1 */
+            same: boolean;
+            /** @description Shown as one row now */
+            folded: boolean;
+            /** @description «Разные записи» */
+            apart: boolean;
+            /** @enum {string} */
+            found: "same" | "id" | "person" | "rebuilt";
         };
         VersionActionResult: {
             /** @description atm: reference of the record the action wrote or answered about */
@@ -17243,6 +17609,506 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    getAbout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AboutPage"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    putAbout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    about?: string | null;
+                    topics?: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AboutPage"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listAboutLinks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AboutLink"][];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    createAboutLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    label?: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        code: string;
+                        label?: string | null;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    closeAboutLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                lid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Closed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    lookAbout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    link: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AboutPublic"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    putAboutOwner: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    uid: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AboutPage"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listNeighbours: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Neighbour"][];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    addNeighbour: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    link: string;
+                    /** Format: uuid */
+                    crystal: string;
+                    url: string;
+                    name?: string | null;
+                    about?: string | null;
+                    topics?: string[];
+                    records?: number | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Added */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Neighbour"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    removeNeighbour: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                nid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getCrystalAbout: {
+        parameters: {
+            query?: {
+                fresh?: "1";
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AboutPage"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    putCrystalAbout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    about?: string | null;
+                    topics?: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AboutPage"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listCrystalAboutLinks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AboutLink"][];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    createCrystalAboutLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    label?: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        code: string;
+                        label?: string | null;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    closeCrystalAboutLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                lid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Closed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    putCrystalAboutOwner: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    uid: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AboutPage"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    addCrystalNeighbour: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    link: string;
+                    /** Format: uuid */
+                    crystal: string;
+                    url: string;
+                    name?: string | null;
+                    about?: string | null;
+                    topics?: string[];
+                    records?: number | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Added */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Neighbour"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    removeCrystalNeighbour: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                nid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    lookCrystalNeighbour: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                nid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AboutPublic"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     getTeamSettings: {
         parameters: {
             query?: never;
@@ -17459,6 +18325,11 @@ export interface operations {
                     refs: string[];
                     /** @default false */
                     with_links?: boolean;
+                    /**
+                     * @description net-2: the box of the mark; false — the records leave without same, and others see two rows when the ids differ
+                     * @default true
+                     */
+                    mark?: boolean;
                     /** @description Required: the digest of the publish preview (digest; digest_with_links with with_links; with records chosen by hand, the digest of a preview of exactly those records). A missing one or another one (the text, a link or a file changed after the preview) — 409 version_moved, and nothing is moved. A private record, a record about a person, a <private> mark (also in a link note or a file name) or a reference to a personal record — 409 with that code (amemo.outgoing). Everything the sending checks is checked before anything moves: a file that could not be sent — 409 personal_file. The own records stay as they are (import path, author, links): only the body on the wire leaves without import and origin fields */
                     digest: string;
                 };
@@ -19110,7 +19981,11 @@ export interface operations {
                      * Format: uuid
                      * @description The cloud crystal of the other version
                      */
-                    crystal: string;
+                    crystal?: string;
+                    /** @description atm: reference of a row of another cloud crystal (family of this cloud row) */
+                    with?: string;
+                    /** @description With with: undo «Разные записи» */
+                    undo?: boolean;
                 };
             };
         };
@@ -19121,7 +19996,37 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["VersionActionResult"];
+                    "application/json": components["schemas"]["VersionActionResult"] | components["schemas"]["FamilyAnswer"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    markVersionsOne: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: components["parameters"]["Ref"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description atm: reference of the other record */
+                    with: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FamilyAnswer"];
                 };
             };
             default: components["responses"]["Problem"];

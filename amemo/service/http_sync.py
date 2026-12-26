@@ -195,7 +195,8 @@ async def crystal_publish(request: Request) -> JSONResponse:
     store = request.app.state.store
     return JSONResponse(await _call(request, lambda conn: api.crystal_publish(
         conn, request.path_params["id"], agent=request.state.agent, refs=body.get("refs"),
-        with_links=body.get("with_links", False), digest=body.get("digest"), store=store)))
+        with_links=body.get("with_links", False), digest=body.get("digest"), store=store,
+        mark=body.get("mark", True))))
 
 
 async def personal_copy(request: Request) -> JSONResponse:

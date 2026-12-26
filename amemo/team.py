@@ -60,7 +60,9 @@ AUTHORS_MAX = 200                      # авторов без участия в
 ACTIONS = ("team_init", "invite", "device_invite", "device_invite_for_member", "invitation_delete", "join",
            "join_device", "join_refused", "token_revoke", "role_change", "member_remove", "sign_in_refused",
            "ask", "ask_answer", "join_key", "admit", "name_change", "pass_on_change", "token_agent",
-           "key_add", "key_replace", "key_accept", "key_refuse", "key_cancel")
+           "key_add", "key_replace", "key_accept", "key_refuse", "key_cancel",
+           # страница кристалла, ссылки, соседи и владелец («Кристаллы», net-8)
+           "about_change", "link_create", "link_close", "neighbour_add", "neighbour_remove", "owner_change")
 
 
 class TeamError(ValueError):

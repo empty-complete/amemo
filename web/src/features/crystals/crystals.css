@@ -308,3 +308,11 @@
   color: var(--muted);
   font-size: var(--t-label);
 }
+
+/* «О кристалле» beside the switcher (net-8) */
+.crysel__about {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 0.25rem;
+  color: var(--muted);
+}
