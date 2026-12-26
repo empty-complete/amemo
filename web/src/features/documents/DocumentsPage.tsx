@@ -27,10 +27,9 @@ const TOP = Object.entries(import.meta.glob<{ Top: ComponentType<TopProps> }>(".
   .sort(([a], [b]) => a.localeCompare(b))
   .map(([path, m]) => ({ path, Top: m.Top }));
 
-// the actions under «Ещё», one file per part (plan, rule 3.2): actions/check.tsx is the first (lit-9)
-const ACTIONS = Object.entries(
-  import.meta.glob<{ default: ComponentType }>("./actions/*.tsx", { eager: true }),
-)
+// the actions under «Ещё», one file per part (plan, rule 3.2): more/check.tsx is the first (lit-9), more/retractions.tsx
+// (lit-28) the next. The menu has a folder of its own: ./actions is the selection bar's (lit-17b), with other exports.
+const ACTIONS = Object.entries(import.meta.glob<{ default: ComponentType }>("./more/*.tsx", { eager: true }))
   .sort(([a], [b]) => a.localeCompare(b))
   .map(([, m]) => m.default);
 
