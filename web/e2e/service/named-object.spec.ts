@@ -18,7 +18,7 @@ test("create a subject by keyboard, save the note, and open its mentions from th
   const dialog = page.getByRole("dialog", { name: "Создать объект" });
   await expect(dialog.getByRole("textbox", { name: "Название" })).toHaveValue("InchTools");
   // the kind of the new object — the shared kind picker, limited to object kinds (project, document, …)
-  const kind = dialog.getByRole("group", { name: "Класс объекта" });
+  const kind = dialog.getByRole("group", { name: "Вид объекта" });
   await kind.getByRole("button", { name: /Вид:/ }).click();
   await kind.getByRole("button", { name: /^проект/i }).click();
   await page.context().clearCookies();

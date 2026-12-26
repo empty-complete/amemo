@@ -3,7 +3,8 @@
 import { Button } from "@heroui/react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { lazy, type ReactNode, Suspense, useEffect, useId, useMemo, useRef, useState } from "react";
+import { lazy, type ReactNode, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { ComboBox, Input, ListBox, ListBoxItem, Popover } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { auth, useAuthToken } from "../../api/auth";
 import { errorText } from "../../api/errors";
@@ -53,6 +54,7 @@ import {
 import { TagsSection } from "./TagsSection";
 import "./settings.css";
 // strings of the identity and project rows: a small bundle of the lazy settings chunk
+import "../palette/palette.css";
 import "./i18n/load";
 
 const KindDrawer = lazy(() => import("../kinds/KindDrawer").then((m) => ({ default: m.KindDrawer })));
@@ -185,47 +187,56 @@ function EffectsSelect() {
   );
 }
 
-/** Папка для новых записей этого интерфейса: путь, пусто — корень; подсказки — уже заведённые папки.
- * Сохраняется по Enter и при уходе из поля. */
+/** Папка для новых записей этого интерфейса: путь, пусто — корень; подсказки — уже заведённые папки (общий список
+ * подсказок, не системный). Сохраняется по Enter, выбором подсказки и при уходе из поля. */
 function NewInField() {
   const { t } = useTranslation();
   const [newIn, setNewIn] = useNewNoteFolder();
   const [text, setText] = useState(newIn);
   const tree = useQuery(q.folders());
-  const list = useId();
-  const save = () => {
-    const path = text
+  const tidy = (value: string) =>
+    value
       .split("/")
       .map((x) => x.trim())
       .filter(Boolean)
       .join("/");
+  const save = (value = text) => {
+    const path = tidy(value);
     setText(path);
     if (path !== newIn) setNewIn(path);
   };
+  const needle = text.trim().toLowerCase();
+  const paths = flat(tree.data?.folders ?? []).filter((p) => !needle || p.toLowerCase().includes(needle));
   return (
-    <>
-      <input
+    <ComboBox
+      aria-label={t("settings.new_in")}
+      inputValue={text}
+      onInputChange={setText}
+      allowsCustomValue
+      menuTrigger="focus"
+      onSelectionChange={(key) => {
+        if (key != null) save(String(key));
+      }}
+    >
+      <Input
         className="fld"
-        aria-label={t("settings.new_in")}
-        list={list}
-        value={text}
         placeholder={t("settings.new_in_root")}
         spellCheck={false}
-        onChange={(e) => setText(e.target.value)}
-        onBlur={save}
+        onBlur={() => save()}
         onKeyDown={(e) => {
-          if (e.key === "Enter") {
-            e.preventDefault();
-            save();
-          }
+          if (e.key === "Enter") save();
         }}
       />
-      <datalist id={list}>
-        {flat(tree.data?.folders ?? []).map((p) => (
-          <option key={p} value={p} />
-        ))}
-      </datalist>
-    </>
+      <Popover className="palette" placement="bottom start">
+        <ListBox className="palette__list">
+          {paths.map((p) => (
+            <ListBoxItem key={p} id={p} textValue={p} className="palette__opt">
+              <span className="palette__label">{p}</span>
+            </ListBoxItem>
+          ))}
+        </ListBox>
+      </Popover>
+    </ComboBox>
   );
 }
 
@@ -427,6 +438,17 @@ type Item = {
 };
 type Section = { id: string; icon: IconName; title: string; items: Item[] };
 
+/** «О кристалле»: the crystal's records, documents, packs, backups and version, on the page /base. */
+function AboutCrystal() {
+  const { t } = useTranslation();
+  return (
+    <Link className="settings__item" to="/base" onClick={() => settingsWindow.close()}>
+      <span>{t("nav.base")}</span>
+      <Icon name="chev" size={13} />
+    </Link>
+  );
+}
+
 /** The import and export block under the crystals; it steps aside while the migration from Obsidian is open. */
 function BundlesBeside() {
   const { t } = useTranslation();
@@ -558,6 +580,13 @@ function useSections(onMine: () => void): Section[] {
           hint: `${t("crystals.create")} ${t("crystals.rename")} ${t("crystals.merge")}`,
           wide: true,
           render: () => <CrystalsSection />,
+        },
+        {
+          id: "about",
+          label: t("nav.base"),
+          hint: `${t("basepage.details")} ${t("settings.s_bundles")}`,
+          bare: true,
+          render: () => <AboutCrystal />,
         },
         {
           id: "bundles",

@@ -797,6 +797,14 @@ paths:
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/DocumentSettings" } } } }
         default: { $ref: "#/components/responses/Problem" }
+  /settings/documents/model:
+    post:
+      tags: [settings]
+      operationId: downloadSearchModel
+      summary: "Download the semantic search model (~250 MB) in the background, the same as `amemo embed enable --yes`: then register it, compute the vectors and make it active, also when another model was active. Only on the person's press; a second press while it runs starts nothing. search.download shows the progress. Only the person of the app; off on a team server"
+      responses:
+        "202": { description: Started, content: { application/json: { schema: { $ref: "#/components/schemas/DocumentSettings" } } } }
+        default: { $ref: "#/components/responses/Problem" }
   /speech/models:
     post:
       tags: [speech]
@@ -846,6 +854,27 @@ paths:
                 program: { type: string }
                 replace: { type: boolean, default: false, description: "replace an amemo entry the person wrote; one program only, after a confirmation that showed both texts" }
                 shown: { type: string, description: "with replace: conflict.hash of the text the person saw; a different file is not replaced" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ConnectionsDone" }
+        default: { $ref: "#/components/responses/Problem" }
+  /connections/disconnect:
+    post:
+      tags: [connections]
+      operationId: disconnectProgram
+      summary: "Remove from one program only what amemo wrote into its settings (its MCP server, hooks and skills; for Claude Code also the amemo plugin and the amemo catalogue amemo added). The .amemo-backup copy made when connecting stays. Only programs amemo connects (actions holds disconnect); person in the app"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [program]
+              properties:
+                program: { type: string }
       responses:
         "200":
           description: OK
@@ -2726,7 +2755,9 @@ paths:
     get:
       tags: [base]
       operationId: getBase
-      summary: "Сведения о базе: base_id, пакеты, счётчики"
+      summary: "Сведения о базе: base_id, пакеты, счётчики; с crystal — счётчики и имя одного кристалла"
+      parameters:
+        - { $ref: "#/components/parameters/Crystal" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Base" } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -6317,7 +6348,7 @@ components:
         plugin_api: { type: [integer, "null"] }
         amemo_version: { type: string }
         last_seen: { type: [string, "null"] }
-        actions: { type: array, items: { type: string, enum: [connect, fix, update_plugin, plugin_zip, switch_plugin, check] } }
+        actions: { type: array, items: { type: string, enum: [connect, fix, update_plugin, plugin_zip, switch_plugin, check, disconnect] } }
         reason: { type: [string, "null"], enum: [needs_cloud, no_mcp, null] }
         paste: { type: [string, "null"], description: "manual_entry: the amemo entry the person adds to a settings file with comments" }
         conflict:
@@ -6363,6 +6394,15 @@ components:
             state: { type: string, enum: ["off", loading, works, unavailable], description: "What the person sees: switched off, the model is computing vectors, it works, or it cannot work" }
             why: { type: [string, "null"], enum: [no_package, no_model, other_model, failed, null], description: "Why it cannot work: the fastembed package is not installed, the model files are not on the device, another model is active, the model does not compute" }
             missing: { type: [integer, "null"], description: "While loading: records still without a vector, when known" }
+            download:
+              type: object
+              required: [state, bytes, total]
+              description: "The download started by «Скачать» (POST /settings/documents/model)"
+              properties:
+                state: { type: string, enum: [idle, downloading, preparing, done, failed] }
+                bytes: { type: integer, minimum: 0 }
+                total: { type: integer, minimum: 0 }
+                error: { type: [string, "null"] }
             "on": { type: boolean, description: "The switch: false — backend = none" }
             locked: { type: boolean, description: "AMEMO_BACKEND sets it" }
         ocr:

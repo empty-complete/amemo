@@ -30,7 +30,7 @@ const rows = (): Row[] => [
     plugin_version: "0.1.0.dev0",
     plugin_api: 2,
     last_seen: "2026-12-15T09:12:00+00:00",
-    actions: ["check"],
+    actions: ["check", "disconnect"],
   },
   {
     ...base,
@@ -114,7 +114,7 @@ const connected = (r: Row): Row => ({
   problems: [],
   detail: null,
   conflict: null,
-  actions: ["check"],
+  actions: ["check", "disconnect"],
   way: r.way ?? (r.id === "cursor" ? "address" : "command"),
 });
 
@@ -148,6 +148,31 @@ export const handlersConnections = [
       }),
     };
     return HttpResponse.json({ ...st, results });
+  }),
+  // «Отключить»: the row goes back to «не подключена»; the service removes only what amemo wrote
+  http.post("/api/v1/connections/disconnect", async ({ request }) => {
+    const { program } = (await request.json()) as { program: string };
+    await delay(120);
+    const known = st.programs.find((r) => r.id === program)?.actions.includes("disconnect");
+    st = {
+      ...st,
+      programs: st.programs.map((r) =>
+        r.id === program && known
+          ? {
+              ...r,
+              state: "not_connected",
+              way: null,
+              last_seen: null,
+              plugin_version: null,
+              actions: ["connect"],
+            }
+          : r,
+      ),
+    };
+    const result = known
+      ? { program, ok: true, changed: true, left: null, error: null, notes: [] }
+      : { program, ok: false, changed: false, left: null, error: "not connected by amemo", notes: [] };
+    return HttpResponse.json({ ...st, results: [result] });
   }),
   http.post("/api/v1/connections/check", async ({ request }) => {
     const { program } = (await request.json()) as { program: string };

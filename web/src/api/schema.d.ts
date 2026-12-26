@@ -666,6 +666,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/settings/documents/model": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Download the semantic search model (~250 MB) in the background, the same as `amemo embed enable --yes`: then register it, compute the vectors and make it active, also when another model was active. Only on the person's press; a second press while it runs starts nothing. search.download shows the progress. Only the person of the app; off on a team server */
+        post: operations["downloadSearchModel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/speech/models": {
         parameters: {
             query?: never;
@@ -728,6 +745,23 @@ export interface paths {
         put?: never;
         /** Connect one program, or every program found ("all"), the best way for it (person in the app) */
         post: operations["connectPrograms"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/connections/disconnect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Remove from one program only what amemo wrote into its settings (its MCP server, hooks and skills; for Claude Code also the amemo plugin and the amemo catalogue amemo added). The .amemo-backup copy made when connecting stays. Only programs amemo connects (actions holds disconnect); person in the app */
+        post: operations["disconnectProgram"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2180,7 +2214,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Сведения о базе: base_id, пакеты, счётчики */
+        /** Сведения о базе: base_id, пакеты, счётчики; с crystal — счётчики и имя одного кристалла */
         get: operations["getBase"];
         put?: never;
         post?: never;
@@ -5378,7 +5412,7 @@ export interface components {
             plugin_api: number | null;
             amemo_version: string;
             last_seen: string | null;
-            actions: ("connect" | "fix" | "update_plugin" | "plugin_zip" | "switch_plugin" | "check")[];
+            actions: ("connect" | "fix" | "update_plugin" | "plugin_zip" | "switch_plugin" | "check" | "disconnect")[];
             /** @enum {string|null} */
             reason: "needs_cloud" | "no_mcp" | null;
             /** @description manual_entry: the amemo entry the person adds to a settings file with comments */
@@ -5430,6 +5464,14 @@ export interface components {
                 why: "no_package" | "no_model" | "other_model" | "failed" | null;
                 /** @description While loading: records still without a vector, when known */
                 missing: number | null;
+                /** @description The download started by «Скачать» (POST /settings/documents/model) */
+                download?: {
+                    /** @enum {string} */
+                    state: "idle" | "downloading" | "preparing" | "done" | "failed";
+                    bytes: number;
+                    total: number;
+                    error?: string | null;
+                };
                 /** @description The switch: false — backend = none */
                 on: boolean;
                 /** @description AMEMO_BACKEND sets it */
@@ -9731,6 +9773,27 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    downloadSearchModel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Started */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentSettings"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     downloadSpeechModel: {
         parameters: {
             query?: never;
@@ -9825,6 +9888,33 @@ export interface operations {
                     replace?: boolean;
                     /** @description with replace: conflict.hash of the text the person saw; a different file is not replaced */
                     shown?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectionsDone"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    disconnectProgram: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    program: string;
                 };
             };
         };
@@ -12854,7 +12944,10 @@ export interface operations {
     };
     getBase: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Only records of this crystal (GET /crystals); without it — every crystal. Applied before ranking, the limit and counting; on the graph an edge to an atom of another crystal is not shown. Not a UUID — 400, unknown id — 404 crystal_not_found */
+                crystal?: components["parameters"]["Crystal"];
+            };
             header?: never;
             path?: never;
             cookie?: never;

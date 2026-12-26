@@ -157,7 +157,8 @@ export function Properties({
       {!!p.tags?.length && (
         <Row icon="tag" name={t("record.p_tags")}>
           {p.tags.map((tag) => (
-            <Link key={tag} className="pill" to="/search" search={{ q: `#${tag}` } as never}>
+            // the records with this tag, as the tag filter of the records page shows them
+            <Link key={tag} className="pill" to="/records" search={{ tag: [tag] } as never}>
               #{tag}
             </Link>
           ))}

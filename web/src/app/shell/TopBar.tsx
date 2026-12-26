@@ -108,9 +108,7 @@ export function TopBar({ onMenu }: { onMenu?: () => void } = {}) {
           aria-keyshortcuts="Control+N Meta+N"
           onPress={placeStore.openCapture}
         />
-        <button type="button" className="iconbtn hide-s" aria-label={t("nav.theme")} onClick={toggleTheme}>
-          <Icon name="theme" />
-        </button>
+        <IconButton icon="theme" label={t("nav.theme")} className="hide-s" onPress={toggleTheme} />
       </div>
       <div className="bar__system">
         <UpdateBadge />

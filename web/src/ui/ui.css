@@ -119,59 +119,6 @@
   left: -6px;
 }
 
-/* список-плашка в строке фильтров (PillSelect) */
-.pillsel {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  min-width: 0;
-  height: 28px;
-  border-radius: 999px;
-  background: var(--surface-secondary);
-  color: var(--ink-2);
-  font-size: var(--t-meta);
-  transition: background-color var(--dur-micro) var(--ease);
-}
-.pillsel:hover {
-  background: var(--surface-tertiary);
-}
-.pillsel[data-on] {
-  background: var(--select);
-  color: var(--foreground);
-  font-weight: 500;
-}
-.pillsel select {
-  appearance: none;
-  min-width: 0;
-  max-width: 12rem;
-  height: 100%;
-  padding: 0 calc(var(--s-sm) + 12px) 0 var(--s-sm);
-  border: 0;
-  border-radius: inherit;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-overflow: ellipsis;
-  cursor: pointer;
-}
-.pillsel select:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 1px;
-}
-.pillsel option,
-.pillsel optgroup {
-  background: var(--surface);
-  color: var(--foreground);
-  font-weight: 400;
-}
-.pillsel__chev {
-  position: absolute;
-  right: var(--s-xs);
-  rotate: 90deg;
-  color: var(--muted);
-  pointer-events: none;
-}
-
 /* кружок «i» с пояснением (InfoTip): всплывает по наведению, фокусу и нажатию */
 .infotip {
   position: relative;
@@ -563,6 +510,33 @@
 .uicheck[data-disabled] {
   opacity: 0.55;
   cursor: default;
+}
+
+/* number fields without the browser's spinner arrows: the number is typed, as in every other field */
+input[type="number"] {
+  appearance: textfield;
+}
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
+}
+
+/* Radios (ui/Radios.tsx): the checkbox look with a round box and a dot */
+.uiradios {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-xs);
+}
+.uiradios--row {
+  flex-flow: row wrap;
+  gap: var(--s-xs) var(--s-md);
+}
+.uicheck__box--round {
+  border-radius: 50%;
+}
+.uicheck[data-selected] .uicheck__box--round {
+  box-shadow: inset 0 0 0 3px var(--field-background);
 }
 
 /* Fold (ui/Fold.tsx): a quiet line with a chevron in place of <details> */

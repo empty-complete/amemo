@@ -11,6 +11,11 @@
     "search_used": "Working",
     "search_preparing": "Turning on: the model reads the records",
     "search_off": "Off: search by words only",
+    "model": "Search model",
+    "model_size": "{{mb}} MB, downloaded once",
+    "model_download": "Download",
+    "model_progress": "Downloaded {{done}} of {{total}} MB",
+    "model_failed": "Not downloaded. Check the network and disk space.",
     "ocr": "Scan recognition",
     "ocr_info": "Reads PDFs without a text layer.",
     "ocr_auto": "Automatic",
@@ -27,8 +32,8 @@
     "search_cannot": "Not working: {{why}}",
     "why": {
       "no_package": "the semantic search package is not installed",
-      "no_model": "the model is not installed (amemo embed enable)",
-      "other_model": "another model is active (amemo embed enable)",
+      "no_model": "the model is not on this device",
+      "other_model": "another model is on",
       "failed": "the model does not respond"
     },
     "docs_not_found": "No folder {{path}}. Give the full path."

@@ -7,6 +7,7 @@
 GET  /api/v1/connections                 — строки программ, версии, wizard_due;
 POST /api/v1/connections/connect         — {"program": ИМЯ | "all", "replace": false} → результаты; replace —
                                            только для одной программы, после подтверждения человеком;
+POST /api/v1/connections/disconnect      — {"program": ИМЯ} → убрать то, что amemo записал в её настройки;
 POST /api/v1/connections/check           — {"program": ИМЯ} → reason ok | service_down | not_configured | old_version | failed;
 POST /api/v1/connections/wizard          — {"steps": {connect: accepted | skipped, cloud: …}} → мастер пройден.
 """
@@ -83,6 +84,16 @@ async def post_connect(request: Request) -> JSONResponse:
     return JSONResponse({"results": [r.to_json() for r in results], **data}, headers=NO_STORE)
 
 
+async def post_disconnect(request: Request) -> JSONResponse:
+    _local(request)
+    session.person_only(request, "disconnecting a program from amemo")
+    program = _program(await _body(request))
+    env, state_dir = connections.environment(), request.app.state.settings.state
+    result = await run_in_threadpool(connections.disconnect, program, env, state_dir)
+    data = await run_in_threadpool(connections.summary, env, state_dir)
+    return JSONResponse({"results": [result.to_json()], **data}, headers=NO_STORE)
+
+
 async def post_check(request: Request) -> JSONResponse:
     _local(request)
     session.person_only(request, "checking a program's connection")
@@ -105,5 +116,6 @@ async def post_wizard(request: Request) -> JSONResponse:
 
 ROUTES = [Route("/api/v1/connections", get_connections, methods=["GET"]),
           Route("/api/v1/connections/connect", post_connect, methods=["POST"]),
+          Route("/api/v1/connections/disconnect", post_disconnect, methods=["POST"]),
           Route("/api/v1/connections/check", post_check, methods=["POST"]),
           Route("/api/v1/connections/wizard", post_wizard, methods=["POST"])]

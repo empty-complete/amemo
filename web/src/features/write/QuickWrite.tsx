@@ -18,6 +18,7 @@ import { ApiError, errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import { primaryModifier } from "../../app/keys";
 import { newNoteFolder } from "../../app/shell/folderTree";
+import { crystalSignals } from "../../ui/crystal/signals";
 import { InfoTip } from "../../ui/InfoTip";
 import { Icon } from "../../ui/icons";
 import { langOf, pickText, textLang } from "../../ui/lang";
@@ -560,6 +561,8 @@ export function QuickWrite({
       const made = (result.records[0] as { ref?: string } | undefined)?.ref;
       if (!made) throw new Error("Missing record in the submission response");
       confirmed = true;
+      // the Catalyst figure gives its short «готово» move: the record is remembered
+      crystalSignals.done();
       home?.onSaved(made);
       const privateRemoved = result.warnings?.some((w) => w.code === "private_removed");
       const keepOriginal = privateDraft || privateRemoved;

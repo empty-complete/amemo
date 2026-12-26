@@ -20,6 +20,7 @@ import { db } from "../../mocks/db";
 import { server } from "../../mocks/node";
 import { connectTeam, remote, TEAM, team } from "../../mocks/team";
 import { renderWithApp } from "../../test/render";
+import { selectTrigger } from "../../test/select";
 import { copyLines, RecordPage } from "../record/RecordPage";
 import { CrystalsSection } from "../settings/CrystalsSection";
 import { splitLink } from "./ConnectDialog";
@@ -308,9 +309,7 @@ test("turning off lists records not sent and asks for a personal crystal", async
   expect(within(dialog).getByText(/Этих записей нет на сервере \(2\)/)).toBeInTheDocument();
   expect(within(dialog).getByText("Замер ветра")).toBeInTheDocument();
   expect(within(dialog).getByText("Отчёт за ноябрь")).toBeInTheDocument();
-  expect(within(dialog).getByRole("combobox", { name: "Личный кристалл" })).toHaveValue(
-    db.crystals[0]?.id ?? "",
-  );
+  expect(selectTrigger("Личный кристалл", dialog)).toHaveTextContent(db.crystals[0]?.name ?? "");
   await user.click(within(dialog).getByRole("button", { name: "Выключить и удалить копию" }));
   expect(await screen.findByText("Синхронизация «Метеостанция» выключена.")).toBeInTheDocument();
 });

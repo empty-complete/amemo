@@ -91,6 +91,13 @@
 .conn__act {
   flex-shrink: 0;
 }
+/* the one action and, for a connected program, the menu with «Отключить» */
+.conn__acts {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--s-3xs);
+}
 .conn__foldbtn {
   display: inline-flex;
   align-items: center;
@@ -111,7 +118,7 @@
   .conn__row {
     flex-wrap: wrap;
   }
-  .conn__act {
+  .conn__acts {
     margin-left: calc(32px + var(--s-sm));
   }
 }

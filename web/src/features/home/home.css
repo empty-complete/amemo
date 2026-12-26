@@ -212,13 +212,12 @@
 }
 /* the tag field, «Любой вид» and «Любая папка» are one width with one arrow (the field opens the tag list) */
 .home__scope .fld--inline,
-.home__scope .pillsel {
+.home__scope .uisel {
   width: 10rem;
   max-width: 100%;
 }
-.home__scope .pillsel select {
+.home__scope .uisel__pill {
   width: 100%;
-  max-width: none;
 }
 .home__scope .fld--inline {
   padding-inline-end: calc(var(--s-sm) + 12px);
@@ -416,7 +415,7 @@
   .home__actions button,
   .home__reset,
   .home__chip,
-  .home__scope .pillsel,
+  .home__scope .uisel__pill,
   .home__scope .pill,
   .home__scope .fld--inline,
   .home__foot .navlink {

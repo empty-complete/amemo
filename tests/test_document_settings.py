@@ -402,3 +402,39 @@ def test_an_unwritable_file_is_refused_with_its_name(tmp_path):
             settings.write_config(folder / "amemo.toml", {"docs": "/b"})
     finally:
         os.chmod(folder, 0o700)
+
+
+def test_download_fetches_the_model_and_turns_search_on(serve, kb, home, monkeypatch):
+    """G25b: «Скачать» качает модель в фоне только по нажатию человека, показывает, сколько скачано, затем модель
+    регистрируется, считает вектора и становится активной — без терминала."""
+    import time
+
+    from amemo import model_download
+    from conftest import FakeProvider
+
+    asked = []
+
+    class Fetched(FakeProvider):
+        def __init__(self, *, cache_dir=None, allow_download=False):
+            super().__init__()
+            asked.append(allow_download)
+
+    model_download._reset_for_tests()
+    monkeypatch.setattr(embed, "FastembedProvider", Fetched)
+    client = person(serve)
+    before = client.get(PATH).json()["search"]["download"]
+    assert before["state"] == "idle" and before["total"] == model_download.TOTAL and asked == []
+    refused = client.post(f"{PATH}/model", headers={"X-Amemo-Agent": "model:claude"})
+    assert refused.status_code == 403 and asked == []
+    started = client.post(f"{PATH}/model")
+    assert started.status_code == 202, started.text
+    assert started.json()["search"]["download"]["state"] in ("downloading", "preparing", "done")
+    for _ in range(100):
+        state = client.get(PATH).json()["search"]["download"]["state"]
+        if state in ("done", "failed"):
+            break
+        time.sleep(0.1)
+    assert state == "done" and asked == [True]
+    active = kb.execute("SELECT name FROM embedding_model WHERE active").fetchone()
+    assert active == ("fake-text",)
+    model_download._reset_for_tests()

@@ -7,6 +7,7 @@ import { db } from "../../mocks/db";
 import { server } from "../../mocks/node";
 import { continueFromList, DraftsOrHome, draftRow } from "../../test/drafts";
 import { renderWithApp } from "../../test/render";
+import { crystalSignals } from "../../ui/crystal/signals";
 import { PropertyView } from "../record/PropertyView";
 import { draftKey, loadDraft } from "./drafts";
 import { readQuickDrafts } from "./quickDrafts";
@@ -33,9 +34,11 @@ async function startCapture() {
 test("plain capture sends a note verbatim in its original context and configured folder", async () => {
   const text = "  Вопрос?  #тема @влажности  \n\n  Следующая строка  ";
   setNewNoteFolder("Архив");
+  crystalSignals.reset();
   await renderWithApp(<TopBar />, `/atom/${E3}`);
   const field = await startCapture();
   fireEvent.change(field, { target: { value: text } });
+  expect(crystalSignals.get().doneAt).toBeNull();
   const done = screen.getByRole("button", { name: "Готово" });
   expect(within(done).getByText("Ctrl+Enter")).toBeVisible();
   expect(done).toHaveAttribute("aria-keyshortcuts", "Control+Enter Meta+Enter");
@@ -49,6 +52,8 @@ test("plain capture sends a note verbatim in its original context and configured
     expect(made?.about.map((a) => a.ref)).toContain(E3);
     expect(made?.folder).toBe("Архив");
   });
+  // the record is remembered: the Catalyst figure gets its «готово» signal
+  expect(crystalSignals.get().doneAt).not.toBeNull();
 });
 
 test("successive shortcuts keep both local drafts across remount, independent of the full editor", async () => {

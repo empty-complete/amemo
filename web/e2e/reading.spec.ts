@@ -125,3 +125,13 @@ test("PDF целиком: открыт на странице цитаты, ли�
   await page.keyboard.press("Escape");
   await expect(panel.locator(".pdf[data-full]")).toHaveCount(0);
 });
+
+test("a tag on the record leads to the records with this tag", async ({ page }) => {
+  await page.goto(`./atom/${A3}`);
+  await page.getByLabel("Свойства").getByRole("link", { name: "#метео", exact: true }).click();
+  await expect(page).toHaveURL((url) => url.pathname.endsWith("/records") && url.searchParams.has("tag"));
+  const main = page.getByRole("main");
+  await expect(main.getByText("#метео", { exact: true }).first()).toBeVisible();
+  await expect(main.getByRole("link", { name: /Погрешность влажности В-2/ }).first()).toBeVisible();
+  await expect(main.getByRole("link", { name: "Мачта М-2", exact: true })).toHaveCount(0);
+});

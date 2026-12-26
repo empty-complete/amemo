@@ -1,8 +1,9 @@
 import { Button } from "@heroui/react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { ApiError, problemTitle } from "../../api/errors";
 import { q } from "../../api/queries";
+import { desktop, updateNow } from "../../ui/desktop";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { Row, Switch } from "../settings/Row";
 import { canInstall, readMessage, useUpdateActions, useUpdates } from "./updates";
@@ -24,6 +25,9 @@ export function UpdatesSection() {
   const u = useUpdates();
   const session = useQuery(q.session());
   const act = useUpdateActions();
+  // the Windows app updates itself: «Обновить» asks it to check and install now, whatever its tray switch says
+  const app = !!desktop();
+  const appUpdate = useMutation({ mutationFn: updateNow });
   const s = u.data;
   if (!s) return null; // служба без /updates: версия — в строке «Версия amemo» ниже
   const write = session.data?.can_write !== false;
@@ -63,7 +67,17 @@ export function UpdatesSection() {
               releaseLabel
             )}
           </p>
-          {canInstall(s) && s.state === "available" && write && (
+          {app && s.state === "available" && write && (
+            <Button
+              className="pillbtn"
+              isPending={appUpdate.isPending}
+              isDisabled={appUpdate.isSuccess && !!appUpdate.data}
+              onPress={() => appUpdate.mutate()}
+            >
+              {t("updates.install")}
+            </Button>
+          )}
+          {!app && canInstall(s) && s.state === "available" && write && (
             <Button
               className="pillbtn"
               isPending={act.install.isPending}
@@ -97,13 +111,25 @@ export function UpdatesSection() {
           )}
         </div>
       )}
+      {appUpdate.isSuccess && (
+        <p className="muted" role="status">
+          {appUpdate.data ? t("updates.app_restarting") : t("updates.msg.none")}
+        </p>
+      )}
+      {appUpdate.isError && (
+        <p className="fielderr" role="alert">
+          {t("updates.app_failed", { reason: String(appUpdate.error) })}
+        </p>
+      )}
       {msg.known.map((m) => (
         <p key={m.key} className="muted">
           {t(m.key, { v: m.v })}
         </p>
       ))}
       {/* откат службы: её сообщение «Update to X failed» — та же причина, что в блоке выше */}
-      {msg.raw && rolled?.by !== "service" && <ServiceDetails message={msg.raw} />}
+      {/* the Windows app (auto_locked) updates itself: the service's English advice about the install method is
+          not for this person */}
+      {msg.raw && rolled?.by !== "service" && !s.auto_locked && <ServiceDetails message={msg.raw} />}
       {s.auto_locked ? (
         // службу обновляет тот, кто её ставил (приложение для Windows): переключатель здесь не действует
         <p className="muted upd__locked">{t("updates.locked")}</p>

@@ -319,8 +319,9 @@ function SourceStep({
               </Button>
             </span>
           ) : (
+            // a browser has no folder dialog: the button goes on with the typed path, and says so
             <Button type="submit" size="sm" variant="secondary" isDisabled={!path.trim()}>
-              {t("migrate.folder_pick")}
+              {t("migrate.folder_next")}
             </Button>
           )}
         </form>

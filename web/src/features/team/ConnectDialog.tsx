@@ -14,6 +14,7 @@ import { Icon } from "../../ui/icons";
 import { roleName } from "./words";
 import "./i18n/load";
 import "./team-dialogs.css";
+import { Radios } from "../../ui/Radios";
 
 /** Where to read how to set up a team server: the app cannot create one. */
 export const SERVER_HELP = "https://github.com/empty-complete/amemo/blob/main/docs/team-server.md";
@@ -235,7 +236,9 @@ export function ConnectDialog({ onClose }: { onClose: (status?: string) => void 
                 {seen?.detached && <p className="teamdlg__note">{t("team.detached")}</p>}
                 {seen?.rebuilt && !seen.connected && (
                   <fieldset className="teamdlg__field">
-                    <legend>{t("team.rebuilt_question", { name: seen.rebuilt.name })}</legend>
+                    <legend id={`${ids}-rebuilt`}>
+                      {t("team.rebuilt_question", { name: seen.rebuilt.name })}
+                    </legend>
                     <p className="teamdlg__note">
                       {t(
                         seen.rebuilt.by === "address" ? "team.rebuilt_by_address" : "team.rebuilt_by_records",
@@ -244,24 +247,15 @@ export function ConnectDialog({ onClose }: { onClose: (status?: string) => void 
                         },
                       )}
                     </p>
-                    <label>
-                      <input
-                        type="radio"
-                        name={`${ids}-rebuilt`}
-                        checked={rebuilt === true}
-                        onChange={() => setRebuilt(true)}
-                      />{" "}
-                      {t("team.rebuilt_yes")}
-                    </label>
-                    <label>
-                      <input
-                        type="radio"
-                        name={`${ids}-rebuilt`}
-                        checked={rebuilt === false}
-                        onChange={() => setRebuilt(false)}
-                      />{" "}
-                      {t("team.rebuilt_no")}
-                    </label>
+                    <Radios
+                      labelledBy={`${ids}-rebuilt`}
+                      value={rebuilt === null ? null : rebuilt ? "yes" : "no"}
+                      onChange={(v) => setRebuilt(v === "yes")}
+                      options={[
+                        { value: "yes", label: t("team.rebuilt_yes") },
+                        { value: "no", label: t("team.rebuilt_no") },
+                      ]}
+                    />
                   </fieldset>
                 )}
                 {seen?.expires_at && (

@@ -1,5 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import { expect, type Page, test } from "@playwright/test";
+import { chooseValue, selectButton } from "./select";
 
 test.use({ storageState: { cookies: [], origins: [] }, reducedMotion: "reduce" });
 
@@ -127,7 +128,7 @@ for (const mode of ["2D", "3D"]) {
     await expect(page.locator(".home canvas").first()).toBeVisible();
     const filters = page.getByRole("button", { name: "Filters", exact: true });
     await filters.press("Enter");
-    await page.getByRole("combobox", { name: "Kind" }).selectOption("parameter");
+    await chooseValue(page, selectButton(page, "Kind"), "parameter");
     await filters.press("Enter");
     await expect(page).toHaveURL(/kind=parameter/);
     const mapUrl = page.url();

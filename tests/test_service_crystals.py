@@ -190,3 +190,19 @@ def test_http_owner_and_external_requests_route_only_new_records(start, kb):
         assert response.status_code == 200, response.text
         rid = response.json()["records"][0]["record_id"]
         assert kb.execute("SELECT crystal::text FROM atom WHERE id=%s", (rid,)).fetchone()[0] == homes[purpose]
+
+
+def test_the_crystal_page_counts_only_the_chosen_crystal(start, kb):
+    """«О кристалле» names one crystal and counts its records, links and queue; without it every crystal."""
+    client = start(person=True)
+    work = contract.check(client.post(f"{V1}/crystals", json={"name": "Работа"}), "/crystals", "post")["id"]
+    a, b = note(kb, "Анкер М10", crystal=work), note(kb, "Анкер М12", crystal=work)
+    records.commit(kb, [], links=[{"rel": "see_also", "src": a, "dst": b}], agent=BOT)
+    note(kb, "Дома")
+    whole = contract.check(client.get(f"{V1}/base"), "/base")
+    one = contract.check(client.get(f"{V1}/base", params={"crystal": work}), "/base")
+    assert one["name"] == "Работа" and one["counts"]["atoms"] == 2 and one["counts"]["links"] == 1
+    assert one["counts"]["objects"] == 0
+    assert whole["counts"]["atoms"] >= 3 and whole["counts"]["links"] >= 1
+    assert one["review_open"] <= whole["review_open"]
+    problem(client.get(f"{V1}/base", params={"crystal": "not-a-uuid"}), 400, "bad_request", "/base")

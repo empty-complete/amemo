@@ -495,8 +495,11 @@ async function storageShift(page) {
         sectionWidth: section?.getBoundingClientRect().width ?? null,
       };
     });
+  // «О кристалле» leads to the crystal's details, packs and backups (the page /base): without the line the step fails
+  const about = body.getByRole("link", { name: t("nav.base"), exact: true });
+  if (!(await about.count())) throw new Error("Настройки → Кристаллы: нет строки «О кристалле»");
   const summary = body.locator("details > summary, .uifold__trigger").first();
-  if (!(await summary.count())) return;
+  if (!(await summary.count())) throw new Error("Настройки → Кристаллы: нет раскрываемого раздела");
   const before = await measure();
   await summary.click();
   await idle(page);
@@ -1121,7 +1124,7 @@ function connectionRows() {
       plugin_version: "0.1.0a19",
       plugin_api: 2,
       last_seen: ago(12),
-      actions: ["check"],
+      actions: ["check", "disconnect"],
     },
     {
       ...base,
@@ -1358,6 +1361,20 @@ const scenes = {
     });
     await page.waitForTimeout(400);
     await shot(page, "39-connections-end");
+    // «Отключить» from the row menu asks first: the row of a connected program has the menu, the dialog says
+    // that only amemo's own entries go and the file copy stays
+    const more = page.getByRole("button", { name: `${t("record.more")}: Claude Code` });
+    await more.scrollIntoViewIfNeeded();
+    await more.click();
+    await page.getByRole("menuitem", { name: t("connections.disconnect.menu") }).click();
+    const leave = page.getByRole("dialog", {
+      name: t("connections.disconnect.title").replace("{{name}}", "Claude Code"),
+    });
+    await leave.waitFor();
+    await page.waitForTimeout(400);
+    await shot(page, "39-connections-disconnect");
+    await leave.getByRole("button", { name: t("connections.disconnect.cancel") }).click();
+    await leave.waitFor({ state: "detached" });
   },
   // 39. мастер: найденные программы → облако «выключено» → «войдите в браузере» → «разрешите» → адрес готов и
   // «Подключить чат» → итог «облачным чатам открыт доступ»
@@ -2714,7 +2731,7 @@ const scenes = {
     await shot(page, "36-migration-choice", { apps: await box(page.locator(".migr__apps")) });
     const fixtures = join(here, "..", "..", "tests", "fixtures");
     await page.locator("#migr-path").fill(join(fixtures, "notion-export"));
-    await page.getByRole("button", { name: t("migrate.folder_pick") }).click();
+    await page.getByRole("button", { name: t("migrate.folder_next") }).click();
     await page.locator("#migr-name").waitFor();
     await page.waitForTimeout(300);
     await shot(page, "36-migration-preview-notion");
@@ -2724,7 +2741,7 @@ const scenes = {
       .click();
     await page.locator(".migr__app", { hasText: "Evernote" }).click();
     await page.locator("#migr-path").fill(join(fixtures, "evernote"));
-    await page.getByRole("button", { name: t("migrate.folder_pick") }).click();
+    await page.getByRole("button", { name: t("migrate.folder_next") }).click();
     await page.locator("#migr-name").waitFor();
     await page.waitForTimeout(300);
     await shot(page, "36-migration-preview-evernote");
@@ -2748,12 +2765,12 @@ const scenes = {
     await shot(page, "36-migration-source");
     const path = page.locator("#migr-path");
     await path.fill("/tmp/sample/state");
-    await page.getByRole("button", { name: t("migrate.folder_pick") }).click();
+    await page.getByRole("button", { name: t("migrate.folder_next") }).click();
     await page.locator(".migr__empty").waitFor();
     await shot(page, "36-migration-empty");
     await page.getByRole("button", { name: t("migrate.change") }).click();
     await path.fill(join(here, "..", "..", "tests", "fixtures", "obsidian-vault"));
-    await page.getByRole("button", { name: t("migrate.folder_pick") }).click();
+    await page.getByRole("button", { name: t("migrate.folder_next") }).click();
     const name = page.locator("#migr-name");
     await name.waitFor();
     await page.waitForTimeout(300);
@@ -3919,6 +3936,59 @@ const scenes = {
     );
     await section();
     await shot(page, "53-documents-settings");
+    // the model of semantic search is missing: «Скачать» with its size, then the bar while it downloads (G25b)
+    const total = 250 * 1048576;
+    const download = { state: "idle", bytes: 0, total, error: null };
+    const missing = (d) => ({
+      docs: { path: "C:\\Users\\anna\\Documents\\Метеостанция", exists: true, locked: false },
+      search: {
+        semantic: "unavailable",
+        reason: "model_missing",
+        on: true,
+        locked: false,
+        state: "unavailable",
+        why: "no_model",
+        missing: null,
+        download: d,
+      },
+      ocr: {
+        mode: "auto",
+        languages: ["rus", "eng"],
+        choices: ["rus", "eng"],
+        installed: ["eng", "rus"],
+        working: ["rus", "eng"],
+        locked: false,
+      },
+      config: "C:\\Users\\anna\\.config\\amemo\\amemo.toml",
+    });
+    let fetching = false;
+    const json = (body, status = 200) => ({
+      status,
+      contentType: "application/json",
+      body: JSON.stringify(body),
+    });
+    // a later route wins over the earlier one of this scene (Playwright runs the newest handler first)
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/settings/documents"),
+      (route) =>
+        route.fulfill(
+          json(missing(fetching ? { ...download, state: "downloading", bytes: total * 0.48 } : download)),
+        ),
+    );
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/settings/documents/model"),
+      (route) => {
+        fetching = true;
+        return route.fulfill(json(missing({ ...download, state: "downloading", bytes: total * 0.48 }), 202));
+      },
+    );
+    await section();
+    await page.getByRole("button", { name: t("docset.model_download") }).waitFor();
+    await shot(page, "53-documents-model-missing");
+    await page.getByRole("button", { name: t("docset.model_download") }).click();
+    await page.getByRole("progressbar", { name: t("docset.model") }).waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, "53-documents-model-downloading");
   },
   // 48. the full editor names what @ marks: the kind chosen in Settings, a person by default (as the quick capture)
   async "48-editor-mention"(page) {

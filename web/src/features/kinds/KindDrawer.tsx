@@ -1,12 +1,14 @@
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
+import { Button as AriaButton } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { api } from "../../api/client";
 import { type ApiError, problemText } from "../../api/errors";
 import { issueText } from "../../api/issues";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
+import { IconButton, Tip } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
 import { LANGS, type LangString, pickText, withText } from "../../ui/lang";
 import { PropertyEditor } from "../write/fields";
@@ -14,6 +16,7 @@ import { emptyDraft, type FormField, type Template } from "../write/proposal";
 import { slug } from "./slug";
 import "./kinds.css";
 import { Check } from "../../ui/Check";
+import { Radios } from "../../ui/Radios";
 import { Select } from "../../ui/Select";
 
 type Draft = components["schemas"]["TemplateDraft"];
@@ -121,34 +124,33 @@ function FieldRow({
           {t("card.need")}
         </Check>
         <span className="frow2__acts">
-          <button
-            type="button"
-            className="iconbtn"
-            aria-label={t("kinds.up")}
-            disabled={i === 0}
-            onClick={() => onMove(-1)}
-          >
-            ↑
-          </button>
-          <button
-            type="button"
-            className="iconbtn"
-            aria-label={t("kinds.down")}
-            disabled={i === n - 1}
-            onClick={() => onMove(1)}
-          >
-            ↓
-          </button>
-          <button
-            type="button"
-            className="iconbtn"
-            aria-label={t("edit.remove", {
+          <Tip text={t("kinds.up")}>
+            <AriaButton
+              className="iconbtn"
+              aria-label={t("kinds.up")}
+              isDisabled={i === 0}
+              onPress={() => onMove(-1)}
+            >
+              ↑
+            </AriaButton>
+          </Tip>
+          <Tip text={t("kinds.down")}>
+            <AriaButton
+              className="iconbtn"
+              aria-label={t("kinds.down")}
+              isDisabled={i === n - 1}
+              onPress={() => onMove(1)}
+            >
+              ↓
+            </AriaButton>
+          </Tip>
+          <IconButton
+            icon="cross"
+            label={t("edit.remove", {
               what: pickText(f.label, i18n.language) || t("kinds.prop_n", { n: i + 1 }),
             })}
-            onClick={onRemove}
-          >
-            <Icon name="cross" size={12} />
-          </button>
+            onPress={onRemove}
+          />
         </span>
       </div>
       {err && (
@@ -247,6 +249,7 @@ function FieldRow({
 /** Конструктор видов: page — отдельной страницей «Мои виды» (/kinds), иначе — внутри окна настроек
  * (Настройки → Виды атомов → Мои виды; туда же ведёт «Настроить виды» в выборе вида). */
 export function KindDrawer({ page = false }: { page?: boolean } = {}) {
+  const uid = useId();
   const { t, i18n } = useTranslation();
   const qc = useQueryClient();
   const list = useQuery(q.templates("atom", undefined, "library"));
@@ -393,18 +396,17 @@ export function KindDrawer({ page = false }: { page?: boolean } = {}) {
             />
           </label>
           <fieldset className="fl fl--row">
-            <legend>{t("kinds.family")}</legend>
-            {(["source", "work"] as const).map((fam) => (
-              <label key={fam} className="chk">
-                <input
-                  type="radio"
-                  name="family"
-                  checked={d.family === fam}
-                  onChange={() => setD({ ...d, family: fam })}
-                />
-                {t(`home.f_${fam}`)}
-              </label>
-            ))}
+            <legend id={`${uid}-family`}>{t("kinds.family")}</legend>
+            <Radios
+              row
+              labelledBy={`${uid}-family`}
+              value={d.family}
+              onChange={(family) => setD({ ...d, family })}
+              options={(["source", "work"] as const).map((fam) => ({
+                value: fam,
+                label: t(`home.f_${fam}`),
+              }))}
+            />
           </fieldset>
 
           <h3>{t("kinds.props")}</h3>
@@ -436,18 +438,17 @@ export function KindDrawer({ page = false }: { page?: boolean } = {}) {
           </button>
 
           <fieldset className="fl fl--row">
-            <legend>{t("kinds.body")}</legend>
-            {(["wanted", "required", "none"] as const).map((b) => (
-              <label key={b} className="chk">
-                <input
-                  type="radio"
-                  name="body"
-                  checked={d.body === b}
-                  onChange={() => setD({ ...d, body: b })}
-                />
-                {t(`kinds.body_${b}`)}
-              </label>
-            ))}
+            <legend id={`${uid}-body`}>{t("kinds.body")}</legend>
+            <Radios
+              row
+              labelledBy={`${uid}-body`}
+              value={d.body}
+              onChange={(body) => setD({ ...d, body })}
+              options={(["wanted", "required", "none"] as const).map((b) => ({
+                value: b,
+                label: t(`kinds.body_${b}`),
+              }))}
+            />
           </fieldset>
           <fieldset className="fl fl--row">
             <legend>{t("kinds.widgets")}</legend>
