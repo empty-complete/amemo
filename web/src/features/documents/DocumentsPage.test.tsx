@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { server } from "../../mocks/node";
@@ -132,4 +132,19 @@ test("в поле «Путь» DOI заводит карточку без фай
   await user.click(screen.getByRole("button", { name: "Добавить" }));
   expect(await screen.findByText("Добавлено: 1")).toBeInTheDocument();
   expect(asked).toEqual([{ identifier: "10.1234/wind.2020.1" }]);
+});
+
+test("выбор строк: «Верно» у черновика, «Снять», и строка уходит после «Удалить» (lit-17b)", async () => {
+  const user = userEvent.setup();
+  await renderWithApp(<DocumentsPage />);
+  await user.click(await screen.findByRole("checkbox", { name: "Каталог анкеров 2024" }));
+  expect(screen.getByText("Выбран 1")).toBeInTheDocument();
+  const bar = screen.getByRole("region", { name: "Выбран 1" });
+  await user.click(within(bar).getByRole("button", { name: "Удалить" }));
+  await user.click(within(bar).getAllByRole("button", { name: "Удалить" }).at(-1) as HTMLElement);
+  await waitFor(() => expect(screen.queryByText("Каталог анкеров 2024")).toBeNull());
+  expect(screen.queryByText(/^Выбран/)).toBeNull();
+  await user.click(screen.getByRole("checkbox", { name: "Метеостанции" }));
+  await user.click(screen.getByRole("button", { name: "Снять" }));
+  expect(screen.queryByText(/^Выбран/)).toBeNull();
 });

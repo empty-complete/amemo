@@ -12387,6 +12387,8 @@ export interface operations {
                     };
                 };
             };
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
         };
     };
     documentFind: {
