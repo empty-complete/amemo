@@ -1,0 +1,81 @@
+name: tex
+# П8.18 (literature 8.1, lit-26): one .bib that amemo writes passes classic bibtex with elsarticle-num and
+# elsarticle-harv, and biber, without errors and with the expected lines. The set holds a standard, a Cyrillic name,
+# «Müller», a title with {DNA}, a thesis and a web page. Runs when the writer or its cards change, and by hand.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "amemo/cite/**"
+      - "tests/fixtures/cite/**"
+      - ".github/workflows/tex.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: tex-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  bib:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: TeX Live with the Elsevier styles, Cyrillic fonts and biber
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends texlive-latex-base texlive-latex-recommended \
+            texlive-latex-extra texlive-publishers texlive-lang-cyrillic texlive-lang-german texlive-bibtex-extra \
+            texlive-fonts-recommended cm-super biber
+      - name: Write refs.bib with amemo
+        run: |
+          mkdir -p tex
+          cp tests/fixtures/cite/article.tex tex/
+          python - <<'PY'
+          import json, sys
+          from pathlib import Path
+          sys.path.insert(0, ".")
+          from amemo.cite import bibtex
+          cards = json.loads(Path("tests/fixtures/cite/cards.json").read_text(encoding="utf-8"))["cards"]
+          picked = [{"id": f"atm:{k}", "bib": cards[k], "key": None}
+                    for k in ("standard", "article_ru", "article_en", "thesis", "thesis_abstract", "webpage",
+                              "book_3", "chapter", "paper", "report", "patent", "law")]
+          picked.append({"id": "atm:m", "key": "mueller2020", "bib": {
+              "type": "article-journal", "language": "en", "title": "The DNA of glass and its LaTeX notes",
+              "author": [{"family": "Müller", "given": "Jürgen"}], "container-title": "Glass & Ceramics",
+              "volume": "12", "issue": "3", "page": "1-9", "issued": {"date-parts": [[2020, 3]]},
+              "DOI": "10.1000/a_b"}})
+          Path("tex/refs.bib").write_text(bibtex.write(picked), encoding="utf-8")
+          PY
+          cat tex/refs.bib
+      - name: bibtex with elsarticle-num and elsarticle-harv, then biber
+        working-directory: tex
+        run: |
+          set -u
+          expect() {  # the .bbl has every expected line
+            for line in "СП 20.13330.2016" "Колмогоров" "M{\\\"u}ller" "{DNA}" "Shannon" "elibrary.ru"; do
+              grep -qF -- "$line" "$1" || { echo "::error::$1 has no «$line»"; cat "$1"; exit 1; }
+            done
+          }
+          for style in elsarticle-num elsarticle-harv; do
+            rm -f article.aux article.bbl article.blg
+            pdflatex -interaction=nonstopmode "\\def\\amemostyle{$style}\\input{article}" > /dev/null || true
+            code=0; bibtex article || code=$?
+            cat article.blg
+            if [ "$code" -gt 1 ] || grep -q "error message" article.blg; then echo "::error::bibtex $style"; exit 1; fi
+            expect article.bbl
+            pdflatex -interaction=nonstopmode -halt-on-error "\\def\\amemostyle{$style}\\input{article}" > /dev/null \
+              || { tail -40 article.log; echo "::error::pdflatex $style"; exit 1; }
+          done
+          rm -f article.aux article.bbl article.blg article.bcf
+          pdflatex -interaction=nonstopmode "\\def\\usebiber{}\\input{article}" > /dev/null || true
+          biber article || { cat article.blg; echo "::error::biber"; exit 1; }
+          if grep -q "ERROR" article.blg; then cat article.blg; echo "::error::biber"; exit 1; fi
+          grep -qF "Колмогоров" article.bbl && grep -qF "20.13330.2016" article.bbl || { cat article.bbl; exit 1; }

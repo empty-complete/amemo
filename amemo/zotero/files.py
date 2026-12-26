@@ -126,6 +126,30 @@ def where(conn: psycopg.Connection, object_id: uuid.UUID, n: int) -> dict | None
     return {"library": library, "item": row[0], "attachment": key, "trash": row[1]}
 
 
+def items(conn: psycopg.Connection, cards: list, objects: list) -> tuple[dict, dict]:
+    """Элементы Zotero строк «Документов» и карточки: ({карточка: место}, {файл: место}), место — {library, item,
+    trash} для «В Zotero» (zotero://select) и строки «В корзине Zotero.». Карточка — прочитанная из Zotero или
+    отправленная туда; файл — по своему вложению. Ушедший из Zotero элемент не назван; база до 0073 — пусто."""
+    if not (cards or objects) or conn.execute("SELECT to_regclass('zotero_item')").fetchone()[0] is None:
+        return {}, {}
+    by_card: dict = {}
+    by_object: dict = {}
+    for atom_id, object_id, library, item, trash in conn.execute(
+            "SELECT atom_id, object_id, library, item_key, trashed_at IS NOT NULL FROM zotero_item "
+            "WHERE gone_at IS NULL AND (atom_id = ANY(%s) OR object_id = ANY(%s)) ORDER BY seen_at",
+            (list(cards), list(objects))):
+        place = {"library": library, "item": item, "trash": trash}
+        if atom_id is not None:
+            by_card[atom_id] = place
+        if object_id is not None:
+            by_object[object_id] = place
+    for atom_id, library, item in conn.execute(
+            "SELECT atom_id, library, item_key FROM zotero_sent WHERE sent_at IS NOT NULL AND atom_id = ANY(%s)",
+            (list(cards),)):
+        by_card.setdefault(atom_id, {"library": library, "item": item, "trash": False})
+    return by_card, by_object
+
+
 def held_digest(conn: psycopg.Connection, digest: str) -> bool:
     """У какой-нибудь версии этого отпечатка есть живое место Zotero: страницы его в object_text не пишутся (6.8)."""
     if conn.execute("SELECT to_regclass('object_place')").fetchone()[0] is None:

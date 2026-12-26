@@ -14,7 +14,7 @@ from starlette.routing import Route
 from .. import far
 from . import problems, session
 from .app import API
-from .http_v1 import _body, _call
+from .http_v1 import FILE_HEADERS, _body, _call
 
 PERSON = "reading a crystal kept in brief"
 NO_STORE = {"Cache-Control": "no-store"}
@@ -48,9 +48,12 @@ async def recent(request: Request) -> JSONResponse:
 
 
 async def get_object(request: Request) -> Response:
-    body, kind = await _far_call(request, lambda conn: far.object_answer(
+    body, kind, inline = await _far_call(request, lambda conn: far.object_answer(
         conn, request.path_params["id"], request.path_params["digest"]))
-    return Response(body, media_type=kind, headers=NO_STORE)
+    headers = {**FILE_HEADERS, **NO_STORE}
+    if not inline:
+        headers["Content-Disposition"] = "attachment"
+    return Response(body, media_type=kind, headers=headers)
 
 
 async def own(request: Request) -> JSONResponse:
@@ -71,8 +74,8 @@ async def search(request: Request) -> JSONResponse:
     session.person_only(request, PERSON)
     body = await _body(request)
     agent = request.state.agent
-    return JSONResponse(await _far_call(request, lambda conn: far.search(conn, body.get("q"), agent=agent)),
-                        headers=NO_STORE)
+    return JSONResponse(await _far_call(request, lambda conn: far.search(
+        conn, body.get("q"), agent=agent, crystals=body.get("crystals"))), headers=NO_STORE)
 
 
 C = f"{API}/crystals/{{id}}/far"

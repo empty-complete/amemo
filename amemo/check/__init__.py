@@ -356,7 +356,9 @@ def _card_body(conn, plan: _Plan, agent: str, origins: dict[str, str] | None = N
         if (old_bib or {}).get("citation-key") == kept and (old.get("bib_by") or {}).get("citation-key"):
             payload["bib_by"]["citation-key"] = old["bib_by"]["citation-key"]
     name = cards.label(payload["bib"], payload.get("bib_en"), cards.own_file(conn, payload))
-    if name:
+    # a document record whose bib never had a title keeps the title its person gave it, never the file name
+    # (design 4.7; cards-page-4)
+    if name and not (old and not payload["bib"].get("title") and not (old_bib or {}).get("title")):
         payload["label"] = name
     plan.item.payload = payload
 

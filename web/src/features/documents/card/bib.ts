@@ -50,6 +50,37 @@ export const ALL = [
   "note",
   "keyword",
 ];
+/** The fields that go to a cloud crystal (cards.WIRE_FIELDS and an open URL); the rest stays at home (design 10.3). */
+export const WIRE = new Set([
+  "type",
+  "title",
+  "title-short",
+  "author",
+  "editor",
+  "translator",
+  "container-title",
+  "collection-title",
+  "volume",
+  "issue",
+  "page",
+  "number-of-pages",
+  "number-of-volumes",
+  "edition",
+  "issued",
+  "publisher",
+  "publisher-place",
+  "number",
+  "authority",
+  "genre",
+  "status",
+  "event-title",
+  "event-place",
+  "DOI",
+  "ISBN",
+  "ISSN",
+  "language",
+  "URL",
+]);
 /** Kept by the form but never shown as a field: the type is the list «Тип», the label is «Метка» below the form. */
 const OWN = new Set(["type", "language", "citation-key"]);
 const DATE = /^(\d{1,4})(?:-(\d{1,2}))?(?:-(\d{1,2}))?$/;

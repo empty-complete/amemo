@@ -11,6 +11,7 @@ import { api, data } from "../../../api/client";
 import { errorText } from "../../../api/errors";
 import { q } from "../../../api/queries";
 import type { components } from "../../../api/schema";
+import { Icon } from "../../../ui/icons";
 import { pickText } from "../../../ui/lang";
 import { RegionState } from "../../../ui/RegionState";
 import { MergedBar } from "../../record/MergedBar";
@@ -66,7 +67,8 @@ function NoFile({ link }: { link: string | null }) {
   );
 }
 
-export default function CardPage({ view }: { view: View }) {
+/** inNote: the card drawn inside the page of a record that has a text of its own; the note has the title and «Версии». */
+export default function CardPage({ view, inNote = false }: { view: View; inNote?: boolean }) {
   const { t, i18n } = useTranslation();
   const client = useQueryClient();
   const id = view.ref.replace(/^(atm|ent):/, "");
@@ -117,13 +119,16 @@ export default function CardPage({ view }: { view: View }) {
       setEditing(false);
       refresh();
     },
+    // a refusal (the card got a revision meanwhile): the record is read again, the form stays open with the text
+    onError: () => void client.invalidateQueries({ queryKey: ["record", view.ref] }),
   });
   const correct = useMutation({
     mutationFn: async () => data(await api.POST("/documents/status", { body: { cards: [id] } })),
     onSuccess: refresh,
   });
 
-  if (joined)
+  // inside a note the note draws the bar itself
+  if (joined && !inNote)
     return (
       <article className="card-page" aria-labelledby="card-title">
         <nav className="crumbs" aria-label={t("docs.title")}>
@@ -149,7 +154,10 @@ export default function CardPage({ view }: { view: View }) {
       />
     );
   const all = types.data ?? [];
-  const bib: Bib = card.data?.bib ?? (isCard ? (payload.bib as Bib) : {});
+  // the bib of the record itself: it always belongs to view.revision, the base of a save
+  // an old record without bib opens with its title from label, and that title goes with its first save (design 4.7)
+  const title = isCard ? "" : pickText(payload.label as never, i18n.language);
+  const bib: Bib = isCard ? (payload.bib as Bib) : { type: "document", ...(title ? { title } : {}) };
   const files: DocumentFile[] =
     card.data?.files ??
     view.sources
@@ -170,7 +178,7 @@ export default function CardPage({ view }: { view: View }) {
     revision: view.revision,
     bib,
     type: typeOf(bib, all),
-    status: card.data?.status ?? "draft",
+    status: card.data?.status ?? (view.status === "verified" ? "checked" : "draft"),
     cloud: !!remote,
     files: files.map((f) => ({ object: f.object, version: f.version, name: f.name, state: f.state })),
   };
@@ -181,28 +189,37 @@ export default function CardPage({ view }: { view: View }) {
     "";
   const link = openLink(bib);
   const err = save.error ?? correct.error;
+  const Root = inNote ? "section" : "article";
   return (
-    <article className="card-page" aria-labelledby="card-title">
-      <nav className="crumbs" aria-label={t("docs.title")}>
-        <Link to="/documents">{t("docs.title")}</Link>
-      </nav>
-      <MergedBar merge={view.merge} person={owner} recordRef={view.ref} />
+    <Root
+      className="card-page"
+      {...(inNote ? { "aria-label": t("docs.card.reference") } : { "aria-labelledby": "card-title" })}
+    >
+      {!inNote && (
+        <nav className="crumbs" aria-label={t("docs.title")}>
+          <Link to="/documents">{t("docs.title")}</Link>
+        </nav>
+      )}
+      {!inNote && <MergedBar merge={view.merge} person={owner} recordRef={view.ref} />}
       <CardHeader
         card={info}
-        label={label}
+        label={inNote ? undefined : label}
         editing={editing}
         busy={save.isPending || correct.isPending}
-        onCorrect={() => correct.mutate()}
+        // «Верно» marks a card: a record without bib becomes one by its first save
+        onCorrect={isCard ? () => correct.mutate() : undefined}
         onEdit={() => setEditing(true)}
       />
       {err && <p role="alert">{errorText(err, t("chat.offline"))}</p>}
       <CardForm
-        // a saved revision is another form: nothing typed before stays
-        key={`${view.revision}-${editing}`}
+        // a saved revision is another form; while it is open, a new revision (an accepted proposal, another window)
+        // keeps what is typed: only the touched fields go over the current bib
+        key={editing ? "edit" : String(view.revision)}
         bib={bib}
         types={all}
         editing={editing}
         busy={save.isPending}
+        cloud={info.cloud}
         onSave={(next) => save.mutate(next)}
         onCancel={() => setEditing(false)}
       />
@@ -217,6 +234,18 @@ export default function CardPage({ view }: { view: View }) {
         // biome-ignore lint/suspicious/noArrayIndexKey: the slots are fixed when the module loads
         <Slot key={i} card={info} />
       ))}
-    </article>
+      {!inNote && (
+        <Link
+          className="widget__row"
+          to="/atom/$ref"
+          params={{ ref: view.ref }}
+          search={{ view: "versions" } as never}
+        >
+          <Icon name="history" />
+          <span>{t("version.open")}</span>
+          <span className="count">{view.revision}</span>
+        </Link>
+      )}
+    </Root>
   );
 }

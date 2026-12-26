@@ -377,3 +377,27 @@ def test_a_card_set_aside_for_its_date_is_checked_again_at_the_next_exchange(kb,
     assert people_net._recheck_aside(kb, remote) == 1
     assert kb.execute("SELECT about FROM people_card WHERE id = %s", (anna.id,)).fetchone() == ("a.example.org",)
     assert kb.execute("SELECT aside FROM people_there WHERE id = %s", (anna.id,)).fetchone() == (None,)
+
+
+def test_the_owner_of_an_id_is_the_row_presented_first_as_for_the_holder(kb):
+    """Чей id в заявлении «раньше я был…» (net-13, _owner_of) — по тому же правилу, что people.holder: строка,
+    предъявленная первой; кто назвал тот же id позже, его не получает."""
+    from test_person_keys import Who
+    first, later, kid = str(uuid.uuid4()), str(uuid.uuid4()), Who(53).id
+    crystal = uuid.uuid4()
+    kb.execute("INSERT INTO person_key (person, crystal, id, state, by, seen, since) VALUES "
+               "(%s, %s, %s, 'bound', 'server', now() - interval '2 days', now() - interval '2 days'), "
+               "(%s, %s, %s, 'bound', 'server', now(), now())", (first, crystal, kid, later, uuid.uuid4(), kid))
+    everyone = [{"who": first}, {"who": later}]
+    assert people._owner_of(kb, kid, everyone) == {"who": first}
+    assert people.holder(kb, kid) == first and people._uid_of(kb, kid) == first
+
+
+def test_a_draft_without_was_keeps_the_former_id_already_answered(kb):
+    """people-2: «Раньше вы были» · «Да» writes was into the draft; a later save of about and where only (the card
+    window of an older build) keeps it, so the card is signed with the claim."""
+    uid = str(uuid.uuid4())
+    former = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ"
+    people.save_draft(kb, uid, {"about": "", "where": [], "was": [former]})
+    assert people.save_draft(kb, uid, {"about": "lab", "where": []})["was"] == [former]
+    assert people.save_draft(kb, uid, {"about": "lab", "where": [], "was": []})["was"] == []
