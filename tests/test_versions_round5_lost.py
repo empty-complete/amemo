@@ -96,13 +96,14 @@ def test_a_version_sent_after_a_restore_names_the_base_the_server_confirmed(twin
     assert "Моё дополнение после восстановления" in texts
 
 
-def test_a_base_the_server_still_lacks_asks_to_send_what_only_you_have_first(twins, monkeypatch):  # noqa: F811
+def test_a_base_the_server_still_lacks_asks_to_send_what_only_you_have_first(twins):  # noqa: F811
     b, p, t, lost = restored_and_edited(twins)
-    # the copy does not know yet that the base is lost (as before the read after reconnecting was complete)
-    with monkeypatch.context() as patch, pytest.raises(VersionError) as refused:
-        patch.setattr(view, "server_head", lambda conn, atom: (set(), None))
+    # the copy does not know yet that the base is lost: the read after reconnecting is not complete
+    b.conn.execute("UPDATE remote SET complete = false")
+    with pytest.raises(VersionError) as refused:
         send(b, p)
     assert refused.value.code == "base_lost" and refused.value.status == 409
+    b.conn.execute("UPDATE remote SET complete = true")
     sync.resend_lost(b.conn, "team", agent=b.agent, transport=b.transport)
     b.exchange()
     send(b, p)                                   # with the lost revision back on the server, the version goes
@@ -148,15 +149,15 @@ def test_a_taken_declined_version_the_server_lost_sends_from_its_confirmed_base(
     b, p, t = twins["b"], twins["p"], twins["t"]
     first, _, body = own_head(b, t)
     first_wire = b.conn.execute("SELECT coalesce(origin, id) FROM atom_revision WHERE id = %s", (first,)).fetchone()[0]
-    with sync.applying(b.conn, b.crystal):
+    with sync.applying(b.conn, b.crystal):                 # as the exchange stores a declined branch
         write(b.conn, {**body, "label": {"ru": "Отклонённая ветка"}}, record_id=t, agent=b.agent, parents=[first_wire])
-    branch = b.conn.execute("SELECT id FROM atom_revision WHERE atom_id = %s ORDER BY n DESC LIMIT 1",
-                            (t,)).fetchone()[0]
-    b.conn.execute("ALTER TABLE atom_revision DISABLE TRIGGER atom_revision_immutable")
-    try:
-        b.conn.execute("UPDATE atom_revision SET review_state = 'declined' WHERE id = %s", (branch,))
-    finally:
-        b.conn.execute("ALTER TABLE atom_revision ENABLE TRIGGER atom_revision_immutable")
+        branch = b.conn.execute("SELECT id FROM atom_revision WHERE atom_id = %s ORDER BY n DESC LIMIT 1",
+                                (t,)).fetchone()[0]
+        b.conn.execute("ALTER TABLE atom_revision DISABLE TRIGGER atom_revision_immutable")
+        try:
+            b.conn.execute("UPDATE atom_revision SET review_state = 'declined' WHERE id = %s", (branch,))
+        finally:
+            b.conn.execute("ALTER TABLE atom_revision ENABLE TRIGGER atom_revision_immutable")
     b.conn.execute("INSERT INTO sync_known (ref, remote, kind, confirmed) SELECT %s, id, 'revision', false "
                    "FROM remote", (branch,))
     actions.take(b.conn, f"atm:{p}", {"revision": str(branch), "head": str(own_head(b, p)[0])}, agent=b.agent)
