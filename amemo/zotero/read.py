@@ -33,6 +33,7 @@ from pathlib import Path
 import psycopg
 
 from .. import cards, check, places
+from ..cite import citekeys
 from ..ids import uuid7
 from ..ocfl_store import ObjectStore
 from . import client, map as zmap
@@ -498,10 +499,18 @@ def _follow(conn, store, docs, plans: list[dict], *, agent: str) -> int:
         n, payload, status = row
         fresh = zmap.bib(plan["item"]["data"])
         bib, by = dict(payload["bib"]), dict(payload.get("bib_by") or {})
+        # the label amemo or Zotero gave the card stays (8.3): Zotero's later key is only one more name of the card
+        label = bib.get("citation-key") or citekeys.main(conn, plan["atom"])
+        if label:
+            theirs = fresh.pop("citation-key", None)
+            if citekeys.valid(theirs) and theirs != label:
+                conn.execute("INSERT INTO cite_key (key, atom_id, main, origin) VALUES (%s, %s, false, 'import') "
+                             "ON CONFLICT DO NOTHING", (theirs, plan["atom"]))
         verified = status == "verified"
         offers: dict = {}
         if not verified:
-            for name in [k for k, origin in by.items() if origin == "zotero" and k not in fresh]:
+            for name in [k for k, origin in by.items() if origin == "zotero" and k not in fresh
+                         and k != "citation-key"]:
                 bib.pop(name, None)
                 by.pop(name, None)
         follow = {k: v for k, v in fresh.items() if by.get(k) == "zotero" and not verified}

@@ -140,14 +140,19 @@ def tick(conn: psycopg.Connection, ctx, *, budget: float = 1.0) -> bool:
 def _steps(conn: psycopg.Connection, ctx, deadline: float) -> bool:
     worked = False
     waiting: list = []                  # работы, чей шаг ждёт свой процесс: в этот раз их больше не зовут
+    stepped: list = []                  # in turn: a job waits for its next step until every running one had one
     while time.monotonic() < deadline:
         # only kinds with a step: a work that runs in its own thread (zotero) is not this runner's to end
         row = conn.execute("SELECT id, kind, cursor, params FROM doc_job WHERE state = 'running' AND kind = ANY(%s) "
                            "AND NOT (id = ANY(%s::uuid[])) ORDER BY started_at LIMIT 1",
-                           (list(STEPS), waiting)).fetchone()
+                           (list(STEPS), waiting + stepped)).fetchone()
         if row is None:
-            return worked
+            if not stepped:
+                return worked
+            stepped = []
+            continue
         job_id, kind, cursor, params = row
+        stepped.append(job_id)
         step = STEPS[kind]
         try:
             cursor, ok = step(conn, ctx, params or {}, cursor)

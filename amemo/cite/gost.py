@@ -102,8 +102,28 @@ def _parts(value) -> list[int]:
         raw = _t(value.get("raw"))
     else:
         raw = _t(value)
-    m = re.match(r"(\d{4})(?:-(\d{1,2}))?(?:-(\d{1,2}))?", raw)
-    return [int(x) for x in m.groups() if x] if m else []
+    return _typed(raw)
+
+
+def _typed(raw: str) -> list[int]:
+    """Date parts of a date typed by hand: 2020-05-12, 12.05.2020, 05.2020, else the first year (2020 г., 2020–2021)."""
+    m = re.match(r"(\d{4})(?:-(\d{1,2}))?(?:-(\d{1,2}))?(?!\d)", raw)
+    if m:
+        parts = [int(x) for x in m.groups() if x]
+    elif m := re.fullmatch(r"(?:(\d{1,2})\.)?(\d{1,2})\.(\d{4})(?:\s*г\.?)?", raw):
+        parts = [int(m[3]), int(m[2])] + ([int(m[1])] if m[1] else [])
+    else:
+        m = re.search(r"(?<!\d)(\d{4})(?!\d)", raw)
+        return [int(m[1])] if m else []
+    if len(parts) > 1 and not 1 <= parts[1] <= 12 or len(parts) > 2 and not 1 <= parts[2] <= 31:
+        return parts[:1]
+    return parts
+
+
+def date_parts(value) -> dict | None:
+    """A date of a card as CSL date-parts, for citeproc, which reads no raw; None when no year can be read."""
+    parts = _parts(value)
+    return {"date-parts": [parts]} if parts else None
 
 
 def year(value) -> str:
