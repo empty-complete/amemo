@@ -2748,6 +2748,12 @@ def resend_lost(conn: psycopg.Connection, name: str, *, agent: str, transport: T
     remote = get(conn, name)
     sent, skipped, failed = [], [], []
     lost = lost_records(conn, remote)
+    # a retired record is never queued again (queue_units, _withdrawn once its known row is gone): it stays lost and
+    # only here, named in skipped, so nothing promises that a later exchange sends it
+    retired = {r[0] for r in conn.execute("SELECT id FROM atom WHERE id = ANY(%s) AND status = 'deprecated'",
+                                          (lost,)).fetchall()} if lost else set()
+    skipped += [f"atm:{a}" for a in lost if a in retired]
+    lost = [a for a in lost if a not in retired]
     links = lost_links(conn, remote)
     if lost or links:
         # whole records and links the server lost: they become unsent again (their rows, revisions and links stay as
