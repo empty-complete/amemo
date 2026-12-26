@@ -1747,7 +1747,8 @@
       "path_in_amemo": "This is an amemo folder.",
       "not_readable": "The file cannot be read.",
       "job_running": "This job is running already.",
-      "folder_too_large": "Too many files in the folder."
+      "folder_too_large": "Too many files in the folder.",
+      "document_cited": "Records cite this document."
     }
   },
   "roles": {

@@ -1747,7 +1747,8 @@
       "path_in_amemo": "Это папка amemo.",
       "not_readable": "Файл не читается.",
       "job_running": "Эта работа уже идёт.",
-      "folder_too_large": "В папке слишком много файлов."
+      "folder_too_large": "В папке слишком много файлов.",
+      "document_cited": "Документ цитируют записи."
     }
   },
   "roles": {

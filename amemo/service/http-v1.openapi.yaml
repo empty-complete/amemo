@@ -241,19 +241,81 @@ paths:
       summary: List visible documents
       operationId: documentList
       tags: [maintenance]
-      parameters: [{"name": "offset", "in": "query", "schema": {"type": "integer"}}]
+      description: "With offset: the earlier list of files (DocumentList), for the side panel until lit-17b. Without offset: the rows of the page Documents (DocumentRows, literature lit-15): a card, or a file without a card by its name. One query a page; cursor is the opaque value of the former page. filter: all, drafts (cards not checked), not_found, copy, proposals (open proposals), no_place (bytes wait for a place). q: words of the label, the file name, the author or the number, or an identifier equal to a card key (DOI, ISBN, arXiv, designation)."
+      parameters: [{"name": "offset", "in": "query", "schema": {"type": "integer"}}, {"name": "filter", "in": "query", "schema": {"type": "string", "enum": ["all", "drafts", "not_found", "copy", "proposals", "no_place"]}}, {"name": "q", "in": "query", "schema": {"type": "string", "maxLength": 200}}, {"name": "cursor", "in": "query", "schema": {"type": "string", "maxLength": 200}}, {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 200}}]
       responses:
-        "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DocumentList"}}}}
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"oneOf": [{"$ref": "#/components/schemas/DocumentRows"}, {"$ref": "#/components/schemas/DocumentList"}]}}}}
         default: { $ref: "#/components/responses/Problem" }
   /documents/add:
     post:
-      summary: "Add documents where they lie (literature, section 6.2): a single-use ticket of the desktop dialog, or the absolute paths of the signed-in person in a browser without the app (403 ticket_required from the service of the app). Nothing is copied: amemo records the place, the fingerprint and the text. The answer names no path."
+      summary: "Add documents where they lie (literature, section 6.2): a single-use ticket of the desktop dialog, or the absolute paths of the signed-in person in a browser without the app (403 ticket_required from the service of the app). Nothing is copied: amemo records the place, the fingerprint and the text. Every added file has a card (lit-15), also when only its name is known; a file that a record already holds gets no second one. The answer names no path."
       operationId: documentAdd
       tags: [maintenance]
-      requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "properties": {"ticket": {"type": "string", "format": "uuid"}, "paths": {"type": "array", "minItems": 1, "maxItems": 200, "items": {"type": "string"}}}}}}}
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "properties": {"ticket": {"type": "string", "format": "uuid"}, "paths": {"type": "array", "minItems": 1, "maxItems": 200, "items": {"type": "string"}}, "identifier": {"type": "string", "minLength": 1, "maxLength": 2000, "description": "A DOI, an ISBN, an arXiv id or an address: a card without a file with this identifier, origin person (lit-15). Nothing goes to the network."}}}}}}
       responses:
         "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DocumentAdded"}}}}
         default: { $ref: "#/components/responses/Problem" }
+  /documents/types:
+    get:
+      summary: "The seventeen simple types of a card and the fields the form shows at once (types.yaml); another CSL type is kept as it came"
+      operationId: documentTypes
+      tags: [maintenance]
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DocumentTypes"}}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /documents/{id}/proposals:
+    get:
+      summary: "Open proposals of one card: per field the current and the proposed value and where it comes from"
+      operationId: documentProposals
+      tags: [maintenance]
+      parameters: [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CardProposals"}}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /documents/proposals/accept:
+    post:
+      summary: "Accept proposals: one revision per card. Without edit the value keeps the origin of the proposal, with edit it is the person (person:<uid>). A proposal whose base changed is stale and is not accepted"
+      operationId: acceptProposals
+      tags: [maintenance]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ProposalAccept"}}}}
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ProposalAccepted"}}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /documents/proposals/decline:
+    post:
+      summary: "Decline proposals: the same value from the same origin is not proposed again"
+      operationId: declineProposals
+      tags: [maintenance]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["ids"], "properties": {"ids": {"type": "array", "minItems": 1, "maxItems": 500, "items": {"type": "string", "format": "uuid"}}}}}}}
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["declined"], "properties": {"declined": {"type": "integer"}}}}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /documents/status:
+    post:
+      summary: "«Верно»: the person marks cards checked (status verified); a machine changes no field of a checked card afterwards"
+      operationId: documentStatus
+      tags: [maintenance]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["cards"], "properties": {"cards": {"type": "array", "minItems": 1, "maxItems": 500, "items": {"type": "string", "format": "uuid"}}}}}}}
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["checked"], "properties": {"checked": {"type": "integer"}}}}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /documents/cards:
+    post:
+      summary: "«Создать»: cards for files that have none (files of an older base). The service never makes them by itself. Up to limit cards a call (default 500); left says how many files still have no card"
+      operationId: documentCards
+      tags: [maintenance]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "properties": {"limit": {"type": "integer", "minimum": 1, "maximum": 1000}}}}}}
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["created", "left"], "properties": {"created": {"type": "integer"}, "left": {"type": "integer"}}}}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /documents/remove:
+    post:
+      summary: "«Убрать»: rows of Documents (card ids or file ids) leave the list; their places are marked gone and the page text is forgotten. The file on disk, a copy and held bytes stay. 409 document_cited with records (the number of current records that cite them) when any is cited; then nothing is removed"
+      operationId: documentRemove
+      tags: [maintenance]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["ids"], "properties": {"ids": {"type": "array", "minItems": 1, "maxItems": 500, "items": {"type": "string", "format": "uuid"}}}}}}}
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["removed"], "properties": {"removed": {"type": "integer"}}}}}}
   /documents/jobs:
     get:
       summary: "Jobs with a count (adding a folder and others): the running and stopped ones, then the last finished (lit-7)"
@@ -285,9 +347,10 @@ paths:
       summary: Read one visible document
       operationId: getDocument
       tags: [maintenance]
+      description: "The id of a card first (DocumentCard), then the id of a file (DocumentEntry, as before)."
       parameters: [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
       responses:
-        "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DocumentEntry"}}}}
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"oneOf": [{"$ref": "#/components/schemas/DocumentCard"}, {"$ref": "#/components/schemas/DocumentEntry"}]}}}}
         default: { $ref: "#/components/responses/Problem" }
   /documents/{id}/graph:
     get:
@@ -6196,7 +6259,16 @@ components:
     ResearchDecisionResult: {"type": "object", "additionalProperties": false, "required": [], "properties": {"id": {"type": "string", "format": "uuid"}, "thread": {"type": "string", "format": "uuid"}, "state": {"type": "string"}, "version": {"type": "integer"}, "status": {"type": "string"}}}
     BrowserPolicy: {"type": "object", "additionalProperties": false, "required": ["enabled", "allowed", "denied", "generation"], "properties": {"enabled": {"type": "boolean"}, "allowed": {"type": "array", "items": {"type": "string"}}, "denied": {"type": "array", "items": {"type": "string"}}, "generation": {"type": "integer"}, "dynamic": {"type": ["boolean", "null"], "readOnly": true, "description": "Whether a trial render of a constant page in the isolated browser succeeded on this device; null while the trial runs"}}}
     DocumentEntry: {"type": "object", "additionalProperties": false, "required": ["id", "kind", "name", "url", "version", "size", "count", "manage", "archived"], "properties": {"id": {"type": "string", "format": "uuid"}, "kind": {"type": "string", "enum": ["file", "web", "message"]}, "name": {"type": "string"}, "url": {"type": ["string", "null"]}, "version": {"type": "integer"}, "size": {"type": ["integer", "null"]}, "count": {"type": "integer"}, "manage": {"type": "boolean"}, "archived": {"type": "boolean"}, "state": {"type": ["string", "null"], "enum": ["copy", "in_place", "not_found", null]}}}
-    DocumentAdded: {"type": "object", "additionalProperties": false, "required": ["added", "refused"], "properties": {"added": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["id", "version", "name", "created", "changing", "pages"], "properties": {"id": {"type": "string", "format": "uuid"}, "version": {"type": "integer"}, "name": {"type": "string"}, "created": {"type": "boolean"}, "changing": {"type": "boolean"}, "pages": {"type": ["integer", "null"]}}}}, "refused": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["name", "code"], "properties": {"name": {"type": "string"}, "code": {"type": "string"}}}}, "job": {"type": "string", "format": "uuid", "description": "A folder: the id of the job with a count that adds its documents (lit-7)"}}}
+    DocumentAdded: {"type": "object", "additionalProperties": false, "required": ["added", "refused"], "properties": {"added": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["id", "version", "name", "created", "changing", "pages"], "properties": {"id": {"type": "string", "format": "uuid"}, "version": {"type": "integer"}, "name": {"type": "string"}, "created": {"type": "boolean"}, "changing": {"type": "boolean"}, "pages": {"type": ["integer", "null"]}, "card": {"type": ["string", "null"], "format": "uuid", "description": "The card of the file (lit-15); null when a record already holds it"}}}}, "refused": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["name", "code"], "properties": {"name": {"type": "string"}, "code": {"type": "string"}}}}, "cards": {"type": "array", "items": {"type": "string", "format": "uuid"}, "description": "Cards made from an identifier (lit-15)"}, "job": {"type": "string", "format": "uuid", "description": "A folder: the id of the job with a count that adds its documents (lit-7)"}}}
+    DocumentRow: {"type": "object", "additionalProperties": false, "description": "One row of Documents: a card (card is set), an older record of kind document without bib (card is set, type null), or a file without a card (card null, label is the file name).", "required": ["id", "card", "object", "version", "label", "name", "type", "author", "year", "status", "state", "kind", "size", "pages", "records", "proposals"], "properties": {"id": {"type": "string", "format": "uuid"}, "card": {"type": ["string", "null"], "format": "uuid"}, "object": {"type": ["string", "null"], "format": "uuid"}, "version": {"type": ["integer", "null"]}, "label": {"type": "string"}, "name": {"type": ["string", "null"]}, "type": {"type": ["string", "null"]}, "author": {"type": ["string", "null"]}, "year": {"type": ["string", "null"]}, "status": {"type": ["string", "null"], "enum": ["draft", "checked", null]}, "state": {"type": ["string", "null"], "enum": ["changing", "copy", "in_place", "not_downloaded", "no_access", "not_found", "in_zotero", "in_cloud", "no_place", "not_here", "no_file", null]}, "kind": {"type": ["string", "null"], "enum": ["file", "web", "message", null]}, "size": {"type": ["integer", "null"]}, "pages": {"type": ["integer", "null"]}, "records": {"type": "integer"}, "proposals": {"type": "integer"}}}
+    DocumentRows: {"type": "object", "additionalProperties": false, "required": ["items", "cursor", "no_card"], "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/DocumentRow"}}, "cursor": {"type": ["string", "null"]}, "no_card": {"type": ["integer", "null"], "description": "Files without a card («Без карточки: 4 800»); on the first page only, else null"}}}
+    DocumentFile: {"type": "object", "additionalProperties": false, "required": ["object", "version", "name", "kind", "size", "pages", "digest", "state"], "properties": {"object": {"type": "string", "format": "uuid"}, "version": {"type": "integer"}, "name": {"type": "string"}, "kind": {"type": "string", "enum": ["file", "web", "message"]}, "size": {"type": ["integer", "null"]}, "pages": {"type": ["integer", "null"]}, "digest": {"type": ["string", "null"]}, "state": {"type": ["string", "null"], "enum": ["changing", "copy", "in_place", "not_downloaded", "no_access", "not_found", "in_zotero", "in_cloud", "no_place", "not_here", "no_file", null]}}}
+    DocumentCard: {"type": "object", "additionalProperties": false, "required": ["id", "card", "revision", "label", "type", "status", "bib", "bib_en", "bib_by", "records", "proposals", "files"], "properties": {"id": {"type": "string", "format": "uuid"}, "card": {"type": "string", "format": "uuid"}, "revision": {"type": "string", "format": "uuid"}, "label": {"type": "string"}, "type": {"type": ["string", "null"]}, "status": {"type": "string", "enum": ["draft", "checked"]}, "bib": {"type": "object", "additionalProperties": true}, "bib_en": {"type": ["object", "null"], "additionalProperties": true}, "bib_by": {"type": "object", "additionalProperties": {"type": "string"}}, "records": {"type": "integer"}, "proposals": {"type": "integer"}, "files": {"type": "array", "items": {"$ref": "#/components/schemas/DocumentFile"}}}}
+    DocumentTypes: {"type": "object", "additionalProperties": false, "required": ["items"], "properties": {"items": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["code", "csl", "genre", "name", "fields"], "properties": {"code": {"type": "string"}, "csl": {"type": "string"}, "genre": {"type": ["string", "null"]}, "name": {"type": "object", "additionalProperties": false, "required": ["ru", "en"], "properties": {"ru": {"type": "string"}, "en": {"type": "string"}}}, "fields": {"type": "array", "items": {"type": "string"}}}}}}}
+    CardProposal: {"type": "object", "additionalProperties": false, "required": ["id", "card", "origin", "created", "fields"], "properties": {"id": {"type": "string", "format": "uuid"}, "card": {"type": "string", "format": "uuid"}, "origin": {"type": "string", "description": "zotero, import, service, agent, pattern, file"}, "created": {"type": "string", "format": "date-time"}, "fields": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["name", "value", "current"], "properties": {"name": {"type": "string"}, "value": {}, "current": {}, "latin": {}}}}, "tags": {"type": "array", "items": {"type": "string"}}}}
+    CardProposals: {"type": "object", "additionalProperties": false, "required": ["items"], "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/CardProposal"}}}}
+    ProposalAccept: {"type": "object", "additionalProperties": false, "required": ["items"], "properties": {"items": {"type": "array", "minItems": 1, "maxItems": 500, "items": {"type": "object", "additionalProperties": false, "required": ["id"], "properties": {"id": {"type": "string", "format": "uuid"}, "fields": {"type": "array", "items": {"type": "string"}, "description": "Only these fields of the proposal; absent — all"}, "edit": {"type": "object", "additionalProperties": true, "description": "Values the person changed before «Принять»: these fields get person:<uid>"}}}}}}
+    ProposalAccepted: {"type": "object", "additionalProperties": false, "required": ["accepted", "stale", "cards"], "properties": {"accepted": {"type": "integer"}, "stale": {"type": "integer"}, "cards": {"type": "array", "items": {"type": "string", "format": "uuid"}}}}
     DocJob: {"type": "object", "additionalProperties": false, "required": ["id", "kind", "state", "total", "done", "failed", "started_at", "stopped_at", "finished_at"], "properties": {"id": {"type": "string", "format": "uuid"}, "kind": {"type": "string"}, "state": {"type": "string", "enum": ["running", "stopped", "done", "failed"]}, "total": {"type": ["integer", "null"]}, "done": {"type": "integer"}, "failed": {"type": "integer"}, "started_at": {"type": "string", "format": "date-time"}, "stopped_at": {"type": ["string", "null"], "format": "date-time"}, "finished_at": {"type": ["string", "null"], "format": "date-time"}}}
     DocumentList: {"type": "object", "additionalProperties": false, "required": ["items", "next"], "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/DocumentEntry"}}, "next": {"type": ["integer", "null"]}}}
     DocumentGraph:
