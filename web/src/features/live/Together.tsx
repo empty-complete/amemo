@@ -5,6 +5,7 @@ import { Button } from "@heroui/react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { api } from "../../api/client";
+import { ApiError } from "../../api/errors";
 import { draftFile } from "../write/drafts";
 import type { SharedText } from "./collab";
 import { userOf } from "./cursors";
@@ -188,7 +189,10 @@ export function useTogether(i: TogetherInput): Together {
         left: inst.left,
         at: new Date().toISOString(),
       };
-      void api.PUT("/live/drafts/{ref}", { params: { path: { ref: record } }, body: body as never });
+      // a refused keeping (no service, a private mark): the text is still in the editor and in the browser
+      void api
+        .PUT("/live/drafts/{ref}", { params: { path: { ref: record } }, body: body as never })
+        .catch(() => undefined);
     }, KEEP);
     return () => clearTimeout(timer);
   }, [shared, tick, record, crystal]);
@@ -197,9 +201,12 @@ export function useTogether(i: TogetherInput): Together {
   useEffect(() => {
     if (!i.enabled || shared) return;
     let gone = false;
-    void api.GET("/live/drafts/{ref}", { params: { path: { ref: record } } }).then(({ data }) => {
-      if (!gone && data && typeof data === "object") setUnsaved(data as unknown as SharedDraft);
-    });
+    void api
+      .GET("/live/drafts/{ref}", { params: { path: { ref: record } } })
+      .then(({ data }) => {
+        if (!gone && data && typeof data === "object") setUnsaved(data as unknown as SharedDraft);
+      })
+      .catch(() => undefined); // 404: no unsaved shared text here
     return () => {
       gone = true;
     };
@@ -222,7 +229,7 @@ export function useTogether(i: TogetherInput): Together {
 
   const drop = () => {
     setUnsaved(null);
-    void api.DELETE("/live/drafts/{ref}", { params: { path: { ref: record } } });
+    void api.DELETE("/live/drafts/{ref}", { params: { path: { ref: record } } }).catch(() => undefined);
   };
 
   const ask =
@@ -278,23 +285,31 @@ export function useTogether(i: TogetherInput): Together {
     if (!inst || !key.current) return "failed" as const;
     const frozen = await inst.freeze();
     if (!frozen.ok || typeof frozen.json?.version !== "number") return "failed" as const;
-    const { data, error, response } = await api.POST("/submit", {
-      body: {
-        proposals: [
-          {
-            target: "atom",
-            record_id: record,
-            payload: payload as never,
-            together: { room: key.current.room, version: frozen.json.version },
-          },
-        ],
-        links: links as never,
-      },
-    });
-    if (error) return response.status === 409 ? ("moved" as const) : ("failed" as const);
+    // the client throws on every refusal (ApiError): caught here, so the editor never stays busy
+    const sent = await api
+      .POST("/submit", {
+        body: {
+          proposals: [
+            {
+              target: "atom",
+              record_id: record,
+              payload: payload as never,
+              together: { room: key.current.room, version: frozen.json.version },
+            },
+          ],
+          links: links as never,
+        },
+      })
+      .catch((e: unknown) => (e instanceof ApiError ? e : new ApiError(0, "")));
+    if (sent instanceof ApiError || sent.error) {
+      const status = sent instanceof ApiError ? sent.status : sent.response.status;
+      return status === 409 ? ("moved" as const) : ("failed" as const);
+    }
     // saved: the draft of this computer goes (rules 1 and 2 of the deletion also run on the service)
-    void api.DELETE("/live/drafts/{ref}", { params: { path: { ref: record } } });
-    return (data as { same?: string } | undefined)?.same === "main" ? ("same" as const) : ("saved" as const);
+    void api.DELETE("/live/drafts/{ref}", { params: { path: { ref: record } } }).catch(() => undefined);
+    return (sent.data as { same?: string } | undefined)?.same === "main"
+      ? ("same" as const)
+      : ("saved" as const);
   };
 
   const leave = () => {
