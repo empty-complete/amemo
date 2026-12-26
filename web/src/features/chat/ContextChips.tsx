@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { IconButton } from "../../ui/IconButton";
 import type { Entry } from "./context";
 
 export function ContextChips({
@@ -49,16 +50,20 @@ export function ContextChips({
               )}
               {item.kind === "source" && <q>{item.source.quote}</q>}
               {item.kind === "draft" && <q>{item.quote}</q>}
-              <button
-                type="button"
+              {/* icons with their names for the reader, not words run into the title */}
+              <IconButton
+                icon="lock"
+                label={t("dialogue.pin")}
                 aria-pressed={!!item.pinned}
-                onClick={() => change(entries.map((x, j) => (j === i ? { ...x, pinned: !x.pinned } : x)))}
-              >
-                {t("dialogue.pin")}
-              </button>
-              <button type="button" onClick={() => change(entries.filter((_, j) => j !== i))}>
-                {t("dialogue.remove")}
-              </button>
+                className="chat-chip__tool"
+                onPress={() => change(entries.map((x, j) => (j === i ? { ...x, pinned: !x.pinned } : x)))}
+              />
+              <IconButton
+                icon="cross"
+                label={t("dialogue.remove")}
+                className="chat-chip__tool"
+                onPress={() => change(entries.filter((_, j) => j !== i))}
+              />
             </li>
           );
         })}
