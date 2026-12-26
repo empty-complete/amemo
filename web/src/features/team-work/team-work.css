@@ -133,20 +133,10 @@
 .tw-form__area {
   width: 100%;
   min-height: 5.5rem;
-  padding: var(--am-space-8) var(--am-space-12);
-  border: 1px solid var(--am-outline-variant);
-  border-radius: var(--am-radius-12);
-  background: var(--am-surface);
-  color: var(--foreground);
-  font: inherit;
   resize: none;
 }
-.tw-form__area:focus-visible {
-  outline: 2px solid var(--am-primary);
-  outline-offset: 1px;
-}
 .tw-form__area[aria-invalid="true"] {
-  border-color: var(--am-error);
+  border-color: var(--danger);
 }
 .tw-form__picked {
   display: flex;
@@ -192,6 +182,9 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--am-space-12);
+}
+.modal__in .tw-form__foot {
+  justify-content: flex-end;
 }
 .tw-form__missing {
   color: var(--muted);
@@ -248,10 +241,15 @@
   gap: var(--am-space-8);
 }
 .modal__in .tw-kinds__crystal {
+  /* the grid of the dialog must not squeeze the name of the crystal away */
+  min-height: 1.5em;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--muted);
+}
+.region-msg.tw-news__empty {
+  padding-inline: 0;
 }
 .tw-news__more {
   justify-self: start;

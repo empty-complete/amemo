@@ -137,11 +137,11 @@ export function AnswerQuestion({ view }: { view: View }) {
                 />
               </div>
               <div className="tw-form__foot">
-                <Button type="submit" isDisabled={!picked}>
-                  {t("teamwork.answer.menu")}
-                </Button>
                 <Button variant="ghost" onPress={() => setPicking(false)}>
                   {t("teamwork.deviation.cancel")}
+                </Button>
+                <Button type="submit" isDisabled={!picked}>
+                  {t("teamwork.answer.menu")}
                 </Button>
               </div>
             </form>

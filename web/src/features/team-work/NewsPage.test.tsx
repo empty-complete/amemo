@@ -75,11 +75,11 @@ test("без связи — последнее полученное и стро�
   expect(screen.getByRole("button", { name: "Отметить всё прочитанным" })).toBeDisabled();
 });
 
-test("пусто: «Нового нет.» и дата последней отметки", async () => {
+test("пусто: одно «Нового нет.», без даты последней отметки", async () => {
   teamWorkMock.state.news.set(MAIN_CRYSTAL, { events: [], mark: "2026-12-14T10:00:00+00:00" });
   await renderWithApp(<NewsPage />, "/");
   expect(await screen.findByText("Нового нет.")).toBeInTheDocument();
-  expect(screen.getByText(/Последняя отметка:/)).toBeInTheDocument();
+  expect(screen.queryByText(/Последняя отметка:/)).toBeNull();
 });
 
 test("«Всё» добавляет заметки", async () => {
