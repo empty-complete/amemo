@@ -69,6 +69,27 @@ def valid(key) -> bool:
     return isinstance(key, str) and 0 < len(key) <= MAX and re.fullmatch(r"[^\s{}%#\\,~]+", key) is not None
 
 
+def names_of(cards: list[dict]) -> list[tuple[dict, list[str]]]:
+    """The labels a written file gives each card (reference_list.collect: key, keys): the main ones of all cards are
+    reserved first, a taken or invalid one gets a tail; then each valid other name not taken yet (files-lists-6)."""
+    taken: set[str] = set()
+    mains = []
+    for card in cards:
+        key = card.get("key") if valid(card.get("key")) else None
+        key = key if key and key not in taken else make(card.get("bib") or {}, taken)
+        taken.add(key)
+        mains.append(key)
+    out = []
+    for card, key in zip(cards, mains):
+        names = [key]
+        for other in card.get("keys") or []:
+            if valid(other) and other not in taken:
+                taken.add(other)
+                names.append(other)
+        out.append((card, names))
+    return out
+
+
 def _taken(conn, reserved=()):
     return lambda k: k in reserved or conn.execute("SELECT 1 FROM cite_key WHERE key = %s LIMIT 1",
                                                    (k,)).fetchone() is not None
