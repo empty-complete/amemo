@@ -23,12 +23,16 @@ def run(world):
         obj = a.upload("Узлы/узел.md", data)
         label = unique("Узел крепления")
         ref = a.write(label, sources=[{"path": "Узлы/узел.md", "quote": text.strip()}])
+        mark = a.wire.mark()
         a.exchange()
         remote = a.remote()
         check(remote["unsent"] == 0, "the record of A stays unsent after the exchange", remote)
         world.notes.update(first=ref, first_label=label, file_digest="sha256:" + hashlib.sha256(data).hexdigest(),
                            file_object=obj["id"])
-    with step("B connects with the link A sent and has the record, its author, its history and the file"):
+        # a document leaves only with its own tick (s34): a record written straight into the crystal has none
+        check(not any(m == "PUT" and "/sync/objects/" in p for m, p in a.wire.requests(mark)),
+              "the document of the record left without a tick", a.wire.requests(mark))
+    with step("B connects with the link A sent and has the record, its author, its history and the place of its quote"):
         made = b.connect(world.notes["link_b"])
         check(made["preview"]["role"] == "member", "the connect dialog of B does not show the role member",
               made["preview"])
@@ -44,10 +48,9 @@ def run(world):
         source = sources[0]
         oid = (source.get("object") or "").removeprefix("obj:") or obj["id"]
         version = source.get("object_version") or 1
-        content = b.request("GET", f"/api/v1/objects/{oid}/versions/{version}/content")
-        got = content.encode() if isinstance(content, str) else content
-        check(got is not None and "Кронштейн КБ-14" in (got.decode() if isinstance(got, bytes) else str(got)),
-              "B cannot open the file of the record of A", source)
+        said = b.request("GET", f"/api/v1/objects/{oid}/versions/{version}/content", ok=(404,))
+        check(said == "The file is not in the cloud crystal.", "B is told something else about a file that never went",
+              said)
     with step("B sees what A did in the news of the crystal"):
         news = b.get(f"/api/v1/crystals/{b.team_id}/news", all="true")
         check(any(e["ref"] == ref and e["by"]["uid"] == a.uid for e in news["events"]),

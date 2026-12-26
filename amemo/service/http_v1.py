@@ -422,6 +422,7 @@ def _person_file(request: Request, conn) -> None:
 # a file of a cloud crystal that is not here answers in a plain line, not with an error page (lit-31): it opens in a
 # tab of its own
 CLOUD_LINES = {"taken": {"ru": "Автор забрал файл.", "en": "The author took the file back."},
+               "not_sent": {"ru": "Файла нет в облачном кристалле.", "en": "The file is not in the cloud crystal."},
                "away": {"ru": "Файл в облачном кристалле. Нажмите «Открыть».",
                         "en": "The file is in the cloud crystal. Press Open."}}
 
@@ -438,7 +439,7 @@ def _cloud_line(request: Request, conn, error: Exception) -> Response | None:
     if cloud is None:
         return None
     language = lang.current() or ("ru" if request.headers.get("accept-language", "").startswith("ru") else "en")
-    text = CLOUD_LINES["away" if cloud["stored"] else "taken"]["ru" if language == "ru" else "en"]
+    text = CLOUD_LINES["away" if cloud["stored"] else cloud_file.absence(conn, oid, n)]["ru" if language == "ru" else "en"]
     return Response(text, status_code=404, media_type="text/plain; charset=utf-8", headers=FILE_HEADERS)
 
 
