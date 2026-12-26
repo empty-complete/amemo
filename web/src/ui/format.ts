@@ -227,3 +227,38 @@ export function usd(cents: number, language: string) {
     minimumFractionDigits: cents % 100 ? 2 : 0,
   }).format(cents / 100);
 }
+
+/** Formula source without delimiters (a snippet cut inside a formula): a token with a TeX command and the short
+ * math tokens around it (T_d, =, a, -) go together, so no stump of the formula is left. */
+function dropTex(text: string) {
+  const parts = text.split(/(\s+)/);
+  const tex = (w: string) => /\\[a-zA-Z]+/.test(w);
+  const math = (w: string) => /^[\w{}()^=+\-*/.,:;<>|]{1,4}$/.test(w);
+  const drop = parts.map((w) => tex(w));
+  for (let i = 0; i < parts.length; i++) {
+    if (!drop[i]) continue;
+    for (let j = i - 1; j >= 0 && (/^\s+$/.test(parts[j] ?? "") || math(parts[j] ?? "")); j--) drop[j] = true;
+    for (let j = i + 1; j < parts.length && (/^\s+$/.test(parts[j] ?? "") || math(parts[j] ?? "")); j++)
+      drop[j] = true;
+  }
+  return parts.map((w, i) => (drop[i] ? " " : w)).join("");
+}
+
+/** A preview line of a record without its markup: formula source (TeX, closed or cut off) and the marks of Markdown
+ * go, the words stay. Used by the record card and by the search results. */
+export function plainPreview(text: string) {
+  return (
+    dropTex(
+      text
+        .replace(/\$\$[\s\S]*?(\$\$|$)/g, " ")
+        .replace(/\\\[[\s\S]*?(\\\]|$)/g, " ")
+        .replace(/\\\([\s\S]*?(\\\)|$)/g, " ")
+        .replace(/\$[^$\n]*\$/g, " "),
+    )
+      .replace(/[#*`>|[\]]+/g, "")
+      // «_» of emphasis goes; inside a code (SNIP_2) it stays
+      .replace(/(^|[^\p{L}\p{N}])_+|_+(?![\p{L}\p{N}])/gu, "$1")
+      .replace(/\s+/g, " ")
+      .trim()
+  );
+}

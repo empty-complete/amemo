@@ -226,7 +226,6 @@ export function HomeMap({
                 : t("map.name")
             : `${t("map.name")} · ${t("crystals.count", { count: crystals.length })}`,
         atoms: t("home.atoms", { count: summary.atoms }),
-        links: t("map.links", { count: summary.links }),
       })
     : "";
 
@@ -353,17 +352,14 @@ export function HomeMap({
           aria-label={t("roles.stats")}
         >
           {roles.data ? (
-            <>
-              <dl>
-                {Object.entries(vaultStats(roles.data)).map(([key, value]) => (
-                  <div key={key}>
-                    <dt>{t(`roles.stat_${key}`)}</dt>
-                    <dd>{value}</dd>
-                  </div>
-                ))}
-              </dl>
-              <p className="home__label">{t("roles.note", { scope: t(`roles.scope_${authorScope}`) })}</p>
-            </>
+            <dl>
+              {Object.entries(vaultStats(roles.data)).map(([key, value]) => (
+                <div key={key}>
+                  <dt>{t(`roles.stat_${key}`)}</dt>
+                  <dd>{value}</dd>
+                </div>
+              ))}
+            </dl>
           ) : roles.isError ? (
             <RegionState state="error" message={t("region.offline")} retry={() => roles.refetch()} />
           ) : statsOpen ? (

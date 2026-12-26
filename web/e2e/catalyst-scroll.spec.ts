@@ -72,7 +72,7 @@ test("a long answer without a chat model scrolls, its last button takes a click"
   await expect(log.getByRole("paragraph").filter({ hasText: /^Вывод 6:/ })).toBeAttached();
   // the field and the way to connect stay in sight while the log is long
   await expect(panel.getByRole("button", { name: "Подключить модель" })).toBeInViewport({ ratio: 1 });
-  await expect(panel.getByRole("button", { name: "Начать запрос с выбором контекста" })).toBeInViewport({
+  await expect(panel.getByRole("button", { name: "Выбрать контекст" })).toBeInViewport({
     ratio: 1,
   });
   // the wheel over the log scrolls it to the end; no script moves it

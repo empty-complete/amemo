@@ -9,10 +9,8 @@
   /* one column that never grows past the card, so a wide control cannot push the settings sideways */
   grid-template-columns: minmax(0, 1fr);
   min-width: 0;
-  padding: var(--s-sm) var(--s-md) var(--s-2xs);
-  border: 1px solid var(--separator);
-  border-radius: 12px;
-  background: var(--surface);
+  /* plain rows with thin lines, as in every other section of the settings: no frame of its own */
+  padding: 0 0 var(--s-sm);
 }
 /* a provider row (ProviderRow): flat, a hairline under it, no card */
 .kprov {
@@ -46,8 +44,14 @@
 /* строки выбора (провайдер, модель, усилие) — широкое поле; строки-переключатели — обычная ширина */
 /* only the agent picker: the shared select keeps a hidden native select inside, which matched here and squeezed
    the explanation of every row with a short select (where records go) into a narrow column */
-.kcard > .settings__row:has(.agentsel) {
+.kcard > .settings__row:has(.agentsel),
+.kcard > .settings__row:has(.agentsel) ~ .settings__row:has(.uisel) {
   grid-template-columns: minmax(min(8rem, 40%), 1fr) minmax(0, 30rem);
+}
+/* «Усилие» under the two pickers: a field as wide as theirs, so its label never jumps above it */
+.kcard > .settings__row:has(.agentsel) ~ .settings__row .uisel {
+  flex: 1 1 0;
+  width: 100%;
 }
 .keeper-set .settings__ctl > .agentsel,
 .keeper-set .settings__ctl > select {
@@ -124,7 +128,7 @@
   min-width: 0;
 }
 .kacc__acts {
-  gap: var(--s-2xs);
+  gap: var(--s-sm);
 }
 .kacc__badge {
   padding: 1px var(--s-xs);
@@ -198,11 +202,13 @@
 }
 .agentsel__chev {
   flex-shrink: 0;
-  rotate: 90deg;
   color: var(--muted);
 }
-.agentsel__menu .crymenu__item[data-selected] {
-  font-weight: 600;
+.agentsel[data-open] .agentsel__chev {
+  rotate: 180deg;
+}
+.agentsel__menu {
+  min-width: var(--trigger-width);
 }
 /* модель не запустилась: причина под полем, ответ программы, «Повторить» */
 .keeper-set__fail {
@@ -210,7 +216,7 @@
   grid-column: 1 / -1;
   justify-items: start;
   gap: var(--s-2xs);
-  margin-top: var(--s-2xs);
+  margin-block: var(--s-2xs) var(--s-sm);
   padding: var(--s-xs) var(--s-sm);
   border: 1px solid var(--danger);
   border-radius: var(--radius);
@@ -253,12 +259,9 @@
   margin-inline-start: auto;
   padding-inline-start: var(--s-sm);
 }
-.modelsel__alias {
+.modelsel__default {
   white-space: nowrap;
-  padding: 0 var(--s-2xs);
-  border-radius: 4px;
-  background: var(--press);
-  color: var(--press-ink);
+  color: var(--muted);
   font-size: var(--t-meta);
 }
 .modelsel__menu {
@@ -273,6 +276,13 @@
     grid-column: 2;
     justify-self: start;
     margin-top: var(--s-2xs);
+  }
+  /* an account with a usage bar: the bar and «Выбрать» take their own full line under the name */
+  .kacc__acts:has(.usagefig) {
+    width: 100%;
+  }
+  .kacc .usagefig {
+    justify-items: start;
   }
 }
 
@@ -315,8 +325,9 @@
 /* Settings → Каталист: the order of connections, each with a move-up icon */
 .kcard__order {
   display: flex;
-  flex-wrap: wrap;
-  gap: 4px 12px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
   margin: 0;
   padding: 0;
   list-style: none;

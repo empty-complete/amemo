@@ -132,7 +132,7 @@ export function Answer({ text, sources }: { text: string; sources: Source[] }) {
       />
       {term && (
         <span ref={bubble} id={tipId} role="tooltip" className="chat-termtip">
-          <strong>{term.term}</strong> {term.what} {term.use}
+          {term.what} {term.use}
         </span>
       )}
       {previewRef && (

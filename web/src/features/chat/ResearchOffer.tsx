@@ -1,7 +1,7 @@
 import { Button } from "@heroui/react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
@@ -108,6 +108,11 @@ export function ResearchOffer({
     },
   });
   const err = choose.error ?? preview.error ?? skip.error;
+  // a refusal stands under the form, which may run below the visible part of the preview: bring it into view
+  const refusal = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (err) refusal.current?.scrollIntoView?.({ block: "nearest" });
+  }, [err]);
   if (status === "skipped" || status === "started") return <p>{t("research." + status)}</p>;
   // the decisions in one order: the main one first, the wider permission next, «Изменить» and «Пропустить» last and plain
   const decisions = (status === "permitted" ? ["once", "auto", "revoke"] : ["once", "permit_day"]) as (
@@ -230,7 +235,11 @@ export function ResearchOffer({
           </div>
         </>
       )}
-      {err && <p role="alert">{errorText(err, t("chat.offline"))}</p>}
+      {err && (
+        <p ref={refusal} role="alert">
+          {errorText(err, t("chat.offline"))}
+        </p>
+      )}
     </section>
   );
 }

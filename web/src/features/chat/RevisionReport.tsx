@@ -327,13 +327,6 @@ export function RevisionReport({
         </p>
       )}
       {r.ended && <p>{t(`dialogue.codes.${r.ended}`)}</p>}
-      {r.coverage.pending > 0 && (
-        <p className="muted">
-          {t("dialogue.revision_pending_reason", {
-            state: stateText(t, r.job.state, r.job.proposal),
-          })}
-        </p>
-      )}
       {active && (
         <div className="cat-finding__buttons">
           {(r.job.state === "running" || r.job.state === "queued") && (

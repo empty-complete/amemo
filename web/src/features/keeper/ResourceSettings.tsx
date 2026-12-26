@@ -5,7 +5,7 @@ import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
 import type { components } from "../../api/schema";
 import { Fold } from "../../ui/Fold";
-import { usd } from "../../ui/format";
+import { formatDate, usd } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { Select } from "../../ui/Select";
 import { ResourceDecision } from "../chat/ResourceDecision";
@@ -123,7 +123,9 @@ export function ResourceSettings({ scope }: { scope: unknown[] }) {
             <Fold summary={t("keeper.resource_more")} className="kcard__more">
               {current.tariff.stale && (
                 <p className="muted" role="status">
-                  {t("keeper.resource_tariff_stale", { checked: current.tariff.checked })}
+                  {t("keeper.resource_tariff_stale", {
+                    checked: formatDate(current.tariff.checked, i18n.language),
+                  })}
                 </p>
               )}
               {/* the owner's order of connections: the first free one that can do a step runs it */}

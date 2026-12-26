@@ -1,3 +1,4 @@
+import { Button } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -5,8 +6,8 @@ import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
 import type { components } from "../../api/schema";
 import "../keeper/catalyst-ui.css";
-import { Check } from "../../ui/Check";
 import { Select } from "../../ui/Select";
+import { Row, Switch } from "../settings/Row";
 
 type Policy = components["schemas"]["BrowserPolicy"];
 export function BrowserSettings({ scope }: { scope: unknown[] }) {
@@ -33,10 +34,14 @@ export function BrowserSettings({ scope }: { scope: unknown[] }) {
       <h3>{t("research.browser")}</h3>
       {p && (
         <fieldset disabled={update.isPending}>
-          <Check checked={p.enabled} onChange={(enabled) => update.mutate({ ...p, enabled })}>
-            {t("research.enable")}
-          </Check>
-          <p className="muted">{t("research.domain_policy")}</p>
+          <Row label={t("research.enable")}>
+            <Switch
+              label={t("research.enable")}
+              checked={p.enabled}
+              disabled={update.isPending}
+              onChange={(enabled) => update.mutate({ ...p, enabled })}
+            />
+          </Row>
           <table>
             <tbody>
               {(["allowed", "denied"] as const).flatMap((k) =>
@@ -45,12 +50,13 @@ export function BrowserSettings({ scope }: { scope: unknown[] }) {
                     <td>{h}</td>
                     <td>{t("research." + k)}</td>
                     <td>
-                      <button
-                        type="button"
-                        onClick={() => update.mutate({ ...p, [k]: p[k].filter((v) => v !== h) })}
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onPress={() => update.mutate({ ...p, [k]: p[k].filter((v) => v !== h) })}
                       >
                         {t("research.remove")}
-                      </button>
+                      </Button>
                     </td>
                   </tr>
                 )),
@@ -70,13 +76,14 @@ export function BrowserSettings({ scope }: { scope: unknown[] }) {
             <option value="denied">{t("research.denied")}</option>
             <option value="allowed">{t("research.allowed")}</option>
           </Select>
-          <button
-            type="button"
-            disabled={!host.trim()}
-            onClick={() => update.mutate({ ...p, [rule]: [...p[rule], host.trim()] })}
+          <Button
+            size="sm"
+            variant="outline"
+            isDisabled={!host.trim()}
+            onPress={() => update.mutate({ ...p, [rule]: [...p[rule], host.trim()] })}
           >
             {t("research.add")}
-          </button>
+          </Button>
         </fieldset>
       )}
       {(query.error || update.error) && (

@@ -7,6 +7,7 @@ import { api, data } from "../../api/client";
 import { ApiError, errorText } from "../../api/errors";
 import type { components } from "../../api/schema";
 import { Check } from "../../ui/Check";
+import { CrystalLabel } from "../../ui/CrystalLabel";
 import { useCrystalAttention } from "../../ui/crystal/signals";
 import { Fold } from "../../ui/Fold";
 import { langOf } from "../../ui/lang";
@@ -199,12 +200,7 @@ function FindingCard({
             {offer && (
               <div className="cat-finding__offer">
                 <p className="muted">
-                  {[
-                    offerKind,
-                    offer.author && stepName(t, offer.author),
-                    offer.author?.model,
-                    offer.destination_name,
-                  ]
+                  {[offerKind, offer.author && stepName(t, offer.author), offer.author?.model]
                     .filter(Boolean)
                     .join(" · ")}
                 </p>
@@ -221,6 +217,12 @@ function FindingCard({
                       </option>
                     ))}
                   </Select>
+                )}
+                {/* where the record goes: the crystal with its mark, as on the record cards */}
+                {offer.destination_name && (
+                  <p className="muted">
+                    <CrystalLabel name={offer.destination_name} />
+                  </p>
                 )}
                 {offer.links && offer.links.length > 0 && (
                   <ul className="cat-finding__links" aria-label={t("dialogue.finding_links")}>
@@ -311,6 +313,8 @@ export function Result({ job, thread, refresh }: { job: DialogueJob; thread: str
       }
     | undefined;
   const cited = result?.findings?.some((f) => f.citations?.length);
+  // a schema that did not come out is said by the proposal itself, never as «done»
+  const noSchema = !!proposal && (proposal.invalid || !proposal.preview);
   return (
     <>
       {/* the state and who answered in one line */}
@@ -318,7 +322,8 @@ export function Result({ job, thread, refresh }: { job: DialogueJob; thread: str
         {/* a job that asks a question says so in the question itself, not in a state line above it */}
         {[
           (job.state === "waiting_user" && job.proposal) ||
-          (job.state === "waiting_budget" && job.proposal?.waiting)
+          (job.state === "waiting_budget" && job.proposal?.waiting) ||
+          noSchema
             ? null
             : stateText(t, job.state, job.proposal),
           last && stepName(t, last),

@@ -325,7 +325,7 @@ const MapCanvas = forwardRef<MapCanvasApi, MapCanvasProps>(function MapCanvas(pr
       };
     },
     fit() {
-      if (fg.current) fitCapped(fg.current, live.current.reducedMotion, fit.current);
+      if (fg.current) fitCapped(fg.current, live.current.reducedMotion, fit.current, live.current.hidden);
     },
     focus(id) {
       const n = nodes.current.get(id);
@@ -366,8 +366,14 @@ const MapCanvas = forwardRef<MapCanvasApi, MapCanvasProps>(function MapCanvas(pr
 export default MapCanvas;
 
 /** Вписать карту с полями под заголовок и легенду; маленькую базу не раздувать сильнее 1.6×. */
-function fitCapped(g: ForceGraph<N, L>, reduced: boolean, fit: { at: number; zoom: number }) {
-  const bounds = g.getGraphBbox((n) => Number.isFinite(n.x) && Number.isFinite(n.y));
+function fitCapped(
+  g: ForceGraph<N, L>,
+  reduced: boolean,
+  fit: { at: number; zoom: number },
+  hidden?: Set<string>,
+) {
+  // only what is shown: the records an author scope hides keep their place but do not widen the frame
+  const bounds = g.getGraphBbox((n) => Number.isFinite(n.x) && Number.isFinite(n.y) && !hidden?.has(n.id));
   const width = g.width();
   const height = g.height();
   if (!bounds || !width || !height) return;

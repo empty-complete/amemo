@@ -77,7 +77,10 @@ export default function Map3D(
     // zoomToFit читает мировые матрицы; при reduced motion первый кадр ещё мог не отрисоваться.
     if (mode === "manual") fg.scene().updateMatrixWorld(true);
     const padding = mode === "growing" && count > 1 ? fg.height() * 0.2 : fitPadding;
-    fg.zoomToFit(mode === "manual" && !live.current.reducedMotion ? 600 : 0, padding);
+    // what an author scope hides keeps its place but does not widen the frame
+    fg.zoomToFit(mode === "manual" && !live.current.reducedMotion ? 600 : 0, padding, (node) => {
+      return !live.current.hidden?.has((node as N).id);
+    });
   }, []);
   useImperativeHandle(
     p.ref,

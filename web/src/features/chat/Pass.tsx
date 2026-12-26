@@ -67,7 +67,6 @@ export function PassButton({ disabled }: { disabled: boolean }) {
       >
         {running ? t("chat.pass.button_running") : t("chat.runPass")}
       </button>
-      {!running && <span className="chat-note">{t("chat.passHelp")}</span>}
     </p>
   );
 }
