@@ -389,6 +389,12 @@
     "key_save": "Сохранить запись",
     "key_search": "Поиск",
     "key_collapse": "Свернуть все папки",
+    "key_review_next": "Проверка: дальше",
+    "key_review_previous": "Проверка: назад",
+    "key_review_accept": "Проверка: подтвердить",
+    "key_review_refuse": "Проверка: отклонить",
+    "key_review_advice": "Проверка: как советует Каталист",
+    "key_review_skip": "Проверка: пропустить",
     "core": {
       "map.home": "Карта памяти",
       "map.record": "Окрестность у записи"

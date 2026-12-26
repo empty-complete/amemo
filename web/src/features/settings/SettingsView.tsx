@@ -408,11 +408,21 @@ function Hotkeys() {
     [`${MOD}K`, t("settings.key_search")],
     ["Shift+C", t("settings.key_collapse")],
   ];
+  // the keys of «Проверка» work only on its page
+  const review: [string, string][] = [
+    ["J", t("settings.key_review_next")],
+    ["K", t("settings.key_review_previous")],
+    ["Y", t("settings.key_review_accept")],
+    ["N", t("settings.key_review_refuse")],
+    ["A", t("settings.key_review_advice")],
+    ["S", t("settings.key_review_skip")],
+  ];
   const rows: [string, string][] = [
     ...[...registry.commands.values()]
       .filter((c) => c.keys)
       .map((c) => [c.keys ?? "", c.title[lang]] as [string, string]),
     ...editor,
+    ...review,
   ];
   return (
     <table className="settings__keys">

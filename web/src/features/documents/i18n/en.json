@@ -296,7 +296,8 @@
       "count_many": "Copies: {{count}} files, {{size}}",
       "do": {
         "remove": "Remove copies",
-        "confirm": "Remove"
+        "confirm": "Remove",
+        "cancel": "Cancel"
       },
       "will": "{{count}} will be removed.",
       "nowhere": "{{count}} will stay.",

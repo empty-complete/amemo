@@ -389,6 +389,12 @@
     "key_save": "Save the record",
     "key_search": "Search",
     "key_collapse": "Collapse all folders",
+    "key_review_next": "Review: next",
+    "key_review_previous": "Review: previous",
+    "key_review_accept": "Review: confirm",
+    "key_review_refuse": "Review: reject",
+    "key_review_advice": "Review: as Catalyst advises",
+    "key_review_skip": "Review: skip",
     "core": {
       "map.home": "Memory Map",
       "map.record": "Neighbourhood on a record"

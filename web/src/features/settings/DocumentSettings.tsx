@@ -354,24 +354,39 @@ function Copies() {
         size: formatSize(counts.data.bytes, i18n.language),
       })}
     >
-      <Button size="sm" variant="secondary" onPress={() => setAsking(!asking)}>
-        <Icon name="trash" />
-        {t("docs.copies.do.remove")}
-      </Button>
-      {asking && p && (
-        <>
-          <span>{t("docs.copies.will", { count: p.will })}</span>
-          {p.nowhere > 0 && <span>{t("docs.copies.nowhere", { count: p.nowhere })}</span>}
-          {p.drives.length > 0 && <span>{t("docs.copies.drives", { drives: p.drives.join(", ") })}</span>}
-          <Button
-            size="sm"
-            variant="danger"
-            isDisabled={remove.isPending || p.will === 0}
-            onPress={() => remove.mutate()}
-          >
-            {t("docs.copies.do.confirm")}
-          </Button>
-        </>
+      {asking && p ? (
+        <span className="docset__ask">
+          <span>
+            {t("docs.copies.will", { count: p.will })}
+            {p.nowhere > 0 && ` ${t("docs.copies.nowhere", { count: p.nowhere })}`}
+          </span>
+          {p.drives.length > 0 && (
+            <small className="muted">{t("docs.copies.drives", { drives: p.drives.join(", ") })}</small>
+          )}
+          <span className="docset__do">
+            <Button size="sm" variant="ghost" isDisabled={remove.isPending} onPress={() => setAsking(false)}>
+              {t("docs.copies.do.cancel")}
+            </Button>
+            <Button
+              size="sm"
+              variant="danger"
+              isDisabled={remove.isPending || p.will === 0}
+              onPress={() => remove.mutate()}
+            >
+              {t("docs.copies.do.confirm")}
+            </Button>
+          </span>
+        </span>
+      ) : (
+        <Button
+          size="sm"
+          variant="secondary"
+          isPending={asking && !err}
+          onPress={() => (asking ? void preview.refetch() : setAsking(true))}
+        >
+          <Icon name="trash" />
+          {t("docs.copies.do.remove")}
+        </Button>
       )}
       {err && (
         <span className="fielderr" role="alert">

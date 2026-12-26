@@ -79,7 +79,7 @@ test("«Сохранить»: short and different passwords are refused here, th
   await user.click(await within(region).findByRole("button", { name: "Сохранить" }));
   const dialog = await screen.findByRole("dialog");
   expect(within(dialog).getByRole("heading", { name: "Сохранить ключ" })).toBeInTheDocument();
-  expect(within(dialog).getByText("Потерянный ключ не вернуть.")).toBeInTheDocument();
+  expect(within(dialog).getByText("Ключ только у вас. Потеряете — сделаете новый.")).toBeInTheDocument();
   const [password, again] = within(dialog).getAllByDisplayValue("") as [HTMLElement, HTMLElement];
   await user.type(password, "липа-Кедр");
   expect(within(dialog).getByRole("alert")).toHaveTextContent("Ещё 3 знака");

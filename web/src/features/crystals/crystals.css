@@ -167,12 +167,6 @@
   gap: var(--s-xs);
   padding-top: var(--s-2xs);
 }
-@media (max-width: 40rem) {
-  .crymerge__actions {
-    flex-direction: column-reverse;
-    align-items: flex-end;
-  }
-}
 
 /* «Перенести в кристалл» (P-02, P-05): a framed list, one choice with a check; buttons stay side by side */
 .modal.crymove {

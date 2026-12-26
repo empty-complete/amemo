@@ -14,7 +14,7 @@
     "open": "not saved",
     "save": "Save",
     "save_key": "Save key",
-    "only_you": "A lost key cannot be recovered.",
+    "only_you": "Only you have the key. If you lose it, make a new one.",
     "saved_at": "saved {{when}}",
     "absent": "not on this computer",
     "missing": "No key here",

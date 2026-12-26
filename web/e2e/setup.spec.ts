@@ -159,7 +159,7 @@ test("карусель: следующий пример, пауза, подпи�
   await open(page, "step=install&freeze=download&lang=en", "light");
   const carousel = page.getByRole("region", { name: "What amemo does" });
   const caption = carousel.locator(".car__cap");
-  await expect(caption).toHaveText("Atoms, objects and their links.");
+  await expect(caption).toHaveText("Records, objects and their links.");
   await carousel.getByRole("button", { name: "Next example" }).click();
   await expect(caption).toContainText("One line: claim");
   await expect(carousel.getByRole("button", { name: "Example 2" })).toHaveAttribute("aria-current", "true");

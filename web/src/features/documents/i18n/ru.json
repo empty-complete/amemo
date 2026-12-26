@@ -296,7 +296,8 @@
       "count_other": "Копии: {{count}} файла, {{size}}",
       "do": {
         "remove": "Убрать копии",
-        "confirm": "Убрать"
+        "confirm": "Убрать",
+        "cancel": "Отмена"
       },
       "will": "Уберём {{count}}.",
       "nowhere": "Оставим {{count}}.",

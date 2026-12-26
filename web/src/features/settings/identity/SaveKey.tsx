@@ -36,13 +36,9 @@ export function SaveKey({
   const [failure, setFailure] = useState("");
   const [busy, setBusy] = useState(false);
   const short = MIN_PASSWORD - length(password);
-  const hint = locked
-    ? ""
-    : password && short > 0
-      ? t("identity.short", { count: short })
-      : again && again !== password
-        ? t("identity.differ")
-        : "";
+  // each line stands under its own field
+  const tooShort = !locked && password && short > 0 ? t("identity.short", { count: short }) : "";
+  const differ = !locked && !tooShort && again && again !== password ? t("identity.differ") : "";
   const ready = locked || (short <= 0 && again === password);
   const save = async () => {
     if (!ready) return;
@@ -68,7 +64,7 @@ export function SaveKey({
       setBusy(false);
     }
   };
-  const error = failure || hint;
+  const error = failure || differ;
   return (
     <KeyDialog
       title={t("identity.save_key")}
@@ -105,12 +101,17 @@ export function SaveKey({
               // biome-ignore lint/a11y/noAutofocus: the window opens on the person's press; the password comes first
               autoFocus
               value={password}
-              aria-invalid={!!error || undefined}
+              aria-invalid={!!tooShort || undefined}
               onChange={(e) => {
                 setPassword(e.target.value);
                 setFailure("");
               }}
             />
+            {tooShort && (
+              <span className="fielderr" role="alert">
+                {tooShort}
+              </span>
+            )}
           </label>
           <label>
             {t("identity.again")}
@@ -119,6 +120,7 @@ export function SaveKey({
               type="password"
               autoComplete="new-password"
               value={again}
+              aria-invalid={!!differ || undefined}
               onChange={(e) => {
                 setAgain(e.target.value);
                 setFailure("");

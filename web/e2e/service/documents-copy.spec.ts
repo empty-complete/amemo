@@ -43,7 +43,7 @@ test("«Хранить копию» and «Убрать копию» on the page 
   // other tests of the same base keep copies too: the count is theirs and this one
   await expect(settings.getByText(/^Копии: \d+ файл/)).toBeVisible();
   await settings.getByRole("button", { name: "Убрать копии" }).click();
-  await expect(settings.getByText(/^Уберём \d+\.$/)).toBeVisible();
+  await expect(settings.getByText(/^Уберём \d+\./)).toBeVisible();
   await page.keyboard.press("Escape");
   const dropped = page.waitForResponse((r) => r.url().endsWith("/copy") && r.request().method() === "DELETE");
   await block.getByRole("button", { name: "Убрать копию" }).click();

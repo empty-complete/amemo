@@ -535,6 +535,17 @@
   border-radius: 999px;
   background: var(--press);
 }
+/* «Убрать копии»: what goes, then «Отмена» and «Убрать» side by side */
+.docset__ask {
+  display: grid;
+  gap: var(--s-2xs);
+  justify-items: end;
+  text-align: end;
+}
+.docset__do {
+  display: flex;
+  gap: var(--s-xs);
+}
 .docset__langs {
   display: flex;
   min-width: 0;
