@@ -7,6 +7,7 @@ import { useState } from "react";
 import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../../api/errors";
+import { Check } from "../../ui/Check";
 import { InfoTip } from "../../ui/InfoTip";
 import { keepDraft, type OwnCard, PEOPLE, showCard } from "./api";
 import "./i18n/load";
@@ -19,9 +20,10 @@ export function CardWindow({ own, name, onClose }: { own: OwnCard; name: string;
   const qc = useQueryClient();
   const clouds = own.crystals;
   const shownWhere = clouds.filter((c) => c.want).map((c) => c.remote);
+  const only = clouds.length === 1 ? clouds[0] : undefined;
   const [about, setAbout] = useState(own.draft.about ?? own.card?.about ?? "");
   const [where, setWhere] = useState<string[]>(
-    clouds.length === 1 ? [clouds[0].remote] : own.draft.where?.length ? own.draft.where : shownWhere,
+    only ? (only.older ? [] : [only.remote]) : own.draft.where?.length ? own.draft.where : shownWhere,
   );
   const [password, setPassword] = useState<string | null>(null);
   const [error, setError] = useState("");
@@ -70,6 +72,7 @@ export function CardWindow({ own, name, onClose }: { own: OwnCard; name: string;
             <textarea
               className="fld"
               rows={4}
+              aria-label={t("people.card.about")}
               placeholder={t("people.card.about_hint")}
               value={about}
               aria-invalid={long ? true : undefined}
@@ -83,22 +86,24 @@ export function CardWindow({ own, name, onClose }: { own: OwnCard; name: string;
             <fieldset className="people__where">
               <legend>{t("people.card.where")}</legend>
               {clouds.map((c) => (
-                <label key={c.remote} className="people__check">
-                  <input
-                    type="checkbox"
-                    checked={where.includes(c.remote)}
-                    onChange={(e) =>
-                      setWhere((w) => (e.target.checked ? [...w, c.remote] : w.filter((x) => x !== c.remote)))
-                    }
-                  />
-                  {c.crystal}
-                </label>
+                <Check
+                  key={c.remote}
+                  className="people__check"
+                  checked={where.includes(c.remote)}
+                  disabled={!!c.older}
+                  onChange={(on) =>
+                    setWhere((w) => (on ? [...w, c.remote] : w.filter((x) => x !== c.remote)))
+                  }
+                >
+                  {c.older ? `${c.crystal} · ${t("people.card.older")}` : c.crystal}
+                </Check>
               ))}
             </fieldset>
           )}
-          {clouds.length === 1 && (
+          {only && (
             <p className="people__muted">
-              {t("people.card.where")}: {clouds[0].crystal}
+              {t("people.card.where")}: {only.crystal}
+              {only.older && ` · ${t("people.card.older")}`}
             </p>
           )}
           <p className="people__line">

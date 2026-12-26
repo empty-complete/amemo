@@ -60,7 +60,8 @@ AUTHORS_MAX = 200                      # авторов без участия в
 ACTIONS = ("team_init", "invite", "device_invite", "device_invite_for_member", "invitation_delete", "join",
            "join_device", "join_refused", "token_revoke", "role_change", "member_remove", "sign_in_refused",
            "ask", "ask_answer", "join_key", "admit", "name_change", "pass_on_change", "token_agent",
-           "key_add", "key_replace", "key_accept", "key_refuse", "key_cancel")
+           "key_add", "key_replace", "key_accept", "key_refuse", "key_cancel",
+           "people_close", "people_open", "people_brought")
 
 
 class TeamError(ValueError):
@@ -992,6 +993,8 @@ def _remove_one(conn, person: uuid.UUID, *, actor, address, by: uuid.UUID | None
     # вернуть исключённого может только «Вернуть», сделанное после исключения
     conn.execute("DELETE FROM invitation WHERE (member = %(p)s OR author = %(p)s) AND used_at IS NULL", {"p": person})
     expired = _expire_issued(conn, person, keep_own_devices=False)
+    from . import people                              # визитка и полка исключённого — в той же транзакции
+    people.left(conn, person)
     detail = {"role": role, "tokens_revoked": revoked, "invitations_expired": expired}
     if by is not None:                                # вместе с тем, через кого вошёл («Вошли за 7 дней»)
         detail["chain_of"] = str(by)

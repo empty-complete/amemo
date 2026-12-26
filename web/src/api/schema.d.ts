@@ -1113,6 +1113,61 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/people/cards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Business cards of the team server in the order of seq: the own cards of members, revocations and pointers together; who is a member is not said. Up to 100, next — where to read on. A person, not an AI. 404 on the own service */
+        get: operations["listCards"];
+        /** Lay cards {cards, mine}: mine — own ids, the server trusts only those it knows for this uid. A word for each card: kept, same, older, later, removed, off, bad, wait, other. A reader with a card of another — 403; up to 50 cards, 1 MiB (413 too_large), 10 requests a minute (429 too_many). A person, not an AI. 404 on the own service */
+        put: operations["putCards"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/people/cards/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove the cards of this person's ids by the token; a threshold stays (id and n for 365 days). A person, not an AI. 404 on the own service */
+        delete: operations["removeOwnCards"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/team/people/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Open the id again; access log people_open. Administrator */
+        put: operations["openTeamPerson"];
+        post?: never;
+        /** «Remove from server»: the card goes, the id is closed — nobody lays or brings it here; access log people_close. Administrator */
+        delete: operations["closeTeamPerson"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/people/me": {
         parameters: {
             query?: never;
@@ -4247,6 +4302,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/crystals/{id}/team/people/{card}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                card: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** PUT /team/people/{id} of the team server; the body is an empty object. Only a person. Off on a team server */
+        put: operations["openRemoteTeamPerson"];
+        post?: never;
+        /** DELETE /team/people/{id} of the team server. Only a person. Off on a team server */
+        delete: operations["closeRemoteTeamPerson"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/crystals/{id}/team/settings": {
         parameters: {
             query?: never;
@@ -6021,12 +6097,14 @@ export interface components {
                 /** Format: date-time */
                 changed_at: string | null;
             };
-            /** @description What this server can do beyond amem.sync/1 (an optional field: an older client ignores it, an older server has none). propose — a pushed record with propose waits for a member's decision whatever its base; withdraw — POST /review/items/{id}/withdraw; branches — revision documents carry parents and branch; agent_token — POST /team/tokens gives a token for AI; pass_on — GET and PUT /team/settings («Приглашают»); keys — GET and PUT /sync/keys, keys of the person document, key_sets and keys_mark */
+            /** @description What this server can do beyond amem.sync/1 (an optional field: an older client ignores it, an older server has none). propose — a pushed record with propose waits for a member's decision whatever its base; withdraw — POST /review/items/{id}/withdraw; branches — revision documents carry parents and branch; agent_token — POST /team/tokens gives a token for AI; pass_on — GET and PUT /team/settings («Приглашают»); keys — GET and PUT /sync/keys, keys of the person document, key_sets and keys_mark; people — GET and PUT /people/cards, DELETE /people/cards/me and the number people */
             features?: string[];
             /** @description «Приглашают: все» (feature pass_on) */
             pass_on?: boolean;
             /** @description Signature sets a client may sign with (feature keys) */
             key_sets?: string[];
+            /** @description The last number of the list of business cards (feature people): a client reads the list only when it grew */
+            people?: number;
             /** @description 16 characters of sha256 of the statements of the signed-in person and their states (feature keys): the same — nothing to present */
             keys_mark?: string;
             /** @description Administrator only (feature keys): how many ids wait for the administrator, the last one and its name (the point «Новый id») */
@@ -6583,9 +6661,27 @@ export interface components {
                 remote: string;
                 crystal: string;
                 want: boolean;
+                /** @description The last word of the server: kept, same, seen, old, wait, other, removed, later, bad; null — waiting for connection */
                 result: string | null;
+                /** @description The server has no business cards (no feature people): «older server» */
+                older?: boolean;
             }[];
             name_changed: boolean;
+        };
+        /** @description A signed business card as it travels: signed, sig, the public keys by id; a revocation by a computer key also carries computer */
+        CardEnvelope: {
+            signed: string;
+            sig: string;
+            public: {
+                [key: string]: string;
+            };
+            computer?: {
+                [key: string]: unknown;
+            };
+        };
+        CardClosed: {
+            id: string;
+            closed: boolean;
         };
         PersonMet: {
             crystal: string;
@@ -6635,8 +6731,14 @@ export interface components {
             };
             /** @description Comes with the ids of people (net-6) */
             same_id: null;
-            /** @description Comes with business cards (net-12) */
-            card: null;
+            /** @description The business card of this person held here (net-12); gone — revoked: «Card not shown» */
+            card: null | {
+                name: string | null;
+                about: string | null;
+                /** Format: date */
+                at: string | null;
+                gone: boolean;
+            };
         };
         /** @description The person of this service (amemo.identity): the permanent id shared by every crystal of this person, the display name and the local agent */
         Identity: {
@@ -11689,6 +11791,143 @@ export interface operations {
                 };
             };
             403: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listCards: {
+        parameters: {
+            query?: {
+                after?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        cards: components["schemas"]["CardEnvelope"][];
+                        next: number;
+                        more: boolean;
+                    };
+                };
+            };
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    putCards: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    cards: components["schemas"]["CardEnvelope"][];
+                    mine?: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        results: ("kept" | "same" | "older" | "later" | "removed" | "off" | "bad" | "wait" | "other")[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    removeOwnCards: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        removed: number;
+                    };
+                };
+            };
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    openTeamPerson: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardClosed"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    closeTeamPerson: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardClosed"];
+                };
+            };
+            400: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };
@@ -17861,6 +18100,62 @@ export interface operations {
                 };
             };
         };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    openRemoteTeamPerson: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                card: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    closeRemoteTeamPerson: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                card: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description OK */
             200: {

@@ -129,3 +129,14 @@
   gap: 6px;
   margin: 0;
 }
+
+/* Визитка на странице человека: «О себе» — текст, который можно скопировать, не ссылки */
+.people__about {
+  display: grid;
+  gap: 4px;
+}
+.people__abouttext {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}

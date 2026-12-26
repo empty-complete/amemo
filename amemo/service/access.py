@@ -157,6 +157,10 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("GET", f"{V}/team/log"): A, ("GET", f"{V}/team/authors"): A, ("PUT", f"{V}/team/me"): _r(READER, person=True),
     # ключи людей (net-6): свои id и компьютеры — сам человек любой роли, токеном человека; «Новые id» — администратор
     ("GET", f"{V}/sync/keys"): _r(READER, person=True), ("PUT", f"{V}/sync/keys"): _r(READER, person=True),
+    # визитки (net-12, amemo/service/http_people.py): список и своя визитка — человеку, не агенту
+    ("GET", f"{V}/people/cards"): _r(READER, person=True), ("PUT", f"{V}/people/cards"): _r(READER, person=True),
+    ("DELETE", f"{V}/people/cards/me"): _r(READER, person=True),
+    ("DELETE", f"{V}/team/people/{{id}}"): A, ("PUT", f"{V}/team/people/{{id}}"): A,
     ("GET", f"{V}/team/ids"): A, ("POST", f"{V}/team/ids/{{uid}}"): A,
     # выключено: Каталист и обслуживание
     ("POST", f"{V}/catalyst/revision/preview"): CAT, ("GET", f"{V}/catalyst/reports"): CAT,
@@ -250,6 +254,8 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("POST", f"{V}/crystals/{{id}}/team/tokens"): LOC, ("POST", f"{V}/crystals/{{id}}/team/tokens/revoke"): LOC,
     ("GET", f"{V}/crystals/{{id}}/team/settings"): LOC, ("PUT", f"{V}/crystals/{{id}}/team/settings"): LOC,
     ("GET", f"{V}/crystals/{{id}}/team/ids"): LOC, ("POST", f"{V}/crystals/{{id}}/team/ids/{{uid}}"): LOC,
+    ("DELETE", f"{V}/crystals/{{id}}/team/people/{{card}}"): LOC,
+    ("PUT", f"{V}/crystals/{{id}}/team/people/{{card}}"): LOC,
     # выключено: подтверждение привязки проекта — дело человека своего устройства, в его приложении
     ("GET", f"{V}/projects"): DEV, ("POST", f"{V}/projects/decide"): DEV, ("POST", f"{V}/projects/bind"): DEV,
     ("POST", f"{V}/projects/unbind"): DEV,

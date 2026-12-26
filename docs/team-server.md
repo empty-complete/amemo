@@ -296,6 +296,15 @@ it stays on that computer: records, the names at them and signatures do not chan
 models, AI tokens and the server page never see these names or numbers. Text written by AI carries a small «AI»
 bubble at the person's name; its tooltip is only the model and its effort, for example «Opus 5.6 XHigh».
 
+A member may write a business card (Profile → «Визитка»): the name of the Profile and a few words «О себе», signed by
+the member's own key. It reaches a server only after «Показать» for that crystal; the server keeps it only for an id it
+knows for that member (`GET`/`PUT /api/v1/people/cards`, feature `people`), and every member's amemo checks the
+signature and keeps the card, so it stays when the server is gone; a changed or foreign card is not kept. «Убрать»
+lays a revocation (or removes it by the token when the key is locked); copies others hold may stay. An administrator
+removes a card from the server and closes its id with `DELETE /api/v1/team/people/{id}` and opens it with `PUT`
+(access log `people_close`, `people_open`). Readers lay their own card; nobody brings the cards of others in this
+release step, AI tokens get 403 on every card address, and cards are not in search, MCP or the Catalyst.
+
 ### What the roles do not protect against
 
 - A device token belongs to the person. An agent that holds it can leave out `X-Amemo-Agent` on HTTP and act as

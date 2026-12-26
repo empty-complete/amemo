@@ -126,7 +126,65 @@ async def remove_own(request: Request) -> JSONResponse:
 
 NO_STORE = {"Cache-Control": "no-store", "Pragma": "no-cache"}
 
+
+# --- сервер команды: визитки (net-12; «Адреса», «Сервер»). В своей службе — 404, как остальные адреса команды ---
+
+async def _server(request: Request, operation):
+    """operation(conn, principal, crystal) на сервере команды; отказы people_net — problem+json."""
+    from .. import people_net, sync_docs
+    from .http_sync import _team
+    from .http_v1 import _call
+    principal = _team(request)
+
+    def run(conn):
+        try:
+            return operation(conn, principal, sync_docs.team_crystal(conn))
+        except people_net.CardsRefused as e:
+            raise problems.Problem(e.status, e.code, str(e)) from None
+    return await _call(request, run)
+
+
+async def cards(request: Request) -> JSONResponse:
+    """GET /api/v1/people/cards?after=&limit=: до 100 визиток по seq."""
+    from .. import people_net
+    from .http_sync import _int
+    after, limit = _int(request, "after", 0), _int(request, "limit", people_net.PAGE)
+    return JSONResponse(await _server(request, lambda c, p, crystal: people_net.listing(c, after=after, limit=limit)))
+
+
+async def cards_put(request: Request) -> JSONResponse:
+    """PUT /api/v1/people/cards {cards, mine}: по слову на визитку; 10 запросов в минуту."""
+    from .. import people_net
+    from .http_sync import _team
+    principal = _team(request)
+    body = await _body(request)
+    if not people_net.allow_put(principal.person):
+        raise problems.Problem(429, "too_many", "cards: up to 10 requests a minute", headers={"Retry-After": "60"})
+    return JSONResponse(await _server(request, lambda c, p, crystal: people_net.take(c, p, body, crystal=crystal)),
+                        headers=NO_STORE)
+
+
+async def cards_delete_mine(request: Request) -> JSONResponse:
+    """DELETE /api/v1/people/cards/me: визитки своих id убираются токеном, остаётся порог."""
+    from .. import people_net
+    return JSONResponse(await _server(request, lambda c, p, crystal: people_net.delete_mine(c, p.person,
+                                                                                            crystal=crystal)))
+
+
+async def team_close(request: Request) -> JSONResponse:
+    """DELETE /api/v1/team/people/{id}: «Убрать с сервера»; PUT — открыть id снова. Только администратор."""
+    from .. import people_net
+    kid = request.path_params["id"]
+    close = request.method == "DELETE"
+    return JSONResponse(await _server(request, lambda c, p, crystal: people_net.close_id(c, kid, actor=p.person,
+                                                                                         close=close)))
+
 ROUTES = [
+    # адреса сервера — раньше {who}: «cards» не id человека
+    Route(f"{API}/people/cards", cards, methods=["GET"]),
+    Route(f"{API}/people/cards", cards_put, methods=["PUT"]),
+    Route(f"{API}/people/cards/me", cards_delete_mine, methods=["DELETE"]),
+    Route(f"{API}/team/people/{{id}}", team_close, methods=["DELETE", "PUT"]),
     # me — раньше {who}: иначе «me» читался бы как id человека
     Route(f"{API}/people/me", me, methods=["GET"]),
     Route(f"{API}/people/me", draft, methods=["PUT"]),

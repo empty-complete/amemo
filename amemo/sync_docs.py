@@ -28,7 +28,8 @@ FORMAT = "amem.sync/1"
 # клиент не пересылает принятие: прежний сервер заменил бы основную версию предложением целиком
 # name — PUT /api/v1/team/me и имя этого человека в состоянии («Доступ», «Имя»)
 # keys — GET и PUT /sync/keys, поле keys у документа person, key_sets и keys_mark в состоянии (net-6)
-FEATURES = ("propose", "withdraw", "branches", "merge", "name", "agent_token", "pass_on", "keys")
+# people — визитки: GET и PUT /people/cards, DELETE /people/cards/me, номер people в состоянии (net-12)
+FEATURES = ("propose", "withdraw", "branches", "merge", "name", "agent_token", "pass_on", "keys", "people")
 SYNC_LOCK = 0x616D656D00000007          # ключ pg_advisory_xact_lock журнала: «amemo» + 7 (0036_crystal_sync.sql)
 LIMIT_DEFAULT, LIMIT_MAX = 500, 1000   # строк журнала в порции
 LOG_TAIL = 50                           # строк журналов статуса и папок в документе записи
@@ -95,7 +96,13 @@ def state(conn: psycopg.Connection, role: str | None, name: str | None = None, *
     return {"ontology": exchange.package(conn, crystal), "format": FORMAT, "base": str(crystal), "crystal": str(crystal), "last": seq,
             "mark": str(mark) if mark else None, "role": role, "name": name,
             "kinds": team_kinds.as_state(conn, crystal), "features": list(FEATURES), **_team_state(conn, role),
-            **_keys_state(conn, crystal, role, person)}
+            **_keys_state(conn, crystal, role, person), **_people_state(conn)}
+
+
+def _people_state(conn: psycopg.Connection) -> dict:
+    """Номер people: последнее значение people_seq — клиент читает список, только когда он больше прочитанного."""
+    from . import people_net
+    return people_net.server_state(conn)
 
 
 def _keys_state(conn: psycopg.Connection, crystal, role: str | None, person) -> dict:
