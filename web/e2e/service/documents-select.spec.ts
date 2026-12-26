@@ -37,7 +37,7 @@ test("«Верно», «Убрать» with a refusal and without, «Удали�
   await expect(bar(page)).toHaveCount(0);
   await page.getByRole("button", { name: "Черновики" }).click();
   await expect(row(page, `verify-${tag}`)).toHaveCount(0);
-  await page.getByRole("button", { name: "Все" }).click();
+  await page.getByRole("button", { name: "Все", exact: true }).click();
 
   // П6.25: the files of the sample are cited by its records; «Создать» gives them cards, «Убрать» is refused
   const top = page.locator(".docs-top", { hasText: "Без карточки" });
