@@ -245,12 +245,27 @@ def move(conn: psycopg.Connection, crystal_id, refs: list[str], *, agent: str) -
         before = dict(conn.execute("SELECT id, crystal FROM atom WHERE id = ANY(%s::uuid[])",
                                    ([record_id for _, record_id in unique],)).fetchall())
         moving = [(record_id, before[record_id]) for _, record_id in unique if before[record_id] != crystal_id]
+        _refuse_versions(conn, [record_id for record_id, _ in moving], crystal_id)
         if moving:
             conn.execute("UPDATE atom SET crystal = %s WHERE id = ANY(%s::uuid[])",
                          (crystal_id, [record_id for record_id, _ in moving]))
             _log_moves(conn, moving, agent=agent, person=person, crystal=crystal_id, at=at)
     return [{"ref": f"atm:{record_id}", "from": str(before[record_id]), "to": str(crystal_id),
              "moved": before[record_id] != crystal_id} for _, record_id in dict.fromkeys(resolved)]
+
+
+def _refuse_versions(conn: psycopg.Connection, atoms: list, crystal_id) -> None:
+    """A crystal holds one version of a record (0059: unique crystal and coalesce(origin, id)): a record whose version
+    is already there is not moved in — a normal refusal instead of a broken unique index."""
+    clash = conn.execute(
+        "SELECT a.id FROM atom a WHERE a.id = ANY(%s::uuid[]) AND (EXISTS (SELECT 1 FROM atom b WHERE b.crystal = %s "
+        "AND b.id <> a.id AND coalesce(b.origin, b.id) = coalesce(a.origin, a.id)) OR EXISTS (SELECT 1 FROM "
+        "version_pair p JOIN atom c ON c.id = p.cloud AND c.crystal = %s WHERE p.mine = a.id AND p.crystal = %s "
+        "AND p.different IS NULL)) ORDER BY a.id LIMIT 5",
+        (list(atoms), crystal_id, crystal_id, crystal_id)).fetchall()
+    if clash:
+        raise CrystalError("the crystal already has a version of " + ", ".join(f"atm:{r[0]}" for r in clash)
+                           + ": compare the versions instead of moving", code="version_there")
 
 
 def merge(conn: psycopg.Connection, crystal_id, into, *, agent: str) -> dict:
@@ -272,6 +287,7 @@ def merge(conn: psycopg.Connection, crystal_id, into, *, agent: str) -> dict:
         atoms = [row[0] for row in conn.execute("SELECT id FROM atom WHERE crystal = %s ORDER BY id", (source,))]
         last = records._lock_many(conn, [("atom", record_id) for record_id in atoms])
         at = max(_now(), last) if last else _now()
+        _refuse_versions(conn, atoms, target)
         if atoms:
             conn.execute("UPDATE atom SET crystal = %s WHERE id = ANY(%s::uuid[])", (target, atoms))
             _log_moves(conn, [(record_id, source) for record_id in atoms], agent=agent, person=person,

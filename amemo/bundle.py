@@ -328,7 +328,8 @@ def _links(conn, nodes: set[uuid.UUID]) -> list[dict]:
     """Связи с обоими концами в подборке, включая выведенные из оборота."""
     with conn.cursor(row_factory=dict_row) as cur:
         rows = cur.execute(
-            "SELECT id, rel, src_atom, dst_atom, note, qualifiers, confidence, created_at, "
+            # a link of a cloud copy leaves under the server's id (wire id), as its records do (fixes-storage-2)
+            "SELECT coalesce(origin, id) AS id, rel, src_atom, dst_atom, note, qualifiers, confidence, created_at, "
             "agent, retired_at FROM link WHERE src_atom = ANY(%(n)s) "
             "AND dst_atom = ANY(%(n)s) ORDER BY id", {"n": list(nodes)}).fetchall()
     return [{"id": str(r["id"]), "rel": r["rel"], "src": f"atm:{r['src_atom']}", "dst": f"atm:{r['dst_atom']}",
@@ -508,6 +509,72 @@ def _molecules(conn, atoms: set[uuid.UUID]) -> list[dict]:
     return out
 
 
+_UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+
+
+def _cloud_crystals(conn) -> set[uuid.UUID]:
+    """Crystals that are copies of a server's crystal (with a connection row; a restored copy gets one, remote.adopt)."""
+    return {r[0] for r in conn.execute("SELECT crystal FROM remote WHERE crystal IS NOT NULL").fetchall()}
+
+
+def _one_version(conn, atoms: dict[uuid.UUID, dict], crystal=None) -> tuple[dict[uuid.UUID, dict], int,
+                                                                             dict[str, str]]:
+    """One version per record (plan of versions, part 2): records with the same wire id (coalesce(origin, id)) are
+    versions of one record — the one of the chosen crystal goes into the bundle, else the personal one, else the
+    first. Returns the records kept, how many versions were left out, and local id → wire id of every record and
+    revision kept or left out that has one (the bundle speaks wire ids: another base knows the record by them)."""
+    if not atoms:
+        return atoms, 0, {}
+    cloud = _cloud_crystals(conn)
+    groups: dict[uuid.UUID, list[tuple[uuid.UUID, uuid.UUID]]] = {}
+    for atom_id, origin, home in conn.execute("SELECT id, origin, crystal FROM atom WHERE id = ANY(%s) ORDER BY id",
+                                              (list(atoms),)).fetchall():
+        groups.setdefault(origin or atom_id, []).append((atom_id, home))
+    kept, left_out, wire = {}, 0, {}
+    for w, rows in groups.items():
+        best = min(rows, key=lambda r: (r[1] != crystal, r[1] in cloud, r[0]))
+        kept[best[0]] = atoms[best[0]]
+        left_out += len(rows) - 1
+        for atom_id, _ in rows:
+            if atom_id != w:
+                wire[str(atom_id)] = str(w)
+    for rev_id, origin in conn.execute("SELECT id, origin FROM atom_revision WHERE atom_id = ANY(%s) "
+                                       "AND origin IS NOT NULL", (list(kept),)).fetchall():
+        wire[str(rev_id)] = str(origin)
+    return kept, left_out, wire
+
+
+def _to_wire(value, wire: dict[str, str]):
+    """Local ids in any string of value (ids, references atm:…, link ends) → wire ids."""
+    if not wire:
+        return value
+    if isinstance(value, str):
+        return _UUID.sub(lambda m: wire.get(m[0], m[0]), value)
+    if isinstance(value, uuid.UUID):
+        return uuid.UUID(wire.get(str(value), str(value)))
+    if isinstance(value, list):
+        return [_to_wire(v, wire) for v in value]
+    if isinstance(value, dict):
+        return {k: _to_wire(v, wire) for k, v in value.items()}
+    return value
+
+
+def _rows_to_wire(atom_rows: list[dict], wire: dict[str, str]) -> list[dict]:
+    """atoms.jsonl rows in wire ids; a revision whose body changed carries the hash of the body as written (for a
+    cloud row it is the server's hash again, origin_hash)."""
+    if not wire:
+        return atom_rows
+    out = []
+    for row in atom_rows:
+        new = _to_wire(row, wire)
+        for before, after in zip([row["revision"], *row.get("history", [])],
+                                 [new["revision"], *new.get("history", [])]):
+            if after["payload"] != before["payload"]:
+                after["content_hash"] = canon.content_hash(after["payload"])
+        out.append(new)
+    return out
+
+
 def gather(conn: psycopg.Connection, selection: Selection) -> dict[uuid.UUID, dict]:
     """Отбор и его замыкание по ссылкам тел: текущие ревизии записей (общее у подборки и заметок Markdown,
     notes_md). С проектом — и то, во что по part_of входят её объекты (атомы видов семьи object: датчик → стойка)."""
@@ -571,15 +638,19 @@ def _export(conn: psycopg.Connection, *, store, folder: Path, selection: Selecti
                 key, status, folder_, code = conn.execute("SELECT key,status,folder,kind FROM atom WHERE id=%s",
                                                           (atom_id,)).fetchone()
                 atoms[atom_id] = {**row, "key": key, "status": status, "folder": folder_, "code": code}
-        atom_rows = _record_rows(conn, "atom", atoms, with_history)
+        atoms, left_out, wire = _one_version(conn, atoms, crystal)
+        atom_rows = _rows_to_wire(_record_rows(conn, "atom", atoms, with_history), wire)
         if crystal is not None:
-            if any(_body_refs(r["payload"]) - atoms.keys() for a in atom_rows for r in [a["revision"], *a["history"]]):
+            inside = {uuid.UUID(wire.get(str(a), str(a))) for a in atoms}
+            if any(_body_refs(r["payload"]) - inside for a in atom_rows for r in [a["revision"], *a["history"]]):
                 raise BundleError("records in this crystal reference another crystal")
             portable.write(conn, work, crystal, atom_rows)
-        link_rows = _links(conn, set(atoms))
+        link_rows = _to_wire(_links(conn, set(atoms)), wire)
         source_rows, object_ids = [], set()
+        local_of = {v: k for k, v in wire.items()}
         for target, rows in (("atom", atom_rows),):
-            found = lookup.revisions_sources(conn, target, [r["revision"]["id"] for r in rows])
+            found = lookup.revisions_sources(conn, target, [local_of.get(r["revision"]["id"], r["revision"]["id"])
+                                                            for r in rows])
             for row in rows:
                 for revision in [row["revision"], *row.get("history", [])]:
                     for src in revision["payload"].get("sources") or []:
@@ -587,16 +658,19 @@ def _export(conn: psycopg.Connection, *, store, folder: Path, selection: Selecti
                             object_ids.add(_ref_uuid(src["object"]))
                     for attachment in revision["payload"].get("attachments", []):
                         object_ids.add(_ref_uuid(attachment["object"]))
-                for s in found[uuid.UUID(row["revision"]["id"])]:
+                local_revision = local_of.get(row["revision"]["id"], row["revision"]["id"])
+                for s in found.get(uuid.UUID(local_revision), []):
                     source_rows.append({"revision_id": row["revision"]["id"], "target": target, **s})
                     object_ids.add(_ref_uuid(s["object"]))
+        source_rows = _to_wire(source_rows, wire)
         object_rows = [{**lookup.get_object(conn, o), "status": lookup.object_status(conn, o)}
                        for o in sorted(object_ids)]
         pack_rows, concept_rows = _packs_used(conn, set() if crystal is not None else _codes(atom_rows, link_rows))
         base_id = conn.execute("SELECT value FROM meta WHERE key = 'base_id'").fetchone()
         if base_id is None:
             raise BundleError("the base has no base_id — run prepare")
-        split_rows, molecule_rows = _splits(conn, set(atoms)), _molecules(conn, set(atoms))
+        split_rows, molecule_rows = _to_wire(_splits(conn, set(atoms)), wire), _to_wire(_molecules(conn, set(atoms)),
+                                                                                        wire)
         for name, rows in zip(PARTS + DERIVED_PARTS, (atom_rows, link_rows, object_rows, source_rows,
                                                       concept_rows, split_rows, molecule_rows)):
             _write_jsonl(work / name, rows)
@@ -610,7 +684,9 @@ def _export(conn: psycopg.Connection, *, store, folder: Path, selection: Selecti
                     "counts": {"atoms": len(atom_rows), "links": len(link_rows),
                                "objects": len(object_rows), "sources": len(source_rows),
                                "concepts": len(concept_rows), "splits": len(split_rows),
-                               "molecules": len(molecule_rows)},
+                               "molecules": len(molecule_rows),
+                               # versions of the same record in other crystals, left out (one version per record)
+                               **({"left_out": left_out} if left_out else {})},
                     "parts": {name: _sha256(work / name) for name in _files(work)},
                     "with_files": with_files, "with_history": with_history, "with_packs": with_packs}
         try:
@@ -631,6 +707,9 @@ def _export(conn: psycopg.Connection, *, store, folder: Path, selection: Selecti
     finally:
         if work.exists():
             shutil.rmtree(work)
+    if left_out:
+        manifest = {**manifest, "warnings": [f"{left_out} other versions of records in the bundle (the same record in "
+                                             "another crystal) are left out: a bundle holds one version per record"]}
     return manifest
 
 
@@ -856,6 +935,8 @@ class _Rec:
     unconfirmed: list[dict] = field(default_factory=list)
     revision: records.Revision | None = None
     legacy: bool = False                 # строка entities.jsonl подборки amem.bundle/1: тело amem.entity/1
+    origin: uuid.UUID | None = None      # wire id of a record only a cloud copy has here: a personal one is created
+    cloud: tuple[uuid.UUID, uuid.UUID] | None = None     # that cloud row and its crystal (version_pair, found import)
 
     @property
     def ref(self) -> str:
@@ -1254,8 +1335,58 @@ def _original_author(row: dict) -> str | None:
     return None
 
 
+def _local_ids(conn, recs: list[_Rec], crystal=None) -> dict[str, str]:
+    """Records of the bundle by wire id → the version this import writes to (plan of versions, part 2): the personal
+    version (id or origin equal to the wire id, outside a cloud crystal; the chosen crystal first), else — when only a
+    cloud copy has the record — a new personal record with a local id and origin (the guarded cloud row is never
+    touched), else the wire id itself. Sets rec.record_id; returns wire id → local id where they differ."""
+    cloud = _cloud_crystals(conn)
+    target = crystal or conn.execute("SELECT amemo_main_crystal()").fetchone()[0]
+    out: dict[str, str] = {}
+    for rec in recs:
+        w = rec.record_id
+        rows = conn.execute("SELECT id, crystal FROM atom WHERE id = %(w)s OR origin = %(w)s ORDER BY id",
+                            {"w": w}).fetchall()
+        mine = sorted((r for r in rows if r[1] not in cloud), key=lambda r: (r[1] != target, r[0]))
+        if mine:
+            local = mine[0][0]
+        elif rows:
+            local = uuid7()
+            rec.origin, rec.cloud = w, (rows[0][0], rows[0][1])
+        else:
+            local = w
+        rec.record_id = local
+        if local != w:
+            out[str(w)] = str(local)
+    return out
+
+
+def _local_links(conn, rows: list[dict], ids: dict[str, str]) -> list[dict]:
+    """Links of the bundle in local ids: the ends as _local_ids mapped them, the id of the personal link with this
+    wire id (its id or origin), and a new id when only a link of a cloud copy holds it (that row is not touched)."""
+    cloud = _cloud_crystals(conn)
+    out = []
+    for link in rows:
+        link = {**link, "src": _to_wire(link.get("src"), ids), "dst": _to_wire(link.get("dst"), ids)}
+        try:
+            w = uuid.UUID(str(link.get("id")))
+        except ValueError:
+            out.append(link)
+            continue
+        held = conn.execute("SELECT l.id, a.crystal FROM link l JOIN atom a ON a.id = l.src_atom "
+                            "WHERE l.id = %(w)s OR l.origin = %(w)s ORDER BY l.id", {"w": w}).fetchall()
+        mine = [r[0] for r in held if r[1] not in cloud]
+        if mine:
+            link["id"] = str(mine[0])
+        elif held:
+            link["id"] = str(uuid7())
+        out.append(link)
+    return out
+
+
 def _plan_record(conn, rec: _Rec, vmap: dict[SourceKey, SourceKey], *, origin_base: str, own_base: str,
-                 trust: str, person: bool, warnings: list[str], collisions: list[str]) -> None:
+                 trust: str, person: bool, warnings: list[str], collisions: list[str],
+                 ids: dict[str, str] | None = None, crystal=None) -> None:
     """Действие для записи (разд. 4.3, шаг 6): created / unchanged / pending / skipped — тело, статус и пункты.
 
     Совпадением считается любая локальная ревизия записи (текущая, ждущая, отклонённая, старая), чей content_hash
@@ -1273,16 +1404,21 @@ def _plan_record(conn, rec: _Rec, vmap: dict[SourceKey, SourceKey], *, origin_ba
     except canon.CanonError as e:
         raise BundleError(f"{rec.ref}: the body of the revision does not reduce to the canonical form: {e}") from e
     key = rec.row.get("key")
-    local = conn.execute(f"SELECT status, key FROM {t} WHERE id = %s", (rec.record_id,)).fetchone()
+    local = conn.execute(f"SELECT status, key, crystal FROM {t} WHERE id = %s", (rec.record_id,)).fetchone()
     if local is not None and local[1] and key and local[1] != key:
         collisions.append(f"{rec.ref}: the local key is {local[1]}, in the bundle {key}")
     if key:
-        owner = lookup.by_key(conn, t, key)
+        # a key is unique inside one crystal: only a record of the crystal this row is written to owns it (a cloud
+        # copy's record with the key is another version, never the owner for a personal import; fixes-storage-2)
+        owner = conn.execute(f"SELECT id FROM {t} WHERE key = %s AND crystal = coalesce(%s, %s, "
+                             "amemo_main_crystal()) ORDER BY id LIMIT 1",
+                             (key, local[2] if local is not None else None, crystal)).fetchone()
+        owner = f"{PREFIX[t]}:{owner[0]}" if owner else None
         if owner is not None and owner != rec.ref:
             collisions.append(f"{t} {key}: locally {owner}, in the bundle {rec.ref}")
     # exact strings come back only where their NFC is the body value: the hash checked above still holds
     body = verbatim.apply(dict(incoming), rev.get("verbatim"))
-    body = dict(body)
+    body = dict(_to_wire(body, ids or {}))         # references by wire id → the local version written here
     if origin_base != own_base:
         body["provenance"] = {**(incoming.get("provenance") or {}), "origin_base": origin_base,
                               "origin_revision_hash": incoming_hash, "origin_agent": _original_author(rec.row)}
@@ -1799,13 +1935,16 @@ def import_(conn: psycopg.Connection, store, folder: Path, *, agent: str, trust:
                 if rev.get("ontology") is not None and (not schema or rev["ontology"] not in schema[1]):
                     raise BundleError("revision requires an unknown schema snapshot", code=DAMAGED)
         link_rows, object_rows = _read_jsonl(root, "links.jsonl"), _read_jsonl(root, "objects.jsonl")
+        wire_ids = {r.record_id for r in recs}
+        local_ids = _local_ids(conn, recs, crystal)
         if schema:
-            ids = {r.record_id for r in recs}
+            ids = wire_ids
             if (any(_body_refs(rev["payload"]) - ids for rec in recs
                     for rev in [rec.row["revision"], *rec.row.get("history", [])])
                     or any(_ref_uuid(link[k]) not in ids for link in link_rows for k in ("src", "dst"))
                     or conn.execute("SELECT 1 FROM atom WHERE id=ANY(%s::uuid[]) AND "
-                                    "crystal<>coalesce(%s,amemo_main_crystal()) LIMIT 1", (list(ids), crystal)).fetchone()):
+                                    "crystal<>coalesce(%s,amemo_main_crystal()) LIMIT 1",
+                                    ([r.record_id for r in recs], crystal)).fetchone()):
                 raise BundleError("full copy is not closed within the target crystal", code=DAMAGED)
         concepts = _read_jsonl(root, "concepts.jsonl")
         files = {f"sha256:{PurePosixPath(n).name}": root / n for n in manifest["parts"]
@@ -1818,7 +1957,8 @@ def import_(conn: psycopg.Connection, store, folder: Path, *, agent: str, trust:
         person = agent.startswith("person:")
         for rec in recs:
             _plan_record(conn, rec, vmap, origin_base=origin_base, own_base=own_base, trust=trust, person=person,
-                         warnings=warnings, collisions=collisions)
+                         warnings=warnings, collisions=collisions, ids=local_ids, crystal=crystal)
+        link_rows = _local_links(conn, link_rows, local_ids)
         new_links, retire = _plan_links(conn, link_rows, warnings, collisions)
         machine = _machine_links(link_rows)
         split_rows = _optional_jsonl(root, manifest, "splits.jsonl")
@@ -1882,6 +2022,7 @@ def import_(conn: psycopg.Connection, store, folder: Path, *, agent: str, trust:
                 cs, queued = _write(conn, recs, new_links, retire, object_rows, concepts, history, vmap, warnings,
                                     agent=agent, origin_base=origin_base, reason=reason, machine=machine,
                                     crystal=crystal, confirmed_credit=agent.startswith("person:") and trust == "keep")
+                _pair_imported(conn, recs)
                 if split_rows or molecule_rows:
                     cs, derived_counts = _write_derived(conn, split_rows, molecule_rows, cs, warnings, agent, reason)
                     counts.update(derived_counts)
@@ -1899,6 +2040,28 @@ def import_(conn: psycopg.Connection, store, folder: Path, *, agent: str, trust:
     legacy_entities.upgrade(conn)        # тела amem.entity/1, если какие-то стали текущими, — в форме атома
     return Imported(cs, counts, queued=queued, warnings=warnings, report=_report_json(report, names),
                     complete=not queued, kinds=new_kinds)
+
+
+def _parents(rec: _Rec) -> list[uuid.UUID] | None:
+    """The original revision of the bundle (its id in the source base): the imported revision keeps it as parents,
+    so that a common past of two versions is provable later."""
+    try:
+        return [uuid.UUID(str(rec.row["revision"]["id"]))]
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def _pair_imported(conn, recs: list[_Rec]) -> None:
+    """A personal record created because only a cloud copy had the record: origin = the wire id, and a pair with the
+    cloud row (found import). The cloud row itself is not touched."""
+    for rec in recs:
+        if rec.origin is None or rec.action != "created" or rec.revision is None:
+            continue
+        conn.execute("UPDATE atom SET origin = %s WHERE id = %s AND origin IS NULL", (rec.origin, rec.record_id))
+        cloud, home = rec.cloud
+        conn.execute("INSERT INTO version_pair (id, mine, crystal, wire, cloud, found) VALUES (%s, %s, %s, %s, %s, "
+                     "'import') ON CONFLICT (mine, crystal) DO NOTHING",
+                     (uuid7(), rec.record_id, home, rec.origin, cloud))
 
 
 def _place(conn, recs: list[_Rec], agent: str, warnings: list[str]) -> None:
@@ -1993,7 +2156,8 @@ def _write(conn, recs: list[_Rec], new_links: list[dict], retire: list[uuid.UUID
             warnings.append(f"concept {scheme}.{code} differs from the local one — the local one stays")
     writing = [r for r in recs if r.body is not None]
     items = [records.Item(r.target, r.body, record_id=r.record_id, status=r.status if r.action == "created" else None,
-                          review_state="none" if r.action == "created" else "pending") for r in writing]
+                          review_state="none" if r.action == "created" else "pending", parents=_parents(r))
+             for r in writing]
     cs: uuid.UUID | None = None
     queued: list[dict] = []
     machine = machine or {}
