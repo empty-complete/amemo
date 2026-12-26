@@ -87,6 +87,7 @@ def test_a_file_edited_in_place_and_added_again_is_the_next_version_of_its_docum
     assert str(cards_fill.from_file(kb, store, again.object_id, again.n, agent=PERSON, file=file)) == str(card)
     assert cards_count(kb) == 1
 
+
 def test_a_reading_that_fails_once_while_adding_stores_no_text(kb, store, tmp_path, monkeypatch):
     from amemo import sources
 
@@ -98,6 +99,20 @@ def test_a_reading_that_fails_once_while_adding_stores_no_text(kb, store, tmp_pa
     assert not added.changing and added.pages is None
     assert kb.execute("SELECT count(*) FROM object_text WHERE digest = %s",
                       (added.version.digest,)).fetchone()[0] == 0
+
+
+def test_removing_one_of_two_cards_of_a_file_leaves_the_place_and_text_to_the_other(kb, store, docs, tmp_path):
+    file = pdf(tmp_path / "sp20.pdf")
+    v = objects.add_file(kb, store, file, agent=PERSON).version
+    first = cards_fill.from_file(kb, store, v.object_id, v.n, agent=PERSON, file=file)
+    second = {"ref": "@c", "kind": "document", "label": {"ru": "СП 20.13330.2016, часть 2"},
+              "bib": {"type": "standard", "title": "Нагрузки и воздействия"},
+              "sources": [{"object": f"obj:{v.object_id}", "object_version": v.n, "digest": v.digest}]}
+    assert check.submit(kb, store, docs, [Proposal("atom", second)], agent=PERSON).state == "approved"
+    document_list.remove(kb, [str(first)], agent=PERSON)
+    assert kb.execute("SELECT count(*) FROM object_place WHERE object_id = %s AND gone_at IS NULL",
+                      (v.object_id,)).fetchone()[0] == 1
+    assert kb.execute("SELECT count(*) FROM object_text WHERE digest = %s", (v.digest,)).fetchone()[0] > 0
 
 def test_p6_25_remove_refuses_a_cited_document_and_otherwise_keeps_file_copy_and_held_bytes(kb, store, docs,
                                                                                             tmp_path):
