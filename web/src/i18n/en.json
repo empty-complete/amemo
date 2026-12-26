@@ -489,6 +489,7 @@
     "foot": "revision {{revision}}",
     "source_view": "Record source",
     "agent_view": "The record as AI receives it",
+    "card_rejected": "The card did not pass the check.",
     "not_found": "No record {{ref}}",
     "restored": "restore of revision {{n}}",
     "same_as_now": "Same as the current one",
@@ -587,6 +588,7 @@
       "changing": "Changing",
       "no_access": "No access",
       "not_downloaded": "Not downloaded",
+      "no_file": "No file",
       "no_place": "No place"
     },
     "check": {
@@ -1581,7 +1583,11 @@
       "507": "No space left"
     },
     "code": {
+      "kept_in_full": "The crystal is kept in full.",
+      "not_opened": "Open the record first.",
+      "left_out": "Not everything goes into your version.",
       "key_needed": "The private key is needed.",
+      "no_card": "Show the card first.",
       "no_crystal": "No cloud crystal.",
       "barred": "This id was declined here",
       "bad_answer": "There is no amemo server at this address.",
@@ -1601,6 +1607,12 @@
       "read_only": "Read-only token",
       "not_found": "Not found",
       "style_unknown": "No such style.",
+      "style_last": "The last style stays.",
+      "style_known": "Already here.",
+      "style_replace": "Replace the style?",
+      "style_parent": "Needs a style.",
+      "style_not_found": "Nothing found.",
+      "style_offline": "No connection.",
       "style_broken": "The style did not work.",
       "merge_self": "A record cannot merge with itself.",
       "merge_kind": "Only records of one kind merge.",
@@ -1781,7 +1793,10 @@
       "job_running": "This job is running already.",
       "folder_too_large": "Too many files in the folder.",
       "document_cited": "Records cite this document.",
-      "records": "Records cite the file."
+      "records": "Records cite the file.",
+      "bad_link": "Paste the link again.",
+      "nothing_connected": "No cloud crystal.",
+      "other_file": "This is another file."
     }
   },
   "roles": {
@@ -2519,8 +2534,8 @@
     "rejected": "not accepted: {{count}}",
     "menu": "Actions for the crystal “{{name}}”",
     "now": "Exchange now",
-    "sync_on": "Turn synchronisation on",
-    "sync_off": "Turn synchronisation off",
+    "sync_on": "Keep in full",
+    "sync_off": "Keep in brief",
     "reconnect": "Connect again",
     "disconnect": "Disconnect",
     "team_open": "Team",
@@ -2957,5 +2972,9 @@
     "exposes_catalyst": "Catalyst",
     "exposes_ok": "Take",
     "cancel": "Cancel"
+  },
+  "author": {
+    "unconfirmed": "Author not confirmed",
+    "new_id": "New id · {{date}}"
   }
 }

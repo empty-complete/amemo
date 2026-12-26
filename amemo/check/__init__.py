@@ -21,6 +21,7 @@ submit — единая точка записи знаний: уровни 1–4
 """
 from __future__ import annotations
 
+import logging
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -29,7 +30,7 @@ from typing import Literal
 
 import psycopg
 
-from .. import authorship, cards, objects, records, review, team_kinds, verbatim
+from .. import authorship, cards, objects, page_text, records, review, team_kinds, verbatim
 from ..cite import citekeys
 from ..ids import uuid7
 from ..ocfl_store import ObjectStore
@@ -37,6 +38,8 @@ from . import level1, level2, level3, level4, numbers
 from .level1 import Batch, Prepared
 from .level2 import SourceCheck
 from .report import Report
+
+log = logging.getLogger(__name__)
 
 
 @dataclass
@@ -281,9 +284,12 @@ def _submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, pro
                 if registry.state(conn, home, locked=True)['generation'] != generation:
                     report.add(1, 'violation', 'schema', 'crystal', 'Ontology changed during validation.')
                     return _reject(conn, report, batch, levels, degraded=degraded, agent=agent, activity=activity, reason=reason)
-            return _write(conn, batch, plans, checks, report, levels, degraded, agent=agent, activity=activity,
-                          reason=reason, crystal=crystal, on_stale=on_stale, received=received, origins=origins,
-                          card_origin=card_origin)
+            written = _write(conn, batch, plans, checks, report, levels, degraded, agent=agent, activity=activity,
+                             reason=reason, crystal=crystal, on_stale=on_stale, received=received, origins=origins,
+                             card_origin=card_origin)
+        if not received and written.state == "approved":
+            _meet_cards(conn, batch, written, agent=agent)
+        return written
     except _Stale as e:
         report.add(1, "violation", "revision_stale", e.item.label,
                    f"The record changed after revision {e.base}: the current revision is {e.current} — read it again "
@@ -306,6 +312,21 @@ def _submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, pro
         report.add(1, "violation", "record_error", _where(str(e), batch), f"The batch is not written: {e}",
                    error=str(e))
     return _reject(conn, report, batch, levels, degraded=degraded, agent=agent, activity=activity, reason=reason)
+
+
+def _meet_cards(conn, batch: Batch, written: Submitted, *, agent: str) -> None:
+    """Записанная карточка встречает другие по своим ключам (литература 5.8, lit-21): одна работа объединяется без
+    вопроса или становится парой. Сбой встречи записи не отменяет: карточка уже записана."""
+    from .. import card_pairs
+    ids = [r.get("record_id") for item, r in zip(batch.items, written.records)
+           if cards.is_card(item.payload.get("kind") if isinstance(item.payload, dict) else None, item.payload)]
+    for atom_id in ids:
+        if atom_id is None:
+            continue
+        try:
+            card_pairs.meet(conn, atom_id, agent=agent)
+        except Exception:                         # noqa: BLE001 — встреча не валит запись
+            log.warning("a card did not meet the others", exc_info=True)
 
 
 def _card_body(conn, plan: _Plan, agent: str, origins: dict[str, str] | None = None,
@@ -506,6 +527,8 @@ def _write(conn, batch: Batch, plans: list[_Plan], checks: dict[str, list[Source
         if rev.created and p.item.record_id is not None and not p.pending:
             records.set_status_locked(conn, t, rev.record_id, p.status, agent=agent, reason="autocheck", at=at)
         _verdicts(conn, t, rev.revision_id, checks.get(label, []), at)
+        if rev.created and t == "atom":
+            page_text.remember_quotes(conn, rev.revision_id, agent)   # новая цитата человека снимает «Забыть текст»
         if rev.created:
             reasons = _reasons(conn, p, rev, _same_thing(report, p.item.label, named))
             if p.item.record_id is not None:

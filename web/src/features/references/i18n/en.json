@@ -23,11 +23,18 @@
       "alphabet": "By alphabet",
       "cited": "As cited",
       "copy": "Copy",
-      "save": "Save"
+      "save": "Save",
+      "from_text": "From text",
+      "latex": "For LaTeX",
+      "stop": "Stop",
+      "styles": "Styles…"
     },
     "incomplete_year": "Incomplete: no year",
     "incomplete": "Incomplete",
     "draft": "Draft",
-    "failed": "The style did not work."
+    "failed": "The style did not work.",
+    "latin": "Latin script",
+    "translit": "translit.",
+    "done": "Done {{done}} of {{total}}"
   }
 }

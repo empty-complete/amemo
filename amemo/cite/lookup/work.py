@@ -1,0 +1,254 @@
+"""«В сети» в базе (lit-28): карточки, первая страница, работа lookup, «Принять» и «Отозванные».
+
+plan — строки «что уйдёт» для набора карточек, без сети. one — «Искать» на одной карточке: запрос сразу, итог —
+законченная работа lookup с одной строкой. start — «Искать» на наборе: работа со счётом и «Стоп», один шаг — одна
+карточка, темп lookup.PACER. results — итоги работы. apply — «Верно» и «Принять»: выбранные кандидаты пишутся
+одной ревизией на карточку с происхождением service (5.4); поле человека и любое поле проверенной карточки — только
+предложение (П5.3); в карточку облачного кристалла машина не пишет никогда. retractions — «Проверить» в
+«Отозванных»: список скачивается, DOI сверяются здесь же.
+
+Итоги работы лежат в её курсоре (doc_job.cursor): {"i": следующая карточка, "results": [...]}. Без нажатия ни одна
+функция модуля сети не зовёт: plan и results сети не касаются вовсе (П2.3)."""
+from __future__ import annotations
+
+import logging
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+
+from psycopg.types.json import Jsonb
+
+from ... import cards, check, doc_jobs, visibility
+from ...check import Proposal
+from ...ids import uuid7
+from . import changes, http_get, look, plan as plan_bibs
+from . import retractions as rw
+
+KIND = "lookup"
+MAX_CARDS = 500
+GET = http_get                 # тесты подменяют на записанные ответы
+log = logging.getLogger(__name__)
+
+
+class Refusal(Exception):
+    def __init__(self, code: str, status: int = 422):
+        super().__init__(code)
+        self.code, self.status = code, status
+
+
+def _uuid(value) -> uuid.UUID:
+    try:
+        return uuid.UUID(str(value))
+    except ValueError:
+        raise Refusal("invalid_request") from None
+
+
+def _cards(conn, ids: list) -> dict[uuid.UUID, tuple]:
+    """id → (номер ревизии, тело, статус, облачная ли): видимые текущие карточки. Чужой или пропавший id — not_found."""
+    wanted = [_uuid(i) for i in ids]
+    rows = conn.execute(
+        "SELECT a.id, r.n, r.payload, a.status, EXISTS (SELECT 1 FROM remote rm WHERE rm.crystal = a.crystal) "
+        "FROM atom a JOIN atom_current r ON r.atom_id = a.id WHERE a.id = ANY(%s) AND a.kind = 'document' "
+        "AND r.payload ? 'bib' AND a.status <> ALL(%s) AND " + visibility.sql("a"),
+        (wanted, list(cards.RETIRED))).fetchall()
+    found = {row[0]: tuple(row[1:]) for row in rows}
+    if len(found) != len(set(wanted)):
+        raise Refusal("not_found", 404)
+    return found
+
+
+def facts(conn, payload: dict) -> tuple[str | None, int | None]:
+    """(текст первой страницы, число страниц) собственного файла карточки; без файла или текста — None."""
+    for src in payload.get("sources") or []:
+        ref = src.get("object")
+        if not (isinstance(ref, str) and ref.startswith("obj:")) or src.get("quote"):
+            continue
+        row = conn.execute(
+            "SELECT v.digest, f.pages FROM object_version v LEFT JOIN object_facts f ON f.digest = v.digest "
+            "WHERE v.object_id = %s ORDER BY (v.n = %s) DESC, v.n DESC LIMIT 1",
+            (ref[4:], src.get("object_version") or 0)).fetchone()
+        if row is None:
+            continue
+        digest, pages = row
+        text = conn.execute("SELECT text FROM object_text WHERE digest = %s AND page = 1", (digest,)).fetchone()
+        if pages is None:
+            pages = conn.execute("SELECT max(page) FROM object_text WHERE digest = %s", (digest,)).fetchone()[0]
+        return (text[0] if text and text[0].strip() else None), pages
+    return None, None
+
+
+def plan(conn, ids: list) -> dict:
+    """POST /documents/lookup без «Искать»: по строке на получателя."""
+    found = _cards(conn, ids)
+    return {"recipients": plan_bibs([p.get("bib") or {} for _, p, _, _ in found.values()]),
+            "cards": len(found)}
+
+
+def _one(conn, atom_id: uuid.UUID, payload: dict, *, get=None, pacer=None) -> dict:
+    bib = payload.get("bib") or {}
+    first, pages = facts(conn, payload)
+    label = payload.get("label") if isinstance(payload.get("label"), dict) else {}
+    try:
+        got = look(bib, first_page=first, pages=pages, title_by=(payload.get("bib_by") or {}).get("title"),
+                   get=get or GET, pacer=pacer)
+    except Exception:                                   # noqa: BLE001 — неразборчивый ответ: «Ничего не нашлось»
+        log.info("lookup of a card failed", exc_info=True)
+        got = {"state": "nothing", "to": None, "candidates": []}
+    return {"card": str(atom_id), "label": label, **got}
+
+
+def _ok(result: dict) -> bool:
+    return result["state"] in ("found", "nothing")
+
+
+def one(conn, card, *, by: str, get=None, pacer=None) -> dict:
+    """«Искать» на одной карточке: один запрос сейчас; итог — законченная работа с одной строкой."""
+    atom_id = _uuid(card)
+    _, payload, _, _ = _cards(conn, [atom_id])[atom_id]
+    result = _one(conn, atom_id, payload, get=get, pacer=pacer)
+    job_id, now = uuid7(), datetime.now(timezone.utc)
+    conn.execute("INSERT INTO doc_job (id, kind, state, total, done, failed, cursor, params, by, started_at, "
+                 "finished_at) VALUES (%s, %s, 'done', 1, %s, %s, %s, %s, %s, %s, %s)",
+                 (job_id, KIND, int(_ok(result)), int(not _ok(result)), Jsonb({"i": 1, "results": [result]}),
+                  Jsonb({"cards": [str(atom_id)]}), by, now, now))
+    return results(conn, job_id)
+
+
+def start(conn, ids: list, *, by: str) -> dict:
+    """«Искать» на наборе: работа со счётом и «Стоп»."""
+    if not ids or len(ids) > MAX_CARDS:
+        raise Refusal("invalid_request")
+    found = _cards(conn, ids)
+    order = [str(_uuid(i)) for i in dict.fromkeys(ids) if _uuid(i) in found]
+    job = doc_jobs.start(conn, KIND, params={"cards": order}, total=len(order), by=by)
+    return results(conn, job["id"])
+
+
+def step(conn, ctx, params: dict, cursor) -> tuple[object, bool | None]:
+    """Шаг работы lookup: одна карточка. Исключение не выходит наружу: курсор — словарь итогов."""
+    cursor = cursor if isinstance(cursor, dict) else {"i": 0, "results": []}
+    ids = params.get("cards") or []
+    i = int(cursor.get("i") or 0)
+    if i >= len(ids):
+        return cursor, None
+    every = [row[0] for row in conn.execute("SELECT id FROM crystal")]
+    with visibility.using(every):
+        try:
+            atom_id = _uuid(ids[i])
+            _, payload, _, _ = _cards(conn, [atom_id])[atom_id]
+            result = _one(conn, atom_id, payload)
+        except Refusal:
+            result = {"card": str(ids[i]), "label": {}, "state": "nothing", "to": None, "candidates": []}
+    return {"i": i + 1, "results": [*(cursor.get("results") or []), result]}, _ok(result)
+
+
+doc_jobs.register(KIND, step)
+
+
+def _job(conn, job_id) -> tuple[dict, dict]:
+    row = conn.execute("SELECT cursor FROM doc_job WHERE id = %s AND kind = %s", (_uuid(job_id), KIND)).fetchone()
+    if row is None:
+        raise Refusal("not_found", 404)
+    return doc_jobs._row(conn, _uuid(job_id)), (row[0] if isinstance(row[0], dict) else {})
+
+
+def results(conn, job_id) -> dict:
+    """Итоги работы lookup: счёт и строки по карточкам (уже сделанные)."""
+    job, cursor = _job(conn, job_id)
+    return {"job": job, "results": cursor.get("results") or []}
+
+
+# --- запись ---
+
+def write(conn, store, atom_id: uuid.UUID, patch: dict, en_patch: dict, *, origin: str, agent: str) -> dict:
+    """Заплатка машины одной ревизией (5.4): пустое поле и поле слабее — записываются; поле человека и любое поле
+    проверенной карточки — предложение. bib_en заполняется только в пустых полях. Облачная карточка — ничего."""
+    from ... import card_proposals
+    n, payload, status, remote = _cards(conn, [atom_id])[atom_id]
+    if remote:
+        return {"written": [], "proposal": None, "skipped": True}
+    bib, by = payload.get("bib") or {}, payload.get("bib_by") or {}
+    verified = status == "verified"
+    new_bib, _, offers = cards.patch(bib, by, patch, origin, verified=verified)
+    en = dict(payload.get("bib_en") or {})
+    en_written = [] if verified else [k for k, v in en_patch.items() if en.get(k) in (None, "", [], {}) and v]
+    for name in en_written:
+        en[name] = en_patch[name]
+    written = [name for name in patch if new_bib.get(name) != bib.get(name)]
+    if written or en_written:
+        body = {**{k: v for k, v in payload.items() if k != "bib_by"}, "bib": new_bib,
+                **({"bib_en": en} if en else {})}
+        result = check.submit(conn, store, None, [Proposal("atom", body, atom_id, base_revision=n)], agent=agent,
+                              origins={name: origin for name in written})
+        if result.state != "approved":
+            raise Refusal("card_rejected")
+    pid = None
+    if offers:
+        with conn.transaction():
+            pid = card_proposals.offer(conn, atom_id, offers, origin)
+    return {"written": written + [f"bib_en.{k}" for k in en_written], "proposal": str(pid) if pid else None,
+            "skipped": False}
+
+
+def apply(conn, store, job_id, picks: list, *, agent: str) -> dict:
+    """POST /documents/lookup/apply: «Верно» на одной карточке и «Принять» на списке с галочками."""
+    _, cursor = _job(conn, job_id)
+    by_card = {r["card"]: r for r in cursor.get("results") or [] if isinstance(r, dict)}
+    chosen: dict[str, dict] = {}
+    for pick in picks:
+        if not isinstance(pick, dict) or set(pick) != {"card", "candidate"} or type(pick["candidate"]) is not int:
+            raise Refusal("invalid_request")
+        card = str(_uuid(pick["card"]))
+        found = by_card.get(card)
+        if found is None or not 0 <= pick["candidate"] < len(found.get("candidates") or []):
+            raise Refusal("not_found", 404)
+        chosen[card] = found["candidates"][pick["candidate"]]
+    written = proposals = skipped = 0
+    done = []
+    for card, candidate in chosen.items():
+        atom_id = uuid.UUID(card)
+        _, payload, _, _ = _cards(conn, [atom_id])[atom_id]
+        _, pages = facts(conn, payload)
+        patch, en_patch = changes(payload.get("bib") or {}, candidate, pages)
+        got = write(conn, store, atom_id, patch, en_patch, origin="service", agent=agent)
+        written += bool(got["written"])
+        proposals += bool(got["proposal"])
+        skipped += got["skipped"]
+        if got["written"] or got["proposal"]:
+            done.append(card)
+    return {"written": written, "proposals": proposals, "skipped": skipped, "cards": done}
+
+
+# --- «Отозванные» ---
+
+def _dois(conn) -> dict[uuid.UUID, tuple[str, str | None, bool]]:
+    rows = conn.execute(
+        "SELECT a.id, r.payload->'bib'->>'DOI', r.payload->'bib'->>'status', "
+        "EXISTS (SELECT 1 FROM remote rm WHERE rm.crystal = a.crystal) FROM atom a "
+        "JOIN atom_current r ON r.atom_id = a.id WHERE a.kind = 'document' AND r.payload ? 'bib' "
+        "AND coalesce(r.payload->'bib'->>'DOI', '') <> '' AND a.status <> ALL(%s) AND " + visibility.sql("a"),
+        (list(cards.RETIRED),)).fetchall()
+    return {row[0]: (row[1], row[2], row[3]) for row in rows}
+
+
+def check_retractions(conn, store, state: Path, *, agent: str, get=None) -> dict:
+    """«Проверить»: скачать список (только по этому нажатию), сохранить на компьютере, сверить все DOI здесь же.
+    Отозванная карточка получает bib.status retracted (происхождение service; поле человека — предложение)."""
+    try:
+        rows = rw.download(get)
+    except rw.Unavailable as e:
+        raise Refusal("lookup_" + e.state, 503) from None
+    meta = rw.save(state, rows)
+    dois = _dois(conn)
+    hits = rw.retracted({k: v[0] for k, v in dois.items()}, rows)
+    written = proposals = 0
+    for atom_id in hits:
+        _, status, remote = dois[atom_id]
+        if remote or status == "retracted":
+            continue
+        got = write(conn, store, atom_id, {"status": "retracted"}, {}, origin="service", agent=agent)
+        written += bool(got["written"])
+        proposals += bool(got["proposal"])
+    return {"checked": len(dois), "retracted": [str(k) for k in hits], "written": written, "proposals": proposals,
+            "source": meta["source"], "fetched": meta["fetched"]}
+

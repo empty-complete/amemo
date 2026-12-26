@@ -26,6 +26,7 @@ import { useCrystal } from "../crystals/choice";
 import { MoveCrystalDialog } from "../crystals/MoveCrystalDialog";
 import { ChangedLine, LiveElsewhere, LiveStrip } from "../live/LiveStrip";
 import { useEditingMark } from "../live/stream";
+import { SHOWN, useTogether } from "../live/Together";
 import { kindLabel, recordPath } from "../records/RecordList";
 import { DiffFields } from "../review/DiffFields";
 import { fieldDiff } from "../review/diff";
@@ -57,7 +58,7 @@ import { distinctSummary } from "./summary";
 import { TitleProposal } from "./TitleProposal";
 import { AttachmentsWidget, LinksWidget, SimilarWidget, SourcesWidget } from "./Widgets";
 import "./record.css";
-import { CreditAuthor } from "../../ui/Author";
+import { AuthorCheck, CreditAuthor } from "../../ui/Author";
 import { Exposure, needsExposure } from "../versions/Exposure";
 
 const SourceView = lazy(() => import("./SourceView"));
@@ -339,6 +340,22 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
     ? view.crystal?.id
     : undefined;
   useEditingMark(liveCrystal, view.ref, editing && person);
+  // «Вместе»: only in the open editor of a person, on a server that offers it; the first text goes out on «Вместе»
+  const bodySlot: string = slotOf(view.payload.body as never, lang) ?? lang ?? "ru";
+  const together = useTogether({
+    crystal: liveCrystal,
+    record: view.ref,
+    base: view.revision_id ? { id: view.revision_id, n: view.revision } : null,
+    slot: bodySlot,
+    enabled: editing && person && !!view.revision_id,
+    draft: () => {
+      const typed = loadDraft(editKey);
+      const payload = view.payload as Record<string, unknown>;
+      if (!typed) return payload;
+      const old = (payload.body as Record<string, string> | undefined) ?? {};
+      return { ...payload, body: { ...old, [bodySlot]: typed.body } };
+    },
+  });
   // the editor stays open when another saves meanwhile: «Запись изменилась: Анна» · «Объединить» takes the merge
   const [startRev, setStartRev] = useState<number | null>(null);
   const [mergeNow, setMergeNow] = useState(false);
@@ -715,6 +732,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                 recordId={view.ref}
                 base={view.payload as never}
                 draftKey={editKey}
+                together={SHOWN && liveCrystal ? together : undefined}
                 issues={rejected?.issues}
                 onQueued={() => {
                   setRejected(null);
@@ -854,7 +872,8 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
         )}
         <footer className="foot">
           <span>
-            <CreditAuthor credit={view.credit} /> · {formatDate(view.recorded_at, lang)}
+            <CreditAuthor credit={view.credit} /> <AuthorCheck check={view.check} /> ·{" "}
+            {formatDate(view.recorded_at, lang)}
           </span>
           <span>{t("record.foot", { revision: view.revision })}</span>
           <span className="spacer" />

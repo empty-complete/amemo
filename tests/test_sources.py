@@ -416,3 +416,13 @@ def test_external_identifier_without_a_documents_folder(pg, store):
     row = pg.execute("SELECT url FROM object WHERE id=%s", (pinned["object"][4:],)).fetchone()
     assert row == ("https://doi.org/10.1234/Original",)
     assert check.judge(0, pinned, check.version(pinned), "sources[0]", True).verdict == "external"
+
+
+def test_the_cover_pages_of_a_scan_read_by_a_folder_are_not_counted_as_read(tmp_path):
+    """П6.19: страницы карточки без текста и с картинкой — скан, их дочитает полное чтение; текстовая — прочитана."""
+    words = "<p>Страница отсканированного документа с текстом для распознавания.</p>"
+    scan = make_scanned_pdf(tmp_path / "скан.pdf", [words] * 5, text_pages=(1,), dpi=60)
+    got = sources.extract_text(scan, only=(1, 2, -1))
+    assert got.numbers == (2,) and got.total == 5 and len(got.pages) == 1 and "отсканированного" in got.pages[0]
+    whole = make_scanned_pdf(tmp_path / "весь скан.pdf", [words] * 5, dpi=60)
+    assert sources.extract_text(whole, only=(1, 2, -1)).numbers == ()

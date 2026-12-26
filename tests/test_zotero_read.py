@@ -46,6 +46,17 @@ def test_p9_1_one_line_for_each_answer_of_zotero(zotero):
     assert read.connect(base=zotero.base)["state"] == "closed"
 
 
+def test_an_item_in_a_third_language_gets_a_label_slot_of_ru_or_en():
+    """zotero-4: the label slot was the item's language («de»), which the schema refuses, so German, French and
+    Chinese items never became cards."""
+    from amemo import cards
+    german = zmap.bib({"itemType": "book", "title": "Glasbau", "language": "de-DE"})
+    assert german["language"] == "de"                                   # the citation keeps the language
+    assert read._body(german, "Glasbau", None, "@z0")["label"] == {"en": "Glasbau"}
+    assert cards.language({"language": "uk", "title": "Скло"}) == "ru"
+    assert cards.language({"language": "en"}) == "en" and cards.language({}) == "ru"
+
+
 def test_fields_of_an_item_become_the_card_by_amemo_s_own_table():
     items = {i["key"]: i["data"] for i in fake_zotero._load("library.json")["items"]}
     article = zmap.bib(items["A2B3C4D5"])
@@ -166,3 +177,28 @@ def test_p9_29_zotero_without_the_minus_filter_still_gives_no_note_cards(kb, sto
     got = read.read(kb, store, docs, agent=PERSON, base=zotero.base)
     assert got["new"] == 4
     assert "Список на лето: две книги о стекле." not in str(cards(kb))
+
+
+def test_an_interrupted_reading_leaves_no_card_without_its_key(kb, store, docs, zotero, monkeypatch):
+    """zotero-5: cards were committed package by package and their zotero_item rows only at the end, so a reading
+    that broke off left orphan cards and the next «Прочитать» wrote every one of them again."""
+    turn_on(kb)
+    monkeypatch.setattr(read, "BATCH", 1)
+    real, calls = read.check.submit, []
+
+    def breaks(*args, **kwargs):
+        calls.append(1)
+        if len(calls) == 3:
+            raise RuntimeError("the app was closed")
+        return real(*args, **kwargs)
+    monkeypatch.setattr(read.check, "submit", breaks)
+    with pytest.raises(RuntimeError):
+        read.read(kb, store, docs, agent=PERSON, base=zotero.base)
+    monkeypatch.setattr(read.check, "submit", real)
+    orphans = kb.execute("SELECT count(*) FROM atom_current r WHERE r.payload ->> 'kind' = 'document' AND NOT EXISTS "
+                         "(SELECT 1 FROM zotero_item z WHERE z.atom_id = r.atom_id)").fetchone()[0]
+    assert orphans == 0
+    read.read(kb, store, docs, agent=PERSON, base=zotero.base)
+    twice = kb.execute("SELECT item_key FROM zotero_item GROUP BY item_key "
+                       "HAVING count(DISTINCT atom_id) > 1").fetchall()
+    assert twice == [] and len(cards(kb)) == 4

@@ -302,8 +302,17 @@ knows for that member (`GET`/`PUT /api/v1/people/cards`, feature `people`), and 
 signature and keeps the card, so it stays when the server is gone; a changed or foreign card is not kept. «Убрать»
 lays a revocation (or removes it by the token when the key is locked); copies others hold may stay. An administrator
 removes a card from the server and closes its id with `DELETE /api/v1/team/people/{id}` and opens it with `PUT`
-(access log `people_close`, `people_open`). Readers lay their own card; nobody brings the cards of others in this
-release step, AI tokens get 403 on every card address, and cards are not in search, MCP or the Catalyst.
+(access log `people_close`, `people_open`). Readers lay their own card only; AI tokens get 403 on every card address,
+and cards are not in search, MCP or the Catalyst.
+
+Cards may also travel between crystals, but only after a member presses «Включить» under «Люди»: once a day that
+member's amemo brings up to 50 cards it has held for a week to each of its servers. On the server they lie on that
+member's shelf (200 cards, 50 new a day, 2 000 on the server; the oldest goes first); an id of a member here is never
+brought by others. Servers never talk to each other. An administrator sees «Чужие визитки: N» and switches them off
+with `PUT /api/v1/team/people {brought: false}`, which removes the brought cards (access log `people_brought`). At home
+they are «Не встречались» until the person meets them; «Очистить» removes them. A person who lost the key names the
+old id on the new card («Раньше вы были» · «Да»); somebody who knew the old id sees «Говорит: раньше …» · «Проверить»
+with the old card's text and joins the two by «Один человек»; a claim alone changes no name, record or right.
 
 ### What the roles do not protect against
 
@@ -558,6 +567,22 @@ One record that two servers hold (one bundle on both, or a record published into
 «Отметка: есть и в кристалле …») is one row in a member's amemo while the texts are equal; different texts show both
 rows until the person says «Одна запись» or «Разные записи».
 
+## Keeping a crystal in brief
+
+A member can keep a crystal **in brief** («кратко») instead of **in full** («целиком»): the connection and its token
+stay, but no copy of the records is made on the member's computer. The choice is in the connect window («Хранить:
+целиком · кратко», in full by default) and later in the menu of the crystal row («Хранить кратко», «Хранить целиком»).
+
+- A crystal in brief is never asked in the background. Its page, a topic, a record, a file of a source and «Искать в
+  других» are each one click, and only that click reaches the server.
+- The server sees what such a member opens and searches, and when. A search asks with `quiet=1`, so this server writes
+  no retrieval row and no line of the query journal for it; an older or a changed server may still record it.
+- An opened record is kept on the member's computer as a page (at most 200 a crystal, 1.5 MiB each, the oldest goes).
+  A page is not a record: it is in no search, map, hint, chat or backup, and it is removed when the crystal is kept in
+  full again or disconnected.
+- «Своя версия» takes the text of a page into a personal crystal. Links to records that are not on the computer and
+  sources whose files are not there are named before anything is written.
+- When the server cannot be reached, the kept pages and «Недавние» are still read; everything else says «Нет связи».
 ### Who edits
 
 When a member opens the editor of a record of the cloud crystal (the pencil), the others see «Анна правит» on that
@@ -594,6 +619,14 @@ makes it again from the text on the screen, merged, never put in place of the ro
 outside while a room is open is merged into it; a single field in dispute keeps the room's value and every editor
 sees «Не вошло». Limits: 50 rooms per server, 20 people per room, 512 KiB of text, 30 changes a second per stream.
 A text with a `<private>` mark is refused before the room keeps or sends it (422 `private_mark`).
+
+In the app, «Вместе» appears in the open editor of a record of a cloud crystal whose server announced `together`,
+while another person edits the same record. Nothing of the text leaves the computer before both said «Вместе». The
+editor then shows the others' cursors with their names; Ctrl+Z undoes only one's own typing. The own amemo keeps the
+shared text as a draft on this computer (`/api/v1/live/drafts`, a file readable only by its owner) every second;
+after a closed tab, a restart or a lost connection the record says «Есть незаписанный текст» · «Продолжить». The
+draft goes when the shared text is saved. When access ends while typing (a removed member, a reader now, a closed
+record), the text stays on the screen with «Скопировать» and «Скачать».
 
 ## Known limits
 

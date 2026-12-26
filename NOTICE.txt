@@ -31,6 +31,10 @@ The web app's motion effects use three MIT-licensed packages from libraries.dev
 (voice-ring, distortion-waves, thinking-orbs); their versions and
 license text are in web/THIRD_PARTY_NOTICES.md.
 
+The shared editor of the web app (one text for two people) uses yjs, y-codemirror.next
+and y-protocols (MIT, Copyright (c) 2014 Kevin Jahns) with lib0 and isomorphic.js
+(MIT, Kevin Jahns); their versions are in web/THIRD_PARTY_NOTICES.md.
+
 The public address helper in gate/ (amemo-gate) is built with tailscale.com/tsnet
 (BSD-3-Clause, Copyright (c) 2020 Tailscale Inc & contributors) and other Go
 modules; the notice of every module linked into the binary ships with it in
@@ -82,4 +86,7 @@ https://github.com/citation-style-language/styles; they are licensed under
 CC BY-SA 3.0, the text of which lies next to them (LICENSE), and their authors
 are named in each file. Reference lists are made with citeproc-py
 (BSD-2-Clause-Views, Copyright 2011-2013 Brecht Machiels)
-and lxml (BSD-3-Clause).
+and lxml (BSD-3-Clause). The index amemo/packs/csl/index.json lists the names,
+titles, dates and parents of the styles of the same repository at the same
+commit (tools/csl_styles.py --index), under the same CC BY-SA 3.0; three style
+files of it are copied unchanged as test data in tests/fixtures/csl.

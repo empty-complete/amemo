@@ -1,78 +1,68 @@
-// The page «Документы» (literature, lit-6): the documents amemo knows, where each file lies, and «Добавить». The rows
-// come from GET /documents without offset (lit-15): a card by its title, or a file without a card by its name, a page
-// at a time by a cursor. The side panel of documents (DocumentsPanel) still lives beside it; lit-17b takes it away.
+// The page «Документы» (literature, lit-6, lit-8, lit-17a): every document in one list, «Добавить», files dropped
+// on the page, the filters and the search, the top lines. The rows come from GET /documents without offset (lit-15):
+// a card by its title, or a file without a card by its name, a page at a time by a cursor. The side panel of
+// documents (DocumentsPanel) still lives beside it; lit-17b takes it away.
 import { Button } from "@heroui/react";
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ComponentType, type DragEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { api, data } from "../../api/client";
-import { ApiError, errorText } from "../../api/errors";
+import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
-import type { components } from "../../api/schema";
-import { formatSize } from "../../ui/format";
-import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
-import { recordPath } from "../record/ref";
-import { FileState } from "../source/FileState";
 import { AddDocument } from "./AddDocument";
 import { addBytes } from "./addBytes";
+import { DocumentRow } from "./DocumentRow";
+import { Filters } from "./Filters";
 import { JobBar } from "./JobBar";
+import { type DocumentFilter, useDocuments } from "./useDocuments";
 import "./i18n/load";
 import "./documents.css";
 
-// the lines at the top of the page, one file per part (plan, rule 3.2): top/Held.tsx is the first (lit-8)
-const TOP = Object.entries(import.meta.glob<{ default: ComponentType }>("./top/*.tsx", { eager: true }))
+/** What a top line may use from the first page of the list. */
+export type TopProps = { noCard: number };
+// the lines at the top of the page, one file per part (plan, rule 3.2), each exporting Top, which shows nothing when
+// it has nothing to say: top/Held.tsx (lit-8), top/NoCard.tsx (lit-17a)
+const TOP = Object.entries(import.meta.glob<{ Top: ComponentType<TopProps> }>("./top/*.tsx", { eager: true }))
+  .sort(([a], [b]) => a.localeCompare(b))
+  .map(([path, m]) => ({ path, Top: m.Top }));
+
+// the actions under «Ещё», one file per part (plan, rule 3.2): actions/check.tsx is the first (lit-9)
+const ACTIONS = Object.entries(
+  import.meta.glob<{ default: ComponentType }>("./actions/*.tsx", { eager: true }),
+)
   .sort(([a], [b]) => a.localeCompare(b))
   .map(([, m]) => m.default);
 
-/** «Удалить» of a row «Без места»: the question, then the held bytes are erased; a cited file stays: «Записи: 14». */
-function RemoveHeld({ row }: { row: { digest?: string | null } }) {
+function More() {
   const { t } = useTranslation();
-  const client = useQueryClient();
-  const [asking, setAsking] = useState(false);
-  const remove = useMutation({
-    mutationFn: async () =>
-      data(await api.DELETE("/documents/held/{digest}", { params: { path: { digest: row.digest ?? "" } } })),
-    onSuccess: () => void client.invalidateQueries({ queryKey: ["documents"] }),
-  });
-  const err = remove.error;
-  const cited = err instanceof ApiError && err.code === "records" ? Number(err.extra.count ?? 0) : null;
+  const [open, setOpen] = useState(false);
   return (
-    <span className="docs-row__remove">
-      <IconButton icon="trash" label={t("docs.held.do.remove")} onPress={() => setAsking(!asking)} />
-      {asking && !remove.isSuccess && (
-        <span>
-          <span>{t("docs.held.remove", { count: 1 })}</span>{" "}
-          <Button size="sm" variant="danger" onPress={() => remove.mutate()} isDisabled={remove.isPending}>
-            {t("docs.held.do.remove")}
-          </Button>
+    <span className="docs-menu">
+      <Button size="sm" variant="ghost" aria-expanded={open} onPress={() => setOpen(!open)}>
+        <Icon name="more" />
+        {t("docs.do.more")}
+      </Button>
+      {open && (
+        <span className="docs-menu__list">
+          {ACTIONS.map((Action, i) => (
+            <Action key={String(i)} />
+          ))}
         </span>
       )}
-      {cited !== null && <span role="alert">{t("docs.records", { count: cited })}</span>}
-      {err && cited === null && <span role="alert">{errorText(err, t("chat.offline"))}</span>}
     </span>
   );
 }
 
-type DocumentRows = components["schemas"]["DocumentRows"];
-
 export function DocumentsPage() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const session = useQuery(q.session());
   const owner = session.data?.owner ? session.data.base : undefined;
-  const docs = useInfiniteQuery({
-    queryKey: ["documents", owner],
-    enabled: !!owner,
-    initialPageParam: "",
-    queryFn: async ({ pageParam }) =>
-      data(
-        await api.GET("/documents", { params: { query: pageParam ? { cursor: pageParam } : {} } }),
-      ) as DocumentRows,
-    getNextPageParam: (last) => last.cursor ?? undefined,
-  });
-  const rows = docs.data?.pages.flatMap((p) => p.items) ?? [];
+  const [filter, setFilter] = useState<DocumentFilter>("all");
+  const [search, setSearch] = useState("");
+  const docs = useDocuments(owner, filter, search);
+  const { rows } = docs;
+  const narrowed = filter !== "all" || search !== "";
   const client = useQueryClient();
   const [over, setOver] = useState(false);
   const dropped = useMutation({
@@ -107,8 +97,9 @@ export function DocumentsPage() {
       <header className="docs-page__head">
         <h1 id="docs-title">{t("docs.title")}</h1>
         {owner && <AddDocument />}
+        {owner && ACTIONS.length > 0 && <More />}
       </header>
-      {owner && TOP.map((Top, i) => <Top key={String(i)} />)}
+      {owner && TOP.map(({ path, Top }) => <Top key={path} noCard={docs.noCard} />)}
       {owner && <JobBar />}
       {owner && (
         <p className="docs-drop muted" aria-hidden={!over}>
@@ -117,39 +108,20 @@ export function DocumentsPage() {
       )}
       {dropped.data ? <p role="status">{t("docs.added", { count: dropped.data })}</p> : null}
       {dropped.error && <p role="alert">{errorText(dropped.error, t("chat.offline"))}</p>}
+      {owner && <Filters filter={filter} onFilter={setFilter} onSearch={setSearch} />}
       {docs.error && <p role="alert">{errorText(docs.error, t("chat.offline"))}</p>}
       {docs.isLoading && <RegionState state="loading" />}
-      {docs.data && !rows.length && <p className="muted">{t("docs.empty")}</p>}
+      {docs.data && !rows.length && <p className="muted">{t(narrowed ? "docs.none" : "docs.empty")}</p>}
       {rows.length > 0 && (
         <ul className="docs-list">
           {rows.map((doc) => (
-            <li key={doc.id} className="docs-row">
-              {doc.card ? (
-                <Link {...recordPath(`atm:${doc.card}`)} className="docs-row__name">
-                  <Icon name="file" size={14} />
-                  <span>{doc.label}</span>
-                </Link>
-              ) : doc.object ? (
-                <Link to="/object/$id" params={{ id: doc.object }} className="docs-row__name">
-                  <Icon name={doc.kind === "web" ? "link" : "file"} size={14} />
-                  <span>{doc.label}</span>
-                </Link>
-              ) : (
-                <span className="docs-row__name">
-                  <Icon name="file" size={14} />
-                  <span>{doc.label}</span>
-                </span>
-              )}
-              <FileState state={doc.state} />
-              {doc.state === "no_place" && doc.digest && <RemoveHeld row={doc} />}
-              <span className="muted docs-row__size">{formatSize(doc.size, i18n.language)}</span>
-            </li>
+            <DocumentRow key={doc.id} doc={doc} />
           ))}
         </ul>
       )}
       {docs.hasNextPage && (
         <button type="button" className="docs-more" onClick={() => void docs.fetchNextPage()}>
-          {t("documents.more")}
+          {t("docs.do.more")}
         </button>
       )}
     </section>

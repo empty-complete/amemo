@@ -86,11 +86,18 @@
     "revoke_absent": "Without the key only access is closed.",
     "closed_in": "{{crystal}}: closed",
     "waits_in": "{{crystal}}: waiting for connection",
+    "close_there": "{{crystal}}: close it there",
+    "code": "Code",
     "rest": "Close the others there",
     "simple_password": "Simple password?",
     "key_was_open": "The key was open",
     "stolen": "The old one was stolen",
     "tomorrow": "Tomorrow",
-    "too_many": "Revoke one you do not use"
+    "too_many": "Revoke one you do not use",
+    "add": "Add computer",
+    "add_title": "Link for the second computer",
+    "link_line": "The link is like a password, valid for a day.",
+    "no_link": "{{crystal}}: no connection",
+    "link_copied": "Link copied"
   }
 }

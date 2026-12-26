@@ -38,7 +38,10 @@ export function JobBar() {
     onSuccess: () => void client.invalidateQueries({ queryKey: ["doc-jobs"] }),
   });
   const shown = items.filter((j) => j.state === "running" || j.state === "stopped");
-  if (!shown.length && !act.error) return null;
+  // the last finished job that could not read some files says how many, until the next job
+  const last = items.find((j) => j.state !== "running" && j.state !== "stopped");
+  const missed = last && last.failed > 0 ? last : undefined;
+  if (!shown.length && !missed && !act.error) return null;
   const n = (v: number) => v.toLocaleString(i18n.language);
   return (
     <div className="job-bar" role="status" aria-live="polite">
@@ -58,6 +61,11 @@ export function JobBar() {
           )}
         </div>
       ))}
+      {missed && (
+        <div className="job-bar__row" data-state={missed.state}>
+          <span>{t("docs.jobs.failed", { count: missed.failed })}</span>
+        </div>
+      )}
       {act.error && <p role="alert">{errorText(act.error, t("chat.offline"))}</p>}
     </div>
   );

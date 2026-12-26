@@ -36,6 +36,7 @@ import Card from "../people/Card";
 import People from "../people/People";
 import { SpeechSection } from "../speech/SpeechSection";
 import { usagePolling, useUsagePolling } from "../statusbar/usage";
+import StylesSection from "../styles/StylesSection";
 import { TeamSection } from "../team/lazy";
 import { UpdatesSection } from "../updates/UpdatesSection";
 import { useMentionKind } from "../write/mentionKind";
@@ -630,6 +631,12 @@ function useSections(onMine: () => void): Section[] {
           render: () => <TagsSection />,
         },
       ],
+    },
+    {
+      id: "styles",
+      icon: "text",
+      title: t("styles.title"),
+      items: [{ id: "styles", label: t("styles.title"), wide: true, render: () => <StylesSection /> }],
     },
     {
       id: "storage",

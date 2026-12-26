@@ -27,6 +27,36 @@ def _drop(client, name, data):
     return got.json()["added"][0]
 
 
+def test_the_guard_lets_a_dropped_file_through_as_bytes_and_nothing_else(tmp_path):
+    """no-path-0: documents/add takes application/octet-stream (a drop, «Выбрать»); other routes still refuse it."""
+    from starlette.applications import Starlette
+    from starlette.responses import Response
+    from starlette.routing import Route
+
+    from amemo import settings
+    from amemo.service import session
+
+    def ok(request):
+        return Response(status_code=204)
+
+    app = Starlette(routes=[Route(ADD, ok, methods=["POST"]), Route("/api/v1/documents/{id:uuid}", ok,
+                                                                    methods=["POST"])])
+    guard = session.Guard(app, settings=settings.load({"AMEMO_STATE": str(tmp_path)}), secret="s")
+
+    def refused(path, media):
+        scope = {"type": "http", "method": "POST", "path": path, "app": app, "query_string": b"",
+                 "headers": [(b"host", b"127.0.0.1"), (b"content-type", media.encode())]}
+        try:
+            got = guard._refusal(scope)
+        except Exception:                       # past the guard of the body: the rest needs a running service
+            return None
+        return got.status_code if got is not None else None
+
+    assert refused(ADD, "application/octet-stream") != 415
+    assert refused(ADD, "text/plain") == 415
+    assert refused("/api/v1/documents/0190a4b2-7c3d-7e5f-8a9b-0c1d2e3f4a5b", "application/octet-stream") == 415
+
+
 def _held_files(tmp_path):
     root = tmp_path / "state" / "held"
     return sorted(p.name for p in root.iterdir()) if root.is_dir() else []
@@ -111,3 +141,62 @@ def test_p10_36_the_snapshot_carries_the_held_bytes(serve, pg, dsn, tmp_path, mo
     assert len(held) == 1 and made["objects"]["missing"] == []
     copied = os.path.join(made["path"], "held", held[0]["file"])
     assert open(copied, "rb").read() == _pdf("nowhere")
+
+
+def test_a_held_file_deleted_later_does_not_stop_the_snapshot(serve, pg, dsn, tmp_path, monkeypatch):
+    """no-path-1: a file «Без места» is a file outside the store, also after «Удалить»: listed as missing."""
+    monkeypatch.setattr(places, "TEMP_ROOTS", ())
+    (tmp_path / "docs").mkdir()
+    client = _client(serve, tmp_path)
+    dropped = _drop(client, "удалённый.pdf", _pdf("deleted"))
+    digest = {r["object"]: r for r in client.get("/api/v1/documents").json()["items"]}[dropped["id"]]["digest"]
+    assert client.delete(f"/api/v1/documents/held/{digest}").json() == {"deleted": 1}
+    made = backup.snapshot(dsn, tmp_path / "objects", tmp_path / "snapshots", docs=tmp_path / "docs",
+                           held=tmp_path / "state")
+    assert made["held"] == [] and len(made["objects"]["missing"]) == 1
+
+
+def test_a_dropped_file_goes_only_to_the_person_until_for_ai(serve, pg, tmp_path, monkeypatch):
+    """no-path-3: rule 4 of 6.2 holds for a file «Без места», also after «Удалить»."""
+    monkeypatch.setattr(places, "TEMP_ROOTS", ())
+    (tmp_path / "docs").mkdir()
+    client = _client(serve, tmp_path)
+    oid = _drop(client, "договор.pdf", _pdf("contract"))["id"]
+    model = serve({"AMEMO_DOCS": str(tmp_path / "docs"), "AMEMO_STATE": str(tmp_path / "state")})   # no cookie
+    urls = (f"/api/v1/objects/{oid}/versions/1/content", f"/api/v1/objects/{oid}/versions/1/text")
+    for url in urls:
+        got = model.get(url)
+        assert got.status_code == 403 and got.json()["code"] == "person_required", url
+    digest = {r["object"]: r for r in client.get("/api/v1/documents").json()["items"]}[oid]["digest"]
+    assert client.delete(f"/api/v1/documents/held/{digest}").json() == {"deleted": 1}
+    got = model.get(urls[1])
+    assert got.status_code == 403 and got.json()["code"] == "person_required"
+
+
+def test_after_delete_the_row_says_not_found_and_never_copy(serve, pg, tmp_path, monkeypatch):
+    """no-path-5: «Удалить» erases the only bytes; the list says «Не найден», as the page of the object does."""
+    monkeypatch.setattr(places, "TEMP_ROOTS", ())
+    (tmp_path / "docs").mkdir()
+    client = _client(serve, tmp_path)
+    oid = _drop(client, "черновик.pdf", _pdf("draft"))["id"]
+    digest = {r["object"]: r for r in client.get("/api/v1/documents").json()["items"]}[oid]["digest"]
+    assert client.delete(f"/api/v1/documents/held/{digest}").json() == {"deleted": 1}
+    row = {r["object"]: r for r in client.get("/api/v1/documents").json()["items"]}[oid]
+    assert row["state"] == "not_found"
+
+
+def test_a_dropped_pdf_with_a_text_layer_is_read_by_its_name(serve, pg, tmp_path, monkeypatch):
+    """no-path-2: the bytes lie under <uuid>.part, the text is read by the name the person dropped."""
+    import pymupdf
+
+    monkeypatch.setattr(places, "TEMP_ROOTS", ())
+    (tmp_path / "docs").mkdir()
+    doc = pymupdf.open()
+    page = doc.new_page()
+    for k in range(6):
+        page.insert_text((50, 72 + 20 * k), f"Wind load on the facade is 0.6 kPa by calculation, line {k}.")
+    data = doc.tobytes()
+    client = _client(serve, tmp_path)
+    oid = _drop(client, "статья.pdf", data)["id"]
+    got = client.get(f"/api/v1/objects/{oid}/versions/1/text")
+    assert got.status_code == 200 and "facade" in json.dumps(got.json())

@@ -1,0 +1,40 @@
+/* «В сети» (lit-28) */
+.lookup {
+  width: min(36rem, calc(100vw - 2rem));
+}
+.lookup__line {
+  margin: 0.25rem 0;
+}
+.lookup__list {
+  list-style: none;
+  margin: 0.5rem 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+  max-height: 60vh;
+  overflow: auto;
+}
+.lookup__ref {
+  display: inline;
+  overflow-wrap: anywhere;
+}
+.lookup__retracted {
+  margin-inline-start: 0.5rem;
+  padding: 0 0.375rem;
+  border-radius: 0.25rem;
+  color: var(--danger, #b42318);
+  border: 1px solid currentColor;
+  font-size: 0.8125rem;
+}
+.lookup__miss {
+  color: var(--muted, #6b7280);
+}
+.lookup__error {
+  color: var(--danger, #b42318);
+}
+.lookup__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}

@@ -1146,7 +1146,7 @@ classes:
       Манифест подборки amem.bundle/3 (импорт читает и /1, /2) (bundle.export, файл manifest.json): откуда и что отобрано, пакеты, состав
       и sha256 каждого файла подборки (parts). Пишется последним; bundle.inspect сверяет части без базы.
     attributes:
-      format: {required: true, pattern: '^amem\.bundle/[123]$'}
+      format: {required: true, pattern: '^amem\.bundle/[1234]$'}
       created_at: {range: datetime, required: true}
       base_id:
         required: true

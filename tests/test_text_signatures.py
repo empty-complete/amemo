@@ -56,6 +56,42 @@ def test_no_role_no_signature():
     assert text_signatures.sign(_NoRows(), None, record="r", base=None, text="vk1:0", as_="boss") is None
 
 
+# Таблица «Чья подпись у текста» (общая страница, раздел 2): по случаю на каждую из 13 строк. Признаки собирают
+# role() (строки 1–6, 11), drafts.deliver и http_v1.submit (typed), sign_revision и api._sync_route (12, 13);
+# комната (8–10) и cards.origin (7) приходят с net-15 и литературой — до них их признаков нет.
+ROWS = [
+    (1, {"typed": True, "writer": "person:anna"}, "author"),
+    (2, {"writer": "model:claude"}, "agent"),
+    (3, {"writer": "person:anna"}, "sender"),                                   # «Взять эту», «Объединить»
+    (4, {"writer": "model:claude", "restored": True}, "sender"),                # возврат прежней ревизии
+    (5, {"writer": "model:claude", "imported": True}, "sender"),                # подборка, Markdown, Zotero
+    (6, {"rename": "agent", "typed": True}, "agent"),                           # роль ревизии под переименованием
+    (7, {"card": None, "writer": "model:claude"}, "sender"),                    # cards.origin ещё нет
+    (8, {"room": {"with": ["u2"], "unknown": False}, "typed": True}, "together"),
+    (9, {"in_room": True, "typed": True}, None),
+    (10, {"writer": "person:anna", "received": True}, "sender"),                # «Своя версия» общего текста
+    (11, {"before": "agent", "typed": True}, "agent"),                          # потерянная — прежняя роль
+    (12, {"typed": True, "server_id": False}, None),                            # нет id сервера, ключа нет
+    (13, {"composed": True, "typed": True}, None),                              # составил сервер
+]
+
+
+@pytest.mark.parametrize("row,facts,want", ROWS, ids=[f"row{r[0]}" for r in ROWS])
+def test_whose_signature_a_text_carries(row, facts, want):
+    assert text_signatures.decide(**facts) == want
+
+
+def test_the_table_has_its_nuances():
+    """8: менял только записавший — author, буквы неизвестно чьи — без подписи; 11: общий — без подписи;
+    7: у карточки решает её происхождение; 12: подписывать нечем."""
+    assert text_signatures.decide(room={"with": [], "unknown": False}) == "author"
+    assert text_signatures.decide(room={"with": ["u2"], "unknown": True}) is None
+    assert text_signatures.decide(before="together") is None
+    assert text_signatures.decide(card="author") == "author"
+    assert text_signatures.decide(typed=True, key=False) is None
+    assert text_signatures.decide(writer="model:claude", received=True) == "sender"
+
+
 # --- с базой: сервер и два участника ---
 
 pytest_plugins = ["test_team_service", "sync_support"]
@@ -159,3 +195,39 @@ def test_an_edit_sent_twice_with_one_client_key_keeps_one_revision_and_one_signa
                        typed=True)
     assert again.get("replayed") is True and first["changeset_id"] == again["changeset_id"]
     assert [r[1] for r in _server_rows(two)] == ["author", "author"]      # публикация и одна правка
+
+
+# --- подборка: подписи и keys.jsonl (часть 8) ---
+
+def test_a_bundle_carries_signatures_and_keys_and_the_import_keeps_only_a_fitting_one(signing, tmp_path):
+    import json
+
+    from amemo import bundle
+    from sync_support import doc
+    two = signing
+    a, b = two["a"], two["b"]
+    _published(a, doc("Подписанная ель"))
+    b.exchange()
+    signed, record = b.conn.execute("SELECT s.signed, r.atom_id FROM revision_signature s JOIN atom_revision r "
+                                    "ON r.id = s.revision").fetchone()
+    folder = tmp_path / "signed"
+    made = bundle.export(b.conn, store=b.store, folder=folder, selection=bundle.Selection(refs=(f"atm:{record}",)),
+                         agent=b.agent)
+    assert made["format"] == bundle.FORMAT and bundle.KEYS_PART in made["parts"]      # остаётся /3
+    row = json.loads((folder / "atoms.jsonl").read_text(encoding="utf-8").splitlines()[0])
+    assert [s["signed"] for s in row["revision"]["signatures"]] == [signed]
+    lines = [json.loads(x) for x in (folder / bundle.KEYS_PART).read_text(encoding="utf-8").splitlines()]
+    assert [x["uid"] for x in lines] == [str(a.uid)]
+    whats = sorted(keys.parse_signed(s["signed"])["what"] for s in lines[0]["keys"]["statements"])
+    assert whats == ["computer", "person"]
+    # третий человек: только cloud copy holds it here, so the import makes a personal record with the signature
+    assert bundle.import_(b.conn, b.store, folder, agent=b.agent).counts["created"] == 1
+    mine = b.conn.execute("SELECT r.id FROM atom a JOIN atom_current r ON r.atom_id = a.id WHERE a.origin = %s "
+                          "AND a.crystal::text = %s", (row["id"], b.personal)).fetchone()[0]
+    kept = b.conn.execute("SELECT signed, fits FROM revision_signature WHERE revision = %s", (mine,)).fetchall()
+    assert kept == [(signed, True)] and text_signatures.check(b.conn, mine) is None
+    # a signature that names another record, or another author, is not kept
+    b.conn.execute("DELETE FROM revision_signature WHERE revision = %s", (mine,))
+    items = row["revision"]["signatures"]
+    assert text_signatures.take_bundled(b.conn, mine, items, record=str(uuid.uuid4()), author=None, proved=set()) == 0
+    assert text_signatures.take_bundled(b.conn, mine, items, record=row["id"], author=str(b.uid), proved=set()) == 0

@@ -1,0 +1,36 @@
+"""«Для LaTeX» (литература 8.6, lit-24; П8.15): блок thebibliography с \\bibitem на карточку, знаки LaTeX
+экранированы, номера стиля в строке нет. Без базы."""
+import json
+from pathlib import Path
+
+import pytest
+
+from amemo.cite import styles
+from amemo.cite.rich import Rich, thebibliography, unnumbered
+
+CARDS = json.loads((Path(__file__).parent / "fixtures" / "cite" / "cards.json").read_text(encoding="utf-8"))["cards"]
+
+
+def test_p8_15_the_block_has_a_bibitem_a_card_escaped_and_without_the_number():
+    odd = {**CARDS["article_en"], "citation-key": "watson1953", "title": "50% of A & B_c #1 {x}"}
+    cards = [{"id": "w", "bib": odd}, {"id": "k", "bib": {**CARDS["article_ru"], "citation-key": "kolmogorov1941"}}]
+    block = styles.render(cards, "elsevier-with-titles")["latex"]
+    lines = block.splitlines()
+    assert lines[0] == r"\begin{thebibliography}{9}" and lines[-1] == r"\end{thebibliography}"
+    assert lines[1].startswith(r"\bibitem{watson1953} J.D. Watson") and lines[2].startswith(r"\bibitem{kolmogorov1941} ")
+    assert r"50\% of A \& B\_c \#1 \{x\}" in lines[1]
+    assert "[1]" not in block and "[2]" not in block
+
+
+@pytest.mark.parametrize("style", ["gost-2018", "ieee", "apa"])
+def test_p8_15_every_style_gives_one_item_a_card(style):
+    cards = [{"id": n, "bib": {**b, "citation-key": n}} for n, b in list(CARDS.items())[:5]]
+    block = styles.render(cards, style)["latex"]
+    assert block.count(r"\bibitem{") == 5 and not any(line.startswith(r"\bibitem{x} [") for line in block.splitlines())
+
+
+def test_the_number_goes_only_from_the_start_and_italics_stay():
+    line = Rich().add("[12] A. Author, ").add("Title", "i").add(", 1999 [2].")
+    assert unnumbered(line).text() == "A. Author, Title, 1999 [2]."
+    assert unnumbered(Rich().add("3. Smith J. Title.")).text() == "Smith J. Title."
+    assert r"\textit{Title}" in thebibliography([("k", line)])

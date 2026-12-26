@@ -32,10 +32,14 @@ function serve() {
     http.post("*/api/v1/references/list", async ({ request }) => {
       const body = (await request.json()) as Record<string, unknown>;
       sent.push(body);
-      const text = `[1] ${String(body.style)} ${String(body.order)} ${String(body.language)}`;
+      const latin = body.latin ? " latin" : "";
+      const text = `[1] ${String(body.style)} ${String(body.order)} ${String(body.language)}${latin}`;
       return HttpResponse.json({
         style: body.style,
         sorts: body.style === "apa",
+        cyrillic: true,
+        latex: "\\begin{thebibliography}{9}\n\\bibitem{a} A\n\\end{thebibliography}\n",
+        missing: [],
         order: body.order,
         language: body.language,
         lines: [
@@ -69,6 +73,9 @@ test("П8.20: Elsevier first; the order and the language change the list and are
   expect(await screen.findByText(/elsevier-with-titles alpha ru/)).toBeInTheDocument();
   expect(localStorage.getItem("amemo.remember.refs-order")).toBe("alpha");
   expect(localStorage.getItem("amemo.remember.refs-language")).toBe("ru");
+  await user.click(screen.getByRole("checkbox", { name: "Латиницей" }));
+  expect(await screen.findByText(/elsevier-with-titles alpha ru latin/)).toBeInTheDocument();
+  expect(localStorage.getItem("amemo.remember.refs-latin")).toBe("yes");
 
   // a style that sorts itself has no order; GOST prints in the language of each card
   await choose(user, "Стиль", "APA 7");
@@ -76,6 +83,7 @@ test("П8.20: Elsevier first; the order and the language change the list and are
   expect(screen.queryByRole("radio", { name: "По алфавиту" })).toBeNull();
   await choose(user, "Стиль", /ГОСТ|GOST/);
   await waitFor(() => expect(screen.queryByRole("button", { name: /Язык$/ })).toBeNull());
+  expect(screen.queryByRole("checkbox", { name: "Латиницей" })).toBeNull();
 });
 
 test("П8.13: the mark is shown in the window, never in the copied text", async () => {
@@ -103,4 +111,39 @@ test("П8.13: the mark is shown in the window, never in the copied text", async 
   const html = blobs["text/html"]?.parts.join("") ?? "";
   expect(plain).toBe("[1] elsevier-with-titles cited en\n[2] B");
   expect(plain + html).not.toMatch(/Incomplete|Неполная/);
+});
+
+test("П8.28: a long list shows its count and «Стоп» stops the job", async () => {
+  const job = (state: string) => ({
+    id: "0190f5d3-1111-7000-8000-000000000001",
+    kind: "list",
+    state,
+    total: 5000,
+    done: 1200,
+    failed: 0,
+    started_at: "2026-12-26T10:00:00+00:00",
+    stopped_at: state === "stopped" ? "2026-12-26T10:00:05+00:00" : null,
+    finished_at: null,
+  });
+  let state = "running";
+  const stopped: string[] = [];
+  server.use(
+    http.get("*/api/v1/references/styles", () =>
+      HttpResponse.json({ styles: STYLES, last: "elsevier-with-titles" }),
+    ),
+    http.post("*/api/v1/references/list", () =>
+      HttpResponse.json({ job: job("running"), missing: [] }, { status: 202 }),
+    ),
+    http.get("*/api/v1/references/list/:id", () => HttpResponse.json({ job: job(state) })),
+    http.post("*/api/v1/documents/jobs/:id/stop", ({ params }) => {
+      stopped.push(String(params.id));
+      state = "stopped";
+      return HttpResponse.json(job("stopped"));
+    }),
+  );
+  const user = userEvent.setup();
+  await renderWithApp(<ReferenceWindow source={{ folder: "Статья" }} onClose={() => {}} />);
+  expect(await screen.findByText(/^Готово 1\s200 из 5\s000$/)).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Стоп" }));
+  await waitFor(() => expect(stopped).toEqual(["0190f5d3-1111-7000-8000-000000000001"]));
 });

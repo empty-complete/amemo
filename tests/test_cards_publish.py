@@ -70,6 +70,77 @@ def test_p10_30_the_record_leaves_with_a_copy_of_its_card_and_the_own_card_stays
     assert a.conn.execute("SELECT count(*) FROM version_pair WHERE mine = %s", (card,)).fetchone()[0] == 2
 
 
+def test_the_copy_of_the_card_leaves_before_the_record_that_cites_it(two):
+    a = two["a"]
+    card, note = own_card_and_fact(a)
+    [copy] = [c[4:] for c in publish(a, [note])["documents"]]
+    sync.queue_units(a.conn, sync.get(a.conn, a.name))
+    order = [str(r) for (units,) in a.conn.execute("SELECT records FROM sync_outbox ORDER BY created_at, id")
+             for r in units]
+    assert order.index(copy) < order.index(note)
+    a.exchange()
+    assert a.conn.execute("SELECT count(*) FROM sync_outbox WHERE state = 'rejected'").fetchone()[0] == 0
+
+def test_the_author_edits_a_published_record_that_cites_a_card(two):
+    a, server = two["a"], two["server"]
+    card, note = own_card_and_fact(a)
+    [copy] = [c[4:] for c in publish(a, [note])["documents"]]
+    a.exchange()
+    current, n = a.conn.execute("SELECT payload, n FROM atom_current WHERE atom_id = %s", (note,)).fetchone()
+    assert current["sources"][0]["edition"] == f"atm:{card}"           # дома ссылка — на свою карточку
+    a.write(records=[(note, n, {**current, "label": {"ru": "Кронштейн, правка"}})])
+    there = server.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (note,)).fetchone()[0]
+    assert there["label"] == {"ru": "Кронштейн, правка"} and there["sources"][0]["edition"] == f"atm:{copy}"
+
+def test_a_card_published_by_itself_leaves_as_a_copy_and_stays_at_home(two):
+    a = two["a"]
+    card, _ = own_card_and_fact(a)
+    preview = sync.publish_preview(a.conn, a.name, [f"atm:{card}"])
+    assert [d["ref"] for d in preview["documents"]] == [f"atm:{card}"] and preview["records"] == []
+    [copy] = [c[4:] for c in publish(a, [card])["documents"]]
+    assert copy != card
+    home, keyword = a.conn.execute("SELECT a.crystal, c.payload->'bib'->>'keyword' FROM atom a JOIN atom_current c "
+                                   "ON c.atom_id = a.id WHERE a.id = %s", (card,)).fetchone()
+    assert str(home) == str(a.personal) and keyword == HOME["keyword"]
+
+def test_the_road_of_a_record_with_a_card_between_two_computers(two):
+    """Автор публикует запись, что цитирует документ с карточкой, правит её; читатель видит запись и карточку; автор
+    шлёт свою версию и отзывает её: у читателя запись и карточка прежние, отозванного текста нет."""
+    from amemo import api
+    from amemo.versions import actions
+
+    a, b, server = two["a"], two["b"], two["server"]
+    card, note = own_card_and_fact(a)
+    [copy] = [c[4:] for c in publish(a, [note])["documents"]]
+    a.exchange()
+    current, n = a.conn.execute("SELECT payload, n FROM atom_current WHERE atom_id = %s", (note,)).fetchone()
+    a.write(records=[(note, n, {**current, "label": {"ru": "Кронштейн, правка"}})])
+    b.exchange()
+    seen = b.conn.execute("SELECT payload FROM atom_current c JOIN atom x ON x.id = c.atom_id "
+                          "WHERE coalesce(x.origin, x.id) = %s", (note,)).fetchone()[0]
+    assert seen["label"] == {"ru": "Кронштейн, правка"} and seen["sources"][0]["edition"].endswith(copy)
+    assert b.conn.execute("SELECT payload->'bib'->>'title' FROM atom_current c JOIN atom x ON x.id = c.atom_id "
+                          "WHERE coalesce(x.origin, x.id) = %s", (copy,)).fetchone()[0] == "Нагрузки и воздействия"
+    # своя версия: правка, отправка предложением, отзыв
+    mine = actions.own(a.conn, f"atm:{note}", {}, agent=a.agent, objects=a.store)["ref"]
+    body, m = a.conn.execute("SELECT payload, n FROM atom_current WHERE atom_id = %s", (mine[4:],)).fetchone()
+    a.write(records=[(mine[4:], m, {**body, "label": {"ru": "Отозванная версия"}})], crystal=None)
+    preview = actions.send_preview(a.conn, mine, {"crystal": str(a.crystal)}, agent=a.agent)
+    assert preview["blocked"] is None, preview
+    head = a.conn.execute("SELECT id FROM atom_current WHERE atom_id = %s", (mine[4:],)).fetchone()[0]
+    sent = actions.send(a.conn, mine, {"crystal": str(a.crystal), "digest": preview["digest"], "head": str(head)},
+                        agent=a.agent)
+    assert sent["proposal"] is not None
+    a.exchange()
+    item = a.conn.execute("SELECT id FROM review_item WHERE record_id = %s AND state = 'queued' "
+                          "AND details->>'proposal' = 'true'", (note,)).fetchone()[0]
+    api.review_withdraw(a.conn, item, agent=a.agent, store=a.store)
+    b.exchange()
+    after = b.conn.execute("SELECT payload FROM atom_current c JOIN atom x ON x.id = c.atom_id "
+                           "WHERE coalesce(x.origin, x.id) = %s", (note,)).fetchone()[0]
+    assert after == seen and "Отозванная версия" not in str(server.execute(
+        "SELECT payload FROM atom_current WHERE atom_id = %s", (note,)).fetchone()[0])
+
 def test_no_lit_12b_gate_is_left():
     for module in (cards, outgoing, bundle):
         assert "lit-14b" not in inspect.getsource(module)

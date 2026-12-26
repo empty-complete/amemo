@@ -62,6 +62,10 @@ def test_tools_list_matches_spec(env, kb, mode):
             tools = (await client.list_tools()).tools
         assert {t.name for t in tools} == set(mcp.TOOLS)
         assert len(mcp.TOOLS) == 42
+        # П11.8: no tool adds, downloads or removes a style or writes to Zotero
+        assert not [t.name for t in tools if re.search(r"style|zotero", t.name)]
+        assert set({t.name: t.input_schema for t in tools}["amemo_references"]["properties"]) == {
+            "refs", "keys", "text", "style", "order", "language", "latin"}
         for tool in tools:
             assert tool.description and len(tool.description) < 400, tool.name
         hints = {t.name: t.annotations.read_only_hint for t in tools}

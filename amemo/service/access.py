@@ -173,6 +173,7 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("GET", f"{V}/people/cards"): _r(READER, person=True), ("PUT", f"{V}/people/cards"): _r(READER, person=True),
     ("DELETE", f"{V}/people/cards/me"): _r(READER, person=True),
     ("DELETE", f"{V}/team/people/{{id}}"): A, ("PUT", f"{V}/team/people/{{id}}"): A,
+    ("GET", f"{V}/team/people"): A, ("PUT", f"{V}/team/people"): A,
     ("GET", f"{V}/team/ids"): A, ("POST", f"{V}/team/ids/{{uid}}"): A,
     # выключено: Каталист и обслуживание
     ("POST", f"{V}/catalyst/revision/preview"): CAT, ("GET", f"{V}/catalyst/reports"): CAT,
@@ -198,6 +199,17 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("POST", f"{V}/documents/held/save"): OWN, ("DELETE", f"{V}/documents/held/{{digest}}"): OWN,
     # список литературы (литература 8.4): вещь своего amemo, на сервере команды литература выключена
     ("POST", f"{V}/references/list"): LOC, ("GET", f"{V}/references/styles"): LOC,
+    ("GET", f"{V}/references/list/{{id:uuid}}"): LOC,
+    # текст страниц (lit-11): «Забыть текст», «Забыть лишний», размер, окружение цитаты
+    ("POST", f"{V}/objects/{{id}}/forget-text"): OWN, ("GET", f"{V}/objects/{{id}}/around"): OWN,
+    ("GET", f"{V}/documents/text"): OWN, ("POST", f"{V}/documents/text/forget-unused"): OWN,
+    # файл переехал или изменился (lit-9): «Указать», «Проверить файлы»
+    ("POST", f"{V}/objects/{{id}}/versions/{{n}}/place"): OWN, ("POST", f"{V}/documents/check"): OWN,
+    **{("POST", f"{V}/documents/{end}"): OWN for end in ("lookup", "lookup/apply", "retractions/check")},
+    # таблица «Стили» (литература 8.7): своя вещь этого компьютера, на сервере команды нет
+    ("GET", f"{V}/references/styles/find"): LOC, ("POST", f"{V}/references/styles"): LOC,
+    ("POST", f"{V}/references/styles/fetch"): LOC, ("POST", f"{V}/references/styles/restore"): LOC,
+    ("DELETE", f"{V}/references/styles/{{id}}"): LOC, ("POST", f"{V}/references/styles/{{id}}/undo"): LOC,
     ("GET", f"{V}/documents/{{id:uuid}}/atoms"): OWN, ("GET", f"{V}/documents/{{id:uuid}}/revisions/{{revision:uuid}}/candidates"): OWN,
     **{("POST", f"{V}/documents/{{id:uuid}}/{end}"): OWN for end in ("versions", "attachments", "preference", "open", "reveal")},
     ("POST", f"{V}/catalyst/dialogue"): CAT, ("POST", f"{V}/catalyst/dialogue/context"): CAT,
@@ -259,7 +271,8 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("POST", f"{V}/crystals/{{id}}/sync"): DEV, ("POST", f"{V}/crystals/{{id}}/publish"): DEV,
     # выключено: подключение командного кристалла, что будет при выключении и отключении, состояние записей копии,
     # предпросмотр публикации и раздел «Команда» подключённого кристалла — всё это делает amemo участника
-    ("POST", f"{V}/remotes/preview"): LOC, ("POST", f"{V}/remotes"): LOC, ("POST", f"{V}/remotes/finish"): LOC, ("DELETE", f"{V}/crystals/{{id}}/remote"): LOC,
+    ("POST", f"{V}/remotes/preview"): LOC, ("POST", f"{V}/remotes"): LOC, ("POST", f"{V}/remotes/finish"): LOC,
+    ("POST", f"{V}/remotes/pair"): LOC, ("POST", f"{V}/identity/computers/link"): LOC, ("DELETE", f"{V}/crystals/{{id}}/remote"): LOC,
     ("GET", f"{V}/crystals/{{id}}/sync/plan"): LOC, ("GET", f"{V}/crystals/{{id}}/sync/records"): LOC,
     ("POST", f"{V}/crystals/{{id}}/publish/preview"): LOC, ("POST", f"{V}/records/{{ref}}/personal-copy"): LOC,
     # версии одной записи (спецификация 2026-12-23-amemo-record-versions-design): свою версию ведёт, обновляет,
@@ -282,6 +295,11 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("DELETE", f"{V}/crystals/{{id}}/about/links/{{lid}}"): LOC, ("PUT", f"{V}/crystals/{{id}}/about/owner"): LOC,
     ("POST", f"{V}/crystals/{{id}}/neighbours"): LOC, ("DELETE", f"{V}/crystals/{{id}}/neighbours/{{nid}}"): LOC,
     ("POST", f"{V}/crystals/{{id}}/neighbours/{{nid}}/look"): LOC,
+    # «кратко» (net-9, amemo/service/http_far.py): a crystal kept without its copy, read by a person's click
+    ("GET", f"{V}/crystals/{{id}}/far/records"): LOC, ("GET", f"{V}/crystals/{{id}}/far/records/{{wire}}"): LOC,
+    ("POST", f"{V}/crystals/{{id}}/far/records/{{wire}}/own"): LOC, ("GET", f"{V}/crystals/{{id}}/far/recent"): LOC,
+    ("GET", f"{V}/crystals/{{id}}/far/objects/{{digest}}"): LOC, ("GET", f"{V}/search/far"): LOC,
+    ("POST", f"{V}/search/far"): LOC,
     ("DELETE", f"{V}/crystals/{{id}}/team/people/{{card}}"): LOC,
     ("PUT", f"{V}/crystals/{{id}}/team/people/{{card}}"): LOC,
     # выключено: подтверждение привязки проекта — дело человека своего устройства, в его приложении
@@ -300,7 +318,9 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("POST", f"{V}/people/{{who}}/apart"): LOC,
     # своя визитка (net-12): черновик, «Показать», «Убрать»
     ("GET", f"{V}/people/me"): LOC, ("PUT", f"{V}/people/me"): LOC, ("POST", f"{V}/people/me/show"): LOC,
-    ("POST", f"{V}/people/me/remove"): LOC,
+    ("POST", f"{V}/people/me/remove"): LOC, ("POST", f"{V}/people/me/deny"): LOC,
+    ("DELETE", f"{V}/people/me/before"): LOC, ("POST", f"{V}/people/clear"): LOC, ("PUT", f"{V}/people/settings"): LOC,
+    ("GET", f"{V}/crystals/{{id}}/team/people"): LOC, ("PUT", f"{V}/crystals/{{id}}/team/people"): LOC,
     # выключено: папка документов, смысловой поиск и распознавание сканов — настройки установки своего устройства
     # Zotero по желанию (литература 9, lit-34a): Zotero этого компьютера, на сервере команды выключено
     ("GET", f"{V}/zotero"): OWN, ("PUT", f"{V}/zotero"): OWN, ("GET", f"{V}/zotero/collections"): OWN,

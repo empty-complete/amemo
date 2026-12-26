@@ -87,6 +87,18 @@ test("прежнее имя — строки нет и everywhere не уход�
   expect(sent[0]).toMatchObject({ name: "anna", everywhere: false });
 });
 
+test("«Хранить: целиком · кратко»: выбрано «целиком», «кратко» уходит как keep brief", async () => {
+  const sent: Record<string, unknown>[] = [];
+  serve(SEEN, [], sent);
+  await renderWithApp(<ConnectDialog onClose={() => {}} />);
+  await paste(LINK);
+  expect(await screen.findByRole("radio", { name: ru.team.keep_full })).toBeChecked();
+  await userEvent.click(screen.getByRole("radio", { name: ru.team.keep_brief }));
+  await userEvent.click(screen.getByRole("button", { name: ru.team.connect_do }));
+  await waitFor(() => expect(sent).toHaveLength(1));
+  expect(sent[0]).toMatchObject({ keep: "brief" });
+});
+
 test("ссылка из #open=: до «Продолжить» никуда не ходит, видно только имя сервера", async () => {
   const asked: string[] = [];
   serve(SEEN, asked);
@@ -290,4 +302,79 @@ test("«Уже подключён» · «Открыть» выбирает эт�
   await userEvent.click(await screen.findByRole("button", { name: ru.team.open }));
   expect(localStorage.getItem("amemo.crystal")).toBe(SEEN.crystal.id);
   expect(closed).toHaveLength(1);
+});
+
+test("ссылка на кристалл …/about#… показывает его страницу; код приглашения не спрашивается (net-8)", async () => {
+  const looked: unknown[] = [];
+  server.use(
+    http.post("/api/v1/about/look", async ({ request }) => {
+      looked.push(await request.json());
+      return HttpResponse.json({
+        crystal: { id: "01938a4c-0000-7000-8000-000000000009", name: "Кухня" },
+        about: "Ножи и рецепты",
+        topics: ["ножи"],
+        records: 410,
+        link: "https://team.example.org/about#abc",
+      });
+    }),
+  );
+  await renderWithApp(<ConnectDialog onClose={() => {}} />);
+  await paste("смотри https://team.example.org/about#abc");
+  expect(await screen.findByText("Ножи и рецепты")).toBeInTheDocument();
+  expect(screen.getByText("Записей: 410")).toBeInTheDocument();
+  expect(looked).toEqual([{ link: "https://team.example.org/about#abc" }]);
+  expect(screen.queryByLabelText(ru.team.code)).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: ru.team.connect_do })).not.toBeInTheDocument();
+});
+
+test("закрытая ссылка на кристалл — «Ссылка закрыта»", async () => {
+  server.use(
+    http.post("/api/v1/about/look", () =>
+      HttpResponse.json(
+        { type: "about:blank", title: "x", status: 404, code: "not_found", detail: "x" },
+        { status: 404, headers: { "content-type": "application/problem+json" } },
+      ),
+    ),
+  );
+  await renderWithApp(<ConnectDialog onClose={() => {}} />);
+  await paste("https://team.example.org/about#gone");
+  expect(await screen.findByRole("alert")).toHaveTextContent("Ссылка закрыта");
+});
+
+test("ссылка второго компьютера: «Анна · кристаллов: 2», «Подключить» — строка на кристалл (net-10)", async () => {
+  const sent: unknown[] = [];
+  server.use(
+    http.post("/api/v1/remotes/pair", async ({ request }) => {
+      sent.push(await request.json());
+      return HttpResponse.json({
+        name: "Анна",
+        crystals: [
+          { crystal: "c1", name: "Лаборатория", state: "connected" },
+          { crystal: "c2", name: "Кухня", state: "unreachable" },
+        ],
+      });
+    }),
+  );
+  const doc = {
+    v: 1,
+    uid: "u",
+    name: "Анна",
+    crystals: [
+      { url: "https://a", crystal: "c1" },
+      { url: "https://b", crystal: "c2" },
+    ],
+  };
+  const bytes = new TextEncoder().encode(JSON.stringify(doc));
+  const link = `amemo-add:${btoa(String.fromCharCode(...bytes))
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "")}`;
+  await renderWithApp(<ConnectDialog onClose={() => {}} />);
+  await paste(link);
+  expect(await screen.findByText("Анна · кристаллов: 2")).toBeInTheDocument();
+  expect(sent).toEqual([]);
+  await userEvent.click(screen.getByRole("button", { name: ru.team.connect_do }));
+  expect(await screen.findByText("Лаборатория: подключён")).toBeInTheDocument();
+  expect(screen.getByText("Кухня: нет связи")).toBeInTheDocument();
+  expect(sent).toEqual([{ link }]);
 });

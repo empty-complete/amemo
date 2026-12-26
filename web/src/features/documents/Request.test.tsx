@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
-import Request from "./top/Request";
+import { Top } from "./top/Request";
 
 const A = "0193b7c2-5e1a-7d40-9f2e-0000000000f1";
 const B = "0193b7c2-5e1a-7d40-9f2e-0000000000f2";
@@ -41,7 +41,7 @@ test("П6.26: the request names the program and the file, shows the path; Доб
   const asked: string[] = [];
   mock(asked);
   const user = userEvent.setup();
-  await renderWithApp(<Request />);
+  await renderWithApp(<Top noCard={0} />);
   expect(await screen.findByText("Claude Code просит: paper.pdf")).toBeInTheDocument();
   expect(screen.getByText("AI просит: СП 20.pdf")).toBeInTheDocument();
   expect(screen.getByText("/home/ann/Загрузки/paper.pdf")).toBeInTheDocument();
@@ -54,7 +54,7 @@ test("П6.26: the request names the program and the file, shows the path; Доб
 
 test("no request, no line", async () => {
   server.use(http.get("/api/v1/documents/requests", () => HttpResponse.json({ items: [] })));
-  await renderWithApp(<Request />);
+  await renderWithApp(<Top noCard={0} />);
   await new Promise((r) => setTimeout(r, 20));
   expect(screen.queryByRole("region", { name: "Запросы файлов" })).toBeNull();
 });

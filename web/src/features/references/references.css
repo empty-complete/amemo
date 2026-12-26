@@ -48,3 +48,22 @@
   font-size: 13px;
   color: var(--muted, #888);
 }
+.refs__progress {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.refs__missing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted, #888);
+  font-size: 13px;
+}
+.refs__text-field {
+  flex-basis: 100%;
+  min-height: 80px;
+  resize: vertical;
+  font: inherit;
+}

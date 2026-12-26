@@ -17,10 +17,21 @@ export interface CrystalLive {
   open: boolean;
   you?: { uid: string; name: string | null; device?: string | null };
   editing: Record<string, LivePerson[]>;
+  /** What the server offers beyond the channel (together: the shared text). */
+  features?: string[];
+}
+
+export type RoomListener = (event: string, data: Record<string, unknown>) => void;
+export interface RoomAnswer {
+  ok: boolean;
+  status: number;
+  json: Record<string, unknown> | null;
+  code?: string;
 }
 
 const RETRY = [1000, 2000, 4000, 8000, 15000];
 const POLL = 10_000;
+const BEAT = 30_000;
 const HIDDEN = 60_000;
 const SERVER = "*"; // the crystal key of the server page: one crystal, no crystal field
 const base = () => `${typeof location === "undefined" ? "http://localhost" : location.origin}/api/v1`;
@@ -37,8 +48,10 @@ class LiveStream {
   private tries = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private poller: ReturnType<typeof setInterval> | null = null;
+  private beater: ReturnType<typeof setInterval> | null = null;
   private hiddenSince: number | null = null;
   private marks = new Set<string>(); // `${crystal}\n${record}`
+  private rooms = new Set<RoomListener>();
   private version = 0;
   private snapshot = 0;
   private opened = "";
@@ -78,7 +91,29 @@ class LiveStream {
     return [...this.wanted.keys()].sort().join(",");
   }
 
+  private stopBeat() {
+    if (this.beater) clearInterval(this.beater);
+    this.beater = null;
+  }
+
+  /** The server page talks to the hub itself: a beat every 30 s, or the server drops the stream after 90 s. */
+  private startBeat() {
+    this.stopBeat();
+    this.beater = setInterval(() => {
+      if (!this.conn) return;
+      void globalThis
+        .fetch(`${base()}/live`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", ...authHeaders() },
+          credentials: "same-origin",
+          body: JSON.stringify({ conn: this.conn, type: "beat" }),
+        })
+        .catch(() => undefined);
+    }, BEAT);
+  }
+
   private close() {
+    this.stopBeat();
     this.abort?.abort();
     this.abort = null;
     this.opened = "";
@@ -149,6 +184,7 @@ class LiveStream {
   }
 
   private retry(key: string) {
+    this.stopBeat();
     this.abort = null;
     for (const s of this.state.values()) s.open = false;
     this.emit();
@@ -196,11 +232,17 @@ class LiveStream {
       return;
     }
     const crystal = typeof data.crystal === "string" ? data.crystal : SERVER;
+    if (event === "ask" || event === "answer" || event.startsWith("room.")) {
+      // the shared text («Общий текст»): to the editors that listen, never kept here
+      for (const l of this.rooms) l(event, { ...data, crystal });
+      return;
+    }
     if (event === "hello") {
       if (typeof data.conn === "string") {
         // the server page: the stream of the server itself
         if (data.format !== "amem.live/1") return;
         this.conn = data.conn;
+        this.startBeat();
       }
       const editing: Record<string, LivePerson[]> = {};
       for (const row of (data.editing as { record: string; people: LivePerson[] }[] | undefined) ?? [])
@@ -210,6 +252,9 @@ class LiveStream {
         open: data.open !== false,
         you: data.you as CrystalLive["you"],
         editing,
+        features: Array.isArray(data.features)
+          ? (data.features as unknown[]).filter((f): f is string => typeof f === "string")
+          : undefined,
       });
       for (const mark of this.marks) {
         const [c = "", record = ""] = mark.split("\n");
@@ -244,6 +289,43 @@ class LiveStream {
       });
     } catch {
       // no connection: the mark goes again with the next hello
+    }
+  }
+
+  /** The events of shared texts (ask, answer, room.*), as they come. */
+  onRoom(l: RoomListener) {
+    this.rooms.add(l);
+    return () => {
+      this.rooms.delete(l);
+    };
+  }
+
+  /** Whether the server of this crystal offers the shared text (feature together). */
+  together(crystal: string) {
+    const s = this.get(crystal);
+    return !!s?.live && !!s.features?.includes("together");
+  }
+
+  /** A message of a shared text to the server of the crystal: the answer (JSON or status) or a refusal. */
+  async room(crystal: string, body: Record<string, unknown>): Promise<RoomAnswer> {
+    const sent = this.conn ? { conn: this.conn, ...body } : { crystal, tab: this.tab, ...body };
+    try {
+      const r = await globalThis.fetch(`${base()}/live`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...authHeaders() },
+        credentials: "same-origin",
+        body: JSON.stringify(sent),
+      });
+      const json =
+        r.status === 204 ? null : ((await r.json().catch(() => null)) as Record<string, unknown> | null);
+      return {
+        ok: r.ok,
+        status: r.status,
+        json,
+        code: typeof json?.code === "string" ? json.code : undefined,
+      };
+    } catch {
+      return { ok: false, status: 0, json: null, code: "offline" };
     }
   }
 

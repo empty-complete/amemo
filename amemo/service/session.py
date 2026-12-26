@@ -246,8 +246,11 @@ class Guard:
                                              "a file for a push is sent as application/octet-stream")
             elif (media or _has_body(headers)) and media != "application/json":
                 # The document handler checks its binary body after authenticating the owner.
-                if not (method == "POST" and path.startswith("/api/v1/documents/") and
-                        access.route_of(scope["app"], scope)[0] == ("POST", "/api/v1/documents/{id:uuid}/attachments")):
+                # A dropped file comes to documents/add as application/octet-stream (http_add.add_endpoint).
+                route = access.route_of(scope["app"], scope)[0] if method == "POST" and path.startswith(
+                    "/api/v1/documents/") else None
+                if not (route == ("POST", "/api/v1/documents/{id:uuid}/attachments") or (
+                        route == ("POST", "/api/v1/documents/add") and media == "application/octet-stream")):
                     return problems.response(415, "unsupported_media_type",
                                              "writing accepts only application/json, not "
                                              f"{media or 'a body without a type'}")
@@ -389,7 +392,7 @@ class Guard:
         # канала (Hub.principal, не старше 5 с), иначе из базы
         hub = getattr(app.state, "live", None) if key[1].startswith(f"{API_PREFIX}live") else None
         if hub is not None and rule is not None and rule.person and Headers(scope=scope).get(AGENT_HEADER) is not None:
-            return problems.response(403, "person_required", f"{what}: only the person, not a model")
+            return problems.response(403, "person_required", f"{what} is done by the person, not by a model (X-Amemo-Agent)")
         # сначала токен: верный токен не блокируется никогда, сколько бы отказов ни набрал его адрес (общий NAT)
         principal = None
         if secret.startswith(team_.TOKEN_PREFIX) and len(secret) <= 128:

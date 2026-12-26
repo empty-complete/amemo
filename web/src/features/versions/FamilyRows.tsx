@@ -1,6 +1,6 @@
 // The rows of other cloud crystals that are the same record (net-2, «Один атом в нескольких кристаллах»): one line
-// per crystal — «Такой же текст» or «Другой текст» · «Сравнить»; not folded — «Одна запись», «Разные записи»; marked
-// apart — «Отменить». The service decides which rows these are (RecordView.versions.family).
+// per crystal — «Такой же текст» or «Другой текст» · «Сравнить»; not folded — «Одна запись», «Разные записи»; folded
+// by the person's click or with another text — «Разные записи»; marked apart — «Отменить». The service decides which rows these are (RecordView.versions.family).
 import { Button } from "@heroui/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -56,17 +56,19 @@ export function FamilyRows({ recordRef, family }: { recordRef: string; family: M
               {t("versions.act.undo")}
             </Button>
           ) : (
-            !m.folded && (
+            (!m.folded || m.found === "person" || !m.same) && (
               <>
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  isPending={busy === `one:${m.record}`}
-                  isDisabled={busy !== null}
-                  onPress={() => run(`one:${m.record}`, () => versionsApi.one(recordRef, m.record))}
-                >
-                  {t("versions.act.one")}
-                </Button>
+                {!m.folded && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    isPending={busy === `one:${m.record}`}
+                    isDisabled={busy !== null}
+                    onPress={() => run(`one:${m.record}`, () => versionsApi.one(recordRef, m.record))}
+                  >
+                    {t("versions.act.one")}
+                  </Button>
+                )}
                 <Button
                   size="sm"
                   variant="ghost"

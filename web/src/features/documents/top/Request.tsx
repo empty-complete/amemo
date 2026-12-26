@@ -7,9 +7,10 @@ import { useTranslation } from "react-i18next";
 import { api, data } from "../../../api/client";
 import { errorText } from "../../../api/errors";
 import { Icon } from "../../../ui/icons";
+import type { TopProps } from "../DocumentsPage";
 import "../i18n/load";
 
-export default function Request() {
+export function Top(_: TopProps) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const asked = useQuery({
