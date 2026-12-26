@@ -341,10 +341,12 @@ def _find(conn, store: ObjectStore, object_id: uuid.UUID, n: int, *, among: list
     return None, None
 
 
-def edition_file(conn: psycopg.Connection, docs: Path | None, object_id: uuid.UUID, n: int) -> Path | None:
+def edition_file(conn: psycopg.Connection, docs: Path | None, object_id: uuid.UUID, n: int, *,
+                 forbidden: tuple = ()) -> Path | None:
     """Файл с содержимым версии n: записанное место этого объекта (lit-6: файл, добавленный из любой папки), потом
     файл папки документов по путям этого объекта (размер, потом отпечаток), или None. Никогда хранилище: «Показать в
-    папке» не показывает копию."""
+    папке» не показывает копию. Файл из Zotero (lit-35) — по его месту Zotero, как у «Открыть»; forbidden —
+    папки amemo (хранилище), которых этот путь не покажет."""
     row = conn.execute("SELECT digest, size FROM object_version WHERE object_id = %s AND n = %s",
                        (object_id, n)).fetchone()
     if row is None or row[0] is None:
@@ -354,6 +356,10 @@ def edition_file(conn: psycopg.Connection, docs: Path | None, object_id: uuid.UU
             found = places.reach(place, digest_of=_file_digest)
             if found is not None:
                 return found
+        from .zotero import files as zotero_files
+        found = zotero_files.reach(conn, row[0], among=[object_id], ask=True, forbidden=forbidden)
+        if found is not None:
+            return found
     return _in_docs(conn, docs, row[0], row[1], [object_id])
 
 

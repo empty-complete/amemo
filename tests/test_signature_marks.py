@@ -146,3 +146,22 @@ def test_a_text_of_another_member_leaves_as_sender_not_with_their_role(signing, 
     b, rev = _published_to_b(signing)
     keyfile.make(b.conn, tmp_path / "state-bella", uuid.UUID(str(b.uid)))
     assert text_signatures.role(b.conn, rev) == "sender"
+
+
+# --- net-11, третья часть: «Один человек», «Разделить», «С подписью» ---
+
+def test_one_person_takes_the_mark_away_and_separate_brings_it_back(signing):
+    """Подпись другим id (строка визитки Z) у текста a: «другой id». «Один человек» a с Z — id принят здесь, пометки
+    нет; «Разделить» — пометка снова. «С подписью: n из all» на странице a."""
+    from amemo import people
+    b, rev = _published_to_b(signing)
+    a_uid = str(signing["a"].uid)
+    assert people.person(b.conn, a_uid, None)["signed"] == {"n": 1, "all": 1}
+    other = "Z" * 42 + "A"
+    b.conn.execute("UPDATE revision_signature SET id = %s WHERE revision = %s", (other, rev))
+    b.conn.execute("INSERT INTO people_note (who) VALUES (%s) ON CONFLICT (who) DO NOTHING", (other,))
+    assert text_signatures.check(b.conn, rev)["why"] == "other_id"
+    people.one(b.conn, a_uid, other)
+    assert text_signatures.check(b.conn, rev) is None
+    people.separate(b.conn, other)
+    assert text_signatures.check(b.conn, rev)["why"] == "other_id"

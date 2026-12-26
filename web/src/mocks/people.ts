@@ -129,6 +129,7 @@ function page(who: string) {
     me: false,
     ids: [],
     same_id: null,
+    signed: { n: 40, all: 52 },
     card: null,
     claim: null,
     claims: 0,

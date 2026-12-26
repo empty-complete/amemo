@@ -113,8 +113,7 @@ def signing(two, tmp_path, monkeypatch):
 def _published(member, *payloads, agent=None):
     from sync_support import publish
     written = api.submit(member.conn, member.store, member.docs, agent=agent or member.agent,
-                         proposals=[{"target": "atom", "payload": p} for p in payloads], crystal=str(member.crystal),
-                         typed=agent is None)
+                         proposals=[{"target": "atom", "payload": p} for p in payloads], typed=agent is None)
     refs = [r["ref"] for r in written["records"]]
     publish(member, refs)
     member.exchange()

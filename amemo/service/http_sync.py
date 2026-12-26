@@ -279,8 +279,7 @@ async def remote_pair(request: Request) -> JSONResponse:
     agent = request.state.agent
 
     def run(conn):
-        return pair.connect(conn, body.get("link"), agent=agent, connect_one=lambda url, code: api.remote_connect(
-            conn, agent=agent, url=url, code=code))
+        return pair.connect(conn, body.get("link"), agent=agent)
     done = await _call(request, run)
     for name in done.pop("remotes", []):
         sync.BUSY.add(name)
@@ -368,6 +367,8 @@ ROUTES = [
     Route(f"{TEAM}/log", _team_proxy("log"), methods=["GET"]),
     Route(f"{TEAM}/authors", _team_proxy("authors"), methods=["GET"]),
     Route(f"{TEAM}/me", _team_proxy("me"), methods=["PUT"]),
+    Route(f"{TEAM}/asks", _team_proxy("asks"), methods=["GET"]),
+    Route(f"{TEAM}/asks/{{aid}}", _team_proxy("asks/{aid}"), methods=["POST"]),
     Route(f"{TEAM}/people", _team_proxy("people"), methods=["GET", "PUT"]),
     Route(f"{TEAM}/people/{{card}}", _team_proxy("people/{card}"), methods=["DELETE", "PUT"]),
     Route(f"{API}/sync/state", sync_state, methods=["GET"]),

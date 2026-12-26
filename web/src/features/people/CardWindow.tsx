@@ -52,9 +52,11 @@ export function CardWindow({ own, name, onClose }: { own: OwnCard; name: string;
               ? t("people.card.name_long")
               : code === "later"
                 ? t("people.card.tomorrow")
-                : password !== null
-                  ? t("people.card.wrong_password")
-                  : t("people.failed"),
+                : code === "key_elsewhere"
+                  ? t("people.card.elsewhere")
+                  : password !== null
+                    ? t("people.card.wrong_password")
+                    : t("people.failed"),
         );
     } finally {
       setBusy(false);

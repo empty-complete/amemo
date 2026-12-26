@@ -27,7 +27,8 @@
       "from_text": "From text",
       "latex": "For LaTeX",
       "stop": "Stop",
-      "styles": "Styles…"
+      "styles": "Styles…",
+      "continue": "Continue"
     },
     "incomplete_year": "Incomplete: no year",
     "incomplete": "Incomplete",

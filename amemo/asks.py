@@ -1,0 +1,297 @@
+"""Заявки на доступ (net-14; spec «Доступ», «Заявки»): a person asks a server they are not connected to.
+
+Server: POST /api/v1/asks {link, code_hash, name, note} without a sign-in — the link is the code of an open crystal
+link (about_link); the person's amemo made the invitation code itself and sends only its hash. «Принять» turns the
+hash into an ordinary invitation (30 days, invitation.ask); «Подключить» is then the ordinary join with the code the
+asker keeps. POST /asks/look {code_hash} says how it stands; POST /asks/withdraw closes it. A wrong or closed link,
+a hash that is not one and an unknown hash answer alike (404 not_found).
+
+Own amemo: the row `asked` holds the code (like remote.token; not in a copy). The answer is asked by
+POST /asks/look at most once in five minutes for the first day, then once an hour, and only for asks that wait.
+"""
+from __future__ import annotations
+
+import re
+import secrets
+import uuid
+from datetime import datetime, timedelta, timezone
+
+import psycopg
+
+from . import about, limits, names, team
+from .ids import uuid7
+
+HASH = re.compile(r"^sha256:[0-9a-f]{64}$")
+NAME_MAX, NOTE_MAX = 200, 300
+DAYS = 30
+ROLES = ("reader", "member", "admin")
+
+
+class AskError(team.TeamError):
+    def __init__(self, message: str, *, code: str, status: int = 400, extra: dict | None = None):
+        super().__init__(message, code=code, extra=extra)
+        self.status = status
+
+
+def _gone() -> AskError:
+    return AskError("no such request or link", code="not_found", status=404)
+
+
+def _text(value, field: str, most: int, *, required: bool) -> str | None:
+    if value in (None, "") and not required:
+        return None
+    if not isinstance(value, str) or not value.strip() or len(value) > most:
+        raise AskError(f"{field}: 1 to {most} characters", code="bad_request")
+    try:
+        return names.plain(value.strip())
+    except names.NotPlain:
+        raise AskError(f"{field}: hidden characters", code="hidden_character") from None
+
+
+# --- the team server ---
+
+def ask(conn: psycopg.Connection, body, *, address: str | None = None) -> dict:
+    """A request by a crystal link. The same hash a second time changes nothing and answers the same."""
+    body = body if isinstance(body, dict) else {}
+    code_hash = body.get("code_hash")
+    found = about.link(conn, body.get("link") if isinstance(body.get("link"), str) else "-" * 32)
+    if found is None or not isinstance(code_hash, str) or not HASH.match(code_hash):
+        raise _gone()
+    name = _text(body.get("name"), "name", NAME_MAX, required=True)
+    note = _text(body.get("note"), "note", NOTE_MAX, required=False)
+    with conn.transaction():
+        team._lock(conn)
+        again = conn.execute("SELECT state FROM access_ask WHERE code_hash = %s", (code_hash,)).fetchone()
+        if again is not None:
+            return {"state": again[0]}
+        if conn.execute("SELECT 1 FROM invitation WHERE hash = %s", (code_hash,)).fetchone():
+            raise _gone()
+        key = limits.address_key(address, limits.DAY_PREFIX) if address and _public(address) else None
+        if key is not None:
+            n, first = conn.execute(
+                "SELECT count(*), ceil(extract(epoch FROM min(created_at) + interval '24 hours' - now())) "
+                "FROM access_ask WHERE address = %s AND created_at > now() - interval '24 hours'", (key,)).fetchone()
+            if n >= limits.ASKS_A_DAY:
+                raise AskError("too many requests from this address today: try again tomorrow", code="too_many",
+                               status=429, extra={"retry_after": max(3601, int(first or 3601))})
+        if conn.execute("SELECT count(*) FROM access_ask WHERE state = 'waiting'").fetchone()[0] >= limits.ASKS:
+            raise AskError("requests are not accepted now", code="asks_off", status=429)
+        lid = found[0]
+        waiting = conn.execute("SELECT id FROM access_ask WHERE link = %s AND state = 'waiting' "
+                               "ORDER BY (person_id IS NOT NULL), created_at", (lid,)).fetchall()
+        if len(waiting) >= limits.ASKS_BY_LINK:              # the oldest without an accepted id gives way
+            conn.execute("UPDATE access_ask SET state = 'closed', answered_at = now(), proof = NULL WHERE id = %s",
+                         (waiting[0][0],))
+        aid = uuid7()
+        conn.execute("INSERT INTO access_ask (id, code_hash, link, name, note, address, expires_at) "
+                     "VALUES (%s, %s, %s, %s, %s, %s, now() + %s)",
+                     (aid, code_hash, lid, name, note, key, timedelta(days=DAYS)))
+        team._log(conn, "ask", address=address, detail={"ask": str(aid), "link": str(lid)})
+    return {"state": "waiting"}
+
+
+def _public(address: str) -> bool:
+    import ipaddress
+    try:
+        ip = ipaddress.ip_address(address)
+    except ValueError:
+        return False
+    return ip.is_global
+
+
+def look(conn: psycopg.Connection, code_hash) -> dict:
+    """How a request stands: waiting, yes (with the role), no or closed; an unknown hash — 404."""
+    if not isinstance(code_hash, str) or not HASH.match(code_hash):
+        raise _gone()
+    row = conn.execute("SELECT state, role, expires_at < now() FROM access_ask WHERE code_hash = %s",
+                       (code_hash,)).fetchone()
+    if row is None:
+        raise _gone()
+    state = "closed" if row[0] == "waiting" and row[2] else row[0]
+    return {"state": state, **({"role": row[1]} if state == "yes" else {})}
+
+
+def withdraw(conn: psycopg.Connection, code_hash) -> None:
+    """«Отозвать»: a waiting request closes; an accepted one loses its invitation."""
+    if not isinstance(code_hash, str) or not HASH.match(code_hash):
+        raise _gone()
+    with conn.transaction():
+        row = conn.execute("UPDATE access_ask SET state = 'closed', proof = NULL, answered_at = coalesce(answered_at, "
+                           "now()) WHERE code_hash = %s AND state IN ('waiting', 'yes') RETURNING invitation",
+                           (code_hash,)).fetchone()
+        if row is not None and row[0] is not None:
+            conn.execute("UPDATE invitation SET expires_at = greatest(now(), created_at + interval '1 microsecond') "
+                         "WHERE id = %s AND used_at IS NULL", (row[0],))
+
+
+def listing(conn: psycopg.Connection) -> dict:
+    """«Заявки» of an administrator: the waiting ones, oldest first, with the label of their link."""
+    rows = conn.execute(
+        "SELECT a.id, a.name, a.note, a.created_at, l.label, a.address IS NULL FROM access_ask a "
+        "LEFT JOIN about_link l ON l.id = a.link WHERE a.state = 'waiting' AND a.expires_at > now() "
+        "ORDER BY a.created_at, a.id").fetchall()
+    return {"asks": [{"id": str(i), "name": n, "note": note, "created_at": at.isoformat(), "link": label,
+                      "no_address": hidden} for i, n, note, at, label, hidden in rows]}
+
+
+def answer(conn: psycopg.Connection, ask_id, body, *, actor, address=None) -> dict:
+    """«Принять» (with a role, reader by default) or «Отклонить». Accepting writes an invitation with the hash of the
+    request for 30 days; the asker's own amemo then joins with its code."""
+    body = body if isinstance(body, dict) else {}
+    try:
+        aid = uuid.UUID(str(ask_id))
+    except ValueError:
+        raise _gone() from None
+    accept = body.get("accept")
+    if not isinstance(accept, bool):
+        raise AskError("accept: true or false", code="bad_request")
+    role = body.get("role") or "reader"
+    if role not in ROLES:
+        raise AskError("role: reader, member or admin", code="bad_request")
+    with conn.transaction():
+        team._lock(conn)
+        row = conn.execute("SELECT code_hash FROM access_ask WHERE id = %s AND state = 'waiting' AND expires_at > now() "
+                           "FOR UPDATE", (aid,)).fetchone()
+        if row is None:
+            raise _gone()
+        invitation = None
+        if accept:
+            invitation = uuid7()
+            conn.execute("INSERT INTO invitation (id, hash, role, created_by, expires_at, ask) "
+                         "VALUES (%s, %s, %s, %s, now() + %s, %s)",
+                         (invitation, row[0], role, actor, timedelta(days=DAYS), aid))
+        conn.execute("UPDATE access_ask SET state = %s, role = %s, answered_at = now(), answered_by = %s, "
+                     "invitation = %s, proof = NULL WHERE id = %s",
+                     ("yes" if accept else "no", role if accept else None, actor, invitation, aid))
+        team._log(conn, "ask_answer", actor=actor, address=address,
+                  detail={"ask": str(aid), "accept": accept, **({"role": role} if accept else {})})
+    return {"id": str(aid), "state": "yes" if accept else "no", **({"role": role} if accept else {})}
+
+
+def waiting_count(conn: psycopg.Connection) -> int:
+    return conn.execute("SELECT count(*) FROM access_ask WHERE state = 'waiting' AND expires_at > now()").fetchone()[0]
+
+
+def link_closed(conn: psycopg.Connection, link, keep: bool) -> int:
+    """A crystal link closes: its waiting requests close too unless the administrator keeps them."""
+    if keep:
+        return 0
+    return conn.execute("UPDATE access_ask SET state = 'closed', answered_at = now(), proof = NULL "
+                        "WHERE link = %s AND state = 'waiting'", (link,)).rowcount
+
+
+# --- the own amemo ---
+
+def new_code() -> tuple[str, str]:
+    """A code made here (256 bits) and the hash the server keeps."""
+    code = secrets.token_urlsafe(32)
+    return code, team.digest(code)
+
+
+def due(state: str, created: datetime, checked: datetime | None, now: datetime | None = None) -> datetime:
+    """When the answer is asked next: every 5 minutes the first day, then every hour; never after an answer."""
+    now = now or datetime.now(timezone.utc)
+    if state != "waiting":
+        return now + timedelta(days=3650)
+    step = timedelta(minutes=5) if now - created < timedelta(days=1) else timedelta(hours=1)
+    return (checked or now) + step
+
+
+def _view(row) -> dict:
+    aid, url, crystal, name, link, state, role, created, checked = row
+    return {"id": str(aid), "url": url, "crystal": str(crystal) if crystal else None, "name": name, "link": link,
+            "state": state, "role": role, "created_at": created.isoformat(),
+            "checked_at": checked.isoformat() if checked else None}
+
+
+COLUMNS = "id, url, crystal, name, link, state, role, created_at, checked_at"
+
+
+def mine_ask(conn: psycopg.Connection, link, *, agent: str, name=None, note=None, via=None) -> dict:
+    """«Попросить»: the page behind the link says whether the server takes requests; the code is made here and only
+    its hash leaves. The crystal is connected here already — «Вы уже здесь» (409 member)."""
+    from . import api, identity, remote
+    base, secret = api._about_link(link)
+    page = remote.outside("POST", f"{base}/api/v1/about/look", {"link": secret})
+    if not isinstance(page, dict) or not isinstance(page.get("crystal"), dict):
+        raise AskError("the server did not answer with a page", code="bad_answer", status=502)
+    if "ask" not in (page.get("features") or []):
+        raise AskError("the server is older and takes no requests", code="server_old", status=409)
+    crystal = page["crystal"].get("id")
+    if crystal and conn.execute("SELECT 1 FROM remote WHERE crystal::text = %s AND token <> ''",
+                                (crystal,)).fetchone():
+        raise AskError("you are connected to this crystal already", code="member", status=409)
+    who = name if isinstance(name, str) and name.strip() else identity.show(conn, agent)["name"]
+    code, hashed = new_code()
+    remote.outside("POST", f"{base}/api/v1/asks", {"link": secret, "code_hash": hashed, "name": who,
+                                                   **({"note": note} if isinstance(note, str) and note else {})})
+    aid = uuid7()
+    row = conn.execute(f"INSERT INTO asked (id, url, crystal, name, link, code, via, next_at) VALUES "
+                       f"(%s, %s, %s, %s, %s, %s, %s, now() + interval '5 minutes') RETURNING {COLUMNS}",
+                       (aid, base, crystal, page["crystal"].get("name"), link, code,
+                        uuid.UUID(str(via)) if via else None)).fetchone()
+    return _view(row)
+
+
+def _check(conn, aid, url, code, created, now) -> str:
+    """One question to the server: POST /asks/look; 404 — closed; no answer — still waiting."""
+    from . import remote
+    state, role = "waiting", None
+    try:
+        got = remote.outside("POST", f"{url}/api/v1/asks/look", {"code_hash": team.digest(code)})
+        state, role = (got.get("state"), got.get("role")) if isinstance(got, dict) else ("waiting", None)
+    except remote.RemoteError as e:
+        if e.status == 404:
+            state = "closed"
+    if state not in ("waiting", "yes", "no", "closed"):
+        state = "waiting"
+    conn.execute("UPDATE asked SET state = %s, role = %s, checked_at = now(), next_at = %s WHERE id = %s",
+                 (state, role, due(state, created, now, now), aid))
+    return state
+
+
+def mine(conn: psycopg.Connection, *, check: bool = True) -> list[dict]:
+    """The own requests; the waiting ones whose time came are asked once (POST /asks/look)."""
+    if check:
+        now = datetime.now(timezone.utc)
+        for aid, url, code, created in conn.execute(
+                "SELECT id, url, code, created_at FROM asked WHERE state = 'waiting' AND next_at <= now() "
+                "ORDER BY next_at LIMIT 20").fetchall():
+            _check(conn, aid, url, code, created, now)
+    return [_view(r) for r in conn.execute(f"SELECT {COLUMNS} FROM asked ORDER BY created_at DESC, id")]
+
+
+def _mine_row(conn, ask_id) -> tuple:
+    try:
+        aid = uuid.UUID(str(ask_id))
+    except ValueError:
+        raise _gone() from None
+    row = conn.execute("SELECT url, code, state FROM asked WHERE id = %s", (aid,)).fetchone()
+    if row is None:
+        raise _gone()
+    return aid, *row
+
+
+def mine_drop(conn: psycopg.Connection, ask_id) -> None:
+    """«Отозвать» a waiting request (the server closes it, when it answers) or «Убрать» an answered one."""
+    from . import remote
+    aid, url, code, state = _mine_row(conn, ask_id)
+    if state in ("waiting", "yes"):
+        try:
+            remote.outside("POST", f"{url}/api/v1/asks/withdraw", {"code_hash": team.digest(code)})
+        except remote.RemoteError:
+            pass                                     # no connection: the request runs out by itself in 30 days
+    conn.execute("DELETE FROM asked WHERE id = %s", (aid,))
+
+
+def mine_connect(conn: psycopg.Connection, ask_id, *, agent: str, connect) -> dict:
+    """«Подключить» after «вас приняли»: the ordinary join with the code kept here; the row goes."""
+    aid, url, code, state = _mine_row(conn, ask_id)
+    if state == "waiting":                           # a click may ask at once, without waiting for the next look
+        created = conn.execute("SELECT created_at FROM asked WHERE id = %s", (aid,)).fetchone()[0]
+        state = _check(conn, aid, url, code, created, datetime.now(timezone.utc))
+    if state != "yes":
+        raise AskError("the request is not accepted", code="not_accepted", status=409)
+    made = connect(url, code)
+    conn.execute("DELETE FROM asked WHERE id = %s", (aid,))
+    return made

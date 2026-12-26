@@ -33,8 +33,9 @@ def test_a_signed_card_fits_and_a_changed_field_or_another_key_does_not():
 
 
 def test_n_belongs_to_its_day_and_a_card_from_the_future_waits_aside():
-    with pytest.raises(people.CardError):
-        card(n=N + 100)                                     # n of the next day with at of today
+    with pytest.raises(people.CardError):                  # n of the next day with at of today
+        people.card_fields({"v": keys.VERSION, "set": keys.SET, "what": "card", "at": TODAY.isoformat(), "id": ID,
+                            "n": N + 100, "name": "Анна"})
     ahead = people.sign_own(PAIR, ID, name="Анна", n=people.next_n(date(2026, 12, 27), None),
                             today=date(2026, 12, 27))
     assert people.judge_card(ahead, PAIR.public(), today=TODAY)[0] == "aside"
@@ -43,6 +44,24 @@ def test_n_belongs_to_its_day_and_a_card_from_the_future_waits_aside():
     with pytest.raises(people.CardError) as late:
         people.next_n(TODAY, N + 99)
     assert late.value.code == "later"
+
+
+def test_a_number_on_the_day_of_a_later_former_card_signs_that_day():
+    """signatures-5: прежняя своя визитка — завтрашняя (другой часовой пояс); следующий номер остаётся на её дне, и
+    подпись ставит этот день, а не сегодня: «Показать», «Изменить», «Убрать» не падают с bad."""
+    tomorrow = people.next_n(date.fromordinal(TODAY.toordinal() + 1), None)
+    env = people.sign_own(PAIR, ID, name="Анна Петрова", n=people.next_n(TODAY, tomorrow), today=TODAY)
+    assert keys.parse_signed(env["signed"])["at"] == people.card_day(tomorrow + 1).isoformat()
+    assert people.judge_card(env, PAIR.public(), today=TODAY)[0] == "fits"
+
+
+def test_a_former_card_far_in_the_future_is_dropped_and_numbers_start_from_today(kb):
+    """signatures-5: часы были впереди на месяц — такую визитку не взял ни один сервер; номер снова от сегодня."""
+    later = date.fromordinal(TODAY.toordinal() + 30)
+    env = people.sign_own(PAIR, ID, name="Анна Петрова", n=people.next_n(later, None), today=later)
+    people.keep_card(kb, env, PAIR.public(), people.judge_card(env, PAIR.public(), today=later)[1])
+    assert people._former_n(kb, ID, TODAY) is None
+    assert people.next_n(TODAY, people._former_n(kb, ID, TODAY)) == N
 
 
 def test_fields_go_together_as_the_rules_say():
@@ -94,7 +113,7 @@ def test_show_signs_the_draft_with_the_person_s_key_and_remove_keeps_the_text(st
     body = shown.json()
     assert body["card"]["about"] == "lab.example.org" and body["card"]["gone"] is False
     assert body["crystals"] == [{"remote": remote, "crystal": "Лаборатория", "want": True, "result": None,
-                                 "older": False}]
+                                 "older": False, "crystal_id": None}]
     signed = kb.execute("SELECT signed FROM people_card WHERE id = %s", (body["id"],)).fetchone()[0]
     assert '"what":"card"' in signed and "uid" not in signed and remote not in signed
     gone = person.post(f"{V1}/people/me/remove").json()
@@ -188,6 +207,52 @@ def test_a_closed_or_declined_id_loses_its_card_on_the_server(kb, world):
     assert kb.execute("SELECT signed FROM people_card WHERE id = %s", (boris.id,)).fetchone()[0] is None
 
 
+def test_a_member_who_names_another_s_id_cannot_take_that_card_off_the_server(kb, world):
+    """signatures-2: Вера назвала id Бориса своим (строка позже его). DELETE /people/cards/me Веры и «Отклонить» её id
+    не снимают визитку Бориса: id держит тот, кто предъявил его первым."""
+    from amemo import people_net, person_keys, sync_docs
+    crystal = sync_docs.team_crystal(kb)
+    boris, member = _member(kb, world)
+    people_net.take(kb, member, {"cards": [_own(boris)], "mine": [boris.id]}, crystal=crystal)
+    vera = uuid.UUID(world["reader"]["uid"])
+    kb.execute("INSERT INTO person_key (person, crystal, id, state, by, seen, since) VALUES (%s, %s, %s, 'waiting', "
+               "'put', now() + interval '1 second', now() + interval '1 second')", (vera, crystal, boris.id))
+    assert people.holder(kb, boris.id, crystal) == str(member.person)
+    assert people_net.delete_mine(kb, vera, crystal=crystal) == {"removed": 0}
+    with kb.transaction():
+        person_keys._set_state(kb, vera, crystal, boris.id, "barred", "admin")
+        person_keys._bind_people(kb, vera, boris.id, "barred")
+    assert kb.execute("SELECT signed FROM people_card WHERE id = %s", (boris.id,)).fetchone()[0] is not None
+    assert [keys.parse_signed(c["signed"])["id"] for c in people_net.listing(kb, after=0, limit=100)["cards"]] \
+        == [boris.id]
+
+
+def test_a_card_named_by_another_crystal_never_replaces_the_known_one_by_date(kb):
+    """signatures-3: кристалл A назвал id X человека раньше, кристалл B позже назвал свой Z и дал визитку Z с датой
+    завтра. На странице — визитка X; визитка Z — отдельно, «по словам: B»."""
+    from datetime import timedelta
+
+    from amemo import crystals
+    from test_person_keys import Who
+    uid = uuid.uuid4()
+    kb.execute("INSERT INTO person (uid, name) VALUES (%s, 'Анна')", (uid,))
+    a = uuid.UUID(crystals.create(kb, "Лаборатория", agent="person:test")["id"])
+    b = uuid.UUID(crystals.create(kb, "Чужой", agent="person:test")["id"])
+    real, fake = Who(51), Who(52)
+    kb.execute("INSERT INTO person_key (person, crystal, id, state, by, seen, since) VALUES "
+               "(%s, %s, %s, 'bound', 'server', now() - interval '2 days', now() - interval '2 days'), "
+               "(%s, %s, %s, 'bound', 'server', now(), now())", (uid, a, real.id, uid, b, fake.id))
+    today = date.today()
+    for who, about, day in ((real, "настоящая", today), (fake, "подменённая", today + timedelta(days=1))):
+        env = people.sign_own(who.pair, who.id, name="Анна", about=about, n=people.next_n(day, None), today=day)
+        verdict, fields = people.judge_card(env, who.pair.public(), today=today)
+        assert verdict == "fits"
+        people.keep_card(kb, env, who.pair.public(), fields)
+    card = people.person(kb, str(uid), None)["card"]
+    assert card["about"] == "настоящая" and card["by"] == "Лаборатория"
+    assert [(o["about"], o["by"]) for o in card["others"]] == [("подменённая", "Чужой")]
+
+
 class _Answer:
     def __init__(self, status, body=None):
         self.status, self._body = status, body
@@ -207,6 +272,41 @@ class _Server:
         if method == "GET":
             return _Answer(200, {"cards": self.cards, "next": self.top, "more": False})
         return _Answer(200, {"results": ["kept"]})
+
+
+class _Refusing:
+    """Сервер, который на PUT отвечает словом word, а DELETE /people/cards/me — status."""
+
+    def __init__(self, word, status=204):
+        self.word, self.status, self.calls = word, status, []
+
+    def request(self, method, path, json_body=None):
+        self.calls.append((method, path))
+        if method == "PUT":
+            return _Answer(200, {"results": [self.word]})
+        return _Answer(self.status, {})
+
+
+def test_a_revocation_the_server_did_not_take_goes_by_the_token_and_waits_until_it_does(kb):
+    """signatures-4: «Убрать» дал ответ later (десятая версия дня) — визитку убирает DELETE /people/cards/me; строка
+    уходит только после 200/204/404, иначе остаётся для следующего обмена."""
+    from amemo import ids, people_net
+    remote = type("R", (), {"id": ids.uuid7(), "name": "lab"})()
+    kb.execute("INSERT INTO remote (id, name, url, token, crystal_name) VALUES (%s, 'lab', 'https://lab.example.org', "
+               "'amt_x', 'Лаборатория')", (remote.id,))
+    kb.execute("INSERT INTO person_key (person, crystal, id, state, by) VALUES (%s, NULL, %s, 'own', 'here')",
+               (uuid.uuid4(), ID))
+    today = date.today()
+    env = people.sign_own(PAIR, ID, gone=True, n=people.next_n(today, None), today=today)
+    people.keep_card(kb, env, PAIR.public(), people.judge_card(env, PAIR.public(), today=today)[1])
+    kb.execute("INSERT INTO people_there (remote, id, want, result) VALUES (%s, %s, false, 'remove')",
+               (remote.id, ID))
+    broken = _Refusing("later", status=503)
+    assert people_net._send_own(kb, remote, broken) == 0
+    assert broken.calls[-1] == ("DELETE", "/api/v1/people/cards/me")
+    assert kb.execute("SELECT result FROM people_there WHERE id = %s", (ID,)).fetchone() == ("remove",)
+    assert people_net._send_own(kb, remote, _Refusing("later")) == 1
+    assert kb.execute("SELECT count(*) FROM people_there WHERE id = %s", (ID,)).fetchone()[0] == 0
 
 
 def test_the_exchange_reads_cards_only_from_a_server_with_people_and_keeps_them(kb, monkeypatch):
@@ -235,3 +335,59 @@ def test_the_exchange_reads_cards_only_from_a_server_with_people_and_keeps_them(
     assert people.person(kb, anna.id, None)["card"]["about"] == "anna.example.org"
     kb.execute("DELETE FROM remote WHERE id = %s", (rid,))
     assert people.person(kb, anna.id, None)["card"]["about"] == "anna.example.org"
+
+
+# --- signatures-0: «Показать» на компьютере без ключа, когда сервер уже называет id ---
+
+def test_show_makes_no_second_key_when_a_server_already_names_an_id_of_this_person(kb, tmp_path, monkeypatch):
+    """Ноутбук без ключа: сервер уже назвал id этого uid. «Показать» не делает своего ключа (он закрыл бы настоящий
+    id на сервере), а отвечает 409 key_elsewhere; файл ключа не появляется."""
+    from amemo import ids, keyfile
+    monkeypatch.setattr(keyfile, "works", lambda: True)
+    remote, crystal, uid = ids.uuid7(), ids.uuid7(), str(uuid.uuid4())
+    kb.execute("INSERT INTO remote (id, name, url, token, crystal_name) VALUES (%s, 'lab', 'https://lab.example.org', "
+               "'amt_x', 'Лаборатория')", (remote,))
+    people.save_draft(kb, uid, {"about": "lab.example.org", "where": [str(remote)]})
+    kb.execute("INSERT INTO person_key (person, crystal, id, state, by) VALUES (%s, %s, %s, 'bound', 'server')",
+               (uid, crystal, ID))
+    state = tmp_path / "state"
+    with pytest.raises(people.PeopleError) as got:
+        people.show(kb, state, uid, "Анна")
+    assert (got.value.code, got.value.status) == ("key_elsewhere", 409)
+    assert (keyfile.read(state) or {}).get("person") is None
+    assert kb.execute("SELECT count(*) FROM person_key WHERE state = 'own'").fetchone()[0] == 0
+
+
+def test_a_card_set_aside_for_its_date_is_checked_again_at_the_next_exchange(kb, monkeypatch):
+    """signatures-6: часы отстают на три дня — визитка отложена; часы поправили — следующий обмен проверяет
+    отложенные первым шагом и кладёт её, отложенной она больше не числится."""
+    from datetime import timedelta
+
+    from amemo import ids, people_net
+    from test_person_keys import Who
+    remote = type("R", (), {"id": ids.uuid7(), "name": "lab"})()
+    kb.execute("INSERT INTO remote (id, name, url, token, crystal_name) VALUES (%s, 'lab', 'https://lab.example.org', "
+               "'amt_x', 'Лаборатория')", (remote.id,))
+    anna, ahead = Who(44), date.today() + timedelta(days=3)
+    env = _own(anna, name="Анна", about="a.example.org", n=people.next_n(ahead, None), today=ahead)
+    assert people_net._take_home(kb, remote, env, page=1) == 0
+    assert kb.execute("SELECT aside IS NOT NULL FROM people_there WHERE id = %s", (anna.id,)).fetchone() == (True,)
+    judge = people.judge_card
+    monkeypatch.setattr(people, "judge_card", lambda e, p, today=None: judge(e, p, today=ahead))   # clock right
+    assert people_net._recheck_aside(kb, remote) == 1
+    assert kb.execute("SELECT about FROM people_card WHERE id = %s", (anna.id,)).fetchone() == ("a.example.org",)
+    assert kb.execute("SELECT aside FROM people_there WHERE id = %s", (anna.id,)).fetchone() == (None,)
+
+
+def test_the_owner_of_an_id_is_the_row_presented_first_as_for_the_holder(kb):
+    """Чей id в заявлении «раньше я был…» (net-13, _owner_of) — по тому же правилу, что people.holder: строка,
+    предъявленная первой; кто назвал тот же id позже, его не получает."""
+    from test_person_keys import Who
+    first, later, kid = str(uuid.uuid4()), str(uuid.uuid4()), Who(53).id
+    crystal = uuid.uuid4()
+    kb.execute("INSERT INTO person_key (person, crystal, id, state, by, seen, since) VALUES "
+               "(%s, %s, %s, 'bound', 'server', now() - interval '2 days', now() - interval '2 days'), "
+               "(%s, %s, %s, 'bound', 'server', now(), now())", (first, crystal, kid, later, uuid.uuid4(), kid))
+    everyone = [{"who": first}, {"who": later}]
+    assert people._owner_of(kb, kid, everyone) == {"who": first}
+    assert people.holder(kb, kid) == first and people._uid_of(kb, kid) == first

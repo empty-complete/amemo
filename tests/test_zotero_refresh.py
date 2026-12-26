@@ -181,3 +181,37 @@ def test_a_collection_ticked_after_a_reading_brings_its_older_items(kb, store, d
     assert card_of(kb, BOOK) is not None and got["new"] == 1
     cards = kb.execute("SELECT count(DISTINCT atom_id) FROM zotero_item WHERE item_key = %s", (ARTICLE,)).fetchone()
     assert cards[0] == 1
+
+
+def test_the_same_pdf_under_another_work_does_not_take_over_a_living_card(kb, store, docs, zotero):
+    """zotero-6: a removed attachment's md5 led any new item with the same PDF to the old card, even when that card's
+    item was alive and the new item was another work."""
+    first_read(kb, store, docs, zotero)
+    report_atom, _, report = card_of(kb, REPORT)
+    md5 = zotero.items()["K2L3M4N5"]["data"]["md5"]
+    zotero.remove("K2L3M4N5")                                       # the attachment goes; the report stays
+    refresh(kb, store, docs, zotero)
+    zotero.library["libraryVersion"] += 1
+    zotero.library["items"].extend([
+        {"key": "B9C9D9E9", "version": zotero.version, "data": {
+            "itemType": "journalArticle", "title": "Совсем другая статья о стёклах", "tags": [], "collections": [],
+            "relations": {}}},
+        {"key": "F9G9H9J9", "version": zotero.version, "data": {
+            "itemType": "attachment", "parentItem": "B9C9D9E9", "linkMode": "imported_file", "title": "PDF",
+            "contentType": "application/pdf", "filename": "other.pdf", "md5": md5, "tags": [], "relations": {}}}])
+    got = refresh(kb, store, docs, zotero)
+    assert got["new"] == 1 and card_of(kb, "B9C9D9E9")[0] != report_atom
+    assert card_of(kb, REPORT)[2]["bib"]["title"] == report["bib"]["title"]
+
+
+def test_a_key_zotero_gives_later_is_one_more_name_and_the_label_stays(kb, store, docs, zotero):
+    # lists-5: «Обновить» keeps the label amemo made; Zotero's citationKey resolves to the card as an extra name
+    from amemo.cite import citekeys
+    first_read(kb, store, docs, zotero)
+    atom, _, payload = card_of(kb, ARTICLE)
+    label = payload["bib"]["citation-key"]
+    zotero.change(ARTICLE, citationKey="zotero_key_2020", volume="15")
+    refresh(kb, store, docs, zotero)
+    _, _, after = card_of(kb, ARTICLE)
+    assert after["bib"]["citation-key"] == label and after["bib"]["volume"] == "15"
+    assert citekeys.main(kb, atom) == label and citekeys.resolve(kb, "zotero_key_2020") == atom

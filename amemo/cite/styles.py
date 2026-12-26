@@ -215,13 +215,15 @@ def add(conn, data: bytes, *, replace: bool = False, timeout: float | None = Non
         raise StyleRefused("style_parent", f"needs the style {found.parent}", parent=found.parent,
                            name=_title(found.parent))
     style_file.check(data, parent_body=parent_body, **({"timeout": timeout} if timeout else {}))
-    conn.execute(
-        "INSERT INTO bib_style (id, origin, name, updated, body, file_hash, parent, locale, added_at) "
-        "VALUES (%s, 'added', %s, %s, %s, %s, %s, %s, now()) ON CONFLICT (id, origin) DO UPDATE SET name = "
-        "EXCLUDED.name, updated = EXCLUDED.updated, body = EXCLUDED.body, file_hash = EXCLUDED.file_hash, "
-        "parent = EXCLUDED.parent, locale = EXCLUDED.locale, added_at = now(), removed_at = NULL",
-        (found.id, found.title, found.updated, found.body, found.file_hash, found.parent, found.locale))
-    return next(c for c in choices(conn) if c["id"] == found.id)
+    # the row and its first reading together: a row the table cannot read back is never committed
+    with conn.transaction():
+        conn.execute(
+            "INSERT INTO bib_style (id, origin, name, updated, body, file_hash, parent, locale, added_at) "
+            "VALUES (%s, 'added', %s, %s, %s, %s, %s, %s, now()) ON CONFLICT (id, origin) DO UPDATE SET name = "
+            "EXCLUDED.name, updated = EXCLUDED.updated, body = EXCLUDED.body, file_hash = EXCLUDED.file_hash, "
+            "parent = EXCLUDED.parent, locale = EXCLUDED.locale, added_at = now(), removed_at = NULL",
+            (found.id, found.title, found.updated, found.body, found.file_hash, found.parent, found.locale))
+        return next(c for c in choices(conn) if c["id"] == found.id)
 
 
 def _title(style_id: str) -> str:
@@ -291,7 +293,8 @@ def render(cards: list[dict], style: str, *, order: str = "cited", lang: str = "
         lines = [(key, _with_note(r, extra[key]) if key in extra else r) for key, r in lines]
     if progress:
         progress(len(lines))
-    keyed = [(_key(by_id[key]), r) for key, r in lines]
+    # one \bibitem for each name the article used for a card
+    keyed = [(name, r) for key, r in lines for name in _names(by_id[key])]
     return {"style": style, "sorts": picked["sorts"], "cyrillic": cyrillic,
             "lines": [{"id": key, "text": r.text(), "html": r.html(), "latex": r.latex(),
                        "marks": _marks(by_id[key]) + (["translit"] if key in machine else [])} for key, r in lines],
@@ -304,11 +307,20 @@ def _with_note(line: Rich, note: str) -> Rich:
     return out.add(f" ({note})" if out.text().rstrip().endswith(".") else f". ({note})")
 
 
+def _names(card: dict) -> list[str]:
+    from . import citekeys
+    first = _key(card)
+    return [first, *dict.fromkeys(k for k in card.get("keys") or () if citekeys.valid(k) and k != first)]
+
+
 def _key(card: dict) -> str:
     """Метка карточки для \\bibitem; карточка без метки (старше lit-22) — метка по правилу, без записи в базу."""
     from . import citekeys
     bib = card.get("bib") or {}
-    return str(card.get("key") or bib.get("citation-key") or citekeys.make(bib, set()))
+    for key in (card.get("key"), bib.get("citation-key")):
+        if citekeys.valid(key):         # a label of a received body is not trusted: \bibitem{x} \input{…} stays out
+            return str(key)
+    return citekeys.make(bib, set())
 
 
 def _sort_text(bib: dict) -> str:
