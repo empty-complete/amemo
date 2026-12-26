@@ -22,7 +22,7 @@ from pathlib import Path, PurePath
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from .. import cards_fill, doc_jobs, objects, places, team
+from .. import cards_fill, doc_jobs, held, objects, places, team
 from ..catalyst.dispatch import Refused
 from . import problems, session, tickets
 from .app import API
@@ -68,6 +68,7 @@ def add(conn, settings, store, agent: str, kind: str, paths: list[str]) -> dict:
         try:
             file = places.allowed(path, forbidden=_forbidden(settings))
             got = objects.add_file(conn, store, file, agent=agent)
+            held.settle(conn, file, got.version.digest, name)
         except places.PathRefused as e:
             refused.append({"name": name, "code": e.code})
             continue

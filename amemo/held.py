@@ -193,6 +193,34 @@ def _release(conn, digest: str) -> None:
         held.unlink(missing_ok=True)
 
 
+def settle(conn: psycopg.Connection, file: Path, digest: str, name: str) -> None:
+    """A file added by its path (6.3, point 2): in a place that counts, held bytes of the same digest are let go;
+    in a temporary folder or the trash the bytes are held all the same (a copy in held/, checked by digest), so the
+    file outlives the cleaning of that folder."""
+    if places.counts(file):
+        if conn.execute("SELECT 1 FROM object_held WHERE digest = %s", (digest,)).fetchone():
+            _release(conn, digest)
+        return
+    base = root()
+    if base is None:
+        return
+    target = base / _name(digest)
+    try:
+        base.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if not (target.is_file() and _sha(target) == digest):
+            part = base / (target.name + ".part")
+            shutil.copyfile(file, part)
+            if _sha(part) != digest:             # the file changed while it was copied: nothing is held
+                part.unlink(missing_ok=True)
+                return
+            os.replace(part, target)
+    except OSError:
+        return                                   # the file stays added with its place, as before
+    with conn.transaction():
+        conn.execute("INSERT INTO object_held (digest, name, size, source, held_at) VALUES (%s, %s, %s, 'picker', %s) "
+                     "ON CONFLICT (digest) DO NOTHING", (digest, _nfc(name), target.stat().st_size, _now()))
+
+
 def _held(conn, digests: list[str] | None = None) -> list[tuple[str, str, int]]:
     if digests is None:
         return conn.execute("SELECT digest, name, size FROM object_held ORDER BY held_at").fetchall()

@@ -212,3 +212,26 @@ def test_a_search_that_stops_at_the_limit_says_so(tmp_path):
     assert held._search([tmp_path], "нет.pdf", 3, "sha256:0", limit=2, cut=cut) is None and cut == [True]
     whole: list = []
     assert held._search([tmp_path], "нет.pdf", 3, "sha256:0", limit=10, cut=whole) is None and whole == []
+
+
+def test_a_document_picked_in_a_temporary_folder_is_held_and_let_go_when_it_has_a_place(
+        serve, pg, tmp_path, monkeypatch):
+    """no-path-4: a path inside a temporary folder is noted and its bytes are held all the same («Без места»);
+    the same bytes added later from the documents folder let the held bytes go («На месте»)."""
+    monkeypatch.setattr(places, "TEMP_ROOTS", (tmp_path / "Temp",))
+    (tmp_path / "Temp").mkdir()
+    (tmp_path / "docs").mkdir()
+    attachment = tmp_path / "Temp" / "вложение.pdf"
+    attachment.write_bytes(_pdf("attachment"))
+    client = _client(serve, tmp_path)
+    oid = client.post(ADD, json={"paths": [str(attachment)]}).json()["added"][0]["id"]
+    assert len(_held_files(tmp_path)) == 1
+    attachment.unlink()                                               # the system cleans its temporary folder
+    row = {r["object"]: r for r in client.get("/api/v1/documents").json()["items"]}[oid]
+    assert row["state"] == "no_place"
+    kept = tmp_path / "docs" / "вложение.pdf"
+    kept.write_bytes(_pdf("attachment"))
+    client.post(ADD, json={"paths": [str(kept)]}).raise_for_status()
+    assert _held_files(tmp_path) == []
+    row = {r["object"]: r for r in client.get("/api/v1/documents").json()["items"]}[oid]
+    assert row["state"] == "in_place"
