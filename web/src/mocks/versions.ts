@@ -295,7 +295,8 @@ function graph(ref: string, revision: string | null = null): S["VersionGraph"] {
       who: PETR,
       at: "2026-12-20T12:00:00Z",
       kept: m.kept,
-      can: take,
+      // an older accepted cloud revision: the service offers «Вернуть» too to a member
+      can: m.role === "reader" ? take : [...take, "restore"],
     }),
     node(R.mine2, "mine", 2, {
       parents: [R.shared],

@@ -27,7 +27,7 @@ import { foldRows } from "./fold";
 import { RowPicture, Swatch } from "./Graph";
 import { layout, type Row } from "./lanes";
 import { legacyGraph, legacyId } from "./legacy";
-import { Pane } from "./Pane";
+import { Pane, WholeText } from "./Pane";
 import { Who } from "./Who";
 import { codeOf, lineName, nodeName, personSpoken, shortDate, versionError } from "./words";
 import "./i18n/load";
@@ -476,7 +476,11 @@ export function VersionsView({
         </div>
         <div className="vpane">
           {single ? (
-            <p className="muted vpane__empty">{t("versions.single")}</p>
+            <>
+              {/* a quoted revision of a record written once is still read as a whole text */}
+              {(at || atN) && graph.nodes[0] && <WholeText recordRef={recordRef} n={graph.nodes[0].n} open />}
+              <p className="muted vpane__empty">{t("versions.single")}</p>
+            </>
           ) : node ? (
             <Pane
               key={node.id}
