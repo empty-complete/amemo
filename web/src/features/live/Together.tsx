@@ -251,6 +251,13 @@ export function useTogether(i: TogetherInput): Together {
       void liveStream.room(crystal, { type: "answer", record, to: q.conn, yes: false });
       return;
     }
+    const open = current.current;
+    if (open && open.state !== "closed") {
+      // already in the room: a yes only lets the third one in; this text stays, whatever the answer (another
+      // member may have let her in first: 409 no_question changes nothing here)
+      void liveStream.room(crystal, { type: "answer", record, to: q.conn, yes: true });
+      return;
+    }
     // the first yes makes the room from this draft: the server opens it to this stream (room.open)
     void make("", "").then(async (inst) => {
       setShared(inst);

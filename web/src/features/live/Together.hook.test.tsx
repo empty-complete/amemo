@@ -1,4 +1,5 @@
-// useTogether: a refused call of the service answers in words and never throws out of the hook.
+// useTogether with three people (read-3 together-send-5): a yes from one already in the room lets the third in and
+// keeps the open shared text; another member's late yes (409 no_question) does not throw her out.
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -18,6 +19,44 @@ beforeEach(() =>
   ),
 );
 afterEach(() => vi.restoreAllMocks());
+
+it("a yes inside the room keeps the open text and sends no share", async () => {
+  let listener: RoomListener = () => {};
+  vi.spyOn(liveStream, "onRoom").mockImplementation((l) => {
+    listener = l;
+    return () => {};
+  });
+  vi.spyOn(liveStream, "together").mockReturnValue(true);
+  const sent: Record<string, unknown>[] = [];
+  vi.spyOn(liveStream, "room").mockImplementation(async (_c, body) => {
+    sent.push(body);
+    if (body.type === "answer" && body.share) return { ok: true, status: 200, json: { room: "R", key: "K" } };
+    if (body.type === "answer") return { ok: false, status: 409, json: null, code: "no_question" };
+    return { ok: true, status: 204, json: null };
+  });
+  const { result } = renderHook(() =>
+    useTogether({
+      crystal: "c",
+      record: "atm:r",
+      base: { id: "b", n: 1 },
+      slot: "ru",
+      enabled: true,
+      draft: () => ({ body: { ru: "текст" } }),
+    }),
+  );
+  act(() => listener("ask", { record: "r", conn: "boris", from: { name: "Борис" } }));
+  act(() => result.current.answer(true));
+  await waitFor(() => expect(result.current.shared?.o.room).toBe("R"));
+  const first = result.current.shared;
+  act(() => listener("ask", { record: "r", conn: "vera", from: { name: "Вера" } }));
+  act(() => result.current.answer(true));
+  await waitFor(() => expect(sent.filter((b) => b.type === "answer")).toHaveLength(2));
+  await new Promise((r) => setTimeout(r, 20));
+  expect(result.current.shared).toBe(first);
+  const second = sent.filter((b) => b.type === "answer")[1];
+  expect(second).toMatchObject({ to: "vera", yes: true });
+  expect(second?.share).toBeUndefined();
+});
 
 it("a refused save answers «not saved» and never throws", async () => {
   server.use(
