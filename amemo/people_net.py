@@ -323,6 +323,8 @@ def delete_mine(conn: psycopg.Connection, uid: uuid.UUID, *, crystal: uuid.UUID)
     gone = 0
     with conn.transaction():
         for kid in _ids_here(conn, uid, crystal):
+            if people.holder(conn, kid, crystal) != str(uid):
+                continue                                # this id was presented here first by another uid
             if conn.execute("SELECT 1 FROM people_card WHERE id = %s AND signed IS NOT NULL", (kid,)).fetchone():
                 people.threshold(conn, kid)
                 gone += 1

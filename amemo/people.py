@@ -129,7 +129,7 @@ def _cards(conn) -> dict[str, dict]:
     rows = conn.execute(
         "SELECT coalesce(k.person::text, c.id), c.name, c.about, c.at, c.gone, coalesce(r.crystal_name, r.name), "
         "c.n FROM people_card c LEFT JOIN LATERAL (SELECT person FROM person_key k WHERE k.id = c.id "
-        "AND k.state IN ('own', 'bound', 'replaced') ORDER BY k.since DESC LIMIT 1) k ON true "
+        "AND k.state IN ('own', 'bound', 'replaced') ORDER BY (k.state = 'own') DESC, k.since LIMIT 1) k ON true "
         "LEFT JOIN remote r ON r.id = c.source WHERE c.signed IS NOT NULL AND c.now_id IS NULL "
         "ORDER BY c.at, c.n").fetchall()
     out: dict[str, dict] = {}
@@ -267,7 +267,7 @@ def _uid_of(conn, who: str) -> str:
     """uid по id (person_key) или сам uid."""
     if ID.match(who):
         row = conn.execute("SELECT person::text FROM person_key WHERE id = %s AND state <> 'accepted' "
-                           "ORDER BY since DESC LIMIT 1",
+                           "ORDER BY (state = 'own') DESC, since LIMIT 1",
                            (who,)).fetchone() if conn.execute("SELECT to_regclass('person_key')").fetchone()[0] else None
         if row is not None:
             return row[0]
@@ -878,8 +878,22 @@ def own_id(conn: psycopg.Connection, uid, kid: str) -> None:
         threshold(conn, kid)
 
 
+def holder(conn: psycopg.Connection, kid: str, crystal=None) -> str | None:
+    """The uid that holds an id for cards: the one whose row was presented first (others can learn the id only after
+    it was presented). crystal None — any crystal. An id from a bundle holds nothing. None — nobody here."""
+    if not conn.execute("SELECT to_regclass('person_key')").fetchone()[0]:
+        return None
+    row = conn.execute("SELECT person::text FROM person_key WHERE id = %s AND by <> 'import' "
+                       "AND (%s::uuid IS NULL AND crystal IS NOT NULL OR crystal = %s::uuid) "
+                       "ORDER BY seen, since LIMIT 1", (kid, crystal, crystal)).fetchone()
+    return row[0] if row else None
+
+
 def closed(conn: psycopg.Connection, uid, kid: str) -> None:
-    """id отклонён или `barred`: его визитка здесь убирается, остаётся порог."""
+    """id отклонён или `barred`: его визитка здесь убирается, остаётся порог — только если этот uid держит id
+    (signatures-2: id чужого человека, названный своим, не снимает его визитку)."""
+    if holder(conn, kid) not in (None, str(uid)):
+        return
     if conn.execute("SELECT 1 FROM people_card WHERE id = %s AND signed IS NOT NULL", (kid,)).fetchone():
         threshold(conn, kid)
 

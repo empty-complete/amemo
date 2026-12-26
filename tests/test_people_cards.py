@@ -188,6 +188,26 @@ def test_a_closed_or_declined_id_loses_its_card_on_the_server(kb, world):
     assert kb.execute("SELECT signed FROM people_card WHERE id = %s", (boris.id,)).fetchone()[0] is None
 
 
+def test_a_member_who_names_another_s_id_cannot_take_that_card_off_the_server(kb, world):
+    """signatures-2: Вера назвала id Бориса своим (строка позже его). DELETE /people/cards/me Веры и «Отклонить» её id
+    не снимают визитку Бориса: id держит тот, кто предъявил его первым."""
+    from amemo import people_net, person_keys, sync_docs
+    crystal = sync_docs.team_crystal(kb)
+    boris, member = _member(kb, world)
+    people_net.take(kb, member, {"cards": [_own(boris)], "mine": [boris.id]}, crystal=crystal)
+    vera = uuid.UUID(world["reader"]["uid"])
+    kb.execute("INSERT INTO person_key (person, crystal, id, state, by, seen, since) VALUES (%s, %s, %s, 'waiting', "
+               "'put', now() + interval '1 second', now() + interval '1 second')", (vera, crystal, boris.id))
+    assert people.holder(kb, boris.id, crystal) == str(member.person)
+    assert people_net.delete_mine(kb, vera, crystal=crystal) == {"removed": 0}
+    with kb.transaction():
+        person_keys._set_state(kb, vera, crystal, boris.id, "barred", "admin")
+        person_keys._bind_people(kb, vera, boris.id, "barred")
+    assert kb.execute("SELECT signed FROM people_card WHERE id = %s", (boris.id,)).fetchone()[0] is not None
+    assert [keys.parse_signed(c["signed"])["id"] for c in people_net.listing(kb, after=0, limit=100)["cards"]] \
+        == [boris.id]
+
+
 class _Answer:
     def __init__(self, status, body=None):
         self.status, self._body = status, body
