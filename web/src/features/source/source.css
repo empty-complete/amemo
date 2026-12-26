@@ -53,12 +53,29 @@
 }
 .srcpanel__foot {
   display: flex;
+  align-items: center;
   gap: var(--s-2xs);
   flex-wrap: wrap;
+}
+/* the plain links and buttons of the foot look like its .navlink */
+.srcpanel__foot > :is(a:not(.navlink), button:not([class])) {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 var(--s-sm);
+  border-radius: 999px;
+  color: var(--foreground);
+  text-decoration: none;
+  font-size: var(--t-label);
+  font-weight: 500;
+}
+.srcpanel__foot > :is(a:not(.navlink), button:not([class])):hover {
+  background: var(--surface-tertiary);
 }
 
 .pdf {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s-xs);
 }
 .pdf__note {
@@ -87,6 +104,8 @@
 }
 .pdf__tools {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: flex-end;
   gap: var(--s-2xs);
 }
@@ -131,6 +150,7 @@
   inset: 0;
 }
 .pdf__pages {
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   gap: var(--s-xs);
