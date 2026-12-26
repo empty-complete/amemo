@@ -42,6 +42,8 @@ export function connectError(e: unknown, t: (k: string, o?: Record<string, unkno
   if (e.code === "too_many_requests" || e.code === "too_many")
     return t(Number(e.extra.retry_after ?? 0) > 3600 ? "team.error.tomorrow" : "team.error.too_many");
   if (e.code === "bad_address" || e.code === "not_https") return t("team.error.not_https");
+  // the window's own short word; the team section keeps the longer team.error.crystal_taken
+  if (e.code === "crystal_taken") return t("team.error.crystal_not_its_own");
   const known = [
     "invitation_invalid",
     "identity_mismatch",
@@ -49,7 +51,6 @@ export function connectError(e: unknown, t: (k: string, o?: Record<string, unkno
     "bad_answer",
     "server_old",
     "update_required",
-    "crystal_taken",
     "crystal_exists",
     "already_connected",
     "connect_unfinished",

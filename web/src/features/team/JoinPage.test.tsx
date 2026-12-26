@@ -161,15 +161,22 @@ test("приглашение устройства: «Вы там: Анна», и
   expect(body).not.toHaveProperty("name");
 });
 
+const TOO_MANY = { type: "about:blank", title: "Too many attempts", status: 429, code: "too_many_requests" };
+const DOWN = { type: "about:blank", title: "Unavailable", status: 503, code: "unavailable" };
+
 test.each([
   [403, INVALID, null, ru.join.invalid],
-  [429, { code: "too_many_requests", status: 429 }, "60", ru.join.too_many],
-  [429, { code: "too_many_requests", status: 429 }, "7200", ru.join.tomorrow],
-  [503, { status: 503 }, null, ru.join.failed],
+  [429, TOO_MANY, "60", ru.join.too_many],
+  [429, TOO_MANY, "7200", ru.join.tomorrow],
+  [503, DOWN, null, ru.join.failed],
 ])("отказ предпросмотра %s — одна короткая строка", async (status, body, wait, text) => {
+  // a refusal is problem+json, as the contract gives it (default: Problem)
   server.use(
     http.post("/api/v1/join/preview", () =>
-      HttpResponse.json(body, { status, headers: wait ? { "Retry-After": wait } : {} }),
+      HttpResponse.json(body, {
+        status,
+        headers: { "content-type": "application/problem+json", ...(wait ? { "Retry-After": wait } : {}) },
+      }),
     ),
   );
   window.history.replaceState(null, "", `/ui/join#${CODE}`);

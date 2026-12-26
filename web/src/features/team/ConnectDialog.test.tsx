@@ -148,7 +148,7 @@ test.each([
   [problem(409, "update_required"), ru.team.error.update_required],
   [problem(400, "not_https"), ru.team.error.not_https],
   [problem(400, "bad_address"), ru.team.error.not_https],
-  [problem(409, "crystal_taken"), ru.team.error.crystal_taken],
+  [problem(409, "crystal_taken"), ru.team.error.crystal_not_its_own],
 ])("отказ подключения — строка окна", async (answer, text) => {
   serve();
   server.use(http.post("/api/v1/remotes", () => answer));
