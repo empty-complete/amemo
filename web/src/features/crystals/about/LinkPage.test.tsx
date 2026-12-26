@@ -71,8 +71,8 @@ test("«Попросить здесь»: the code stays in this browser, only it
   await userEvent.click(screen.getByRole("button", { name: team.team.ask.do }));
   expect(await screen.findByText("Кухня · ждёт ответа")).toBeInTheDocument();
   expect(sent).toHaveLength(1);
-  expect(sent[0].link).toBe("secret-code-2");
-  expect(sent[0].code_hash).toMatch(/^sha256:[0-9a-f]{64}$/);
+  expect(sent[0]?.link).toBe("secret-code-2");
+  expect(sent[0]?.code_hash).toMatch(/^sha256:[0-9a-f]{64}$/);
   expect(JSON.stringify(sent[0])).not.toContain(
     Object.values(JSON.parse(localStorage["amemo.asks.here"]))[0],
   );
