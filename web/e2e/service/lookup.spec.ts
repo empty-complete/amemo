@@ -8,13 +8,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, type Page, type Route, test } from "@playwright/test";
 
-const PDF =
+// a line of text on the page: the pattern step (lit-20) makes it the title, and a card with a title can be looked up
+const pdf = (text: string) =>
   "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj " +
-  "3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n";
+  "3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 200]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj " +
+  `4 0 obj<</Length ${text.length + 30}>>stream\nBT /F1 12 Tf 20 100 Td (${text}) Tj ET\nendstream endobj ` +
+  "5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n";
 
-async function addByPath(page: Page, name: string) {
+async function addByPath(page: Page, name: string, title: string) {
   const file = join(mkdtempSync(join(tmpdir(), "amemo-lookup-")), name);
-  writeFileSync(file, Buffer.from(`${PDF}%${randomUUID()}\n`));
+  writeFileSync(file, Buffer.from(`${pdf(title)}%${randomUUID()}\n`));
   await page.getByLabel("Путь").fill(file);
   await page.getByRole("button", { name: "Добавить" }).click();
   await expect(page.getByText("Добавлено: 1")).toBeVisible();
@@ -61,11 +64,13 @@ test("«В сети» names the recipient before «Искать», for one card 
   await answerSearch(page, sent);
   await page.goto("./documents");
   const tag = randomUUID().slice(0, 6);
-  await addByPath(page, `wind-${tag}.pdf`);
-  await addByPath(page, `snow-${tag}.pdf`);
+  const wind = `Wind loads ${tag}`;
+  const snow = `Snow loads ${tag}`;
+  await addByPath(page, `wind-${tag}.pdf`, wind);
+  await addByPath(page, `snow-${tag}.pdf`, snow);
 
   // one card: the header button; the line names Crossref; nothing is searched before the press
-  await page.getByRole("link", { name: `wind-${tag}`, exact: true }).click();
+  await page.getByRole("link", { name: wind, exact: true }).click();
   await page.getByRole("button", { name: "В сети" }).click();
   const dialog = page.getByRole("dialog", { name: "В сети" });
   await expect(dialog.getByText("Название уйдёт в Crossref.")).toBeVisible();
@@ -78,8 +83,8 @@ test("«В сети» names the recipient before «Искать», for one card 
 
   // a set: the bar of chosen rows opens the same window with a line per recipient
   await page.goto("./documents");
-  await page.getByRole("checkbox", { name: `wind-${tag}` }).check();
-  await page.getByRole("checkbox", { name: `snow-${tag}` }).check();
+  await page.getByRole("checkbox", { name: wind }).check();
+  await page.getByRole("checkbox", { name: snow }).check();
   await page.locator(".docs-select").getByRole("button", { name: "В сети" }).click();
   await expect(dialog.getByText("2 названия уйдут в Crossref.")).toBeVisible();
   await dialog.getByRole("button", { name: "Искать" }).click();
