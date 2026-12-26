@@ -187,10 +187,14 @@ class Reader:
         if not self.conn:
             return 503, None
         try:
-            return remote.send(self.url, self.token, "/api/v1/live", {"conn": self.conn, **body})
+            status, raw = remote.send(self.url, self.token, "/api/v1/live", {"conn": self.conn, **body})
         except OSError as e:
             log.info("live %s: a message did not go: %s", self.name, e)
             return 503, None
+        try:
+            return status, remote.parse_json(raw) if raw else None    # remote.send gives the bytes of the answer
+        except ValueError:
+            return status, None
 
     def hello(self) -> dict:
         people = self.relay.local(self, list(self.editing)) if self.editing else {}
@@ -416,6 +420,10 @@ class Relay:
             if wire is None:
                 raise live.Refused(409, "base_unknown", "the server does not know this record yet")
             out["record"] = wire
+        if any(k in out for k in ("share", "value", "incoming")):
+            # share.base and the references in the text go as the server's ids (sync_ids: local ids stay here)
+            with self.app.state.pool.connection() as conn:
+                out = sync_ids.Ids(conn, reader.remote_id, reader.crystal).outward(out)
         share = body.get("share")
         if isinstance(share, dict) and private.marked_fields(share.get("payload")):
             raise live.Refused(422, "private_mark", "a private mark cannot go into a shared text")
@@ -444,6 +452,10 @@ class Relay:
             if local is None:
                 return                                    # a record this computer does not have: not shown
             data = {**data, "record": local}
+        if event in ("room.open", "room.set", "room.revision"):
+            # the fields of the room speak the server's ids; here they are the local ones
+            with self.app.state.pool.connection() as conn:
+                data = sync_ids.Ids(conn, reader.remote_id, reader.crystal).inward(data)
         room = data.get("room") if isinstance(data.get("room"), str) else None
         if event == "room.open" and room and local:
             if len(self.room_ids) > 1000:
