@@ -2159,7 +2159,7 @@ def remote_team(conn: psycopg.Connection, crystal_id, *, agent: str, method: str
 
 
 def crystal_publish(conn: psycopg.Connection, crystal_id, *, agent: str, refs, with_links=False,
-                    digest=None, store: ObjectStore | None = None) -> dict:
+                    digest=None, store: ObjectStore | None = None, mark=True) -> dict:
     """Опубликовать личные записи в подключённый командный кристалл (sync.publish): только человек — агент не
     публикует сам, а показывает список и спрашивает. digest предпросмотра обязателен."""
     from . import sync
@@ -2171,12 +2171,14 @@ def crystal_publish(conn: psycopg.Connection, crystal_id, *, agent: str, refs, w
         raise BadRequest("with_links: true or false")
     if digest is not None and not isinstance(digest, str):
         raise BadRequest("digest: the digest of the publish preview (a string)")
+    if not isinstance(mark, bool):
+        raise BadRequest("mark: true or false")
     # a missing digest is refused by sync.publish (409 version_moved): the click carries what the person saw
     remote = sync.by_crystal(conn, _crystal(conn, crystal_id))
     if remote is None:
         raise BadRequest("this crystal is not connected to a team server")
     return sync.publish(conn, remote.name, [_ref(r, "refs") for r in refs], with_links=with_links, agent=agent,
-                        digest=digest, store=store)
+                        digest=digest, store=store, mark=mark)
 
 
 # ключ уникален в кристалле: у копии свой (спецификация синхронизации, «Ключ записи»); confidence заполняет только

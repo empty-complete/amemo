@@ -56,6 +56,8 @@ function Publish({
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
+  // the mark (net-2): ticked; unticked, the records leave without same
+  const [mark, setMark] = useState(true);
   const crystal = targets.find((c) => c.id === into);
   const seen = useQuery({ ...teamQ.publishPreview(into, refs), enabled: !!into });
   const chosen = useMemo(() => [...refs, ...hand], [refs, hand]);
@@ -104,6 +106,8 @@ function Publish({
         [...hand].some((r) => chain.find((c) => c.ref === r)?.person))
     );
 
+  const marked = [...new Set((p?.records ?? []).flatMap((r) => r.same ?? []))];
+
   const publish = async () => {
     if (!crystal || !effective || !digest) return;
     setBusy(true);
@@ -114,6 +118,7 @@ function Publish({
         effective === "hand" ? chosen : refs,
         effective === "chain",
         digest,
+        mark,
       );
       refreshTeam(qc);
       onDone?.(t("team.publish.done", { count: done.published.length }));
@@ -266,6 +271,14 @@ function Publish({
                 </p>
               )}
             </>
+          )}
+          {p?.mark && marked.length > 0 && (
+            <Checkbox className="teampub__pick" isSelected={mark} onChange={setMark}>
+              <span className="teampub__box" aria-hidden="true">
+                {mark && <Icon name="check" size={12} />}
+              </span>
+              <span>{t("team.publish.mark", { crystal: marked.join(", ") })}</span>
+            </Checkbox>
           )}
           {/* a record that may not leave says why before anything is confirmed */}
           {!confirming && refused && <Outgoing items={outgoing.filter((o) => o.refused.length > 0)} />}

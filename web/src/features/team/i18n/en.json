@@ -33,6 +33,7 @@
     "disconnected": "The crystal “{{name}}” is disconnected.",
     "sync_off_done": "Synchronisation of “{{name}}” is off.",
     "publish": {
+      "mark": "Mark: also in crystal “{{crystal}}”",
       "title": "Publish to a cloud crystal",
       "crystal": "Crystal",
       "loading": "Asking what the record refers to…",

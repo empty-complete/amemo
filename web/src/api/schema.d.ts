@@ -4417,8 +4417,25 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Это разные записи»: the pair is marked and stays marked (state 0, nothing shown) after reconnecting; no text changes. Undo with POST /versions/undo. Only a person */
+        /** «Это разные записи»: the pair is marked and stays marked (state 0, nothing shown) after reconnecting; no text changes. Undo with POST /versions/undo. With with instead of crystal — «Разные записи» between two rows of cloud crystals (net-2): not folded and not offered until undone (undo: true); remembered after a disconnect and a backup. Only a person */
         post: operations["markVersionsDifferent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/records/{ref}/versions/one": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Одна запись» (net-2): the row with stands under this record — the one where the person clicked — and edits do not unfold it. From an own record to a row of another cloud crystal it writes their pair (found person). Only a person */
+        post: operations["markVersionsOne"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6384,6 +6401,8 @@ export interface components {
             digest?: string;
             /** @description The digest of the sending of refs with the chain */
             digest_with_links?: string;
+            /** @description The server takes marks (feature same, net-2): the box «Отметка: есть и в кристалле …» is shown, ticked */
+            mark?: boolean;
         };
         OutgoingRecord: {
             record: string;
@@ -6441,6 +6460,8 @@ export interface components {
             person: boolean;
             /** @description Personal records this one refers to */
             refers?: string[];
+            /** @description net-2: the record would carry marks of these cloud crystals (names), so that it is one record there */
+            same?: string[];
         };
         CrystalKinds: {
             /** Format: uuid */
@@ -8645,8 +8666,10 @@ export interface components {
                 /** @description My record was split: its parts do not follow the cloud */
                 parts?: number;
             };
-            /** @description The versions icon carries a dot: the cloud changed after «Оставить мою» */
+            /** @description The versions icon carries a dot: the cloud changed after «Оставить мою», or two rows folded by «Одна запись» differ now */
             dot: boolean;
+            /** @description A cloud row: the rows of other cloud crystals that are the same record (net-2) */
+            family?: components["schemas"]["FamilyMember"][];
             exposes?: components["schemas"]["VersionExposure"];
             can: {
                 update: boolean;
@@ -8912,6 +8935,36 @@ export interface components {
             parent_proven?: boolean;
             /** @description Places the member who accepts it will choose in (both changed the same place) */
             places?: number;
+        };
+        /** @description The answer «Одна запись» or «Разные записи» between two rows of one record (net-2) */
+        FamilyAnswer: {
+            /** @description atm: the record where the person clicked */
+            record: string;
+            /** @description atm: the other record */
+            with: string;
+            /** @enum {string} */
+            answer: "one" | "different" | "undone";
+            /**
+             * Format: uuid
+             * @description one from an own record: the pair written
+             */
+            pair?: string;
+        };
+        /** @description A row of another cloud crystal that is the same record (atom_family, net-2) */
+        FamilyMember: {
+            /** @description atm: reference of the other row */
+            record: string;
+            /** Format: uuid */
+            crystal: string;
+            crystal_name: string | null;
+            /** @description «Такой же текст»: the present texts are equal by vk1 */
+            same: boolean;
+            /** @description Shown as one row now */
+            folded: boolean;
+            /** @description «Разные записи» */
+            apart: boolean;
+            /** @enum {string} */
+            found: "same" | "id" | "person" | "rebuilt";
         };
         VersionActionResult: {
             /** @description atm: reference of the record the action wrote or answered about */
@@ -16094,6 +16147,11 @@ export interface operations {
                     refs: string[];
                     /** @default false */
                     with_links?: boolean;
+                    /**
+                     * @description net-2: the box of the mark; false — the records leave without same, and others see two rows when the ids differ
+                     * @default true
+                     */
+                    mark?: boolean;
                     /** @description Required: the digest of the publish preview (digest; digest_with_links with with_links; with records chosen by hand, the digest of a preview of exactly those records). A missing one or another one (the text, a link or a file changed after the preview) — 409 version_moved, and nothing is moved. A private record, a record about a person, a <private> mark (also in a link note or a file name) or a reference to a personal record — 409 with that code (amemo.outgoing). Everything the sending checks is checked before anything moves: a file that could not be sent — 409 personal_file. The own records stay as they are (import path, author, links): only the body on the wire leaves without import and origin fields */
                     digest: string;
                 };
@@ -17574,7 +17632,11 @@ export interface operations {
                      * Format: uuid
                      * @description The cloud crystal of the other version
                      */
-                    crystal: string;
+                    crystal?: string;
+                    /** @description atm: reference of a row of another cloud crystal (family of this cloud row) */
+                    with?: string;
+                    /** @description With with: undo «Разные записи» */
+                    undo?: boolean;
                 };
             };
         };
@@ -17585,7 +17647,37 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["VersionActionResult"];
+                    "application/json": components["schemas"]["VersionActionResult"] | components["schemas"]["FamilyAnswer"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    markVersionsOne: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: components["parameters"]["Ref"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description atm: reference of the other record */
+                    with: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FamilyAnswer"];
                 };
             };
             default: components["responses"]["Problem"];

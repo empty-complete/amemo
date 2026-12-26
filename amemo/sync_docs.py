@@ -27,7 +27,7 @@ FORMAT = "amem.sync/1"
 # merge — принять значит объединить, выбор мест и «Взять целиком» несут id показанных текстов (shown); без неё новый
 # клиент не пересылает принятие: прежний сервер заменил бы основную версию предложением целиком
 # name — PUT /api/v1/team/me и имя этого человека в состоянии («Доступ», «Имя»)
-FEATURES = ("propose", "withdraw", "branches", "merge", "name", "agent_token", "pass_on")
+FEATURES = ("propose", "withdraw", "branches", "merge", "name", "agent_token", "pass_on", "same")
 SYNC_LOCK = 0x616D656D00000007          # ключ pg_advisory_xact_lock журнала: «amemo» + 7 (0036_crystal_sync.sql)
 LIMIT_DEFAULT, LIMIT_MAX = 500, 1000   # строк журнала в порции
 LOG_TAIL = 50                           # строк журналов статуса и папок в документе записи
@@ -299,7 +299,7 @@ def _folder_rows(conn, paths: list[str]) -> list[dict]:
 
 
 def _record_rows(conn, ids: list) -> list[dict]:
-    rows = conn.execute("SELECT id, crystal, kind, status, status_changed_at, created_at, folder FROM atom "
+    rows = conn.execute("SELECT id, crystal, kind, status, status_changed_at, created_at, folder, same FROM atom "
                         "WHERE id = ANY(%s) ORDER BY id", (ids,)).fetchall()
     status: dict = {}
     for s in conn.execute(
@@ -317,7 +317,8 @@ def _record_rows(conn, ids: list) -> list[dict]:
                                            "agent": s[4], "changed_at": _iso(s[5])})
     return [{"type": "record", "id": r[0], "crystal": r[1], "kind": r[2], "status": r[3],
              "status_changed_at": _iso(r[4]), "created_at": _iso(r[5]), "folder": r[6],
-             "status_log": status.get(r[0], []), "folder_log": moves.get(r[0], [])} for r in rows]
+             "status_log": status.get(r[0], []), "folder_log": moves.get(r[0], []),
+             **({"same": list(r[7])} if r[7] else {})} for r in rows]
 
 
 def _revision_rows(conn, ids: list) -> list[dict]:
@@ -450,7 +451,7 @@ def _check_unit(unit) -> dict:
         raise SyncError("units[]: nothing to send", code="bad_request")
     out["records"] = []
     for r in records_:
-        if not isinstance(r, dict) or set(r) - {"id", "revision", "n", "payload", "base", "propose", "parent"} \
+        if not isinstance(r, dict) or set(r) - {"id", "revision", "n", "payload", "base", "propose", "parent", "same"} \
                 or not isinstance(r.get("payload"), dict) or not isinstance(r.get("n"), int) \
                 or isinstance(r.get("n"), bool) or r["n"] < 1 \
                 or (r.get("base") is not None and (not isinstance(r["base"], int) or isinstance(r["base"], bool)
@@ -468,8 +469,17 @@ def _check_unit(unit) -> dict:
                             "without base", code="bad_request")
         if r.get("parent") is not None and propose is None:
             raise SyncError("units[].records[]: parent goes only with propose", code="bad_request")
+        # same (FEATURES: same, net-2) — marks of the records a new record is made of; only with a new record
+        try:
+            from .versions.family import valid_marks
+            marks = valid_marks(r.get("same"), "units[].records[].same")
+        except Exception as e:          # VersionError: the form of the unit
+            raise SyncError(str(e), code="bad_request") from None
+        if marks is not None and (r.get("base") is not None or propose is not None):
+            raise SyncError("units[].records[]: same goes only with a new record", code="bad_request")
         out["records"].append({"id": _fresh(r["id"], "records[].id"), "revision": _fresh(r["revision"],
                                "records[].revision"), "n": r["n"], "payload": r["payload"], "base": r.get("base"),
+                               "same": marks,
                                "propose": propose is True,
                                "parent": _uuid(r["parent"], "records[].parent") if propose else None})
     out["links"] = []
@@ -538,6 +548,24 @@ def _rewrite(payload: dict, names: dict[str, str]) -> dict:
     for path in canon.ref_fields("atom"):
         walk(body, path.split("."))
     return body
+
+
+def _held_by_mark(conn, crystal, records_: list[dict]) -> list[str]:
+    """version_there (net-2): the new records of a unit that the crystal already holds by a mark — a record whose
+    mark is named in same, a record that names one of the same marks, or a record that names the mark of the new
+    record's id. One pass over the ids of the crystal, only when the unit carries marks."""
+    from .versions.family import MARK_SQL, mark
+    wanted = [(r["id"], r["same"]) for r in records_ if r.get("same") and r["base"] is None and not r["propose"]]
+    if not wanted:
+        return []
+    out = []
+    for rid, marks in wanted:
+        row = conn.execute(
+            f"SELECT 1 FROM atom a WHERE a.crystal = %s AND a.id <> %s AND ({MARK_SQL.format(a='a')} = ANY(%s::text[]) "
+            "OR a.same && %s::text[] OR %s = ANY(a.same)) LIMIT 1", (crystal, rid, marks, marks, mark(rid))).fetchone()
+        if row is not None:
+            out.append(f"atm:{rid}")
+    return out
 
 
 def _report(code: str, message: str, **details) -> dict:
@@ -845,6 +873,10 @@ def push(conn: psycopg.Connection, store, docs, state_dir, body, *, agent: str, 
                         if code:
                             raise _Undo(_report(code, "the files of the sources are missing or differ: send them "
                                                       "first"))
+                    there = _held_by_mark(conn, crystal, unit["records"])
+                    if there:
+                        raise _Undo(_report("version_there", "the crystal already holds these records: send a version "
+                                                             "instead", there=there))
                     if proposals:
                         result = check.submit(conn, store, docs, proposals, links, agent=agent, reason=unit["reason"],
                                               provider=provider, on_semantic_error="skip", crystal=crystal,
@@ -854,6 +886,9 @@ def push(conn: psycopg.Connection, store, docs, state_dir, body, *, agent: str, 
                         for record in unit["records"]:
                             if record["base"] is None and not record["propose"] and record["n"] > 1:
                                 credits.save(conn, record["revision"], {"writer": None})
+                            if record.get("same"):     # written with the new row and never changed after
+                                conn.execute("UPDATE atom SET same = %s WHERE id = %s AND same IS NULL",
+                                             (record["same"], record["id"]))
                     else:
                         _links_only(conn, links, agent=agent, reason=unit["reason"], crystal=crystal)
             except _Undo as undo:

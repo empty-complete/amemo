@@ -4223,6 +4223,7 @@ paths:
               properties:
                 refs: { type: array, items: { type: string }, minItems: 1 }
                 with_links: { type: boolean, default: false }
+                mark: { type: boolean, default: true, description: "net-2: the box of the mark; false — the records leave without same, and others see two rows when the ids differ" }
                 digest: { type: string, description: "Required: the digest of the publish preview (digest; digest_with_links with with_links; with records chosen by hand, the digest of a preview of exactly those records). A missing one or another one (the text, a link or a file changed after the preview) — 409 version_moved, and nothing is moved. A private record, a record about a person, a <private> mark (also in a link note or a file name) or a reference to a personal record — 409 with that code (amemo.outgoing). Everything the sending checks is checked before anything moves: a file that could not be sent — 409 personal_file. The own records stay as they are (import path, author, links): only the body on the wire leaves without import and origin fields" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [name, published], properties: { name: { type: string }, published: { type: array, items: { type: string } } } } } } }
@@ -5069,7 +5070,7 @@ paths:
     post:
       tags: [versions]
       operationId: markVersionsDifferent
-      summary: "«Это разные записи»: the pair is marked and stays marked (state 0, nothing shown) after reconnecting; no text changes. Undo with POST /versions/undo. Only a person"
+      summary: "«Это разные записи»: the pair is marked and stays marked (state 0, nothing shown) after reconnecting; no text changes. Undo with POST /versions/undo. With with instead of crystal — «Разные записи» between two rows of cloud crystals (net-2): not folded and not offered until undone (undo: true); remembered after a disconnect and a backup. Only a person"
       parameters: [{ $ref: "#/components/parameters/Ref" }]
       requestBody:
         required: true
@@ -5077,11 +5078,31 @@ paths:
           application/json:
             schema:
               type: object
-              required: [crystal]
               properties:
                 crystal: { type: string, format: uuid, description: "The cloud crystal of the other version" }
+                with: { type: string, description: "atm: reference of a row of another cloud crystal (family of this cloud row)" }
+                undo: { type: boolean, description: "With with: undo «Разные записи»" }
       responses:
-        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/VersionActionResult" } } } }
+        "200": { description: OK, content: { application/json: { schema: { oneOf: [{ $ref: "#/components/schemas/VersionActionResult" }, { $ref: "#/components/schemas/FamilyAnswer" }] } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /records/{ref}/versions/one:
+    post:
+      tags: [versions]
+      operationId: markVersionsOne
+      summary: "«Одна запись» (net-2): the row with stands under this record — the one where the person clicked — and edits do not unfold it. From an own record to a row of another cloud crystal it writes their pair (found person). Only a person"
+      parameters: [{ $ref: "#/components/parameters/Ref" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [with]
+              properties:
+                with: { type: string, description: "atm: reference of the other record" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/FamilyAnswer" } } } }
         default: { $ref: "#/components/responses/Problem" }
 
   /records/{ref}/versions/proposals/{id}/preview:
@@ -7357,6 +7378,7 @@ components:
         outgoing: { type: array, items: { $ref: "#/components/schemas/OutgoingRecord" }, description: "What would leave for the server, record by record (refs and the chain): the same function builds the sending" }
         digest: { type: string, description: "The digest of the sending of refs alone; publish carries it" }
         digest_with_links: { type: string, description: "The digest of the sending of refs with the chain" }
+        mark: { type: boolean, description: "The server takes marks (feature same, net-2): the box «Отметка: есть и в кристалле …» is shown, ticked" }
 
     OutgoingRecord:
       type: object
@@ -7384,6 +7406,7 @@ components:
         kind: { type: [string, "null"] }
         person: { type: boolean, description: "A record about a person: it is not published" }
         refers: { type: array, items: { type: string }, description: "Personal records this one refers to" }
+        same: { type: array, items: { type: string }, description: "net-2: the record would carry marks of these cloud crystals (names), so that it is one record there" }
 
     CrystalKinds:
       type: object
@@ -9429,7 +9452,8 @@ components:
                 proposal: { type: [string, "null"], format: uuid, description: "suggested_mine, suggested_other: the review item of the proposal" }
                 suggested: { type: [string, "null"], format: uuid, description: "suggested_mine, suggested_other: the LOCAL dot of the suggestion (a node id of the graph), for «Сравнить»; who and at are then the proposal's author and time, while head stays the main cloud text that take, keep and merge carry" }
                 parts: { type: integer, minimum: 0, description: "My record was split: its parts do not follow the cloud" }
-        dot: { type: boolean, description: "The versions icon carries a dot: the cloud changed after «Оставить мою»" }
+        dot: { type: boolean, description: "The versions icon carries a dot: the cloud changed after «Оставить мою», or two rows folded by «Одна запись» differ now" }
+        family: { type: array, items: { $ref: "#/components/schemas/FamilyMember" }, description: "A cloud row: the rows of other cloud crystals that are the same record (net-2)" }
         exposes: { $ref: "#/components/schemas/VersionExposure" }
         can:
           type: object
@@ -9638,6 +9662,29 @@ components:
         only_yours: { type: integer, minimum: 0, description: "My revisions that stay here" }
         parent_proven: { type: boolean, description: "true — the version names as its parent the newest cloud revision whose content is in my text; false — nothing proves one, it names the newest cloud text, and accepting it may take back changes made there since" }
         places: { type: integer, minimum: 0, description: "Places the member who accepts it will choose in (both changed the same place)" }
+
+    FamilyAnswer:
+      type: object
+      description: "The answer «Одна запись» or «Разные записи» between two rows of one record (net-2)"
+      required: [record, with, answer]
+      properties:
+        record: { type: string, description: "atm: the record where the person clicked" }
+        with: { type: string, description: "atm: the other record" }
+        answer: { type: string, enum: [one, different, undone] }
+        pair: { type: string, format: uuid, description: "one from an own record: the pair written" }
+
+    FamilyMember:
+      type: object
+      description: "A row of another cloud crystal that is the same record (atom_family, net-2)"
+      required: [record, crystal, crystal_name, same, folded, apart, found]
+      properties:
+        record: { type: string, description: "atm: reference of the other row" }
+        crystal: { type: string, format: uuid }
+        crystal_name: { type: [string, "null"] }
+        same: { type: boolean, description: "«Такой же текст»: the present texts are equal by vk1" }
+        folded: { type: boolean, description: "Shown as one row now" }
+        apart: { type: boolean, description: "«Разные записи»" }
+        found: { type: string, enum: [same, id, person, rebuilt] }
 
     VersionActionResult:
       type: object
