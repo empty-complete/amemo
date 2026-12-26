@@ -226,6 +226,28 @@ def test_p10_15_card_exists_pairs_the_card_and_sends_the_unit_again_not_a_refusa
     assert b.conn.execute("SELECT status FROM atom WHERE id = %s", (copy_b,)).fetchone()[0] == "deprecated"
 
 
+def test_read10_exchange_cards_0_the_record_waiting_with_its_card_leaves_after_it_once_the_pull_brought_it(two):
+    """B has read the server before (cursor above 0), so its exchange pushes before it pulls: the card waits, and in
+    the second push of the same exchange it still goes before the record that cites it."""
+    from sync_support import publish
+    from test_service_write import fact
+    a, b, server = two["a"], two["b"], two["server"]
+    a.write(fact())
+    a.exchange()
+    b.exchange()
+    assert b.conn.execute("SELECT cursor FROM remote WHERE name = %s", (b.name,)).fetchone()[0] > 0
+    _, note_a = _card_and_note(a)
+    card_b, note_b = _card_and_note(b)
+    publish(a, [note_a])
+    publish(b, [note_b])
+    a.exchange()
+    b.exchange()
+    assert b.conn.execute("SELECT count(*) FROM sync_outbox WHERE state = 'rejected'").fetchone()[0] == 0
+    [cloud] = _cards_of_work(server)
+    there = server.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (note_b,)).fetchone()[0]
+    assert there["sources"][0]["edition"] == f"atm:{cloud}"
+
+
 def test_export_lists_2_a_card_written_in_the_cloud_crystal_beside_one_there_is_refused_not_looped(two):
     """No own card at home: the unit cannot pair and resend, so it is refused once with the id of the card there."""
     from sync_support import publish
