@@ -641,12 +641,12 @@ def _version_edges(conn: psycopg.Connection, refs, rels: frozenset[str] | None, 
     return out
 
 
-def _version_map(conn: psycopg.Connection, refs, others: dict) -> tuple[list[dict], dict]:
+def _version_map(conn: psycopg.Connection, refs, others: dict, ids: dict | None = None) -> tuple[list[dict], dict]:
     """_version_edges (every kind of link) and _version_degrees from one read of the links of the nodes and their
     versions: the lines are those with both ends among them, the degree of a node with versions counts all of its
     distinct (direction, far end, rel) as _version_degrees does."""
     from .versions import view as versions_view
-    ids = _ref_ids(refs)
+    ids = _ref_ids(refs) if ids is None else ids
     into = {f"atm:{v}": ids[n] for v, n in others.items()}
     owner = {**{r: r for r in refs}, **into}
     edges = _graph_edges(conn, list(owner), None)
@@ -675,7 +675,8 @@ def _version_map(conn: psycopg.Connection, refs, others: dict) -> tuple[list[dic
             continue
         seen.add(key)
         out.append({**edge, "src": src, "dst": dst})
-    return out, {uuid.UUID(node.split(":", 1)[1]): len(links) for node, links in found.items()}
+    uid = {ref: i for i, ref in ids.items()}
+    return out, {uid[node]: len(links) for node, links in found.items()}
 
 
 def _version_degrees(conn: psycopg.Connection, others: dict) -> dict:
@@ -1116,12 +1117,14 @@ def overview(conn: psycopg.Connection, *, limit: int | None = GRAPH_LIMIT, proje
         # all crystals: a node is a record with its versions — its degree and lines count their links too, once;
         # the versions are read once, and only nodes that have some are counted again (view-r5-full-map-not-measured)
         from .versions import view as versions_view
-        others = versions_view.versions_of(conn, _ref_ids(nodes))
+        ids = {record_id: f"{prefix}:{record_id}" for prefix, record_id, *_ in rows
+               if prefix == "atm" and f"{prefix}:{record_id}" in nodes}      # the ids as the rows hold them
+        others = versions_view.versions_of(conn, ids)
         degrees = {record_id: degree for _, record_id, degree, *_ in rows}
         if rels is None and others:
             # every kind of link drawn: one read of the links of the nodes and their versions gives both the lines
             # and the degree (the full map of the home page reads its 40 000 nodes once, not twice)
-            edges, again = _version_map(conn, list(nodes), others)
+            edges, again = _version_map(conn, list(nodes), others, ids)
             degrees.update(again)
         else:
             degrees.update(_version_degrees(conn, others))
