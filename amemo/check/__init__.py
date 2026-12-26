@@ -30,6 +30,7 @@ from typing import Literal
 import psycopg
 
 from .. import authorship, cards, objects, page_text, records, review, team_kinds, verbatim
+from ..cite import citekeys
 from ..ids import uuid7
 from ..ocfl_store import ObjectStore
 from . import level1, level2, level3, level4, numbers
@@ -251,9 +252,10 @@ def _card_gate(batch: Batch, report: Report, *, agent: str, received: bool) -> N
                            f"{name}: a program does not write a document card yet — a person does")
 
 
-def _card_body(conn, plan: _Plan, agent: str, origins: dict[str, str] | None = None) -> None:
+def _card_body(conn, plan: _Plan, agent: str, origins: dict[str, str] | None = None,
+               reserved: set[str] | None = None) -> None:
     """Тело карточки, где начинается ревизия (4.6): bib_by пишет служба — изменённое поле человека, прежнее со своим
-    происхождением; label ставит правило cards.label."""
+    происхождением; label ставит правило cards.label; метку — citekeys.fill."""
     payload = dict(plan.item.payload)
     old = None
     if plan.item.record_id is not None:
@@ -265,6 +267,16 @@ def _card_body(conn, plan: _Plan, agent: str, origins: dict[str, str] | None = N
     for name, origin in (origins or {}).items():
         if name in payload["bib_by"] and (old_bib or {}).get(name) != payload["bib"].get(name):
             payload["bib_by"][name] = origin
+    # метка ставится один раз (8.3): прежняя остаётся, новая — без происхождения, её сделала служба
+    given = payload["bib"].get("citation-key")
+    payload["bib"] = citekeys.fill(conn, payload["bib"], old_bib, plan.item.record_id, reserved)
+    kept = payload["bib"]["citation-key"]
+    if reserved is not None:
+        reserved.add(kept)
+    if kept != given:
+        payload["bib_by"].pop("citation-key", None)
+        if (old_bib or {}).get("citation-key") == kept and (old.get("bib_by") or {}).get("citation-key"):
+            payload["bib_by"]["citation-key"] = old["bib_by"]["citation-key"]
     name = cards.label(payload["bib"], payload.get("bib_en"), cards.own_file(conn, payload))
     if name:
         payload["label"] = name
@@ -403,9 +415,10 @@ def _write(conn, batch: Batch, plans: list[_Plan], checks: dict[str, list[Source
     for p in plans:
         if p.item.record_id is None:
             _decide(p, None)
+    reserved: set[str] = set()                  # метки новых карточек одного пакета не совпадают
     for p in plans:
         if p.card and not received and p.same is None:
-            _card_body(conn, p, card_origin or agent, origins)
+            _card_body(conn, p, card_origin or agent, origins, reserved)
         elif p.card and received:
             _card_label_note(conn, p, report)
     planned = [{"label": p.item.label, "target": p.item.target, "planned_status": p.status, "risk": list(p.risk),

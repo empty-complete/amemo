@@ -1,0 +1,270 @@
+"""Карточки для списка литературы (литература 8.4, lit-23b): из выбранных записей, папки, тега, карточек или меток.
+
+Карточки идут в порядке цитирования: записи по порядку (папка и тег — по времени записи), источники записи — по
+номеру. Что считается карточкой записи:
+- запись сама карточка (вид document с блоком bib);
+- держатель источника (sources[].edition): карточка, а у редакции — карточка её edition_of;
+- источник без держателя (записи до lit-14b): единственная действующая карточка, у которой этот файл — собственный
+  источник (без цитаты). Две такие — ничего: список не угадывает.
+Одна карточка в списке один раз. Запись без карточек ничего не даёт; это не ошибка.
+"""
+from __future__ import annotations
+
+import os
+import uuid
+from pathlib import Path
+
+from psycopg.types.json import Jsonb
+
+from . import records
+from .cite import citekeys
+
+RETIRED = ("rejected", "deprecated", "superseded")
+MAX_RECORDS = 5000
+
+
+class ListError(Exception):
+    def __init__(self, code: str, message: str, **details):
+        super().__init__(message)
+        self.code, self.details = code, details
+
+
+def _ids(conn, refs: list[str]) -> list[uuid.UUID]:
+    out = []
+    for ref in refs:
+        if not isinstance(ref, str) or not ref:
+            raise ListError("bad_request", "refs: a list of record references is required")
+        try:
+            out.append(records.resolve(conn, ref, follow_merge=True)[1])
+        except records.RecordNotFound:
+            raise ListError("not_found", f"{ref}: no such record", ref=ref) from None
+        except records.RecordError as e:
+            raise ListError("bad_request", str(e), ref=ref) from None
+    return out
+
+
+def _in_folder(conn, path: str) -> list[uuid.UUID]:
+    return [r[0] for r in conn.execute(
+        "SELECT id FROM atom WHERE (folder = %(p)s OR starts_with(folder, %(p)s || '/')) AND status <> ALL(%(r)s) "
+        "ORDER BY id LIMIT %(n)s", {"p": path, "r": list(RETIRED), "n": MAX_RECORDS})]
+
+
+def _with_tag(conn, tag: str) -> list[uuid.UUID]:
+    return [r[0] for r in conn.execute(
+        "SELECT a.id FROM atom a JOIN atom_current c ON c.atom_id = a.id WHERE c.payload -> 'tags' @> %s "
+        "AND a.status <> ALL(%s) ORDER BY a.id LIMIT %s", (Jsonb([tag]), list(RETIRED), MAX_RECORDS))]
+
+
+def _card_row(conn, atom_id) -> tuple | None:
+    """(id, bib, статус) действующей карточки или None."""
+    row = conn.execute("SELECT a.id, c.payload, a.status FROM atom a JOIN atom_current c ON c.atom_id = a.id "
+                       "WHERE a.id = %s AND a.kind = 'document' AND c.payload ? 'bib' AND a.status <> ALL(%s)",
+                       (atom_id, list(RETIRED))).fetchone()
+    return row if row and isinstance(row[1].get("bib"), dict) else None
+
+
+def _holder_card(conn, holder) -> uuid.UUID | None:
+    if _card_row(conn, holder):
+        return holder
+    row = conn.execute("SELECT edition_of FROM edition WHERE atom_id = %s", (holder,)).fetchone()
+    return row[0] if row and _card_row(conn, row[0]) else None
+
+
+def _file_card(conn, object_id) -> uuid.UUID | None:
+    rows = conn.execute(
+        "SELECT DISTINCT a.id FROM source s JOIN atom_current r ON r.id = s.atom_revision_id "
+        "JOIN atom a ON a.id = r.atom_id WHERE a.kind = 'document' AND r.payload ? 'bib' AND a.status <> ALL(%s) "
+        "AND s.object_id = %s AND s.quote IS NULL LIMIT 2", (list(RETIRED), object_id)).fetchall()
+    return rows[0][0] if len(rows) == 1 else None
+
+
+def cards_of_records(conn, ids: list[uuid.UUID]) -> list[uuid.UUID]:
+    out: list[uuid.UUID] = []
+
+    def add(card):
+        if card is not None and card not in out:
+            out.append(card)
+    for record_id in ids:
+        if _card_row(conn, record_id):
+            add(record_id)
+            continue
+        for object_id, holder in conn.execute(
+                "SELECT s.object_id, s.edition_id FROM source s JOIN atom_current r ON r.id = s.atom_revision_id "
+                "WHERE r.atom_id = %s ORDER BY s.position", (record_id,)).fetchall():
+            add(_holder_card(conn, holder) if holder is not None else _file_card(conn, object_id))
+    return out
+
+
+def collect(conn, *, refs: list[str] | None = None, folder: str | None = None, tag: str | None = None,
+            keys: list[str] | None = None, text: str | None = None, missing: list[str] | None = None) -> list[dict]:
+    """Карточки списка: [{id: atm:…, bib, bib_en, key, status}] по порядку. Ровно один из refs, folder, tag, keys,
+    text. text — статья: метки из неё (citekeys.scan, «Из текста»); метка без карточки идёт в missing, не в отказ."""
+    given = [x for x in (refs, folder, tag, keys, text) if x not in (None, [], "")]
+    if len(given) != 1:
+        raise ListError("bad_request", "one of refs, folder, tag, keys or text is required")
+    if refs:
+        ids = cards_of_records(conn, _ids(conn, list(refs)[:MAX_RECORDS]))
+    elif folder:
+        ids = cards_of_records(conn, _in_folder(conn, str(folder)))
+    elif tag:
+        ids = cards_of_records(conn, _with_tag(conn, str(tag)))
+    else:
+        ids = []
+        for key in (citekeys.scan(str(text)) if text else list(keys))[:MAX_RECORDS]:
+            card = citekeys.resolve(conn, str(key))
+            if card is None:
+                if text is None:
+                    raise ListError("not_found", f"{key}: no card has this label, or two cards have it", key=key)
+                if missing is not None:
+                    missing.append(str(key))
+                continue
+            if card not in ids:
+                ids.append(card)
+    out = []
+    for card in ids:
+        row = _card_row(conn, card)
+        if row:
+            bib = row[1]["bib"]
+            out.append({"id": f"atm:{row[0]}", "bib": bib, "bib_en": row[1].get("bib_en"),
+                        "key": bib.get("citation-key"), "status": row[2]})
+    return out
+
+
+SYNC_MAX = 300                  # карточек: больше — работа со «Стоп» в отдельном процессе (amemo/cite/worker.py)
+KIND = "list"
+
+
+def _check(order: str, language: str) -> None:
+    if order not in ("cited", "alpha"):
+        raise ListError("bad_request", "order: cited or alpha")
+    if language not in ("en", "ru"):
+        raise ListError("bad_request", "language: en or ru")
+
+
+def finish(out: dict, *, order: str, language: str, missing: list[str] | None = None) -> dict:
+    """Ответ списка: строки стиля и вид для буфера — text (строки через перевод строки), html (абзацы), latex."""
+    return {**out, "order": order, "language": language, "missing": list(missing or []),
+            "text": "\n".join(line["text"] for line in out["lines"]),
+            "html": "".join(f"<p>{line['html']}</p>" for line in out["lines"])}
+
+
+def make(conn, *, style: str | None = None, order: str = "cited", language: str = "en", latin: bool = False,
+         use: bool = True, state=None, by: str | None = None, **source) -> dict:
+    """Список целиком: карточки (collect) и строки стиля (cite.styles.render). Стиль не задан — последний выбор.
+    use — запомнить стиль как последний выбор (окно и инструмент — да). state — папка службы: карточек больше
+    SYNC_MAX — ответ {job} работы со «Стоп», строки потом отдаёт job_view. Без state (инструмент) — всегда сразу."""
+    from .cite import styles
+    _check(order, language)
+    missing: list[str] = []
+    cards = collect(conn, missing=missing, **source)
+    chosen = style or styles.last(conn)
+    if state is not None and len(cards) > SYNC_MAX:
+        return {"job": start_job(conn, chosen, order=order, language=language, latin=latin, by=by, source=source,
+                                 total=len(cards)), "missing": missing}
+    out = styles.render(cards, chosen, order=order, lang=language, latin=latin, conn=conn)
+    if use:
+        styles.use(conn, out["style"])
+    return finish(out, order=order, language=language, missing=missing)
+
+
+# --- длинный список: работа doc_job вида list (литература 8.4; П8.28) ---
+
+def _folder(state) -> Path:
+    return Path(state) / "lists"
+
+
+def start_job(conn, style: str, *, order: str, language: str, latin: bool, by: str | None, source: dict,
+              total: int) -> dict:
+    """Работа со счётом: стиль проверен сразу (убранный — style_unknown до работы), печатает amemo/cite/worker.py."""
+    from . import doc_jobs
+    from .cite import styles
+    style = styles.ALIASES.get(style, style)
+    names = [c["id"] for c in styles.choices(conn)]
+    if style not in names:
+        raise styles.StyleUnknown(style, names)
+    params = {"token": uuid.uuid4().hex, "style": style, "order": order, "language": language, "latin": latin,
+              "source": source}
+    try:
+        job = doc_jobs.start(conn, KIND, params=params, total=total, by=by)
+    except doc_jobs.JobError as e:
+        raise ListError(e.code, str(e)) from None
+    styles.use(conn, style)
+    return job
+
+
+def _added(conn, style: str) -> dict | None:
+    from .cite import styles
+    for row in styles._rows(conn):
+        if row[0] == style and row[1] == "added" and row[4]:
+            return {"id": style, "body": row[4], "sorts": styles._sorts(row[4])}
+    return None
+
+
+def _step(conn, ctx, params: dict, cursor) -> tuple[object, object]:
+    """Шаг работы list: первый — собрать карточки и запустить процесс; дальше — отметка «жива» и счёт; процесс
+    кончил — работа done (или failed: стиль не подошёл). Процесс пропал без ответа — печать заново, не больше двух
+    раз (после «Продолжить» процесса уже нет)."""
+    from . import doc_jobs
+    from .cite import worker
+    folder, token = _folder(getattr(ctx, "state", None) or _temp()), params["token"]
+    began = cursor.get("began", 0) if isinstance(cursor, dict) else 0
+    state, value = worker.poll(folder, token) if began else ("gone", 0)
+    if state == "running":
+        worker.beat(folder, token)
+        conn.execute("UPDATE doc_job SET done = %s WHERE params->>'token' = %s AND state = 'running'",
+                     (int(value), token))
+        return cursor, doc_jobs.WAIT
+    if state == "done":
+        conn.execute("UPDATE doc_job SET done = coalesce(total, done) WHERE params->>'token' = %s", (token,))
+        return cursor, None
+    if state == "failed" or began >= 3:
+        return _failed(conn, token, began, value if state == "failed" else "style_broken")
+    try:
+        cards = collect(conn, **params["source"])
+    except ListError as e:                      # папку или тег убрали, пока работа стояла
+        return _failed(conn, token, began, e.code)
+    payload = {"cards": cards, "style": params["style"], "order": params["order"], "language": params["language"],
+               "latin": params.get("latin", False), "added": _added(conn, params["style"])}
+    worker.start(folder, token, payload)
+    conn.execute("UPDATE doc_job SET total = %s, done = 0 WHERE params->>'token' = %s", (len(cards), token))
+    return {"began": began + 1}, doc_jobs.WAIT
+
+
+def _failed(conn, token: str, began: int, code: str) -> tuple[dict, str]:
+    from . import doc_jobs
+    conn.execute("UPDATE doc_job SET state = 'failed', finished_at = now() WHERE params->>'token' = %s "
+                 "AND state = 'running'", (token,))
+    return {"began": began, "failed": str(code)}, doc_jobs.WAIT
+
+
+def _temp() -> Path:
+    import tempfile
+    return Path(tempfile.gettempdir()) / f"amemo-{os.getuid()}"
+
+
+def job_view(conn, job_id, *, state) -> dict:
+    """GET /references/list/{id}: счёт работы, а когда готово — сам список, как у make."""
+    from . import doc_jobs
+    from .cite import worker
+    job = doc_jobs._row(conn, doc_jobs._uuid(job_id))
+    row = conn.execute("SELECT kind, params, cursor FROM doc_job WHERE id = %s", (job["id"],)).fetchone()
+    if row[0] != KIND:
+        raise ListError("not_found", f"no list job {job_id}")
+    params, cursor = row[1] or {}, row[2]
+    out: dict = {"job": job}
+    if job["state"] == "done":
+        made = worker.result(_folder(state or _temp()), params["token"])
+        if made is None:
+            raise ListError("not_found", "the list of this job is gone")
+        out["list"] = finish(made, order=params["order"], language=params["language"])
+    elif job["state"] == "failed" and isinstance(cursor, dict):
+        out["failed"] = cursor.get("failed", "style_broken")
+    return out
+
+
+def _register() -> None:
+    from . import doc_jobs
+    doc_jobs.register(KIND, _step)
+
+
+_register()

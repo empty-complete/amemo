@@ -8,6 +8,7 @@
     "do": {
       "add": "Добавить",
       "folder": "Папка",
+      "create": "Создать",
       "choose": "Выбрать",
       "more": "Ещё",
       "check": "Проверить файлы"
@@ -38,6 +39,17 @@
         "continue": "Продолжить"
       }
     },
+    "filter": {
+      "all": "Все",
+      "drafts": "Черновики",
+      "not_found": "Не найдены",
+      "copy": "С копией",
+      "proposals": "С предложениями",
+      "no_place": "Без места"
+    },
+    "search": "Поиск",
+    "no_card": "Без карточки: {{count}}",
+    "none": "Ничего не нашлось.",
     "drop": "Перетащите файлы",
     "held": {
       "question": "Где лежат файлы?",
@@ -59,6 +71,38 @@
     "role": {
       "source": "Источник"
     },
+    "lookup": {
+      "do": {
+        "look": "В сети",
+        "search": "Искать",
+        "right": "Верно",
+        "wrong": "Не то",
+        "accept": "Принять"
+      },
+      "doi": "DOI уйдёт на doi.org и в его реестр.",
+      "arxiv": "Номер уйдёт в arXiv.",
+      "isbn": "ISBN уйдёт в OpenLibrary.",
+      "title": "Название уйдёт в Crossref.",
+      "many_doi_one": "{{count}} DOI уйдёт на doi.org и в его реестр.",
+      "many_doi_few": "{{count}} DOI уйдут на doi.org и в его реестр.",
+      "many_doi_many": "{{count}} DOI уйдут на doi.org и в его реестр.",
+      "many_doi_other": "{{count}} DOI уйдут на doi.org и в его реестр.",
+      "many_arxiv_one": "{{count}} номер уйдёт в arXiv.",
+      "many_arxiv_few": "{{count}} номера уйдут в arXiv.",
+      "many_arxiv_many": "{{count}} номеров уйдут в arXiv.",
+      "many_arxiv_other": "{{count}} номера уйдут в arXiv.",
+      "many_isbn_one": "{{count}} ISBN уйдёт в OpenLibrary.",
+      "many_isbn_few": "{{count}} ISBN уйдут в OpenLibrary.",
+      "many_isbn_many": "{{count}} ISBN уйдут в OpenLibrary.",
+      "many_isbn_other": "{{count}} ISBN уйдут в OpenLibrary.",
+      "many_title_one": "{{count}} название уйдёт в Crossref.",
+      "many_title_few": "{{count}} названия уйдут в Crossref.",
+      "many_title_many": "{{count}} названий уйдут в Crossref.",
+      "many_title_other": "{{count}} названия уйдут в Crossref.",
+      "nothing": "Ничего не нашлось.",
+      "busy": "Сервис занят.",
+      "offline": "Нет связи."
+    },
     "text": {
       "stay": "Цитаты останутся.",
       "do": {
@@ -66,6 +110,113 @@
         "unused": "Забыть лишний"
       },
       "size": "Текст: {{size}}"
+    },
+    "card": {
+      "draft": "Черновик",
+      "checked": "Проверено",
+      "incomplete": "Неполная: нет года",
+      "do": {
+        "correct": "Верно",
+        "edit": "Править",
+        "fields": "Ещё поля",
+        "save": "Сохранить",
+        "cancel": "Отмена",
+        "add_name": "Добавить",
+        "drop_name": "Убрать"
+      },
+      "reference": "Ссылка",
+      "type": "Тип",
+      "label": "Метка",
+      "name_only": "Известно только имя файла.",
+      "file_away": "Файла здесь нет",
+      "retracted": "Отозвана"
+    },
+    "retract": {
+      "do": {
+        "open": "Отозванные",
+        "check": "Проверить"
+      },
+      "list": "Список скачается с GitLab.",
+      "found": "Отозвано: {{count}}",
+      "source": "Источник: {{source}}"
+    },
+    "proposal": {
+      "title": "Предложение",
+      "do": {
+        "accept": "Принять",
+        "no": "Нет",
+        "all": "Принять все"
+      },
+      "origin": {
+        "zotero": "Zotero",
+        "import": "Импорт",
+        "service": "Сеть",
+        "agent": "AI",
+        "pattern": "Образец",
+        "file": "Файл"
+      }
+    },
+    "types": {
+      "article": "Статья",
+      "book": "Книга",
+      "chapter": "Глава",
+      "paper": "Доклад",
+      "standard": "Стандарт",
+      "law": "Закон",
+      "thesis": "Диссертация",
+      "thesis_abstract": "Автореферат",
+      "report": "Отчёт",
+      "patent": "Патент",
+      "catalogue": "Каталог",
+      "drawing": "Чертёж",
+      "letter": "Письмо",
+      "slides": "Слайды",
+      "spreadsheet": "Таблица",
+      "webpage": "Сайт",
+      "document": "Документ"
+    },
+    "field": {
+      "author": "Авторы",
+      "editor": "Редакторы",
+      "translator": "Переводчики",
+      "title": "Название",
+      "title-short": "Короткое название",
+      "container-title": "В издании",
+      "journal": "Журнал",
+      "site": "Сайт",
+      "collection-title": "Серия",
+      "volume": "Том",
+      "issue": "Выпуск",
+      "page": "Страницы",
+      "number-of-pages": "Страниц",
+      "number-of-volumes": "Томов",
+      "edition": "Издание",
+      "issued": "Год",
+      "date": "Дата",
+      "submitted": "Подан",
+      "accessed": "Обращение",
+      "publisher": "Издатель",
+      "organisation": "Организация",
+      "applicant": "Заявитель",
+      "publisher-place": "Место",
+      "number": "Номер",
+      "designation": "Обозначение",
+      "authority": "Страна",
+      "genre": "Вид",
+      "degree": "Степень",
+      "status": "Статус",
+      "event-title": "Событие",
+      "event-place": "Место события",
+      "DOI": "DOI",
+      "ISBN": "ISBN",
+      "ISSN": "ISSN",
+      "URL": "Адрес",
+      "language": "Язык",
+      "abstract": "Аннотация",
+      "note": "Заметка",
+      "keyword": "Ключевые слова",
+      "family": "Фамилия",
+      "given": "Имя"
     },
     "find": {
       "found": "Найдено {{found}} из {{total}}"

@@ -1,0 +1,14 @@
+Citation styles of the Citation Style Language project (https://citationstyles.org/),
+taken unchanged from https://github.com/citation-style-language/styles at commit
+1e61de0bff2a0a9903a6ec5c52781396c51c8846 (tools/csl_styles.py checks them byte for byte).
+
+Each file is licensed under the Creative Commons Attribution-ShareAlike 3.0 Unported
+license (CC BY-SA 3.0), as stated in its <rights> element; the authors of each style are
+named in its <info> element. The text of the license is in LICENSE next to this file.
+
+elsevier-with-titles.csl   Elsevier (numeric, with titles)
+elsevier-harvard.csl       Elsevier (author-date/Harvard, with titles)
+apa.csl                    APA Style 7th edition
+ieee.csl                   IEEE Reference Guide version 11.29.2023
+nlm-citation-sequence.csl  NLM/Vancouver: Citing Medicine 2nd edition (citation-sequence)
+chicago-author-date.csl    Chicago Manual of Style 18th edition (author-date)

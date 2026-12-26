@@ -28,7 +28,12 @@ export const remoteApi = {
   connect: async (
     url: string,
     code: string,
-    opts: { rebuilt?: boolean | null; name?: string | null; everywhere?: boolean } = {},
+    opts: {
+      rebuilt?: boolean | null;
+      name?: string | null;
+      everywhere?: boolean;
+      keep?: "full" | "brief";
+    } = {},
   ) =>
     data(
       await api.POST("/remotes", {
@@ -38,6 +43,7 @@ export const remoteApi = {
           rebuilt: opts.rebuilt ?? null,
           name: opts.name ?? null,
           everywhere: !!opts.everywhere,
+          keep: opts.keep ?? "full",
         },
       }),
     ),
@@ -84,6 +90,11 @@ export const remoteApi = {
     ),
 };
 
+/** An answer without a body (204): only a refusal throws. */
+function done(r: { error?: unknown }): void {
+  if (r.error !== undefined) throw r.error;
+}
+
 /** The page of a crystal (net-8): kept here, refreshed by a click, changed by an administrator on the server. */
 export const aboutApi = {
   fresh: async (crystal: string) =>
@@ -94,7 +105,7 @@ export const aboutApi = {
   makeLink: async (crystal: string, label: string | null) =>
     data(await api.POST("/crystals/{id}/about/links", { ...path(crystal), body: { label } })),
   closeLink: async (crystal: string, lid: string) =>
-    data(await api.DELETE("/crystals/{id}/about/links/{lid}", { params: { path: { id: crystal, lid } } })),
+    done(await api.DELETE("/crystals/{id}/about/links/{lid}", { params: { path: { id: crystal, lid } } })),
   owner: async (crystal: string, uid: string) =>
     data(await api.PUT("/crystals/{id}/about/owner", { ...path(crystal), body: { uid } })),
   look: async (link: string) => data(await api.POST("/about/look", { body: { link } })),
@@ -114,7 +125,7 @@ export const aboutApi = {
       }),
     ),
   removeNeighbour: async (crystal: string, nid: string) =>
-    data(await api.DELETE("/crystals/{id}/neighbours/{nid}", { params: { path: { id: crystal, nid } } })),
+    done(await api.DELETE("/crystals/{id}/neighbours/{nid}", { params: { path: { id: crystal, nid } } })),
   lookNeighbour: async (crystal: string, nid: string) =>
     data(await api.POST("/crystals/{id}/neighbours/{nid}/look", { params: { path: { id: crystal, nid } } })),
 };

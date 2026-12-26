@@ -25,6 +25,7 @@ import base64
 import hashlib
 import hmac
 import json
+import logging
 import os
 import re
 import shutil
@@ -405,7 +406,7 @@ def thought_suggestions(conn: psycopg.Connection, text, crystal=None) -> list[di
 
 def search(conn: psycopg.Connection, q, *, agent: str, kind=None, status=None, entity_class=None, target=None,
            limit=None, provider=None, activity: uuid.UUID | None = None, about=None, author=None,
-           owner: str | None = None, crystal=None) -> dict:
+           owner: str | None = None, crystal=None, quiet: bool = False) -> dict:
     """SearchResult рецепта exact_fact; выдача пишется в retrieval от имени agent (activity — задача сессии MCP:
     находки этой выдачи сессия потом отмечает helpful). Если provider не может посчитать вектор запроса, смысловой
     канал пропускается (semantic: unavailable, причина в channels.reasons.vector), а не валит поиск: марки
@@ -423,7 +424,7 @@ def search(conn: psycopg.Connection, q, *, agent: str, kind=None, status=None, e
         limit=_int(limit, "limit", low=1, high=100, default=10),
         kind=_record_kinds(conn, target, kind, entity_class), statuses=_statuses(status), provider=provider,
         on_semantic_error="skip", lang=lang.current(), about=_object(conn, about), author=scope, owner=owner,
-        crystal=crystal)
+        crystal=crystal, log=not quiet)       # quiet (net-9): a search of a crystal in brief writes no retrieval
     return _derived_groups(conn, _search_result(conn, result, owner))
 
 
@@ -738,6 +739,7 @@ def record(conn: psycopg.Connection, ref, *, revision=None, agent: str | None = 
         "review_state": shown["review_state"], "recorded_at": shown["recorded_at"], "agent": shown["agent"],
         "person": identity.of_changesets(conn, [changeset]).get(str(changeset)),
         "credit": credits.revisions(conn, [shown["id"]])[str(shown["id"])],
+        **_signature_check(conn, shown["id"]),
         "crystal": crystals.of_records(conn, [canonical]).get(canonical),
         "folder": shown["folder"], "about": [labels[r] for r in about], "ancestors": [labels[r] for r in chain],
         "sources": _sources(conn, target, shown["id"]),
@@ -1967,7 +1969,10 @@ def crystal_sync(conn: psycopg.Connection, crystal_id, *, agent: str, action, co
     if remote is None:
         raise BadRequest("this crystal is not connected to a team server")
     if action == "enable":
-        return sync.enable(conn, remote.name, store=store)
+        from . import far
+        done = sync.enable(conn, remote.name, store=store)
+        far.forget(conn, remote.crystal)                 # read in full: the opened pages of «кратко» are not needed
+        return done
     if action == "disable":
         if not isinstance(confirm, bool) or not isinstance(home, bool):
             raise BadRequest("confirm, home: true or false")
@@ -2005,17 +2010,22 @@ def remote_preview(conn: psycopg.Connection, *, agent: str, url, code, moved=Fal
 
 
 def remote_connect(conn: psycopg.Connection, *, agent: str, url, code, label=None, moved=False,
-                   rebuilt=None, name=None, everywhere=False) -> dict:
+                   rebuilt=None, name=None, everywhere=False, keep="full") -> dict:
     """«Подключить кристалл», шаг 2: принять приглашение (remote.add) под именем label здесь и завести кристалл в
     своей базе (sync.attach). Записи приносит первый обмен — служба начинает его сразу (busy в GET /crystals).
     Кристалл уже подключён — already_connected (409), код при этом не тратится: проверка идёт предпросмотром.
 
     name — поле «Имя» окна: с ним входят, и оно становится именем Профиля; everywhere — под полем была строка «Имя
     изменится везде.», новое имя уходит и на другие серверы. Сервер ответил другим именем (приглашение устройства
-    имени не меняет) — имя из поля уходит первым обменом («Доступ», «Имя»)."""
+    имени не меняет) — имя из поля уходит первым обменом («Доступ», «Имя»).
+
+    keep — «Хранить: целиком · кратко» (net-9): brief keeps no copy (remote.sync = false, no first exchange); the
+    page of the crystal is read once, as part of this click."""
     from . import crystals, identity, remote, sync
 
     _person_crystals(agent, "connects a team crystal")
+    if keep not in ("full", "brief"):
+        raise BadRequest("keep: full or brief")
     url, code = _address_code(url, code)
     if not isinstance(moved, bool):
         raise BadRequest("moved: true or false")
@@ -2052,7 +2062,15 @@ def remote_connect(conn: psycopg.Connection, *, agent: str, url, code, label=Non
         sync.attach(conn, made["name"])
     except Exception as e:                                   # noqa: BLE001 — любая: подключение остаётся видимым
         _unfinished(conn, made["name"], e)
-    return {"name": made["name"], "crystal": {"id": made["crystal"], "name": label}, "role": made["role"]}
+    if keep == "brief":
+        conn.execute("UPDATE remote SET sync = false WHERE name = %s", (made["name"],))
+        try:
+            crystal_about_fresh(conn, made["crystal"], agent=agent)
+        except Exception as e:                               # noqa: BLE001 — the page is read again by «Обновить»
+            logging.getLogger("amemo.far").info("the page of %s is not read: %s: %s", made["name"],
+                                                type(e).__name__, e)
+    return {"name": made["name"], "crystal": {"id": made["crystal"], "name": label}, "role": made["role"],
+            "keep": keep}
 
 
 def _unfinished(conn: psycopg.Connection, name: str, e: Exception):
@@ -2100,8 +2118,12 @@ def remote_disconnect(conn: psycopg.Connection, crystal_id, *, agent: str) -> di
     остаётся и читается (detached) — ничего не удаляется. Только человек."""
     from . import remote
 
+    from . import far
     _person_crystals(agent, "disconnects a team crystal")
-    return remote.remove(conn, _remote_of(conn, crystal_id).name)
+    gone = _remote_of(conn, crystal_id)
+    out = remote.remove(conn, gone.name)
+    far.forget(conn, gone.crystal)                       # «Открытые страницы удалятся.»
+    return out
 
 
 def crystal_sync_plan(conn: psycopg.Connection, crystal_id, *, action) -> dict:
@@ -2227,7 +2249,7 @@ def crystal_about_fresh(conn: psycopg.Connection, crystal_id, *, agent: str) -> 
             return {**about.kept(conn, remote.crystal), "closed": True}
         return {**about.kept(conn, remote.crystal), "no_connection": True}
     kept = about.store(conn, remote.crystal, page)
-    return {**kept, "role": remote.role, "url": remote.url, "kept": False}
+    return {**kept, "role": remote.role, "url": remote.url, "kept": False, "brief": not remote.sync}
 
 
 def _about_link(link) -> tuple[str, str]:
@@ -2450,7 +2472,8 @@ def crystal_kinds_set(conn: psycopg.Connection, crystal_id, *, allowed, personal
         if versioned and not changed_at and team_kinds.view(conn, crystal)["changed_at"] is None:
             # копия ещё не знает версии сервера (после обновления не было обмена) или у сервера списка нет: версию —
             # с сервера, если человек видел тот же список (ревью PR 204, P3-a)
-            state = sync.forward(conn, remote, "GET", "/api/v1/sync/state", None, agent=agent)
+            state = sync.forward(conn, remote, "GET", "/api/v1/sync/state", None, agent=agent,
+                                 params={"features": ",".join(sync.CLIENT_FEATURES)})
             changed_at = team_kinds.adopt_version(conn, crystal, state.get("kinds") if isinstance(state, dict)
                                                   else None)
         body = {"allowed": allowed, **({"personal": personal} if personal is not None else {}),
@@ -3653,6 +3676,13 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
     if rejected is not None:
         raise rejected
     return result
+
+
+def _signature_check(conn, revision) -> dict:
+    """net-11: {"check": {mark, why, date}} у автора показанной ревизии, когда пометка есть; иначе ничего."""
+    from . import text_signatures
+    got = text_signatures.check(conn, revision)
+    return {"check": got} if got is not None else {}
 
 
 def _take_signatures(proposals):

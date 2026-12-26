@@ -587,6 +587,7 @@
       "changing": "Changing",
       "no_access": "No access",
       "not_downloaded": "Not downloaded",
+      "no_file": "No file",
       "no_place": "No place"
     },
     "check": {
@@ -1579,6 +1580,9 @@
       "507": "No space left"
     },
     "code": {
+      "kept_in_full": "The crystal is kept in full.",
+      "not_opened": "Open the record first.",
+      "left_out": "Not everything goes into your version.",
       "key_needed": "The private key is needed.",
       "no_crystal": "No cloud crystal.",
       "barred": "This id was declined here",
@@ -1598,6 +1602,8 @@
       "places_open": "Merge first.",
       "read_only": "Read-only token",
       "not_found": "Not found",
+      "style_unknown": "No such style.",
+      "style_broken": "The style did not work.",
       "merge_self": "A record cannot merge with itself.",
       "merge_kind": "Only records of one kind merge.",
       "merge_crystal": "Records of different crystals cannot merge.",
@@ -1756,6 +1762,8 @@
       "zotero_forbidden": "Allow access in Zotero.",
       "zotero_version": "This Zotero version is not supported.",
       "zotero_other": "This is a different Zotero.",
+      "zotero_wait": "Zotero asks to wait.",
+      "zotero_update": "Update Zotero.",
       "ticket_unavailable": "The choice expired. Choose again.",
       "ticket_required": "Only through the file dialog.",
       "path_invalid": "A full path is needed.",
@@ -2514,8 +2522,8 @@
     "rejected": "not accepted: {{count}}",
     "menu": "Actions for the crystal “{{name}}”",
     "now": "Exchange now",
-    "sync_on": "Turn synchronisation on",
-    "sync_off": "Turn synchronisation off",
+    "sync_on": "Keep in full",
+    "sync_off": "Keep in brief",
     "reconnect": "Connect again",
     "disconnect": "Disconnect",
     "team_open": "Team",
@@ -2952,5 +2960,9 @@
     "exposes_catalyst": "Catalyst",
     "exposes_ok": "Take",
     "cancel": "Cancel"
+  },
+  "author": {
+    "unconfirmed": "Author not confirmed",
+    "new_id": "New id · {{date}}"
   }
 }

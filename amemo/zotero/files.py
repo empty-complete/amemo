@@ -272,7 +272,7 @@ def start(conn: psycopg.Connection, *, agent: str, base: str | None = None) -> d
     """«Прочитать файлы» нажато: работа zotero_files со списком вложений; Zotero выключен — ReadError zotero_off."""
     from .read import ReadError
     if not _enabled(conn, "user"):
-        raise ReadError("Zotero is off", "zotero_off")
+        raise ReadError("zotero_off", "Zotero is off")
     items = pending(conn)
     return doc_jobs.start(conn, "zotero_files", params={"items": items, "agent": agent, "base": base or _base()},
                           total=len(items), by=agent)

@@ -184,3 +184,101 @@ def attachment_title(data: dict) -> str:
         return title
     name = _text(data.get("filename"))
     return name.rsplit(".", 1)[0] if "." in name.strip(".") else name
+
+
+# --- обратно: блок bib → новый элемент Zotero («Отправить», lit-37) ---
+# Поле, которого у типа Zotero может не быть, не посылается (Zotero отклонил бы весь элемент): DOI таких типов
+# уходит строкой «DOI: …» в extra, как делает сам Zotero. Список полей по типам — по открытой схеме, осторожно.
+
+_TO_TYPE = {"article-journal": "journalArticle", "article-magazine": "magazineArticle",
+            "article-newspaper": "newspaperArticle", "article": "preprint", "book": "book", "chapter": "bookSection",
+            "paper-conference": "conferencePaper", "standard": "standard", "legislation": "statute",
+            "thesis": "thesis", "report": "report", "patent": "patent", "webpage": "webpage", "dataset": "dataset",
+            "manuscript": "manuscript", "map": "map", "software": "computerProgram", "document": "document"}
+_BASIC = ("title", "abstractNote", "date", "language", "url", "accessDate", "shortTitle", "extra")
+_FIELDS = {
+    "journalArticle": (*_BASIC, "publicationTitle", "journalAbbreviation", "volume", "issue", "pages", "series",
+                       "DOI", "ISSN"),
+    "magazineArticle": (*_BASIC, "publicationTitle", "volume", "issue", "pages", "ISSN"),
+    "newspaperArticle": (*_BASIC, "publicationTitle", "edition", "place", "pages", "ISSN"),
+    "preprint": (*_BASIC, "repository", "archiveID", "place", "DOI"),
+    "book": (*_BASIC, "series", "seriesNumber", "volume", "numberOfVolumes", "edition", "place", "publisher",
+             "numPages", "ISBN"),
+    "bookSection": (*_BASIC, "bookTitle", "series", "seriesNumber", "volume", "numberOfVolumes", "edition", "place",
+                    "publisher", "pages", "ISBN"),
+    "conferencePaper": (*_BASIC, "proceedingsTitle", "conferenceName", "place", "publisher", "volume", "pages",
+                        "series", "DOI", "ISBN"),
+    "standard": (*_BASIC, "organization", "type", "number", "versionNumber", "status", "publisher", "place",
+                 "numPages", "DOI"),
+    "statute": (*_BASIC, "nameOfAct", "code", "publicLawNumber", "dateEnacted", "pages"),
+    "thesis": (*_BASIC, "thesisType", "university", "place", "numPages"),
+    "report": (*_BASIC, "reportNumber", "reportType", "institution", "place", "pages", "seriesTitle"),
+    "patent": (*_BASIC, "place", "country", "assignee", "issuingAuthority", "patentNumber", "filingDate",
+               "applicationNumber", "issueDate", "pages"),
+    "webpage": (*_BASIC, "websiteTitle", "websiteType"),
+    "dataset": (*_BASIC, "repository", "identifier", "place", "versionNumber", "DOI"),
+    "manuscript": (*_BASIC, "manuscriptType", "place", "numPages"),
+    "map": (*_BASIC, "mapType", "scale", "seriesTitle", "edition", "place", "publisher", "ISBN"),
+    "computerProgram": (*_BASIC, "company", "place", "versionNumber", "ISBN"),
+    "document": (*_BASIC, "publisher"),
+}
+_TO_CREATOR = {"author": "author", "editor": "editor", "translator": "translator",
+               "collection-editor": "seriesEditor", "container-author": "bookAuthor", "director": "director",
+               "recipient": "recipient"}
+
+
+def _zdate(value) -> str | None:
+    if not isinstance(value, dict):
+        return None
+    parts = (value.get("date-parts") or [[]])[0]
+    if parts and all(isinstance(p, int) for p in parts):
+        return "-".join([f"{parts[0]:04d}", *(f"{p:02d}" for p in parts[1:3])])
+    raw = value.get("raw")
+    return raw if isinstance(raw, str) and raw.strip() else None
+
+
+def _creator(kind: str, name: dict) -> dict | None:
+    if not isinstance(name, dict):
+        return None
+    if isinstance(name.get("literal"), str) and name["literal"].strip():
+        return {"creatorType": kind, "name": name["literal"].strip()}
+    family, given = name.get("family"), name.get("given")
+    if not (isinstance(family, str) and family.strip()):
+        return None
+    return {"creatorType": kind, "lastName": family.strip(), "firstName": given.strip() if isinstance(given, str)
+            else ""}
+
+
+def item(bib: dict) -> dict:
+    """Блок bib карточки → data нового элемента Zotero (itemType, поля, creators, без тегов и ключей). Тип CSL, которого
+    нет в таблице, даёт «document»."""
+    zt = _TO_TYPE.get(bib.get("type"), "document")
+    allowed = set(_FIELDS[zt])
+    by_csl: dict[str, str] = {}
+    for zfield, csl in (*BY_TYPE.get(zt, {}).items(), *COMMON.items()):
+        if zfield in allowed and csl not in by_csl:
+            by_csl[csl] = zfield
+    data: dict = {"itemType": zt, "creators": [], "tags": [], "collections": [], "relations": {}}
+    for csl, value in bib.items():
+        if csl in ("type", "keyword") or csl in _TO_CREATOR.values():
+            continue
+        if csl in ("issued", "accessed", "submitted"):
+            zfield = next((z for z, c in DATES.items() if c == csl and z in allowed), None)
+            text = _zdate(value)
+            if zfield and text:
+                data[zfield] = text
+            continue
+        zfield = by_csl.get(csl)
+        text = value if isinstance(value, str) else str(value) if isinstance(value, int) else None
+        if text is None or not text.strip():
+            continue
+        if zfield:
+            data[zfield] = text.strip()
+        elif csl == "DOI":
+            data["extra"] = (data.get("extra", "") + f"\nDOI: {text.strip()}").strip()
+    for csl, kind in _TO_CREATOR.items():
+        for name in bib.get(csl) or []:
+            got = _creator(kind, name)
+            if got:
+                data["creators"].append(got)
+    return data

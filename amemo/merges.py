@@ -31,6 +31,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from . import authorship, duplicates, legacy_entities, names, records, review, search, verbatim
+from .cite import citekeys
 from .ids import uuid7
 
 LIVE = duplicates.LIVE
@@ -267,6 +268,8 @@ def plan(a: dict, b: dict, a_ref: str, b_ref: str, choices: dict | None = None) 
             mine, theirs = bib_fields(a), bib_fields(b)
             merged = dict(mine)
             for name, parts in theirs.items():
+                if name == "citation-key" and mine.get(name):
+                    continue                            # метка остающейся не меняется; имя второй — в cite_key
                 merged[name] = single(f"bib.{name}", mine.get(name), parts)
             blocks = bib_blocks(merged)
             for part in BIB:
@@ -535,6 +538,7 @@ def merge(conn: psycopg.Connection, survivor, retired, *, agent: str, text: dict
             # текст менее проверенной записи вошёл в остающуюся: её статус — не выше меньшего из двух
             records.set_status_locked(conn, "atom", a, rows[b][3], agent=agent, reason=reason, at=at)
         moved = _move_links(conn, a, b, cs, at)
+        citekeys.carry(conn, a, b)            # имена слитой карточки остаются именами остающейся (8.3)
         _insert_link(conn, uuid7(), REDIRECT, b, a, None, None, None, cs, agent, at)
         open_before = [] if auto else _open_items(conn, a, b)
         if not auto:                          # модель пункты очереди не закрывает и не решает
@@ -649,6 +653,7 @@ def undo(conn: psycopg.Connection, merge_id, *, agent: str) -> dict:
             _insert_link(conn, uuid7(), rel, src, dst, note, qualifiers, confidence, cs, link_agent, at)
             restored += 1
         conn.execute("UPDATE record_merge SET undone_at = %s, undone_by = %s WHERE id = %s", (at, cs, m["id"]))
+        citekeys.uncarry(conn, a, b)          # имена второй карточки снова только её: bib:метка ведёт к ней
         for record_id in (a, b):
             records._refresh(conn, "atom", record_id)
             search.refresh_record(conn, "atom", record_id)

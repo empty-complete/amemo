@@ -48,10 +48,13 @@ function PersonLazy() {
   ) : null;
 }
 
+const BARE = ["/join", "/about"];
+
 export const Route = createRootRoute({
-  // страница приглашения (/join) — без оболочки: её запросы требуют входа, а входа у гостя ещё нет
+  // страница приглашения (/join) и страница кристалла по ссылке (/about) — без оболочки: её запросы требуют входа,
+  // а входа у гостя ещё нет
   component: function Root() {
-    const bare = useRouterState({ select: (s) => s.location.pathname === "/join" });
+    const bare = useRouterState({ select: (s) => BARE.includes(s.location.pathname) });
     return bare ? <Outlet /> : <Shell />;
   },
 });

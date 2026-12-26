@@ -142,10 +142,83 @@
   margin: 0;
 }
 
-/* files without a place (lit-8): the line «Где лежат файлы?», the drop hint, «Удалить» of a row */
-.docs-top {
-  display: grid;
+/* «Документы» (lit-17a): the filters, the search, the top lines, the row */
+.docs-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-xs) var(--s-md);
+}
+.docs-filters__set {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2xs, 4px);
+}
+.docs-filter {
+  padding: 2px var(--s-sm, 10px);
+  border: 1px solid var(--separator);
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.docs-filter[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft, var(--surface-secondary));
+}
+.docs-filter:focus-visible,
+.docs-search:focus-within {
+  outline: 2px solid var(--focus, var(--accent));
+  outline-offset: 1px;
+}
+.docs-search {
+  display: flex;
+  align-items: center;
   gap: var(--s-xs);
+  flex: 0 1 16rem;
+  min-width: 0;
+  padding: 2px var(--s-xs);
+  border: 1px solid var(--separator);
+  border-radius: var(--radius);
+}
+.docs-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  outline: none;
+}
+.docs-row__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.docs-row__by,
+.docs-row__records {
+  white-space: nowrap;
+}
+@media (max-width: 600px) {
+  .docs-search {
+    flex-basis: 100%;
+  }
+}
+fieldset.docs-filters__set {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+/* files without a place (lit-8): the line «Где лежат файлы?», the drop hint, «Удалить» of a row */
+/* a line at the top of the page (top/*.tsx): its words and buttons in one row, wrapping on a narrow window */
+.docs-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-xs) var(--s-md);
   padding: var(--s-xs) var(--s-md);
   border: 1px solid var(--separator);
   border-radius: var(--radius);

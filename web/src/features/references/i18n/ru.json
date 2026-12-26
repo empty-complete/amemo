@@ -1,0 +1,39 @@
+{
+  "refs": {
+    "title": "Список литературы",
+    "style": "Стиль",
+    "language": "Язык",
+    "languages": {
+      "en": "English",
+      "ru": "Русский"
+    },
+    "styles": {
+      "elsevier-with-titles": "Elsevier",
+      "elsevier-harvard": "Elsevier, автор и год",
+      "apa": "APA 7",
+      "ieee": "IEEE",
+      "nlm-citation-sequence": "Vancouver",
+      "chicago-author-date": "Chicago 18",
+      "gost-2018": "ГОСТ Р 7.0.100-2018 · список",
+      "gost-2003": "ГОСТ 7.1-2003 · диссертация",
+      "gost-2008": "ГОСТ Р 7.0.5-2008 · статья"
+    },
+    "do": {
+      "list": "Список",
+      "alphabet": "По алфавиту",
+      "cited": "По порядку",
+      "copy": "Скопировать",
+      "save": "Сохранить",
+      "from_text": "Из текста",
+      "latex": "Для LaTeX",
+      "stop": "Стоп"
+    },
+    "incomplete_year": "Неполная: нет года",
+    "incomplete": "Неполная",
+    "draft": "Черновик",
+    "failed": "Стиль не подошёл.",
+    "latin": "Латиницей",
+    "translit": "транслит.",
+    "done": "Готово {{done}} из {{total}}"
+  }
+}

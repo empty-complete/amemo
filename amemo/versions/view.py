@@ -53,7 +53,11 @@ def _family_sql(alias: str, passes: str) -> str:
     return (f"EXISTS (SELECT 1 FROM atom_family aff JOIN atom afh ON afh.id = aff.head JOIN atom afr ON afr.id = aff.atom "
             f"WHERE aff.atom = {alias}.id AND aff.folded_at IS NOT NULL AND aff.apart IS NULL "
             f"AND {visibility.sql('afh')} "
-            f"AND (afh.status <> ALL({_RETIRED}) OR afr.status = ANY({_RETIRED})) AND ({head}))")
+            f"AND (afh.status <> ALL({_RETIRED}) OR afr.status = ANY({_RETIRED})) AND ({head}) "
+            # two versions of one own record the call may read: the sibling rule alone decides between them
+            f"AND NOT EXISTS (SELECT 1 FROM version_pair afp JOIN version_pair afq ON afq.mine = afp.mine "
+            f"AND afq.different IS NULL JOIN atom afm ON afm.id = afp.mine WHERE afp.cloud = aff.atom "
+            f"AND afq.cloud = aff.head AND afp.different IS NULL AND {visibility.sql('afm')} AND {_home('afm')}))")
 
 
 def _steps_back_from(cloud: str) -> str:
@@ -141,8 +145,9 @@ def _same_record_select(record: str) -> str:
             f"AND vpt.cloud <> vps.cloud AND vpt.different IS NULL JOIN atom vpm ON vpm.id = vps.mine "
             f"WHERE vps.cloud = {record} AND vps.different IS NULL AND {visibility.sql('vpm')} AND {_home('vpm')} "
             f"UNION SELECT aff.head FROM atom_family aff WHERE aff.atom = {record} AND aff.head IS NOT NULL "
-            f"AND aff.apart IS NULL UNION SELECT aff.atom FROM atom_family aff WHERE aff.head = {record} "
-            f"AND aff.atom IS NOT NULL AND aff.apart IS NULL) vpx "
+            f"AND aff.apart IS NULL AND aff.folded_at IS NOT NULL UNION SELECT aff.atom FROM atom_family aff "
+            f"WHERE aff.head = {record} AND aff.atom IS NOT NULL AND aff.apart IS NULL AND aff.folded_at IS NOT NULL"
+            f") vpx "
             f"JOIN atom vpa ON vpa.id = vpx.id WHERE vpx.id <> {record} AND {visibility.sql('vpa')}")
 
 
@@ -165,8 +170,8 @@ def versions_of(conn, ids: Iterable[uuid.UUID]) -> dict[uuid.UUID, uuid.UUID]:
             "ON q.mine = p.mine AND q.cloud <> p.cloud AND q.different IS NULL JOIN atom vpm ON vpm.id = p.mine "
             f"WHERE p.different IS NULL AND {visibility.sql('vpm')} AND {_home('vpm')} "
             "UNION SELECT f.atom, f.head FROM atom_family f JOIN ids ON ids.id = f.atom WHERE f.head IS NOT NULL "
-            "AND f.apart IS NULL UNION SELECT f.head, f.atom FROM atom_family f JOIN ids ON ids.id = f.head "
-            "WHERE f.atom IS NOT NULL AND f.apart IS NULL) "
+            "AND f.apart IS NULL AND f.folded_at IS NOT NULL UNION SELECT f.head, f.atom FROM atom_family f "
+            "JOIN ids ON ids.id = f.head WHERE f.atom IS NOT NULL AND f.apart IS NULL AND f.folded_at IS NOT NULL) "
             f"SELECT x.node, x.other FROM x JOIN atom vpa ON vpa.id = x.other WHERE {visibility.sql('vpa')} "
             "ORDER BY x.node, x.other", {"ids": ids}):
         if other not in given:
@@ -262,6 +267,14 @@ def _who(conn, agent: str | None, person=None, credit: Mapping | None = None) ->
     return {"name": name, "others": name is None and model is None, "agent": model,
             "observed_model": credit.get("observed_model") if shown else None,
             "effort": credit.get("effort") if shown else None}
+
+
+def _sign(conn, revision, recorded_at) -> dict:
+    """net-11: {"sign": {state, date}} точки «Версий» — «без подписи», «подписано 3 марта» или причина пометки
+    у имени; ничего, когда сказать нечего (верная подпись ничего не показывает)."""
+    from .. import text_signatures
+    got = text_signatures.sign_line(conn, revision, recorded_at)
+    return {"sign": got} if got is not None else {}
 
 
 def _credits(conn, revisions) -> dict[str, dict]:
@@ -599,7 +612,7 @@ def stepping_back(conn: psycopg.Connection, ids: Iterable[uuid.UUID]) -> dict[uu
     given = set(ids)
     # two cloud rows of one record (atom_family): the row stands back for its head when the head is among them
     for row, head in fam.heads(conn, ids).items():
-        if row not in out and head in given and head != row:
+        if row not in out and head in given and head not in out and head != row:
             out[row] = out.get(head, head)
     return out
 
@@ -1055,6 +1068,7 @@ def graph(conn: psycopg.Connection, ref, *, at=None, cursor=None, limit=50, agen
                 can.append("restore")
         nodes.append({"id": str(r["id"]), "line": line, "n": r["n"], "parents": [str(p) for p in parents],
                       "at": r["recorded_at"].isoformat(), "who": _who(conn, r["agent"], r["person"], signed.get(str(r["id"]))), "current": current,
+                      **_sign(conn, r["id"], r["recorded_at"]),
                       # a revision of a shared text: «Борис, вместе: Анна» (0065); an old client reads it as Boris's
                       **({"together": _together(r["together"])} if r.get("together") else {}),
                       "shared": r["wire"] in bases or (is_own and r["id"] in bases),
