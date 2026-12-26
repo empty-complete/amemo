@@ -45,3 +45,20 @@ into the chosen one. Nothing changes in the source program itself.
   change it there. If that crystal is disconnected, connect it.
 - The new crystal is selected in the switcher at once. Later you can merge it
   into the main one in Crystals.
+
+## Zotero
+
+Zotero is not moved into a crystal: amemo reads it when you press a button and changes nothing in it.
+
+1. Start Zotero 10 on the same computer and allow other programs to reach it in Zotero's settings (until then amemo
+   says **Allow access in Zotero.**). From WSL, Zotero on Windows is not reachable.
+2. In amemo turn on Settings → **Zotero**. Until then amemo sends Zotero no request at all.
+3. Choose **Collections** or **Whole library**, tick **Notes and highlights** if you want the highlights, and press
+   **Read**. Each item becomes a card in **Documents** with the origin Zotero; attachments become places of files.
+   No file is read at this step.
+4. **Read files** reads the attachments one by one; the count, **Stop** and **Continue** are on the **Documents**
+   page. **Refresh** later shows **New**, **Changed** and **Gone**.
+
+Sending back is a separate press: the Zotero icon of the chosen documents opens **Send to Zotero**: **With files**,
+**As links** or **No files**. It needs Zotero 10.0.6 or newer and asks Zotero's permission window first. amemo only adds
+items; it never changes or deletes what is already in Zotero.

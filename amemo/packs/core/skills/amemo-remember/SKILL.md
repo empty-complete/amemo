@@ -46,8 +46,18 @@ technique that proved itself; an open question that cannot be closed now.
 4. `amemo_submit` with `proposals: [{target: "atom", payload}]` and a `reason`. If the check rejects it, read the
    issues and fix them; do not work around them. The answer got lost (broken off, timed out) — the batch may have
    been written: first `amemo_search` or `amemo_get`, then send only what is missing.
+   A file is cited by its path from the root of the documents folder or by `obj:`; amemo keeps it where it lies
+   and does not copy it. Any other absolute path is refused with `add_in_amemo` and leaves a request for the
+   person: tell the user and wait for their press, do not copy the file somewhere.
 5. A model's record is a draft until a human or the verifier (amemo-verify) reviews it. Never present it as
    verified.
+
+**Document cards.** Every file has a card (kind `document`, block `bib` with CSL field names). Fill a draft card
+before you take the document apart: `amemo_document()` without `ref` lists the next drafts, `amemo_document(ref)`
+shows one. Send only the fields you found, with `record_id` of the card and `payload: {kind: "document", bib: {...}}`:
+the service applies them field by field and sets the label itself. A field a person entered, or any field of a
+checked card, is not changed: the report says `card_field_owned` and your value waits for the person as a proposal.
+That is not an error to work around.
 
 **Linking existing thoughts.** Use similarity, shared tags and mentions to find candidates. Read both accessible
 revisions before proposing a connection. Identify the passage in each that supports the predicate and its
