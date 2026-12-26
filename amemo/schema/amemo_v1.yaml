@@ -519,7 +519,7 @@ classes:
       identifier:
         description: Original DOI, HTTPS reference or bibliographic key.
       edition:
-        description: "Редакция документа — атом вида edition (ent: — прежний адрес того же атома)."
+        description: "Держатель файла — карточка или редакция документа (ent: — прежний адрес того же атома)."
         pattern: '^((atm|ent):([0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|[a-z0-9][a-z0-9_.]*)|@[a-z0-9_]+)$'
       role:
         range: SourceRole
@@ -791,6 +791,15 @@ classes:
         range: float
         minimum_value: 0
         maximum_value: 1
+      bib:
+        description: "Карточка документа: элемент CSL-JSON без id; имена типов и полей — CSL 1.0.2, type по умолчанию document. Только у записи вида document."
+        range: Any
+      bib_en:
+        description: "Латинская форма полей bib с теми же именами: название, имена, издание, издатель, место."
+        range: Any
+      bib_by:
+        description: "Происхождение значений bib: имя поля → происхождение. Пишет служба, из тела агента не берётся."
+        range: Any
 
   Atom:
     is_a: AtomPayload
