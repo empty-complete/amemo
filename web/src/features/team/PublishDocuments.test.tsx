@@ -25,6 +25,27 @@ describe("PublishDocuments", () => {
     expect(screen.queryByText(/Остаются дома/)).toBeNull();
   });
 
+  it("names each card and the file that leaves with it", async () => {
+    const item = {
+      record: "atm:1",
+      revision: null,
+      body: {},
+      removed: [],
+      refused: [],
+      new_tags: [],
+      files: [{ object: "obj:9", name: "sp20.pdf", kind: "source" }],
+      links: [],
+      mentions: [],
+      mentions_total: 0,
+      references: [],
+      digest: "d",
+      document: true,
+    } as unknown as NonNullable<Parameters<typeof PublishDocuments>[0]["items"]>[number];
+    await renderWithApp(<PublishDocuments documents={[doc("atm:1", [])]} server={true} items={[item]} />);
+    expect(screen.getByText("СП 20.13330.2016")).toBeInTheDocument();
+    expect(screen.getByText("sp20.pdf")).toBeInTheDocument();
+  });
+
   it("shows nothing without cards", async () => {
     await renderWithApp(<PublishDocuments documents={[]} />);
     expect(screen.queryByTestId("publish-documents")).toBeNull();
