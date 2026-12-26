@@ -220,7 +220,7 @@ export function JoinPage() {
                 >
                   {t("join.open_app")}
                 </a>
-                <Button type="button" className="pillbtn" onPress={() => setHere(true)}>
+                <Button type="button" variant="ghost" className="pillbtn" onPress={() => setHere(true)}>
                   {t("join.here")}
                 </Button>
                 <Button
@@ -247,8 +247,8 @@ export function JoinPage() {
                     />
                   </label>
                 )}
-                <Check checked={remember} onChange={setRemember}>
-                  {t("join.remember")}
+                <Check className="chk" checked={remember} onChange={setRemember}>
+                  {t("signin.remember")}
                 </Check>
                 <Button type="submit" className="pillbtn" isDisabled={(!forMember && !name.trim()) || busy}>
                   {t("join.enter")}

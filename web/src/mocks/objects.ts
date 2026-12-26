@@ -1,4 +1,4 @@
-// Виды-объекты моков: бывшие классы сущностей — виды атомов семьи object (objects-as-atoms, разд. 2.1).
+// Виды-объекты моков: бывшие классы сущностей — виды записей семьи object (objects-as-atoms, разд. 2.1).
 import vocabKind from "./fixtures/vocab-kind.json";
 
 export const OBJECT_KINDS = new Set(vocabKind.filter((k) => k.family === "object").map((k) => k.code));

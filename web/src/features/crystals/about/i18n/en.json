@@ -14,7 +14,7 @@
     "refresh": "Refresh",
     "no_link": "No connection",
     "closed": "Access closed",
-    "link_closed": "Link closed",
+    "link_closed": "Link closed. Ask for a new one.",
     "edit": "Edit",
     "save": "Save",
     "cancel": "Cancel",

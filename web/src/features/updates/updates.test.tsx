@@ -97,9 +97,10 @@ test.each([
     const raw = "Update check failed: GitHub: HTTP 403 (rate limit). Will retry at the next scheduled check.";
     resetUpdates({ state: "idle", latest: null, message: raw });
     await renderWithApp(<UpdatesSection />);
-    expect(await screen.findByRole("status")).toHaveTextContent(summary);
+    expect(await screen.findByText(failed)).toBeVisible();
+    // «idle» draws no state line: it would repeat the lines below
+    expect(screen.queryByText(summary)).toBeNull();
     expect(screen.queryByText(new RegExp(incorrect, "i"))).toBeNull();
-    expect(screen.getByText(failed)).toBeVisible();
     expect(screen.queryByText(raw)).toBeNull();
   },
 );

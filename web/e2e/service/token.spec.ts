@@ -54,11 +54,11 @@ test("токен только для чтения: читает, запись �
   expect(status).toBe(403);
 });
 
-test("a read-only token can browse atom types and open the matching records", async ({ page }) => {
+test("a read-only token can browse record types and open the matching records", async ({ page }) => {
   await page.goto("./kinds");
   await page.getByLabel("Токен").fill(TOKENS.reader);
   await page.getByRole("button", { name: "Войти" }).click();
-  const region = page.getByRole("region", { name: "Виды атомов" });
+  const region = page.getByRole("region", { name: "Виды записей" });
   await region.getByRole("link", { name: /Вопрос/ }).waitFor();
   await expect(region.getByRole("link", { name: "Настроить шаблоны" })).toHaveCount(0);
   await region.getByRole("link", { name: /Вопрос/ }).click();

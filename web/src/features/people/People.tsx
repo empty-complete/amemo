@@ -27,7 +27,7 @@ function Row({ row, you }: { row: PersonRow; you?: boolean }) {
   );
 }
 
-/** «Вас здесь нет» · «Показать»: the own card row of the Profile, with the name of the Profile. */
+/** «Визитка» · «не показана» · «Показать»: the own card row of the Profile, with the name of the Profile. */
 function NotHere() {
   const me = useQuery({
     queryKey: ["identity"],
@@ -61,7 +61,7 @@ export default function People() {
         <Row row={list.data.me} you />
       ) : (
         <div className="people__nothere">
-          <span className="people__name">{t("people.not_here")}</span>
+          <span className="people__name">{t("people.card.title")}</span>
           <NotHere />
         </div>
       )}

@@ -1,7 +1,8 @@
 {
   "zotero": {
     "title": "Zotero",
-    "closed": "Zotero is closed.",
+    "enable": "Turn on",
+    "closed": "Open Zotero.",
     "allow": "Allow access in Zotero.",
     "allow_note": "Zotero will open the library to every program on this computer.",
     "version": "This Zotero version is not supported.",

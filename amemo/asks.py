@@ -130,17 +130,25 @@ def listing(conn: psycopg.Connection) -> dict:
     invitation a refused join came with. A request that names a uid the server knows says what the server knows of it:
     known author (with the number of records) or removed (with the date); nothing of it is proved by the request."""
     rows = conn.execute(
-        "SELECT a.id, a.name, a.note, a.created_at, l.label, a.address IS NULL, a.uid, i.created_at FROM access_ask a "
+        "SELECT a.id, a.name, a.note, a.created_at, l.label, a.address IS NULL, a.uid, i.created_at, i.role, "
+        "i.created_by, i.member FROM access_ask a "
         "LEFT JOIN about_link l ON l.id = a.link LEFT JOIN invitation i ON a.link IS NULL AND i.hash = a.code_hash "
         "WHERE a.state = 'waiting' AND a.expires_at > now() ORDER BY a.created_at, a.id").fetchall()
     out = []
-    for i, n, note, at, label, hidden, uid, invited in rows:
+    for i, n, note, at, label, hidden, uid, invited, held, maker, device in rows:
         item = {"id": str(i), "name": n, "note": note, "created_at": at.isoformat(), "link": label,
                 "no_address": hidden, "invited_at": invited.isoformat() if invited else None}
         if uid is not None:
-            item.update(_known(conn, uid))
+            # the role «Это автор» and «Вернуть» give: the window names it before the click
+            item.update(_known(conn, uid), role=_held_role(conn, held, maker, device) or "reader")
         out.append(item)
     return {"asks": out}
+
+
+def _held_role(conn, role, maker, device) -> str | None:
+    """The role of a held invitation while its maker may still give it; None — the maker lost that right, and the
+    voided role must not come back through the answer of another administrator (read-11)."""
+    return role if role is not None and team._issuer_may(conn, maker, role, device) else None
 
 
 def _known(conn, uid) -> dict:
@@ -209,13 +217,17 @@ def answer(conn: psycopg.Connection, ask_id, body, *, actor, address=None) -> di
                            code="bad_request")
         invitation = None
         if accept:
-            held = conn.execute("SELECT id, role FROM invitation WHERE hash = %s", (code_hash,)).fetchone()
+            held = conn.execute("SELECT id, role, created_by, member FROM invitation WHERE hash = %s",
+                                (code_hash,)).fetchone()
             if held is not None:                      # a refused join: its invitation now lets this uid in
-                invitation, role = held
-                # the one who answers gives it now (asks-second-3): its maker may have lost the right to invite
-                conn.execute("UPDATE invitation SET author = %s, ask = %s, created_by = %s, expires_at = "
-                             "greatest(expires_at, now() + %s) WHERE id = %s",
-                             (uid, aid, actor, timedelta(days=DAYS), invitation))
+                invitation, was, maker, device = held
+                # the one who answers gives it now (asks-second-3): its maker may have lost the right to invite. Then
+                # the role of that maker is not given either, only the one of this answer; and the token the maker
+                # used no longer takes the invitation away
+                role = None if was is None else _held_role(conn, was, maker, device) or role
+                conn.execute("UPDATE invitation SET role = %s, author = %s, ask = %s, created_by = %s, "
+                             "by_token = NULL, expires_at = greatest(expires_at, now() + %s) WHERE id = %s",
+                             (role, uid, aid, actor, timedelta(days=DAYS), invitation))
             else:
                 invitation = uuid7()
                 conn.execute("INSERT INTO invitation (id, hash, role, created_by, expires_at, ask, author) "

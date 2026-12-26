@@ -49,7 +49,8 @@ function part(t: TFn, text: string): string | null {
   const head = text.slice(0, colon);
   const rest = part(t, text.slice(colon + 2));
   if (rest === null) return null;
-  return /^[a-z0-9_]+$/.test(head) ? rest : `${head}: ${rest}`;
+  // a field of the program, «items[0]» included, is not shown
+  return /^[a-z0-9_]+(\[\d+\])*$/.test(head) ? rest : `${head}: ${rest}`;
 }
 
 /** A warning or a reason of the service in the reader's language; parts are joined by «; ». */

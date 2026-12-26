@@ -92,15 +92,18 @@ export function Outgoing({ items }: { items: Out[] }) {
                 {t("team.publish.out.new_tags", { tags: o.new_tags.map((x) => `#${x}`).join(", ") })}
               </p>
             )}
-            {o.files.length > 0 && (
+            {o.files.some((f) => f.send !== false) && (
               <div className="teamout__list">
                 <span className="teamdlg__note">{t("team.publish.out.files")}</span>
                 <ul>
-                  {o.files.map((f) => (
-                    <li key={f.object}>
-                      <OutgoingFile f={f} className="teamout__url" />
-                    </li>
-                  ))}
+                  {/* a file whose bytes stay home is not «уйдёт»: its tick «Отправить файл» stands below */}
+                  {o.files
+                    .filter((f) => f.send !== false)
+                    .map((f) => (
+                      <li key={f.object}>
+                        <OutgoingFile f={f} className="teamout__url" />
+                      </li>
+                    ))}
                 </ul>
               </div>
             )}

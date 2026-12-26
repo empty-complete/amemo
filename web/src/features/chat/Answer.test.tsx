@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { i18n } from "../../app/i18n";
 import { renderWithApp } from "../../test/render";
@@ -92,7 +92,7 @@ test("only the first use of a term is marked, and its definition shows on focus 
   fireEvent.keyDown(seed, { key: "Escape" });
   await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
   await user.click(marks[1] as HTMLElement);
-  expect(within(await screen.findByRole("tooltip")).getByText("link")).toBeInTheDocument();
+  expect(await screen.findByRole("tooltip")).toHaveTextContent(/^A link joins two records/);
 });
 
 test("a run of citations is a list: its marks leave the text and its records go to the cards", () => {

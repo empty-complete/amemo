@@ -42,8 +42,17 @@
 }
 .docs-add {
   display: grid;
+  flex: 1;
   gap: var(--s-xs);
   min-width: 0;
+}
+/* «Ещё» stays where it is: its opened actions take a row of their own under the head */
+.docs-page__head .docs-menu {
+  display: contents;
+}
+.docs-page__head .docs-menu__list {
+  flex-basis: 100%;
+  order: 1;
 }
 .docs-add__path {
   display: flex;

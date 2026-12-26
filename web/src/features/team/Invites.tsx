@@ -132,6 +132,9 @@ export function WhoInvites({
   };
   return (
     <div className="teamsec__invite">
+      <span className="teamsec__note" aria-hidden="true">
+        {t("team.section.who_invites")}
+      </span>
       <Select
         look="pill"
         label={t("team.section.who_invites")}

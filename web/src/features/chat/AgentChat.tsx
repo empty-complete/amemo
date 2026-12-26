@@ -369,11 +369,18 @@ function Disconnected({
 }) {
   const { t } = useTranslation();
   const [items, setItems] = useState<number | null>(null);
+  const connect = (
+    <Button size="sm" onPress={() => settingsWindow.open("keeper")}>
+      {t("chat.connect")}
+    </Button>
+  );
   return (
     <>
       <div className="chat-log chat-empty" role="log" aria-label={t("chat.conversation")}>
         {items ? <CatalystHero size="small" /> : <CatalystHero />}
-        <p>{t("chat.empty")}</p>
+        <p className={items ? undefined : "chat-empty__lead"}>{t("chat.empty")}</p>
+        {/* the way out stands under the sentence; once a history fills the log it waits at the foot instead */}
+        {!items && connect}
         <ol className="chat-turns">
           <DialogueHistory owner={owner} thread={thread} onItems={setItems} />
           <PendingDecisions scope={scope} thread={thread} />
@@ -388,9 +395,7 @@ function Disconnected({
           legacyReady={false}
           contextOnly
         />
-        <Button variant="secondary" size="sm" onPress={() => settingsWindow.open("keeper")}>
-          {t("chat.connect")}
-        </Button>
+        {!!items && connect}
       </div>
     </>
   );
@@ -458,16 +463,6 @@ export function AgentChat({
           <h2 ref={heading} tabIndex={-1}>
             {t("chat.title")}
           </h2>
-          {selected && (
-            <p className="chat-model">
-              {mark && <ProviderMark id={mark} size={20} className="provmark--inline" />}
-              <span>
-                {[selected.model, effort && t(`chat.effort.${effort}`, { defaultValue: effort })]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </span>
-            </p>
-          )}
         </div>
         <div className="chat-header__tools">
           {owner && (
@@ -504,6 +499,16 @@ export function AgentChat({
           )}
           {onClose && <IconButton icon="cross" label={t("chat.close")} onPress={onClose} />}
         </div>
+        {selected && (
+          <p className="chat-model">
+            {mark && <ProviderMark id={mark} size={20} className="provmark--inline" />}
+            <span>
+              {[selected.model, effort && t(`chat.effort.${effort}`, { defaultValue: effort })]
+                .filter(Boolean)
+                .join(" · ")}
+            </span>
+          </p>
+        )}
       </header>
       {view !== "chat" && (
         <div className="chat-subhead">

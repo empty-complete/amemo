@@ -46,7 +46,9 @@ export function UpdatesSection() {
     });
   return (
     <section className="upd" aria-labelledby="upd-title">
-      <h2 id="upd-title">{t("updates.title")}</h2>
+      <h3 id="upd-title" className="settings__sub">
+        {t("updates.title")}
+      </h3>
       <p className="upd__now">
         <span className="upd__ver">amemo {s.current}</span>
         {s.channel === "pre" && <span className="muted"> · {t("updates.pre")}</span>}
@@ -92,7 +94,8 @@ export function UpdatesSection() {
           )}
         </div>
       )}
-      {s.state !== "available" && (
+      {/* «idle» says nothing the lines below do not: «Обновлений нет», the time of the check */}
+      {s.state !== "available" && s.state !== "idle" && (
         <p className="upd__msg" role="status" data-state={s.state}>
           {t(`updates.state_${s.state}`)}
         </p>

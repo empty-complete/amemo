@@ -154,16 +154,13 @@ for (const scheme of ["light", "dark"] as const) {
       await page.request.get("/api/v1/graph/roles", { params: { scope: "mine" } })
     ).json();
     expect(mine.nodes.some((n) => n.ref === frost?.ref)).toBe(false);
-    await page.getByRole("button", { name: "Статистика графа" }).click();
-    const stats = page.getByRole("region", { name: "Статистика графа" });
+    await page.getByRole("button", { name: "Статистика", exact: true }).click();
+    const stats = page.getByRole("region", { name: "Статистика", exact: true });
     const value = (term: string) =>
       stats.locator("div", { has: page.getByText(term, { exact: true }) }).locator("dd");
-    await expect(value("Мыслей")).toHaveText(String(mine.totals.atoms));
-    await expect(value("Подтверждённых связей")).toHaveText(String(mine.totals.pairs));
-    await expect(value("Не на концах цепочек")).toHaveText(String(mine.totals.two_core_atoms));
-    await expect(value("В плотных узлах")).toHaveText(String(mine.totals.tight_core_atoms));
-    await expect(value("Мостов между кругами")).toHaveText(String(mine.bridges.length));
-    await expect(stats).toContainText("Я · считаются только подтверждённые связи");
+    await expect(value("Мысли")).toHaveText(String(mine.totals.atoms));
+    await expect(value("Связи")).toHaveText(String(mine.totals.pairs));
+    await expect(value("Без связей")).toHaveText(String(mine.totals.isolated));
     await info.attach(`home-${scheme}`, {
       body: await page.screenshot({ path: info.outputPath(`home-${scheme}.png`) }),
       contentType: "image/png",

@@ -4,10 +4,11 @@
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useMemo, useState } from "react";
-import { Checkbox, Dialog, Heading, Modal, ModalOverlay, Radio, RadioGroup } from "react-aria-components";
+import { Dialog, Heading, Modal, ModalOverlay, Radio, RadioGroup } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { refreshTeam, remoteApi, teamQ } from "../../api/queries/team";
+import { Check } from "../../ui/Check";
 import { Icon } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
 import { Select } from "../../ui/Select";
@@ -88,6 +89,7 @@ function Publish({
   const going = refs.filter((r) => !there.some((x) => x.ref === r));
   const chain = p?.chain ?? [];
   const person = chain.some((r) => r.person);
+  // nothing personal is chosen without a press: with personal references neither choice is taken at first
   const effective: Mode | null = mode ?? (p ? (p.missing.length ? null : "only") : null);
   const missing = mode === "hand" ? (hand.size ? (check.data?.missing ?? []) : (p?.missing ?? [])) : [];
   const count =
@@ -281,15 +283,6 @@ function Publish({
                 value={mode ?? ""}
                 onChange={(v) => setMode(v as Mode)}
               >
-                <Radio value="only" className="crymove__opt" isDisabled>
-                  {({ isSelected }) => (
-                    <>
-                      <span className="crymove__name">{t("team.publish.only")}</span>
-                      {isSelected && <Icon name="check" />}
-                    </>
-                  )}
-                </Radio>
-                <p className="teamdlg__note teamdlg__inset">{t("team.publish.only_off")}</p>
                 <Radio value="chain" className="crymove__opt" isDisabled={person}>
                   {({ isSelected }) => (
                     <>
@@ -313,10 +306,10 @@ function Publish({
                 {chain.map((r) => (
                   <li key={r.ref}>
                     {mode === "hand" ? (
-                      <Checkbox
+                      <Check
                         className="teampub__pick"
-                        isDisabled={r.person}
-                        isSelected={hand.has(r.ref)}
+                        disabled={r.person}
+                        checked={hand.has(r.ref)}
                         onChange={(on) =>
                           setHand((x) => {
                             const next = new Set(x);
@@ -326,11 +319,8 @@ function Publish({
                           })
                         }
                       >
-                        <span className="teampub__box" aria-hidden="true">
-                          {hand.has(r.ref) && <Icon name="check" size={12} />}
-                        </span>
-                        <span>{r.label || r.ref}</span>
-                      </Checkbox>
+                        {r.label || r.ref}
+                      </Check>
                     ) : (
                       <span>{r.label || r.ref}</span>
                     )}
@@ -354,12 +344,9 @@ function Publish({
           )}
           {p && <PublishThere items={there} onLeave={onClose} />}
           {p?.mark && marking && (
-            <Checkbox className="teampub__pick" isSelected={mark} onChange={setMark}>
-              <span className="teampub__box" aria-hidden="true">
-                {mark && <Icon name="check" size={12} />}
-              </span>
-              <span>{t("team.publish.mark", { crystal: marked.join(", ") })}</span>
-            </Checkbox>
+            <Check className="teampub__pick" checked={mark} onChange={setMark}>
+              {t("team.publish.mark", { crystal: marked.join(", ") })}
+            </Check>
           )}
           {/* a record that may not leave says why before anything is confirmed */}
           {!confirming && refused && <Outgoing items={outgoing.filter((o) => o.refused.length > 0)} />}

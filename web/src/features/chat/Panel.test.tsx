@@ -134,7 +134,7 @@ test("an error says what happened and offers to try again", async () => {
   const p = await panel();
   await user.type(await p.findByRole("textbox"), "Hello{Enter}");
   const alert = await p.findByRole("alert");
-  expect(alert).toHaveTextContent("took too long");
+  expect(alert).toHaveTextContent("No reply in time.");
   await user.click(within(alert).getByRole("button", { name: "Try again" }));
   expect(await p.findByText("Now it works.")).toBeInTheDocument();
 });

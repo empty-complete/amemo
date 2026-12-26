@@ -83,7 +83,6 @@ export function ProjectsBlock() {
       <h3 id="projects-title" className="crystals-set__subhead">
         {t("crystals.projects_title")}
       </h3>
-      {projects.length > 0 && <p className="crystals-set__intro">{t("crystals.projects_intro")}</p>}
       {projects.length > 0 && (
         <ul className="crylist" aria-label={t("crystals.projects_title")}>
           {projects.map((p) => (

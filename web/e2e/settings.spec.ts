@@ -11,7 +11,7 @@ const borders = (scope: Locator, selector: string) =>
 test("settings rows have one divider between them and none after the last", async ({ page }) => {
   await page.goto("./settings");
   const nav = page.getByRole("navigation", { name: "Разделы настроек" });
-  for (const name of ["Профиль", "Плагины ядра", "Клавиши"]) {
+  for (const name of ["Профиль", "Дополнения", "Клавиши"]) {
     await nav.getByRole("button", { name, exact: true }).click();
     const group = page.getByRole("region", { name, exact: true });
     const rows = await borders(group, ":scope > .settings__row, :scope > .settings__wide");

@@ -129,7 +129,7 @@ test("a single keeper retrieves an exact source, suggests groups, and reports a 
   await expect(
     totals
       .locator("div")
-      .filter({ has: page.locator("dt", { hasText: /^Атомы/ }) })
+      .filter({ has: page.locator("dt", { hasText: /^Записи/ }) })
       .locator("dd"),
   ).toHaveText(String(base.counts.atoms));
   await expect(

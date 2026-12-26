@@ -2,6 +2,7 @@
 .styles-table {
   width: 100%;
   border-collapse: collapse;
+  font-size: var(--t-label);
 }
 .styles-table th {
   text-align: start;

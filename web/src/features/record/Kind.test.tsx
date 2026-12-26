@@ -105,7 +105,7 @@ test("the card shows the kind, its pin state and the agents' suggestion with wit
   await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
   const kind = await section();
   expect(within(kind).getByText("Факт")).toBeInTheDocument();
-  expect(within(kind).getByText(/AI может предложить/)).toBeInTheDocument();
+  expect(within(kind).queryByText(/закреплён/)).toBeNull();
   const list = await within(kind).findByRole("list", { name: "Предложения AI" });
   expect(within(list).getByText("Вид: Факт → Вопрос")).toBeInTheDocument();
   await userEvent.click(within(list).getByRole("button", { name: "Отозвать" }));
@@ -123,7 +123,7 @@ test("owner changes the kind of the revision shown; the choice is pinned and rec
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   expect(puts).toEqual([{ kind: "question", revision: 1 }]);
   expect(await within(kind).findByText("Вопрос")).toBeInTheDocument();
-  expect(within(kind).getByText(/закреплён вами/)).toBeInTheDocument();
+  expect(within(kind).getByText(/закреплён/)).toBeInTheDocument();
   await userEvent.click(within(kind).getByRole("button", { name: "История вида" }));
   expect(within(kind).getByRole("list", { name: "История вида" })).toBeInTheDocument();
   await userEvent.click(within(kind).getByRole("button", { name: "Разрешить предложения AI" }));

@@ -8,6 +8,7 @@ import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { CrystalLabel } from "../../ui/CrystalLabel";
 import { FilterChip, FilterPill } from "../../ui/FilterPill";
+import { plainPreview } from "../../ui/format";
 import { Highlight } from "../../ui/Highlight";
 import { RegionState } from "../../ui/RegionState";
 import { StatusText } from "../../ui/StatusText";
@@ -105,7 +106,8 @@ function excerpt(label: string | null, snippet: string) {
       .replace(/^\.\s+/, "")
       .trimStart();
   }
-  return text;
+  // the marks of Markdown and formula source are not words to read in a hit
+  return plainPreview(text);
 }
 
 export function SearchResults({ params }: { params: SearchParams }) {

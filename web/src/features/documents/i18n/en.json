@@ -123,10 +123,8 @@
     "text": {
       "stay": "Quotes will stay.",
       "do": {
-        "forget": "Forget",
-        "unused": "Forget unused"
-      },
-      "size": "Text: {{size}}"
+        "forget": "Forget"
+      }
     },
     "card": {
       "draft": "Draft",
@@ -298,10 +296,11 @@
       "count_many": "Copies: {{count}} files, {{size}}",
       "do": {
         "remove": "Remove copies",
-        "confirm": "Remove"
+        "confirm": "Remove",
+        "cancel": "Cancel"
       },
       "will": "{{count}} will be removed.",
-      "nowhere": "{{count}} exist nowhere else.",
+      "nowhere": "{{count}} will stay.",
       "drives": "They stay on drives: {{drives}}."
     },
     "backup": {

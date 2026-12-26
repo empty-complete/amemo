@@ -702,8 +702,12 @@ export function RecordEditor(p: RecordEditorProps) {
           {t("edit.cancel")}
         </Button>
         <span className="editor__keys">
-          <kbd>{MOD}Enter</kbd> {t("edit.k_save")} <kbd>{MOD}\\</kbd> {t("edit.k_source")} <kbd>Esc</kbd>{" "}
-          {t("edit.k_leave")}
+          <kbd>{MOD}Enter</kbd> {t("edit.k_save")}{" "}
+          <kbd>
+            {MOD}
+            {"\\"}
+          </kbd>{" "}
+          {t("edit.k_source")} <kbd>Esc</kbd> {t("edit.k_leave")}
         </span>
       </div>
 

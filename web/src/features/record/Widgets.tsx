@@ -129,8 +129,12 @@ export function LinksWidget({ recordRef }: { recordRef: string }) {
             ls.map((l) => (
               <div className="rel" key={l.id}>
                 <span className="r">
-                  {l.direction === "in" ? "← " : ""}
-                  {t(`record.rel.${l.rel}`, { defaultValue: l.rel })}
+                  {/* an incoming link reads from this record's side: «заменён», «ответ» */}
+                  {l.direction === "in"
+                    ? t(`record.rel_in.${l.rel}`, {
+                        defaultValue: t(`record.rel.${l.rel}`, { defaultValue: l.rel }),
+                      })
+                    : t(`record.rel.${l.rel}`, { defaultValue: l.rel })}
                   {l.direction === "out" ? " →" : ""}
                 </span>
                 <Link {...recordPath(l.other.ref)} title={dir}>

@@ -273,6 +273,12 @@ kbd {
   body:has(.main .home) {
     scrollbar-gutter: auto;
   }
+  /* a touch screen draws no bar: a reserved gutter would only push the page off centre */
+  @media (pointer: coarse) {
+    body {
+      scrollbar-gutter: auto;
+    }
+  }
   .shell:has(> .keeper-status) {
     --status-height: calc(1.875rem + env(safe-area-inset-bottom, 0px));
     padding-bottom: var(--status-height);
@@ -454,6 +460,16 @@ kbd {
   border-radius: 8px;
   overflow-y: auto;
   scrollbar-gutter: stable;
+  /* the gutter goes into the panel's padding, so the counts of the tree stand in one column with those above it */
+  margin-right: -8px;
+}
+/* on the phone the whole menu scrolls, so no crystal hides inside a list of its own */
+@media (max-width: 60rem) {
+  .ftree {
+    flex: none;
+    margin-right: 0;
+    overflow: visible;
+  }
 }
 /* разделы колонки и библиотека над закреплённым профилем; прокрутка целиком — только в очень низком окне */
 .sidebar__content {
@@ -548,6 +564,15 @@ kbd {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--s-xs);
+}
+/* on a phone the copy icon stays in the row of the two buttons */
+@media (max-width: 40rem) {
+  .signin__row {
+    flex-wrap: nowrap;
+  }
+  .signin__row > .pillbtn {
+    padding-inline: var(--s-sm);
+  }
 }
 /* an editor with unsaved text is open: the sign-in waits in a corner and leaves the editor usable */
 .signin--aside {

@@ -4307,11 +4307,13 @@ def publish_preview(conn: psycopg.Connection, name: str, refs: list[str], files:
     alone = [i for i in leaving["items"]
              if i["record"] in set(start) or (i.get("document") and i["record"] in docs_alone)]
     # the links that stay at home (asks-second-0): their other end neither leaves nor is there; publish keeps them
-    # out for good, so the window names them. chain — only the chain has their record
+    # out for good, so the window names them. chain — only the chain has their record. A card met above is there: its
+    # pair is taken back with the preview, but publish makes it and the link leaves (read-11)
     live = conn.execute("SELECT DISTINCT src_atom, dst_atom FROM link WHERE src_atom = ANY(%s) AND retired_at IS NULL "
                         "ORDER BY src_atom, dst_atom", (sorted(chain, key=str),)).fetchall()
     ends = held(conn, remote.crystal, {dst for _, dst in live})
-    home = [(src, dst) for src, dst in live if dst not in chain and dst not in docs_chain and dst not in ends]
+    home = [(src, dst) for src, dst in live
+            if dst not in chain and dst not in docs_chain and dst not in met and dst not in ends]
     home_labels = _labels(conn, [dst for _, dst in home])
     server = conn.execute("SELECT value FROM meta WHERE key = %s",
                           (f"versions_features:{remote.crystal}",)).fetchone()

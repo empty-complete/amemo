@@ -427,7 +427,6 @@ export function ReviewPage({
             {list.isFetchingNextPage ? t("records.loading_more") : t("records.more")}
           </Button>
         )}
-        <p className="muted review__keys">{t("review.keys")}</p>
       </section>
       <section className="review__item" aria-label={current?.label ?? t("review.pick")}>
         {/* строка статуса всегда на месте: сетка «статус · пункт · решение» не сдвигается */}

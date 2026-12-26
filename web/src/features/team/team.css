@@ -39,6 +39,7 @@
   color: var(--danger);
 }
 .teamrow__unsent {
+  margin-inline-end: var(--s-sm);
   color: var(--warning);
 }
 
@@ -96,6 +97,12 @@
   border-radius: var(--radius);
   background: var(--surface-secondary);
 }
+/* the bars of «Вместе»: the words and the buttons in one row, wrapping only when narrow */
+.recsync.together {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
 .recsync__line {
   display: flex;
   flex-wrap: wrap;
@@ -104,6 +111,19 @@
   margin: 0;
   color: var(--ink-2);
   font-size: var(--t-label);
+  line-height: 20px;
+}
+.recsync__line > svg {
+  flex-shrink: 0;
+}
+/* the sentence stays beside its icon: it wraps in its own box instead of falling under the icon */
+.recsync__text {
+  flex: 1;
+  min-width: 0;
+}
+/* «Подробнее» on the line of its sentence */
+.recsync__line .uifold__trigger {
+  min-height: 20px;
   line-height: 20px;
 }
 .recsync__why svg {
@@ -159,6 +179,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--s-2xs);
+  margin-inline-end: var(--s-sm);
   color: var(--danger);
 }
 /* the raw reason of the server, behind «Подробнее» */

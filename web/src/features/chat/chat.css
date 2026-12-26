@@ -11,14 +11,15 @@
 }
 .chat-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
-  gap: var(--s-xs);
+  gap: 0 var(--s-xs);
   padding-bottom: var(--s-xs);
   border-bottom: 1px solid var(--separator);
 }
 .chat-header__name {
-  /* the box shrinks down to the title word only (the model line adds no width, see .chat-model); a panel too
-     narrow even for that wraps the tools instead of running them into the title */
+  /* the box shrinks down to the title word only; a panel too narrow even for that wraps the tools instead of
+     running them into the title */
   flex: 1 1 0;
   min-width: min-content;
 }
@@ -36,13 +37,14 @@
   outline: 2px solid var(--focus);
 }
 .chat-model {
+  /* its own row across the whole header, under the title: the model and its effort are read in full */
   display: flex;
+  flex-basis: 100%;
   align-items: center;
   gap: var(--s-2xs);
+  min-width: 0;
   margin: 0;
-  /* takes the box's width without adding its own: a long model name ellipsizes instead of widening the title */
-  width: 0;
-  min-width: 100%;
+  padding-inline-start: calc(32px + var(--s-xs));
   color: var(--muted);
   font-size: var(--t-meta);
 }
@@ -611,12 +613,25 @@ a.chat-ref:focus-visible {
 .chat-foot > .chat-textbtn {
   align-self: flex-start;
 }
+/* under the large centred crystal the sentence and its button are centred too */
+.chat-empty > .chat-empty__lead,
+.chat-empty > .chat-empty__lead + button {
+  justify-self: center;
+  margin: 0;
+  text-align: center;
+}
 .chat-preview {
   flex: 0 1 auto;
   min-height: 0;
   max-height: 45dvh;
   overflow: auto;
   overscroll-behavior: contain;
+}
+/* the parts above the field (chips, offers, the revision form) stand apart from each other and from the field */
+.chat-preview:not(:empty) {
+  display: grid;
+  gap: var(--s-xs);
+  padding-block: var(--s-xs);
 }
 .chat-preview:empty {
   display: none;

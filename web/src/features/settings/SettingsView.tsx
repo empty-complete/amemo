@@ -327,7 +327,7 @@ function CoreToggle({ id }: { id: CorePlugin }) {
   return <Switch label={t(`settings.core.${id}`)} checked={on} onChange={(v) => setCorePlugin(id, v)} />;
 }
 
-/** Виды атомов списком, как в Orca: имя, число записей, переход к выборке. Служебные виды пакетов без записей
+/** Виды записей списком, как в Orca: имя, число записей, переход к выборке. Служебные виды пакетов без записей
  * скрыты (kinds/shown.ts); свои виды правятся в «Мои виды». */
 function KindRows({ onMine }: { onMine: () => void }) {
   const { t } = useTranslation();
@@ -408,11 +408,21 @@ function Hotkeys() {
     [`${MOD}K`, t("settings.key_search")],
     ["Shift+C", t("settings.key_collapse")],
   ];
+  // the keys of «Проверка» work only on its page
+  const review: [string, string][] = [
+    ["J", t("settings.key_review_next")],
+    ["K", t("settings.key_review_previous")],
+    ["Y", t("settings.key_review_accept")],
+    ["N", t("settings.key_review_refuse")],
+    ["A", t("settings.key_review_advice")],
+    ["S", t("settings.key_review_skip")],
+  ];
   const rows: [string, string][] = [
     ...[...registry.commands.values()]
       .filter((c) => c.keys)
       .map((c) => [c.keys ?? "", c.title[lang]] as [string, string]),
     ...editor,
+    ...review,
   ];
   return (
     <table className="settings__keys">
@@ -459,6 +469,8 @@ type Section = { id: string; icon: IconName; title: string; items: Item[] };
 /** «О кристалле»: the crystal's records, documents, packs, backups and version, on the page /base. */
 function AboutCrystal() {
   const { t } = useTranslation();
+  // the migration from Obsidian is a page of its own: nothing foreign under it
+  if (useMigrationOpen()) return null;
   return (
     <Link className="settings__item" to="/base" onClick={() => settingsWindow.close()}>
       <span>{t("nav.base")}</span>
@@ -528,7 +540,6 @@ function useSections(onMine: () => void): Section[] {
               {
                 id: "person-card",
                 label: t("settings.card"),
-                wide: true,
                 render: () => <Card name={session.data?.person?.name ?? ""} />,
               },
             ]
@@ -781,7 +792,7 @@ function useStrip(current: string) {
 /** Настройки: поиск по подписям и пояснениям всех разделов; без поиска — выбранный раздел. */
 export function SettingsView({ initial = "profile", titleId }: { initial?: string; titleId?: string }) {
   const { t } = useTranslation();
-  // «Мои виды» — a page inside the «Виды атомов» section, with the way back; MY_KINDS opens straight on it
+  // «Мои виды» — a page inside the «Виды записей» section, with the way back; MY_KINDS opens straight on it
   const [mine, setMine] = useState(initial === MY_KINDS);
   const sections = useSections(() => setMine(true));
   const [current, setCurrent] = useState(() => {
@@ -799,6 +810,8 @@ export function SettingsView({ initial = "profile", titleId }: { initial?: strin
   });
   const [query, setQuery] = useState("");
   const strip = useStrip(current);
+  // while the migration is open its own heading «Переезд из …» heads the page; «Кристаллы» stays for the screen reader
+  const migrating = useMigrationOpen();
   const body = useRef<HTMLDivElement>(null);
   // a new section starts at its top: the scroll of the previous one would hide its first rows under the strip
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the shown section changes
@@ -823,7 +836,8 @@ export function SettingsView({ initial = "profile", titleId }: { initial?: strin
           className="fld"
           type="search"
           aria-label={t("settings.search")}
-          placeholder={t("settings.search")}
+          // the full words are the name; the column is too narrow for them as a placeholder
+          placeholder={t("settings.search_short")}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
@@ -869,7 +883,12 @@ export function SettingsView({ initial = "profile", titleId }: { initial?: strin
               className="settings__group"
               aria-labelledby={i === 0 && titleId ? titleId : `set-${x.id}`}
             >
-              <h2 id={i === 0 && titleId ? titleId : `set-${x.id}`}>{x.title}</h2>
+              <h2
+                id={i === 0 && titleId ? titleId : `set-${x.id}`}
+                className={migrating && x.id === "storage" ? "sr-only" : undefined}
+              >
+                {x.title}
+              </h2>
               {x.items.map((it) =>
                 it.bare ? (
                   <div key={it.id}>{it.render()}</div>

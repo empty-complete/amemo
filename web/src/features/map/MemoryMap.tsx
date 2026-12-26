@@ -252,6 +252,14 @@ export function MemoryMap(props: MemoryMapProps) {
     () => (model ? authorHidden(model, props.author ?? "all") : new Set<string>()),
     [model, props.author],
   );
+  // another author scope: the frame fits what stays shown, so a few records never sit as a dot at the side
+  const author = useRef(props.author);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the renderer is read at the change, not a trigger
+  useEffect(() => {
+    if (author.current === props.author) return;
+    author.current = props.author;
+    renderer.current?.fit();
+  }, [props.author]);
   // the visible induced graph: what the owner sees and counts in this scope
   // (the card and its follow action read it; the renderers keep the full map for coordinates)
   const shown = useMemo(() => {

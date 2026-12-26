@@ -35,16 +35,12 @@ export function roleOf(roles: Roles | undefined, ref: string): Role | null {
   };
 }
 
-/** Plain statistics of the scope for the owner. */
+/** Plain statistics of the scope for the owner: four numbers, no words of graph theory. */
 export function vaultStats(roles: Roles) {
   return {
     atoms: roles.totals.atoms,
     pairs: roles.totals.pairs,
     isolated: roles.totals.isolated,
-    groups: roles.cyclic_blocks.length,
-    twoCore: roles.totals.two_core_atoms,
-    tightCore: roles.totals.tight_core_atoms,
-    bridges: roles.bridges.length,
     unreviewed: roles.totals.unreviewed_pairs,
   };
 }

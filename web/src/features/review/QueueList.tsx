@@ -13,10 +13,11 @@ import { REASON_ICON } from "./reasons";
 
 const ROW = 84;
 const HEAD = 36;
-const REASON_HEAD = 64; // у группы по причине — ещё одна фраза, что это
+const REASON_HEAD = 64; // only «высокий риск» says one more short line: one at a time
 const VIRTUAL_FROM = 60;
 const REF = /^(atm|ent):/;
-const size = (r: Row | undefined) => (r?.kind === "head" ? (r.reason ? REASON_HEAD : HEAD) : ROW);
+const size = (r: Row | undefined) =>
+  r?.kind === "head" ? (r.reason === "high_risk" ? REASON_HEAD : HEAD) : ROW;
 
 /** О чём сомнение — первый кандидат пункта («Похожая запись: …»); подпись — из кеша, только у видимых строк. */
 function Doubt({ it }: { it: Item }) {
@@ -95,7 +96,7 @@ export function QueueList({
                   <span className="qhead__name">{r.name}</span>
                   <span className="count">{r.count}</span>
                 </span>
-                <span className="qhead__why">{t(`review.why.${r.reason}`)}</span>
+                {r.reason === "high_risk" && <span className="qhead__why">{t("review.why.high_risk")}</span>}
               </div>
             );
           }

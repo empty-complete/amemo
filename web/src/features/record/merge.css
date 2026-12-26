@@ -50,7 +50,8 @@
 .merge__opt {
   flex-wrap: wrap;
 }
-.merge__opt .merge__name {
+.merge__opt .merge__name,
+.merge__hit .merge__name {
   flex: 1 1 auto;
   min-width: 0;
 }
@@ -75,18 +76,16 @@
   flex: 1;
   min-width: 0;
 }
-.merge__hit .merge__name {
-  flex: 1;
-}
 .merge__when {
   flex: none;
   font-size: var(--t-label);
 }
-.merge__hit .merge__name {
-  flex: 1;
-}
-.merge__when {
-  flex: none;
+/* the first line tells two records of the same name apart */
+.merge__line {
+  flex-basis: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: var(--t-label);
 }
 .merge__conflicts {

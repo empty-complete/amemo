@@ -19,8 +19,9 @@ test("only the main crystal: its count, the mark, a hint and a merge that is off
     return all;
   });
   expect(main).toHaveTextContent("Основной");
-  expect(main).toHaveTextContent("основной");
-  expect(main).toHaveTextContent(/\d+ атом/);
+  // the badge «основной» goes: the name already says it
+  expect(within(main as HTMLElement).queryByText("основной")).toBeNull();
+  expect(main).toHaveTextContent(/\d+ запис/);
   expect(within(main as HTMLElement).getByRole("button", { name: /нельзя влить/ })).toBeDisabled();
   expect(within(main as HTMLElement).getByRole("button", { name: "Переименовать" })).toBeEnabled();
 });
@@ -42,7 +43,7 @@ test("create in the row: a taken name is said under it and Save is off; Enter sa
   await user.type(screen.getByRole("textbox", { name: "Имя нового кристалла" }), "Чтение{Enter}");
   await waitFor(() => expect(rows()).toHaveLength(2));
   expect(rows()[1]).toHaveTextContent("Чтение");
-  expect(rows()[1]).toHaveTextContent("0 атомов");
+  expect(rows()[1]).toHaveTextContent("0 записей");
 });
 
 test("rename in place, the main crystal too", async () => {
@@ -66,14 +67,14 @@ test("merge asks once, names the count and the target, and reports the result", 
   await renderWithApp(<CrystalsSection />);
   await waitFor(() => expect(rows()).toHaveLength(2));
   const work = rows()[1] as HTMLElement;
-  expect(work).toHaveTextContent("2 атома");
+  expect(work).toHaveTextContent("2 записи");
   await user.click(within(work).getByRole("button", { name: "Влить в другой кристалл" }));
   const dialog = await screen.findByRole("dialog", { name: "Влить «Работа» в другой кристалл" });
-  expect(dialog).toHaveTextContent("Все 2 атома со связями перейдут в выбранный");
+  expect(dialog).toHaveTextContent("Все 2 записи со связями перейдут в выбранный");
   expect(selectTrigger("Влить в", dialog)).toHaveTextContent("Основной");
-  await user.click(within(dialog).getByRole("button", { name: "Влить 2 атома в «Основной»" }));
+  await user.click(within(dialog).getByRole("button", { name: "Влить 2 записи в «Основной»" }));
   expect(await screen.findByRole("status")).toHaveTextContent(
-    "«Работа» влит в «Основной»: перенесено 2 атома.",
+    "«Работа» влит в «Основной»: перенесено 2 записи.",
   );
   await waitFor(() => expect(rows()).toHaveLength(1));
 });
@@ -153,9 +154,7 @@ test("projects: the person of the local service binds a folder, replaces another
   expect(db.projects[0]?.crystal).toBe(WORK);
   await user.click(within(form).getByRole("button", { name: "Заменить" }));
   await waitFor(() => expect(db.projects.map((p) => p.crystal_name)).toEqual(["Основной"]));
-  expect(
-    await screen.findByText("Папка привязана к «Основной». Закоммитьте .amemo.toml."),
-  ).toBeInTheDocument();
+  expect(await screen.findByText("Привязано к «Основной».")).toBeInTheDocument();
   const list = await screen.findByRole("list", { name: "Проекты" });
   const [row] = within(list).getAllByRole("listitem");
   await user.click(within(row as HTMLElement).getByRole("button", { name: "Отвязать" }));
@@ -164,7 +163,7 @@ test("projects: the person of the local service binds a folder, replaces another
     within(within(row as HTMLElement).getByRole("alert")).getByRole("button", { name: "Отвязать" }),
   );
   await waitFor(() => expect(db.projects).toEqual([]));
-  expect(await screen.findByText("Папка отвязана. Закоммитьте удаление .amemo.toml.")).toBeInTheDocument();
+  expect(await screen.findByText("Папка отвязана.")).toBeInTheDocument();
 });
 
 test("projects: without the local service there is nothing to bind", async () => {

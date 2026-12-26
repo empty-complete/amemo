@@ -70,7 +70,12 @@
 }
 .memory-map__bar [aria-pressed="true"],
 .memory-map__bar [data-selected] {
+  border-radius: 999px;
   background: color-mix(in oklab, var(--map-ink) 22%, transparent);
+}
+/* the depth choice reads as round buttons, as the other chosen controls: no separator lines between them */
+.memory-map__bar .toggle-button-group__separator {
+  display: none;
 }
 .memory-map__note {
   position: absolute;
@@ -139,6 +144,11 @@
 }
 .pillbtn:hover {
   opacity: 0.9;
+}
+/* a button that cannot be pressed yet does not look like one that can */
+.pillbtn:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 .mapcard .navlink {
   border: 0;

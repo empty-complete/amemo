@@ -118,12 +118,17 @@ function Outside({ api, place }: { api: TeamApi; place: TeamPlace }) {
   if (!people.data) return null;
   return (
     <div className="teamsec__part">
-      <Switch
-        label={t("team.section.cards_outside", { n: people.data.count.toLocaleString(i18n.language) })}
-        checked={people.data.brought}
-        disabled={set.isPending}
-        onChange={(on) => set.mutate(on)}
-      />
+      <div className="teamrow">
+        <span className="teamrow__main" aria-hidden="true">
+          {t("team.section.cards_outside", { n: people.data.count.toLocaleString(i18n.language) })}
+        </span>
+        <Switch
+          label={t("team.section.cards_outside", { n: people.data.count.toLocaleString(i18n.language) })}
+          checked={people.data.brought}
+          disabled={set.isPending}
+          onChange={(on) => set.mutate(on)}
+        />
+      </div>
     </div>
   );
 }
@@ -241,9 +246,11 @@ function Members({
       <h4 className="teamsec__head">
         {t("team.section.members")}
         {peopleOn && (
-          <Button size="sm" variant="ghost" onPress={() => settingsWindow.open("people")}>
-            {t("team.section.people")}
-          </Button>
+          <IconButton
+            icon="team"
+            label={t("team.section.people")}
+            onPress={() => settingsWindow.open("people")}
+          />
         )}
       </h4>
       {newOwner && (
@@ -495,13 +502,16 @@ function OwnDevices({
   const own = place.kind === "remote";
   return (
     <section className="teamsec__part" aria-label={t("team.section.my_devices")}>
-      {own ? (
-        <Button size="sm" variant="ghost" onPress={() => settingsWindow.open("profile")}>
-          {t("team.section.computers_there")}
-        </Button>
-      ) : (
-        <h4 className="teamsec__head">{t("team.section.my_devices")}</h4>
-      )}
+      <h4 className="teamsec__head">
+        {t("team.section.my_devices")}
+        {own && (
+          <IconButton
+            icon="external"
+            label={t("team.section.computers_there")}
+            onPress={() => settingsWindow.open("profile")}
+          />
+        )}
+      </h4>
       <Devices
         api={api}
         tokens={tokens.data.tokens.filter((tk) => !tk.revoked_at && !(own && tk.key))}

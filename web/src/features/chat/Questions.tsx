@@ -21,7 +21,7 @@ export function Questions() {
         <dl className="chat-words">
           {terms(lang).map((term) => (
             <div key={term.id}>
-              <dt>{term.term}</dt>
+              <dt className="sr-only">{term.term}</dt>
               <dd>
                 {term.what} {term.use}
               </dd>

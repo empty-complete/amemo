@@ -79,8 +79,9 @@ export function RecordSyncBanner({
     <div className="recsync" data-state={rec?.state ?? why ?? undefined}>
       {rec && (
         <p className="recsync__line">
-          <RecordMark rec={rec} />
-          <span>
+          {/* rejected: the red icon only, the sentence after it says what happened */}
+          <RecordMark rec={rec} compact={rec.state === "rejected"} />
+          <span className="recsync__text">
             {rec.state !== "rejected"
               ? recordTip(t, rec)
               : rec.reason && !readable(rec.reason)
@@ -95,7 +96,7 @@ export function RecordSyncBanner({
       {why && why !== "reader" && (
         <p className="recsync__line recsync__why">
           <Icon name={why === "revoked" ? "lock" : why === "detached" ? "unlink" : "cloudOff"} />
-          <span>{gateText(t, why)}</span>
+          <span className="recsync__text">{gateText(t, why)}</span>
         </p>
       )}
       {rec && (

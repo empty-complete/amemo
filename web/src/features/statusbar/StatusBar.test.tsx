@@ -154,7 +154,7 @@ test("the agents read failing shows the error state", async () => {
     ),
   );
   const { bar: footer } = await bar();
-  await within(footer).findByRole("button", { name: /^Catalyst: Last operation failed/ });
+  await within(footer).findByRole("button", { name: /^Catalyst: Error/ });
 });
 
 test("usage per provider: mark, bar, percent and time to reset; refresh reads again", async () => {

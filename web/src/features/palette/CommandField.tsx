@@ -160,8 +160,27 @@ export const CommandField = forwardRef<HTMLInputElement>(function CommandField(_
           </button>
         )}
         <Input ref={ref} type="search" placeholder={t("nav.search")} onKeyDown={onKeyDown} />
-        <kbd>{MOD_KEY}</kbd>
-        <kbd>K</kbd>
+        {text ? (
+          // the thin crossed circle of every other close mark, instead of the browser's own cross
+          <button
+            type="button"
+            className="bar__clear"
+            aria-label={t("palette.clear")}
+            title={t("palette.clear")}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={(e) => {
+              setText("");
+              e.currentTarget.parentElement?.querySelector("input")?.focus();
+            }}
+          >
+            <Icon name="cross" />
+          </button>
+        ) : (
+          <>
+            <kbd>{MOD_KEY}</kbd>
+            <kbd>K</kbd>
+          </>
+        )}
       </Group>
       {/* the list grows out of the field: same width and left edge, no gap, one frame */}
       <Popover className="palette palette--search" placement="bottom start" offset={-1} containerPadding={8}>

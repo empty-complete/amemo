@@ -7,6 +7,7 @@ import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../../api/errors";
 import { type StyleTable, styleApi } from "../../api/references";
+import { IconButton } from "../../ui/IconButton";
 import { dateOf } from "./StylesTable";
 
 export function MoreStyles({
@@ -50,7 +51,10 @@ export function MoreStyles({
     <ModalOverlay isOpen onOpenChange={(open) => !open && onClose()} isDismissable className="modal-overlay">
       <Modal className="modal styles-more">
         <Dialog className="modal__in" aria-label={t("styles.do.more")}>
-          <Heading slot="title">{t("styles.do.more")}</Heading>
+          <div className="modal__bar">
+            <Heading slot="title">{t("styles.do.more")}</Heading>
+            <IconButton icon="cross" label={t("window.close")} onPress={onClose} />
+          </div>
           <input
             type="search"
             className="fld"

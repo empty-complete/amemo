@@ -63,7 +63,7 @@ export const corePlugin: Plugin = {
     },
     {
       id: "amemo.kinds",
-      title: { ru: "Виды атомов", en: "Atom types" },
+      title: { ru: "Виды записей", en: "Record types" },
       run: ({ navigate }) => navigate("/kinds"),
     },
     {

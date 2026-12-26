@@ -83,9 +83,10 @@ function ProgramRow({
           <Icon name={icon} size={13} />
           <span>{statePhrase(row, t)}</span>
         </p>
-        {(row.way || row.plugin_version) && (
+        {/* «Адрес» says nothing: the address stands right above */}
+        {((row.way && row.way !== "address") || row.plugin_version) && (
           <p className="conn__meta muted">
-            {row.way && t(`connections.way.${row.way}`)}
+            {row.way && row.way !== "address" && t(`connections.way.${row.way}`)}
             {row.plugin_version && (
               <>
                 {" · "}

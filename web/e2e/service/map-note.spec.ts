@@ -64,7 +64,7 @@ test("an object remains a subject and an atom is a subject too", async ({ page }
   await expect(page).toHaveURL(
     (url) => url.searchParams.get("about") === object && !url.searchParams.has("related"),
   );
-  await page.getByRole("button", { name: "Отменить правку", exact: true }).click();
+  await page.getByRole("button", { name: "Отмена", exact: true }).click();
   await expect(action).toBeFocused();
 
   await page.evaluate(

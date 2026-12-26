@@ -112,12 +112,7 @@ export function OntologyWizard({
   return (
     <section className="cat-ui cat-card" aria-label={t("ontology.title")}>
       <h3>{t("ontology.title")}</h3>
-      {state.data && (
-        <p>
-          {t("ontology.active", { generation: state.data.generation })}{" "}
-          <Fingerprint value={state.data.digest} />
-        </p>
-      )}
+      {state.data && <p>{t("ontology.active", { generation: state.data.generation })}</p>}
       <fieldset disabled={busy || !!preview}>
         <div className="team-field">
           <span>{t("ontology.source")}</span>
@@ -194,6 +189,11 @@ export function OntologyWizard({
         {/* rarely used: the common ancestor of an import, renames and the folder */}
         <Fold summary={t("ontology.advanced")} level={4}>
           <div className="team-form">
+            {state.data && (
+              <p>
+                <Fingerprint value={state.data.digest} />
+              </p>
+            )}
             {choice === "import" && (
               <div className="team-field">
                 <span>{t("ontology.ancestor")}</span>

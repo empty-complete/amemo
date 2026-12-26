@@ -123,10 +123,8 @@
     "text": {
       "stay": "Цитаты останутся.",
       "do": {
-        "forget": "Забыть",
-        "unused": "Забыть лишний"
-      },
-      "size": "Текст: {{size}}"
+        "forget": "Забыть"
+      }
     },
     "card": {
       "draft": "Черновик",
@@ -298,10 +296,11 @@
       "count_other": "Копии: {{count}} файла, {{size}}",
       "do": {
         "remove": "Убрать копии",
-        "confirm": "Убрать"
+        "confirm": "Убрать",
+        "cancel": "Отмена"
       },
       "will": "Уберём {{count}}.",
-      "nowhere": "{{count}} больше нигде нет.",
+      "nowhere": "Оставим {{count}}.",
       "drives": "Останутся на дисках: {{drives}}."
     },
     "backup": {

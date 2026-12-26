@@ -78,9 +78,8 @@ test("«Сохранить»: short and different passwords are refused here, th
   const region = await profile();
   await user.click(await within(region).findByRole("button", { name: "Сохранить" }));
   const dialog = await screen.findByRole("dialog");
-  expect(
-    within(dialog).getByText("Личный ключ только у вас: потеряете — сделаете новый."),
-  ).toBeInTheDocument();
+  expect(within(dialog).getByRole("heading", { name: "Сохранить ключ" })).toBeInTheDocument();
+  expect(within(dialog).getByText("Ключ только у вас. Потеряете — сделаете новый.")).toBeInTheDocument();
   const [password, again] = within(dialog).getAllByDisplayValue("") as [HTMLElement, HTMLElement];
   await user.type(password, "липа-Кедр");
   expect(within(dialog).getByRole("alert")).toHaveTextContent("Ещё 3 знака");
@@ -142,8 +141,7 @@ test("«12 слов»: only for a saved key; the password, the words and the id,
   expect(within(dialog).getByText(`Id: ${shownId(SAMPLE_IDS.made)}`)).toBeInTheDocument();
   expect(within(dialog).getAllByRole("listitem")).toHaveLength(12);
   await user.click(within(dialog).getByRole("button", { name: "Дальше" }));
-  expect(within(dialog).getByText("Слова 3, 7 и 12")).toBeInTheDocument();
-  await user.type(within(dialog).getByLabelText("Слово 3"), SAMPLE_WORDS[2]);
+  await user.type(await within(dialog).findByLabelText("Слово 3"), SAMPLE_WORDS[2]);
   await user.type(within(dialog).getByLabelText("Слово 7"), "zoo");
   await user.type(within(dialog).getByLabelText("Слово 12"), SAMPLE_WORDS[11]);
   await user.click(within(dialog).getByRole("button", { name: "Готово" }));
@@ -172,6 +170,8 @@ test("«Ввести ключ» by words: the own-key line, no «Провери�
   const dialog = await screen.findByRole("dialog");
   expect(within(dialog).getByText(/^Только свой ключ · личных записей здесь: \d+$/)).toBeInTheDocument();
   expect(within(dialog).getByRole("button", { name: "Файл" })).toBeInTheDocument();
+  // the file mode is open from the start: its own button opens the picker, the tab only switches
+  expect(within(dialog).getByRole("button", { name: "Выбрать файл" })).toBeInTheDocument();
   expect(within(dialog).queryByRole("button", { name: /Проверить|Готово/ })).not.toBeInTheDocument();
   await user.click(within(dialog).getByRole("button", { name: "12 слов" }));
   const field = within(dialog).getByRole("textbox", { name: "12 слов" });

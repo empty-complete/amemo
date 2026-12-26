@@ -130,35 +130,27 @@ function Area({
   id,
   value,
   onChange,
-  help,
   placeholder,
   invalid,
 }: {
   id: string;
   value: string;
   onChange: (v: string) => void;
-  help: string;
   placeholder?: string;
   invalid?: boolean;
 }) {
   const area = useRef<HTMLTextAreaElement>(null);
   useAutoGrow(area, value, 3, 12);
   return (
-    <>
-      <textarea
-        ref={area}
-        id={id}
-        className="tw-form__area"
-        value={value}
-        placeholder={placeholder}
-        aria-describedby={`${id}-help`}
-        aria-invalid={invalid || undefined}
-        onChange={(e) => onChange(e.target.value)}
-      />
-      <span className="tw-form__help" id={`${id}-help`}>
-        {help}
-      </span>
-    </>
+    <textarea
+      ref={area}
+      id={id}
+      className="fld tw-form__area"
+      value={value}
+      placeholder={placeholder}
+      aria-invalid={invalid || undefined}
+      onChange={(e) => onChange(e.target.value)}
+    />
   );
 }
 
@@ -312,7 +304,10 @@ export function DeviationForm({ was: wasRef, about: aboutRef }: { was?: string; 
   };
   const id = (x: string) => `${base}-${x}`;
   // поле, которого не хватает, отмечено, когда форму уже начали заполнять
-  const touched = tried || !!(v.was || v.wasText.trim() || v.failed.trim() || v.decided.trim());
+  // «было», подставленное со страницы записи или файла, — ещё не заполнение
+  const prefilled = !!wasRef && v.was?.ref === wasRef;
+  const touched =
+    tried || !!((v.was && !prefilled) || v.wasText.trim() || v.failed.trim() || v.decided.trim());
   const bad = (x: string) => touched && lack === x;
   return (
     <form
@@ -323,9 +318,9 @@ export function DeviationForm({ was: wasRef, about: aboutRef }: { was?: string; 
         save();
       }}
     >
-      <h1 id={id("title")} className="title">
-        {t("teamwork.deviation.title")}
-      </h1>
+      <div className="page-head">
+        <h1 id={id("title")}>{t("teamwork.deviation.title")}</h1>
+      </div>
       {issues.length > 0 && (
         <div className="tw-form__error" role="alert">
           <p>{t("teamwork.deviation.rejected")}</p>
@@ -343,7 +338,6 @@ export function DeviationForm({ was: wasRef, about: aboutRef }: { was?: string; 
             id={id("was")}
             value={v.wasText}
             onChange={(x) => set({ wasText: x })}
-            help={t("teamwork.deviation.was_help")}
             placeholder={t("teamwork.deviation.was_text_placeholder")}
             invalid={bad("was")}
           />
@@ -356,11 +350,7 @@ export function DeviationForm({ was: wasRef, about: aboutRef }: { was?: string; 
               search={t("teamwork.deviation.was_search")}
               documents
               invalid={bad("was")}
-              describedBy={`${id("was")}-help`}
             />
-            <span className="tw-form__help" id={`${id("was")}-help`}>
-              {t("teamwork.deviation.was_help")}
-            </span>
           </>
         )}
         {!wasRef && noteAllowed && (
@@ -383,7 +373,7 @@ export function DeviationForm({ was: wasRef, about: aboutRef }: { was?: string; 
           id={id("failed")}
           value={v.failed}
           onChange={(x) => set({ failed: x })}
-          help={t("teamwork.deviation.failed_help")}
+          placeholder={t("teamwork.deviation.failed_help")}
           invalid={bad("failed")}
         />
       </div>
@@ -393,7 +383,7 @@ export function DeviationForm({ was: wasRef, about: aboutRef }: { was?: string; 
           id={id("decided")}
           value={v.decided}
           onChange={(x) => set({ decided: x })}
-          help={t("teamwork.deviation.decided_help")}
+          placeholder={t("teamwork.deviation.decided_help")}
           invalid={bad("decided")}
         />
       </div>
@@ -405,11 +395,7 @@ export function DeviationForm({ was: wasRef, about: aboutRef }: { was?: string; 
           onChange={(p) => set({ about: p })}
           search={t("teamwork.deviation.about_search")}
           invalid={bad("about")}
-          describedBy={`${id("about")}-help`}
         />
-        <span className="tw-form__help" id={`${id("about")}-help`}>
-          {t("teamwork.deviation.about_help")}
-        </span>
       </div>
       <div className="tw-form__field">
         <label htmlFor={id("label")}>{t("teamwork.deviation.label")}</label>
@@ -418,15 +404,11 @@ export function DeviationForm({ was: wasRef, about: aboutRef }: { was?: string; 
           className="fld"
           value={title}
           maxLength={200}
-          aria-describedby={`${id("label")}-help`}
           onChange={(e) => {
             setLabelEdited(true);
             set({ label: e.target.value });
           }}
         />
-        <span className="tw-form__help" id={`${id("label")}-help`}>
-          {t("teamwork.deviation.label_help")}
-        </span>
       </div>
       <div className="tw-form__foot">
         {/* недоступна, но в порядке Tab: с клавиатуры слышно, чего не хватает (aria-describedby и живая строка) */}

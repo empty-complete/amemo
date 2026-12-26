@@ -198,8 +198,8 @@
   max-width: none;
 }
 .home__scope .fld--inline {
-  height: 28px;
-  padding: 0 var(--s-sm);
+  height: 32px;
+  padding: 0 var(--s-xs);
   border: 0;
   border-radius: 999px;
   background: var(--surface-secondary);
@@ -213,7 +213,7 @@
 /* the tag field, «Любой вид» and «Любая папка» are one width with one arrow (the field opens the tag list) */
 .home__scope .fld--inline,
 .home__scope .uisel {
-  width: 10rem;
+  width: 100%;
   max-width: 100%;
 }
 .home__scope .uisel__pill {
@@ -233,7 +233,7 @@
 }
 .home__head h1 {
   margin: 0;
-  font-size: var(--t-section);
+  font-size: var(--t-title);
   font-weight: 600;
 }
 .home__line {
@@ -309,6 +309,13 @@
   color: var(--map-muted);
   font-size: var(--t-meta);
 }
+/* the keys of the map show only while the map has the keyboard focus: a page does not explain itself */
+.home__keys {
+  visibility: hidden;
+}
+.home:has([role="application"]:focus-visible) .home__keys {
+  visibility: visible;
+}
 .home__foot .navlink:first-of-type {
   margin-left: auto;
 }
@@ -337,7 +344,7 @@
   .home__head:not(:has(.navlink)) .home__intro {
     display: contents;
   }
-  /* the vault name, its summary and the actions (author, statistics, filters) each get a full row: the name never
+  /* the heading, its summary and the actions (author, statistics, filters) each get a full row: the heading never
      shares its row with the controls, so it stays on one line */
   .home__head:not(:has(.navlink)) .home__intro h1 {
     grid-column: 1 / -1;

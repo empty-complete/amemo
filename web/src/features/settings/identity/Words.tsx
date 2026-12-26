@@ -60,7 +60,6 @@ export function Words({ onClose }: { onClose: () => void }) {
       setBusy(false);
     }
   };
-  const [a, b, c] = shown?.check ?? [];
   return (
     <KeyDialog
       title={t("identity.words")}
@@ -135,7 +134,6 @@ export function Words({ onClose }: { onClose: () => void }) {
             void check();
           }}
         >
-          <p>{t("identity.words_check", { a, b, c })}</p>
           {shown.check.map((n, i) => (
             <label key={n}>
               {t("identity.word_n", { n })}

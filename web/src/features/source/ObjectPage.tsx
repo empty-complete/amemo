@@ -7,7 +7,7 @@ import { api } from "../../api/client";
 import { type ApiError, errorText, problemText } from "../../api/errors";
 import { contentUrl, q } from "../../api/queries";
 import type { components } from "../../api/schema";
-import { AuthedImg, FileLink } from "../../ui/FileLink";
+import { AuthedImg } from "../../ui/FileLink";
 import { formatDate, formatSize } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { KindChip } from "../../ui/KindChip";
@@ -237,76 +237,80 @@ function ObjectView_({ o }: { o: Obj }) {
 
       <Brief objectId={o.id} />
 
-      <FileBlock o={o} type={fileType(o, lang)} owner={own} />
+      <div className="widgets">
+        <FileBlock o={o} type={fileType(o, lang)} owner={own} />
 
-      {own && <Highlights id={o.id} />}
+        {own && <Highlights id={o.id} />}
 
-      <section className="widget" aria-label={t("source.preview")}>
-        <h2>{t("source.preview")}</h2>
-        {last && !file && <p className="muted">{t("source.state.not_here")}</p>}
-        {file && kind === "pdf" ? (
-          <Suspense fallback={<RegionState state="loading" />}>
-            <div className="objpdf">
-              <PdfPage
+        <section className="widget" aria-label={t("source.preview")}>
+          <h2>{t("source.preview")}</h2>
+          {last && !file && <p className="muted">{t("source.state.not_here")}</p>}
+          {file && kind === "pdf" ? (
+            <Suspense fallback={<RegionState state="loading" />}>
+              <div className="objpdf">
+                <PdfPage
+                  url={contentUrl(o.id, file.n)}
+                  page={pageQuotes.page}
+                  quotes={pageQuotes.quotes}
+                  onQuote={(p) =>
+                    void navigate({ to: "/new", search: { draft: quoteDraft(o, file, p) } as never })
+                  }
+                />
+              </div>
+            </Suspense>
+          ) : file && kind === "sheet" ? (
+            sheets.pending ? (
+              <RegionState state="loading" />
+            ) : sheets.names.length ? (
+              <SheetPreview id={o.id} version={file.n} sheets={sheets.names} cited={ranges} />
+            ) : (
+              <p className="muted">{t("source.no_preview")}</p>
+            )
+          ) : file && kind === "image" ? (
+            <AuthedImg className="objimg" src={contentUrl(o.id, file.n)} alt={name} />
+          ) : file && kind === "docx" ? (
+            <Suspense fallback={<RegionState state="loading" />}>
+              <DocxView
                 url={contentUrl(o.id, file.n)}
-                page={pageQuotes.page}
-                quotes={pageQuotes.quotes}
-                onQuote={(p) =>
-                  void navigate({ to: "/new", search: { draft: quoteDraft(o, file, p) } as never })
-                }
+                quotes={[]}
+                fallback={<TextFragment id={o.id} version={file.n} quotes={[]} />}
               />
-            </div>
-          </Suspense>
-        ) : file && kind === "sheet" ? (
-          sheets.pending ? (
-            <RegionState state="loading" />
-          ) : sheets.names.length ? (
-            <SheetPreview id={o.id} version={file.n} sheets={sheets.names} cited={ranges} />
+            </Suspense>
+          ) : last && kind === "md" ? (
+            <MarkdownView id={o.id} version={last.n} quotes={[]} />
+          ) : last && kind === "slides" ? (
+            <SlidesView id={o.id} version={last.n} slide={slide} onSlide={setSlide} quotes={[]} />
+          ) : last && o.kind === "file" ? (
+            <TextFragment id={o.id} version={last.n} quotes={[]} />
           ) : (
             <p className="muted">{t("source.no_preview")}</p>
-          )
-        ) : file && kind === "image" ? (
-          <AuthedImg className="objimg" src={contentUrl(o.id, file.n)} alt={name} />
-        ) : file && kind === "docx" ? (
-          <Suspense fallback={<RegionState state="loading" />}>
-            <DocxView
-              url={contentUrl(o.id, file.n)}
-              quotes={[]}
-              fallback={<TextFragment id={o.id} version={file.n} quotes={[]} />}
-            />
-          </Suspense>
-        ) : last && kind === "md" ? (
-          <MarkdownView id={o.id} version={last.n} quotes={[]} />
-        ) : last && kind === "slides" ? (
-          <SlidesView id={o.id} version={last.n} slide={slide} onSlide={setSlide} quotes={[]} />
-        ) : last && o.kind === "file" ? (
-          <TextFragment id={o.id} version={last.n} quotes={[]} />
-        ) : (
-          <p className="muted">{t("source.no_preview")}</p>
-        )}
-      </section>
+          )}
+        </section>
+      </div>
 
       <div className="widgets">
-        <section className="widget" aria-label={t("source.cited_by")}>
-          <h2>{t("source.cited_by")}</h2>
-          <ul className="cites">
-            {cited.map((c) => (
-              <li key={`${c.record.ref}-${JSON.stringify(c.selectors)}`}>
-                <Link {...recordPath(c.record.ref)} className="cite">
-                  {c.record.kind && <KindChip kind={c.record.kind} />}
-                  <span className="cite__main">
-                    <span>{c.record.label}</span>
-                    <span className="muted">
-                      {placeText(c.selectors, t)}
-                      {c.quote ? ` · «${c.quote}»` : ""}
+        {cited.length > 0 && (
+          <section className="widget" aria-label={t("source.cited_by")}>
+            <h2>{t("source.cited_by")}</h2>
+            <ul className="cites">
+              {cited.map((c) => (
+                <li key={`${c.record.ref}-${JSON.stringify(c.selectors)}`}>
+                  <Link {...recordPath(c.record.ref)} className="cite">
+                    {c.record.kind && <KindChip kind={c.record.kind} />}
+                    <span className="cite__main">
+                      <span>{c.record.label}</span>
+                      <span className="muted">
+                        {placeText(c.selectors, t)}
+                        {c.quote ? ` · «${c.quote}»` : ""}
+                      </span>
                     </span>
-                  </span>
-                  <VerdictText verdict={c.verdict} />
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </section>
+                    <VerdictText verdict={c.verdict} />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
 
         <section className="widget" aria-label={t("source.versions")}>
           <h2>{t("source.versions")}</h2>
@@ -345,10 +349,7 @@ function ObjectView_({ o }: { o: Obj }) {
       </div>
       {last && (
         <footer className="foot">
-          <FileLink className="navlink" href={contentUrl(o.id, last.n)} target="_blank" rel="noreferrer">
-            <Icon name="external" />
-            {t("source.open_file")}
-          </FileLink>
+          {/* the file opens from the block «Файл» above: one «Открыть» on the page */}
           <DocumentActions id={o.id} />
           <span className="spacer" />
           <code className="ref">{o.id}</code>
