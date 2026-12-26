@@ -43,7 +43,7 @@ type Step =
   | { kind: "busy"; picked?: Picked }
   | { kind: "preview"; picked: Picked; preview: MigrationPreview }
   | { kind: "run"; picked: Picked; id: string; rejected?: boolean }
-  | { kind: "error"; picked?: Picked; message: string; retry: () => void };
+  | { kind: "error"; picked?: Picked; message: string; retry: () => void; empty?: boolean };
 
 /** The run on this device, so the section finds it again after the window was closed. */
 export const savedRun = () => readRun<Picked>();
@@ -89,7 +89,14 @@ export function MigrationFlow({ onExit }: { onExit: () => void }) {
     return run ? { kind: "run", picked: run.picked, id: run.id } : { kind: "source" };
   });
   const fail = (e: unknown, picked: Picked | undefined, retry: () => void) =>
-    setStep({ kind: "error", picked, message: errorText(e, t("region.offline")), retry });
+    setStep({
+      kind: "error",
+      picked,
+      message: errorText(e, t("region.offline")),
+      retry,
+      // a folder without notes gives the same answer again: the way out is another folder
+      empty: e instanceof ApiError && e.code === "migration_empty",
+    });
 
   const inspect = async (picked: Picked) => {
     setStep({ kind: "busy", picked });
@@ -176,12 +183,20 @@ export function MigrationFlow({ onExit }: { onExit: () => void }) {
         <strong>{t("migrate.failed")}</strong>
         <p>{step.message}</p>
         <div className="migr__actions">
-          <Button size="sm" variant="secondary" onPress={step.retry}>
-            {t("region.retry")}
-          </Button>
-          <Button size="sm" variant="ghost" onPress={() => setStep({ kind: "source", app })}>
-            {t("migrate.change")}
-          </Button>
+          {step.empty ? (
+            <Button size="sm" variant="secondary" onPress={() => setStep({ kind: "source", app })}>
+              {t("migrate.other_folder")}
+            </Button>
+          ) : (
+            <>
+              <Button size="sm" variant="secondary" onPress={step.retry}>
+                {t("region.retry")}
+              </Button>
+              <Button size="sm" variant="ghost" onPress={() => setStep({ kind: "source", app })}>
+                {t("migrate.change")}
+              </Button>
+            </>
+          )}
         </div>
       </div>
     );
@@ -284,7 +299,6 @@ function SourceStep({
           <Icon name="folder" />
           <span className="migr__tiletext">
             <label htmlFor="migr-path">{t("migrate.folder")}</label>
-            <span className="migr__muted migr__meta">{t(k("folder_hint"))}</span>
             <input
               id="migr-path"
               className="fld migr__path"
@@ -330,7 +344,7 @@ function SourceStep({
         <Icon name="zip" />
         <span className="migr__tiletext">
           <span>{t(k("zip"))}</span>
-          <span className="migr__muted migr__meta">{t(k("zip_hint"))}</span>
+          {i18n.exists(k("zip_hint")) && <span className="migr__muted migr__meta">{t(k("zip_hint"))}</span>}
         </span>
         <Button size="sm" variant="secondary" onPress={() => file.current?.click()}>
           {t("migrate.zip_pick")}
@@ -348,7 +362,7 @@ function SourceStep({
           }}
         />
       </div>
-      <p className="migr__muted migr__meta">{t(k("skipped"))}</p>
+      {i18n.exists(k("skipped")) && <p className="migr__muted migr__meta">{t(k("skipped"))}</p>}
     </div>
   );
 }
@@ -1145,7 +1159,6 @@ function RunStep({
           </Button>
         )}
       </div>
-      {!m.existing && <p className="migr__muted migr__meta">{t("migrate.chosen_hint", { crystal })}</p>}
     </div>
   );
 }

@@ -167,7 +167,8 @@ export function RecordParts({
 export function SupersededBar({ view }: { view: View }) {
   const { t } = useTranslation();
   const links = useQuery({ ...q.links(view.ref), enabled: view.status === "superseded" });
-  if (view.status !== "superseded" || links.isPending) return null;
+  // a merged record: the merge bar above already says where it went
+  if (view.status !== "superseded" || view.merge?.into || links.isPending) return null;
   const by = (links.data ?? []).find((l) => l.rel === "supersedes" && l.direction === "in");
   return (
     <p className="tw-band tw-band--warn" role="note">

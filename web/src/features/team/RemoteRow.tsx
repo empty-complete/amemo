@@ -189,7 +189,6 @@ export function RemoteRow({
               icon="team"
               label={t("team.team_open")}
               aria-expanded={open}
-              className="cryrow__first"
               onPress={() => setOpen((x) => !x)}
             />
           )}
@@ -272,7 +271,8 @@ export function RemoteRow({
           )}
         </div>
       )}
-      {(steps.length > 0 || state !== "in_sync") && (
+      {/* «pending»: the row already says «N записей не отправлены» */}
+      {(steps.length > 0 || (state !== "in_sync" && state !== "pending")) && (
         <div className="teamrow__do" data-state={state}>
           <p>{line}</p>
           {state === "conflict" && <RawDetails text={remote.error} />}

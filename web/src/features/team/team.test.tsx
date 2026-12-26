@@ -87,11 +87,15 @@ const CASES: [LinkState, Record<string, unknown>, RegExp | null][] = [
     /2 документа сервера отложено: a reference outside the crystal.*1 версии нет на сервере/,
   ],
   ["offline", { state: "offline", unsent: 1 }, /Записи уйдут, когда связь будет/],
-  ["revoked", { state: "revoked" }, /Попросите приглашение устройства и подключитесь/],
+  ["revoked", { state: "revoked" }, /Доступ отозван\. Попросите новое приглашение/],
   ["other_server", { state: "other_server" }, /Подключитесь по новому приглашению/],
   ["history_changed", { state: "history_changed" }, /Подключитесь по новому приглашению/],
   ["format_newer", { state: "format_newer" }, /Обновите amemo/],
-  ["conflict", { state: "conflict", error: "the base differs" }, /не подошёл\. Обмен повторится сам/],
+  [
+    "conflict",
+    { state: "conflict", error: "the base differs" },
+    /ошибкой\. Не проходит — напишите администратору/,
+  ],
   // the log-in by key (net-10): two words and the button «Подключить»
   ["detached", { state: "detached", sync: false }, /Не подключён.*Подключить/],
   ["ontology_changed", { state: "ontology_changed", unsent: 1 }, /Примите схему сервера/],
@@ -315,7 +319,7 @@ test("turning off lists records not sent and asks for a personal crystal", async
   const names = within(dialog).getByRole("list", { name: "Не отправлены: 2" });
   expect(names).toHaveTextContent("Замер ветра");
   expect(dialog.querySelector(".infotip__text")).not.toHaveTextContent("Замер ветра");
-  expect(selectTrigger("Личный кристалл", dialog)).toHaveTextContent(db.crystals[0]?.name ?? "");
+  expect(selectTrigger("Перенести в", dialog)).toHaveTextContent(db.crystals[0]?.name ?? "");
   await user.click(within(dialog).getByRole("button", { name: "Хранить кратко" }));
   expect(await screen.findByText("«Метеостанция» хранится кратко.")).toBeInTheDocument();
 });
@@ -458,8 +462,9 @@ test("publish: the chain, by hand with what is still missing, then a confirmatio
   await renderWithApp(<PublishDialog refs={[A3]} label="Погрешность" onClose={() => {}} />);
   const dialog = await screen.findByRole("dialog", { name: "Опубликовать в облачный кристалл" });
   expect(await within(dialog).findByText(/ссылается на 1 личную запись/)).toBeInTheDocument();
-  expect(within(dialog).getByRole("radio", { name: "Только эту запись" })).toBeDisabled();
-  expect(within(dialog).getByText(ru.team.publish.only_off)).toBeInTheDocument();
+  // nothing personal is chosen without a press
+  expect(within(dialog).getByRole("radio", { name: /Всю цепочку/ })).not.toBeChecked();
+  expect(within(dialog).getByRole("radio", { name: "Выбрать вручную" })).not.toBeChecked();
   await user.click(within(dialog).getByRole("radio", { name: "Выбрать вручную" }));
   await user.click(within(dialog).getByRole("checkbox", { name: "Метеостанция МС-1" }));
   expect(await within(dialog).findByText(/Ссылки ведут ещё на 1 личную запись/)).toBeInTheDocument();
@@ -577,7 +582,7 @@ test("removing a member asks once and says what happens", async () => {
   const members = await screen.findByRole("region", { name: "Участники" });
   const buttons = await within(members).findAllByRole("button", { name: "Исключить" });
   await user.click(buttons[0] as HTMLElement);
-  const dialog = await screen.findByRole("alertdialog", { name: "Исключить Борис?" });
+  const dialog = await screen.findByRole("alertdialog", { name: "Исключить участника?" });
   expect(dialog).toHaveTextContent(/сразу потеряет доступ на всех устройствах/);
   await user.click(within(dialog).getByRole("button", { name: "Исключить" }));
   await waitFor(() => expect(team.members[1]?.removed_at).toBeTruthy());

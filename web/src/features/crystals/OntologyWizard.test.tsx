@@ -101,6 +101,8 @@ test("one archive is uploaded and read by the service; definitions are rows, not
   expect(await screen.findByText("ontology.zip")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /Локальный файл схемы/ })).toBeNull();
   await user.click(screen.getByRole("button", { name: "Посмотреть изменения" }));
+  // a change is named by the definitions, not by its code
+  expect(await screen.findByText("Добавлены · Вид: Опыт")).toBeInTheDocument();
   await user.click(await screen.findByText(/Виды, поля и правила связей · 4/));
   expect(screen.getByText(/· Опыт · Из работы/)).toBeVisible();
   expect(screen.getByText(/нужно: tests → claim · желательно: cites · нужно поле: body/)).toBeVisible();
@@ -128,7 +130,10 @@ test("a Git branch is sent as a ref and the preview names the pinned commit", as
   await user.clear(screen.getByLabelText("Ветка, тег или коммит"));
   await user.type(screen.getByLabelText("Ветка, тег или коммит"), "v1.2");
   await user.click(screen.getByRole("button", { name: "Посмотреть изменения" }));
-  // the commit is shortened to 8 characters; the copy icon takes the whole value
+  // the commit, under «Дополнительно» of the preview, is shortened to 8 characters; the copy icon takes the whole value
+  await screen.findByText(/Проверено записей/);
+  const more = screen.getAllByRole("button", { name: "Дополнительно" });
+  await user.click(more[more.length - 1] as HTMLElement);
   expect(await screen.findByText("c".repeat(8))).toBeVisible();
   expect(screen.queryByText("c".repeat(40))).toBeNull();
   expect(sent).toEqual({

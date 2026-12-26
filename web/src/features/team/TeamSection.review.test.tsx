@@ -177,8 +177,10 @@ test("«Вошли за 7 дней» counts the members fetched when the window 
     tokens: 1,
   });
   await user.click(remove[0] as HTMLElement);
-  const dialog = await screen.findByRole("alertdialog", { name: "Исключить Борис?" });
-  expect(await within(dialog).findByRole("checkbox", { name: "Вошли за 7 дней: 1" })).toBeChecked();
+  const dialog = await screen.findByRole("alertdialog", { name: "Исключить участника?" });
+  expect(
+    await within(dialog).findByRole("checkbox", { name: "Исключить и вошедших по приглашению: 1" }),
+  ).toBeChecked();
 });
 
 test("limits speak of the action: an invitation and a token for AI", async () => {

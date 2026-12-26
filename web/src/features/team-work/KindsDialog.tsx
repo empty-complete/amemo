@@ -107,12 +107,7 @@ export function KindsDialog({
               {crystal.name}
             </p>
             {!editable && <p>{t("teamwork.kinds.admin_only")}</p>}
-            {kinds.data &&
-              (kinds.data.restricted ? (
-                <p>{t("teamwork.kinds.objects_always")}</p>
-              ) : (
-                <p>{t("teamwork.kinds.all_allowed")}</p>
-              ))}
+            {kinds.data?.restricted && <p>{t("teamwork.kinds.objects_always")}</p>}
             {failure && (
               <p className="tw-form__error" role="alert">
                 {failure}

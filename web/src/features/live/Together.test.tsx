@@ -81,7 +81,7 @@ describe("TogetherBar", () => {
     );
     expect(await screen.findByText("Не вошло: 1")).toBeTruthy();
     fireEvent.click(await screen.findByRole("button", { name: "Показать" }));
-    expect(await screen.findByText("label")).toBeTruthy();
+    expect(await screen.findByText("Заголовок")).toBeTruthy();
   });
 
   it("the end of access keeps the text: copy or download", async () => {

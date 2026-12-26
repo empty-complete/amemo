@@ -13,6 +13,9 @@
   color: var(--foreground);
   font-size: var(--t-label);
 }
+.note > .tw-band {
+  margin-bottom: 8px;
+}
 .tw-band > svg {
   margin-top: 2px;
   color: var(--muted);
@@ -50,6 +53,11 @@
   letter-spacing: 0.02em;
   text-transform: uppercase;
 }
+/* the text of a card ends at its padding: the last paragraph of the body keeps no margin of its own */
+.tw-part > :last-child,
+.tw-part > :last-child > :last-child {
+  margin-bottom: 0;
+}
 .tw-part__text {
   margin: 0;
   overflow-wrap: anywhere;
@@ -58,6 +66,7 @@
 .tw-state {
   justify-self: start;
   display: inline-flex;
+  justify-self: start;
   align-items: center;
   gap: 4px;
   padding: 2px 8px;

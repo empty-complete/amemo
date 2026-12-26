@@ -22,7 +22,6 @@ import {
   eventKind,
   explicitly,
   markable,
-  markDate,
   mergeNews,
   type NewsRow,
   notShown,
@@ -178,11 +177,6 @@ export function NewsPage({ all = false }: { all?: boolean }) {
   const more = limit < NEWS_MAX && answers.some((a) => a.data && a.data.events.length < a.data.unread);
   const hiddenRest =
     !all && answers.some((a) => a.data && (a.data.unread_all ?? a.data.unread) > a.data.unread);
-  const lastMark = answers
-    .map((a) => markDate(a.data?.mark))
-    .filter((x): x is string => !!x)
-    .sort()
-    .pop();
   const fetched = answers
     .map((a) => a.data?.fetched_at)
     .filter((x): x is string => !!x)
@@ -284,11 +278,6 @@ export function NewsPage({ all = false }: { all?: boolean }) {
       ) : !rows.length ? (
         <div className="region-msg tw-news__empty">
           <p>{t("teamwork.news.empty")}</p>
-          {lastMark && (
-            <p className="muted">
-              {t("teamwork.news.last_mark", { when: formatDate(lastMark, lang, true) })}
-            </p>
-          )}
         </div>
       ) : (
         <>

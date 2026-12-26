@@ -421,7 +421,6 @@ test("доступность формы: поиск записи — combobox с
   );
   await renderWithApp(<DeviationForm />, "/new");
   const was = await screen.findByRole("combobox", { name: "Было" });
-  expect(was).toHaveAccessibleDescription("Запись или документ. Можно вписать текстом.");
   await user.type(was, "Анкер");
   expect(await screen.findByRole("listbox")).toBeInTheDocument();
   expect(was).toHaveAttribute("aria-expanded", "true");
@@ -613,4 +612,23 @@ test("«было» — файл в кристалле, где человек т�
   } finally {
     rememberCrystal(null);
   }
+});
+
+test("форма, открытая с файла: подставленное «Было» ещё не заполнение, «Не прошло» не красное", async () => {
+  const OBJ = "019a0000-0000-7000-8000-00000000000b";
+  server.use(
+    http.get(`/api/v1/objects/${OBJ}`, () =>
+      HttpResponse.json({
+        id: OBJ,
+        kind: "file",
+        original_name: "схема.pdf",
+        media_type: "application/pdf",
+        versions: [{ n: 1, digest: "abc", size: 10, recorded_at: "2026-12-14T09:00:00Z", cited_by: 0 }],
+        cited_by: [],
+      }),
+    ),
+  );
+  await renderWithApp(<DeviationForm was={`obj:${OBJ}`} />, "/new");
+  expect(await screen.findByText("схема.pdf")).toBeInTheDocument();
+  expect(screen.getByRole("textbox", { name: "Не прошло" })).not.toHaveAttribute("aria-invalid");
 });
