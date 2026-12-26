@@ -226,6 +226,7 @@ def test_restore_refuses_unsafe_targets_before_writing(pgdb, tmp_path, docs, mon
         assert conn.execute("SELECT count(*) FROM pg_tables WHERE schemaname = 'public'").fetchone()[0] == 0
 
 
+@pytest.mark.serial(reason="needs the test server for itself")
 def test_verify_restores_into_a_temporary_database_and_searches(pgdb, tmp_path, docs):
     src = pgdb()
     fill(src, tmp_path / "objects", docs)
