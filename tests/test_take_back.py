@@ -211,3 +211,38 @@ def test_read8_copies_files_0_taken_back_never_drops_the_persons_own_file(two, t
         assert cloud_file.taken(b.conn, pulled) == []
     finally:
         view_cache.configure(None)
+
+
+@pytest.mark.parametrize("order", ["a_ticked_b_not", "a_not_b_ticked"])
+def test_read9_files_import_0_a_colleague_without_the_tick_keeps_no_file_after_taking_back(two, tmp_path, order):
+    """Two members cite one file under two objects, only one with the tick. The sender takes it back: the bytes go,
+    the file is not stored, its page text goes, and the full snapshot leaves both versions outside."""
+    from amemo import backup
+    from amemo.ocfl_store import ObjectStore
+    from test_files_optional import cite, publish
+    from test_service_write import V1
+    from test_team_service import auth
+    a, b, server, http, world = two["a"], two["b"], two["server"], two["http"], two["world"]
+    record, version = cite(a)
+    publish(a, record, files={version.digest: order == "a_ticked_b_not"})
+    a.exchange()
+    mine, same = cite(b, "мой протокол.md")
+    assert same.digest == version.digest and same.object_id != version.object_id
+    publish(b, mine, files={same.digest: order == "a_not_b_ticked"})
+    b.exchange()
+    sender = a if order == "a_ticked_b_not" else b
+    sync.take_back(sender.conn, sender.name, version.digest, store=sender.store)
+    assert not sync_docs.stored(server, sync_docs.team_crystal(server), version.digest)
+    assert server.execute("SELECT count(*) FROM object_text WHERE digest = %s", (version.digest,)).fetchone() == (0,)
+    reader = auth(world, "reader")
+    held = server.execute("SELECT object_id, n FROM object_version WHERE digest = %s", (version.digest,)).fetchall()
+    assert len(held) == 2
+    for oid, n in held:
+        answer = http.get(f"{V1}/objects/{oid}/versions/{n}/text", headers=reader)
+        assert answer.status_code == 404 and answer.json()["code"] == "not_sent", answer.text
+    store = ObjectStore(tmp_path / "objects")
+    kept, outside, _ = backup._split_versions(server, store, backup._file_versions(server))
+    kept, outside = backup._required(server, store, kept, outside)
+    assert version.digest not in {v["digest"] for v in kept}
+    assert len([v for v in outside if v["digest"] == version.digest]) == 2
+

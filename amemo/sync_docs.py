@@ -1012,6 +1012,15 @@ def _senders(conn, digest: str) -> dict:
         "WHERE v.digest = %s AND c.person IS NOT NULL ORDER BY v.object_id, r.recorded_at, r.id", (digest,)).fetchall())
 
 
+def _holds(conn, store, object_id, digest: str) -> bool:
+    """The store holds the bytes of this digest for the object (a copy under the object or in the digest layout)."""
+    from . import objects
+    if store is None:
+        return False
+    return any(objects._copy_file(store, object_id, n, digest) is not None for (n,) in conn.execute(
+        "SELECT n FROM object_version WHERE object_id = %s AND digest = %s", (object_id, digest)).fetchall())
+
+
 def take_back(conn: psycopg.Connection, store, digest: str, *, person, role: str | None) -> dict:
     """DELETE /sync/objects/{digest} — «Забрать файл» (lit-31, литература 10.7): отправитель байт или администратор
     убирает байты файла с сервера. Записи и свидетельства остаются; версия файла остаётся без байт (stored false), и
@@ -1037,7 +1046,10 @@ def take_back(conn: psycopg.Connection, store, digest: str, *, person, role: str
             raise SyncError("only the person who sent the file or an administrator takes it back", code="not_yours",
                             status=403)
         drop_from = set(_objects_of(conn, digest)) if admin else mine
-        others = sorted((o for o in _objects_of(conn, digest) if o not in drop_from), key=str)
+        # only an object whose bytes the store really holds keeps the file: a member who cited the same file
+        # without its tick has a version and no bytes (read-9 files-import-0)
+        others = sorted((o for o in _objects_of(conn, digest)
+                         if o not in drop_from and _holds(conn, store, o, digest)), key=str)
         if others:
             # another person's object still holds the bytes: they stay, and that person is now the sender
             heir = senders.get(others[0])
