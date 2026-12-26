@@ -15,7 +15,7 @@ from datetime import date
 
 from .. import cards
 
-_DOI = re.compile(r"\b10\.\d{4,9}/[^\s<>\"'«»]+", re.I)
+_DOI = re.compile(r"\b10\.\d{4,9}/[^\s<>\"'«»]{1,300}", re.I)   # with an upper length: cleaning stays cheap
 _ARXIV = re.compile(r"\barxiv:\s*(\d{4}\.\d{4,5}(?:v\d+)?|[a-z\-]+(?:\.[A-Z]{2})?/\d{7}(?:v\d+)?)", re.I)
 _ISBN = re.compile(r"ISBN(?:-1[03])?:?\s*((?:97[89][\s\-–]?)?(?:\d[\s\-–]?){9}[\dXx])")
 _YEAR = re.compile(r"(?<!\d)(1[89]\d\d|20\d\d)(?!\d)")

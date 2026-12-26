@@ -1,4 +1,6 @@
 """Шаг 1 по образцу (литература, lit-20): П5.9 и части набора П5.22, без базы, и шаг 1 у добавленного файла (CI)."""
+import time
+
 from amemo.cite.patterns import designations, dois, find
 
 pytest_plugins = ["test_service_write"]
@@ -65,3 +67,9 @@ def test_an_added_article_gets_its_title_year_and_doi_by_pattern_without_the_net
     assert body["bib"]["title"] == "Wind loads on tall buildings" and body["bib"]["issued"] == {"date-parts": [[2019]]}
     trusted = kb.execute("SELECT trusted FROM card_key WHERE atom_id = %s AND kind = 'doi'", (atom_id,)).fetchone()[0]
     assert trusted is False
+
+
+def test_a_doi_followed_by_very_many_brackets_is_cleaned_at_once():
+    started = time.monotonic()
+    assert dois("doi: 10.1234/abc" + ")" * 200_000) == ["10.1234/abc"]
+    assert time.monotonic() - started < 2
