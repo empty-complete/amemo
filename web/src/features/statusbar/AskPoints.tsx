@@ -74,11 +74,16 @@ export function AsksPoint() {
   const crystals = list.data?.crystals ?? [];
   useEffect(() => {
     const seen = read<Record<string, number>>(ASKS, {});
+    let lowered = false;
     for (const c of crystals) {
       const team = c.remote?.role === "admin" ? c.remote.team : null;
       const id = `asks:${c.id}`;
       const count = team?.asks ?? 0;
-      if (count === 0 && seen[c.id]) write(ASKS, { ...seen, [c.id]: 0 }); // a new request after none points again
+      // an answered, withdrawn or expired request lowers the number seen, so a new one after it points again
+      if (count < (seen[c.id] ?? 0)) {
+        seen[c.id] = count;
+        lowered = true;
+      }
       if (count === 0 || (seen[c.id] ?? 0) >= count) {
         takePoint(id);
         continue;
@@ -94,6 +99,7 @@ export function AsksPoint() {
         },
       });
     }
+    if (lowered) write(ASKS, seen);
   }, [crystals, t]);
   return null;
 }

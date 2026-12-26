@@ -4,7 +4,7 @@ import { act, waitFor } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { keyMock } from "../../mocks/keys";
 import { server } from "../../mocks/node";
-import { connectTeam } from "../../mocks/team";
+import { connectTeam, TEAM } from "../../mocks/team";
 import { renderWithApp } from "../../test/render";
 import { AcceptedPoint, AsksPoint } from "./AskPoints";
 import { MadeOnPoint } from "./NewId";
@@ -73,4 +73,18 @@ test("«Ваш id сделан на …» first, then «Вас приняли»,
   );
   await new Promise((r) => setTimeout(r, 50));
   expect(currentPoint()).toBeNull();
+});
+
+test("«Заявки» points again for a new request after one of the seen ones was answered", async () => {
+  window.localStorage.setItem("amemo.team.asks_seen", JSON.stringify({ [TEAM]: 2 }));
+  connectTeam({ role: "admin", team: { pass_on: false, joined: null, name: null, asks: 1 } });
+  const view = await renderWithApp(<AsksPoint />);
+  await waitFor(() =>
+    expect(JSON.parse(window.localStorage.getItem("amemo.team.asks_seen") ?? "{}")).toEqual({ [TEAM]: 1 }),
+  );
+  expect(currentPoint()).toBeNull();
+  view.unmount();
+  connectTeam({ role: "admin", team: { pass_on: false, joined: null, name: null, asks: 2 } });
+  await renderWithApp(<AsksPoint />);
+  await waitFor(() => expect(currentPoint()?.label).toBe("Заявки: 2"));
 });
