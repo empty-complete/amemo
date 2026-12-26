@@ -406,6 +406,8 @@
   "finding_next": "Что сделать: {{action}}",
   "finding_sources": "Источники",
   "finding_open": "Открыть запись",
+  "record_kind": "Вид записи",
+  "record_kinds": { "note": "Заметка", "question": "Вопрос" },
   "finding_links": "Связи",
   "record": "Запись",
   "pages_read": "Прочитано страниц: {{read}} из {{total}}",

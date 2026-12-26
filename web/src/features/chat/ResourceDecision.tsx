@@ -204,10 +204,7 @@ export function ResourceDecision({
         <p className="muted">
           {p.cost == null
             ? t("dialogue.resource.switch_detail_unknown", { clients: names })
-            : t("dialogue.resource.switch_detail", {
-                clients: names,
-                cost: usd(p.cost, i18n.language),
-              })}
+            : t("dialogue.resource.switch_detail", { clients: names, cost: usd(p.cost, i18n.language) })}
         </p>
       )}
       {/* the answers in one row: the free one first, the paid one apart, stopping as an icon at the end */}

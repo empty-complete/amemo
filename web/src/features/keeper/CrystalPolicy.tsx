@@ -13,10 +13,7 @@ export function CrystalPolicy({ scope }: { scope: unknown[] }) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const key = ["catalyst-policy", ...scope];
-  const query = useQuery({
-    queryKey: key,
-    queryFn: async () => data(await api.GET("/catalyst/policy")),
-  });
+  const query = useQuery({ queryKey: key, queryFn: async () => data(await api.GET("/catalyst/policy")) });
   const save = useMutation({
     mutationFn: async (body: Change) => data(await api.PUT("/catalyst/policy", { body })),
     onSuccess: (value) => {

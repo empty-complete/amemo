@@ -406,6 +406,8 @@
   "finding_next": "Next: {{action}}",
   "finding_sources": "Sources",
   "finding_open": "Open the record",
+  "record_kind": "Kind of record",
+  "record_kinds": { "note": "Note", "question": "Question" },
   "finding_links": "Links",
   "record": "Record",
   "pages_read": "Pages read: {{read}} of {{total}}",

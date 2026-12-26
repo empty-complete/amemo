@@ -224,10 +224,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   const personalCopy = async () => {
     try {
       const made = data(
-        await api.POST("/records/{ref}/personal-copy", {
-          params: { path: { ref: view.ref } },
-          body: {},
-        }),
+        await api.POST("/records/{ref}/personal-copy", { params: { path: { ref: view.ref } }, body: {} }),
       );
       // новая запись — в списках, папках, счётчиках и на карте сразу, без ожидания перечитывания (M5, M10)
       void qc.invalidateQueries();
@@ -404,18 +401,13 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                   disabledKeys={blocked ? ["move", "crystal", "enqueue"] : []}
                   onAction={async (key) => {
                     if (key === "enqueue") {
-                      await api.POST("/review/enqueue", {
-                        body: { ref: view.ref, reason: "audit" },
-                      });
+                      await api.POST("/review/enqueue", { body: { ref: view.ref, reason: "audit" } });
                       setNote(t("edit.enqueued"));
                     }
                     if (key === "beside")
                       navigate({
                         to: "/new",
-                        search: {
-                          about: view.about?.[0]?.ref,
-                          related: view.ref,
-                        } as never,
+                        search: { about: view.about?.[0]?.ref, related: view.ref } as never,
                       });
                     if (key === "agent") setMode(mode === "agent" ? "human" : "agent");
                     if (key === "ref") copy(view.ref, t("record.copied"));
@@ -427,10 +419,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                     if (key === "split" || key === "group") setDerived(key);
                     if (key === "merge") setMerging(true);
                     if (key === "deviation")
-                      navigate({
-                        to: "/new",
-                        search: { kind: "deviation", was: view.ref } as never,
-                      });
+                      navigate({ to: "/new", search: { kind: "deviation", was: view.ref } as never });
                   }}
                 >
                   <Dropdown.Item id="agent" textValue={t("record.mode_agent")}>
@@ -525,10 +514,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                 resume={() => {
                   const current = { ...conflict, revision: saved.revision };
                   saveDraft(editKey, current);
-                  setRejected({
-                    draft: current,
-                    issues: { fields: {}, sources: {}, other: [] },
-                  });
+                  setRejected({ draft: current, issues: { fields: {}, sources: {}, other: [] } });
                 }}
                 discard={() => {
                   dropDraft(editKey);
@@ -567,10 +553,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                   setEditing(false);
                 }}
                 onRejected={(draft, issues) => {
-                  if (issues.stale)
-                    void qc.invalidateQueries({
-                      queryKey: q.record(saved.ref).queryKey,
-                    });
+                  if (issues.stale) void qc.invalidateQueries({ queryKey: q.record(saved.ref).queryKey });
                   setRejected({ draft, issues });
                   setEditing(true);
                 }}
@@ -677,13 +660,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
         </Suspense>
         {toCrystal && (
           <MoveCrystalDialog
-            records={[
-              {
-                ref: view.ref,
-                label: pickText(p.label, lang) || view.ref,
-                crystal: view.crystal,
-              },
-            ]}
+            records={[{ ref: view.ref, label: pickText(p.label, lang) || view.ref, crystal: view.crystal }]}
             count={1}
             refs={[view.ref]}
             onClose={() => setToCrystal(false)}
@@ -723,11 +700,7 @@ export function RecordPage({
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
   const current = useQuery({ ...q.record(recordRef), enabled: !revision });
-  const past = useQuery({
-    ...q.recordAt(recordRef, revision ?? 1),
-    enabled: !!revision,
-    staleTime: 0,
-  });
+  const past = useQuery({ ...q.recordAt(recordRef, revision ?? 1), enabled: !!revision, staleTime: 0 });
   const rec = revision ? past : current;
   if (rec.isPending) return <RegionState state="loading" />;
   if (rec.isError) {

@@ -81,9 +81,7 @@ test("only the first use of a term is marked, and its definition shows on focus 
   expect(marks.map((m) => m.textContent)).toEqual(["seed", "links"]);
   // the chip of an unknown record gets its title
   expect(
-    await screen.findByRole("link", {
-      name: "В-2 завышает влажность при обмерзании",
-    }),
+    await screen.findByRole("link", { name: "В-2 завышает влажность при обмерзании" }),
   ).toBeInTheDocument();
   const seed = marks[0] as HTMLElement;
   await user.tab();

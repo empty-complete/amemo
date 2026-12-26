@@ -94,9 +94,7 @@ function RevisionFinding({
           {/* a duplicate group larger than the cited records */}
           {(item.members ?? 0) > item.evidence.length && (
             <li className="muted">
-              {t("dialogue.revision_more", {
-                count: (item.members ?? 0) - item.evidence.length,
-              })}
+              {t("dialogue.revision_more", { count: (item.members ?? 0) - item.evidence.length })}
             </li>
           )}
           {item.documents.map((d) => (
@@ -199,11 +197,7 @@ export function RevisionReport({
       data(
         await api.POST("/catalyst/jobs/{id}/actions", {
           params: { path: { id: j.id } },
-          body: {
-            action: op,
-            action_key: crypto.randomUUID(),
-            expected_version: j.version,
-          },
+          body: { action: op, action_key: crypto.randomUUID(), expected_version: j.version },
         }),
       );
     },
@@ -214,12 +208,7 @@ export function RevisionReport({
     },
   });
   const remove = useMutation({
-    mutationFn: async () =>
-      data(
-        await api.DELETE("/catalyst/reports/{id}", {
-          params: { path: { id } },
-        }),
-      ),
+    mutationFn: async () => data(await api.DELETE("/catalyst/reports/{id}", { params: { path: { id } } })),
     onSuccess: () => {
       refresh();
       onDeleted?.();
@@ -227,11 +216,7 @@ export function RevisionReport({
   });
   const repeat = useMutation({
     mutationFn: async (mode: "incremental" | "full") =>
-      data(
-        await api.POST("/catalyst/revision/preview", {
-          body: { prior: id, mode },
-        }),
-      ),
+      data(await api.POST("/catalyst/revision/preview", { body: { prior: id, mode } })),
     onSuccess: setOffer,
   });
   const start = useMutation({
@@ -299,10 +284,7 @@ export function RevisionReport({
       <h4>
         {t("dialogue.revision_title")}{" "}
         <time className="muted" dateTime={r.created}>
-          {new Date(r.created).toLocaleString(i18n.language, {
-            dateStyle: "medium",
-            timeStyle: "short",
-          })}
+          {new Date(r.created).toLocaleString(i18n.language, { dateStyle: "medium", timeStyle: "short" })}
         </time>
       </h4>
       <p ref={stateLine} role="status" className="cat-result__state">
@@ -330,11 +312,7 @@ export function RevisionReport({
             ))}
             {reasons.map(([reason, count]) => (
               <div key={reason}>
-                <dt>
-                  {t("dialogue." + reason, {
-                    defaultValue: t("dialogue.coverage_skipped"),
-                  })}
-                </dt>
+                <dt>{t("dialogue." + reason, { defaultValue: t("dialogue.coverage_skipped") })}</dt>
                 <dd>{count}</dd>
               </div>
             ))}
@@ -345,9 +323,7 @@ export function RevisionReport({
         <p>
           {((r.job.switch || r.job.offered || r.job.ended === "key_budget") &&
             t(`dialogue.refused.${r.stopped}`, { defaultValue: "" })) ||
-            t(`dialogue.codes.${r.stopped}`, {
-              defaultValue: t("dialogue.states.failed"),
-            })}
+            t(`dialogue.codes.${r.stopped}`, { defaultValue: t("dialogue.states.failed") })}
         </p>
       )}
       {r.ended && <p>{t(`dialogue.codes.${r.ended}`)}</p>}
@@ -519,10 +495,7 @@ export function RevisionLibrary({
                     })}
                   </span>
                   <span className="muted">
-                    {stateText(t, r.state, {
-                      waiting: r.waiting,
-                      switch: r.cause,
-                    })}
+                    {stateText(t, r.state, { waiting: r.waiting, switch: r.cause })}
                   </span>
                 </button>
               </li>

@@ -158,8 +158,24 @@ def selected_finding(conn, registry, owner, login, job, index):
                 "fingerprint": jobs.digest([str(job), row["version"], index, finding])}
 
 
+RECORD_KINDS = ("note", "question")
+
+
+def _record_kinds(conn, target):
+    """The kinds a new record of the chat may take in the target crystal: note always, question when the crystal has
+    it and its rules allow it."""
+    from .. import team_kinds
+    from ..ontology.registry import concept
+    allowed = team_kinds.effective(conn, target)
+    return ["note"] + [k for k in RECORD_KINDS[1:] if concept(conn, target, "kind", k)
+                       and (not allowed or allowed.allowed is None or k in allowed.allowed)]
+
+
 def propose(conn, registry, owner, login, job, body):
-    if set(body) - {"mode", "finding", "source", "text", "links"} or body.get("mode") not in ("edit", "create"):
+    if set(body) - {"mode", "finding", "source", "text", "links", "kind"} or body.get("mode") not in ("edit", "create"):
+        raise Refused("invalid_proposal")
+    # a new record of the chat is a note, or a question when the person chooses it (catalyst-design ch. 5)
+    if "kind" in body and (body["mode"] != "create" or body["kind"] not in RECORD_KINDS):
         raise Refused("invalid_proposal")
     with conn.transaction():
         row = jobs._row(conn, owner, job, True)
@@ -195,6 +211,9 @@ def propose(conn, registry, owner, login, job, body):
             if target not in visibility.current() or conn.execute("SELECT 1 FROM remote WHERE crystal=%s", (target,)).fetchone():
                 raise Refused("destination_unavailable", 403)
             rules = orchestrator.pinned_rules(conn, target)
+            kinds = _record_kinds(conn, target) if body["mode"] == "create" and not literature else []
+            if body.get("kind", "note") not in kinds and "kind" in body:
+                raise Refused("kind_not_allowed", 409)
             if literature:
                 from .. import team_kinds
                 from ..ontology.registry import concept
@@ -213,6 +232,8 @@ def propose(conn, registry, owner, login, job, body):
                         "model": author["observed_model"]} if not plan["human"] else {"role": "person"})
         elif f.get("citations"):
             plan["citations"] = f["citations"]
+        if body.get("kind", "note") != "note":
+            plan["record_kind"] = body["kind"]
         linked = ["atm:" + atom for atom in row["context"]["scope"]["atoms"]
                   if plan["mode"] != "edit" or atom != src["atom"]]
         # the person may leave out some of the linked records (check boxes of the offer); never add others
@@ -235,7 +256,8 @@ def propose(conn, registry, owner, login, job, body):
                  for ref in linked]
         return {"id": str(id_), "fingerprint": fp, **{k: plan[k] for k in ("kind","citations","author") if k in plan},
                 **{k: plan[k] for k in ("before", "after", "destination", "dependencies")},
-                "destination_name": name[0] if name else "", "links": links}
+                "destination_name": name[0] if name else "", "links": links,
+                **({"kinds": kinds, "record_kind": body.get("kind", "note")} if len(kinds) > 1 else {})}
 
 
 def confirm(conn, registry, owner, login, job, body, store, docs):
@@ -306,7 +328,7 @@ def confirm(conn, registry, owner, login, job, body, store, docs):
                     payload["derived_from"] = list(dict.fromkeys([*payload.get("derived_from", []), *dependencies]))
                 record = {"target": "atom", "record_id": src["atom"], "base_revision": src["number"], "payload": payload}
             else:
-                record = {"target": "atom", "payload": {"kind": plan.get("kind", "note"), "label": {src["language"]: plan["after"][:120]},
+                record = {"target": "atom", "payload": {"kind": plan.get("kind") or plan.get("record_kind", "note"), "label": {src["language"]: plan["after"][:120]},
                           "summary_plain": {src["language"]: plan["after"][:500] if plan.get("kind") else plan["after"]}, "basis": "assumed",
                           "derived_from": plan["dependencies"],
                           "body": {src["language"]: plan["after"]}}}

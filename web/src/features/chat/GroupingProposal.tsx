@@ -55,13 +55,7 @@ export function GroupingProposal({ turn, group, slot, profile, onApplied }: Prop
       {group.molecule_id ? (
         <p role="status">
           {t("chat.group.created")}{" "}
-          <Link
-            to="/"
-            search={{
-              molecule: group.molecule_id,
-              center: group.members[0]?.ref,
-            }}
-          >
+          <Link to="/" search={{ molecule: group.molecule_id, center: group.members[0]?.ref }}>
             {t("chat.group.open")}
           </Link>
         </p>
@@ -91,9 +85,7 @@ export function GroupingProposal({ turn, group, slot, profile, onApplied }: Prop
       {error && (
         <p role="alert" className="chat-error">
           {error instanceof ApiError
-            ? t(`chat.errors.${error.code}`, {
-                defaultValue: errorText(error, t("chat.offline")),
-              })
+            ? t(`chat.errors.${error.code}`, { defaultValue: errorText(error, t("chat.offline")) })
             : errorText(error, t("chat.offline"))}
         </p>
       )}

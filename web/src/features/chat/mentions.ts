@@ -1,13 +1,7 @@
 import { api, data } from "../../api/client";
 import { mentionKind } from "../write/mentionKind";
 
-const kinds = {
-  $: "role",
-  "&": "crystal",
-  "@": "object",
-  "#": "tag",
-  "[[": "atom",
-} as const;
+const kinds = { $: "role", "&": "crystal", "@": "object", "#": "tag", "[[": "atom" } as const;
 export function mentionAt(text: string) {
   const hit = /(?:^|\s)(\[\[|[$&@#])([\p{L}\p{N}_. -]{0,80})$/u.exec(text);
   if (!hit) return null;
@@ -22,9 +16,7 @@ export function mentionAt(text: string) {
 export function findMentions(kind: string, q: string, offset: number, crystal?: string, tag?: string) {
   return api
     .GET("/catalyst/dialogue/mentions", {
-      params: {
-        query: { kind, q, offset, crystal, tag, object_kind: mentionKind() },
-      },
+      params: { query: { kind, q, offset, crystal, tag, object_kind: mentionKind() } },
     })
     .then(data);
 }

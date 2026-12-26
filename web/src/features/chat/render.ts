@@ -43,12 +43,7 @@ export function citedAll(text: string): number[] {
 let md: InstanceType<typeof MarkdownIt> | null = null;
 function parser() {
   if (md) return md;
-  const it = new MarkdownIt({
-    html: false,
-    linkify: true,
-    typographer: false,
-    breaks: false,
-  });
+  const it = new MarkdownIt({ html: false, linkify: true, typographer: false, breaks: false });
   it.renderer.rules.heading_open = () => '<p class="chat-heading"><strong>';
   it.renderer.rules.heading_close = () => "</strong></p>\n";
   it.renderer.rules.table_open = () => '<div class="chat-table"><table>\n';

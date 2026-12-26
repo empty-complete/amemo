@@ -13,14 +13,7 @@ afterEach(async () => {
 test("each number is a link with a glossary word and a hover sentence; the dead entity count is gone", async () => {
   await renderWithApp(
     <StatsCard
-      stats={{
-        atoms: 1155,
-        entities: 0,
-        objects: 279,
-        links: 749,
-        review_open: 12,
-        pending_proposals: 7,
-      }}
+      stats={{ atoms: 1155, entities: 0, objects: 279, links: 749, review_open: 12, pending_proposals: 7 }}
     />,
   );
   await screen.findByText("Atoms");
@@ -35,15 +28,7 @@ test("each number is a link with a glossary word and a hover sentence; the dead 
 
 test("a large review queue offers only to open the queue", async () => {
   await renderWithApp(
-    <StatsCard
-      stats={{
-        atoms: 1155,
-        objects: 279,
-        links: 749,
-        review_open: 896,
-        pending_proposals: 7,
-      }}
-    />,
+    <StatsCard stats={{ atoms: 1155, objects: 279, links: 749, review_open: 896, pending_proposals: 7 }} />,
   );
   expect(await screen.findByRole("link", { name: "Open the review" })).toHaveAttribute("href", "/review");
   expect(screen.queryByRole("button", { name: "Check with another model" })).toBeNull();

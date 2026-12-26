@@ -54,9 +54,7 @@ test("the header shows the model in one quiet line and icon buttons with names",
 test("Enter sends, Shift+Enter makes a new line, and the field keeps focus", async () => {
   const user = userEvent.setup();
   const p = await panel();
-  const field = await p.findByRole("textbox", {
-    name: "Ask about your records",
-  });
+  const field = await p.findByRole("textbox", { name: "Ask about your records" });
   await user.click(field);
   await user.keyboard("First line{Shift>}{Enter}{/Shift}second line");
   expect(field).toHaveValue("First line\nsecond line");
@@ -117,17 +115,8 @@ test("an error says what happened and offers to try again", async () => {
       };
       if (calls === 1)
         return HttpResponse.json(
-          {
-            type: "about:blank",
-            title: "x",
-            status: 503,
-            code: "timeout",
-            detail: "x",
-          },
-          {
-            status: 503,
-            headers: { "Content-Type": "application/problem+json" },
-          },
+          { type: "about:blank", title: "x", status: 503, code: "timeout", detail: "x" },
+          { status: 503, headers: { "Content-Type": "application/problem+json" } },
         );
       await delay(1);
       return HttpResponse.json({
@@ -163,9 +152,7 @@ test("chats can be renamed and deleted; delete asks once", async () => {
   await user.type(input, "Pumps{Enter}");
   expect(await within(list).findByText("Pumps")).toBeInTheDocument();
   await user.click(within(list).getByRole("button", { name: "Delete" }));
-  const confirm = within(list).getByRole("group", {
-    name: "Delete this chat?",
-  });
+  const confirm = within(list).getByRole("group", { name: "Delete this chat?" });
   await user.click(within(confirm).getByRole("button", { name: "Cancel" }));
   expect(within(list).getByText("Pumps")).toBeInTheDocument();
   await user.click(within(list).getByRole("button", { name: "Delete" }));
@@ -200,11 +187,7 @@ test("Questions answer from the glossary without a model, and Esc goes back", as
 test("not connected: one sentence and a button to the Catalyst settings", async () => {
   server.use(
     http.get("/api/v1/chat/agents", () =>
-      HttpResponse.json({
-        ...agents,
-        activity: { state: "disconnected", reason: null },
-        agents: [],
-      }),
+      HttpResponse.json({ ...agents, activity: { state: "disconnected", reason: null }, agents: [] }),
     ),
   );
   const p = await panel();
@@ -240,12 +223,7 @@ test("records of an answer are cards, and the bare [n] marks never show as text"
             answer: "Two notes are about humidity [1], [2]. [9]",
             sources: [
               { ref, revision: 1, label: "Icing", snippet: "x" },
-              {
-                ref: "atm:0193b7c2-5e1a-7d40-9f2e-00000000000b",
-                revision: 1,
-                label: "Error",
-                snippet: "y",
-              },
+              { ref: "atm:0193b7c2-5e1a-7d40-9f2e-00000000000b", revision: 1, label: "Error", snippet: "y" },
             ],
             task: "ask",
             thread,
@@ -268,9 +246,7 @@ test("records of an answer are cards, and the bare [n] marks never show as text"
 test("a running pass is visible: what Catalyst does, and the start button cannot be pressed twice", async () => {
   server.use(http.get("/api/v1/maintenance", () => HttpResponse.json(synthetic.running)));
   const p = await panel();
-  const button = await p.findByRole("button", {
-    name: "Catalyst is looking for links…",
-  });
+  const button = await p.findByRole("button", { name: "Catalyst is looking for links…" });
   expect(button).toBeDisabled();
   expect(
     await p.findByText(/Catalyst (is looking for links|is checking the links it found)$/),
@@ -281,10 +257,7 @@ test("a running pass is visible: what Catalyst does, and the start button cannot
 test("a pass with progress shows how far it is", async () => {
   server.use(
     http.get("/api/v1/maintenance", () =>
-      HttpResponse.json({
-        ...synthetic.running,
-        progress: { done: 34, total: 120 },
-      }),
+      HttpResponse.json({ ...synthetic.running, progress: { done: 34, total: 120 } }),
     ),
   );
   const p = await panel();

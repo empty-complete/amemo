@@ -129,10 +129,7 @@ export function attachLaunch(owner: string, key: string) {
   const entries = launches.get(owner);
   if (!entries) return;
   launches.delete(owner);
-  updateDraft(key, {
-    scoped: true,
-    entries: mergePinned(draft(key).entries ?? [], entries),
-  });
+  updateDraft(key, { scoped: true, entries: mergePinned(draft(key).entries ?? [], entries) });
 }
 export function writeDraft(owner: string, key: string, text: string) {
   const entries = draft(key).entries ?? (text ? freezeContext(visible(owner)) : null);

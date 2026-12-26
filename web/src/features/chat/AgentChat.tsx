@@ -55,10 +55,7 @@ function cardsOf(turn: Turn) {
   const picked = (all.length ? listed(turn.answer) : turn.sources.map((_, i) => i)).flatMap((i) =>
     turn.sources[i] ? [turn.sources[i]] : [],
   );
-  return picked.map((s) => ({
-    ref: s.ref,
-    summary: { label: s.label, snippet: s.snippet },
-  }));
+  return picked.map((s) => ({ ref: s.ref, summary: { label: s.label, snippet: s.snippet } }));
 }
 
 function Exchange({
@@ -239,12 +236,7 @@ function Conversation({
   };
   const onApplied = (updated: Turn) =>
     qc.setQueryData<History>(keyOf(updated.thread), (old) =>
-      old
-        ? {
-            ...old,
-            turns: old.turns.map((row) => (row.id === updated.id ? updated : row)),
-          }
-        : old,
+      old ? { ...old, turns: old.turns.map((row) => (row.id === updated.id ? updated : row)) } : old,
     );
   // неудачный вопрос остаётся на месте, с ошибкой под ним; первые вопросы тогда не показываются
   const failed = send.isError && last && last.thread === thread ? last : null;
@@ -278,11 +270,7 @@ function Conversation({
   const lastTurn = turns.at(-1);
   const followups =
     !send.isPending && !send.error && lastTurn
-      ? lastTurn.followups.map((q, i) => ({
-          key: `${lastTurn.id}-${i}`,
-          text: q,
-          task: "ask" as const,
-        }))
+      ? lastTurn.followups.map((q, i) => ({ key: `${lastTurn.id}-${i}`, text: q, task: "ask" as const }))
       : [];
   const firsts = (starters.data?.starters ?? []).flatMap((id) => {
     const s = starter(id, lang);
@@ -331,9 +319,7 @@ function Conversation({
         <div className="chat-error" role="alert">
           <p>
             {code
-              ? t(`chat.errors.${code}`, {
-                  defaultValue: errorText(error, t("chat.offline")),
-                })
+              ? t(`chat.errors.${code}`, { defaultValue: errorText(error, t("chat.offline")) })
               : errorText(error, t("chat.offline"))}
           </p>
           {send.error && last && (
@@ -345,9 +331,7 @@ function Conversation({
       )}
       {!agent.available && (
         <p className="chat-note" role="status">
-          {t(`maintenance.reason.${reasonBase(agent.reason ?? "")}`, {
-            defaultValue: t("chat.offline"),
-          })}{" "}
+          {t(`maintenance.reason.${reasonBase(agent.reason ?? "")}`, { defaultValue: t("chat.offline") })}{" "}
           <button type="button" className="chat-textbtn" onClick={() => settingsWindow.open("keeper")}>
             {t("keeper.settings_link")}
           </button>

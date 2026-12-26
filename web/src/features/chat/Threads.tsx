@@ -31,19 +31,10 @@ export function Threads({
   const path = (id: string) => ({ params: { path: { slot, thread_id: id } } });
   const rename = useMutation({
     mutationFn: async ({ id, title }: { id: string; title: string }) =>
-      data(
-        await api.PATCH("/chat/threads/{slot}/{thread_id}", {
-          ...path(id),
-          body: { title },
-        }),
-      ),
+      data(await api.PATCH("/chat/threads/{slot}/{thread_id}", { ...path(id), body: { title } })),
     onSuccess: (thread) => {
       qc.setQueryData<{ threads: Thread[] }>(listKey, (old) =>
-        old
-          ? {
-              threads: old.threads.map((x) => (x.id === thread.id ? thread : x)),
-            }
-          : old,
+        old ? { threads: old.threads.map((x) => (x.id === thread.id ? thread : x)) } : old,
       );
       setEditing(null);
     },

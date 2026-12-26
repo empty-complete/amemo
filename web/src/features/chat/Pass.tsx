@@ -82,10 +82,7 @@ export function PassStatus() {
   const s = status.data;
   const running = s?.state === "running";
   // ход прохода — общий запрос с кристаллом Каталиста (GET /maintenance/progress): «34 из 120»
-  const pass = useQuery({
-    ...q.maintenanceProgress(),
-    enabled: running || !!asked,
-  }).data;
+  const pass = useQuery({ ...q.maintenanceProgress(), enabled: running || !!asked }).data;
   useEffect(() => {
     if (!running) return;
     const id = setInterval(() => setNow(Date.now()), 15_000);
@@ -110,11 +107,7 @@ export function PassStatus() {
     if (!busy)
       return (
         <div className="chat-passline chat-passline--error" role="alert">
-          <span>
-            {t("chat.pass.failed", {
-              reason: errorText(run.error, t("chat.offline")),
-            })}
-          </span>
+          <span>{t("chat.pass.failed", { reason: errorText(run.error, t("chat.offline")) })}</span>
           <button type="button" className="chat-textbtn" onClick={() => settingsWindow.open("keeper")}>
             {t("keeper.settings_link")}
           </button>

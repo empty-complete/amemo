@@ -27,10 +27,7 @@ export function waitKind(cause?: string | null) {
 /** When the next try comes, as a person says it: «в 14:30», «завтра в 09:00», «25 декабря в 09:00». */
 export function when(t: T, language: string, seconds: number, now = Date.now()) {
   const at = new Date(seconds * 1000);
-  const time = at.toLocaleTimeString(language, {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  const time = at.toLocaleTimeString(language, { hour: "2-digit", minute: "2-digit" });
   const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   const days = Math.round((day(at) - day(new Date(now))) / 86_400_000);
   if (days <= 0) return t("dialogue.resource.when_today", { time });

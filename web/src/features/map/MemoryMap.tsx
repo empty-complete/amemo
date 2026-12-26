@@ -118,10 +118,7 @@ export function useMapGraph({
       : q.overview({ project, ...scope, crystal }),
   );
   const narrow = grouped && author !== "all" && !!layout.data?.truncated;
-  const filtered = useQuery({
-    ...q.graph({ ...around, author }),
-    enabled: narrow,
-  });
+  const filtered = useQuery({ ...q.graph({ ...around, author }), enabled: narrow });
   return narrow ? filtered : layout;
 }
 
@@ -162,10 +159,7 @@ export function MemoryMap(props: MemoryMapProps) {
     mutationFn: async (ids: string[]) =>
       data(
         await api.POST("/catalyst/dialogue/context", {
-          body: {
-            atoms: ids.map((id) => id.replace(/^atm:/, "")),
-            language: langOf(i18n.language),
-          },
+          body: { atoms: ids.map((id) => id.replace(/^atm:/, "")), language: langOf(i18n.language) },
         }),
       ),
     onSuccess: (result) => {
@@ -269,13 +263,7 @@ export function MemoryMap(props: MemoryMapProps) {
         hidden.has(id) ? [] : [[id, new Set([...set].filter((n) => !hidden.has(n)))] as const],
       ),
     );
-    return {
-      ...model,
-      nodes,
-      links,
-      byId: new Map(nodes.map((n) => [n.id, n])),
-      neighbours,
-    };
+    return { ...model, nodes, links, byId: new Map(nodes.map((n) => [n.id, n])), neighbours };
   }, [model, hidden]);
   // the group's visible part: members on this map and not hidden by the author scope, real links between them
   const selectedIds = picks.filter((id) => shown?.byId.has(id));
@@ -324,13 +312,7 @@ export function MemoryMap(props: MemoryMapProps) {
         ...(node.crystal ? { crystal: node.crystal } : {}),
       });
     }
-    return buildMap({
-      ...graph.data,
-      nodes,
-      edges: links,
-      total: nodes.length,
-      truncated: false,
-    });
+    return buildMap({ ...graph.data, nodes, edges: links, total: nodes.length, truncated: false });
   }, [isolated, graph.data, exactView.data, exactView.error]);
   const missing = isolated && !exactView.error ? (exactView.data?.missing ?? 0) : 0;
   // «Спросить» takes what is drawn: the isolated exact set, or the selection on the overview
@@ -368,10 +350,7 @@ export function MemoryMap(props: MemoryMapProps) {
       return;
     }
     // objects are atoms too (objects-as-atoms §2.1): one count of records, no split by family
-    props.onSummary({
-      atoms: activeModel.nodes.length,
-      links: activeModel.links.length,
-    });
+    props.onSummary({ atoms: activeModel.nodes.length, links: activeModel.links.length });
   }, [activeModel, props.onSummary]);
 
   // вспышка нового атома по событию части D
@@ -397,10 +376,7 @@ export function MemoryMap(props: MemoryMapProps) {
       count: () => model.nodes.length,
       dim: () => [...dim],
       hidden: () => [...hidden],
-      group: () => ({
-        members: [...(group?.members ?? [])],
-        links: [...(group?.links ?? [])],
-      }),
+      group: () => ({ members: [...(group?.members ?? [])], links: [...(group?.links ?? [])] }),
       emit: mapBus.emit,
       world: (ids: string[]) => Object.fromEntries(renderer.current?.world(ids) ?? []),
       live: () => renderer.current?.live() ?? { running: false, scope: 0 },
@@ -531,12 +507,8 @@ export function MemoryMap(props: MemoryMapProps) {
           props.label ??
           (model
             ? t("map.label", {
-                records: t("home.records", {
-                  count: activeModel?.nodes.length ?? 0,
-                }),
-                links: t("map.links", {
-                  count: activeModel?.links.length ?? 0,
-                }),
+                records: t("home.records", { count: activeModel?.nodes.length ?? 0 }),
+                links: t("map.links", { count: activeModel?.links.length ?? 0 }),
               })
             : t("map.name"))
         }
@@ -651,10 +623,7 @@ export function MemoryMap(props: MemoryMapProps) {
         {props.group && <MoleculeBadge highlight={props.group} shown={group?.members.size ?? 0} />}
         {activeModel?.truncated && (
           <p id={partialNoteId} className="memory-map__note">
-            {t("map.truncated", {
-              shown: activeModel.nodes.length,
-              count: activeModel.total,
-            })}
+            {t("map.truncated", { shown: activeModel.nodes.length, count: activeModel.total })}
           </p>
         )}
       </div>

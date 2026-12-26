@@ -39,11 +39,7 @@ function PairCard({ pair }: { pair: Pair }) {
     setBusy(true);
     setError(null);
     try {
-      await markDistinct({
-        a: pair.a.ref,
-        b: pair.b.ref,
-        ...(pair.item ? { review_item: pair.item } : {}),
-      });
+      await markDistinct({ a: pair.a.ref, b: pair.b.ref, ...(pair.item ? { review_item: pair.item } : {}) });
       refreshAfterMerge(qc);
       setDone("different");
     } catch (e) {

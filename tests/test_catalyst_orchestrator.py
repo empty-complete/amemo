@@ -677,3 +677,22 @@ def test_the_offer_names_the_crystal_and_the_person_chooses_the_links(dialogue_r
     derived, = pg.execute("SELECT payload->'derived_from' FROM atom_current WHERE id=%s",
                           (created.json()["revision"],)).fetchone()
     assert derived == [morning]
+
+
+def test_a_new_record_of_the_chat_may_be_a_question(dialogue_run, pg):
+    """catalyst-design ch. 5: a new record from the chat is a note, or a question when the target crystal has that
+    kind; an edit keeps its kind, and no other kind is offered."""
+    client, state, body, _, _ = dialogue_run
+    job = URL + "/" + client.post(URL, json=body).json()["id"]
+    for _ in range(2):
+        assert recovery.tick(state.pool.connection, state.catalyst_registry, state.catalyst_owner, lambda: True)
+    offer = client.post(job + "/proposal", json={"mode": "create", "finding": 0}).json()
+    assert (offer["kinds"], offer["record_kind"]) == (["note", "question"], "note")
+    question = client.post(job + "/proposal", json={"mode": "create", "finding": 0, "kind": "question"}).json()
+    assert question["record_kind"] == "question" and question["fingerprint"] != offer["fingerprint"]
+    for wrong in ({"mode": "edit", "kind": "question"}, {"mode": "create", "kind": "decision"}):
+        assert client.post(job + "/proposal", json={"finding": 0, **wrong}).status_code == 400
+    created = client.post(job + "/confirm", json={**{k: question[k] for k in ("id", "fingerprint")}, "confirm": True})
+    assert created.status_code == 200, created.text
+    kind, = pg.execute("SELECT payload->>'kind' FROM atom_current WHERE id=%s", (created.json()["revision"],)).fetchone()
+    assert kind == "question"

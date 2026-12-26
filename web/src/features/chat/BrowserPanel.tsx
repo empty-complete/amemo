@@ -47,12 +47,7 @@ export function BrowserSettings({ scope }: { scope: unknown[] }) {
                     <td>
                       <button
                         type="button"
-                        onClick={() =>
-                          update.mutate({
-                            ...p,
-                            [k]: p[k].filter((v) => v !== h),
-                          })
-                        }
+                        onClick={() => update.mutate({ ...p, [k]: p[k].filter((v) => v !== h) })}
                       >
                         {t("research.remove")}
                       </button>

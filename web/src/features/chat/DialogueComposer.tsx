@@ -157,11 +157,7 @@ export function DialogueComposer({
           selection = revisionRequest(text, entries, revisionMode, langOf(i18n.language));
         } else {
           const history = thread
-            ? data(
-                await api.GET("/catalyst/dialogue/threads/{thread}", {
-                  params: { path: { thread } },
-                }),
-              )
+            ? data(await api.GET("/catalyst/dialogue/threads/{thread}", { params: { path: { thread } } }))
             : null;
           const prior = history?.items
             .slice()
@@ -197,13 +193,7 @@ export function DialogueComposer({
             body: { command: "ontology", crystal: crystal.id, request },
           }),
         );
-        return {
-          key,
-          text,
-          entries,
-          impact: preview as Preview,
-          label: crystal.label,
-        };
+        return { key, text, entries, impact: preview as Preview, label: crystal.label };
       }
       if (confirmed && (!revision || !activeOffer)) throw new LocalError(t("dialogue.revision_scope"));
       const context =
@@ -215,10 +205,7 @@ export function DialogueComposer({
               report: activeOffer.report,
               confirm: true,
             }
-          : {
-              ...contextPayload(text, entries),
-              ui_language: langOf(i18n.language),
-            };
+          : { ...contextPayload(text, entries), ui_language: langOf(i18n.language) };
       const command = /^\/([a-z][a-z0-9_]*)(?:\s|$)/.exec(text)?.[1];
       const role = entries.find(
         (e) =>
@@ -257,9 +244,7 @@ export function DialogueComposer({
       }
       await Promise.all([
         qc.invalidateQueries({ queryKey: threadsKey }),
-        qc.invalidateQueries({
-          queryKey: ["dialogue-history", owner, result.thread],
-        }),
+        qc.invalidateQueries({ queryKey: ["dialogue-history", owner, result.thread] }),
       ]);
     },
   });
@@ -307,19 +292,8 @@ export function DialogueComposer({
         <ContextChips
           visible={state.scoped || !!entries.length}
           entries={entries}
-          change={(next) =>
-            updateDraft(key, {
-              scoped: true,
-              explicitEmpty: !next.length,
-              entries: next,
-            })
-          }
-          refresh={() =>
-            updateDraft(key, {
-              scoped: true,
-              entries: mergePinned(entries, live),
-            })
-          }
+          change={(next) => updateDraft(key, { scoped: true, explicitEmpty: !next.length, entries: next })}
+          refresh={() => updateDraft(key, { scoped: true, entries: mergePinned(entries, live) })}
         />
         {token && (
           <div className="chat-chips">

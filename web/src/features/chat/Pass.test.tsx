@@ -19,11 +19,7 @@ test("a running verifier run says Catalyst checks records against sources, with 
     http.get("/api/v1/maintenance/progress", () =>
       HttpResponse.json({
         running: true,
-        run: {
-          id: running.runs[0]?.id,
-          role: "verifier",
-          started_at: "2026-12-15T09:00:00Z",
-        },
+        run: { id: running.runs[0]?.id, role: "verifier", started_at: "2026-12-15T09:00:00Z" },
         phase: "verifying",
         total: 25,
         seen: 7,

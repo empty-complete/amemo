@@ -30,9 +30,7 @@ export function PendingDecisions({ scope, thread }: { scope: unknown[]; thread: 
             title={[
               // a command («/research») is no title: the job's kind names it
               (job.message && !job.message.startsWith("/") ? job.message : null) ||
-                t(`dialogue.job_kind.${job.intent}`, {
-                  defaultValue: t("dialogue.job_kind.chat"),
-                }),
+                t(`dialogue.job_kind.${job.intent}`, { defaultValue: t("dialogue.job_kind.chat") }),
               job.created &&
                 new Date(job.created * 1000).toLocaleString(i18n.language, {
                   day: "numeric",

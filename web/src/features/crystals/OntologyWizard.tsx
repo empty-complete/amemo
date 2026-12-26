@@ -17,18 +17,11 @@ type Choice = "core" | "research" | "project" | "library" | "import" | "git" | "
 export function OntologyWizard({ id, close }: { id: string; close: () => void }) {
   const { t } = useTranslation();
   const client = useQueryClient();
-  const state = useQuery({
-    queryKey: ["ontology", id],
-    queryFn: () => ontology.state(id),
-  });
+  const state = useQuery({ queryKey: ["ontology", id], queryFn: () => ontology.state(id) });
   const [choice, setChoice] = useState<Choice>("research");
   const [lock, setLock] = useState<File>();
   const [artifact, setArtifact] = useState<File>();
-  const [git, setGit] = useState({
-    url: "",
-    ref: "main",
-    path: "ontology.json",
-  });
+  const [git, setGit] = useState({ url: "", ref: "main", path: "ontology.json" });
   const archive = !!lock && /\.zip$/i.test(lock.name);
   const [ancestor, setAncestor] = useState("");
   const [rollback, setRollback] = useState("");
@@ -75,10 +68,7 @@ export function OntologyWizard({ id, close }: { id: string; close: () => void })
         // the archive is uploaded last, right before the preview that reads and removes it
         let input: Proposal;
         if (choice === "import" && archive) {
-          input = {
-            upload: await ontology.upload(lock),
-            ancestor: ancestor || undefined,
-          };
+          input = { upload: await ontology.upload(lock), ancestor: ancestor || undefined };
         } else if (choice === "import") {
           if (!lock || lock.size > 8192 || (artifact && artifact.size > 2 * 1024 * 1024))
             throw new LocalError(t("ontology.invalid"));
@@ -88,13 +78,7 @@ export function OntologyWizard({ id, close }: { id: string; close: () => void })
             ancestor: ancestor || undefined,
           };
         } else if (choice === "git") {
-          input = {
-            git: {
-              url: git.url.trim(),
-              ref: git.ref.trim(),
-              path: git.path.trim(),
-            },
-          };
+          input = { git: { url: git.url.trim(), ref: git.ref.trim(), path: git.path.trim() } };
         } else if (choice === "library") {
           input = { library: true };
         } else if (choice === "rollback") {
@@ -102,13 +86,7 @@ export function OntologyWizard({ id, close }: { id: string; close: () => void })
         } else {
           input = { builtin: choice };
         }
-        setPreview(
-          await ontology.preview(id, {
-            ...input,
-            folder: folder || undefined,
-            renames: mapping,
-          }),
-        );
+        setPreview(await ontology.preview(id, { ...input, folder: folder || undefined, renames: mapping }));
       }
     } catch (e) {
       setError(errorText(e, t("region.offline")));

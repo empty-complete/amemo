@@ -454,7 +454,7 @@ paths:
         required: true
         content:
           application/json:
-            schema: {"type": "object", "additionalProperties": false, "required": ["mode", "finding"], "properties": {"mode": {"type": "string", "enum": ["edit", "create"]}, "finding": {"type": "integer"}, "source": {"type": "integer"}, "text": {"type": "string"}, "links": {"type": "array", "items": {"type": "string"}, "description": "The linked records to keep (atm: references from the offer's links); without it all of them"}}}
+            schema: {"type": "object", "additionalProperties": false, "required": ["mode", "finding"], "properties": {"mode": {"type": "string", "enum": ["edit", "create"]}, "finding": {"type": "integer"}, "source": {"type": "integer"}, "text": {"type": "string"}, "links": {"type": "array", "items": {"type": "string"}, "description": "The linked records to keep (atm: references from the offer's links); without it all of them"}, "kind": {"type": "string", "enum": ["note", "question"], "description": "Kind of the new record, one of the offer's kinds; note without it"}}}
       responses:
         "200":
           description: OK
@@ -5526,6 +5526,11 @@ components:
             additionalProperties: false
             required: [ref, title, kept]
             properties: {ref: {type: string}, title: {type: string}, kept: {type: boolean}}
+        kinds:
+          type: array
+          description: "Kinds the new record may take in the target crystal, when there is a choice"
+          items: {type: string, enum: [note, question]}
+        record_kind: {type: string, enum: [note, question], description: "Kind of the new record of this offer"}
     CatalystReceipt:
       type: object
       additionalProperties: false

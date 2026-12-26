@@ -87,13 +87,7 @@ test("временный сбой повторяется сам: ключ API н
   await renderWithApp(
     <ResourceDecision
       job={job(
-        {
-          ...question,
-          switch: "provider_failed",
-          clients: [],
-          waiting: "retry",
-          retry,
-        },
+        { ...question, switch: "provider_failed", clients: [], waiting: "retry", retry },
         "waiting_budget",
       )}
       refresh={() => {}}
@@ -124,12 +118,7 @@ test("лимит сбросится позже срока задачи: так �
   await renderWithApp(
     <ResourceDecision
       job={job(
-        {
-          ...question,
-          waiting: "subscription",
-          retry: at(25, 9, 0, 0),
-          late: true,
-        },
+        { ...question, waiting: "subscription", retry: at(25, 9, 0, 0), late: true },
         "waiting_budget",
       )}
       refresh={() => {}}
@@ -145,12 +134,7 @@ test("свои запуски Каталиста кончились: загол�
   await renderWithApp(
     <ResourceDecision
       job={job(
-        {
-          ...question,
-          switch: "runs_limit",
-          waiting: "subscription",
-          retry: at(22, 14, 30, 0),
-        },
+        { ...question, switch: "runs_limit", waiting: "subscription", retry: at(22, 14, 30, 0) },
         "waiting_budget",
       )}
       refresh={() => {}}
@@ -201,12 +185,7 @@ test("ждёт, потому что нет входа: текст говорит
   await renderWithApp(
     <ResourceDecision
       job={job(
-        {
-          ...question,
-          switch: "provider_refused",
-          waiting: "subscription",
-          retry: at(22, 14, 30, 0),
-        },
+        { ...question, switch: "provider_refused", waiting: "subscription", retry: at(22, 14, 30, 0) },
         "waiting_budget",
       )}
       refresh={() => {}}
@@ -220,12 +199,7 @@ test("после трёх сбоев ожидание говорит, что п�
   await renderWithApp(
     <ResourceDecision
       job={job(
-        {
-          ...question,
-          switch: "provider_failed",
-          waiting: "subscription",
-          retry: at(22, 14, 30, 0),
-        },
+        { ...question, switch: "provider_failed", waiting: "subscription", retry: at(22, 14, 30, 0) },
         "waiting_budget",
       )}
       refresh={() => {}}
@@ -254,9 +228,7 @@ test("время на открытой странице идёт: прошедш
 test("подключения изменились после ответа: вопрос задаётся снова, с ключом по имени", async () => {
   await renderWithApp(
     <ResourceDecision
-      job={job({ ...question, switch: "key_changed" }, "waiting_user", {
-        switch: "ask",
-      })}
+      job={job({ ...question, switch: "key_changed" }, "waiting_user", { switch: "ask" })}
       refresh={() => {}}
     />,
   );
@@ -323,11 +295,7 @@ function ChatTurn() {
 test("ответ с клавиатуры убрал задачу из списка: фокус на следующей задаче или заголовке, а не на странице", async () => {
   server.use(
     http.post("*/api/v1/catalyst/jobs/:id/actions", () =>
-      HttpResponse.json({
-        id: "0193b7c2-0000-7000-8000-0000000000c1",
-        state: "queued",
-        version: 5,
-      }),
+      HttpResponse.json({ id: "0193b7c2-0000-7000-8000-0000000000c1", state: "queued", version: 5 }),
     ),
   );
   await renderWithApp(<SettingsList />);

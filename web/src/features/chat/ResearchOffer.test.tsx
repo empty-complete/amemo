@@ -29,9 +29,7 @@ test("динамические страницы недоступны: одна �
 test("динамические страницы доступны: флажок, без предупреждения", async () => {
   await address(true);
   expect(
-    await screen.findByRole("checkbox", {
-      name: "Исполнить встроенные скрипты в изоляции",
-    }),
+    await screen.findByRole("checkbox", { name: "Исполнить встроенные скрипты в изоляции" }),
   ).toBeInTheDocument();
   expect(screen.queryByText(/Динамические страницы на этом устройстве недоступны/)).toBeNull();
 });

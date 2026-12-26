@@ -66,9 +66,7 @@ test("the ontology command only previews the explicit crystal and discards a sta
       legacyReady={false}
     />,
   );
-  const input = await screen.findByRole("textbox", {
-    name: "Ask about your records",
-  });
+  const input = await screen.findByRole("textbox", { name: "Ask about your records" });
   await user.click(input);
   await user.keyboard("{Enter}");
   expect(await screen.findByText(/Added · kind.hypothesis/)).toBeVisible();
@@ -107,9 +105,7 @@ test("one keeper chosen in settings serves the panel and the status bar", async 
   );
   expect(within(bar).getByRole("status")).toHaveTextContent("Idle");
   expect(
-    within(bar).getByRole("button", {
-      name: /^Catalyst model: OpenAI, gpt-5.5-codex/,
-    }),
+    within(bar).getByRole("button", { name: /^Catalyst model: OpenAI, gpt-5.5-codex/ }),
   ).toBeInTheDocument();
   expect(within(bar).queryByRole("button", { name: /^Catalyst model: Claude/ })).toBeNull();
   expect(conversation.queryByRole("combobox")).not.toBeInTheDocument();
@@ -124,11 +120,7 @@ test("one keeper chosen in settings serves the panel and the status bar", async 
   expect(await conversation.findByRole("button", { name: "Where do I start?" })).toBeInTheDocument();
   // the list of chats opens the earlier one
   await user.click(conversation.getByRole("button", { name: "Chats" }));
-  await user.click(
-    await conversation.findByRole("button", {
-      name: /Where did I record the time\?/,
-    }),
-  );
+  await user.click(await conversation.findByRole("button", { name: /Where did I record the time\?/ }));
   expect(await conversation.findByText("Where did I record the time?")).toBeInTheDocument();
 }, 15_000);
 
@@ -209,14 +201,7 @@ test("shows source links on replies and leaves private history hidden from other
             created_at: "2026-12-05T05:10:00Z",
             question: "What time?",
             answer: "At nine [1].",
-            sources: [
-              {
-                ref: source,
-                revision: 1,
-                label: "Seminar",
-                snippet: "At nine",
-              },
-            ],
+            sources: [{ ref: source, revision: 1, label: "Seminar", snippet: "At nine" }],
             task: "ask",
             thread: "0193b7c2-5e1a-7d40-9f2e-0000000000aa",
             followups: [],
@@ -276,16 +261,8 @@ test("the keeper shows the proposed revisions and reports when confirmation find
     http.post(`/api/v1/chat/conversations/linker/turns/${turn.id}/apply`, async ({ request }) => {
       submitted.push(await request.json());
       return HttpResponse.json(
-        {
-          type: "about:blank",
-          title: "Conflict",
-          status: 409,
-          code: "stale_grouping",
-        },
-        {
-          status: 409,
-          headers: { "content-type": "application/problem+json" },
-        },
+        { type: "about:blank", title: "Conflict", status: 409, code: "stale_grouping" },
+        { status: 409, headers: { "content-type": "application/problem+json" } },
       );
     }),
   );
@@ -336,12 +313,8 @@ test("a draft sends the second equal phrase of the original revision after switc
         crystal: { id: session.base, name: "Test crystal" },
         payload: {
           kind: "note",
-          label: {
-            en: params.ref === first.ref ? "First note" : "Second note",
-          },
-          body: {
-            en: params.ref === first.ref ? "😀 same same" : "Different content",
-          },
+          label: { en: params.ref === first.ref ? "First note" : "Second note" },
+          body: { en: params.ref === first.ref ? "😀 same same" : "Different content" },
         },
       }),
     ),
@@ -356,12 +329,8 @@ test("a draft sends the second equal phrase of the original revision after switc
     }),
   );
   await renderWithApp(<NoteWorkspace firstRef={first.ref} secondRef={secondRef} />);
-  const field = await screen.findByRole("textbox", {
-    name: "Ask about your records",
-  });
-  const paragraph = await screen.findByText("😀 same same", {
-    selector: ".prose p",
-  });
+  const field = await screen.findByRole("textbox", { name: "Ask about your records" });
+  const paragraph = await screen.findByText("😀 same same", { selector: ".prose p" });
   const range = document.createRange();
   range.setStart(paragraph.firstChild!, 8);
   range.setEnd(paragraph.firstChild!, 12);
@@ -427,10 +396,7 @@ test("paginated suggestions bind the chosen atom and role alias to their ids", a
     http.get("/api/v1/catalyst/dialogue/mentions", ({ request }) => {
       const q = new URL(request.url).searchParams;
       if (q.get("kind") === "role")
-        return HttpResponse.json({
-          items: [{ id: "dialectician", label: "Диалектик" }],
-          next: null,
-        });
+        return HttpResponse.json({ items: [{ id: "dialectician", label: "Диалектик" }], next: null });
       const offset = Number(q.get("offset"));
       queries.push(offset);
       return HttpResponse.json({
@@ -459,18 +425,11 @@ test("paginated suggestions bind the chosen atom and role alias to their ids", a
     ),
     http.post("/api/v1/catalyst/dialogue", async ({ request }) => {
       submitted.push((await request.json()) as components["schemas"]["DialogueStart"]);
-      return HttpResponse.json({
-        id: crypto.randomUUID(),
-        thread,
-        state: "queued",
-        version: 1,
-      });
+      return HttpResponse.json({ id: crypto.randomUUID(), thread, state: "queued", version: 1 });
     }),
   );
   await renderWithApp(<AgentChat />);
-  const field = await screen.findByRole("textbox", {
-    name: "Ask about your records",
-  });
+  const field = await screen.findByRole("textbox", { name: "Ask about your records" });
   await user.click(field);
   await user.paste("[[Equal");
   await user.click(await screen.findByRole("button", { name: "Show more" }));
@@ -534,9 +493,7 @@ test("deep revision previews a bare command and submits only the confirmed snaps
   await user.click(screen.getByRole("checkbox", { name: "Full revision" }));
   await user.click(field);
   await user.keyboard("{Enter}");
-  const confirm = await screen.findByRole("button", {
-    name: "Confirm revision",
-  });
+  const confirm = await screen.findByRole("button", { name: "Confirm revision" });
   expect(previews).toEqual([{ scope: null, sources: [], language: "en", mode: "full" }]);
   expect(starts).toHaveLength(0);
   expect(screen.getByText("Library")).toBeVisible();

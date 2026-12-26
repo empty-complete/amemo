@@ -74,15 +74,7 @@ export function ResearchOffer({
     mutationFn: async () => {
       const proposal = data(
         await api.POST("/catalyst/research/offers", {
-          body: {
-            topic: subject,
-            thread,
-            context,
-            finding,
-            words: "",
-            cost: 0,
-            action: "develop",
-          },
+          body: { topic: subject, thread, context, finding, words: "", cost: 0, action: "develop" },
         }),
       );
       if (proposal.status !== "skipped")
@@ -106,12 +98,7 @@ export function ResearchOffer({
       if (!offer) throw Error();
       return data(
         await api.POST("/catalyst/research/decisions", {
-          body: {
-            id: offer.id,
-            fingerprint: offer.fingerprint,
-            decision,
-            client_key: key,
-          },
+          body: { id: offer.id, fingerprint: offer.fingerprint, decision, client_key: key },
         }),
       );
     },

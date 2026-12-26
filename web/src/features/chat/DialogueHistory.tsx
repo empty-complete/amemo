@@ -52,6 +52,8 @@ function Sources({ items }: { items: Source[] }) {
     </ul>
   );
 }
+type RecordKind = NonNullable<components["schemas"]["DialogueOffer"]["record_kind"]>;
+
 function FindingCard({
   job,
   thread,
@@ -74,7 +76,15 @@ function FindingCard({
   const [source, setSource] = useState(0);
   const [receipt, setReceipt] = useState<string | null>(null);
   const preview = useMutation({
-    mutationFn: async ({ mode, links }: { mode: "edit" | "create"; links?: string[] }) =>
+    mutationFn: async ({
+      mode,
+      links,
+      kind,
+    }: {
+      mode: "edit" | "create";
+      links?: string[];
+      kind?: RecordKind;
+    }) =>
       data(
         await api.POST("/catalyst/dialogue/{job}/proposal", {
           params: { path: { job } },
@@ -84,6 +94,7 @@ function FindingCard({
             source,
             text,
             ...(links ? { links } : {}),
+            ...(kind ? { kind } : {}),
           },
         }),
       ),
@@ -93,19 +104,22 @@ function FindingCard({
   const toggleLink = (ref: string, keep: boolean) => {
     if (!offer?.links) return;
     const kept = offer.links.filter((l) => (l.ref === ref ? keep : l.kept)).map((l) => l.ref);
-    preview.mutate({ mode: preview.variables?.mode ?? "create", links: kept });
+    preview.mutate({ mode: preview.variables?.mode ?? "create", links: kept, kind: offer.record_kind });
   };
+  // a new record is a note or, where the crystal has the kind, a question: the offer is made again with it
+  const chooseKind = (kind: RecordKind) =>
+    preview.mutate({
+      mode: "create",
+      kind,
+      links: offer?.links?.filter((l) => l.kept).map((l) => l.ref),
+    });
   const confirm = useMutation({
     mutationFn: async () =>
       offer
         ? data(
             await api.POST("/catalyst/dialogue/{job}/confirm", {
               params: { path: { job } },
-              body: {
-                id: offer.id,
-                fingerprint: offer.fingerprint,
-                confirm: true,
-              },
+              body: { id: offer.id, fingerprint: offer.fingerprint, confirm: true },
             }),
           )
         : null,
@@ -193,6 +207,20 @@ function FindingCard({
                     .filter(Boolean)
                     .join(" · ")}
                 </p>
+                {offer.kinds && offer.kinds.length > 1 && (
+                  <Select
+                    label={t("dialogue.record_kind")}
+                    value={offer.record_kind ?? "note"}
+                    disabled={preview.isPending}
+                    onChange={(v) => chooseKind(v as RecordKind)}
+                  >
+                    {offer.kinds.map((k) => (
+                      <option key={k} value={k}>
+                        {t(`dialogue.record_kinds.${k}`)}
+                      </option>
+                    ))}
+                  </Select>
+                )}
                 {offer.links && offer.links.length > 0 && (
                   <ul className="cat-finding__links" aria-label={t("dialogue.finding_links")}>
                     {offer.links.map((link) => (
@@ -306,10 +334,7 @@ export function Result({ job, thread, refresh }: { job: DialogueJob; thread: str
             {stepName(t, shown)} ·{" "}
             {shown.reason === "browser_isolation_unavailable"
               ? t("research.isolation")
-              : short ||
-                t(`error.code.${shown.reason}`, {
-                  defaultValue: t("chat.offline"),
-                })}
+              : short || t(`error.code.${shown.reason}`, { defaultValue: t("chat.offline") })}
           </p>
         );
       })}
@@ -363,9 +388,7 @@ export function DialogueHistory({
   const refreshSources = useMutation({
     mutationFn: async (atoms: string[]) =>
       data(
-        await api.POST("/catalyst/dialogue/context", {
-          body: { atoms, language: langOf(i18n.language) },
-        }),
+        await api.POST("/catalyst/dialogue/context", { body: { atoms, language: langOf(i18n.language) } }),
       ),
     onSuccess: (result) =>
       launchContext(

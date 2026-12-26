@@ -33,10 +33,7 @@ export function revisionRequest(
     mode,
     language,
     scope: entries.length
-      ? {
-          crystals: crystals.length ? crystals : scope.crystals,
-          atoms: atoms.length ? atoms : null,
-        }
+      ? { crystals: crystals.length ? crystals : scope.crystals, atoms: atoms.length ? atoms : null }
       : null,
     sources: entries.flatMap((e) => (e.kind === "source" && !e.wholeAtom ? [e.source] : [])),
   };

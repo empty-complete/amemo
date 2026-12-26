@@ -90,10 +90,7 @@ test("отклонённая находка остаётся свёрнутой 
     http.get("/api/v1/session", () => HttpResponse.json({ ...session, owner: true })),
     http.get(`*/api/v1/catalyst/reports/${ID}`, () => {
       const value = report(true);
-      return HttpResponse.json({
-        ...value,
-        findings: value.findings.map((f) => ({ ...f, declined })),
-      });
+      return HttpResponse.json({ ...value, findings: value.findings.map((f) => ({ ...f, declined })) });
     }),
     http.post(`*/api/v1/catalyst/reports/${ID}/declined`, async ({ request }) => {
       const body = (await request.json()) as {
@@ -120,12 +117,7 @@ test("структурная находка: без пустых строк мо
     http.get("/api/v1/session", () => HttpResponse.json({ ...session, owner: true })),
     http.get(`*/api/v1/catalyst/reports/${ID}`, () => {
       const value = report(true);
-      const item = {
-        ...value.findings[0],
-        kind: "duplicate",
-        status: "structural",
-        structural: true,
-      };
+      const item = { ...value.findings[0], kind: "duplicate", status: "structural", structural: true };
       return HttpResponse.json({ ...value, findings: [item] });
     }),
   );
@@ -152,10 +144,7 @@ test("точный граф находки открывается на карт�
     http.get("/api/v1/session", () => HttpResponse.json({ ...session, owner: true })),
     http.get(`*/api/v1/catalyst/reports/${ID}`, () => {
       const value = report(true);
-      return HttpResponse.json({
-        ...value,
-        findings: [{ ...value.findings[0], evidence: [cite, cite] }],
-      });
+      return HttpResponse.json({ ...value, findings: [{ ...value.findings[0], evidence: [cite, cite] }] });
     }),
   );
   await renderWithApp(<RevisionReport id={ID} owner="owner-map" />);
@@ -168,10 +157,7 @@ test("точный граф находки открывается на карт�
 
 test("новая редакция документа: находка просит проверить заново", async () => {
   const value = report(true);
-  value.findings = value.findings.map((f) => ({
-    ...f,
-    document_changed: true,
-  }));
+  value.findings = value.findings.map((f) => ({ ...f, document_changed: true }));
   server.use(
     http.get("/api/v1/session", () => HttpResponse.json({ ...session, owner: true })),
     http.get(`*/api/v1/catalyst/reports/${ID}`, () => HttpResponse.json(value)),
