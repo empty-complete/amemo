@@ -75,6 +75,29 @@ test("documents folder, semantic search and scan recognition: what acts now, and
   await waitFor(() => expect(sent.at(-1)).toEqual({ ocr: "none" }));
 });
 
+test("in the desktop app the folder button opens the system dialog and saves the chosen folder", async () => {
+  const sent = serve();
+  const invoke = vi.fn(async () => "C:\\Users\\anna\\Документы");
+  vi.stubGlobal("__TAURI__", { core: { invoke } });
+  try {
+    const user = userEvent.setup();
+    await renderWithApp(<DocumentSettings />);
+    await user.click(await screen.findByRole("button", { name: "Найти папку на компьютере" }));
+    expect(invoke).toHaveBeenCalledWith("pick_folder", { initial: null });
+    await waitFor(() => expect(sent).toEqual([{ docs: "C:\\Users\\anna\\Документы" }]));
+    expect(screen.getByRole("textbox", { name: "Папка документов" })).toHaveValue("C:\\Users\\anna\\Документы");
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test("a browser has no folder dialog: the path is typed", async () => {
+  serve();
+  await renderWithApp(<DocumentSettings />);
+  await screen.findByRole("textbox", { name: "Папка документов" });
+  expect(screen.queryByRole("button", { name: "Найти папку на компьютере" })).toBeNull();
+});
+
 test("settings the service environment sets are shown and cannot be changed here", async () => {
   serve(
     view({

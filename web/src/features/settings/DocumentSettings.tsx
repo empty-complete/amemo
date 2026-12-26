@@ -8,6 +8,8 @@ import { api, data } from "../../api/client";
 import { ApiError, errorText } from "../../api/errors";
 import type { components } from "../../api/schema";
 import { Check } from "../../ui/Check";
+import { IconButton } from "../../ui/IconButton";
+import { useFolderPicker } from "../../ui/pickFolder";
 import { RegionState } from "../../ui/RegionState";
 import { Select } from "../../ui/Select";
 import { Row, Switch } from "./Row";
@@ -57,6 +59,7 @@ export function DocumentSettings() {
     onError: () => void qc.invalidateQueries({ queryKey: KEY }),
   });
   const [path, setPath] = useState("");
+  const picker = useFolderPicker();
   const shown = view.data?.docs.path ?? "";
   useEffect(() => setPath(shown), [shown]);
   if (view.error)
@@ -123,23 +126,40 @@ export function DocumentSettings() {
         info={t("docset.docs_info")}
         hint={v.docs.locked ? env : v.docs.path && !v.docs.exists ? t("docset.docs_missing") : undefined}
       >
-        <input
-          className="fld"
-          aria-label={t("docset.docs")}
-          value={path}
-          placeholder={t("docset.docs_none")}
-          title={path || undefined}
-          spellCheck={false}
-          disabled={v.docs.locked || save.isPending}
-          onChange={(e) => setPath(e.target.value)}
-          onBlur={putDocs}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              putDocs();
-            }
-          }}
-        />
+        {/* the folder dialog of the desktop app, as for a project folder; a browser keeps the typed path */}
+        <span className="projbind__path">
+          <input
+            className="fld"
+            aria-label={t("docset.docs")}
+            value={path}
+            placeholder={t("docset.docs_none")}
+            title={path || undefined}
+            spellCheck={false}
+            disabled={v.docs.locked || save.isPending}
+            onChange={(e) => setPath(e.target.value)}
+            onBlur={putDocs}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                putDocs();
+              }
+            }}
+          />
+          {picker.available && !v.docs.locked && (
+            <IconButton
+              icon="folder"
+              label={t("crystals.project_folder_browse")}
+              isDisabled={picker.open || save.isPending}
+              onPress={async () => {
+                const picked = await picker.pick(path || shown);
+                if (!picked) return;
+                setPath(picked);
+                if (picked !== shown) save.mutate({ docs: picked });
+              }}
+            />
+          )}
+        </span>
+        {picker.failed && <span className="muted">{t("crystals.project_folder_typed")}</span>}
         {noFolder && (
           <span className="fielderr" role="alert">
             {t("docset.docs_not_found", { path: noFolder })}
