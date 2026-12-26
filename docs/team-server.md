@@ -517,6 +517,25 @@ Reading never moves the mark; only the person does, with `amemo news --read` or 
 lines, once per session); it does not move the mark either. `GET /api/v1/crystals` carries the unread count of each
 crystal; on a member's device it comes from the last exchange.
 
+### Who edits
+
+When a member opens the editor of a record of the cloud crystal (the pencil), the others see «Анна правит» on that
+record at once, readers too; «Анна, Борис правят» for several. Only the pencil is told, never reading: opening a
+record sends nothing. The pencil sends the id of the record and nothing of its text. It never locks the record:
+anyone may edit beside, and «Своя версия» makes an own record of it in one press. When another saves while the
+editor is open, the editor stays: «Запись изменилась: Анна» · «Объединить».
+
+The channel is `GET /api/v1/live` (`text/event-stream`, feature `live` in `GET /api/v1/sync/state`) and
+`POST /api/v1/live`; a client whose stream does not open reads `GET /api/v1/live/editing` every 10 s. It is for
+people only: a model, `X-Amemo-Agent` and a token for AI get 403. Everything of it lives in the memory of the server
+process: nothing is written to the database, the log or a backup. Limits: 100 streams per server, 6 per person,
+4 records a person edits at once, 10 messages a second. A revoked token or a removed member loses the stream within
+5 s. Each own amemo holds one stream per server, however many tabs are open, and closes it 30 s after the last tab;
+a crystal kept in brief or disconnected is never asked. After any change on the server the stream says `look`, and
+the own amemo exchanges with that server at once instead of waiting for its 30-second turn; each server has its own
+exchange and its own pause, so a silent server holds back no other. Caddy passes the stream as it is
+(`Cache-Control: no-transform`); the Caddyfile needs no change.
+
 ## Known limits
 
 These are known and accepted for now. Plan around them.

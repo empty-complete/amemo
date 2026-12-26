@@ -878,6 +878,9 @@ async def submit(request: Request) -> JSONResponse:
             external=not request.state.cookie_person or request.state.agent != state.settings.agent)))
     if request.state.agent.startswith("person:") and any(r.get("ref", "").startswith("atm:") for r in result["records"]):
         state.capture_work.wake.set()
+    if state.team:                                  # look goes out to the streams of the channel at once («Сейчас»)
+        from .http_live import poke
+        poke(request.app)
     return JSONResponse(result)
 
 

@@ -598,7 +598,7 @@ async function serveCloudPage() {
 }
 const CHAT = { chats: [{ id: "c1", name: "Рабочий чат" }], catalyst: false };
 
-test("«Вести свою» on a cloud line names the chats; nothing is written before «Взять» or after «Отмена»", async () => {
+test("«Своя версия» on a cloud line names the chats; nothing is written before «Взять» or after «Отмена»", async () => {
   const user = userEvent.setup();
   versionsMock.state = "newer";
   versionsMock.ownMissing = true;
@@ -615,7 +615,7 @@ test("«Вести свою» on a cloud line names the chats; nothing is writte
   await waitFor(() => expect(calls("own")).toHaveLength(1));
 });
 
-test("«Вести свою версию» in the record menu asks in Russian first; nothing is written before «Взять»", async () => {
+test("«Своя версия» in the record menu asks in Russian first; nothing is written before «Взять»", async () => {
   const user = userEvent.setup();
   versionsMock.ownMissing = true;
   versionsMock.exposes = CHAT;

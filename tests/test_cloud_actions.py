@@ -207,9 +207,12 @@ def test_a_record_goes_into_a_cloud_crystal_only_by_publishing(member_app, two):
 def test_an_own_write_into_a_cloud_crystal_wakes_the_exchange(two):
     a = two["a"]
     sync.WAKE.clear()
+    for event in sync.LOOK.values():
+        event.clear()
     a.transport.cut = True
     a.write(doc("Будит обмен"))
-    assert sync.WAKE.is_set()
+    # the task of that connection, or all of them when the write names none (net-7: a task per server)
+    assert sync.WAKE.is_set() or any(event.is_set() for event in sync.LOOK.values())
 
 
 def test_the_pause_ends_early_when_woken_but_not_before_the_gap(monkeypatch):

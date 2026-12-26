@@ -62,7 +62,7 @@
     "act": {
       "take": "Take this",
       "merge": "Merge",
-      "own": "Keep my own",
+      "own": "Own version",
       "send": "Send…",
       "accept": "Accept",
       "branch": "Keep as a branch",

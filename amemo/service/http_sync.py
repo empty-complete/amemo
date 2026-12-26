@@ -146,9 +146,12 @@ async def sync_push(request: Request) -> JSONResponse:
     state = request.app.state
     from .app import provider
     agent = request.state.agent
-    return JSONResponse(await _sync_call(request, lambda conn: sync_docs.push(
+    result = await _sync_call(request, lambda conn: sync_docs.push(
         conn, state.store, state.settings.docs, state.settings.state, body, agent=agent, person=principal.person,
-        provider=provider(request), token=principal.token_id)))
+        provider=provider(request), token=principal.token_id))
+    from .http_live import poke
+    poke(request.app)                               # look goes out to the streams at once («Сейчас»)
+    return JSONResponse(result)
 
 
 async def crystal_sync(request: Request) -> JSONResponse:

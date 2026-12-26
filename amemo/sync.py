@@ -35,7 +35,7 @@ from urllib.parse import urlencode
 import psycopg
 from psycopg.types.json import Jsonb
 
-from . import authorship, canon, private, records
+from . import authorship, canon, live, private, records
 from .catalyst import credits
 from .ids import uuid7
 
@@ -295,7 +295,8 @@ def local_writes(conn: psycopg.Connection, remote: "Remote | None" = None) -> It
         with conn.transaction():
             conn.execute("SELECT set_config('amemo.sync', 'local', true)")
             yield
-        WAKE.set()                 # an own write waits for the exchange: the loop of the service goes soon
+        # an own write waits for the exchange: the task of that connection goes soon (all of them without a remote)
+        look(remote.name) if remote is not None else WAKE.set()
     finally:
         if token is not None:
             objects.TEAM_OBJECTS.reset(token)
@@ -989,14 +990,17 @@ class _Apply:
         content_hash = d["content_hash"] if body == d["payload"] else canon.content_hash(body)
         parents = d.get("parents")
         parents = [_uuid(p, "revision.parents") for p in parents] if isinstance(parents, list) else None
+        # together («Сейчас», «Данные»): a wrong form is dropped, the revision is applied
+        together = live.together_ok(d.get("together")) if "together" in d else None
         self.conn.execute(
             "INSERT INTO atom_revision (id, atom_id, n, schema_version, payload, content_hash, changeset_id, "
             "valid_from, valid_to, recorded_at, review_state, reviewed_by, reviewed_at, origin, origin_hash, parents, "
-            "origin_n) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+            "origin_n, together) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
             (local, record_id, n, d["schema_version"], Jsonb(body), content_hash, d["changeset"],
              d.get("valid_from"), d.get("valid_to"), d["recorded_at"], d["review_state"],
              self.agent(d.get("reviewed_by")), d.get("reviewed_at"), origin,
-             d["content_hash"] if content_hash != d["content_hash"] else None, parents, origin_n))
+             d["content_hash"] if content_hash != d["content_hash"] else None, parents, origin_n,
+             Jsonb(together) if together is not None else None))
         if d.get('ontology') is None:
             self.conn.execute('DELETE FROM revision_ontology WHERE revision=%s', (local,))
         else:
@@ -1390,11 +1394,31 @@ def _state(conn, remote: Remote, transport: Transport, *, adopt: bool = False) -
     return state
 
 
+SEEN: dict[str, frozenset] = {}     # crystal → the features of its server from the last state (memory; «Сейчас»)
+LOOK: dict[str, threading.Event] = {}   # connection name → «exchange now» (look of the channel, own write)
+
+
+def look(name: str) -> None:
+    """Wake the exchange task of this connection now (the event look of the channel, «Сейчас», «Вход и проверки»)."""
+    LOOK.setdefault(name, threading.Event()).set()
+
+
+def seen(conn: psycopg.Connection, crystal) -> frozenset:
+    """The features of the crystal's server: from memory after an exchange, else as the last exchange stored them."""
+    key = str(crystal)
+    if key not in SEEN:
+        row = conn.execute("SELECT value FROM meta WHERE key = %s", (f"versions_features:{crystal}",)).fetchone()
+        SEEN[key] = frozenset(row[0] if row and isinstance(row[0], list) else [])
+    return SEEN[key]
+
+
 def remember_features(conn: psycopg.Connection, crystal, state: dict) -> None:
     """What the server of the crystal can do (the features of its GET /sync/state), for the versions view
     (view.server_ok): written by every exchange and by the send preview, which both read the state here; only when it
-    changed, so an exchange without changes writes nothing. A state without a list is an old server: an empty list."""
+    changed, so an exchange without changes writes nothing. A state without a list is an old server: an empty list.
+    The same list stays in memory (SEEN) for the channel of who edits."""
     features = sorted({str(f) for f in state.get("features") or []})
+    SEEN[str(crystal)] = frozenset(features)
     key = f"versions_features:{crystal}"
     row = conn.execute("SELECT value FROM meta WHERE key = %s", (key,)).fetchone()
     if row is None or row[0] != features:

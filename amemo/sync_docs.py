@@ -27,7 +27,8 @@ FORMAT = "amem.sync/1"
 # merge — принять значит объединить, выбор мест и «Взять целиком» несут id показанных текстов (shown); без неё новый
 # клиент не пересылает принятие: прежний сервер заменил бы основную версию предложением целиком
 # name — PUT /api/v1/team/me и имя этого человека в состоянии («Доступ», «Имя»)
-FEATURES = ("propose", "withdraw", "branches", "merge", "name", "agent_token", "pass_on")
+# live — канал «сейчас» GET/POST /api/v1/live и GET /api/v1/live/editing («Сейчас», «Канал»); поле together у ревизии
+FEATURES = ("propose", "withdraw", "branches", "merge", "name", "agent_token", "pass_on", "live")
 SYNC_LOCK = 0x616D656D00000007          # ключ pg_advisory_xact_lock журнала: «amemo» + 7 (0036_crystal_sync.sql)
 LIMIT_DEFAULT, LIMIT_MAX = 500, 1000   # строк журнала в порции
 LOG_TAIL = 50                           # строк журналов статуса и папок в документе записи
@@ -358,6 +359,10 @@ def _branches(conn, ids: list) -> dict:
             "SELECT id, parents FROM atom_revision WHERE id = ANY(%s) AND parents IS NOT NULL "
             "AND cardinality(parents) > 0", (ids,)).fetchall():
         out[revision] = {"parents": [str(p) for p in parents]}
+    # together (0065, «Сейчас», «Данные»): who saved a shared text with whom; only a revision that has it carries it
+    for revision, together in conn.execute(
+            "SELECT id, together FROM atom_revision WHERE id = ANY(%s) AND together IS NOT NULL", (ids,)).fetchall():
+        out.setdefault(revision, {})["together"] = together
     for revision, details in conn.execute(
             "SELECT DISTINCT ON (atom_revision_id) atom_revision_id, details FROM review_item "
             "WHERE atom_revision_id = ANY(%s) AND reason = 'divergence' AND details->>'proposal' = 'true' "

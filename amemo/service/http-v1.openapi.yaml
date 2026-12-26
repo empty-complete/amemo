@@ -4647,6 +4647,38 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
         default: { $ref: "#/components/responses/Problem" }
 
+  /live:
+    get:
+      tags: [sync]
+      operationId: getLive
+      summary: "The stream of who edits (amem.live/1, text/event-stream): hello first, then editing, look and end. On a team server: a member's own stream, person only (a model, an agent token — 403); at most 100 streams per server and 6 per person, otherwise 503 live_full or 429. On the own amemo: the stream of one tab for the crystals named, with local record ids; at most 3 tabs, the fourth reads /live/editing. Reader"
+      parameters:
+        - { name: crystal, in: query, required: false, schema: { type: array, items: { type: string, format: uuid } }, style: form, explode: true, description: "The own amemo only: the crystals the tab shows. A crystal kept in brief, a disconnected one or a server without live gets hello with live false, and nothing is sent" }
+      responses:
+        "200": { description: "The stream of events", content: { text/event-stream: { schema: { type: string } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      tags: [sync]
+      operationId: postLive
+      summary: "A message of the channel: beat, or editing {record, on} (the pencil: the id of the record, never its text). conn names the open stream of the same token; on the own amemo crystal names the crystal. A reader may send only beat. Unknown conn — 409 no_stream; over 10 a second — 429; over 512 KB — 413"
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/LiveMessage" } } }
+      responses:
+        "204": { description: Taken }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /live/editing:
+    get:
+      tags: [sync]
+      operationId: getLiveEditing
+      summary: "Who edits which record of the whole crystal, for a client whose stream did not open. On the own amemo: for the crystal named, with local record ids. Person only. Reader"
+      parameters:
+        - { name: crystal, in: query, required: false, schema: { type: string, format: uuid }, description: "The own amemo only: the crystal" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/LiveEditing" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
   /sync/state:
     get:
       tags: [sync]
@@ -5246,6 +5278,38 @@ components:
           schema: { $ref: "#/components/schemas/Problem" }
 
   schemas:
+    LiveMessage:
+      type: object
+      required: [type]
+      properties:
+        type: { type: string, enum: [beat, editing] }
+        conn: { type: string, description: "The open stream (a team server)" }
+        crystal: { type: string, format: uuid, description: "The crystal (the own amemo)" }
+        tab: { type: string, description: "The tab that marks (the own amemo): its marks go off when it closes" }
+        record: { type: string, description: "The id of the record (editing)" }
+        on: { type: boolean, description: "editing: true — I edit it, false — I stopped" }
+    LiveEditing:
+      type: object
+      required: [editing]
+      properties:
+        editing:
+          type: array
+          items:
+            type: object
+            required: [record, people]
+            properties:
+              record: { type: string }
+              people:
+                type: array
+                items:
+                  type: object
+                  required: [uid]
+                  properties:
+                    uid: { type: string, format: uuid }
+                    name: { type: [string, "null"] }
+                    since: { type: string, format: date-time }
+                    room: { type: [string, "null"] }
+                    device: { type: [string, "null"], description: "Only for the reader's own uid: the other computer" }
     TeamDefinition:
       type: object
       additionalProperties: false
