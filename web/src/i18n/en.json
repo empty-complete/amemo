@@ -874,12 +874,7 @@
   "library": {
     "whose": "Whose records: {{who}}",
     "clear_author": "Clear the «{{who}}» filter",
-    "catalyst": "Catalyst",
-    "sync": {
-      "in_sync": "Exchange with the server: in sync",
-      "offline": "Exchange with the server: no connection",
-      "other": "Exchange with the server: needs a look"
-    }
+    "catalyst": "Catalyst"
   },
   "drafts": {
     "title": "Drafts",
