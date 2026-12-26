@@ -375,7 +375,7 @@ test("what is typed in the form of a card stays when accepted tags make the reco
 
 test("the first card save of an old record with a title in two languages keeps both", async () => {
   const user = userEvent.setup();
-  let sent: { proposals: { payload: Record<string, unknown> }[] } | null = null;
+  const sent: { payload?: Record<string, unknown> } = {};
   server.use(
     http.get("/api/v1/records/:ref", () =>
       HttpResponse.json({
@@ -385,15 +385,15 @@ test("the first card save of an old record with a title in two languages keeps b
       }),
     ),
     http.post("/api/v1/submit", async ({ request }) => {
-      sent = (await request.clone().json()) as typeof sent;
+      const body = (await request.clone().json()) as { proposals: { payload: Record<string, unknown> }[] };
+      sent.payload = body.proposals[0]?.payload;
       return undefined;
     }),
   );
   await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
   await user.click(await screen.findByRole("button", { name: "Править" }));
   await user.click(screen.getByRole("button", { name: "Сохранить" }));
-  await waitFor(() => expect(sent).not.toBeNull());
-  const payload = sent!.proposals[0].payload;
-  expect(payload.bib).toMatchObject({ title: "Отчёт", language: "ru" });
-  expect(payload.bib_en).toEqual({ title: "Report" });
+  await waitFor(() => expect(sent.payload).toBeDefined());
+  expect(sent.payload?.bib).toMatchObject({ title: "Отчёт", language: "ru" });
+  expect(sent.payload?.bib_en).toEqual({ title: "Report" });
 });
