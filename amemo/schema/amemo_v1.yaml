@@ -277,6 +277,8 @@ enums:
         annotations: {label_ru: "сбой источника", label_en: "source error", definition_ru: "Сбой извлечения или сверки."}
       source_unchecked:
         annotations: {label_ru: "источник не сверен", label_en: "source not checked", definition_ru: "Файла здесь нет, и его текст не читался: цитата не сверена. Предупреждение у новой записи модели без свидетельства."}
+      source_not_here:
+        annotations: {label_ru: "файла здесь нет", label_en: "file not here", definition_ru: "Файла здесь нет, а сверка автора (свидетельство) нашла цитату: заметка, а не вопрос."}
       numbers_unchecked:
         annotations: {label_ru: "числа не сверены", label_en: "numbers unchecked", definition_ru: "Числа не с чем сверить: нет фрагментов."}
       label_long:
