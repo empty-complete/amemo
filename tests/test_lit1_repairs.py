@@ -1,0 +1,133 @@
+"""Починки по рецензии lit-1 (briefs/review-lit-1.md): ничего не теряется, копия считается только своей редакцией,
+имя в «Загрузках» свободно и в базе, прочитанный текст служит без файла. Тесты идут только в CI."""
+import hashlib
+from datetime import datetime, timezone
+
+import pytest
+
+from amemo import check, objects, sources
+from amemo.check import Proposal
+from amemo.ocfl_store import ObjectStore
+from test_service_write import MD, QUOTE, fact
+
+pytest_plugins = ["test_service_write"]
+
+PERSON = "person:ann"
+MODEL = "model:bot"
+
+
+def digest_of(data: bytes) -> str:
+    return "sha256:" + hashlib.sha256(data).hexdigest()
+
+
+def verdict(kb, rid) -> str:
+    return kb.execute("SELECT s.verdict FROM source s JOIN atom_current c ON c.id = s.atom_revision_id "
+                      "WHERE c.atom_id = %s", (rid,)).fetchone()[0]
+
+
+# --- readers-1: известный digest — ещё не копия ---
+
+def test_an_attachment_with_a_known_digest_keeps_its_bytes_when_the_file_in_place_goes(kb, store, docs, tmp_path):
+    version = objects.ingest(kb, store, docs, MD, agent=PERSON)
+    attachment = tmp_path / "vault" / "узел.md"
+    attachment.parent.mkdir()
+    attachment.write_bytes((docs / MD).read_bytes())
+    got = objects.store_file(kb, store, attachment, "узел.md", agent=PERSON)
+    assert (got.object_id, got.n, got.created) == (version.object_id, 1, False)
+    (docs / MD).unlink()
+    attachment.unlink()                                           # старое хранилище заметок удалено
+    assert objects.file_state(kb, store, version.object_id, 1) == "copy"
+    assert objects.locate(kb, store, version.object_id, 1).read_bytes().startswith(b"#")
+
+
+def test_a_file_in_place_does_not_stop_the_attachment_copy(kb, store, docs, tmp_path):
+    version = objects.ingest(kb, store, docs, MD, agent=PERSON)
+    attachment = tmp_path / "a.md"
+    attachment.write_bytes((docs / MD).read_bytes())
+    objects.store_file(kb, store, attachment, "a.md", agent=PERSON)
+    assert objects._copy_file(store, version.object_id, 1, version.digest) is not None
+
+
+# --- lost-2: копия по номеру считается только с тем же digest ---
+
+def test_a_copy_of_another_edition_under_the_same_number_is_not_this_version(kb, store, docs, tmp_path):
+    version = objects.ingest(kb, store, docs, MD, agent=PERSON)
+    other = tmp_path / "other.md"
+    other.write_text("# Чужое\n\nДругая редакция.\n", encoding="utf-8")
+    objects.init_store(kb, store)
+    store.add_version(version.object_id, 1, other, "узел.md", digest_of(other.read_bytes()), user=PERSON,
+                      message="left after a crash")
+    assert objects.file_state(kb, store, version.object_id, 1) == "in_place"
+    assert QUOTE in objects.text(kb, store, version.object_id, 1)[0]
+
+
+# --- readers-9, lost-11: имя занято строкой object_path другого объекта ---
+
+def test_a_name_held_by_another_object_in_the_base_is_not_free(kb, store, docs, tmp_path):
+    (docs / objects.UPLOADS).mkdir(exist_ok=True)
+    (docs / objects.UPLOADS / "a.md").write_text("# A\n\nПервый.\n", encoding="utf-8")
+    first = objects.ingest(kb, store, docs, f"{objects.UPLOADS}/a.md", agent=PERSON)
+    (docs / objects.UPLOADS / "a.md").unlink()                    # файл ушёл, строка пути осталась
+    second = objects.ingest(kb, store, docs, MD, agent=PERSON)
+    src = tmp_path / "b.md"
+    src.write_bytes((docs / MD).read_bytes())
+    key = objects.to_uploads(kb, store.docs, second.object_id, src, "a.md", second.digest, datetime.now(timezone.utc))
+    assert key == f"{objects.UPLOADS}/a (2).md"
+    owners = dict(kb.execute("SELECT path, object_id FROM object_path WHERE path LIKE %s", (f"{objects.UPLOADS}/%",)))
+    assert owners == {f"{objects.UPLOADS}/a.md": first.object_id, key: second.object_id}
+
+
+# --- lost-6, readers-5: прочитанный текст служит, когда файла нет, и OCR включили позже ---
+
+def test_stored_text_is_used_when_the_file_is_gone_and_ocr_came_later(kb, store, docs, monkeypatch):
+    (docs / "скан.md").write_text("# Скан\n\nПервая страница.\n", encoding="utf-8")
+    version = objects.ingest(kb, store, docs, "скан.md", agent=PERSON)
+    kb.execute("INSERT INTO object_text (digest, page, text, text_source) VALUES (%s, 1, 'Первая страница.', 'layer'),"
+               " (%s, 2, '', 'image')", (version.digest, version.digest))
+    (docs / "скан.md").unlink()
+    monkeypatch.setattr(sources, "ocr_languages", lambda: ["rus"])
+    got = objects.extraction(kb, store, version.object_id, 1)
+    assert got.pages == ["Первая страница.", ""] and got.image == frozenset({2})
+
+
+# --- paths-5: файл, который пишут, пока считается digest ---
+
+def test_a_file_written_while_it_is_hashed_is_refused_and_not_remembered(kb, store, docs, monkeypatch):
+    real = hashlib.file_digest
+
+    def growing(f, name):
+        out = real(f, name)
+        with open(docs / MD, "ab") as w:
+            w.write(b"\nappended while hashing\n")
+        return out
+
+    monkeypatch.setattr(hashlib, "file_digest", growing)
+    with pytest.raises(objects.ObjectError, match="changing"):
+        objects.ingest(kb, store, docs, MD, agent=PERSON)
+    assert str((docs / MD).resolve()) not in objects._DIGESTS
+
+
+# --- lost-9, readers-12: хранилище без папки документов, папка дана проверке ---
+
+def test_the_check_reads_the_file_in_the_folder_it_was_given(kb, store, docs):
+    bare = ObjectStore(store.root)                                 # пример README из 0.1.0a18
+    result = check.submit(kb, bare, docs, [Proposal("atom", fact())], agent=PERSON)
+    assert result.state != "rejected", result.report["issues"]
+    assert verdict(kb, result.records[0]["record_id"]) == "ok"
+    false = fact(ref="@b", label="Ложная цитата", sources=[{"path": MD, "selectors": [{"type": "heading",
+                                                                                       "value": "Кронштейн"}],
+                                                          "quote": "Кронштейн КБ-14 крепится к стене клеем."}])
+    rejected = check.submit(kb, bare, docs, [Proposal("atom", false)], agent=MODEL)
+    assert "no_file" not in {i["code"] for i in rejected.report["issues"]}
+
+
+# --- paths-6: агент не видит полного пути файла ---
+
+def test_an_unreadable_file_is_reported_without_its_full_path(kb, store, docs, monkeypatch):
+    def locked(path):
+        raise PermissionError(13, "Permission denied", "/home/ann/Документы/заказчик/узел.md")
+
+    monkeypatch.setattr(sources, "extract_text", locked)
+    result = check.submit(kb, store, docs, [Proposal("atom", fact())], agent=MODEL)
+    messages = " ".join(i["message"] for i in result.report["issues"])
+    assert "Permission denied" in messages and "/home/ann" not in messages
