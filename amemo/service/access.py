@@ -214,6 +214,8 @@ HTTP: dict[tuple[str, str], Rule] = {
     # копии по нажатию (lit-10a): «Хранить копию», «Убрать копию», «Убрать копии»
     ("POST", f"{V}/objects/{{id}}/versions/{{n}}/copy"): OWN, ("DELETE", f"{V}/objects/{{id}}/versions/{{n}}/copy"): OWN,
     ("POST", f"{V}/documents/copies/remove"): OWN,
+    # файл облачного кристалла (lit-31): «Открыть» берёт байты в кэш просмотра; «Убрать» и «Оставить» копию
+    ("POST", f"{V}/objects/{{id}}/versions/{{n}}/view"): OWN, ("POST", f"{V}/objects/{{id}}/taken"): OWN,
     # копии в настройках и бэкап с файлами (lit-10b): счёт, «Убрать копии», «Сделать бэкап» с экрана
     ("GET", f"{V}/documents/copies"): OWN, ("GET", f"{V}/documents/copies/preview"): OWN,
     ("GET", f"{V}/backups/outside"): OWN, ("POST", f"{V}/backups/snapshot"): OWN,

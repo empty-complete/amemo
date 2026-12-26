@@ -815,11 +815,18 @@ class _Apply:
             # what the server says of the file (files_optional, lit-29): applied to a version here already too, so a
             # file sent without bytes shows an honest state and is not asked for
             if d["kind"] == "file" and v.get("digest") and ("stored" in v or "pages" in v):
-                self.conn.execute(
+                # taken_at (lit-31): the server held the bytes and holds them no more — the author took the file
+                # back. A copy here stays: only the person's own «Убрать» removes it («Автор забрал файл: N»)
+                taken = self.conn.execute(
                     "INSERT INTO cloud_file (remote, digest, pages, stored) VALUES (%s, %s, %s, %s) "
                     "ON CONFLICT (remote, digest) DO UPDATE SET pages = coalesce(EXCLUDED.pages, cloud_file.pages), "
-                    "stored = coalesce(EXCLUDED.stored, cloud_file.stored)",
-                    (self.remote.id, v["digest"], v.get("pages"), v.get("stored")))
+                    "stored = coalesce(EXCLUDED.stored, cloud_file.stored), taken_at = CASE WHEN EXCLUDED.stored IS "
+                    "FALSE AND cloud_file.stored IS TRUE THEN now() ELSE cloud_file.taken_at END "
+                    "RETURNING stored IS FALSE",
+                    (self.remote.id, v["digest"], v.get("pages"), v.get("stored"))).fetchone()
+                if taken and taken[0]:
+                    from . import view_cache          # the view cache lets a taken file go at the next exchange
+                    view_cache.drop(self.conn, v["digest"])
 
     def folder(self, d: dict) -> None:
         self.conn.execute("INSERT INTO folder (path, created_at, created_by) VALUES (%s, %s, %s) "
@@ -1622,7 +1629,8 @@ def pull(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
 
 
 def fetch_files(conn: psycopg.Connection, remote: Remote, transport: Transport, store) -> int:
-    """Содержимое файлов копии, которого ещё нет в хранилище: GET /sync/objects/{digest} во временный файл, сверка
+    """Содержимое файлов копии, которого ещё нет в хранилище (кроме файлов документов, lit-31: их приносит
+    «Открыть» в кэш просмотра; картинки заметок — как раньше): GET /sync/objects/{digest} во временный файл, сверка
     sha256 (ObjectStore.add_version считает хэш заново); файл с другим содержимым не сохраняется. Каждый файл — сам
     по себе: неудача одного (нет на сервере, слишком большой, не тот хэш) не мешает остальным и не меняет состояние
     связи; следующая попытка — после паузы, которая растёт (sync_fetch)."""
@@ -1640,6 +1648,11 @@ def fetch_files(conn: psycopg.Connection, remote: Remote, transport: Transport, 
         # a file the server holds no bytes of (sent without them, lit-29) is not asked for: it would answer not_sent
         "AND NOT EXISTS (SELECT 1 FROM cloud_file cf WHERE cf.remote = so.remote AND cf.digest = v.digest "
         "AND cf.stored IS FALSE) "
+        # the file of a document (cited by a source) is not fetched by itself any more (lit-31, literature 10.5):
+        # «Открыть» brings it into the view cache. Pictures of notes (attachments) come as before
+        "AND (NOT EXISTS (SELECT 1 FROM source s WHERE s.object_id = v.object_id AND s.object_version = v.n) "
+        "OR EXISTS (SELECT 1 FROM atom_revision r WHERE r.payload->'attachments' @> jsonb_build_array("
+        "jsonb_build_object('object', 'obj:' || v.object_id::text)))) "
         # of the person's own object only versions the server holds: those cited by a revision it confirmed. A
         # private edition, never published, is not asked for: its digest does not leave (review lost-7)
         "AND (so.origin = 'pulled' OR EXISTS (SELECT 1 FROM source s JOIN sync_known k ON k.ref = s.atom_revision_id "

@@ -338,6 +338,12 @@ def _find(conn, store: ObjectStore, object_id: uuid.UUID, n: int, *, among: list
             found = held.file_of(digest)
             if found is not None:
                 return found, "no_place"
+    if not server:
+        # bytes fetched by «Открыть» from a cloud crystal (lit-31): a cache, not a copy; «Хранить копию» reads them
+        from . import view_cache
+        found = view_cache.file_of(digest)
+        if found is not None:
+            return found, "viewed"
     return None, None
 
 
@@ -404,6 +410,8 @@ def file_state(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UUI
         _, how = _find(conn, store, object_uuid(object_id), n)
     except ObjectError:
         return None
+    if how == "viewed":                      # only in the view cache of a cloud crystal (lit-31): not a copy
+        return "in_cloud"
     return how or "not_found"
 
 

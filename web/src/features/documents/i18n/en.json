@@ -320,5 +320,20 @@
         "beside": "Save beside"
       }
     }
+  },
+  "docs_cloud": {
+    "from": "From: {{name}}",
+    "copies": "Members may still have copies.",
+    "taken": "The author took back: {{count}}",
+    "by_author": "Checked by the author",
+    "by_member": "Checked by a member",
+    "who": "{{name}}, {{date}}",
+    "do": {
+      "take_back": "Take back",
+      "remove": "Remove",
+      "keep": "Keep",
+      "attach": "Attach files"
+    },
+    "missing": "Not found: {{count}}"
   }
 }

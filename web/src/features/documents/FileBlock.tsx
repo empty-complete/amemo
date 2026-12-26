@@ -6,6 +6,7 @@
 // line «В корзине Zotero.». On a card (lit-18), when the file is not here, the DOI or the address of the work as a
 // link: it opens in the browser on a press, nothing is asked before (П6.32). Under «Ещё» also «Хранить копию» and
 // «Убрать копию» (lit-10a): a copy only by a press; it goes only when the same file lies in a place that counts.
+// A file of a cloud crystal (lit-31) has the part CloudFile: who sent it, «Открыть» from the cloud, «Забрать файл».
 import { Button } from "@heroui/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -21,6 +22,7 @@ import { formatSize } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { FileState } from "../source/FileState";
 import { ZoteroLink } from "../zotero/ZoteroLink";
+import { CloudFile } from "./CloudFile";
 import { Parts } from "./card/Parts";
 import { FindFiles } from "./FindFiles";
 import "../zotero/i18n/load";
@@ -118,8 +120,10 @@ export function FileBlock({
         <FileState state={last.state} />
       </p>
       {owner && last.state === "not_found" && <FindFiles id={o.id} version={last.n} />}
+      {o.cloud && <CloudFile o={o} owner={owner} />}
       <div className="file-block__do">
-        {app ? (
+        {/* a file of a cloud crystal that is not here opens by «Открыть» of CloudFile: it brings the bytes first */}
+        {o.cloud && last.state === "in_cloud" && !o.cloud.cached ? null : app ? (
           <Button size="sm" variant="secondary" onPress={() => open.mutate(last.n)}>
             {t("docs.file.do.open")}
           </Button>
@@ -184,7 +188,9 @@ export function FileBlock({
               {t("docs.file.do.drop")}
             </Button>
           ) : (
-            (last.state === "in_place" || last.state === "no_place") && (
+            (last.state === "in_place" ||
+              last.state === "no_place" ||
+              (last.state === "in_cloud" && o.cloud?.cached)) && (
               <Button
                 size="sm"
                 variant="ghost"
