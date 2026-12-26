@@ -2,6 +2,7 @@
 // selection bar, from the menu of its folder and from the row of its tag in Settings → Tags.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
+import { openSampleCrystal } from "./sample-crystal";
 
 const BIB = {
   type: "article-journal",
@@ -62,6 +63,8 @@ test("П8.30: the list from records, from a folder and from a tag", async ({ pag
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
 
+  // the folder stands under its crystal, which is closed when there are several
+  await openSampleCrystal(page);
   const nav = page.getByRole("navigation", { name: "Разделы" });
   await nav.getByRole("link", { name: new RegExp(`^${folder} \\d+$`) }).click({ button: "right" });
   await page.getByRole("menuitem", { name: "Список", exact: true }).click();
