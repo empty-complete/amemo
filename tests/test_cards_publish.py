@@ -81,6 +81,17 @@ def test_the_copy_of_the_card_leaves_before_the_record_that_cites_it(two):
     a.exchange()
     assert a.conn.execute("SELECT count(*) FROM sync_outbox WHERE state = 'rejected'").fetchone()[0] == 0
 
+def test_the_author_edits_a_published_record_that_cites_a_card(two):
+    a, server = two["a"], two["server"]
+    card, note = own_card_and_fact(a)
+    [copy] = [c[4:] for c in publish(a, [note])["documents"]]
+    a.exchange()
+    current, n = a.conn.execute("SELECT payload, n FROM atom_current WHERE atom_id = %s", (note,)).fetchone()
+    assert current["sources"][0]["edition"] == f"atm:{card}"           # дома ссылка — на свою карточку
+    a.write(records=[(note, n, {**current, "label": {"ru": "Кронштейн, правка"}})])
+    there = server.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (note,)).fetchone()[0]
+    assert there["label"] == {"ru": "Кронштейн, правка"} and there["sources"][0]["edition"] == f"atm:{copy}"
+
 def test_no_lit_12b_gate_is_left():
     for module in (cards, outgoing, bundle):
         assert "lit-14b" not in inspect.getsource(module)

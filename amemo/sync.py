@@ -2466,6 +2466,12 @@ def forward(conn: psycopg.Connection, remote: Remote, method: str, path: str, bo
     headers = {} if agent.startswith("person:") else {"X-Amemo-Agent": agent}
     # local ids of rows that got one on collision go out as the server's ids, and come back as local ids
     ids = Ids(conn, remote.id, remote.crystal)
+    if path.rstrip("/").endswith("/submit") and isinstance(body, dict) and isinstance(body.get("proposals"), list):
+        # a proposed text names rows of other crystals too (the own card a source cites): they leave as the rows of
+        # this crystal that stand for them (its copy), as the exchange sends them (body_out)
+        body = {**body, "proposals": [{**p, "payload": ids.body_out(p["payload"])}
+                                      if isinstance(p, dict) and isinstance(p.get("payload"), dict) else p
+                                      for p in body["proposals"]]}
     path, body, params = ids.outward(path), ids.outward(body), ids.outward(params)
     if sign_as is not None and path == "/api/v1/submit" and isinstance(body, dict):
         try:
